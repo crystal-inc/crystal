@@ -3,8 +3,8 @@ import {
   createStandaloneSceneGraph,
   createTestNode,
 } from '@repo/engine/testing';
-import { LocalScene } from '@repo/engine/scene';
-import { createNode } from '@repo/engine/nodes';
+import { LocalScene, type ComponentIndexReader } from '@repo/engine/scene';
+import { createInstanceNode, createNode } from '@repo/engine/nodes';
 
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
@@ -258,6 +258,70 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     buffers.push(s.serializeIncremental());
 
     assertStreamEqualsBulk(buffers, s, graph, overlay);
+  });
+
+  it('releases a creation overlay while a normalized instance is reparented', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = 'variant';
+    graph.addNode(variant, set.id);
+    const instance = createInstanceNode({
+      transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    instance.id = 'instance';
+    instance.components.instanceOverrides = {
+      properties: [
+        {
+          layerPath: [],
+          property: { kind: 'node-field', field: 'name' },
+          value: { kind: 'value', value: 'Instance' },
+        },
+      ],
+    };
+    graph.addNode(instance);
+    const components: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'page' && nodeId === set.id
+          ? { address: { pageId, nodeId }, node: set, scene: graph }
+          : undefined,
+      getComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'page' && nodeId === set.id ? set : undefined,
+      getVariant: ({ pageId, componentSetId, variantId }) =>
+        pageId === 'page' &&
+        componentSetId === set.id &&
+        variantId === variant.id
+          ? variant
+          : undefined,
+      getVariantLayer: () => undefined,
+      getInstances: () => [{ pageId: 'page', nodeId: instance.id }],
+    };
+    const overlay = new LocalScene(graph);
+    const serializer = new DeltaSerializerV2(graph, overlay, {
+      pageId: 'page',
+      components,
+    });
+    serializer.serializeBulk();
+
+    const frame = createTestNode('frame');
+    frame.id = 'frame';
+    graph.addNode(frame);
+    const creation = overlay.forOwner('creation');
+    creation.overrideNode(frame.id, { fills: { fills: [] } });
+    serializer.serializeIncremental();
+
+    graph.moveNode(instance.id, frame.id);
+    creation.clear();
+
+    expect(() => serializer.serializeIncremental()).not.toThrow();
   });
 
   it('reparent claim (real node into ghost parent)', () => {
