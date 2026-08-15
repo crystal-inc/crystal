@@ -19,8 +19,6 @@ import {
   resolveVariableValue,
   resolvedValueToParsedLiteral,
   type Variable,
-  type VariableCollection,
-  type VariableMode,
 } from "@repo/engine/variables";
 import { AtomicError } from "../../atomic";
 import {
@@ -31,6 +29,7 @@ import {
   parseCandidateOperationBodies,
   readCandidateOperationEntries,
   readCandidateOperationEnvelopes,
+  type CandidateOperation,
   type CandidateTextDocument,
 } from "./candidateOperation";
 import {
@@ -360,6 +359,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   }
   assertCandidateReferenceOrder(envelopes, graph, resources, authority);
   const operations = parseCandidateOperationBodies(entries);
+  const finalThemeProjection = collectFinalCandidateThemeProjection(operations);
 
   const createdNodes = new Map<string, BaseNode>();
   const createdNodeHasLayout = new Map<string, boolean>();
@@ -385,10 +385,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
     availableVariables.set(path, variable);
   }
   const createdCollections = new Set<string>();
-  const createdCollectionDefinitions = new Map<string, VariableCollection>();
   const createdModes = new Set<string>();
-  const createdModeDefinitions = new Map<string, VariableMode>();
-  const candidateActiveModes = new Map<string, string>();
   const collectionItems = new Map<string, Map<string, CollectionKey>>();
   const textDocuments = new Map<string, CandidateTextDocument>();
   const rootIds: string[] = [];
@@ -987,12 +984,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           );
           const targetSnapshot = store.getResolutionSnapshot({
             ...(modeOverrides ? { modeOverrides } : {}),
-            themeProjection: {
-              modes: createdModeDefinitions,
-              collections: createdCollectionDefinitions,
-              activeModes: candidateActiveModes,
-              additionalSetIds: [...createdSets],
-            },
+            themeProjection: finalThemeProjection,
           });
           const targetValues = new Map(
             [...targetSnapshot.flatContext].map(([path, entry]) => [
@@ -1153,10 +1145,6 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         }
         createdCollections.add(operation.collection.id);
         finalCollectionModeIds.set(operation.collection.id, []);
-        createdCollectionDefinitions.set(operation.collection.id, {
-          ...operation.collection,
-          modeIds: [],
-        });
         operationNativeIds.push([operation.collection.id]);
         break;
       case "addVariableMode": {
@@ -1195,14 +1183,9 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           }
         }
         createdModes.add(operation.mode.id);
-        createdModeDefinitions.set(operation.mode.id, operation.mode);
         finalCollectionModeIds
           .get(operation.collectionId)!
           .push(operation.mode.id);
-        createdCollectionDefinitions.set(operation.collectionId, {
-          ...createdCollectionDefinitions.get(operation.collectionId)!,
-          modeIds: [...finalCollectionModeIds.get(operation.collectionId)!],
-        });
         operationNativeIds.push([operation.mode.id]);
         break;
       }
@@ -1240,7 +1223,6 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
             `Mode "${operation.modeId}" is not in collection "${operation.collectionId}"`,
           );
         }
-        candidateActiveModes.set(operation.collectionId, operation.modeId);
         operationNativeIds.push([operation.collectionId]);
         break;
       case "placeCandidateRoot":
@@ -1331,6 +1313,45 @@ function failureFrom(cause: unknown): CandidateApplyFailure {
     ),
     diagnostics: Object.freeze([Object.freeze(diagnostic)]),
   });
+}
+
+function collectFinalCandidateThemeProjection(
+  operations: readonly CandidateOperation[],
+) {
+  const modes = new Map<string, Extract<CandidateOperation, { kind: 'addVariableMode' }>['mode']>();
+  const collections = new Map<
+    string,
+    Extract<CandidateOperation, { kind: 'createVariableCollection' }>['collection'] & {
+      readonly modeIds: readonly string[];
+    }
+  >();
+  const activeModes = new Map<string, string>();
+  const additionalSetIds: string[] = [];
+  for (const operation of operations) {
+    switch (operation.kind) {
+      case 'createVariableSet':
+        additionalSetIds.push(operation.set.id);
+        break;
+      case 'createVariableCollection':
+        collections.set(operation.collection.id, { ...operation.collection, modeIds: [] });
+        break;
+      case 'addVariableMode': {
+        modes.set(operation.mode.id, operation.mode);
+        const collection = collections.get(operation.collectionId);
+        if (collection) {
+          collections.set(operation.collectionId, {
+            ...collection,
+            modeIds: [...collection.modeIds, operation.mode.id],
+          });
+        }
+        break;
+      }
+      case 'setActiveVariableMode':
+        activeModes.set(operation.collectionId, operation.modeId);
+        break;
+    }
+  }
+  return { modes, collections, activeModes, additionalSetIds };
 }
 
 function assertNeverCandidateOperation(operation: never): never {

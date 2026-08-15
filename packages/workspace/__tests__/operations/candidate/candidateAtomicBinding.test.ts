@@ -141,6 +141,46 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
     }
   });
 
+  it('validates binding against the batch-final Theme selected after the binding', async () => {
+    const workspace = await WorkspaceTesting.open({ workspaceId: 'candidate-final-theme-order' });
+    try {
+      const page = workspace.getPages()[0]!;
+      const result = await applyCandidateOperations({
+        workspace, page, resources: EMPTY_CONTEXT,
+        operations: [
+          { kind: 'insertNode', node: candidateNode('copy', 'text') },
+          { kind: 'setTextContent', nodeId: 'copy', document: { paragraphs: [{ id: 'p-1', text: 'Before' }] } },
+          { kind: 'createVariableSet', set: { id: 'set', name: 'Set' } },
+          { kind: 'setVariable', variable: { setId: 'set', path: 'copy', definition: {
+            name: 'copy', type: 'string', value: { type: 'string', source: 'After' },
+          } } },
+          { kind: 'createVariableCollection', collection: { id: 'group', name: 'Group' } },
+          { kind: 'addVariableMode', collectionId: 'group', mode: {
+            id: 'enabled', name: 'Enabled', group: 'group',
+            selectedSets: [{ setId: 'set', status: 'enabled' }],
+          } },
+          { kind: 'addVariableMode', collectionId: 'group', mode: {
+            id: 'disabled', name: 'Disabled', group: 'group',
+            selectedSets: [{ setId: 'set', status: 'disabled' }],
+          } },
+          { kind: 'setActiveVariableMode', collectionId: 'group', modeId: 'enabled' },
+          { kind: 'applyVariable', nodeId: 'copy', binding: {
+            setId: 'set', path: 'copy', target: { kind: 'text', field: 'content' },
+          } },
+          { kind: 'setActiveVariableMode', collectionId: 'group', modeId: 'disabled' },
+        ],
+      });
+
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: 'invalid-operation', operationIndex: 8 }],
+      });
+      expect(page.sceneGraph.getNode('copy')).toBeUndefined();
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
   it('applies owned String content and Boolean visibility with restorable source metadata', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: 'candidate-atomic-property-sources',
