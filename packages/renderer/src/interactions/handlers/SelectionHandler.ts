@@ -381,7 +381,16 @@ export class SelectionHandler extends BaseInputHandler {
     // moves past MIN_DRAG_THRESHOLD before that, we hand off to the marquee
     // interaction with the current selection as previousSelection (shift-drag
     // marquee-extend) and the toggle is cancelled.
-    if (event.shiftKey && hitTarget && this.clickCount === 1) {
+    //
+    // A GUARDED hit takes this branch on every press, not only the first.
+    // Shift's target is the guarded parent, and a second Shift press inside the
+    // double-click window would otherwise fall past here and be spent entering
+    // the child — which is the one thing Shift must never do.
+    if (
+      event.shiftKey &&
+      hitTarget &&
+      (this.clickCount === 1 || guarded?.guardedChild != null)
+    ) {
       this.pendingShiftToggleTarget = hitTarget;
       this.pendingShiftStartPoint = worldPoint;
       this.pendingShiftDragTargetId =
@@ -420,7 +429,18 @@ export class SelectionHandler extends BaseInputHandler {
     // loosely is what keeps those presses from consuming the pair, and what
     // makes a third rapid click hold the child instead of bouncing back out to
     // the parent.
-    if (this.clickCount >= 2 && guarded?.guardedChild) {
+    //
+    // It also requires the parent to ALREADY hold the selection, which is what
+    // a first click leaves behind — by this guard, or by the ordinary drill
+    // that bubbles to a group or an instance root. Without it an Alt press,
+    // which bypasses to the child and still advances the counter, would leave
+    // the very next ordinary click looking like the second half of a pair.
+    if (
+      this.clickCount >= 2 &&
+      guarded?.guardedChild != null &&
+      hitKey !== null &&
+      this.context.state.getSelection().targets.has(hitKey)
+    ) {
       this.pendingGuardedEntry = guarded.guardedChild;
     } else if (this.clickCount === 2 && hitTarget) {
       // Double-click: select the inner node (enters component) + handle text/path editing
