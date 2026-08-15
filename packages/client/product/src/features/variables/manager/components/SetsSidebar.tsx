@@ -7,8 +7,8 @@ import {
   useVariableSets,
   useVariableActions,
 } from '@/features/editor/core/variables';
-import { CreateTokenSetAction } from '../../shared/components/CreateTokenSetAction';
 import { TokenSetList } from '../../shared/components/TokenSetList';
+import { useCreateTokenSet } from '../../shared/hooks/useCreateTokenSet';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
 interface SetsSidebarProps {
@@ -25,6 +25,7 @@ export function SetsSidebar({
 }: SetsSidebarProps) {
   const sets = useVariableSets();
   const { addVariableSet } = useVariableActions();
+  const createSet = useCreateTokenSet(onActiveSetChange);
 
   // The list itself — cascade order, folder tree, drag reorder, selection,
   // rename and the status control — is shared with the basic panel, so the two
@@ -65,63 +66,59 @@ export function SetsSidebar({
   }
 
   return (
-    <CreateTokenSetAction onCreated={onActiveSetChange}>
-      {(openCreate) => (
-        <div
-          className='flex flex-col w-[180px] rounded-lg overflow-hidden border border-[var(--panel-separator)]'
-          style={{ background: 'var(--app-surface-bg)' }}
+    <div
+      className='flex flex-col w-[180px] rounded-lg overflow-hidden border border-[var(--panel-separator)]'
+      style={{ background: 'var(--app-surface-bg)' }}
+    >
+      {/* Sidebar header — mirrors the right-panel `Section` pattern: label
+       *  on the left, `+` action on the right, hairline below. */}
+      <div className='flex items-center justify-between px-3 py-2 border-b border-[var(--panel-separator)] shrink-0'>
+        <span className='text-section-label font-semibold text-[var(--foreground-secondary)]'>
+          Sets
+        </span>
+        <button
+          type='button'
+          onClick={createSet.open}
+          aria-label='Add set'
+          className='flex items-center justify-center w-5 h-5 rounded-md cursor-pointer text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors'
         >
-          {/* Sidebar header — mirrors the right-panel `Section` pattern: label
-           *  on the left, `+` action on the right, hairline below. */}
-          <div className='flex items-center justify-between px-3 py-2 border-b border-[var(--panel-separator)] shrink-0'>
-            <span className='text-section-label font-semibold text-[var(--foreground-secondary)]'>
-              Sets
-            </span>
-            <button
-              type='button'
-              onClick={openCreate}
-              aria-label='Add set'
-              className='flex items-center justify-center w-5 h-5 rounded-md cursor-pointer text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors'
-            >
-              <Plus size={14} />
-            </button>
-          </div>
+          <Plus size={14} />
+        </button>
+      </div>
 
-          <div className='flex-1 overflow-y-auto p-2 flex flex-col gap-0.5'>
-            <TokenSetList
-              activeSetId={activeSetId}
-              onSelectSet={onActiveSetChange}
-              onActiveSetDeleted={(remaining) =>
-                onActiveSetChange(remaining[0] ?? null)
-              }
-              visibleSetIds={visibleSetIds}
-              badge={(setId) =>
-                searchMatches
-                  ? String(searchMatches.get(setId) ?? 0)
-                  : undefined
-              }
-              // The row menu wraps only the NAME button: a ContextMenu nested
-              // inside another one's trigger is read as a submenu and never opens,
-              // which would make the status control's own "Reference only" entry
-              // unreachable here.
-              renderRowMenu={(
-                { setId, setCount, startRename, deleteSet },
-                nameButton,
-              ) => (
-                <RenameDuplicateDeleteMenu
-                  className='flex flex-1 min-w-0'
-                  onRename={startRename}
-                  onDuplicate={() => void handleDuplicate(setId)}
-                  onDelete={() => void deleteSet()}
-                  disableDelete={setCount <= 1}
-                >
-                  {nameButton}
-                </RenameDuplicateDeleteMenu>
-              )}
-            />
-          </div>
-        </div>
-      )}
-    </CreateTokenSetAction>
+      <div className='flex-1 overflow-y-auto p-2 flex flex-col gap-0.5'>
+        <TokenSetList
+          activeSetId={activeSetId}
+          onSelectSet={onActiveSetChange}
+          onActiveSetDeleted={(remaining) =>
+            onActiveSetChange(remaining[0] ?? null)
+          }
+          visibleSetIds={visibleSetIds}
+          badge={(setId) =>
+            searchMatches ? String(searchMatches.get(setId) ?? 0) : undefined
+          }
+          // The row menu wraps only the NAME button: a ContextMenu nested
+          // inside another one's trigger is read as a submenu and never opens,
+          // which would make the status control's own "Reference only" entry
+          // unreachable here.
+          renderRowMenu={(
+            { setId, setCount, startRename, deleteSet },
+            nameButton,
+          ) => (
+            <RenameDuplicateDeleteMenu
+              className='flex flex-1 min-w-0'
+              onRename={startRename}
+              onDuplicate={() => void handleDuplicate(setId)}
+              onDelete={() => void deleteSet()}
+              disableDelete={setCount <= 1}
+            >
+              {nameButton}
+            </RenameDuplicateDeleteMenu>
+          )}
+        />
+      </div>
+
+      {createSet.dialog}
+    </div>
   );
 }
