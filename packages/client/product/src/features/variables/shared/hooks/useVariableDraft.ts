@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
+import type { CreateTokenFailure } from '@repo/workspace';
 import {
   getDefaultVariableValue,
   validateVariableValue,
@@ -93,7 +94,12 @@ export interface VariableDraft {
   setDescription: (description: string) => void;
   toggleScope: (scope: VariableScope) => void;
   setUpdateConsumers: (updateConsumers: boolean) => void;
-  save: () => Promise<{ conflict?: boolean; error?: string; setId?: string }>;
+  save: () => Promise<{
+    conflict?: boolean;
+    error?: string;
+    setId?: string;
+    createFailure?: CreateTokenFailure['error'];
+  }>;
 }
 
 /**
@@ -356,6 +362,7 @@ export function useVariableDraft(
     conflict?: boolean;
     error?: string;
     setId?: string;
+    createFailure?: CreateTokenFailure['error'];
   }> => {
     if (!canSave) return {};
     setSaveError(null);
@@ -382,6 +389,17 @@ export function useVariableDraft(
         await session?.commit('Edit variable');
       } else {
         const created = await setVariable(setId, name, nextVariable);
+        if (!created.ok) {
+          const error = describeCreateTokenFailure(created);
+          setSaveError(error);
+          return {
+            conflict:
+              created.error.code === 'create-token-failed' &&
+              created.error.cause.reason === 'VariableNameConflict',
+            error,
+            createFailure: created.error,
+          };
+        }
         return { setId: created.setId };
       }
       return {};
@@ -436,4 +454,19 @@ export function useVariableDraft(
     setUpdateConsumers: setDraftUpdateConsumers,
     save,
   };
+}
+
+function describeCreateTokenFailure(failure: CreateTokenFailure): string {
+  switch (failure.error.code) {
+    case 'missing-set':
+      return 'The selected Set no longer exists';
+    case 'global-set-conflict':
+      return 'More than one Global Set exists';
+    case 'create-set-failed':
+      return 'Could not create the Global Set';
+    case 'create-token-failed':
+      return failure.error.cause.reason === 'VariableNameConflict'
+        ? 'A Token with this path already exists in the selected Set'
+        : 'Could not create Token';
+  }
 }

@@ -15,6 +15,7 @@ import { deepFreeze } from '@repo/shared';
 import type {
   Variable,
   VariableSet,
+  MaterializedVariable,
   MaterializedVariableSet,
   VariableMode,
   VariableCollection,
@@ -141,10 +142,9 @@ export function useVariableActions() {
             path,
             token: variable,
           });
-          if (!created.ok) {
-            throw new Error(`Could not create Token: ${created.error.code}`);
+          if (created.ok) {
+            propagateValueSources(doc, mutation, new Set([path]));
           }
-          propagateValueSources(doc, mutation, new Set([path]));
           return created;
         }),
 
@@ -677,22 +677,58 @@ export function useSetStatuses(): ReadonlyMap<string, SetStatus> {
   return useVariableSnapshot(selectSetStatuses);
 }
 
-/** Sets available to Token aliases/autocomplete (enabled + Reference only). */
+/**
+ * Effective Token definitions available to aliases/autocomplete. Each path
+ * appears exactly once, owned by the winning enabled or Reference-only Set in
+ * the canonical global cascade.
+ */
 export function useParticipatingVariableSets(): ReadonlyMap<
   string,
   MaterializedVariableSet
 > {
-  const sets = useVariableSets();
-  const statuses = useSetStatuses();
-  return useMemo(
-    () =>
-      new Map(
-        [...sets].filter(
-          ([setId]) => (statuses.get(setId) ?? 'enabled') !== 'disabled',
-        ),
-      ),
-    [sets, statuses],
+  return useVariableSnapshot(selectParticipatingVariableSets);
+}
+
+function selectParticipatingVariableSets(
+  store: VariableStore,
+): ReadonlyMap<string, MaterializedVariableSet> {
+  const groups = new Map<
+    string,
+    { readonly name: string; readonly variables: Map<VariableId, MaterializedVariable> }
+  >();
+  const sets = store.getSets();
+  for (const setId of store.getSetOrder()) {
+    const set = sets.get(setId);
+    if (set) groups.set(setId, { name: set.name, variables: new Map() });
+  }
+  for (const variable of store.getFlatContext().values()) {
+    if (
+      variable.id === undefined ||
+      variable.setId === undefined ||
+      variable.path === undefined
+    ) {
+      continue;
+    }
+    groups.get(variable.setId)?.variables.set(variable.id, {
+      ...variable,
+      id: variable.id,
+      setId: variable.setId,
+      path: variable.path,
+    });
+  }
+  return new Map(
+    [...groups]
+      .filter(([, group]) => group.variables.size > 0)
+      .map(([setId, group]) => [
+        setId,
+        { id: setId, name: group.name, variables: group.variables },
+      ]),
   );
+}
+
+/** Effective paths exposed by enabled Sets to direct Property pickers. */
+export function useEnabledVariablePaths(): ReadonlySet<string> {
+  return useVariableSnapshot((store) => store.getEnabledPaths());
 }
 
 export function useNodeHasUnresolvedBinding(path: string | undefined): boolean {

@@ -12,6 +12,7 @@ export {
   useSetOrder,
   useSetStatuses,
   useParticipatingVariableSets,
+  useEnabledVariablePaths,
   useNodeHasUnresolvedBinding,
   useBaseFontSize,
   type SetStatus,

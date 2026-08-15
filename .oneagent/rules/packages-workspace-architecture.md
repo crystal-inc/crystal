@@ -78,13 +78,12 @@ const doc = await WorkspaceDoc.open({
   workspaceId: 'w1',
   workspaceName: 'My workspace',
 });
-// → y-indexeddb attached, initial sync awaited, default page + default
-//   `global` variable set seeded if empty
+// → y-indexeddb attached, initial sync awaited, default page seeded if empty
 ```
 
 The sequencing guarantee is critical: **construct → attach → await sync → seed only if empty**. Never call `new WorkspaceDoc(...)` directly — the constructor is private. Seeding in the constructor would collide with persistence loading previously-saved state and cause duplicate-page accumulation on every re-entry (amplified 2× under React StrictMode). A concurrent-open coalescer ensures parallel `open()` calls on the same `workspaceId` share the same in-flight boot.
 
-A cold doc gets a default `Page 1` plus a default lowercase `global` variable set so the variable manager has somewhere to write tokens without forcing the user to create a set first. Each guard checks `size === 0` so the hot-start path (same `bootstrapIfEmpty` runs again post-sync) doesn't double-seed when state already exists.
+A cold doc gets a default `Page 1` and zero Token Sets. The first Token authored without a selected Set creates `Global` together with that Token in one workspace action, so undo removes both and redo restores both. Each seed guard checks `size === 0` so the hot-start path (same `bootstrapIfEmpty` runs again post-sync) doesn't double-seed when state already exists.
 
 Barrel exports from `./src/index.ts`:
 
