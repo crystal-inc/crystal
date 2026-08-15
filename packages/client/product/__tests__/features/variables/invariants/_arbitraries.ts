@@ -1,6 +1,5 @@
 import { fc } from '@fast-check/vitest';
-import { TOKEN_DOMAIN } from '@repo/engine/tokens';
-import type { TokenType } from '@repo/engine/tokens';
+import { TOKEN_DOMAIN, type TokenType } from '@repo/engine/tokens';
 import { getDefaultVariableValue, type Variable } from '@repo/engine/variables';
 
 /** Every concrete Token type the engine registry declares, in registry order. */

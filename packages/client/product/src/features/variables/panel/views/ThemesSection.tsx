@@ -3,7 +3,6 @@ import { Section } from '@repo/ui-kit/layout/Section';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
-import { notify } from '@repo/ui-kit/feedback/notify';
 import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
 import {
   useActiveThemes,
@@ -12,6 +11,7 @@ import {
   useVariableActions,
 } from '@/features/editor/core/variables';
 import { ManageModesModal } from '@/features/variables/modes/components/ManageModesModal';
+import { useNotifiedAction } from '../../shared/hooks';
 
 /** Sentinel for "this Theme Group has no active Theme". */
 const NO_THEME = '';
@@ -30,16 +30,9 @@ export function ThemesSection() {
   const activeThemes = useActiveThemes();
   const { selectTheme, unselectTheme, renameThemeGroup, deleteThemeGroup } =
     useVariableActions();
+  const run = useNotifiedAction();
   const [manageOpen, setManageOpen] = useState(false);
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null);
-
-  const run = async (label: string, action: () => Promise<unknown>) => {
-    try {
-      await action();
-    } catch {
-      notify(`Could not ${label}`, { error: true });
-    }
-  };
 
   return (
     <Section

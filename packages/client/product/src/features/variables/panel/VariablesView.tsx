@@ -94,12 +94,7 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
 
       {/* Tokens for the selected Set — flush, no bordered card: the type-group
        *  `Section`s carry their own subtle separators, like Pages / Layers. */}
-      <ListView
-        activeSetId={activeSetId}
-        onEditVariable={actions.startEdit}
-        onCreateVariable={(type, at) => actions.startCreate(type ?? 'color', at)}
-        actions={actions}
-      />
+      <ListView activeSetId={activeSetId} actions={actions} />
 
       {/* Edit/create popup — anchored BESIDE the panel (the anchor point comes
        *  from the trigger via `useVariableListActions`). Mounted only while

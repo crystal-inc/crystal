@@ -3,6 +3,8 @@ export { useVariablesSurface, type VariablesSurface } from './useVariablesSurfac
 export { useUsageIndex, useUsageCount } from './useUsageCount';
 export { useApplyVariable, type ApplyResult } from './useApplyVariable';
 export { useVariableListActions, type UseVariableListActions } from './useVariableListActions';
+export { useNotifiedAction } from './useNotifiedAction';
+export { useTokenSetTree } from './useTokenSetTree';
 export {
   useVariableDraft,
   computeValidationError,
