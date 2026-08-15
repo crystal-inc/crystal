@@ -4,7 +4,7 @@ import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
 import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
-  type NativeSceneResourceBundleV1,
+  type NativeSceneResourceBundleV2,
 } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 
@@ -37,7 +37,7 @@ function suffixOf(rootId: (typeof ROOT_IDS)[number]): 'a' | 'b' | 'c' {
 
 function selectionFixture(): {
   readonly snapshot: ReturnType<typeof encodeNativeSceneSnapshot>;
-  readonly bundle: NativeSceneResourceBundleV1;
+  readonly bundle: NativeSceneResourceBundleV2;
 } {
   const graph = createStandaloneSceneGraph();
   for (const rootId of ROOT_IDS) {
@@ -79,7 +79,7 @@ function selectionFixture(): {
   return {
     snapshot: encodeNativeSceneSnapshot(graph, ROOT_IDS),
     bundle: createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: ROOT_IDS.map((rootId, index) => {
         const suffix = suffixOf(rootId);
         return {
@@ -97,12 +97,12 @@ function selectionFixture(): {
         height: index + 1,
         bytes: [index + 10],
       })),
-      variableSets: ROOT_IDS.map((rootId) => {
+      tokenSets: ROOT_IDS.map((rootId) => {
         const suffix = suffixOf(rootId);
         return {
           id: `set-${suffix}`,
           name: `Set ${suffix}`,
-          variables: {
+          tokens: {
             [`theme.${suffix}`]: {
               name: `Theme ${suffix}`,
               type: 'number' as const,
@@ -111,30 +111,30 @@ function selectionFixture(): {
           },
         };
       }),
-      variableModes: ROOT_IDS.map((rootId) => {
+      themes: ROOT_IDS.map((rootId) => {
         const suffix = suffixOf(rootId);
         return {
           id: `mode-${suffix}`,
           name: `Mode ${suffix}`,
-          group: `Group ${suffix}`,
-          selectedSets: [
-            { setId: `set-${suffix}`, status: 'enabled' as const },
+          themeGroupName: `Group ${suffix}`,
+          tokenSetStatuses: [
+            { tokenSetId: `set-${suffix}`, status: 'enabled' as const },
           ],
         };
       }),
-      variableCollections: ROOT_IDS.map((rootId) => {
+      themeGroups: ROOT_IDS.map((rootId) => {
         const suffix = suffixOf(rootId);
         return {
           id: `collection-${suffix}`,
           name: `Collection ${suffix}`,
-          modeIds: [`mode-${suffix}`],
+          themeIds: [`mode-${suffix}`],
         };
       }),
-      activeVariableModes: ROOT_IDS.map((rootId) => {
+      activeThemes: ROOT_IDS.map((rootId) => {
         const suffix = suffixOf(rootId);
         return {
-          collectionId: `collection-${suffix}`,
-          modeId: `mode-${suffix}`,
+          themeGroupId: `collection-${suffix}`,
+          themeId: `mode-${suffix}`,
         };
       }),
     }),
@@ -171,7 +171,7 @@ function duplicateReferenceFixture(repeatCount: number) {
     imageId,
     snapshot: encodeNativeSceneSnapshot(graph, ['duplicate-root']),
     bundle: createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [],
       images: [
         {
@@ -182,11 +182,11 @@ function duplicateReferenceFixture(repeatCount: number) {
           bytes: [1],
         },
       ],
-      variableSets: [
+      tokenSets: [
         {
           id: 'shared-set',
           name: 'Shared',
-          variables: {
+          tokens: {
             'shared.value': {
               name: 'Value',
               type: 'number',
@@ -195,9 +195,9 @@ function duplicateReferenceFixture(repeatCount: number) {
           },
         },
       ],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     }),
   };
 }
@@ -212,15 +212,15 @@ function resourceIdentities(result: CollectedSceneResourcesV1) {
   return {
     fontIds: new Set(result.resources.fonts.map(({ id }) => id)),
     imageIds: new Set(result.resources.images.map(({ id }) => id)),
-    variableSetIds: new Set(result.resources.variableSets.map(({ id }) => id)),
+    variableSetIds: new Set(result.resources.tokenSets.map(({ id }) => id)),
     variableModeIds: new Set(
-      result.resources.variableModes.map(({ id }) => id),
+      result.resources.themes.map(({ id }) => id),
     ),
     variableCollectionIds: new Set(
-      result.resources.variableCollections.map(({ id }) => id),
+      result.resources.themeGroups.map(({ id }) => id),
     ),
-    activeModePairs: result.resources.activeVariableModes.map(
-      ({ collectionId, modeId }) => [collectionId, modeId] as const,
+    activeModePairs: result.resources.activeThemes.map(
+      ({ themeGroupId, themeId }) => [themeGroupId, themeId] as const,
     ),
   };
 }
@@ -256,7 +256,7 @@ it.prop(
   expect(forwardResult.resources.images.map(({ id }) => id)).toEqual(
     sorted(rootIds.map((rootId) => IMAGE_IDS[rootId])),
   );
-  expect(forwardResult.resources.variableSets.map(({ id }) => id)).toEqual(
+  expect(forwardResult.resources.tokenSets.map(({ id }) => id)).toEqual(
     sorted(suffixes.map((suffix) => `set-${suffix}`)),
   );
 });
@@ -281,7 +281,7 @@ it.prop([fc.integer({ min: 2, max: 16 })], { numRuns: 100 })(
       ]),
     );
     expect(result.resources.images.map(({ id }) => id)).toEqual([imageId]);
-    expect(result.resources.variableSets.map(({ id }) => id)).toEqual([
+    expect(result.resources.tokenSets.map(({ id }) => id)).toEqual([
       'shared-set',
     ]);
     expect(result.requiredResources.map(({ kind, id }) => ({ kind, id })))
@@ -342,11 +342,11 @@ it.prop(
   expectSetSubset(subset.variableSetIds, superset.variableSetIds);
   expectSetSubset(subset.variableModeIds, superset.variableModeIds);
   expectSetSubset(subset.variableCollectionIds, superset.variableCollectionIds);
-  for (const [collectionId, modeId] of subset.activeModePairs) {
+  for (const [themeGroupId, themeId] of subset.activeModePairs) {
     expect(
       superset.activeModePairs.some(
         ([candidateCollectionId, candidateModeId]) =>
-          candidateCollectionId === collectionId && candidateModeId === modeId,
+          candidateCollectionId === themeGroupId && candidateModeId === themeId,
       ),
     ).toBe(true);
   }

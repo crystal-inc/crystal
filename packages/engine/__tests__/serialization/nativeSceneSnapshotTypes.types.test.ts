@@ -18,13 +18,20 @@ import type {
  * path — the node just loses that component on export. These assertions turn
  * that class of drift into a typecheck failure.
  *
- * Every expectation is DERIVED from the live type. None of them restates a
- * field name or a field type, so the test cannot itself go stale.
+ * The Theme override component deliberately uses its canonical persistence
+ * name. Every other component stays derived from the live type.
  */
 describe('NativeSceneNodeComponentsSnapshot', () => {
-  it('carries exactly the keys of NodeComponents', () => {
-    expectTypeOf<keyof NativeSceneNodeComponentsSnapshot>().toEqualTypeOf<
-      keyof NodeComponents
+  it('carries every runtime component under its canonical wire name', () => {
+    expectTypeOf<
+      keyof Omit<NativeSceneNodeComponentsSnapshot, 'themeOverrides'>
+    >().toEqualTypeOf<
+      keyof Omit<NodeComponents, 'variableModeOverrides'>
+    >();
+    expectTypeOf<
+      NativeSceneNodeComponentsSnapshot['themeOverrides']
+    >().toEqualTypeOf<
+      NativeSceneReadonly<NodeComponents['variableModeOverrides']>
     >();
   });
 
@@ -33,9 +40,9 @@ describe('NativeSceneNodeComponentsSnapshot', () => {
       [K in keyof T]-?: undefined extends T[K] ? never : K;
     }[keyof T];
 
-    expectTypeOf<
-      RequiredKeys<NativeSceneNodeComponentsSnapshot>
-    >().toEqualTypeOf<RequiredKeys<NodeComponents>>();
+    expectTypeOf<RequiredKeys<NativeSceneNodeComponentsSnapshot>>().toEqualTypeOf<
+      RequiredKeys<NodeComponents>
+    >();
   });
 
   it('projects componentSet from its live definition rather than redeclaring it', () => {

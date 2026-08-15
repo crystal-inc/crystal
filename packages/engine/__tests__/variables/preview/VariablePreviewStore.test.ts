@@ -28,11 +28,11 @@ function createStore(previews: VariablePreviewStore) {
   const doc = new Y.Doc();
   const store = new VariableStore(
     doc,
-    doc.getMap('sets'),
-    doc.getMap('modes'),
-    doc.getMap('collections'),
-    doc.getMap('activeModes'),
-    doc.getMap('setStatuses'),
+    doc.getMap('tokenSets'),
+    doc.getMap('themes'),
+    doc.getMap('themeGroups'),
+    doc.getMap('activeThemes'),
+    doc.getMap('tokenSetStatuses'),
     Symbol('test-origin'),
     { previewStore: previews },
   );

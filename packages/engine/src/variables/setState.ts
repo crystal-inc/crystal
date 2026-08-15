@@ -12,7 +12,7 @@
 import * as Y from 'yjs';
 import { deepClone } from '../utils/clone';
 import { shallowEqual } from '../utils/equality';
-import type { SetStatus, VariableCollection, VariableMode } from './types';
+import type { ModeSetConfig, SetStatus, VariableCollection, VariableMode } from './types';
 import type { PreparedPersistedVariableRecord } from './persistedVariable';
 import {
   COLLECTION_MODE_IDS,
@@ -23,7 +23,6 @@ import {
   SYS_VERSION,
   VAR_DESCRIPTION,
   VAR_PATH,
-  VAR_SCOPES,
   VAR_TYPE,
   VAR_VALUE,
 } from './keys';
@@ -33,7 +32,6 @@ export function buildVariableYMap(variable: PreparedPersistedVariableRecord): Y.
   yVar.set(VAR_PATH, variable.path);
   yVar.set(VAR_TYPE, variable.type);
   if (variable.description !== undefined) yVar.set(VAR_DESCRIPTION, variable.description);
-  if (variable.scopes !== undefined) yVar.set(VAR_SCOPES, [...variable.scopes]);
   yVar.set(VAR_VALUE, variable.value);
   return yVar;
 }
@@ -53,10 +51,27 @@ export function patchVariableFields(yMap: Y.Map<unknown>, v: PreparedPersistedVa
     if (v.description === undefined) yMap.delete(VAR_DESCRIPTION);
     else yMap.set(VAR_DESCRIPTION, v.description);
   }
-  if (!shallowEqual(yMap.get(VAR_SCOPES), v.scopes)) {
-    if (v.scopes === undefined) yMap.delete(VAR_SCOPES);
-    else yMap.set(VAR_SCOPES, [...v.scopes]);
-  }
+}
+
+type PersistedTokenSetStatus = 'enabled' | 'reference-only' | 'disabled';
+
+export function encodePersistedSetStatus(status: SetStatus): PersistedTokenSetStatus {
+  return status === 'source' ? 'reference-only' : status;
+}
+
+export function decodePersistedSetStatus(status: unknown): SetStatus | undefined {
+  if (status === 'reference-only') return 'source';
+  if (status === 'enabled' || status === 'disabled') return status;
+  return undefined;
+}
+
+export function encodeTokenSetStatuses(
+  statuses: readonly ModeSetConfig[],
+): Array<{ readonly tokenSetId: string; readonly status: PersistedTokenSetStatus }> {
+  return statuses.map(({ setId, status }) => ({
+    tokenSetId: setId,
+    status: encodePersistedSetStatus(status),
+  }));
 }
 
 export function buildModeYMap(mode: VariableMode): Y.Map<unknown> {
@@ -65,7 +80,7 @@ export function buildModeYMap(mode: VariableMode): Y.Map<unknown> {
   yMode.set(SYS_NAME, mode.name);
   yMode.set(SYS_VERSION, 1);
   yMode.set(MODE_GROUP, mode.group);
-  yMode.set(MODE_SELECTED_SETS, deepClone(mode.selectedSets));
+  yMode.set(MODE_SELECTED_SETS, deepClone(encodeTokenSetStatuses(mode.selectedSets)));
   return yMode;
 }
 
@@ -92,7 +107,8 @@ export function writeSetStatuses(
     if (!keep.has(k)) ySetStatuses.delete(k);
   });
   for (const [k, v] of next) {
-    if (ySetStatuses.get(k) !== v) ySetStatuses.set(k, v);
+    const persisted = encodePersistedSetStatus(v);
+    if (ySetStatuses.get(k) !== persisted) ySetStatuses.set(k, persisted);
   }
 }
 

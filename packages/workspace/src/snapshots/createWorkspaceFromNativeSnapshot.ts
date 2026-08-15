@@ -4,13 +4,13 @@ import {
   decodeNativeSceneResourceBundle,
   decodeNativeSceneSnapshot,
   parseNativeSceneSnapshot,
-  type NativeSceneResourceBundleV1,
-  type NativeSceneSnapshotV3,
+  type NativeSceneResourceBundleV2,
+  type NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
 import { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import type { WorkspacePage } from '../doc/WorkspacePage';
 import { findReferences, type Variable } from '@repo/engine/variables';
-import { identityKeyedVariableSet } from './variableSetResourceShape';
+import { identityKeyedTokenSet } from './variableSetResourceShape';
 
 export interface NativeSnapshotWorkspace {
   readonly workspace: WorkspaceDoc;
@@ -27,10 +27,10 @@ export async function createWorkspaceFromNativeSnapshot(
   snapshotInput: unknown,
   resourcesInput: unknown,
 ): Promise<NativeSnapshotWorkspace> {
-  const snapshot: NativeSceneSnapshotV3 =
+  const snapshot: NativeSceneSnapshotV4 =
     parseNativeSceneSnapshot(snapshotInput);
   const decodedGraph = decodeNativeSceneSnapshot(snapshot);
-  let resources: NativeSceneResourceBundleV1;
+  let resources: NativeSceneResourceBundleV2;
   try {
     resources = decodeNativeSceneResourceBundle(resourcesInput);
     validateNativeSnapshotResourceClosure(decodedGraph, resources);
@@ -72,17 +72,17 @@ export async function createWorkspaceFromNativeSnapshot(
       for (const image of resources.images) {
         workspace.addImage(image.id, Uint8Array.from(image.bytes));
       }
-      for (const set of resources.variableSets) {
-        // A resource bundle addresses variables by PATH — identity is
+      for (const set of resources.tokenSets) {
+        // A resource bundle addresses Tokens by path — identity is
         // workspace-local and deliberately absent from the portable, content-
         // hashed wire shape. Hydration therefore allocates one fresh id per
         // path and hands the store its id-keyed record.
-        const variablesByPath = structuredClone(set.variables) as Record<
+        const variablesByPath = structuredClone(set.tokens) as Record<
           string,
           Variable
         >;
         const result = workspace.variableStore.addSet(
-          identityKeyedVariableSet(
+          identityKeyedTokenSet(
             set.id,
             set.name,
             variablesByPath,
@@ -93,29 +93,32 @@ export async function createWorkspaceFromNativeSnapshot(
         );
         if (!result.ok) {
           throw new Error(
-            `Native snapshot variable set "${set.id}" was rejected: ${result.reason}`,
+            `Native snapshot Token Set "${set.id}" was rejected: ${result.reason}`,
           );
         }
       }
-      for (const mode of resources.variableModes) {
+      for (const mode of resources.themes) {
         workspace.variableStore.addVariableMode({
           id: mode.id,
           name: mode.name,
-          group: mode.group,
-          selectedSets: mode.selectedSets.map((selected) => ({ ...selected })),
+          group: mode.themeGroupName,
+          selectedSets: mode.tokenSetStatuses.map(({ tokenSetId, status }) => ({
+            setId: tokenSetId,
+            status: status === 'reference-only' ? 'source' : status,
+          })),
         });
       }
-      for (const collection of resources.variableCollections) {
+      for (const collection of resources.themeGroups) {
         workspace.variableStore.addVariableCollection({
           id: collection.id,
           name: collection.name,
-          modeIds: [...collection.modeIds],
+          modeIds: [...collection.themeIds],
         });
       }
-      for (const active of resources.activeVariableModes) {
+      for (const active of resources.activeThemes) {
         workspace.variableStore.setActiveVariableMode(
-          active.collectionId,
-          active.modeId,
+          active.themeGroupId,
+          active.themeId,
         );
       }
     });
@@ -147,17 +150,17 @@ interface PmNodeJson {
 
 export function validateNativeSnapshotResourceClosure(
   graph: SceneGraph,
-  resources: NativeSceneResourceBundleV1,
+  resources: NativeSceneResourceBundleV2,
 ): void {
   const imageIds = new Set(resources.images.map(({ id }) => id));
   const variablePaths = new Set(
-    resources.variableSets.flatMap(({ variables }) => Object.keys(variables)),
+    resources.tokenSets.flatMap(({ tokens }) => Object.keys(tokens)),
   );
   const modesById = new Map(
-    resources.variableModes.map((mode) => [mode.id, mode]),
+    resources.themes.map((mode) => [mode.id, mode]),
   );
   const collectionsById = new Map(
-    resources.variableCollections.map((collection) => [
+    resources.themeGroups.map((collection) => [
       collection.id,
       collection,
     ]),
@@ -220,7 +223,7 @@ export function validateNativeSnapshotResourceClosure(
           `Node "${node.id}" references missing variable collection "${collectionId}"`,
         );
       }
-      if (!modesById.has(modeId) || !collection.modeIds.includes(modeId)) {
+      if (!modesById.has(modeId) || !collection.themeIds.includes(modeId)) {
         throw new Error(
           `Node "${node.id}" references missing variable mode "${modeId}"`,
         );

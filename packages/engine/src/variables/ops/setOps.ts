@@ -37,7 +37,11 @@ import {
   SYS_NAME,
   SYS_VERSION,
 } from '../keys';
-import { buildVariableYMap, writeSetStatuses } from '../setState';
+import {
+  buildVariableYMap,
+  encodeTokenSetStatuses,
+  writeSetStatuses,
+} from '../setState';
 import {
   preparePersistedVariableRecord,
   type PreparedPersistedVariableRecord,
@@ -165,7 +169,9 @@ export function removeSet(internals: VariableStoreInternals, id: string): void {
         .get(themeId)
         ?.set(
           MODE_SELECTED_SETS,
-          theme.selectedSets.filter(({ setId }) => setId !== id),
+          encodeTokenSetStatuses(
+            theme.selectedSets.filter(({ setId }) => setId !== id),
+          ),
         );
     }
     internals.ySets.delete(id);

@@ -164,7 +164,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
   },
   text('string', 'String', ['text.content'], {
     source: '',
-    standard: { dtcgType: 'string' },
+    standard: { dtcgType: 'string', disambiguation: 'crystal-type' },
   }),
   numeric('dimension', 'Dimension', [
     ...GEOMETRY_SIZE,
@@ -211,6 +211,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
   }),
   text('textCase', 'Text case', ['text.textCase'], {
     source: 'none',
+    standard: { dtcgType: 'string', disambiguation: 'crystal-type' },
     authoring: {
       kind: 'select',
       options: TEXT_CASE_OPTIONS,
@@ -219,6 +220,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
   }),
   text('textDecoration', 'Text decoration', ['text.textDecoration'], {
     source: 'none',
+    standard: { dtcgType: 'string', disambiguation: 'crystal-type' },
     authoring: {
       kind: 'select',
       options: TEXT_DECORATION_OPTIONS,
@@ -226,7 +228,10 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
     },
   }),
   text('asset', 'Asset', [], { source: '', standard: { dtcgType: 'asset' } }),
-  text('other', 'Other', [], { source: '' }),
+  text('other', 'Other', [], {
+    source: '',
+    standard: { dtcgType: 'string', disambiguation: 'crystal-type' },
+  }),
   {
     type: 'typography',
     label: 'Typography',

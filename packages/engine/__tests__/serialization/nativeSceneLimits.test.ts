@@ -27,13 +27,13 @@ function snapshotNode(id: string, parentId: string | null = null) {
 
 function emptyResources(overrides: Record<string, unknown> = {}) {
   return {
-    schemaVersion: 1 as const,
+    schemaVersion: 2 as const,
     fonts: [],
     images: [],
-    variableSets: [],
-    variableModes: [],
-    variableCollections: [],
-    activeVariableModes: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
     ...overrides,
   };
 }
@@ -63,7 +63,7 @@ describe('native scene locked limit boundaries', () => {
         snapshotNode(`node-${index}`, index === 0 ? null : 'node-0'),
     );
     const nodeSnapshot = {
-      schemaVersion: 3,
+      schemaVersion: 4,
       rootIds: ['node-0'],
       nodes: nodesAtLimit,
     };
@@ -82,14 +82,14 @@ describe('native scene locked limit boundaries', () => {
     const rootNodes = rootsAtLimit.map((id) => snapshotNode(id));
     expect(() =>
       parseNativeSceneSnapshot({
-        schemaVersion: 3,
+        schemaVersion: 4,
         nodes: rootNodes,
         rootIds: rootsAtLimit,
       }),
     ).not.toThrow();
     expect(() =>
       parseNativeSceneSnapshot({
-        schemaVersion: 3,
+        schemaVersion: 4,
         nodes: [...rootNodes, snapshotNode('root-over-limit')],
         rootIds: [...rootsAtLimit, 'root-over-limit'],
       }),
@@ -105,14 +105,14 @@ describe('native scene locked limit boundaries', () => {
     );
     expect(() =>
       parseNativeSceneSnapshot({
-        schemaVersion: 3,
+        schemaVersion: 4,
         nodes: depthNodes,
         rootIds: ['depth-0'],
       }),
     ).not.toThrow();
     expect(() =>
       parseNativeSceneSnapshot({
-        schemaVersion: 3,
+        schemaVersion: 4,
         nodes: [
           ...depthNodes,
           snapshotNode(
@@ -128,14 +128,14 @@ describe('native scene locked limit boundaries', () => {
     stringNode.name = 'x'.repeat(NATIVE_SCENE_SNAPSHOT_LIMITS.maxStringLength);
     expect(() =>
       parseNativeSceneSnapshot({
-        schemaVersion: 3,
+        schemaVersion: 4,
         nodes: [stringNode],
         rootIds: ['string'],
       }),
     ).not.toThrow();
     expect(() =>
       parseNativeSceneSnapshot({
-        schemaVersion: 3,
+        schemaVersion: 4,
         nodes: [
           {
             ...stringNode,
@@ -248,102 +248,102 @@ describe('native scene locked limit boundaries', () => {
       createNativeSceneResourceBundle(emptyResources({ images })),
     ).toThrow(/image/i);
 
-    const variableSets = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxVariableSets + 1 },
-      (_unused, index) => ({ id: `set-${index}`, name: 'Set', variables: {} }),
+    const tokenSets = Array.from(
+      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets + 1 },
+      (_unused, index) => ({ id: `set-${index}`, name: 'Set', tokens: {} }),
     );
     expect(() =>
       createNativeSceneResourceBundle(
-        emptyResources({ variableSets: variableSets.slice(0, -1) }),
+        emptyResources({ tokenSets: tokenSets.slice(0, -1) }),
       ),
     ).not.toThrow();
     expect(() =>
-      createNativeSceneResourceBundle(emptyResources({ variableSets })),
+      createNativeSceneResourceBundle(emptyResources({ tokenSets })),
     ).toThrow(/sets/i);
 
-    const variableModes = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxVariableModes + 1 },
+    const themes = Array.from(
+      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxThemes + 1 },
       (_unused, index) => ({
         id: `mode-${index}`,
         name: 'Mode',
-        group: 'Group',
-        selectedSets: [],
+        themeGroupName: 'Group',
+        tokenSetStatuses: [],
       }),
     );
     expect(() =>
       createNativeSceneResourceBundle(
-        emptyResources({ variableModes: variableModes.slice(0, -1) }),
+        emptyResources({ themes: themes.slice(0, -1) }),
       ),
     ).not.toThrow();
     expect(() =>
-      createNativeSceneResourceBundle(emptyResources({ variableModes })),
-    ).toThrow(/modes/i);
+      createNativeSceneResourceBundle(emptyResources({ themes })),
+    ).toThrow(/themes/i);
 
-    const variableCollections = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxVariableCollections + 1 },
+    const themeGroups = Array.from(
+      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxThemeGroups + 1 },
       (_unused, index) => ({
         id: `collection-${index}`,
         name: 'Collection',
-        modeIds: [],
+        themeIds: [],
       }),
     );
     expect(() =>
       createNativeSceneResourceBundle(
         emptyResources({
-          variableCollections: variableCollections.slice(0, -1),
+          themeGroups: themeGroups.slice(0, -1),
         }),
       ),
     ).not.toThrow();
     expect(() =>
-      createNativeSceneResourceBundle(emptyResources({ variableCollections })),
-    ).toThrow(/collections/i);
+      createNativeSceneResourceBundle(emptyResources({ themeGroups })),
+    ).toThrow(/groups/i);
   });
 
   it('deterministically reaches active-mode and variables-per-set limits', () => {
-    const atLimitCount = NATIVE_SCENE_RESOURCE_LIMITS.maxActiveVariableModes;
+    const atLimitCount = NATIVE_SCENE_RESOURCE_LIMITS.maxActiveThemes;
     const modes = Array.from({ length: atLimitCount }, (_unused, index) => ({
       id: `mode-${index}`,
       name: 'Mode',
-      group: 'Group',
-      selectedSets: [],
+      themeGroupName: 'Group',
+      tokenSetStatuses: [],
     }));
     const collections = Array.from(
       { length: atLimitCount },
       (_unused, index) => ({
         id: `collection-${index}`,
         name: 'Collection',
-        modeIds: [`mode-${index}`],
+        themeIds: [`mode-${index}`],
       }),
     );
     const active = Array.from(
       { length: atLimitCount + 1 },
       (_unused, index) => ({
-        collectionId: `collection-${index % atLimitCount}`,
-        modeId: `mode-${index % atLimitCount}`,
+        themeGroupId: `collection-${index % atLimitCount}`,
+        themeId: `mode-${index % atLimitCount}`,
       }),
     );
     expect(() =>
       createNativeSceneResourceBundle(
         emptyResources({
-          variableModes: modes,
-          variableCollections: collections,
-          activeVariableModes: active.slice(0, -1),
+          themes: modes,
+          themeGroups: collections,
+          activeThemes: active.slice(0, -1),
         }),
       ),
     ).not.toThrow();
     expect(() =>
       createNativeSceneResourceBundle(
         emptyResources({
-          variableModes: modes,
-          variableCollections: collections,
-          activeVariableModes: active,
+          themes: modes,
+          themeGroups: collections,
+          activeThemes: active,
         }),
       ),
     ).toThrow(/active/i);
 
     const variables = Object.fromEntries(
       Array.from(
-        { length: NATIVE_SCENE_RESOURCE_LIMITS.maxVariablesPerSet + 1 },
+        { length: NATIVE_SCENE_RESOURCE_LIMITS.maxTokensPerSet + 1 },
         (_unused, index) => [
           `variable-${index}`,
           {
@@ -357,11 +357,11 @@ describe('native scene locked limit boundaries', () => {
     expect(() =>
       createNativeSceneResourceBundle(
         emptyResources({
-          variableSets: [
+          tokenSets: [
             {
               id: 'set',
               name: 'Set',
-              variables: Object.fromEntries(
+              tokens: Object.fromEntries(
                 Object.entries(variables).slice(0, -1),
               ),
             },
@@ -372,27 +372,27 @@ describe('native scene locked limit boundaries', () => {
     expect(() =>
       createNativeSceneResourceBundle(
         emptyResources({
-          variableSets: [{ id: 'set', name: 'Set', variables }],
+          tokenSets: [{ id: 'set', name: 'Set', tokens: variables }],
         }),
       ),
-    ).toThrow(/variables/i);
+    ).toThrow(/tokens/i);
   });
 
   it('deterministically reaches selected-set and collection-mode limits', () => {
     const sets = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxVariableSets },
-      (_unused, index) => ({ id: `set-${index}`, name: 'Set', variables: {} }),
+      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets },
+      (_unused, index) => ({ id: `set-${index}`, name: 'Set', tokens: {} }),
     );
-    const selectedSets = sets.map(({ id: setId }) => ({
-      setId,
+    const tokenSetStatuses = sets.map(({ id: tokenSetId }) => ({
+      tokenSetId,
       status: 'enabled' as const,
     }));
     expect(() =>
       createNativeSceneResourceBundle(
         emptyResources({
-          variableSets: sets,
-          variableModes: [
-            { id: 'mode', name: 'Mode', group: 'Group', selectedSets },
+          tokenSets: sets,
+          themes: [
+            { id: 'mode', name: 'Mode', themeGroupName: 'Group', tokenSetStatuses },
           ],
         }),
       ),
@@ -400,35 +400,35 @@ describe('native scene locked limit boundaries', () => {
     expect(() =>
       createNativeSceneResourceBundle(
         emptyResources({
-          variableSets: sets,
-          variableModes: [
+          tokenSets: sets,
+          themes: [
             {
               id: 'mode',
               name: 'Mode',
-              group: 'Group',
-              selectedSets: [...selectedSets, selectedSets[0]!],
+              themeGroupName: 'Group',
+              tokenSetStatuses: [...tokenSetStatuses, tokenSetStatuses[0]!],
             },
           ],
         }),
       ),
-    ).toThrow(/selectedSets|entries/i);
+    ).toThrow(/tokenSetStatuses|entries/i);
 
     const modes = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxVariableModes },
+      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxThemes },
       (_unused, index) => ({
         id: `mode-${index}`,
         name: 'Mode',
-        group: 'Group',
-        selectedSets: [],
+        themeGroupName: 'Group',
+        tokenSetStatuses: [],
       }),
     );
-    const modeIds = modes.map(({ id }) => id);
+    const themeIds = modes.map(({ id }) => id);
     expect(() =>
       createNativeSceneResourceBundle(
         emptyResources({
-          variableModes: modes,
-          variableCollections: [
-            { id: 'collection', name: 'Collection', modeIds },
+          themes: modes,
+          themeGroups: [
+            { id: 'collection', name: 'Collection', themeIds },
           ],
         }),
       ),
@@ -436,17 +436,17 @@ describe('native scene locked limit boundaries', () => {
     expect(() =>
       createNativeSceneResourceBundle(
         emptyResources({
-          variableModes: modes,
-          variableCollections: [
+          themes: modes,
+          themeGroups: [
             {
               id: 'collection',
               name: 'Collection',
-              modeIds: [...modeIds, modeIds[0]!],
+              themeIds: [...themeIds, themeIds[0]!],
             },
           ],
         }),
       ),
-    ).toThrow(/modeIds|entries/i);
+    ).toThrow(/themeIds|entries/i);
   });
 
   it('deterministically reaches image dimension and pixel limits', () => {

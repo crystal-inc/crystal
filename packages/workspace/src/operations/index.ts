@@ -74,6 +74,7 @@ export {
   type FinalizeSourceImportOptions,
   type FinalizeSourceImportResult,
 } from '../import';
+export * from './tokens';
 export {
   createImportedWorkspace,
   claimImportHandoff,

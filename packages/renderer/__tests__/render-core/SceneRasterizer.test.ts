@@ -24,13 +24,13 @@ function validRequest() {
   graph.addNode(child, 'root');
   const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
   const resources = createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: [],
     images: [],
-    variableSets: [],
-    variableModes: [],
-    variableCollections: [],
-    activeVariableModes: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
   });
   return {
     materialization: {
@@ -313,7 +313,7 @@ describe('preflightSceneRasterizerRequest', () => {
   it('never accepts a shape-shifting resource proxy that changes after validation', () => {
     const request = validRequest();
     const validResources = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [{
         id: 'font',
         family: 'Shape Shift',
@@ -322,10 +322,10 @@ describe('preflightSceneRasterizerRequest', () => {
         bytes: [1, 2, 3],
       }],
       images: [],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     const shiftedFonts = [{
       ...validResources.fonts[0]!,
@@ -354,13 +354,13 @@ describe('preflightSceneRasterizerRequest', () => {
 
   it('does not trust forged decoder-limit errors thrown by hostile resource reflection', () => {
     const validResources = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [],
       images: [],
-      variableSets: [{ id: 'set', name: 'Set', variables: {} }],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [{ id: 'set', name: 'Set', tokens: {} }],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     const plausible = new NativeSceneResourceDecodeLimitError(
       'binary-resource-count',
@@ -378,7 +378,7 @@ describe('preflightSceneRasterizerRequest', () => {
     });
 
     for (const forged of [plausible, malformed]) {
-      const variables = new Proxy({}, {
+      const tokens = new Proxy({}, {
         ownKeys: () => {
           throw forged;
         },
@@ -386,7 +386,7 @@ describe('preflightSceneRasterizerRequest', () => {
       const request = validRequest();
       request.materialization.resources = {
         ...validResources,
-        variableSets: [{ ...validResources.variableSets[0]!, variables }],
+        tokenSets: [{ ...validResources.tokenSets[0]!, tokens }],
       };
 
       expect(preflightSceneRasterizerRequest(request)).toMatchObject({
@@ -399,7 +399,7 @@ describe('preflightSceneRasterizerRequest', () => {
   it('maps clone-phase candidate resource limits before allocating the crossing array', () => {
     const request = validRequest();
     const validResources = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [{
         id: 'font',
         family: 'Guarded',
@@ -408,10 +408,10 @@ describe('preflightSceneRasterizerRequest', () => {
         bytes: [1],
       }],
       images: [],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     const mutableResources = JSON.parse(JSON.stringify(validResources));
     const shifted = {
@@ -604,7 +604,7 @@ describe('preflightSceneRasterizerRequest', () => {
     graph.addNode(root);
     const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
     const resources = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [
         {
           id: 'font',
@@ -615,10 +615,10 @@ describe('preflightSceneRasterizerRequest', () => {
         },
       ],
       images: [],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     const mutableSnapshot = JSON.parse(JSON.stringify(snapshot));
     const mutableResources = JSON.parse(JSON.stringify(resources));
@@ -674,7 +674,7 @@ describe('preflightSceneRasterizerRequest', () => {
     const fontByteLength = 257;
     const imageByteLength = 263;
     request.materialization.resources = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [{
         id: 'font',
         family: 'Inter',
@@ -689,10 +689,10 @@ describe('preflightSceneRasterizerRequest', () => {
         height: 1,
         bytes: new Array(imageByteLength).fill(11),
       }],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     const NativeArray = globalThis.Array;
     const NativeUint8Array = globalThis.Uint8Array;
@@ -792,7 +792,7 @@ describe('preflightSceneRasterizerRequest', () => {
 
     const hugeBytes = validRequest();
     hugeBytes.materialization.resources = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [0, 1, 2, 3].map((index) => ({
         id: `font-${index}`,
         family: `Family ${index}`,
@@ -802,10 +802,10 @@ describe('preflightSceneRasterizerRequest', () => {
         contentHash: `sha256:${'0'.repeat(64)}`,
       })),
       images: [],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     } as never;
     expect(preflightSceneRasterizerRequest(hugeBytes)).toMatchObject({
       ok: false,
@@ -821,16 +821,16 @@ describe('preflightSceneRasterizerRequest', () => {
   it('preserves codec rejection for content hashes, duplicate ids/tuples, MIME types, and styles', () => {
     const duplicateTuple = validRequest();
     duplicateTuple.materialization.resources = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [
         { id: 'a', family: 'Inter', weight: 400, style: 'normal', bytes: [1] },
         { id: 'b', family: 'Inter', weight: 400, style: 'normal', bytes: [2] },
       ],
       images: [],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     expect(preflightSceneRasterizerRequest(duplicateTuple)).toMatchObject({
       ok: false,
@@ -839,7 +839,7 @@ describe('preflightSceneRasterizerRequest', () => {
 
     const badHash = validRequest();
     const resource = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [],
       images: [
         {
@@ -850,10 +850,10 @@ describe('preflightSceneRasterizerRequest', () => {
           bytes: [1],
         },
       ],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     const mutableResource = JSON.parse(JSON.stringify(resource));
     mutableResource.images[0].bytes[0] = 2;
@@ -886,7 +886,7 @@ describe('preflightSceneRasterizerRequest', () => {
     const duplicateIds = JSON.parse(
       JSON.stringify(
         createNativeSceneResourceBundle({
-          schemaVersion: 1,
+          schemaVersion: 2,
           fonts: [],
           images: [
             {
@@ -904,10 +904,10 @@ describe('preflightSceneRasterizerRequest', () => {
               bytes: [2],
             },
           ],
-          variableSets: [],
-          variableModes: [],
-          variableCollections: [],
-          activeVariableModes: [],
+          tokenSets: [],
+          themes: [],
+          themeGroups: [],
+          activeThemes: [],
         }),
       ),
     );

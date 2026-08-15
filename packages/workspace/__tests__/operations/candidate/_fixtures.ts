@@ -6,7 +6,7 @@ import type {
   VariableId,
   VariableSet,
 } from "@repo/engine/variables";
-import { identityKeyedVariableSet } from "../../../src/snapshots/variableSetResourceShape";
+import { identityKeyedTokenSet } from "../../../src/snapshots/variableSetResourceShape";
 import type { CandidateOperation } from "../../../src/operations/candidate/candidateOperation";
 import { createCandidateImmutableResourceContext } from "../../../src/operations/candidate/applyCandidateOperations";
 
@@ -21,7 +21,7 @@ export function variableSetFromPaths(
   name: string,
   variablesByPath: Readonly<Record<string, Variable>>,
 ): VariableSet {
-  return identityKeyedVariableSet(
+  return identityKeyedTokenSet(
     id,
     name,
     variablesByPath,
@@ -178,16 +178,16 @@ export function candidateOperationExamples(): CandidateOperation[] {
 }
 
 export const EMPTY_RESOURCE_BUNDLE = createNativeSceneResourceBundle({
-  schemaVersion: 1,
+  schemaVersion: 2,
   fonts: [],
   images: [],
-  variableSets: [],
-  variableModes: [],
-  variableCollections: [],
-  activeVariableModes: [],
+  tokenSets: [],
+  themes: [],
+  themeGroups: [],
+  activeThemes: [],
 });
 
 export const EMPTY_CONTEXT = createCandidateImmutableResourceContext({
-  snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+  snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
   resources: EMPTY_RESOURCE_BUNDLE,
 });

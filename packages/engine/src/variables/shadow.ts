@@ -1,8 +1,9 @@
 /**
  * Y.Map → POJO rebuild for variable sets / modes / collections.
  *
- * Sets hold a nested `variables: Y.Map<variableId, Y.Map>`; each variable is
- * stored with its path and plain JSON fields. Mode and collection records are flat.
+ * Token Sets hold a nested `tokens: Y.Map<tokenId, Y.Map>`; each Token is
+ * stored with its path and plain JSON fields. Theme records use canonical
+ * Theme / Theme Group field names and adapt into runtime types here.
  */
 
 import type * as Y from 'yjs';
@@ -13,7 +14,6 @@ import type {
   MaterializedVariable,
   MaterializedVariableSet,
   VariableMode,
-  ModeSetConfig,
 } from './types';
 import { persistentOrderedMapFrom } from '../collections/PersistentOrderedMap';
 import {
@@ -25,12 +25,14 @@ import {
   SYS_NAME,
 } from './keys';
 import { decodePersistedVariableRecord } from './persistedVariable';
+import { decodePersistedSetStatus } from './setState';
 import { prepareVariableCollection, prepareVariableMode } from './preparedEntities';
 import {
   assertMatchingIdentityString,
   assertValidEntityName,
   assertValidSetName,
   assertValidIdentityString,
+  VariableDataValidationError,
 } from './validation';
 
 export function rebuildSetShadow(
@@ -75,15 +77,49 @@ export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): V
   const group = yMode.get(MODE_GROUP);
   assertValidEntityName(name, 'modes.name');
   assertValidEntityName(group, 'modes.group');
+  const rawStatuses = yMode.get(MODE_SELECTED_SETS);
+  if (rawStatuses !== undefined && !Array.isArray(rawStatuses)) {
+    throw new VariableDataValidationError({
+      reason: 'InvalidRelation',
+      field: 'theme.tokenSetStatuses',
+      value: String(rawStatuses),
+    });
+  }
+  const selectedSets = (rawStatuses ?? []).map((raw, index) => {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new VariableDataValidationError({
+        reason: 'InvalidRelation',
+        field: `theme.tokenSetStatuses[${index}]`,
+        value: String(raw),
+      });
+    }
+    const record = raw as Record<string, unknown>;
+    if (
+      Object.keys(record).length !== 2 ||
+      !Object.prototype.hasOwnProperty.call(record, 'tokenSetId') ||
+      !Object.prototype.hasOwnProperty.call(record, 'status')
+    ) {
+      throw new VariableDataValidationError({
+        reason: 'InvalidRelation',
+        field: `theme.tokenSetStatuses[${index}]`,
+        value: 'unsupported fields',
+      });
+    }
+    const status = decodePersistedSetStatus(record.status);
+    if (typeof record.tokenSetId !== 'string' || status === undefined) {
+      throw new VariableDataValidationError({
+        reason: 'InvalidRelation',
+        field: `theme.tokenSetStatuses[${index}]`,
+        value: String(record.status),
+      });
+    }
+    return { setId: record.tokenSetId, status };
+  });
   return prepareVariableMode({
     id,
     name,
     group,
-    selectedSets: structuredClone(
-      yMode.get(MODE_SELECTED_SETS) === undefined
-        ? []
-        : (yMode.get(MODE_SELECTED_SETS) as ModeSetConfig[]),
-    ),
+    selectedSets,
   });
 }
 

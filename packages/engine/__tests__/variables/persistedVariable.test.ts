@@ -70,15 +70,15 @@ describe('persisted variable decoder', () => {
     }
   });
 
-  it('accepts a canonical scope applicable to the declared type', () => {
+  it('rejects the removed legacy scopes field', () => {
     const yRecord = record('number', { type: 'number', source: '1' });
     yRecord.set('scopes', ['GAP']);
-    expect(
+    expect(() =>
       decodePersistedVariableRecord(yRecord, {
         setId: 'set',
         variableId: 'var_id',
-      }).scopes,
-    ).toEqual(['GAP']);
+      }),
+    ).toThrow(PersistedVariableDecodeError);
   });
 
   it.each([
@@ -338,15 +338,15 @@ describe('persisted variable decoder', () => {
     expect(invocations).toBe(0);
   });
 
-  it('makes VariableStore shadow rebuilding fail closed on malformed v2', () => {
+  it('makes VariableStore shadow rebuilding fail closed on malformed canonical tokens', () => {
     const doc = new Y.Doc();
     const set = new Y.Map<unknown>();
     set.set('sys:id', 'set');
     set.set('sys:name', 'Set');
-    const variables = new Y.Map<Y.Map<unknown>>();
-    variables.set('var_id', record('boxShadow', { type: 'boxShadow', parts: null }, false));
-    set.set('variables', variables);
-    doc.getMap<Y.Map<unknown>>('sets').set('set', set);
+    const tokens = new Y.Map<Y.Map<unknown>>();
+    tokens.set('var_id', record('boxShadow', { type: 'boxShadow', parts: null }, false));
+    set.set('tokens', tokens);
+    doc.getMap<Y.Map<unknown>>('tokenSets').set('set', set);
 
     expect(() => rebuildSetShadow(set)).toThrow(PersistedVariableDecodeError);
   });

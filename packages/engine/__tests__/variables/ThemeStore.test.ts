@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  deserializeIntoVariableStore,
-  serializeVariableStore,
   ThemeStore,
 } from '@repo/engine/variables';
+import {
+  applyPreparedTokenStoreImport,
+  prepareTokenStoreImport,
+  serializeTokenStore,
+} from '@repo/engine/tokens';
 import { createStandaloneVariableStore } from '@repo/engine/testing';
 import { VariableStore } from '@repo/engine/variables';
 import * as Y from 'yjs';
@@ -147,9 +150,12 @@ describe('ThemeStore', () => {
     });
     themes.selectTheme('scheme', 'dark');
 
-    const serialized = JSON.parse(JSON.stringify(serializeVariableStore(source)));
+    const serialized = JSON.parse(JSON.stringify(serializeTokenStore(source)));
     const restoredVariables = createStandaloneVariableStore();
-    deserializeIntoVariableStore(restoredVariables, serialized);
+    const prepared = prepareTokenStoreImport(restoredVariables, serialized, 'replace');
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) throw new Error(prepared.diagnostics[0]?.message);
+    expect(applyPreparedTokenStoreImport(restoredVariables, prepared.value)).toEqual({ ok: true });
     const restored = new ThemeStore(restoredVariables);
 
     expect(restored.getGroups()).toEqual(themes.getGroups());
@@ -182,14 +188,14 @@ describe('ThemeStore', () => {
 
   it('fails closed when persisted active Theme membership names the wrong Group', () => {
     const ydoc = new Y.Doc();
-    const activeModes = ydoc.getMap<string>('activeModes');
+    const activeModes = ydoc.getMap<string>('activeThemes');
     const variables = new VariableStore(
       ydoc,
-      ydoc.getMap('sets'),
-      ydoc.getMap('modes'),
-      ydoc.getMap('collections'),
+      ydoc.getMap('tokenSets'),
+      ydoc.getMap('themes'),
+      ydoc.getMap('themeGroups'),
       activeModes,
-      ydoc.getMap('setStatuses'),
+      ydoc.getMap('tokenSetStatuses'),
       { kind: 'test' },
     );
     variables.addSet({ id: 'set', name: 'Set', variables: {} });

@@ -17,9 +17,9 @@ import type {
   VariablePathResult,
 } from './types';
 import { VariableDataValidationError } from './validation';
-import { isSetStatus } from './preparedEntities';
 import { allocateVariableIds } from './identity';
 import { SET_VARIABLES } from './keys';
+import { decodePersistedSetStatus } from './setState';
 import type * as Y from 'yjs';
 import type { VariableStoreInternals } from './variableStoreInternals';
 import { deriveActiveThemeSetStatuses } from './themeStatus';
@@ -138,13 +138,14 @@ export function getSetStatus(internals: VariableStoreInternals, id: string): Set
 }
 
 export function getManualSetStatus(internals: VariableStoreInternals, id: string): SetStatus {
-  const status = internals.ySetStatuses.get(id);
-  if (status === undefined) return 'enabled';
-  if (!isSetStatus(status)) {
+  const rawStatus = internals.ySetStatuses.get(id);
+  if (rawStatus === undefined) return 'enabled';
+  const status = decodePersistedSetStatus(rawStatus);
+  if (status === undefined) {
     throw new VariableDataValidationError({
       reason: 'InvalidRelation',
       field: 'setStatuses.status',
-      value: String(status),
+      value: String(rawStatus),
     });
   }
   return status;

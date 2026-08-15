@@ -12,11 +12,11 @@ function freshStore() {
   const ydoc = new Y.Doc();
   return new VariableStore(
     ydoc,
-    ydoc.getMap('sets'),
-    ydoc.getMap('modes'),
-    ydoc.getMap('collections'),
-    ydoc.getMap('activeModes'),
-    ydoc.getMap('setStatuses'),
+    ydoc.getMap('tokenSets'),
+    ydoc.getMap('themes'),
+    ydoc.getMap('themeGroups'),
+    ydoc.getMap('activeThemes'),
+    ydoc.getMap('tokenSetStatuses'),
     Symbol('token-set-cascade-test'),
   );
 }

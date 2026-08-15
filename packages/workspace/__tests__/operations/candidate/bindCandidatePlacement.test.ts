@@ -127,13 +127,13 @@ beforeEach(() => {
 });
 
 const EMPTY_RESOURCES = createNativeSceneResourceBundle({
-  schemaVersion: 1,
+  schemaVersion: 2,
   fonts: [],
   images: [],
-  variableSets: [],
-  variableModes: [],
-  variableCollections: [],
-  activeVariableModes: [],
+  tokenSets: [],
+  themes: [],
+  themeGroups: [],
+  activeThemes: [],
 });
 
 const EFFECTIVE_SOURCE_HASH = hashCanonicalJsonValue({
@@ -599,7 +599,7 @@ describe('bindCandidatePlacement', () => {
         frozenResources: EMPTY_RESOURCES,
       };
       const otherSnapshotHash = hashNativeSceneSnapshot({
-        schemaVersion: 1,
+        schemaVersion: 4,
         nodes: [],
         rootIds: [],
       });

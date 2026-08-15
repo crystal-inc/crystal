@@ -27,12 +27,12 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
         workspace.variableStore.addSet(variableSetFromPaths('existing', 'Existing', { copy: definition }));
         workspace.variableStore.setTokenSetStatus('existing', manualStatus);
         const resources = createCandidateImmutableResourceContext({
-          snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+          snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
           resources: createNativeSceneResourceBundle({
-            schemaVersion: 1,
+            schemaVersion: 2,
             fonts: [], images: [],
-            variableSets: [{ id: 'existing', name: 'Existing', variables: { copy: definition } }],
-            variableModes: [], variableCollections: [], activeVariableModes: [],
+            tokenSets: [{ id: 'existing', name: 'Existing', tokens: { copy: definition } }],
+            themes: [], themeGroups: [], activeThemes: [],
           }),
         });
         const result = await applyCandidateOperations({

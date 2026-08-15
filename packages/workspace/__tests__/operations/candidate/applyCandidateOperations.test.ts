@@ -354,16 +354,16 @@ describe('applyCandidateOperations', () => {
       'reference-only',
     );
     const resources = createCandidateImmutableResourceContext({
-      snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+      snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
       resources: createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [],
         images: [],
-        variableSets: [
+        tokenSets: [
           {
             id: 'frozen-dimensions',
             name: 'dimensions',
-            variables: {
+            tokens: {
               'layout.width': {
                 name: 'layout.width',
                 type: 'dimension',
@@ -372,9 +372,9 @@ describe('applyCandidateOperations', () => {
             },
           },
         ],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       }),
     });
     const before = Y.encodeStateAsUpdate(workspace.ydoc);
@@ -576,7 +576,7 @@ describe('applyCandidateOperations', () => {
     });
     const page = workspace.getPages()[0]!;
     const resourceBundle = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [
         {
           id: 'font-inter',
@@ -595,11 +595,11 @@ describe('applyCandidateOperations', () => {
           bytes: [137, 80, 78, 71],
         },
       ],
-      variableSets: [
+      tokenSets: [
         {
           id: 'frozen-vars',
           name: 'frozen',
-          variables: {
+          tokens: {
             'type.family': {
               name: 'type.family',
               type: 'fontFamily',
@@ -608,9 +608,9 @@ describe('applyCandidateOperations', () => {
           },
         },
       ],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     workspace.addFont({
       id: 'font-inter',
@@ -630,7 +630,7 @@ describe('applyCandidateOperations', () => {
       }),
     );
     const resources = createCandidateImmutableResourceContext({
-      snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+      snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
       resources: resourceBundle,
     });
 
@@ -795,16 +795,16 @@ describe('applyCandidateOperations', () => {
       }),
     );
     const resources = createCandidateImmutableResourceContext({
-      snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+      snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
       resources: createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [],
         images: [],
-        variableSets: [
+        tokenSets: [
           {
             id: 'frozen-vars',
             name: 'frozen',
-            variables: {
+            tokens: {
               'type.family': {
                 name: 'type.family',
                 type: 'fontFamily',
@@ -813,9 +813,9 @@ describe('applyCandidateOperations', () => {
             },
           },
         ],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       }),
     });
     const result = await applyCandidateOperations({

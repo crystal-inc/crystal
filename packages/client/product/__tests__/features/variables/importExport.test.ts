@@ -36,4 +36,30 @@ describe('variable import replacement preflight', () => {
     expect(listener).not.toHaveBeenCalled();
     await doc.destroy();
   });
+
+  it('accepts only the canonical Token schema and replaces in one undo entry', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `tokens-import-${crypto.randomUUID()}`,
+    });
+    addTestSet(doc.variableStore, { id: 'existing', name: 'Existing', variables: {} });
+    const beforeUndo = doc.undo.undoStackLength;
+    const file = new File([JSON.stringify({
+      kind: 'crystal-token-store',
+      schemaVersion: 1,
+      tokens: {},
+      tokenSets: { imported: { id: 'imported', name: 'Imported' } },
+      themes: {},
+      themeGroups: {},
+      activeThemes: {},
+      tokenSetOrder: ['imported'],
+      tokenSetStatuses: { imported: 'enabled' },
+    })], 'tokens.crystal.json', { type: 'application/json' });
+
+    const result = await importVariables(doc, file);
+
+    expect(result).toEqual({ ok: true, report: { skipped: [], migrated: [] } });
+    expect(doc.variableStore.getSetOrder()).toEqual(['imported']);
+    expect(doc.undo.undoStackLength).toBe(beforeUndo + 1);
+    await doc.destroy();
+  });
 });

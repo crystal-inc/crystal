@@ -36,11 +36,11 @@ interface VariableStoreOptions {
 
 function freshStore(options?: VariableStoreOptions) {
   const ydoc = new Y.Doc();
-  const ySets = ydoc.getMap<Y.Map<unknown>>('sets');
-  const yModes = ydoc.getMap<Y.Map<unknown>>('modes');
-  const yCollections = ydoc.getMap<Y.Map<unknown>>('collections');
-  const yActiveModes = ydoc.getMap<string>('activeModes');
-  const ySetStatuses = ydoc.getMap<string>('setStatuses');
+  const ySets = ydoc.getMap<Y.Map<unknown>>('tokenSets');
+  const yModes = ydoc.getMap<Y.Map<unknown>>('themes');
+  const yCollections = ydoc.getMap<Y.Map<unknown>>('themeGroups');
+  const yActiveModes = ydoc.getMap<string>('activeThemes');
+  const ySetStatuses = ydoc.getMap<string>('tokenSetStatuses');
   const store = Reflect.construct(VariableStore, [
     ydoc,
     ySets,
@@ -101,19 +101,19 @@ describe('VariableStore canonical preparation', () => {
     ['collection invalid name', 'collection-id', 'collection-id', 'bad/name', undefined],
   ])('fails closed on remote %s data', (label, rootId, embeddedId, name, group) => {
     const ydoc = new Y.Doc();
-    const ySets = ydoc.getMap<Y.Map<unknown>>('sets');
-    const yModes = ydoc.getMap<Y.Map<unknown>>('modes');
-    const yCollections = ydoc.getMap<Y.Map<unknown>>('collections');
+    const ySets = ydoc.getMap<Y.Map<unknown>>('tokenSets');
+    const yModes = ydoc.getMap<Y.Map<unknown>>('themes');
+    const yCollections = ydoc.getMap<Y.Map<unknown>>('themeGroups');
     const record = new Y.Map<unknown>();
     record.set(SYS_ID, embeddedId);
     if (name !== undefined) record.set(SYS_NAME, name);
     if (label.startsWith('set')) record.set(SET_VARIABLES, new Y.Map());
     if (label.startsWith('mode')) {
-      record.set('group', group);
-      record.set('selectedSets', []);
+      record.set('themeGroupName', group);
+      record.set('tokenSetStatuses', []);
       yModes.set(rootId, record);
     } else if (label.startsWith('collection')) {
-      record.set('modeIds', []);
+      record.set('themeIds', []);
       yCollections.set(rootId, record);
     } else {
       ySets.set(rootId, record);
@@ -126,8 +126,8 @@ describe('VariableStore canonical preparation', () => {
         ySets,
         yModes,
         yCollections,
-        ydoc.getMap<string>('activeModes'),
-        ydoc.getMap<string>('setStatuses'),
+        ydoc.getMap<string>('activeThemes'),
+        ydoc.getMap<string>('tokenSetStatuses'),
         Symbol('test'),
       ]);
     } catch (error) {
@@ -496,7 +496,9 @@ describe('VariableStore canonical preparation', () => {
     expect(store.getVariableMode('mode')?.selectedSets).toEqual([
       { setId: 'set', status: 'enabled' },
     ]);
-    expect(yModes.get('mode')?.get('selectedSets')).toEqual([{ setId: 'set', status: 'enabled' }]);
+    expect(yModes.get('mode')?.get('tokenSetStatuses')).toEqual([
+      { tokenSetId: 'set', status: 'enabled' },
+    ]);
   });
 
   it('update mode clones selectedSets without freezing caller-owned input', () => {
@@ -522,7 +524,9 @@ describe('VariableStore canonical preparation', () => {
     expect(store.getVariableMode('mode')?.selectedSets).toEqual([
       { setId: 'set', status: 'source' },
     ]);
-    expect(yModes.get('mode')?.get('selectedSets')).toEqual([{ setId: 'set', status: 'source' }]);
+    expect(yModes.get('mode')?.get('tokenSetStatuses')).toEqual([
+      { tokenSetId: 'set', status: 'reference-only' },
+    ]);
   });
 
   it('import mode clones selectedSets without freezing the serialized input', () => {
@@ -555,7 +559,9 @@ describe('VariableStore canonical preparation', () => {
     expect(store.getVariableMode('mode')?.selectedSets).toEqual([
       { setId: 'set', status: 'enabled' },
     ]);
-    expect(yModes.get('mode')?.get('selectedSets')).toEqual([{ setId: 'set', status: 'enabled' }]);
+    expect(yModes.get('mode')?.get('tokenSetStatuses')).toEqual([
+      { tokenSetId: 'set', status: 'enabled' },
+    ]);
   });
 
   it.each([
@@ -704,13 +710,12 @@ describe('VariableStore canonical preparation', () => {
   it.each([
     ['unknown', 'number', ['NOT_A_SCOPE']],
     ['inapplicable', 'number', ['ALL_FILLS']],
-  ])('rejects %s variable scopes through the canonical decoder', (_case, type, scopes) => {
-    const { ydoc, store } = freshStore();
-    const before = stateOf(ydoc);
+  ])('does not persist removed %s variable scopes', (_case, type, scopes) => {
+    const { ySets, store } = freshStore();
     const listener = vi.fn();
     store.subscribe(listener);
 
-    expect(() =>
+    expect(
       store.addSet({
         id: 'set',
         name: 'Set',
@@ -722,10 +727,14 @@ describe('VariableStore canonical preparation', () => {
           },
         },
       }),
-    ).toThrow(PersistedVariableDecodeError);
+    ).toEqual({ ok: true, setId: 'set' });
 
-    expect(stateOf(ydoc)).toEqual(before);
-    expect(listener).not.toHaveBeenCalled();
+    expect(store.getVariable('variable' as VariableId)?.scopes).toBeUndefined();
+    const raw = (ySets.get('set')?.get('tokens') as Y.Map<Y.Map<unknown>>).get(
+      'variable',
+    );
+    expect(raw?.has('scopes')).toBe(false);
+    expect(listener).toHaveBeenCalledOnce();
   });
 
   it('keeps valid hostile identity strings such as __proto__ safe', () => {
@@ -1729,7 +1738,7 @@ describe('VariableStore immutable ownership views', () => {
 
   it('keeps observer work constant for variable-level deltas in a 100k-variable set', () => {
     const ydoc = new Y.Doc();
-    const ySets = ydoc.getMap<Y.Map<unknown>>('sets');
+    const ySets = ydoc.getMap<Y.Map<unknown>>('tokenSets');
     const ySet = new Y.Map<unknown>();
     const yVariables = new Y.Map<Y.Map<unknown>>();
     ySet.set(SYS_ID, 'large');
@@ -1750,15 +1759,15 @@ describe('VariableStore immutable ownership views', () => {
     });
 
     const work = vi.fn();
-    const yModes = ydoc.getMap<Y.Map<unknown>>('modes');
-    const yCollections = ydoc.getMap<Y.Map<unknown>>('collections');
+    const yModes = ydoc.getMap<Y.Map<unknown>>('themes');
+    const yCollections = ydoc.getMap<Y.Map<unknown>>('themeGroups');
     const store = Reflect.construct(VariableStore, [
       ydoc,
       ySets,
       yModes,
       yCollections,
-      ydoc.getMap<string>('activeModes'),
-      ydoc.getMap<string>('setStatuses'),
+      ydoc.getMap<string>('activeThemes'),
+      ydoc.getMap<string>('tokenSetStatuses'),
       Symbol('test'),
       { onVariableStoreWork: work },
     ]) as VariableStore;

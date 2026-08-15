@@ -70,9 +70,9 @@ function response(): GenerateDevDesignResult {
         },
       },
     ],
-    snapshot: { schemaVersion: 1, nodes: [], rootIds: [] },
+    snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
     resources: createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [
         {
           id: 'frontier-dev-inter-400-normal',
@@ -83,10 +83,10 @@ function response(): GenerateDevDesignResult {
         },
       ],
       images: [],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     }),
   }
 }

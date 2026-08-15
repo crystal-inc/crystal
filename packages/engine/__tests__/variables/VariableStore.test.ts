@@ -8,11 +8,11 @@ const ORIGIN = Symbol('test');
 
 function freshStore() {
   const ydoc = new Y.Doc();
-  const ySets = ydoc.getMap<Y.Map<unknown>>('sets');
-  const yModes = ydoc.getMap<Y.Map<unknown>>('modes');
-  const yCollections = ydoc.getMap<Y.Map<unknown>>('collections');
-  const yActiveModes = ydoc.getMap<string>('activeModes');
-  const ySetStatuses = ydoc.getMap<string>('setStatuses');
+  const ySets = ydoc.getMap<Y.Map<unknown>>('tokenSets');
+  const yModes = ydoc.getMap<Y.Map<unknown>>('themes');
+  const yCollections = ydoc.getMap<Y.Map<unknown>>('themeGroups');
+  const yActiveModes = ydoc.getMap<string>('activeThemes');
+  const ySetStatuses = ydoc.getMap<string>('tokenSetStatuses');
   const store = new VariableStore(
     ydoc,
     ySets,
@@ -62,7 +62,7 @@ describe('VariableStore', () => {
       const { store, ySetStatuses } = freshStore();
       store.addSet({ id: 's1', name: 'Base', variables: {} });
       store.setSetStatus('s1', 'source');
-      expect(ySetStatuses.get('s1')).toBe('source');
+      expect(ySetStatuses.get('s1')).toBe('reference-only');
       store.removeSet('s1');
       expect(store.getSet('s1')).toBeUndefined();
       expect(ySetStatuses.get('s1')).toBeUndefined();
