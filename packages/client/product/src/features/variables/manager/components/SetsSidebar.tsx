@@ -87,7 +87,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
         <TokenSetList
           activeSetId={activeSetId}
           onSelectSet={onActiveSetChange}
-          onDeleted={(remaining) => onActiveSetChange(remaining[0] ?? null)}
+          onActiveSetDeleted={(remaining) => onActiveSetChange(remaining[0] ?? null)}
           visibleSetIds={visibleSetIds}
           badge={(setId) =>
             searchMatches ? String(searchMatches.get(setId) ?? 0) : undefined

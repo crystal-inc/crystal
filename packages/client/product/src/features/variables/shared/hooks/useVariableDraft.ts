@@ -120,11 +120,11 @@ export function useVariableDraft(
   const resolutionError = !isEditMode
     ? null
     : existingLookup.kind === 'VariableLocationConflict'
-      ? 'The selected variable has conflicting locations. Resolve the conflict before editing.'
+      ? 'The selected Token has conflicting locations. Resolve the conflict before editing.'
       : existingLookup.kind === 'Missing'
-        ? 'The selected variable was removed or replaced.'
+        ? 'The selected Token was removed or replaced.'
         : !hasExpectedLocation
-          ? 'The selected variable moved while this editor was open.'
+          ? 'The selected Token moved while this editor was open.'
           : null;
 
   const [createType, setCreateType] = useState<VariableType>(

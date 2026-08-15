@@ -68,7 +68,7 @@ export function ThemesSection() {
                 name={group.name}
                 onCommit={async (next) => {
                   if (next && next !== group.name) {
-                    await runNotifiedAction('rename theme group', () =>
+                    await runNotifiedAction('rename the Theme Group', () =>
                       renameThemeGroup(group.id, next),
                     );
                   }
@@ -100,7 +100,7 @@ export function ThemesSection() {
                   <ContextMenu.Item
                     destructive
                     onSelect={() =>
-                      void runNotifiedAction('delete theme group', () =>
+                      void runNotifiedAction('delete the Theme Group', () =>
                         deleteThemeGroup(group.id),
                       )
                     }
@@ -113,7 +113,7 @@ export function ThemesSection() {
               <Select
                 value={activeThemes.get(group.id) ?? NO_THEME}
                 onChange={(next) =>
-                  void runNotifiedAction('switch theme', () =>
+                  void runNotifiedAction('switch Theme', () =>
                     next === NO_THEME
                       ? unselectTheme(group.id)
                       : selectTheme(group.id, next),
