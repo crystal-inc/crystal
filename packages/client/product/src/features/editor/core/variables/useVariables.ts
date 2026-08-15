@@ -377,9 +377,13 @@ export function useVariableActions() {
        * so nothing is rewritten — but the cascade owner may change, so every
        * consumer of the path is re-evaluated in the same atomic action.
        */
-      moveVariableToSet: (fromSetId: string, path: string, toSetId: string) =>
-        transact(`Move ${path}`, (store, mutation) => {
-          if (fromSetId === toSetId) return freezePublicResult({ ok: true as const });
+      moveVariableToSet: (fromSetId: string, path: string, toSetId: string) => {
+        // Moving a Token to the Set it is already in is nothing at all, so the
+        // labeled action is never opened rather than opened and left empty.
+        if (fromSetId === toSetId) {
+          return Promise.resolve(freezePublicResult({ ok: true as const }));
+        }
+        return transact(`Move ${path}`, (store, mutation) => {
           const variableId = requireVariableId(store, fromSetId, path);
           const moved = store.moveVariable({
             variableId,
@@ -389,7 +393,8 @@ export function useVariableActions() {
           if (!moved.ok) throw new VariableMoveError(moved);
           propagateValueSources(doc, mutation, new Set([path]));
           return freezePublicResult({ ok: true as const });
-        }),
+        });
+      },
 
       duplicateVariableGroup: (setId: string, prefix: string) =>
         transact(`Duplicate group ${prefix}`, (store) => {

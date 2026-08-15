@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import type { VariableId, VariableType } from '@repo/engine/variables';
 import { useVariableActions } from '@/features/editor/core/variables';
 import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
-import { runNotifiedAction } from '../domain/runNotifiedAction';
+import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
 /**
  * Cohesive "variable list actions" unit scoped to an active set. Bundles the

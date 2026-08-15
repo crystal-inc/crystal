@@ -1,70 +1,39 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
-  LocalIdentity,
-  Project,
   ProjectId,
-  Team,
-  TeamId,
-  UserId,
   Workspace,
-  WorkspaceCatalog,
   WorkspaceId,
   WorkspaceLocation,
-  WorkspaceSummary,
 } from '@repo/workspace';
 import { workspaceDbName } from '@repo/workspace';
 import {
   createWorkspace,
   registerImportedWorkspace,
 } from '@/features/workspace-catalog';
+import {
+  createFakeWorkspaceCatalog,
+  fakeTeamId,
+  fakeUserId,
+} from './_fakeCatalog';
 
-const userId = 'local-user' as UserId;
-const teamId = 'current-team' as TeamId;
+const userId = fakeUserId;
+const teamId = fakeTeamId;
 const projectId = 'website-project' as ProjectId;
-const identity: LocalIdentity = { userId };
-const team: Team = {
-  id: teamId,
-  name: 'Default',
-  createdBy: userId,
-  createdAt: 1,
-  updatedAt: 1,
-};
 const createdWorkspaceIds = new Set<string>();
 
+/**
+ * The shared fake, plus the one thing only this suite needs: a record of the
+ * workspaces it created, so `afterEach` can delete their IndexedDB databases.
+ */
 function makeCatalog() {
-  const workspaces: Workspace[] = [];
-  const catalog: WorkspaceCatalog = {
-    previews: {} as WorkspaceCatalog['previews'],
-    getLocalIdentity: vi.fn(async () => identity),
-    getCurrentTeam: vi.fn(async () => team),
-    listTeams: vi.fn(async () => [team]),
-    setCurrentTeam: vi.fn(async () => ({ ok: true as const, team })),
-    listProjects: vi.fn(async (): Promise<readonly Project[]> => []),
-    listWorkspaces: vi.fn(async (): Promise<readonly WorkspaceSummary[]> => []),
-    createProject: vi.fn(),
-    createWorkspace: vi.fn(async (input): Promise<Workspace> => {
-      const workspace: Workspace = {
-        ...input,
-        sortKey: 'a',
-        thumbnail: null,
-        createdBy: input.actorId,
-        updatedBy: input.actorId,
-        createdAt: input.at,
-        updatedAt: input.at,
-        trashedAt: null,
-      };
-      workspaces.push(workspace);
-      createdWorkspaceIds.add(workspace.id);
-      return workspace;
-    }),
-    renameWorkspace: vi.fn(),
-    moveWorkspace: vi.fn(),
-    trashWorkspace: vi.fn(),
-    recordVisit: vi.fn(),
-    subscribe: vi.fn(() => () => undefined),
-    destroy: vi.fn(),
-  };
-  return { catalog, workspaces };
+  const fake = createFakeWorkspaceCatalog();
+  const create = fake.catalog.createWorkspace;
+  fake.catalog.createWorkspace = vi.fn(async (input): Promise<Workspace> => {
+    const workspace = await create(input);
+    createdWorkspaceIds.add(workspace.id);
+    return workspace;
+  });
+  return fake;
 }
 
 async function deleteDatabase(name: string): Promise<void> {

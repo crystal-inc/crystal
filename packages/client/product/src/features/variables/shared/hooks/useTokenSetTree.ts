@@ -7,7 +7,7 @@ import {
 import { useSetsDrag } from './useSetsDrag';
 import { buildSetsTree, type SetsTreeNode } from '../setsTree';
 import { hasCollapsedAncestor } from '../domain/pathUtils';
-import { runNotifiedAction } from '../domain/runNotifiedAction';
+import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
 interface UseTokenSetTreeOptions {
   /** When provided, only Sets whose id is a key are listed. */

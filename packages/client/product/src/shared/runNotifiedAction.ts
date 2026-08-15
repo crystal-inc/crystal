@@ -1,12 +1,15 @@
 import { notify } from '@repo/ui-kit/feedback/notify';
 
 /**
- * Run one canonical workspace action and report its failure to the user.
+ * Run one workspace action and report its failure to the user.
  *
- * Every Token surface drives the same commands, so every surface needs the same
- * "await it, and if it rejects say so once" shape. Returning whether it
- * succeeded lets a caller keep its follow-up (select the new Set, close the
- * rename input) on the success path without re-catching.
+ * Any surface driving a canonical command needs the same "await it, and if it
+ * rejects say so once" shape. Returning whether it succeeded lets a caller keep
+ * its follow-up (select the new Set, close the rename input) on the success
+ * path without re-catching.
+ *
+ * Lives here rather than in a feature: it carries no domain of its own, and
+ * "run an action, notify on failure" is a kind of thing, not a Tokens thing.
  *
  * A plain function rather than a hook: it closes over nothing, so it is already
  * reference-stable, and a hook would confine it to components for no gain.

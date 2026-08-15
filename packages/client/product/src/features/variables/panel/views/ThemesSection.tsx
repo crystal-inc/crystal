@@ -10,7 +10,7 @@ import {
   useVariableActions,
 } from '@/features/editor/core/variables';
 import { ManageModesModal } from '@/features/variables/modes/components/ManageModesModal';
-import { runNotifiedAction } from '../../shared/domain/runNotifiedAction';
+import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
 /** Sentinel for "this Theme Group has no active Theme". */
 const NO_THEME = '';
