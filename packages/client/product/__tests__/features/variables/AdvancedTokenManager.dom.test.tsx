@@ -113,6 +113,43 @@ describe('advanced Token manager — the shared registry catalog', () => {
   });
 });
 
+describe('advanced Token manager — Token Set commands', () => {
+  /**
+   * §10.4: "Both surfaces operate on the same TokenStore commands." Set
+   * duplicate had no command, so this surface cloned the record inline and
+   * kept every Token's LIVE identity — which the Store rejects, so duplicating
+   * any non-empty Set produced a toast and nothing else.
+   */
+  it('duplicates a non-empty Token Set through the canonical command', async () => {
+    const { user, doc } = await renderManager();
+
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: screen.getByRole('button', { name: 'core' }),
+    });
+    await user.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
+
+    await waitFor(() =>
+      expect(
+        [...doc.variableStore.getSets().values()].map((set) => set.name),
+      ).toEqual(['core', 'core copy']),
+    );
+
+    const copy = [...doc.variableStore.getSets().values()].find(
+      (set) => set.name === 'core copy',
+    );
+    // Every Token came along, under a fresh identity in the new Set.
+    expect(
+      [...(copy?.variables.values() ?? [])].map((token) => token.path).sort(),
+    ).toEqual(['color.brand', 'text.case', 'type.body']);
+    for (const token of copy?.variables.values() ?? []) {
+      expect(token.setId).toBe(copy?.id);
+    }
+    // And the copy becomes the Set the workbench is showing.
+    expect(screen.getByRole('button', { name: 'core copy' })).toBeTruthy();
+  });
+});
+
 describe('advanced Token manager — composite value editors', () => {
   /**
    * §9: "Typography preserves line-height and letter-spacing units and includes
