@@ -559,6 +559,58 @@ describe('canonical TokenStore persistence', () => {
     });
   });
 
+  it('rejects a malformed Crystal tokenId instead of silently generating a new identity', () => {
+    const source = createStandaloneVariableStore();
+    source.addSet({
+      id: 'set',
+      name: 'Standard',
+      variables: {
+        token: {
+          id: 'token' as VariableId,
+          setId: 'set',
+          path: 'metric.value',
+          name: 'metric.value',
+          type: 'number',
+          value: { type: 'number', source: '12' },
+          scopes: [],
+        },
+      },
+    });
+    for (const tokenId of [42, '', '\uD800']) {
+      const standard = structuredClone(serializeTokenStoreToStandard(source));
+      const metadata = standardEntryAt(
+        standard.tokenSets.set!.tokens,
+        ['metric', 'value'],
+      ).$extensions![CRYSTAL_TOKEN_EXTENSION_KEY]!;
+      Object.assign(metadata, { tokenId });
+
+      expect(
+        prepareStandardTokenStoreImport(
+          createStandaloneVariableStore(),
+          standard,
+          'replace',
+        ),
+      ).toEqual({
+        ok: false,
+        diagnostics: expect.arrayContaining([
+          expect.objectContaining({
+            code: 'invalid-id',
+            path: [
+              'tokenSets',
+              'set',
+              'tokens',
+              'metric',
+              'value',
+              '$extensions',
+              CRYSTAL_TOKEN_EXTENSION_KEY,
+              'tokenId',
+            ],
+          }),
+        ]),
+      });
+    }
+  });
+
   it('returns structured diagnostics for hostile native and standard inputs', () => {
     const hostile = new Proxy(Object.create(null) as Record<string, unknown>, {
       getPrototypeOf: () => {
