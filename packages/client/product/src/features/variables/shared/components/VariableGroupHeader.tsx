@@ -36,7 +36,7 @@ export function VariableGroupHeader({
         type="button"
         className="p-1 rounded hover:bg-[var(--panel-input-bg)] text-[var(--foreground-muted)] opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
         onClick={(e) => onAdd(e)}
-        aria-label={`Add ${label} variable`}
+        aria-label={`Add ${label} token`}
       >
         <Plus size={12} />
       </button>
