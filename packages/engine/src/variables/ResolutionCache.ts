@@ -45,11 +45,18 @@ import { deriveActiveThemeSetStatuses } from './themeStatus';
 export interface VariableResolutionSnapshotOptions {
   readonly modeOverrides?: Readonly<Record<string, string>>;
   readonly excludePreviewOwner?: VariablePreviewOwner;
+  readonly themeProjection?: {
+    readonly modes: ReadonlyMap<string, VariableMode>;
+    readonly collections: ReadonlyMap<string, VariableCollection>;
+    readonly activeModes: ReadonlyMap<string, string>;
+    readonly additionalSetIds: readonly string[];
+  };
 }
 
 export interface VariableResolutionSnapshot {
   readonly flatContext: ReadonlyMap<string, Variable>;
   readonly enabledPaths: ReadonlySet<string>;
+  readonly setStatuses: ReadonlyMap<string, SetStatus>;
   readonly revision: {
     readonly storeVersion: number;
     readonly projectionRevision: number;
@@ -122,12 +129,17 @@ export class ResolutionCache {
   getResolutionSnapshot(
     options: VariableResolutionSnapshotOptions = {},
   ): VariableResolutionSnapshot {
-    const scope = options.modeOverrides ? 'scoped' : 'global';
+    const scope = options.modeOverrides || options.themeProjection ? 'scoped' : 'global';
     const effectiveModeMap = new Map(this.source.getActiveModes());
     if (options.modeOverrides) {
       for (const [collectionId, modeId] of Object.entries(
         options.modeOverrides,
       )) {
+        effectiveModeMap.set(collectionId, modeId);
+      }
+    }
+    if (options.themeProjection) {
+      for (const [collectionId, modeId] of options.themeProjection.activeModes) {
         effectiveModeMap.set(collectionId, modeId);
       }
     }
@@ -143,10 +155,19 @@ export class ResolutionCache {
     const key = `${this.source.getStoreVersion()}:${projectionContext}:${scope}:${effectiveModes}`;
     const ownerKey = options.excludePreviewOwner ?? null;
     let ownerSnapshots = this.resolutionSnapshots.get(ownerKey);
-    const cached = ownerSnapshots?.get(key);
+    const cached = options.themeProjection ? undefined : ownerSnapshots?.get(key);
     if (cached) return cached;
 
-    const values = options.modeOverrides
+    const values = options.themeProjection
+      ? this.getContextForEffectiveModes(
+          effectiveModeMap,
+          (themeId) => options.themeProjection!.modes.get(themeId) ?? this.source.getMode(themeId),
+          (groupId) =>
+            options.themeProjection!.collections.get(groupId) ?? this.source.getCollection(groupId),
+          options.excludePreviewOwner,
+          options.themeProjection.additionalSetIds,
+        )
+      : options.modeOverrides
       ? this.getContextWithOverrides(
           { ...options.modeOverrides },
           options.excludePreviewOwner,
@@ -159,6 +180,7 @@ export class ResolutionCache {
         : {
             flatContext: this.getFlatContext(),
             enabledPaths: this.getEnabledPaths(),
+            setStatuses: this.buildSetStatuses((setId) => this.source.getSetStatus(setId)),
           };
     const snapshot = Object.freeze({
       ...values,
@@ -169,11 +191,13 @@ export class ResolutionCache {
         effectiveModes,
       }),
     });
-    if (!ownerSnapshots) {
-      ownerSnapshots = new Map();
-      this.resolutionSnapshots.set(ownerKey, ownerSnapshots);
+    if (!options.themeProjection) {
+      if (!ownerSnapshots) {
+        ownerSnapshots = new Map();
+        this.resolutionSnapshots.set(ownerKey, ownerSnapshots);
+      }
+      ownerSnapshots.set(key, snapshot);
     }
-    ownerSnapshots.set(key, snapshot);
     return snapshot;
   }
 
@@ -192,13 +216,8 @@ export class ResolutionCache {
   ): {
     flatContext: ReadonlyMap<string, Variable>;
     enabledPaths: ReadonlySet<string>;
+    setStatuses: ReadonlyMap<string, SetStatus>;
   } {
-    for (const [groupId, themeId] of Object.entries(overrides)) {
-      const group = this.source.getCollection(groupId);
-      if (!group || !group.modeIds.includes(themeId) || !this.source.getMode(themeId)) {
-        return this.buildResolutionValues(() => 'disabled', excludePreviewOwner);
-      }
-    }
     // 1. Compute effective active modes: global overlaid with per-node overrides.
     const effectiveModes = new Map<string, string>();
     this.source.forEachActiveMode((modeId, collectionId) => {
@@ -210,16 +229,32 @@ export class ResolutionCache {
 
     // 2. Derive per-set status from effectiveModes (mirrors
     //    applySetStatusesFromActiveModes, but without touching the Y.Doc).
-    const effectiveStatuses = deriveActiveThemeSetStatuses(
-      this.source.setIds(),
-      effectiveModes.entries(),
+    return this.getContextForEffectiveModes(
+      effectiveModes,
       (themeId) => this.source.getMode(themeId),
       (groupId) => this.source.getCollection(groupId),
+      excludePreviewOwner,
     );
+  }
 
+  private getContextForEffectiveModes(
+    effectiveModes: ReadonlyMap<string, string>,
+    getTheme: (themeId: string) => VariableMode | undefined,
+    getGroup: (groupId: string) => VariableCollection | undefined,
+    excludePreviewOwner?: VariablePreviewOwner,
+    additionalSetIds: readonly string[] = [],
+  ) {
+    const setIds = [...this.source.setIds(), ...additionalSetIds];
+    const effectiveStatuses = deriveActiveThemeSetStatuses(
+      setIds,
+      effectiveModes.entries(),
+      getTheme,
+      getGroup,
+    );
     return this.buildResolutionValues(
       (setId) => effectiveStatuses?.get(setId) ?? this.source.getSetStatus(setId),
       excludePreviewOwner,
+      additionalSetIds,
     );
   }
 
@@ -333,14 +368,18 @@ export class ResolutionCache {
   private buildResolutionValues(
     statusForSet: (setId: string) => SetStatus,
     excludePreviewOwner?: VariablePreviewOwner,
+    additionalSetIds: readonly string[] = [],
   ): {
     flatContext: ReadonlyMap<string, Variable>;
     enabledPaths: ReadonlySet<string>;
+    setStatuses: ReadonlyMap<string, SetStatus>;
   } {
     let context = emptyPersistentOrderedMap<string, Variable>();
     let enabled = PersistentOrderedSet.empty<string>();
+    let setStatuses = emptyPersistentOrderedMap<string, SetStatus>();
     for (const setId of this.source.getSetOrder()) {
       const status = statusForSet(setId);
+      setStatuses = setStatuses.withEntry(setId, status);
       if (status === 'disabled') continue;
       const set = this.source.getSetState(setId);
       if (!set) continue;
@@ -360,7 +399,20 @@ export class ResolutionCache {
             : enabled.without(path);
       }
     }
-    return deepFreeze({ flatContext: context, enabledPaths: enabled });
+    for (const setId of additionalSetIds) {
+      if (!setStatuses.has(setId)) {
+        setStatuses = setStatuses.withEntry(setId, statusForSet(setId));
+      }
+    }
+    return deepFreeze({ flatContext: context, enabledPaths: enabled, setStatuses });
+  }
+
+  private buildSetStatuses(statusForSet: (setId: string) => SetStatus) {
+    let statuses = emptyPersistentOrderedMap<string, SetStatus>();
+    for (const setId of this.source.getSetOrder()) {
+      statuses = statuses.withEntry(setId, statusForSet(setId));
+    }
+    return statuses;
   }
 
   private getEffectiveVariablesByPath(

@@ -616,6 +616,8 @@ describe('offline conflict convergence', () => {
         name: 'Dark',
         selectedSets: [],
       });
+      left.store.updateVariableCollection('collection-z', { modeIds: ['mode-z'] });
+      right.store.updateVariableCollection('collection-a', { modeIds: ['mode-a'] });
       mergeBoth(left.ydoc, right.ydoc, reverse);
 
       const leftExport = serializeVariableStore(left.store);

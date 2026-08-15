@@ -18,8 +18,8 @@ import {
   isResolved,
   resolveVariableValue,
   resolvedValueToParsedLiteral,
-  type SetStatus,
   type Variable,
+  type VariableCollection,
   type VariableMode,
 } from "@repo/engine/variables";
 import { AtomicError } from "../../atomic";
@@ -385,6 +385,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
     availableVariables.set(path, variable);
   }
   const createdCollections = new Set<string>();
+  const createdCollectionDefinitions = new Map<string, VariableCollection>();
   const createdModes = new Set<string>();
   const createdModeDefinitions = new Map<string, VariableMode>();
   const candidateActiveModes = new Map<string, string>();
@@ -986,6 +987,12 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           );
           const targetSnapshot = store.getResolutionSnapshot({
             ...(modeOverrides ? { modeOverrides } : {}),
+            themeProjection: {
+              modes: createdModeDefinitions,
+              collections: createdCollectionDefinitions,
+              activeModes: candidateActiveModes,
+              additionalSetIds: [...createdSets],
+            },
           });
           const targetValues = new Map(
             [...targetSnapshot.flatContext].map(([path, entry]) => [
@@ -994,25 +1001,19 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
             ]),
           );
           const targetEnabledPaths = new Set(targetSnapshot.enabledPaths);
-          const themesAreActive =
-            candidateActiveModes.size > 0 ||
-            store.getActiveVariableModes().size > 0 ||
-            Object.keys(modeOverrides ?? {}).length > 0;
           for (const created of createdVariables.values()) {
+            const status = targetSnapshot.setStatuses.get(created.setId);
+            if (status === 'disabled') continue;
             targetValues.set(created.path, created.definition.value);
-            const status = themesAreActive
-              ? effectiveCandidateSetStatus(
-                  created.setId,
-                  candidateActiveModes.values(),
-                  createdModeDefinitions,
-                )
-              : 'enabled';
             if (status === 'enabled') targetEnabledPaths.add(created.path);
             else targetEnabledPaths.delete(created.path);
           }
+          const createdBinding = createdVariables.get(key);
           if (
+            (createdBinding !== undefined &&
+              targetSnapshot.setStatuses.get(createdBinding.setId) !== 'enabled') ||
             !targetEnabledPaths.has(operation.binding.path) ||
-            (!createdVariables.has(key) &&
+            (createdBinding === undefined &&
               targetSnapshot.flatContext.get(operation.binding.path)?.setId !==
                 operation.binding.setId)
           ) {
@@ -1152,6 +1153,10 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         }
         createdCollections.add(operation.collection.id);
         finalCollectionModeIds.set(operation.collection.id, []);
+        createdCollectionDefinitions.set(operation.collection.id, {
+          ...operation.collection,
+          modeIds: [],
+        });
         operationNativeIds.push([operation.collection.id]);
         break;
       case "addVariableMode": {
@@ -1194,6 +1199,10 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         finalCollectionModeIds
           .get(operation.collectionId)!
           .push(operation.mode.id);
+        createdCollectionDefinitions.set(operation.collectionId, {
+          ...createdCollectionDefinitions.get(operation.collectionId)!,
+          modeIds: [...finalCollectionModeIds.get(operation.collectionId)!],
+        });
         operationNativeIds.push([operation.mode.id]);
         break;
       }
@@ -1322,28 +1331,6 @@ function failureFrom(cause: unknown): CandidateApplyFailure {
     ),
     diagnostics: Object.freeze([Object.freeze(diagnostic)]),
   });
-}
-
-function effectiveCandidateSetStatus(
-  setId: string,
-  activeModeIds: Iterable<string>,
-  modes: ReadonlyMap<string, VariableMode>,
-): SetStatus {
-  const priority: Readonly<Record<SetStatus, number>> = {
-    disabled: 0,
-    source: 1,
-    enabled: 2,
-  };
-  let result: SetStatus = 'disabled';
-  for (const modeId of activeModeIds) {
-    const selected = modes
-      .get(modeId)
-      ?.selectedSets.find((candidate) => candidate.setId === setId);
-    if (selected && priority[selected.status] > priority[result]) {
-      result = selected.status;
-    }
-  }
-  return result;
 }
 
 function assertNeverCandidateOperation(operation: never): never {
