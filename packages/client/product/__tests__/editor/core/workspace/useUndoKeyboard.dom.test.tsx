@@ -67,11 +67,16 @@ describe('useUndoKeyboard', () => {
       await waitFor(() => expect(history).toHaveBeenCalledTimes(1));
       expect(engine.endReset).not.toHaveBeenCalled();
 
+      // A second press while the first is still settling is QUEUED, not
+      // dropped. Someone stepping back through history presses faster than the
+      // canvas settles, and every press is a step they expect to get back.
       await rendered.user.keyboard(shortcut);
       expect(history).toHaveBeenCalledTimes(1);
 
       historySettlement.resolve();
-      await waitFor(() => expect(engine.endReset).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(history).toHaveBeenCalledTimes(2));
+      expect(engine.beginReset).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(engine.endReset).toHaveBeenCalledTimes(2));
     },
   );
 });

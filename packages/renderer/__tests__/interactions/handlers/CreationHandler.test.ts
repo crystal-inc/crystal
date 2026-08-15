@@ -954,6 +954,30 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(h.commit).toHaveBeenCalledTimes(1);
     expect(h.amendHistory).toHaveBeenCalledTimes(1);
     expectCanonicalSegment(node, { x: 10, y: 10 }, { x: 60, y: 80 });
+    // Settling the node is not finishing the gesture: the tool stays put.
+    expect(h.setActiveTool).not.toHaveBeenCalled();
+  });
+
+  it('a cancelled text drag settles its node without returning to move or opening the editor', async () => {
+    const h = makeHarness();
+    h.setTool('text');
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(110, 60), canvas);
+    const authored = [...h.graph.getAllNodes().values()][0]!;
+
+    await h.handler.onPointerUp(cancel(110, 60), canvas);
+
+    // The node crossed the threshold, so it is already in the document and
+    // stays there — that much a cancelled stream still settles.
+    expect(h.graph.getNode(authored.id)).toBeDefined();
+    expect(h.localScene.isEmpty()).toBe(true);
+    // Everything that belongs to FINISHING the gesture must not fire. Opening
+    // the editor is the sharp one: the pointer was taken away, and the user is
+    // left typing into a box they never released.
+    expect(h.setActiveTool).not.toHaveBeenCalled();
+    expect(h.enterEditing).not.toHaveBeenCalled();
   });
 
   it('a plain rectangle click commits a centered dynamic box', async () => {

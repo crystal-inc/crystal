@@ -83,7 +83,7 @@ test("creation profile metadata and explicit native gates are registered", () =>
     "specs/editor/creation/create-section.e2e.ts",
     "specs/editor/creation/create-slice.e2e.ts",
     "specs/editor/creation/create-star.e2e.ts",
-    "specs/editor/creation/frame-held-capture.web.e2e.ts",
+    "specs/editor/creation/frame-held-capture.e2e.ts",
     ...NATIVE_GATES,
     'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
     ...TRANSFORM_SPECS,

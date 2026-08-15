@@ -23,7 +23,7 @@ const COMPONENT_SPECS_DIR = "specs/editor/components";
 const CREATION_SPECS_DIR = "specs/editor/creation";
 const FRAME_CREATION_SPEC = "specs/editor/creation/create-frame.e2e.ts";
 const HELD_FRAME_CAPTURE_SPEC =
-  "specs/editor/creation/frame-held-capture.web.e2e.ts";
+  "specs/editor/creation/frame-held-capture.e2e.ts";
 const SPEC_GLOB_SUFFIX = "**/*.e2e.ts";
 const EMBEDDED_SHAPE_CREATION_SPECS = [
   "specs/editor/creation/create-ellipse.e2e.ts",

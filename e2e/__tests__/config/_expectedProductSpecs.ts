@@ -8,7 +8,7 @@ export const ORDINARY_CREATION_SPECS = [
   'specs/editor/creation/create-section.e2e.ts',
   'specs/editor/creation/create-slice.e2e.ts',
   'specs/editor/creation/create-star.e2e.ts',
-  'specs/editor/creation/frame-held-capture.web.e2e.ts',
+  'specs/editor/creation/frame-held-capture.e2e.ts',
   'specs/editor/creation/text/font-family-paint.e2e.ts',
   'specs/editor/creation/text/text-creation.e2e.ts',
   'specs/editor/creation/text/text-properties.bindings.e2e.ts',
@@ -26,7 +26,7 @@ export const ORDINARY_CREATION_SPECS = [
 
 export const FRAME_SPEC = 'specs/editor/creation/create-frame.e2e.ts';
 export const HELD_FRAME_CAPTURE_SPEC =
-  'specs/editor/creation/frame-held-capture.web.e2e.ts';
+  'specs/editor/creation/frame-held-capture.e2e.ts';
 
 export const COMPONENT_OVERRIDE_SPECS = [
   'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts',
