@@ -104,10 +104,14 @@ export function sortedTeams(teams: Y.Map<Y.Map<unknown>>): Team[] {
 }
 
 /**
- * The Team `id` names, or `null` when nothing readable is stored under it.
+ * The Team `id` names, or `null` when nothing READABLE is stored under it.
  *
  * The non-throwing twin of `readRequiredTeam`, for the one caller that treats
- * an unknown Team as an answer rather than a fault.
+ * an unknown Team as an answer rather than a fault. Both ways of being
+ * unreadable answer `null` — an absent key, and a row this build cannot decode
+ * — because `sortedTeams` already omits an undecodable row from the listing,
+ * so a Team that cannot be OFFERED must not be one that can be CHOSEN. It
+ * shares `decodeEntries` with that listing so the two cannot drift apart.
  */
 export function tryReadTeam(
   teams: Y.Map<Y.Map<unknown>>,
@@ -115,7 +119,7 @@ export function tryReadTeam(
 ): Team | null {
   const yTeam = teams.get(id);
   if (!yTeam) return null;
-  return decodeTeam(readRecord(yTeam));
+  return decodeEntries([[id, yTeam]], decodeTeam, 'team')[0] ?? null;
 }
 
 export function requireTeam(teams: Y.Map<Y.Map<unknown>>, id: TeamId): void {

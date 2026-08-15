@@ -68,6 +68,29 @@ async function writeUnreadableWorkspaceRecord(
   }
 }
 
+/** Write a Team row this build cannot decode, the way a newer build would. */
+async function writeUnreadableTeamRecord(
+  dbName: string,
+  id: string,
+): Promise<void> {
+  const ydoc = new Y.Doc();
+  const persistence = new Persistence(dbName, ydoc);
+  try {
+    await persistence.whenSynced();
+    const row = new Y.Map<unknown>();
+    row.set('record', {
+      schemaVersion: 999,
+      recordType: 'team',
+      id,
+      unknownFutureField: true,
+    });
+    ydoc.getMap(WORKSPACE_CATALOG_ROOT_KEYS.teams).set(id, row);
+  } finally {
+    await persistence.destroy();
+    ydoc.destroy();
+  }
+}
+
 /**
  * Add a second Team the way another client would. The port deliberately has no
  * Team-creation method, so a multi-Team catalog can only be reached through
@@ -138,6 +161,49 @@ describe('LocalWorkspaceCatalog', () => {
         team: defaultTeam,
       });
       await expect(catalog.getCurrentTeam()).resolves.toEqual(defaultTeam);
+    } finally {
+      await catalog.destroy();
+    }
+  });
+
+  it('refuses an undecodable Team structurally and leaves the current one alone', async () => {
+    const dbName = 'designer-workspace-catalog-v1:test:team-unreadable';
+    const bootstrap = await createLocalWorkspaceCatalog({ dbName });
+    const defaultTeam = await bootstrap.getCurrentTeam();
+    await bootstrap.destroy();
+
+    await writeUnreadableTeamRecord(dbName, 'team-from-the-future');
+
+    const catalog = await createLocalWorkspaceCatalog({ dbName });
+    try {
+      // A row this build cannot read is not a Team it can switch to, so it is
+      // refused the same way an absent one is — structurally, not by throwing.
+      await expect(
+        catalog.setCurrentTeam(teamId('team-from-the-future')),
+      ).resolves.toEqual({
+        ok: false,
+        reason: 'MissingTeam',
+        teamId: 'team-from-the-future',
+      });
+      await expect(catalog.getCurrentTeam()).resolves.toEqual(defaultTeam);
+    } finally {
+      await catalog.destroy();
+    }
+  });
+
+  it('omits an undecodable Team from the listing rather than failing it', async () => {
+    const dbName = 'designer-workspace-catalog-v1:test:team-unreadable-listing';
+    const bootstrap = await createLocalWorkspaceCatalog({ dbName });
+    const defaultTeam = await bootstrap.getCurrentTeam();
+    await bootstrap.destroy();
+
+    await writeUnreadableTeamRecord(dbName, 'team-from-the-future');
+
+    const catalog = await createLocalWorkspaceCatalog({ dbName });
+    try {
+      // The sibling read has to agree: a Team the selector cannot offer is also
+      // a Team it cannot switch to.
+      await expect(catalog.listTeams()).resolves.toEqual([defaultTeam]);
     } finally {
       await catalog.destroy();
     }
