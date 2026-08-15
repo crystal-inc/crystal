@@ -18,7 +18,9 @@ import {
   isResolved,
   resolveVariableValue,
   resolvedValueToParsedLiteral,
+  type SetStatus,
   type Variable,
+  type VariableMode,
 } from "@repo/engine/variables";
 import { AtomicError } from "../../atomic";
 import {
@@ -369,7 +371,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   const availableVariables = new Map<string, Variable>();
   const createdVariables = new Map<
     string,
-    { readonly path: string; readonly definition: Variable }
+    { readonly setId: string; readonly path: string; readonly definition: Variable }
   >();
   for (const { setId, path } of resources.variablePaths) {
     const variable = resources.variablesByKey.get(variableKey(setId, path))!;
@@ -384,6 +386,8 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   }
   const createdCollections = new Set<string>();
   const createdModes = new Set<string>();
+  const createdModeDefinitions = new Map<string, VariableMode>();
+  const candidateActiveModes = new Map<string, string>();
   const collectionItems = new Map<string, Map<string, CollectionKey>>();
   const textDocuments = new Map<string, CandidateTextDocument>();
   const rootIds: string[] = [];
@@ -990,13 +994,25 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
             ]),
           );
           const targetEnabledPaths = new Set(targetSnapshot.enabledPaths);
+          const themesAreActive =
+            candidateActiveModes.size > 0 ||
+            store.getActiveVariableModes().size > 0 ||
+            Object.keys(modeOverrides ?? {}).length > 0;
           for (const created of createdVariables.values()) {
             targetValues.set(created.path, created.definition.value);
-            targetEnabledPaths.add(created.path);
+            const status = themesAreActive
+              ? effectiveCandidateSetStatus(
+                  created.setId,
+                  candidateActiveModes.values(),
+                  createdModeDefinitions,
+                )
+              : 'enabled';
+            if (status === 'enabled') targetEnabledPaths.add(created.path);
+            else targetEnabledPaths.delete(created.path);
           }
           if (
-            !createdVariables.has(key) &&
-            (!targetEnabledPaths.has(operation.binding.path) ||
+            !targetEnabledPaths.has(operation.binding.path) ||
+            (!createdVariables.has(key) &&
               targetSnapshot.flatContext.get(operation.binding.path)?.setId !==
                 operation.binding.setId)
           ) {
@@ -1119,7 +1135,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         createdPaths.add(key);
         availablePaths.add(path);
         availableVariables.set(path, definition);
-        createdVariables.set(key, { path, definition });
+        createdVariables.set(key, { setId, path, definition });
         operationNativeIds.push([setId]);
         break;
       }
@@ -1174,6 +1190,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           }
         }
         createdModes.add(operation.mode.id);
+        createdModeDefinitions.set(operation.mode.id, operation.mode);
         finalCollectionModeIds
           .get(operation.collectionId)!
           .push(operation.mode.id);
@@ -1214,6 +1231,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
             `Mode "${operation.modeId}" is not in collection "${operation.collectionId}"`,
           );
         }
+        candidateActiveModes.set(operation.collectionId, operation.modeId);
         operationNativeIds.push([operation.collectionId]);
         break;
       case "placeCandidateRoot":
@@ -1304,6 +1322,28 @@ function failureFrom(cause: unknown): CandidateApplyFailure {
     ),
     diagnostics: Object.freeze([Object.freeze(diagnostic)]),
   });
+}
+
+function effectiveCandidateSetStatus(
+  setId: string,
+  activeModeIds: Iterable<string>,
+  modes: ReadonlyMap<string, VariableMode>,
+): SetStatus {
+  const priority: Readonly<Record<SetStatus, number>> = {
+    disabled: 0,
+    source: 1,
+    enabled: 2,
+  };
+  let result: SetStatus = 'disabled';
+  for (const modeId of activeModeIds) {
+    const selected = modes
+      .get(modeId)
+      ?.selectedSets.find((candidate) => candidate.setId === setId);
+    if (selected && priority[selected.status] > priority[result]) {
+      result = selected.status;
+    }
+  }
+  return result;
 }
 
 function assertNeverCandidateOperation(operation: never): never {

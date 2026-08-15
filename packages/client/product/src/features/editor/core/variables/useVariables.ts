@@ -19,6 +19,8 @@ import type {
   MaterializedVariableSet,
   VariableMode,
   VariableCollection,
+  Theme,
+  ThemeGroup,
   TokenSetStatus,
   RemapReport,
   VariableStore,
@@ -49,6 +51,12 @@ import {
   propagateValueSources,
   propagateAllValueSources,
   createToken as createWorkspaceToken,
+  createTheme as createWorkspaceTheme,
+  createThemeGroup as createWorkspaceThemeGroup,
+  deleteTheme as deleteWorkspaceTheme,
+  deleteThemeGroup as deleteWorkspaceThemeGroup,
+  editTheme as editWorkspaceTheme,
+  renameThemeGroup as renameWorkspaceThemeGroup,
   deleteTokenSet,
   selectTheme as selectWorkspaceTheme,
   setManualTokenSetStatus,
@@ -390,44 +398,33 @@ export function useVariableActions() {
           );
         }),
 
-      addVariableMode: (mode: VariableMode) =>
-        transact('Add mode', (store) =>
-          assertMutationSucceeded(store.addVariableMode(mode)),
+      createThemeGroup: (group: Omit<ThemeGroup, 'themeIds'>) =>
+        transact('Create theme group', (_store, mutation) =>
+          assertThemeMutationSucceeded(createWorkspaceThemeGroup(mutation, group)),
         ),
-
-      updateVariableMode: (
-        id: string,
-        partial: Partial<Omit<VariableMode, 'id'>>,
-      ) =>
-        transact('Update mode', (store) =>
-          assertMutationSucceeded(store.updateVariableMode(id, partial)),
+      renameThemeGroup: (groupId: string, name: string) =>
+        transact('Rename theme group', (_store, mutation) =>
+          assertThemeMutationSucceeded(renameWorkspaceThemeGroup(mutation, groupId, name)),
         ),
-
-      removeVariableMode: (id: string) =>
-        transact('Delete mode', (store) => store.removeVariableMode(id)),
-
-      addVariableCollection: (collection: VariableCollection) =>
-        transact('Add collection', (store) =>
-          assertMutationSucceeded(store.addVariableCollection(collection)),
+      createTheme: (theme: Theme) =>
+        transact('Create theme', (_store, mutation) =>
+          assertThemeMutationSucceeded(createWorkspaceTheme(mutation, theme)),
         ),
-
-      updateVariableCollection: (
-        id: string,
-        partial: Partial<Omit<VariableCollection, 'id'>>,
-      ) =>
-        transact('Update collection', (store) =>
-          assertMutationSucceeded(store.updateVariableCollection(id, partial)),
+      editTheme: (themeId: string, partial: Partial<Pick<Theme, 'name' | 'sets'>>) =>
+        transact('Edit theme', (_store, mutation) =>
+          assertThemeMutationSucceeded(editWorkspaceTheme(doc, mutation, themeId, partial)),
         ),
-
-      removeVariableCollection: (id: string) =>
-        transact('Delete collection', (store) =>
-          store.removeVariableCollection(id),
+      deleteTheme: (themeId: string) =>
+        transact('Delete theme', (_store, mutation) =>
+          assertThemeMutationSucceeded(deleteWorkspaceTheme(doc, mutation, themeId)),
+        ),
+      deleteThemeGroup: (groupId: string) =>
+        transact('Delete theme group', (_store, mutation) =>
+          assertThemeMutationSucceeded(deleteWorkspaceThemeGroup(doc, mutation, groupId)),
         ),
 
       selectTheme,
       unselectTheme,
-      setActiveVariableMode: selectTheme,
-      clearActiveVariableMode: unselectTheme,
 
       setBaseFontSize: (value: number) =>
         transact('Change base font size', (store, mutation) => {

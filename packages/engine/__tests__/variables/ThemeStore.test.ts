@@ -5,6 +5,8 @@ import {
   ThemeStore,
 } from '@repo/engine/variables';
 import { createStandaloneVariableStore } from '@repo/engine/testing';
+import { VariableStore } from '@repo/engine/variables';
+import * as Y from 'yjs';
 
 describe('ThemeStore', () => {
   it('creates identity-owned Themes and resolves an order-independent capability union', () => {
@@ -176,5 +178,32 @@ describe('ThemeStore', () => {
       ids: ['dark', 'scheme', 'density'],
     });
     expect(themes.getActiveThemes()).toEqual(new Map());
+  });
+
+  it('fails closed when persisted active Theme membership names the wrong Group', () => {
+    const ydoc = new Y.Doc();
+    const activeModes = ydoc.getMap<string>('activeModes');
+    const variables = new VariableStore(
+      ydoc,
+      ydoc.getMap('sets'),
+      ydoc.getMap('modes'),
+      ydoc.getMap('collections'),
+      activeModes,
+      ydoc.getMap('setStatuses'),
+      { kind: 'test' },
+    );
+    variables.addSet({ id: 'set', name: 'Set', variables: {} });
+    variables.addVariableCollection({ id: 'scheme', name: 'Scheme', modeIds: [] });
+    variables.addVariableCollection({ id: 'density', name: 'Density', modeIds: [] });
+    variables.addVariableMode({
+      id: 'dark', name: 'Dark', group: 'scheme',
+      selectedSets: [{ setId: 'set', status: 'enabled' }],
+    });
+    variables.updateVariableCollection('scheme', { modeIds: ['dark'] });
+
+    activeModes.set('density', 'dark');
+
+    expect(variables.getSetStatus('set')).toBe('disabled');
+    expect(variables.getResolutionSnapshot().enabledPaths.size).toBe(0);
   });
 });

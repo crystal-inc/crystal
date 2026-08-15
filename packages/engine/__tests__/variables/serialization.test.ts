@@ -636,6 +636,54 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
     expect(resolved).toEqual({ kind: 'Resolved', value: 8 });
   });
 
+  it('preserves manual Set fallback when appending while a Theme is active', () => {
+    const target = createStandaloneVariableStore();
+    target.addSet({ id: 'set', name: 'Set', variables: {} });
+    target.setTokenSetStatus('set', 'reference-only');
+    target.addVariableCollection({ id: 'group', name: 'Group', modeIds: [] });
+    target.addVariableMode({
+      id: 'theme', name: 'Theme', group: 'group',
+      selectedSets: [{ setId: 'set', status: 'enabled' }],
+    });
+    target.updateVariableCollection('group', { modeIds: ['theme'] });
+    target.setActiveVariableMode('group', 'theme');
+
+    deserializeIntoVariableStore(target, serializeVariableStore(createStandaloneVariableStore()));
+    target.clearActiveVariableMode('group');
+
+    expect(target.getSetStatus('set')).toBe('source');
+  });
+
+  it('rejects orphan and cross-Group duplicate Themes atomically on canonical import', () => {
+    const source = createStandaloneVariableStore();
+    source.addSet({ id: 'set', name: 'Set', variables: {} });
+    source.addVariableCollection({ id: 'group', name: 'Group', modeIds: [] });
+    source.addVariableMode({
+      id: 'theme', name: 'Theme', group: 'group',
+      selectedSets: [{ setId: 'set', status: 'enabled' }],
+    });
+    source.updateVariableCollection('group', { modeIds: ['theme'] });
+    const canonical = serializeVariableStore(source);
+
+    for (const malformed of [
+      { ...canonical, collections: {} },
+      {
+        ...canonical,
+        collections: {
+          ...canonical.collections,
+          other: { id: 'other', name: 'Other', modeIds: ['theme'] },
+        },
+      },
+    ]) {
+      const target = createStandaloneVariableStore();
+      expect(() => deserializeIntoVariableStore(target, malformed)).toThrow(
+        expect.objectContaining({ code: 'VariableImportReferenceFailed' }),
+      );
+      expect(target.getSets().size).toBe(0);
+      expect(target.getVariableModes().size).toBe(0);
+    }
+  });
+
   it('preserves stable variable identities in the canonical Glaze round-trip', () => {
     const source = createPopulatedStore();
     const restored = createStandaloneVariableStore();

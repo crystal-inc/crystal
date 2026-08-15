@@ -903,6 +903,7 @@ function preflightCompleteImportPlan(
     }
   }
 
+  const modeOwners = new Map<string, string>();
   for (const [collectionId, collection] of plannedCollections) {
     const seenModeIds = new Set<string>();
     for (const modeId of collection.modeIds) {
@@ -920,6 +921,25 @@ function preflightCompleteImportPlan(
           modeId,
         });
       }
+      const firstCollectionId = modeOwners.get(modeId);
+      if (firstCollectionId !== undefined) {
+        throw new VariableImportReferenceError('InvalidReference', 'collection.modeIds', {
+          collectionId,
+          modeId,
+          firstCollectionId,
+          reason: 'DuplicateReference',
+        });
+      }
+      modeOwners.set(modeId, collectionId);
+    }
+  }
+
+  for (const modeId of plannedModes.keys()) {
+    if (!modeOwners.has(modeId)) {
+      throw new VariableImportReferenceError('MissingReference', 'collection.modeIds', {
+        modeId,
+        reason: 'OrphanTheme',
+      });
     }
   }
 
@@ -979,7 +999,7 @@ function preflightCompleteImportPlan(
   const plannedSetStatuses = new Map<string, SetStatus>();
   if (!replaceExisting) {
     for (const setId of plannedSets.keys()) {
-      plannedSetStatuses.set(setId, store.getSetStatus(setId));
+      plannedSetStatuses.set(setId, store.getManualSetStatus(setId));
     }
   }
   for (const [setId, status] of Object.entries(importedSetStatuses)) {

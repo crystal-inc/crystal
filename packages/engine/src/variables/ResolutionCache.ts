@@ -212,8 +212,9 @@ export class ResolutionCache {
     //    applySetStatusesFromActiveModes, but without touching the Y.Doc).
     const effectiveStatuses = deriveActiveThemeSetStatuses(
       this.source.setIds(),
-      effectiveModes.values(),
+      effectiveModes.entries(),
       (themeId) => this.source.getMode(themeId),
+      (groupId) => this.source.getCollection(groupId),
     );
 
     return this.buildResolutionValues(

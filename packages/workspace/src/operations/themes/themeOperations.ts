@@ -139,9 +139,11 @@ export function deleteTheme(
   if (!mutation.themes().getTheme(themeId)) {
     return themeFailure('MissingTheme', [themeId]);
   }
-  removeNodeOverrides(doc, mutation, (_groupId, candidate) => candidate === themeId);
   const result = mutation.themes().deleteTheme(themeId);
-  if (result.ok) propagateAllValueSources(doc, mutation);
+  if (result.ok) {
+    removeNodeOverrides(doc, mutation, (_groupId, candidate) => candidate === themeId);
+    propagateAllValueSources(doc, mutation);
+  }
   return result;
 }
 
@@ -153,9 +155,11 @@ export function deleteThemeGroup(
   if (!mutation.themes().getGroup(groupId)) {
     return themeFailure('MissingThemeGroup', [groupId]);
   }
-  removeNodeOverrides(doc, mutation, (candidate) => candidate === groupId);
   const result = mutation.themes().deleteGroup(groupId);
-  if (result.ok) propagateAllValueSources(doc, mutation);
+  if (result.ok) {
+    removeNodeOverrides(doc, mutation, (candidate) => candidate === groupId);
+    propagateAllValueSources(doc, mutation);
+  }
   return result;
 }
 

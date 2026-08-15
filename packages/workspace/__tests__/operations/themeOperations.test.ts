@@ -223,6 +223,49 @@ describe('canonical Theme workspace operations', () => {
     }
   });
 
+  it('does not clean node overrides when corrupt Theme ownership makes deletion fail', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'theme-delete-preflight' });
+    try {
+      const page = doc.getPages()[0]!;
+      const node = createTestNode('rect', {
+        variableModeOverrides: { overrides: { scheme: 'dark' } },
+      });
+      node.id = 'card';
+      page.sceneGraph.addNode(node);
+      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.themeStore.createGroup({ id: 'density', name: 'Density' });
+      doc.themeStore.createTheme({
+        id: 'dark', name: 'Dark', groupId: 'scheme',
+        sets: [{ setId: 'tokens', status: 'enabled' }],
+      });
+      doc.variableStore.updateVariableCollection('density', { modeIds: ['dark'] });
+      const before = Y.encodeStateAsUpdate(doc.ydoc);
+      const beforeUndo = doc.undo.undoStackLength;
+      const runner = new WorkspaceActionRunner(doc);
+
+      const themeResult = await runner.run('Reject corrupt theme delete', (mutation) =>
+        deleteTheme(doc, mutation, 'dark'),
+      );
+      const groupResult = await runner.run('Reject corrupt group delete', (mutation) =>
+        deleteThemeGroup(doc, mutation, 'scheme'),
+      );
+
+      expect(themeResult.ok && themeResult.value).toMatchObject({
+        ok: false, reason: 'DuplicateThemeMembership',
+      });
+      expect(groupResult.ok && groupResult.value).toMatchObject({
+        ok: false, reason: 'DuplicateThemeMembership',
+      });
+      expect(Y.encodeStateAsUpdate(doc.ydoc)).toEqual(before);
+      expect(doc.undo.undoStackLength).toBe(beforeUndo);
+      expect(page.sceneGraph.getNode(node.id)?.components.variableModeOverrides?.overrides)
+        .toEqual({ scheme: 'dark' });
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('fails closed for missing, cross-group, dangling, and locked overrides', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'theme-fail-closed' });
     try {
