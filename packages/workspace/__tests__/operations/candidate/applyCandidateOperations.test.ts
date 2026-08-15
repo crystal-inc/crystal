@@ -336,6 +336,75 @@ describe('applyCandidateOperations', () => {
     await workspace.destroy();
   });
 
+  it('rejects candidate Property bindings from a Reference-only Set', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'candidate-reference-only-property-source',
+    });
+    const page = workspace.getPages()[0]!;
+    const frozenSet = variableSetFromPaths('frozen-dimensions', 'dimensions', {
+      'layout.width': {
+        name: 'layout.width',
+        type: 'dimension',
+        value: { type: 'dimension', source: '120px' },
+      },
+    });
+    workspace.variableStore.addSet(frozenSet);
+    workspace.variableStore.setTokenSetStatus(
+      'frozen-dimensions',
+      'reference-only',
+    );
+    const resources = createCandidateImmutableResourceContext({
+      snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+      resources: createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [],
+        images: [],
+        variableSets: [
+          {
+            id: 'frozen-dimensions',
+            name: 'dimensions',
+            variables: {
+              'layout.width': {
+                name: 'layout.width',
+                type: 'dimension',
+                value: { type: 'dimension', source: '120px' },
+              },
+            },
+          },
+        ],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+      }),
+    });
+    const before = Y.encodeStateAsUpdate(workspace.ydoc);
+
+    const result = await applyCandidateOperations({
+      workspace,
+      page,
+      resources,
+      operations: [
+        { kind: 'insertNode', node: candidateNode('reference-only-width') },
+        {
+          kind: 'applyVariable',
+          nodeId: 'reference-only-width',
+          binding: {
+            setId: 'frozen-dimensions',
+            path: 'layout.width',
+            target: { kind: 'transform', field: 'width' },
+          },
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'invalid-operation', operationIndex: 1 }],
+    });
+    expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(before);
+    await workspace.destroy();
+  });
+
   it('rejects forward/cyclic refs and attempts to mutate frozen definitions before writing', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: 'candidate-reject',

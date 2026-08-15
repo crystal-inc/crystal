@@ -5,9 +5,76 @@ import { parseVariableId } from '@repo/engine/variables';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';
-import { propagateValueSources } from '../../src/operations/values/propagateValueSources';
+import {
+  propagateAllValueSources,
+  propagateValueSources,
+} from '../../src/operations/values/propagateValueSources';
 
 describe('setPropertySource', () => {
+  it('rejects direct binding from a Reference-only Set and recovers when enabled', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'reference-only-initial-property-source',
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const runner = new WorkspaceActionRunner(doc);
+      const card = createTestNode('rect');
+      card.id = 'card';
+      const initialWidth = card.components.transform.width;
+      doc.variableStore.addSet({
+        id: 'primitives',
+        name: 'Primitives',
+        variables: {},
+      });
+      const tokenId = parseVariableId('primitive-size');
+      doc.variableStore.setVariable('primitives', tokenId, {
+        id: tokenId,
+        setId: 'primitives',
+        path: 'primitive.size',
+        name: 'primitive.size',
+        type: 'sizing',
+        value: { type: 'sizing', source: '32px' },
+      });
+      doc.variableStore.setTokenSetStatus('primitives', 'reference-only');
+      await doc.atomic('Add card', () => graph.addNode(card));
+
+      const rejected = await runner.run(
+        'Bind Reference-only size',
+        (mutation) =>
+          setPropertySource(doc, mutation, {
+            pageId: page.id,
+            sceneTarget: { kind: 'node', nodeId: card.id },
+            bindingTarget: { kind: 'transform', field: 'width' },
+            authoredSource: '{primitive.size}',
+          }),
+      );
+
+      expect(rejected.ok && rejected.value).toMatchObject({
+        ok: false,
+        error: { code: 'reference-only' },
+      });
+      expect(graph.getNode(card.id)?.components.transform.width).toBe(
+        initialWidth,
+      );
+      expect(
+        graph.getNode(card.id)?.components.valueSources?.sources[
+          'transform:width'
+        ],
+      ).toEqual({ source: '{primitive.size}' });
+
+      const recovered = await runner.run('Enable primitives', (mutation) => {
+        mutation.variables().setTokenSetStatus('primitives', 'enabled');
+        return propagateAllValueSources(doc, mutation);
+      });
+
+      expect(recovered.ok && recovered.value).toMatchObject([{ ok: true }]);
+      expect(graph.getNode(card.id)?.components.transform.width).toBe(32);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('keeps Color initial apply and propagation identical with Token and Property modifiers', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'atomic-color-modifier-propagation',

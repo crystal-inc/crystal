@@ -23,6 +23,7 @@ const WIDTH_INPUT = {
   authoredSource: '{card.size}',
   tokenSnapshot: {
     values: new Map([['card.size', { type: 'sizing', source: '4rem' }]]),
+    enabledPaths: new Set(['card.size']),
   },
   environment: { baseFontSize: 16 },
 } as const satisfies PreparePropertySourceInput;
@@ -160,6 +161,7 @@ describe('remaining atomic Property source contracts', () => {
         authoredSource: '{brand}',
         tokenSnapshot: {
           values: new Map([['brand', { type: 'color', source: '#ff0000ff' }]]),
+          enabledPaths: new Set(['brand']),
         },
         environment: { baseFontSize: 16 },
       }),
@@ -182,7 +184,7 @@ describe('remaining atomic Property source contracts', () => {
       sceneTarget: { kind: 'node', nodeId: currentNode.id },
       bindingTarget,
       authoredSource,
-      tokenSnapshot: { values },
+      tokenSnapshot: { values, enabledPaths: new Set(values.keys()) },
       environment: { baseFontSize: 16 },
       currentNode,
       ...(modifier ? { modifier } : {}),
@@ -500,6 +502,7 @@ describe('preparePropertySource', () => {
           authoredSource,
           tokenSnapshot: {
             values: values as ReadonlyMap<string, TokenValue>,
+            enabledPaths: new Set(values.keys()),
           },
         }),
       ).toMatchObject({ ok: false, error: { code } });
@@ -549,7 +552,7 @@ describe('preparePropertySource', () => {
       const result = preparePropertySource({
         ...WIDTH_INPUT,
         authoredSource,
-        tokenSnapshot: { values: new Map() },
+        tokenSnapshot: { values: new Map(), enabledPaths: new Set() },
       });
 
       expect(result.ok).toBe(true);
@@ -567,6 +570,7 @@ describe('preparePropertySource', () => {
         authoredSource: `{card.${type}}`,
         tokenSnapshot: {
           values: new Map([[`card.${type}`, { type, source: '2rem' }]]),
+          enabledPaths: new Set([`card.${type}`]),
         },
       });
       expect(result).toMatchObject({
@@ -586,6 +590,7 @@ describe('preparePropertySource', () => {
           values: new Map([
             ['card.percent', { type: 'sizing', source: '50%' }],
           ]),
+          enabledPaths: new Set(['card.percent']),
         },
       });
 
@@ -605,7 +610,7 @@ describe('preparePropertySource', () => {
         ...WIDTH_INPUT,
         bindingTarget: { kind: 'appearance', field: 'opacity' },
         authoredSource,
-        tokenSnapshot: { values: new Map() },
+        tokenSnapshot: { values: new Map(), enabledPaths: new Set() },
       });
 
     expect(opacity('50%')).toMatchObject({
@@ -623,13 +628,13 @@ describe('preparePropertySource', () => {
       ...WIDTH_INPUT,
       bindingTarget: { kind: 'text', field: 'lineHeight' },
       authoredSource: '120%',
-      tokenSnapshot: { values: new Map() },
+      tokenSnapshot: { values: new Map(), enabledPaths: new Set() },
     });
     const letterSpacing = preparePropertySource({
       ...WIDTH_INPUT,
       bindingTarget: { kind: 'text', field: 'letterSpacing' },
       authoredSource: '-5%',
-      tokenSnapshot: { values: new Map() },
+      tokenSnapshot: { values: new Map(), enabledPaths: new Set() },
     });
 
     expect(lineHeight).toMatchObject({
@@ -648,7 +653,7 @@ describe('preparePropertySource', () => {
         ...WIDTH_INPUT,
         bindingTarget: { kind: 'transform', field: 'rotation' },
         authoredSource: '2rem',
-        tokenSnapshot: { values: new Map() },
+        tokenSnapshot: { values: new Map(), enabledPaths: new Set() },
       }),
     ).toMatchObject({ ok: false, error: { code: 'unsupported-unit' } });
     expect(
@@ -656,7 +661,7 @@ describe('preparePropertySource', () => {
         ...WIDTH_INPUT,
         bindingTarget: { kind: 'cornerRadius', field: 'all' },
         authoredSource: '-1px',
-        tokenSnapshot: { values: new Map() },
+        tokenSnapshot: { values: new Map(), enabledPaths: new Set() },
       }),
     ).toMatchObject({ ok: false, error: { code: 'out-of-range' } });
   });
@@ -669,6 +674,7 @@ describe('preparePropertySource', () => {
         values: new Map([
           ['space.base', { type: 'dimension', source: '1rem' }],
         ]),
+        enabledPaths: new Set(['space.base']),
       },
       environment: { baseFontSize: 20 },
     });

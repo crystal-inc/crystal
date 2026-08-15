@@ -61,6 +61,7 @@ describe('Property-source adapters', () => {
         authoredSource: `{card.${type}}`,
         tokenSnapshot: {
           values: new Map([[`card.${type}`, { type, source }]]),
+          enabledPaths: new Set([`card.${type}`]),
         },
         environment: { baseFontSize: 16 },
       }).ok;

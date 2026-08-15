@@ -439,7 +439,7 @@ describe('SourceablePropertyInput', () => {
     );
   });
 
-  it('typing invalid `abc` reverts to the prior value and shows an inline error; node unchanged', async () => {
+  it('typing invalid `abc` retains the source and last valid value with a diagnostic', async () => {
     const user = userEvent.setup();
     const { doc } = await renderWithDoc(<div />);
     const { page, rect } = seedRect(doc, 100);
@@ -460,15 +460,23 @@ describe('SourceablePropertyInput', () => {
     });
     // Inline error surfaced.
     expect(screen.getByRole('alert')).toBeTruthy();
-    // Node untouched.
+    // Materialized value stays last-good while the authored source and its
+    // recoverable diagnostic remain queryable.
     const stored = page.sceneGraph.getNode(rect.id);
     expect(stored?.components.transform.width).toBe(100);
+    expect(stored?.components.valueSources?.sources['transform:width']).toEqual(
+      { source: 'abc' },
+    );
     expect(
-      stored?.components.valueSources?.sources['transform:width'],
-    ).toBeUndefined();
+      doc.propertySourceDiagnostics.get({
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: rect.id },
+        bindingTarget: WIDTH_TARGET,
+      }),
+    ).toMatchObject({ code: 'invalid-source' });
   });
 
-  it('typing raw `50%` for Width is rejected before any scene mutation', async () => {
+  it('typing raw `50%` for Width retains a recoverable invalid binding', async () => {
     const user = userEvent.setup();
     const { doc } = await renderWithDoc(<div />);
     const { page, rect } = seedRect(doc, 100);
@@ -492,9 +500,18 @@ describe('SourceablePropertyInput', () => {
       100,
     );
     expect(
-      page.sceneGraph.getNode(rect.id)?.components.valueSources,
-    ).toBeUndefined();
-    expect(doc.undo.undoStackLength).toBe(undoDepth);
+      page.sceneGraph.getNode(rect.id)?.components.valueSources?.sources[
+        'transform:width'
+      ],
+    ).toEqual({ source: '50%' });
+    expect(
+      doc.propertySourceDiagnostics.get({
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: rect.id },
+        bindingTarget: WIDTH_TARGET,
+      }),
+    ).toMatchObject({ code: 'missing-basis' });
+    expect(doc.undo.undoStackLength).toBe(undoDepth + 1);
   });
 
   it('keeps an existing Number reference on the legacy Width path', async () => {

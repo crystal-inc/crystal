@@ -2,7 +2,11 @@ import { useState, useRef, useMemo } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { useDebouncedCallback } from '@repo/shared/react';
-import { useParticipatingVariableSets, useVariableVersion } from '@/features/editor/core/variables';
+import {
+  useEnabledVariablePaths,
+  useParticipatingVariableSets,
+  useVariableVersion,
+} from '@/features/editor/core/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { VariableType } from '@repo/engine/variables';
 import { filterVariables } from '@/features/editor/core/values/autocomplete/filterTokens';
@@ -22,6 +26,8 @@ interface ValueSourceInputProps {
   onCommit: (text: string) => void;
   /** Filter suggestions to these types. Undefined = show all. */
   compatibleTypes?: VariableType[];
+  /** Restrict suggestions to Tokens eligible for direct Property binding. */
+  directBindingOnly?: boolean;
   /** Variable type for parsing and resolving. Used for the preview hint. */
   variableType?: VariableType;
   /** Path of the variable being edited — excluded from suggestions to prevent self-reference. */
@@ -41,7 +47,6 @@ interface ValueSourceInputProps {
   onFocus?: () => void;
 }
 
-
 /**
  * Text input with inline variable autocomplete and resolved value preview.
  *
@@ -59,6 +64,7 @@ export function ValueSourceInput({
   onTextChange,
   onCommit,
   compatibleTypes,
+  directBindingOnly = false,
   variableType = 'string',
   excludePath,
   className,
@@ -71,6 +77,7 @@ export function ValueSourceInput({
   const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const sets = useParticipatingVariableSets();
+  const enabledPaths = useEnabledVariablePaths();
   const wsVersion = useVariableVersion();
   const doc = useWorkspaceDoc();
 
@@ -96,10 +103,18 @@ export function ValueSourceInput({
     return filterVariables(sets, {
       query: partialRef.partial,
       compatibleTypes,
+      ...(directBindingOnly ? { allowedPaths: enabledPaths } : {}),
       excludePath,
       limit: MAX_AUTOCOMPLETE_SUGGESTIONS,
     });
-  }, [partialRef, sets, compatibleTypes, excludePath]);
+  }, [
+    partialRef,
+    sets,
+    compatibleTypes,
+    directBindingOnly,
+    enabledPaths,
+    excludePath,
+  ]);
 
   const dropdownOpen = suggestions.length > 0;
 
@@ -133,7 +148,8 @@ export function ValueSourceInput({
     const triggerChar = partialRef.prefix;
     const lastOpen = text.lastIndexOf(triggerChar);
     const before = text.slice(0, lastOpen);
-    const completed = triggerChar === '{' ? `${before}{${path}}` : `${before}$${path}`;
+    const completed =
+      triggerChar === '{' ? `${before}{${path}}` : `${before}$${path}`;
     onTextChange(completed);
     // Cancel any pending blur-commit and mark this as an explicit commit so the
     // refocus-then-blur cycle below doesn't re-commit the resolved px.
@@ -207,7 +223,9 @@ export function ValueSourceInput({
 
       {/* Resolved value hint */}
       {resolvedHint !== null && !showSuggestions && (
-        <div className={`absolute -bottom-4 left-0 text-caption truncate max-w-full ${resolvedHint.error ? 'text-red-400/70' : 'text-[var(--foreground-muted)]'}`}>
+        <div
+          className={`absolute -bottom-4 left-0 text-caption truncate max-w-full ${resolvedHint.error ? 'text-red-400/70' : 'text-[var(--foreground-muted)]'}`}
+        >
           = {resolvedHint.text}
         </div>
       )}
@@ -218,21 +236,23 @@ export function ValueSourceInput({
           <div
             ref={setFloating}
             style={{ ...floatingStyles, width: inputEl?.offsetWidth }}
-            className="z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded shadow-lg max-h-40 overflow-y-auto"
+            className='z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded shadow-lg max-h-40 overflow-y-auto'
             {...getFloatingProps()}
           >
             {suggestions.map(({ path, setName }) => (
               <button
                 key={path}
-                type="button"
-                className="w-full text-left px-2 py-1 text-caption hover:bg-[var(--surface-hover)] flex items-center gap-2"
+                type='button'
+                className='w-full text-left px-2 py-1 text-caption hover:bg-[var(--surface-hover)] flex items-center gap-2'
                 onPointerDown={(e) => {
                   e.preventDefault();
                   handleSelect(path);
                 }}
               >
-                <span className="font-mono flex-1 truncate">{path}</span>
-                <span className="text-[var(--foreground-muted)] shrink-0">{setName}</span>
+                <span className='font-mono flex-1 truncate'>{path}</span>
+                <span className='text-[var(--foreground-muted)] shrink-0'>
+                  {setName}
+                </span>
               </button>
             ))}
           </div>

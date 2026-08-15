@@ -25,7 +25,6 @@ import {
   compositePropertySourceTargetForToken,
   isPropertySourceTarget,
   preparePropertySource,
-  propertyContractForSourceTarget,
   type PropertySourceResult,
 } from '@repo/engine/tokens';
 import {
@@ -186,18 +185,6 @@ export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
       doc.propertySourceDiagnostics.resolve(address);
       continue;
     }
-    if (
-      pureRef !== null &&
-      snapshot.flatContext.has(pureRef) &&
-      !snapshot.enabledPaths.has(pureRef)
-    ) {
-      const failure = referenceOnlyFailure(
-        propertyContractForSourceTarget(propertyTarget).property,
-        pureRef,
-      );
-      doc.propertySourceDiagnostics.record(address, source, failure.error);
-      continue;
-    }
     const currentNode = resolveSceneTarget({
       pageId: address.pageId,
       graph: page.sceneGraph,
@@ -215,6 +202,7 @@ export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
             variable.value,
           ]),
         ),
+        enabledPaths: snapshot.enabledPaths,
       },
       environment: { baseFontSize: store.getBaseFontSize() },
       ...(currentNode ? { currentNode } : {}),
@@ -296,15 +284,6 @@ function resolveAndWriteConsumer(
         : compositePropertySourceTargetForBinding(target)
       : compositePropertySourceTargetForToken(referencedType);
   if (entry.subField !== undefined && compositeTarget !== null) {
-    if (
-      pureRef !== null &&
-      context.has(pureRef) &&
-      !enabledPaths.has(pureRef)
-    ) {
-      const result = referenceOnlyFailure(compositeTarget.property, pureRef);
-      updateCompositeDiagnostics(doc, address, entry, result);
-      return [result];
-    }
     const compositeKey = JSON.stringify([
       pageId,
       address.sceneTarget,
@@ -322,6 +301,7 @@ function resolveAndWriteConsumer(
           values: new Map(
             [...context].map(([path, variable]) => [path, variable.value]),
           ),
+          enabledPaths,
         },
         ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
       });
@@ -331,18 +311,6 @@ function resolveAndWriteConsumer(
     return propertySourceResults;
   }
   if (isPropertySourceTarget(target) && entry.subField === undefined) {
-    if (
-      pureRef !== null &&
-      context.has(pureRef) &&
-      !enabledPaths.has(pureRef)
-    ) {
-      const result = referenceOnlyFailure(
-        propertyContractForSourceTarget(target).property,
-        pureRef,
-      );
-      doc.propertySourceDiagnostics.record(address, entry, result.error);
-      return [result];
-    }
     propertySourceResults.push(
       setPropertySource(doc, mutation, {
         pageId,
@@ -353,6 +321,7 @@ function resolveAndWriteConsumer(
           values: new Map(
             [...context].map(([path, variable]) => [path, variable.value]),
           ),
+          enabledPaths,
         },
         ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
       }),
@@ -399,20 +368,4 @@ function updateCompositeDiagnostics(
     if (result.ok) doc.propertySourceDiagnostics.resolve(address);
     else doc.propertySourceDiagnostics.record(address, candidate, result.error);
   }
-}
-
-function referenceOnlyFailure(
-  propertyTarget: ReturnType<
-    typeof propertyContractForSourceTarget
-  >['property'],
-  path: string,
-): Extract<PropertySourceResult, { readonly ok: false }> {
-  return {
-    ok: false,
-    error: {
-      code: 'reference-only',
-      propertyTarget,
-      message: `Token '${path}' belongs to a reference-only Set`,
-    },
-  };
 }

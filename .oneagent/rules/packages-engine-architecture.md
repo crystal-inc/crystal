@@ -312,10 +312,11 @@ store.reorderSets(exactPermutation); // structured result; invalid plans write n
 store.getTokenSetStatus(id) / setTokenSetStatus(id, status);
 
 // Variables inside a set
-store.setVariable(setId, path, variable);
-store.removeVariable(setId, path);
-store.getVariable(setId, path);
-store.renameVariable(setId, oldPath, newPath); // returns { conflict }
+store.setVariable(setId, variableId, record);
+store.removeVariable(variableId);
+store.getVariable(variableId);
+store.getVariableAtPath(setId, path);
+store.renameVariable(variableId, expectedPath, newPath); // structured result
 
 // Modes + collections + active modes
 store.addVariableMode(m) / updateVariableMode(id, p) / removeVariableMode(id);
@@ -330,7 +331,7 @@ store.getContextWithOverrides({ [collectionId]: modeId }); // per-node scope
 store.resolve(path); // convenience
 ```
 
-Renaming a variable across consumers (other variables' refs + node bindings) isn't on the store — it's a caller-coordinated operation (see `apps/web/.../renameConsumers.ts`) that uses the pure helpers `rewriteRefsInVariableValue`, `rewriteExpression` and the `RemapReport` type from `variables/rename.ts`.
+Renaming a variable across consumers (other variables' refs + Property sources) isn't on the store. Workspace owns the atomic orchestration through `renameVariableWithConsumers` / `renameVariablesWithConsumersBatch`, using the engine's pure reference-rewrite helpers and `RemapReport`.
 
 ### Variable values: source-as-string AST
 
