@@ -22,6 +22,36 @@ function rect(id: string): BaseNode {
 }
 
 describe('history amendment receipts', () => {
+  it('keeps the exact history action visible while amendment sidecars run', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'receipt-history-action',
+    });
+    const page = doc.getPages()[0]!;
+    const action = await new WorkspaceActionRunner(doc).run(
+      'Create node',
+      (mutation) => mutation.scene(page.id).addNode(rect('created')),
+    );
+    if (!action.ok) throw new Error('action failed');
+    const receipt = doc.createHistoryReceipt(action.origin);
+    const observed: Array<'undo' | 'redo' | 'rollback' | null> = [];
+
+    receipt.amend({
+      apply: () => observed.push(doc.undo.activeHistoryAction),
+      revert: () => observed.push(doc.undo.activeHistoryAction),
+    });
+    observed.length = 0;
+
+    await doc.undo.undoAsync();
+    expect(observed).toEqual(['undo']);
+    expect(doc.undo.activeHistoryAction).toBeNull();
+
+    observed.length = 0;
+    await doc.undo.redoAsync();
+    expect(observed).toEqual(['redo']);
+    expect(doc.undo.activeHistoryAction).toBeNull();
+    await doc.destroy();
+  });
+
   it('keeps a throwing initial apply attached for later reversal', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'receipt-apply-error' });
     const page = doc.getPages()[0]!;
