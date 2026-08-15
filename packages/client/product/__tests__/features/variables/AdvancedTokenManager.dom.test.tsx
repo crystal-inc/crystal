@@ -10,7 +10,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { TOKEN_DOMAIN, type TokenCompositeField } from '@repo/engine/tokens';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, setPlainTextOnYFragment } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { VariablesSpace } from '@/features/variables/space';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
@@ -471,6 +472,89 @@ describe('advanced Token manager — composite value editors', () => {
       textCase: 'upper',
       textDecoration: 'underline',
     });
+  });
+  /**
+   * The composite SMOKE §10.5 asks for, on the surface it names: APPLY a
+   * complete Typography Token to a layer, then UPDATE the Token, and prove
+   * every declared part survives both writes.
+   *
+   * §9 fans Typography out to nine Property legs. Before the value editor was
+   * composed from the registry only five of them were authorable, so a
+   * "complete" apply was not expressible from this surface at all.
+   */
+  it('applies a complete Typography Token to a layer, then follows an update', async () => {
+    const { user, doc } = await renderManager();
+
+    const page = doc.getPages()[0]!;
+    attachSceneGraph(page.sceneGraph);
+    const text = createTestNode('text');
+    setPlainTextOnYFragment(text.components.text!.doc, 'Headline');
+    page.sceneGraph.addNode(text);
+
+    // Author every optional part the registry declares.
+    await user.click(
+      screen.getByRole('button', { name: 'Add Typography token' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByLabelText('Name'));
+    await user.keyboard('type.display');
+    const fields = registryFields('typography');
+    const value = await valueGroup();
+    const field = (key: string) => {
+      const entry = fields.find((candidate) => candidate.key === key);
+      if (!entry) throw new Error(`registry lost the ${key} typography field`);
+      return fieldControl(value, entry);
+    };
+    await user.clear(field('paragraphSpacing'));
+    await user.type(field('paragraphSpacing'), '8');
+    await user.clear(field('paragraphIndent'));
+    await user.type(field('paragraphIndent'), '12');
+    await user.selectOptions(field('textCase'), 'upper');
+    await user.selectOptions(field('textDecoration'), 'underline');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(readParts(doc, 'type.display')).toBeTruthy());
+
+    // Apply it to the selected text layer.
+    act(() => {
+      useSelectionStore.getState().select({ kind: 'node', nodeId: text.id });
+    });
+    await user.click(await screen.findByRole('button', { name: /^display/ }));
+
+    const sources = () =>
+      Object.keys(
+        page.sceneGraph.getNode(text.id)?.components.valueSources?.sources ?? {},
+      ).sort();
+    await waitFor(() => expect(sources().length).toBeGreaterThan(0));
+    // Every declared field became its own Property leg — all nine.
+    expect(sources()).toEqual(
+      fields.map((entry) => `text:${entry.key}`).sort(),
+    );
+    expect(sources()).toHaveLength(9);
+
+    // UPDATE the Token; the bound layer follows, still complete.
+    const row = await screen.findByRole('button', { name: /^display/ });
+    await user.pointer({ keys: '[MouseRight]', target: row });
+    await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
+    const editDialog = await screen.findByRole('dialog');
+    const editValue = await valueGroup();
+    const editField = (key: string) => {
+      const entry = fields.find((candidate) => candidate.key === key);
+      if (!entry) throw new Error(`registry lost the ${key} typography field`);
+      return fieldControl(editValue, entry);
+    };
+    await user.clear(editField('paragraphIndent'));
+    await user.type(editField('paragraphIndent'), '24');
+    await user.click(within(editDialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(readParts(doc, 'type.display')).toMatchObject({
+        paragraphIndent: '24',
+      }),
+    );
+    // The update kept every leg — no part silently dropped by the second write.
+    expect(sources()).toEqual(
+      fields.map((entry) => `text:${entry.key}`).sort(),
+    );
   });
 });
 
