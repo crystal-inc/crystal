@@ -8,6 +8,7 @@ import {
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import type { EditIntent } from '@repo/engine/operations';
+import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
 import {
   CreationHandler,
   InteractionLayer,
@@ -753,6 +754,87 @@ describe('PropertiesPanel — live authored edits', () => {
     await act(async () => rendered.doc.undo.redoAsync());
     expect(graph.getNode('later-unrelated')).toBeDefined();
     expect(graph.getNode('contained')?.parentId).toBe(created.id);
+  });
+
+  it('uses normal filled flow insertion when a frame is drawn inside auto-layout', async () => {
+    const rendered = await renderWithDoc(<CreationSurfaces />, {
+      setup: (doc) => {
+        const page = doc.getPages()[0]!;
+        page.sceneGraph.addNode({
+          ...createTestNode('frame', {
+            transform: { x: 0, y: 0, width: 300, height: 300 },
+            children: { clipContent: true, layout: DEFAULT_LAYOUT_CONFIG },
+          }),
+          id: 'auto-layout-parent',
+          name: 'Auto layout parent',
+        });
+        page.sceneGraph.addNode(
+          {
+            ...createTestNode('rect', {
+              transform: { x: 20, y: 20, width: 40, height: 40 },
+            }),
+            id: 'flow-sibling',
+            name: 'Flow sibling',
+          },
+          'auto-layout-parent',
+        );
+        attachSceneGraph(page.sceneGraph);
+        useActivePageStore.setState({ activePageId: page.id });
+        useViewportStore.setState({ x: 0, y: 0, scale: 1 });
+        useToolStore.getState().setSubTool('frame', 'frame');
+      },
+    });
+    const graph = rendered.doc.getPages()[0]!.sceneGraph;
+    const context = interactionContext(
+      createStateProvider(),
+      graph,
+      new WorldTransformCache(),
+      presenceProvider,
+    );
+    setCurrentLocalScene(context.localScene);
+    const canvas = mountCanvasInput(
+      new CreationHandler(),
+      context,
+      rendered.container,
+    );
+
+    await rendered.user.pointer([
+      {
+        keys: '[MouseLeft>]',
+        target: canvas,
+        coords: { clientX: 10, clientY: 10 },
+      },
+      { target: canvas, coords: { clientX: 100, clientY: 100 } },
+    ]);
+
+    await waitFor(() =>
+      expect(graph.getChildIds('auto-layout-parent')).toHaveLength(2),
+    );
+    const created = graph
+      .getChildren('auto-layout-parent')
+      .find((node) => node.id !== 'flow-sibling')!;
+    expect(created.type).toBe('frame');
+    expect(graph.getNode('flow-sibling')?.parentId).toBe('auto-layout-parent');
+    expect(graph.getChildren(created.id)).toEqual([]);
+    expect(created.components.fills?.fills).toHaveLength(1);
+    expect(
+      context.localScene.getEffectiveNode(created.id)?.components.fills?.fills,
+    ).toHaveLength(1);
+
+    await rendered.user.pointer({
+      keys: '[/MouseLeft]',
+      target: canvas,
+      coords: { clientX: 100, clientY: 100 },
+    });
+    await context.interactionTasks.beginReset();
+
+    expect(graph.getChildIds('auto-layout-parent')).toEqual([
+      'flow-sibling',
+      created.id,
+    ]);
+    expect(graph.getNode('flow-sibling')?.parentId).toBe('auto-layout-parent');
+    expect(graph.getChildren(created.id)).toEqual([]);
+    expect(graph.getNode(created.id)?.components.fills?.fills).toHaveLength(1);
   });
 
   it('keeps held section surfaces authored and captures a legal nested section in one history step', async () => {
