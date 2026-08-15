@@ -1,10 +1,65 @@
 import { readPlainText } from '@repo/engine/nodes';
+import { createNativeSceneResourceBundle } from '@repo/engine/serialization';
 import { describe, expect, it } from 'vitest';
-import { applyCandidateOperations } from '../../../src/operations/candidate/applyCandidateOperations';
+import {
+  applyCandidateOperations,
+  createCandidateImmutableResourceContext,
+} from '../../../src/operations/candidate/applyCandidateOperations';
 import { WorkspaceTesting } from '../../../src/testing';
-import { candidateNode, EMPTY_CONTEXT } from './_fixtures';
+import { candidateNode, EMPTY_CONTEXT, variableSetFromPaths } from './_fixtures';
 
 describe('applyCandidateOperations — canonical atomic Property sources', () => {
+  it.each([
+    ['disabled', 'enabled', false],
+    ['enabled', 'disabled', true],
+  ] as const)(
+    'projects candidate Theme status %s over existing manual status %s',
+    async (themeStatus, manualStatus, accepted) => {
+      const workspace = await WorkspaceTesting.open({
+        workspaceId: `candidate-existing-${themeStatus}`,
+      });
+      try {
+        const page = workspace.getPages()[0]!;
+        const definition = {
+          name: 'copy', type: 'string' as const,
+          value: { type: 'string' as const, source: 'After' },
+        };
+        workspace.variableStore.addSet(variableSetFromPaths('existing', 'Existing', { copy: definition }));
+        workspace.variableStore.setTokenSetStatus('existing', manualStatus);
+        const resources = createCandidateImmutableResourceContext({
+          snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+          resources: createNativeSceneResourceBundle({
+            schemaVersion: 1,
+            fonts: [], images: [],
+            variableSets: [{ id: 'existing', name: 'Existing', variables: { copy: definition } }],
+            variableModes: [], variableCollections: [], activeVariableModes: [],
+          }),
+        });
+        const result = await applyCandidateOperations({
+          workspace, page, resources,
+          operations: [
+            { kind: 'insertNode', node: candidateNode('copy', 'text') },
+            { kind: 'setTextContent', nodeId: 'copy', document: { paragraphs: [{ id: 'p-1', text: 'Before' }] } },
+            { kind: 'createVariableCollection', collection: { id: 'group', name: 'Group' } },
+            { kind: 'addVariableMode', collectionId: 'group', mode: {
+              id: 'theme', name: 'Theme', group: 'group',
+              selectedSets: [{ setId: 'existing', status: themeStatus }],
+            } },
+            { kind: 'setActiveVariableMode', collectionId: 'group', modeId: 'theme' },
+            { kind: 'applyVariable', nodeId: 'copy', binding: {
+              setId: 'existing', path: 'copy', target: { kind: 'text', field: 'content' },
+            } },
+          ],
+        });
+
+        expect(result.ok).toBe(accepted);
+        expect(page.sceneGraph.getNode('copy') !== undefined).toBe(accepted);
+      } finally {
+        await workspace.destroy();
+      }
+    },
+  );
+
   it('rejects initial binding when a candidate-active Theme disables its candidate Set', async () => {
     const workspace = await WorkspaceTesting.open({ workspaceId: 'candidate-disabled-theme' });
     try {
@@ -39,6 +94,48 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
       });
       expect(page.sceneGraph.getNode('copy')).toBeUndefined();
       expect(workspace.undo.undoStackLength).toBe(before);
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it('does not resolve an enabled candidate Token through a disabled candidate Set', async () => {
+    const workspace = await WorkspaceTesting.open({ workspaceId: 'candidate-disabled-reference' });
+    try {
+      const page = workspace.getPages()[0]!;
+      const result = await applyCandidateOperations({
+        workspace, page, resources: EMPTY_CONTEXT,
+        operations: [
+          { kind: 'insertNode', node: candidateNode('copy', 'text') },
+          { kind: 'setTextContent', nodeId: 'copy', document: { paragraphs: [{ id: 'p-1', text: 'Before' }] } },
+          { kind: 'createVariableSet', set: { id: 'base', name: 'Base' } },
+          { kind: 'setVariable', variable: { setId: 'base', path: 'base', definition: {
+            name: 'base', type: 'string', value: { type: 'string', source: 'After' },
+          } } },
+          { kind: 'createVariableSet', set: { id: 'consumer', name: 'Consumer' } },
+          { kind: 'setVariable', variable: { setId: 'consumer', path: 'copy', definition: {
+            name: 'copy', type: 'string', value: { type: 'string', source: '{base}' },
+          } } },
+          { kind: 'createVariableCollection', collection: { id: 'group', name: 'Group' } },
+          { kind: 'addVariableMode', collectionId: 'group', mode: {
+            id: 'theme', name: 'Theme', group: 'group',
+            selectedSets: [
+              { setId: 'base', status: 'disabled' },
+              { setId: 'consumer', status: 'enabled' },
+            ],
+          } },
+          { kind: 'setActiveVariableMode', collectionId: 'group', modeId: 'theme' },
+          { kind: 'applyVariable', nodeId: 'copy', binding: {
+            setId: 'consumer', path: 'copy', target: { kind: 'text', field: 'content' },
+          } },
+        ],
+      });
+
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: 'invalid-operation', operationIndex: 9 }],
+      });
+      expect(page.sceneGraph.getNode('copy')).toBeUndefined();
     } finally {
       await workspace.destroy();
     }

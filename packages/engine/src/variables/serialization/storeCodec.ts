@@ -606,6 +606,7 @@ function prepareCanonicalVariableStoreImport(
       data.metadata?.baseFontSize,
       replaceExisting,
       true,
+      true,
     ),
     report: { skipped: [], migrated: [] },
   };
@@ -676,6 +677,7 @@ function prepareDtcgVariableStoreImport(
     data.setStatuses,
     data.metadata?.baseFontSize,
     replaceExisting,
+    false,
     false,
   );
   return { plan, report };
@@ -844,6 +846,7 @@ function preflightCompleteImportPlan(
   importedBaseFontSize: number | undefined,
   replaceExisting: boolean,
   allowNameConflicts: boolean,
+  requireThemeOwnership: boolean,
 ): VariableImportPlan {
   const plannedSets = new Map<string, MaterializedVariableSet>(
     replaceExisting ? [] : store.getSets(),
@@ -922,7 +925,7 @@ function preflightCompleteImportPlan(
         });
       }
       const firstCollectionId = modeOwners.get(modeId);
-      if (firstCollectionId !== undefined) {
+      if (requireThemeOwnership && firstCollectionId !== undefined) {
         throw new VariableImportReferenceError('InvalidReference', 'collection.modeIds', {
           collectionId,
           modeId,
@@ -934,8 +937,9 @@ function preflightCompleteImportPlan(
     }
   }
 
-  for (const modeId of plannedModes.keys()) {
-    if (!modeOwners.has(modeId)) {
+  if (requireThemeOwnership) {
+    for (const modeId of plannedModes.keys()) {
+      if (modeOwners.has(modeId)) continue;
       throw new VariableImportReferenceError('MissingReference', 'collection.modeIds', {
         modeId,
         reason: 'OrphanTheme',

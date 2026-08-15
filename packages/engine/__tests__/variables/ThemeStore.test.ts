@@ -206,4 +206,26 @@ describe('ThemeStore', () => {
     expect(variables.getSetStatus('set')).toBe('disabled');
     expect(variables.getResolutionSnapshot().enabledPaths.size).toBe(0);
   });
+
+  it('does not cache transient Theme projections that reuse candidate identities', () => {
+    const variables = createStandaloneVariableStore();
+    variables.addSet({ id: 'set', name: 'Set', variables: {} });
+    const collection = new Map([
+      ['group', { id: 'group', name: 'Group', modeIds: ['theme'] }],
+    ]);
+    const projection = (status: 'enabled' | 'disabled') => ({
+      collections: collection,
+      modes: new Map([['theme', {
+        id: 'theme', name: 'Theme', group: 'group',
+        selectedSets: [{ setId: 'set', status }],
+      }]]),
+      activeModes: new Map([['group', 'theme']]),
+      additionalSetIds: [],
+    });
+
+    expect(variables.getResolutionSnapshot({ themeProjection: projection('disabled') })
+      .setStatuses.get('set')).toBe('disabled');
+    expect(variables.getResolutionSnapshot({ themeProjection: projection('enabled') })
+      .setStatuses.get('set')).toBe('enabled');
+  });
 });
