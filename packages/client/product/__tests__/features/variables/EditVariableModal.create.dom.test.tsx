@@ -1,14 +1,15 @@
 /**
- * Integration test — drives the general→specialize TYPE PICKER in the create
- * flow of the shared EditVariableModal. The chooser only appears when CREATING
- * (no editPath); edit mode keeps the type fixed. Asserts the STORED variable
- * `type` reflects the funnel choice: an unspecialized umbrella stores its
- * defaultType, a specialized one stores the child type, and a grouping gates
- * Save until a child is chosen.
+ * Integration test — drives the CONCRETE-type picker in the create flow of the
+ * shared EditVariableModal. The chooser only appears when CREATING (no
+ * editPath); edit mode keeps the type fixed. It offers the engine registry's
+ * catalog, in registry order, with no general/amateur bucket, no
+ * specialization step and no scope selection — so the stored `type` is exactly
+ * what was picked.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import { screen, cleanup } from '@testing-library/react';
+import { screen, cleanup, within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
+import { TOKEN_DOMAIN } from '@repo/engine/tokens';
 import { EditVariableModal } from '@/features/variables/shared/components/EditVariableModal';
 import { renderWithDoc } from '../../_test-utils';
 import { getTestVariable } from '../../_variableTestUtils';
@@ -28,6 +29,11 @@ function openCreateModal() {
   );
 }
 
+async function chooseType(user: UserEvent, label: string) {
+  await user.click(screen.getByRole('combobox', { name: 'Type' }));
+  await user.click(await screen.findByRole('option', { name: label }));
+}
+
 async function typeName(user: UserEvent, name: string) {
   const nameInput = screen.getByLabelText('Name') as HTMLInputElement;
   await user.click(nameInput);
@@ -38,53 +44,46 @@ async function typeName(user: UserEvent, name: string) {
 describe('EditVariableModal — create-flow type picker', () => {
   afterEach(() => cleanup());
 
-  it('Number left unspecialized stores type=number', async () => {
+  it('offers every registry type, in registry order, and nothing else', async () => {
+    const { user } = await openCreateModal();
+
+    await user.click(screen.getByRole('combobox', { name: 'Type' }));
+    const options = (await screen.findAllByRole('option')).map(
+      (node) => node.textContent?.trim() ?? '',
+    );
+
+    expect(options).toEqual(TOKEN_DOMAIN.types.map((summary) => summary.label));
+  });
+
+  it('stores the concrete type that was picked', async () => {
     const { user, doc } = await openCreateModal();
 
-    await user.click(screen.getByRole('button', { name: 'Number' }));
+    await chooseType(user, 'Spacing');
     await typeName(user, 'gap');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const stored = getTestVariable(doc.variableStore, SET_ID, 'gap');
-    expect(stored?.type).toBe('number');
+    expect(getTestVariable(doc.variableStore, SET_ID, 'gap')?.type).toBe('spacing');
   });
 
-  it('Number specialized to Spacing stores type=spacing', async () => {
+  it('stores a composite type directly — there is no grouping to specialize', async () => {
     const { user, doc } = await openCreateModal();
 
-    await user.click(screen.getByRole('button', { name: 'Number' }));
-    await user.click(screen.getByRole('button', { name: 'Spacing' }));
-    await typeName(user, 'gap');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-
-    const stored = getTestVariable(doc.variableStore, SET_ID, 'gap');
-    expect(stored?.type).toBe('spacing');
-  });
-
-  it('Combination gates Save until a child is chosen; choosing Typography stores type=typography', async () => {
-    const { user, doc } = await openCreateModal();
-
-    await user.click(screen.getByRole('button', { name: 'Combination' }));
+    await chooseType(user, 'Typography');
     await typeName(user, 'heading');
-
-    // Save is disabled while no child is chosen — a grouping has no generic value.
-    const saveBtn = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
-    expect(saveBtn.disabled).toBe(true);
-
-    await user.click(screen.getByRole('button', { name: 'Typography' }));
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(false);
-
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled,
+    ).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const stored = getTestVariable(doc.variableStore, SET_ID, 'heading');
-    expect(stored?.type).toBe('typography');
+    expect(getTestVariable(doc.variableStore, SET_ID, 'heading')?.type).toBe(
+      'typography',
+    );
   });
 
   it('numeric value typed then Save (without Enter/blur-commit) persists the typed value', async () => {
     const { user, doc } = await openCreateModal();
 
-    await user.click(screen.getByRole('button', { name: 'Number' }));
-    await user.click(screen.getByRole('button', { name: 'Spacing' }));
+    await chooseType(user, 'Spacing');
     await typeName(user, 'gap');
 
     const valueInput = screen.getByLabelText('Value') as HTMLInputElement;
@@ -96,15 +95,15 @@ describe('EditVariableModal — create-flow type picker', () => {
     // so Save must still persist the typed value — not the default.
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const stored = getTestVariable(doc.variableStore, SET_ID, 'gap');
-    expect(stored?.value).toMatchObject({ source: '16' });
+    expect(getTestVariable(doc.variableStore, SET_ID, 'gap')?.value).toMatchObject({
+      source: '16',
+    });
   });
 
   it('clearing a numeric value then Save persists 0 (not an empty/broken source)', async () => {
     const { user, doc } = await openCreateModal();
 
-    await user.click(screen.getByRole('button', { name: 'Number' }));
-    await user.click(screen.getByRole('button', { name: 'Spacing' }));
+    await chooseType(user, 'Spacing');
     await typeName(user, 'gap');
 
     const valueInput = screen.getByLabelText('Value') as HTMLInputElement;
@@ -114,50 +113,37 @@ describe('EditVariableModal — create-flow type picker', () => {
     // never persist an unresolvable empty source.
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const stored = getTestVariable(doc.variableStore, SET_ID, 'gap');
-    expect(stored?.value).toMatchObject({ source: '0' });
+    expect(getTestVariable(doc.variableStore, SET_ID, 'gap')?.value).toMatchObject({
+      source: '0',
+    });
   });
 
-  it('deselecting a grouping child does not crash (value resets to a renderable default)', async () => {
+  it('switching type resets the value to that type’s registry default', async () => {
     const { user } = await openCreateModal();
 
-    await user.click(screen.getByRole('button', { name: 'Combination' }));
-    await user.click(screen.getByRole('button', { name: 'Typography' }));
-    // Deselect the child: resolved type collapses to none and the value field
-    // falls back to color — the stale composite (no `source`) must not crash it.
-    await user.click(screen.getByRole('button', { name: 'Typography' }));
+    await chooseType(user, 'Typography');
+    // A composite has no scalar `source`; switching back must not leave the
+    // composite shape in the color input.
+    await chooseType(user, 'Color');
 
-    // Modal is still alive and Save is gated (grouping with no child chosen).
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText('Value')).toBeTruthy();
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled,
+    ).toBe(true); // still no name
   });
 
-  it('switching the general type clears scopes from the previous type', async () => {
+  it('offers no scope selection at all', async () => {
     const { user, doc } = await openCreateModal();
 
-    await user.click(screen.getByRole('button', { name: 'Number' }));
-    await user.click(screen.getByRole('button', { name: 'Border width' }));
-    await user.click(screen.getByRole('button', { name: 'Stroke' })); // STROKE_FLOAT scope
-    await user.click(screen.getByRole('button', { name: 'Color' }));   // switch general type
-    await typeName(user, 'brand');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-
-    const stored = getTestVariable(doc.variableStore, SET_ID, 'brand');
-    expect(stored?.scopes ?? []).not.toContain('STROKE_FLOAT');
-  });
-
-  it('Color shows no specialize control and stores type=color', async () => {
-    const { user, doc } = await openCreateModal();
-
-    await user.click(screen.getByRole('button', { name: 'Color' }));
-
-    // Leaf types have no specialization — no child chips appear.
-    expect(screen.queryByRole('button', { name: 'Spacing' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Typography' })).toBeNull();
+    await chooseType(user, 'Border width');
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByText('Scoping')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Stroke' })).toBeNull();
 
     await typeName(user, 'brand');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const stored = getTestVariable(doc.variableStore, SET_ID, 'brand');
-    expect(stored?.type).toBe('color');
+    expect(getTestVariable(doc.variableStore, SET_ID, 'brand')?.scopes).toBeUndefined();
   });
 });

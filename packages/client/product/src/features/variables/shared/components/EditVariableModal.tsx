@@ -1,11 +1,11 @@
-import { useId, useMemo, useRef, type ReactNode } from 'react';
+import { useId, useMemo, useRef } from 'react';
 import { X } from '@repo/ui-kit/icons';
 import { Glass } from '@repo/ui-kit/containers/Glass';
+import { Select } from '@repo/ui-kit/inputs/Select';
 import { FloatingFocusManager, FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
-import { GENERAL_TYPE_OPTIONS, type VariableId, type VariableType } from '@repo/engine/variables';
-import { cn } from '@repo/ui-kit/utils/cn';
+import type { VariableId, VariableType } from '@repo/engine/variables';
 import { useVariableDraft } from '../hooks';
-import { SCOPES_BY_TYPE } from '../constants';
+import { TOKEN_TYPE_CATALOG } from '../domain/tokenTypeGroups';
 import { ValueInputSwitch } from './ValueInputSwitch';
 
 // Inputs use the app-standard subtle gray surface (`var(--panel-input-bg)`) —
@@ -16,41 +16,12 @@ const INPUT_GRAY =
 /** Sheet width (px). The no-anchor fallback centers the modal by half this. */
 const MODAL_W = 300;
 
-/** Track holding a group of toggle chips — the segmented-control look from
- *  `@repo/ui-kit`'s `SegmentedControl` (subtle inset track behind the chips).
- *  That component is single-row / single-select, so it doesn't fit these
- *  wrapping, many-option / multi-select groups directly; its style is reused
- *  here with text labels and `flex-wrap`. */
-function ChipTrack({ children }: { children: ReactNode }) {
-  return (
-    <div
-      className="flex flex-wrap gap-0.5 rounded-lg p-1"
-      style={{ background: 'var(--panel-input-bg)' }}
-    >
-      {children}
-    </div>
-  );
-}
-
-/** A toggle chip inside a `ChipTrack`. Selected → a white pill with a soft
- *  shadow (the active segment); otherwise muted text on the track. */
-function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        'cursor-pointer rounded-md px-2 py-1 text-caption transition-all duration-200',
-        active
-          ? 'bg-white text-[var(--foreground)] font-medium shadow-sm'
-          : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]',
-      )}
-    >
-      {children}
-    </button>
-  );
-}
+/** The registry catalog as `Select` options — one entry per concrete type, in
+ *  registry order. Built once: the registry is immutable at runtime. */
+const TOKEN_TYPE_OPTIONS = TOKEN_TYPE_CATALOG.map(({ type, label }) => ({
+  value: type,
+  label,
+}));
 
 interface EditVariableModalProps {
   setId: string | null;
@@ -71,14 +42,10 @@ export function EditVariableModal({ setId, editSetId, editVariableId, editPath, 
   // behavior. The modal owns only chrome: overlay positioning, the rendered
   // JSX, and the close-on-save decision.
   const {
-    generalKey,
-    childType,
-    generalOption,
     type,
     name,
     value,
     description,
-    scopes,
     updateConsumers,
     isEditMode,
     isDuplicate,
@@ -89,12 +56,10 @@ export function EditVariableModal({ setId, editSetId, editVariableId, editPath, 
     showConsentRow,
     usageTotal,
     isEmpty,
-    selectGeneral,
-    selectChild,
+    setType,
     setName,
     setValue,
     setDescription,
-    toggleScope,
     setUpdateConsumers,
     save,
   } = useVariableDraft(setId, { editSetId, editVariableId, editPath, defaultType });
@@ -155,7 +120,7 @@ export function EditVariableModal({ setId, editSetId, editVariableId, editPath, 
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3.5 border-b border-[var(--panel-separator)]">
               <span id={titleId} className="text-title font-medium text-[var(--foreground)]">
-                {isEditMode ? 'Edit Variable' : 'New Variable'}
+                {isEditMode ? 'Edit Token' : 'New Token'}
               </span>
               <button
                 type="button"
@@ -179,44 +144,23 @@ export function EditVariableModal({ setId, editSetId, editVariableId, editPath, 
                   {resolutionError}
                 </div>
               )}
-              {/* Type chooser — create flow only. Edit mode keeps the type fixed. */}
+              {/* Type chooser — create flow only; edit mode keeps the type
+                  fixed. One flat list of CONCRETE registry types, in registry
+                  order. There is no general bucket and no specialization
+                  step: the registry is the whole type vocabulary. */}
               {!isEditMode && (
                 <fieldset className="flex flex-col gap-1.5">
-                  <label className="text-label text-[var(--foreground-muted)]">Type</label>
-                  <ChipTrack>
-                    {GENERAL_TYPE_OPTIONS.map((option) => (
-                      <Chip
-                        key={option.general}
-                        active={option.general === generalKey}
-                        onClick={() => selectGeneral(option)}
-                      >
-                        {option.label}
-                      </Chip>
-                    ))}
-                  </ChipTrack>
-
-                  {/* Specialize — shown for umbrellas (optional) + groupings (required) */}
-                  {generalOption.children.length > 0 && (
-                    <div className="mt-1 flex flex-col gap-1.5">
-                      <span className="text-caption text-[var(--foreground-muted)]">
-                        {generalOption.kind === 'grouping' ? 'Variant' : 'Specialize (optional)'}
-                      </span>
-                      <ChipTrack>
-                        {generalOption.children.map((child) => {
-                          const active = childType === child.type;
-                          return (
-                            <Chip
-                              key={child.type}
-                              active={active}
-                              onClick={() => selectChild(active ? null : child.type)}
-                            >
-                              {child.label}
-                            </Chip>
-                          );
-                        })}
-                      </ChipTrack>
-                    </div>
-                  )}
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-label text-[var(--foreground-muted)]">Type</span>
+                    <Select
+                      value={type}
+                      onChange={(next) => setType(next as VariableType)}
+                      options={TOKEN_TYPE_OPTIONS}
+                      aria-label="Type"
+                      menuZIndex={60}
+                      className="w-full"
+                    />
+                  </label>
                 </fieldset>
               )}
 
@@ -233,10 +177,10 @@ export function EditVariableModal({ setId, editSetId, editVariableId, editPath, 
                   />
                 </label>
                 {isDuplicate ? (
-                  <span className="text-caption text-red-400/80">A variable with this name already exists</span>
+                  <span className="text-caption text-red-400/80">A Token with this name already exists</span>
                 ) : (
                   <span className="text-caption text-[var(--foreground-muted)]">
-                    Use <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">.</code> to group variables — e.g.{' '}
+                    Use <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">.</code> to group Tokens — e.g.{' '}
                     <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.primary</code> and{' '}
                     <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.secondary</code> share a{' '}
                     <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color</code> group.
@@ -279,26 +223,6 @@ export function EditVariableModal({ setId, editSetId, editVariableId, editPath, 
                 </label>
               </fieldset>
 
-              {/* Scoping */}
-              {SCOPES_BY_TYPE[type] && (
-                <fieldset className="flex flex-col gap-1.5">
-                  <label className="text-label text-[var(--foreground-muted)]">Scoping</label>
-                  <ChipTrack>
-                    {SCOPES_BY_TYPE[type]?.map((scope) => {
-                      const active = scopes.includes(scope.value);
-                      return (
-                        <Chip
-                          key={scope.value}
-                          active={active}
-                          onClick={() => toggleScope(scope.value)}
-                        >
-                          {scope.label}
-                        </Chip>
-                      );
-                    })}
-                  </ChipTrack>
-                </fieldset>
-              )}
             </div>
 
             {/* Footer */}

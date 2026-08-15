@@ -185,34 +185,42 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
                 insertLineBefore={intent?.type === 'before' && intent.targetId === set.id}
                 insertLineAfter={intent?.type === 'after' && intent.targetId === set.id}
               >
-                <RenameDuplicateDeleteMenu
-                  onRename={() => handleRename(set.id)}
-                  onDuplicate={() => void handleDuplicate(set.id)}
-                  onDelete={() => void handleDelete(set.id)}
-                  disableDelete={sets.size <= 1}
-                >
-                  <SetRow
-                    name={node.label}
-                    level={node.level}
-                    selected={set.id === activeSetId}
-                    isRenaming={renamingSetId === set.id}
-                    onRename={async (next) => {
-                      try {
-                        await updateVariableSet(set.id, { name: next });
-                        return true;
-                      } catch {
-                        notify('Could not rename variable set', { error: true });
-                        return false;
-                      }
-                    }}
-                    onRenameDone={() => setRenamingSetId(null)}
-                    onClick={() => onActiveSetChange(set.id)}
-                    badge={searchMatches ? String(searchMatches.get(set.id) ?? 0) : undefined}
-                    status={setStatuses.get(set.id)}
-                    onStatusChange={(next) => setVariableSetStatus(set.id, next)}
-                    draggable
-                  />
-                </RenameDuplicateDeleteMenu>
+                <SetRow
+                  name={node.label}
+                  level={node.level}
+                  selected={set.id === activeSetId}
+                  isRenaming={renamingSetId === set.id}
+                  onRename={async (next) => {
+                    try {
+                      await updateVariableSet(set.id, { name: next });
+                      return true;
+                    } catch {
+                      notify('Could not rename variable set', { error: true });
+                      return false;
+                    }
+                  }}
+                  onRenameDone={() => setRenamingSetId(null)}
+                  onClick={() => onActiveSetChange(set.id)}
+                  badge={searchMatches ? String(searchMatches.get(set.id) ?? 0) : undefined}
+                  status={setStatuses.get(set.id)}
+                  onStatusChange={(next) => setVariableSetStatus(set.id, next)}
+                  draggable
+                  // The row menu wraps only the NAME button: a ContextMenu
+                  // nested inside another one's trigger is read as a submenu
+                  // and never opens, which would make the status control's
+                  // own "Reference only" entry unreachable here.
+                  menu={(nameButton) => (
+                    <RenameDuplicateDeleteMenu
+                      className="flex flex-1 min-w-0"
+                      onRename={() => handleRename(set.id)}
+                      onDuplicate={() => void handleDuplicate(set.id)}
+                      onDelete={() => void handleDelete(set.id)}
+                      disableDelete={sets.size <= 1}
+                    >
+                      {nameButton}
+                    </RenameDuplicateDeleteMenu>
+                  )}
+                />
               </DraggableRow>
             );
           })}

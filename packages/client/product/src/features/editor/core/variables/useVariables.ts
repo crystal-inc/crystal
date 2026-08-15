@@ -27,6 +27,7 @@ import type {
   VariableId,
   VariablePathResult,
   VariableLocationResult,
+  VariableMoveResult,
   VariableRemoveResult,
   VariableSetCreateResult,
   VariableSetReorderResult,
@@ -349,6 +350,47 @@ export function useVariableActions() {
           return freezePublicResult(out);
         }),
 
+      /**
+       * Copy ONE Token beside itself, using the same `-copy` path allocation
+       * as the group duplicate so both read identically in the tree.
+       */
+      duplicateVariable: (setId: string, path: string) =>
+        transact(`Duplicate ${path}`, (store) => {
+          const variableSet = store.getSet(setId);
+          if (!variableSet) return;
+          const variableId = requireVariableId(store, setId, path);
+          const { prefix } = allocateDuplicateGroupPrefix(
+            [...variableSet.variables.values()].map(
+              (variable) => variable.path ?? variable.name,
+            ),
+            path,
+          );
+          const duplicated = store.duplicateVariablesBatch([
+            { variableId, destination: { setId, path: prefix } },
+          ]);
+          if (!duplicated.ok) throw new VariableBatchDuplicateError(duplicated);
+          return duplicated;
+        }),
+
+      /**
+       * Move a Token to another Set at the SAME path. References are by path,
+       * so nothing is rewritten — but the cascade owner may change, so every
+       * consumer of the path is re-evaluated in the same atomic action.
+       */
+      moveVariableToSet: (fromSetId: string, path: string, toSetId: string) =>
+        transact(`Move ${path}`, (store, mutation) => {
+          if (fromSetId === toSetId) return freezePublicResult({ ok: true as const });
+          const variableId = requireVariableId(store, fromSetId, path);
+          const moved = store.moveVariable({
+            variableId,
+            expectedSource: { setId: fromSetId, path },
+            destination: { setId: toSetId, path },
+          });
+          if (!moved.ok) throw new VariableMoveError(moved);
+          propagateValueSources(doc, mutation, new Set([path]));
+          return freezePublicResult({ ok: true as const });
+        }),
+
       duplicateVariableGroup: (setId: string, prefix: string) =>
         transact(`Duplicate group ${prefix}`, (store) => {
           const variableSet = store.getSet(setId);
@@ -503,6 +545,17 @@ class VariableRemovalError extends Error {
   constructor(failure: VariableRemovalFailure) {
     super(formatVariableRemovalFailure(failure), { cause: failure });
     this.name = 'VariableRemovalError';
+    this.failure = failure;
+  }
+}
+
+class VariableMoveError extends Error {
+  readonly code = 'VariableMoveFailed' as const;
+  readonly failure: Extract<VariableMoveResult, { readonly ok: false }>;
+
+  constructor(failure: Extract<VariableMoveResult, { readonly ok: false }>) {
+    super(`Move failed: ${failure.reason}`, { cause: failure });
+    this.name = 'VariableMoveError';
     this.failure = failure;
   }
 }
@@ -666,6 +719,33 @@ export function useVariableCollections(): ReadonlyMap<string, VariableCollection
 const selectActiveModes = (store: VariableStore) => store.getActiveVariableModes();
 export function useActiveVariableModes(): ReadonlyMap<string, string> {
   return useVariableSnapshot(selectActiveModes);
+}
+
+/**
+ * Canonical Theme reads.
+ *
+ * The Theme model is owned by the workspace document's `ThemeStore`; these
+ * hooks are the only way product components reach it, so no component imports
+ * a store. They ride the variable-store version counter because every Theme
+ * write lands in those same Yjs records.
+ */
+const selectThemes = (_store: VariableStore, doc: WorkspaceDoc) =>
+  doc.themeStore.getThemes();
+export function useThemes(): ReadonlyMap<string, Theme> {
+  return useVariableSnapshot(selectThemes);
+}
+
+const selectThemeGroups = (_store: VariableStore, doc: WorkspaceDoc) =>
+  doc.themeStore.getGroups();
+export function useThemeGroups(): ReadonlyMap<string, ThemeGroup> {
+  return useVariableSnapshot(selectThemeGroups);
+}
+
+const selectActiveThemes = (_store: VariableStore, doc: WorkspaceDoc) =>
+  doc.themeStore.getActiveThemes();
+/** One active Theme per Theme Group; groups with no selection are absent. */
+export function useActiveThemes(): ReadonlyMap<string, string> {
+  return useVariableSnapshot(selectActiveThemes);
 }
 
 const selectSetOrder = (store: VariableStore) => [...store.getSetOrder()];

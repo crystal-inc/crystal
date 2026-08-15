@@ -27,6 +27,12 @@ interface VariableRowProps {
    *  path fires it with no event — the caller falls back to a centered modal. */
   onEdit?: (e?: React.MouseEvent) => void;
   onDelete?: (path: string) => void;
+  /** Copy this Token beside itself. Omitted → no Duplicate entry. */
+  onDuplicate?: (path: string) => void;
+  /** Move this Token to another Set at the same path. */
+  onMoveToSet?: (path: string, toSetId: string) => void;
+  /** Candidate destination Sets, in canonical cascade order. */
+  moveTargets?: readonly { id: string; name: string }[];
   /** Optional left-click handler — fired only when there's no canvas
    *  selection (selection mode click-to-apply takes precedence). The Picker
    *  uses this for "select to apply"; the Manager omits it because the row
@@ -110,6 +116,9 @@ export function VariableRow({
   withContextMenu = false,
   onEdit,
   onDelete,
+  onDuplicate,
+  onMoveToSet,
+  moveTargets = [],
   paddingLeft,
 }: VariableRowProps) {
   const leafName = getLeafName(path);
@@ -261,11 +270,31 @@ export function VariableRow({
             Edit&hellip;
           </ContextMenu.Item>
         )}
+        {onDuplicate && (
+          <ContextMenu.Item onSelect={() => onDuplicate(path)}>
+            Duplicate
+          </ContextMenu.Item>
+        )}
+        {onMoveToSet && moveTargets.length > 0 && (
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger>Move to set</ContextMenu.SubTrigger>
+            <ContextMenu.SubContent>
+              {moveTargets.map((target) => (
+                <ContextMenu.Item
+                  key={target.id}
+                  onSelect={() => onMoveToSet(path, target.id)}
+                >
+                  {target.name}
+                </ContextMenu.Item>
+              ))}
+            </ContextMenu.SubContent>
+          </ContextMenu.Sub>
+        )}
         {onDelete && (
           <>
-            {onEdit && <ContextMenu.Separator />}
+            {(onEdit || onDuplicate || onMoveToSet) && <ContextMenu.Separator />}
             <ContextMenu.Item onSelect={() => onDelete(path)} destructive>
-              Delete variable
+              Delete Token
             </ContextMenu.Item>
           </>
         )}

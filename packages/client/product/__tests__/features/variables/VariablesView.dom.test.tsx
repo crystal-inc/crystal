@@ -1,12 +1,15 @@
 /**
- * Integration test for `VariablesView` — the in-sidebar variables card. The
- * card lists the active set's tokens; creating/editing a variable opens the
- * shared `EditVariableModal` as a popup BESIDE the panel (a portaled
- * `role="dialog"`), NOT an in-card drill-down.
+ * Chrome + edit-popup behaviour of the Tokens left panel.
+ *
+ * The panel's information architecture (Team / Themes / Token Sets / registry
+ * type catalog) is covered by `TokensPanel.dom.test.tsx`, and its Token CRUD by
+ * `TokensPanelCrud.dom.test.tsx`. This file keeps the surface's own chrome
+ * contract: the header, the pop-out / close actions, and the beside-panel edit
+ * popup's re-target behaviour.
  *
  * Trophy-style: a real `WorkspaceDoc` via `renderWithDoc`, driven the way a user
- * would, asserting on the variable store rather than callback spies. The
- * dialog's own chips/name/save flow mirrors `EditVariableModal.create.dom.test.tsx`.
+ * would, asserting the variable store rather than callback spies. The panel
+ * mounts without a workspace catalog here, which is the degraded editor path.
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { screen, cleanup, act } from '@testing-library/react';
@@ -18,14 +21,14 @@ import { renderWithDoc } from '../../_test-utils';
 import { getTestVariable, setTestVariable } from '../../_variableTestUtils';
 
 /**
- * The active set the view picks is the FIRST set in the store. Fresh documents
- * intentionally have no Sets, so this fixture creates one explicitly.
+ * The active Set the view picks is the FIRST Set in cascade order. Fresh
+ * documents intentionally have no Sets, so this fixture creates one.
  */
 let activeSetId = '';
 
 function seedSet(doc: WorkspaceDoc) {
   activeSetId = 'variables-view-set';
-  doc.variableStore.addSet({ id: activeSetId, name: 'Tokens', variables: {} });
+  doc.variableStore.addSet({ id: activeSetId, name: 'Core', variables: {} });
   setTestVariable(doc.variableStore, activeSetId, 'color.brand', {
     name: 'color.brand',
     type: 'color',
@@ -43,9 +46,9 @@ function renderView() {
 }
 
 /**
- * Open the EDIT popup for the seeded `brand` token. `VariableList` surfaces
+ * Open the EDIT popup for the seeded `brand` Token. `VariableList` surfaces
  * edit through the row's right-click context menu "Edit…" item (a left-click
- * applies the variable to the current canvas selection, not opens edit).
+ * applies the Token to the current canvas selection, not opens edit).
  */
 async function openEditForBrand(user: ReturnType<typeof userEvent.setup>) {
   const row = screen.getByRole('button', { name: /^brand/ });
@@ -59,79 +62,46 @@ async function openEditForRenamed(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
 }
 
-async function typeName(user: ReturnType<typeof userEvent.setup>, name: string) {
-  const nameInput = screen.getByLabelText('Name') as HTMLInputElement;
-  await user.click(nameInput);
-  await user.clear(nameInput);
-  await user.keyboard(name);
-}
-
-describe('VariablesView — in-sidebar card + beside-panel edit popup', () => {
+describe('Tokens panel — chrome + beside-panel edit popup', () => {
   afterEach(() => cleanup());
 
-  it('opens on the list (seeded token visible, header reads "Variables", no Back button)', async () => {
+  it('opens on the list (seeded Token visible, header reads "Tokens", no Back button)', async () => {
     await renderView();
 
     expect(screen.getByRole('button', { name: /^brand/ })).toBeTruthy();
-    expect(screen.getByText('Variables')).toBeTruthy();
+    expect(screen.getByText('Tokens')).toBeTruthy();
     // There is no in-card drill-down anymore → never a Back button.
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
   });
 
-  it('"New variable" opens the EditVariableModal popup (portaled dialog titled "New Variable")', async () => {
+  it('"New token" opens the EditVariableModal popup (portaled dialog titled "New Token")', async () => {
     const { user } = await renderView();
 
-    await user.click(screen.getByRole('button', { name: /New variable/i }));
+    await user.click(screen.getByRole('button', { name: /New token/i }));
 
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toBeTruthy();
+    expect(await screen.findByRole('dialog')).toBeTruthy();
     // The popup is the create form, not an in-card screen.
-    expect(await screen.findByText('New Variable')).toBeTruthy();
+    expect(await screen.findByText('New Token')).toBeTruthy();
   });
 
-  it('create flow: New variable → Number/Spacing chips → name → Save persists, then closes', async () => {
-    const { user, doc } = await renderView();
-
-    await user.click(screen.getByRole('button', { name: /New variable/i }));
-    await screen.findByRole('dialog');
-
-    // Pick the type via the dialog's inline chips (general → specialize).
-    await user.click(screen.getByRole('button', { name: 'Number' }));
-    await user.click(screen.getByRole('button', { name: 'Spacing' }));
-    await typeName(user, 'space.gap');
-
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-
-    // Trophy-style: assert the store, not a spy.
-    const stored = getTestVariable(doc.variableStore, activeSetId, 'space.gap');
-    expect(stored?.type).toBe('spacing');
-
-    // The dialog closed on save and the new row lists in the card.
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(await screen.findByRole('button', { name: /^gap/ })).toBeTruthy();
-  });
-
-  it('edit flow: right-click a row → Edit… → the popup opens populated with the variable name', async () => {
+  it('edit flow: right-click a row → Edit… → the popup opens populated with the Token name', async () => {
     const { user } = await renderView();
 
     await openEditForBrand(user);
 
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toBeTruthy();
-    // Edit mode → titled "Edit Variable", name populated (store normalizes to
-    // the leaf — `brand` for path `color.brand`).
-    expect(await screen.findByText('Edit Variable')).toBeTruthy();
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(await screen.findByText('Edit Token')).toBeTruthy();
     const nameInput = (await screen.findByLabelText('Name')) as HTMLInputElement;
     expect(nameInput.value).toBe('color.brand');
   });
 
-  it('remounts a stale draft when the same variable is edited again at its remotely moved path', async () => {
+  it('remounts a stale draft when the same Token is edited again at its remotely moved path', async () => {
     const { user, doc } = await renderView();
     await openEditForBrand(user);
     await user.type(screen.getByLabelText('Description'), 'stale local draft');
 
     const variableId = getTestVariable(doc.variableStore, activeSetId, 'color.brand')?.id;
-    if (!variableId) throw new Error('Seeded variable is missing its ID');
+    if (!variableId) throw new Error('Seeded Token is missing its ID');
     act(() => {
       const moved = doc.variableStore.moveVariable({
         variableId,
@@ -148,33 +118,6 @@ describe('VariablesView — in-sidebar card + beside-panel edit popup', () => {
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('color.renamed');
     expect((screen.getByLabelText('Description') as HTMLInputElement).value).toBe('');
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it('creates the first Token with a lazy Global Set from an empty document', async () => {
-    const { user, doc } = await renderWithDoc(
-      <VariablesView onClose={vi.fn()} onPopOut={vi.fn()} />,
-    );
-
-    const btn = screen.getByRole('button', { name: /New variable/i }) as HTMLButtonElement;
-    expect(btn.disabled).toBe(false);
-    await user.click(btn);
-    await screen.findByRole('dialog');
-    await typeName(user, 'brand.primary');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-
-    const sets = [...doc.variableStore.getSets().values()];
-    expect(sets).toHaveLength(1);
-    expect(sets[0]?.name).toBe('Global');
-    expect(getTestVariable(doc.variableStore, sets[0]!.id, 'brand.primary')).toBeDefined();
-    expect(doc.undo.undoStackLength).toBe(1);
-
-    await act(async () => doc.undo.undoAsync());
-    expect(doc.variableStore.getSets().size).toBe(0);
-    expect(screen.getByText('No variable sets')).toBeTruthy();
-
-    await act(async () => doc.undo.redoAsync());
-    expect(doc.variableStore.getSetOrder()).toEqual([sets[0]!.id]);
-    expect(await screen.findByRole('button', { name: /^primary/ })).toBeTruthy();
   });
 
   it('✕ calls onClose; ⤢ calls onPopOut', async () => {

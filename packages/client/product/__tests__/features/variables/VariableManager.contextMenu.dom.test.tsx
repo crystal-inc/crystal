@@ -206,7 +206,7 @@ describe('VariableManager — variable row context menu', () => {
     const editItem = await screen.findByRole('menuitem', { name: /^Edit/ });
     expect(editItem).toBeTruthy();
 
-    const deleteItem = await screen.findByRole('menuitem', { name: /Delete variable/ });
+    const deleteItem = await screen.findByRole('menuitem', { name: /Delete Token/ });
     expect(deleteItem).toBeTruthy();
 
     // These items must be gone from the variable row's menu.

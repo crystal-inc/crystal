@@ -1,0 +1,343 @@
+/**
+ * The basic Tokens left panel: Team → Themes → Token Sets → Tokens grouped by
+ * concrete registry type.
+ *
+ * Trophy-style — a real `WorkspaceDoc` plus a ready workspace catalog, driven
+ * the way a designer drives it, asserting the resulting document state rather
+ * than callback spies.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import type userEvent from '@testing-library/user-event';
+import { TOKEN_DOMAIN } from '@repo/engine/tokens';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { renderTokensPanel } from './_tokensPanelHarness';
+import { setTestVariable } from '../../_variableTestUtils';
+
+const REGISTRY_LABELS = TOKEN_DOMAIN.types.map((summary) => summary.label);
+
+function seedTwoSets(doc: WorkspaceDoc) {
+  doc.variableStore.addSet({ id: 'core', name: 'core/primitives', variables: {} });
+  doc.variableStore.addSet({ id: 'brand', name: 'brand', variables: {} });
+  setTestVariable(doc.variableStore, 'core', 'color.brand', {
+    name: 'color.brand',
+    type: 'color',
+    value: { type: 'color', source: '#ff0000ff' },
+  });
+  setTestVariable(doc.variableStore, 'brand', 'space.gap', {
+    name: 'space.gap',
+    type: 'spacing',
+    value: { type: 'spacing', source: '8' },
+  });
+  // A composite and an enumerated type: under the removed create funnel these
+  // two land in the "Combination" and "Option" buckets, so a panel that still
+  // groups by that vocabulary renders those headings.
+  setTestVariable(doc.variableStore, 'core', 'type.body', {
+    name: 'type.body',
+    type: 'typography',
+    value: {
+      type: 'typography',
+      parts: {
+        fontFamily: 'Inter',
+        fontSize: '16',
+        fontWeight: '400',
+        lineHeight: '24',
+        letterSpacing: '0',
+      },
+    },
+  });
+  setTestVariable(doc.variableStore, 'core', 'text.case', {
+    name: 'text.case',
+    type: 'textCase',
+    value: { type: 'textCase', source: 'upper' },
+  });
+}
+
+function seedThemes(doc: WorkspaceDoc) {
+  seedTwoSets(doc);
+  doc.variableStore.addVariableCollection({
+    id: 'group-appearance',
+    name: 'Appearance',
+    modeIds: ['theme-light', 'theme-dark'],
+  });
+  doc.variableStore.addVariableMode({
+    id: 'theme-light',
+    name: 'Light',
+    group: 'Appearance',
+    selectedSets: [{ setId: 'core', status: 'enabled' }],
+  });
+  doc.variableStore.addVariableMode({
+    id: 'theme-dark',
+    name: 'Dark',
+    group: 'Appearance',
+    selectedSets: [{ setId: 'brand', status: 'enabled' }],
+  });
+  doc.variableStore.addVariableCollection({
+    id: 'group-density',
+    name: 'Density',
+    modeIds: ['theme-compact'],
+  });
+  doc.variableStore.addVariableMode({
+    id: 'theme-compact',
+    name: 'Compact',
+    group: 'Density',
+    selectedSets: [{ setId: 'brand', status: 'enabled' }],
+  });
+}
+
+/** Pick `option` from the `Select` whose accessible name is `name`. */
+async function chooseFromSelect(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+  option: string,
+) {
+  await user.click(screen.getByRole('combobox', { name }));
+  await user.click(await screen.findByRole('option', { name: option }));
+}
+
+/** Section body for a labeled `Section`, addressed through its header button. */
+function sectionBody(label: string): HTMLElement {
+  const header = screen.getByRole('button', { name: label, expanded: true });
+  const section = header.closest('div')?.parentElement?.parentElement;
+  if (!section) throw new Error(`Missing section for "${label}"`);
+  return section as HTMLElement;
+}
+
+describe('Tokens panel — Team', () => {
+  afterEach(() => cleanup());
+
+  it('selects the Team with the shared Select primitive, fed by the catalog', async () => {
+    await renderTokensPanel({ setup: seedTwoSets });
+
+    const teamSelect = await screen.findByRole('combobox', { name: 'Team' });
+    await waitFor(() => expect(teamSelect.textContent).toContain('Default'));
+  });
+
+  it('degrades without a catalog instead of taking the panel down', async () => {
+    await renderTokensPanel({ setup: seedTwoSets, withCatalog: false });
+
+    expect(screen.getByRole('combobox', { name: 'Team' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add token set' })).toBeTruthy();
+  });
+});
+
+describe('Tokens panel — Themes', () => {
+  afterEach(() => cleanup());
+
+  it('presents Themes per Theme Group with the active selection', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seedThemes });
+
+    await chooseFromSelect(user, 'Appearance theme', 'Dark');
+
+    await waitFor(() =>
+      expect(doc.themeStore.getActiveThemes().get('group-appearance')).toBe(
+        'theme-dark',
+      ),
+    );
+  });
+
+  it('unions selections across Theme Groups and leaves each group its own', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seedThemes });
+
+    await chooseFromSelect(user, 'Appearance theme', 'Light');
+    await chooseFromSelect(user, 'Density theme', 'Compact');
+
+    await waitFor(() => {
+      const active = doc.themeStore.getActiveThemes();
+      expect(active.get('group-appearance')).toBe('theme-light');
+      expect(active.get('group-density')).toBe('theme-compact');
+    });
+  });
+
+  it('leaves a Group without an active Theme when its selection is removed', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seedThemes });
+
+    await chooseFromSelect(user, 'Appearance theme', 'Light');
+    await waitFor(() =>
+      expect(doc.themeStore.getActiveThemes().has('group-appearance')).toBe(true),
+    );
+
+    await chooseFromSelect(user, 'Appearance theme', 'None');
+
+    await waitFor(() =>
+      expect(doc.themeStore.getActiveThemes().has('group-appearance')).toBe(false),
+    );
+  });
+
+  it('offers Theme Group CRUD from the group row', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seedThemes });
+
+    const groupRow = screen.getByRole('button', { name: 'Theme group: Density' });
+    await user.pointer({ keys: '[MouseRight]', target: groupRow });
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+
+    await waitFor(() =>
+      expect(doc.themeStore.getGroup('group-density')).toBeUndefined(),
+    );
+  });
+});
+
+describe('Tokens panel — Token Sets', () => {
+  afterEach(() => cleanup());
+
+  it('lists Sets in canonical cascade order, preserving the slash tree', async () => {
+    await renderTokensPanel({ setup: seedTwoSets });
+
+    const sets = sectionBody('Token sets');
+    expect(within(sets).getByText('core')).toBeTruthy();
+    const rows = within(sets)
+      .getAllByRole('button')
+      .map((node) => node.textContent?.trim())
+      .filter((text): text is string => !!text);
+    expect(rows.indexOf('primitives')).toBeLessThan(rows.indexOf('brand'));
+  });
+
+  it('selects a Set from its row without changing its status', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
+
+    await user.click(screen.getByRole('button', { name: /^brand$/ }));
+
+    expect(await screen.findByRole('button', { name: /^gap/ })).toBeTruthy();
+    expect(doc.variableStore.getTokenSetStatus('brand')).toBe('enabled');
+  });
+
+  it('toggles enabled/disabled from the status control and offers Reference only', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
+
+    const statusControls = screen.getAllByRole('button', {
+      name: /^Set status:/,
+    });
+    await user.click(statusControls[0]!);
+    await waitFor(() =>
+      expect(doc.variableStore.getTokenSetStatus('core')).toBe('disabled'),
+    );
+
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: screen.getAllByRole('button', { name: /^Set status:/ })[0]!,
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Reference only' }),
+    );
+    await waitFor(() =>
+      expect(doc.variableStore.getTokenSetStatus('core')).toBe('reference-only'),
+    );
+  });
+
+  it('clears active Themes when a status is changed by hand', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seedThemes });
+
+    await chooseFromSelect(user, 'Appearance theme', 'Light');
+    await waitFor(() =>
+      expect(doc.themeStore.getActiveThemes().size).toBeGreaterThan(0),
+    );
+
+    await user.click(screen.getAllByRole('button', { name: /^Set status:/ })[0]!);
+
+    await waitFor(() => expect(doc.themeStore.getActiveThemes().size).toBe(0));
+  });
+
+  it('reorders Sets, changing cascade priority immediately', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
+
+    const brandRow = screen.getByRole('button', { name: /^brand$/ });
+    await user.pointer({ keys: '[MouseRight]', target: brandRow });
+    await user.click(await screen.findByRole('menuitem', { name: 'Move up' }));
+
+    await waitFor(() =>
+      expect([...doc.variableStore.getSetOrder()]).toEqual(['brand', 'core']),
+    );
+  });
+
+  it('creates a Token Set from the section action', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
+
+    await user.click(screen.getByRole('button', { name: 'Add token set' }));
+    const nameField = await screen.findByLabelText(/name/i);
+    await user.click(nameField);
+    await user.keyboard('semantic');
+    await user.click(screen.getByRole('button', { name: /^Create/ }));
+
+    await waitFor(() =>
+      expect(
+        [...doc.variableStore.getSets().values()].map((set) => set.name),
+      ).toContain('semantic'),
+    );
+  });
+});
+
+describe('Tokens panel — Token type catalog', () => {
+  afterEach(() => cleanup());
+
+  it('renders every concrete registry type, in registry order, including empty groups', async () => {
+    await renderTokensPanel({ setup: seedTwoSets });
+
+    const headings = screen
+      .getAllByRole('button', { expanded: true })
+      .map((node) => node.textContent?.trim() ?? '');
+    // Exact match: "Border" and "Border radius" are two distinct registry
+    // types, so a prefix match would collapse them.
+    const seen = REGISTRY_LABELS.map((label) => headings.indexOf(label));
+
+    expect(seen.every((index) => index >= 0)).toBe(true);
+    expect([...seen].sort((a, b) => a - b)).toEqual(seen);
+    expect(REGISTRY_LABELS).toHaveLength(24);
+  });
+
+  it('gives every type group — empty ones included — a create action', async () => {
+    await renderTokensPanel({ setup: seedTwoSets });
+
+    for (const label of REGISTRY_LABELS) {
+      expect(
+        screen.getByRole('button', { name: `Add ${label} token` }),
+      ).toBeTruthy();
+    }
+  });
+
+  it('seeds the create form with the group whose action was used', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
+
+    await user.click(screen.getByRole('button', { name: 'Add Border radius token' }));
+    await screen.findByRole('dialog');
+    const nameInput = screen.getByLabelText('Name');
+    await user.click(nameInput);
+    await user.keyboard('radius.md');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      const found = doc.variableStore.getVariableAtPath('core', 'radius.md');
+      expect(found.kind).toBe('Found');
+      if (found.kind !== 'Found') return;
+      expect(doc.variableStore.getVariable(found.variableId)?.type).toBe(
+        'borderRadius',
+      );
+    });
+  });
+});
+
+describe('Tokens panel — removed vocabulary', () => {
+  afterEach(() => cleanup());
+
+  it('shows no general/amateur bucket groups', async () => {
+    await renderTokensPanel({ setup: seedTwoSets });
+
+    // "Combination" and "Option" are the removed create-funnel buckets; the
+    // registry has no such concrete Token type.
+    expect(screen.queryByRole('button', { name: /^Combination/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Option/ })).toBeNull();
+  });
+
+  it('shows no scope affordances in the create form', async () => {
+    const { user } = await renderTokensPanel({ setup: seedTwoSets });
+
+    await user.click(screen.getByRole('button', { name: 'Add Color token' }));
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).queryByText('Scoping')).toBeNull();
+    expect(
+      within(dialog).queryByText('Show in all supported properties'),
+    ).toBeNull();
+    // The type chooser is the registry catalog, not a general funnel.
+    expect(within(dialog).getByRole('combobox', { name: 'Type' })).toBeTruthy();
+  });
+});
