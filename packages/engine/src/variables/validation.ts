@@ -145,6 +145,34 @@ export function assertOptionalMatchingIdentityString(
   if (value !== undefined) assertMatchingIdentityString(value, expected, field);
 }
 
+export function assertExactPersistedRecordKeys(
+  record: { keys(): IterableIterator<string> },
+  allowed: ReadonlySet<string>,
+  required: ReadonlySet<string>,
+  field: string,
+): void {
+  const present = new Set<string>();
+  for (const key of record.keys()) {
+    present.add(key);
+    if (!allowed.has(key)) {
+      throw new VariableDataValidationError({
+        reason: 'InvalidRelation',
+        field,
+        value: `unsupported field "${key}"`,
+      });
+    }
+  }
+  for (const key of required) {
+    if (!present.has(key)) {
+      throw new VariableDataValidationError({
+        reason: 'InvalidRelation',
+        field,
+        value: `missing field "${key}"`,
+      });
+    }
+  }
+}
+
 /**
  * Validate an AnyVariableValue about to be assigned to a variable of the given type.
  * Checks structural invariants:

@@ -803,6 +803,8 @@ describe('preflightSceneRasterizerRequest', () => {
       })),
       images: [],
       tokenSets: [],
+      tokenSetOrder: [],
+      tokenSetStatuses: {},
       themes: [],
       themeGroups: [],
       activeThemes: [],

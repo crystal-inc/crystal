@@ -6,7 +6,10 @@ import {
   serializeVariableValue,
 } from '../variables/serialization/valueCodec';
 import { COMPILED_TOKEN_REGISTRY } from './registry';
-import { isValidTokenValue } from './registryCompiler';
+import {
+  isValidTokenValue,
+  type TokenRegistryDefinition,
+} from './registryCompiler';
 import {
   prepareTokenStoreImport,
   serializeTokenStore,
@@ -222,9 +225,10 @@ function validateCompositeWireValue(
   if (parts.length === 0) {
     addDiagnostic(diagnostics, 'malformed-value', path, 'Composite array cannot be empty');
   }
-  const allowed = new Set(definition.value.fields.map(({ key }) => key));
+  const fields = definition.value.fields;
+  const allowed = new Set(fields.map(({ key }) => key));
   const required = new Set(
-    definition.value.fields.filter(({ required: isRequired }) => isRequired).map(({ key }) => key),
+    fields.filter(({ required: isRequired }) => isRequired).map(({ key }) => key),
   );
   parts.forEach((part, index) => {
     const partPath = Array.isArray(raw) ? [...path, index] : path;
@@ -233,7 +237,40 @@ function validateCompositeWireValue(
       return;
     }
     exactKeys(part, allowed, required, partPath, diagnostics);
+    for (const field of fields) {
+      const fieldValue = part[field.key];
+      if (fieldValue === undefined) continue;
+      const fieldDefinition = COMPILED_TOKEN_REGISTRY.byType.get(field.type);
+      if (
+        !fieldDefinition ||
+        !isValidAtomicStandardWireValue(fieldValue, fieldDefinition)
+      ) {
+        addDiagnostic(
+          diagnostics,
+          'malformed-value',
+          [...partPath, field.key],
+          `Expected a standard '${field.type}' value or reference`,
+        );
+      }
+    }
   });
+}
+
+function isValidAtomicStandardWireValue(
+  raw: unknown,
+  definition: TokenRegistryDefinition,
+): boolean {
+  if (typeof raw === 'string') return true;
+  if (definition.value.kind !== 'atomic') return false;
+  switch (definition.value.resolvedKind) {
+    case 'number':
+      return typeof raw === 'number';
+    case 'boolean':
+      return typeof raw === 'boolean';
+    case 'color':
+    case 'string':
+      return false;
+  }
 }
 
 interface FlattenContext {
@@ -325,7 +362,23 @@ function visitStandardTree(
       );
       continue;
     }
-    validateCompositeWireValue(rawChild.$value, definition, [...childPath, '$value'], context.diagnostics);
+    const diagnosticsBeforeWireValidation = context.diagnostics.length;
+    if (definition.value.kind === 'composite') {
+      validateCompositeWireValue(
+        rawChild.$value,
+        definition,
+        [...childPath, '$value'],
+        context.diagnostics,
+      );
+    } else if (!isValidAtomicStandardWireValue(rawChild.$value, definition)) {
+      addDiagnostic(
+        context.diagnostics,
+        'malformed-value',
+        [...childPath, '$value'],
+        `Expected a standard '${definition.type}' value or reference`,
+      );
+    }
+    if (context.diagnostics.length > diagnosticsBeforeWireValidation) continue;
     const parsedStandardValue = parseVariableValue(
       rawChild.$value,
       definition.type as TokenType,

@@ -157,6 +157,30 @@ export function validateImmutableContext(
     resources.themeGroups.map(({ id }) => id),
   );
   const variableModeIds = new Set(resources.themes.map(({ id }) => id));
+  const liveTokenSetOrder = store
+    .getSetOrder()
+    .filter((setId) => variableSetIds.has(setId));
+  if (
+    liveTokenSetOrder.length !== resources.tokenSetOrder.length ||
+    liveTokenSetOrder.some((setId, index) => setId !== resources.tokenSetOrder[index])
+  ) {
+    throw new CandidateSemanticError(
+      'frozen-definition',
+      null,
+      'Immutable Token Set order has changed',
+    );
+  }
+  for (const setId of resources.tokenSetOrder) {
+    const liveStatus = store.getManualSetStatus(setId);
+    const persistedLiveStatus = liveStatus === 'source' ? 'reference-only' : liveStatus;
+    if (persistedLiveStatus !== resources.tokenSetStatuses[setId]) {
+      throw new CandidateSemanticError(
+        'frozen-definition',
+        null,
+        `Immutable Token Set status for "${setId}" has changed`,
+      );
+    }
+  }
   const variablePaths: { setId: string; path: string }[] = [];
   const variablePathKeys = new Set<string>();
   const variablesByKey = new Map<string, Variable>();

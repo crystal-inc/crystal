@@ -155,6 +155,39 @@ describe('VariableStore canonical preparation', () => {
     );
   });
 
+  it.each([
+    ['Token Set', 'tokenSets', 'variables'],
+    ['Theme Group', 'themeGroups', 'modeIds'],
+  ] as const)(
+    'rejects a forged canonical %s record containing a nested legacy field',
+    (_label, rootName, legacyField) => {
+      const ydoc = new Y.Doc();
+      const record = new Y.Map<unknown>();
+      record.set(SYS_ID, 'legacy');
+      record.set(SYS_NAME, 'Legacy');
+      record.set(legacyField, legacyField === 'variables' ? new Y.Map() : []);
+      ydoc.getMap<Y.Map<unknown>>(rootName).set('legacy', record);
+
+      expect(() =>
+        Reflect.construct(VariableStore, [
+          ydoc,
+          ydoc.getMap<Y.Map<unknown>>('tokenSets'),
+          ydoc.getMap<Y.Map<unknown>>('themes'),
+          ydoc.getMap<Y.Map<unknown>>('themeGroups'),
+          ydoc.getMap<string>('activeThemes'),
+          ydoc.getMap<string>('tokenSetStatuses'),
+          Symbol('test'),
+        ]),
+      ).toThrow(
+        expect.objectContaining({
+          name: 'VariableDataValidationError',
+          code: 'VariableDataValidationFailed',
+          failure: expect.objectContaining({ reason: 'InvalidRelation' }),
+        }),
+      );
+    },
+  );
+
   it('does not expose a runtime-mutable canonical scope lookup', () => {
     const exposed = VARIABLE_SCOPE_VALUES as unknown as {
       add?: (value: string) => unknown;
