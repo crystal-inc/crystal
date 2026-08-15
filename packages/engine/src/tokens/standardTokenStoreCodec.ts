@@ -288,6 +288,17 @@ function visitStandardTree(
   inheritedType: string | undefined,
   context: FlattenContext,
 ): void {
+  if (
+    Object.prototype.hasOwnProperty.call(node, '$type') &&
+    typeof node.$type !== 'string'
+  ) {
+    addDiagnostic(
+      context.diagnostics,
+      'malformed-value',
+      [...sourcePath, '$type'],
+      'Expected a string',
+    );
+  }
   const groupType = typeof node.$type === 'string' ? node.$type : inheritedType;
   for (const [key, rawChild] of Object.entries(node)) {
     if (key.startsWith('$')) {
@@ -312,6 +323,18 @@ function visitStandardTree(
       childPath,
       context.diagnostics,
     );
+    if (
+      Object.prototype.hasOwnProperty.call(rawChild, '$type') &&
+      typeof rawChild.$type !== 'string'
+    ) {
+      addDiagnostic(
+        context.diagnostics,
+        'malformed-value',
+        [...childPath, '$type'],
+        'Expected a string',
+      );
+      continue;
+    }
     const standardType = typeof rawChild.$type === 'string' ? rawChild.$type : groupType;
     if (!standardType) {
       addDiagnostic(context.diagnostics, 'missing-field', [...childPath, '$type'], 'Missing standard Token type');
@@ -399,6 +422,27 @@ function visitStandardTree(
       continue;
     }
     const authoredValue = metadata?.authoredValue;
+    if (
+      authoredValue !== undefined &&
+      !isValidTokenValue(
+        definition,
+        authoredValue,
+        COMPILED_TOKEN_REGISTRY.byType,
+      )
+    ) {
+      addDiagnostic(
+        context.diagnostics,
+        'malformed-value',
+        [
+          ...childPath,
+          '$extensions',
+          CRYSTAL_TOKEN_EXTENSION_KEY,
+          'authoredValue',
+        ],
+        `Authored value does not satisfy the '${definition.type}' registry schema`,
+      );
+      continue;
+    }
     const authoredWireValue =
       authoredValue === undefined
         ? undefined

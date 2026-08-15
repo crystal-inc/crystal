@@ -34,6 +34,10 @@ const HIGH_SURROGATE_START = 0xd800;
 const HIGH_SURROGATE_END = 0xdbff;
 const LOW_SURROGATE_START = 0xdc00;
 const LOW_SURROGATE_END = 0xdfff;
+const PRIMITIVE_TOKEN_VALUE_KEYS = new Set(['type', 'source']);
+const COLOR_TOKEN_VALUE_KEYS = new Set(['type', 'source', 'modifier']);
+const COMPOSITE_SOURCE_VALUE_KEYS = new Set(['type', 'source']);
+const COMPOSITE_PARTS_VALUE_KEYS = new Set(['type', 'parts']);
 
 /** Portable scan shared by identity, authoring, and import boundaries. */
 export function isWellFormedUtf16(value: string): boolean {
@@ -210,11 +214,22 @@ export function validateVariableValue(
         reason: 'Composite token must have either source or parts',
       };
     }
+    const allowed = withSource
+      ? COMPOSITE_SOURCE_VALUE_KEYS
+      : COMPOSITE_PARTS_VALUE_KEYS;
+    if (Object.keys(value).some((key) => !allowed.has(key))) {
+      return { ok: false, reason: 'Composite Token value has unknown fields' };
+    }
     return { ok: true };
   }
 
   if (typeof Reflect.get(value, 'source') !== 'string') {
     return { ok: false, reason: 'Primitive token must have a source string' };
+  }
+
+  const allowed = type === 'color' ? COLOR_TOKEN_VALUE_KEYS : PRIMITIVE_TOKEN_VALUE_KEYS;
+  if (Object.keys(value).some((key) => !allowed.has(key))) {
+    return { ok: false, reason: 'Token value has unknown fields' };
   }
 
   const modifier = Reflect.get(value, 'modifier');

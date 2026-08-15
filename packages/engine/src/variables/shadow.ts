@@ -6,7 +6,7 @@
  * Theme / Theme Group field names and adapt into runtime types here.
  */
 
-import * as Y from 'yjs';
+import type * as Y from 'yjs';
 import { deepFreeze } from '@repo/shared';
 import type {
   VariableCollection,
@@ -20,9 +20,7 @@ import {
   COLLECTION_MODE_IDS,
   MODE_GROUP,
   MODE_SELECTED_SETS,
-  SET_VARIABLES,
   SYS_ID,
-  SYS_INDEX,
   SYS_NAME,
   SYS_VERSION,
 } from './keys';
@@ -37,14 +35,8 @@ import {
   assertValidIdentityString,
   VariableDataValidationError,
 } from './validation';
+import { readCanonicalTokenSetVariables } from './persistedEntityValidation';
 
-const SET_RECORD_KEYS = new Set([
-  SYS_ID,
-  SYS_NAME,
-  SYS_VERSION,
-  SYS_INDEX,
-  SET_VARIABLES,
-]);
 const MODE_RECORD_KEYS = new Set([
   SYS_ID,
   SYS_NAME,
@@ -63,26 +55,13 @@ export function rebuildSetShadow(
   ySet: Y.Map<unknown>,
   expectedId?: string,
 ): MaterializedVariableSet {
-  assertExactPersistedRecordKeys(
-    ySet,
-    SET_RECORD_KEYS,
-    new Set([SYS_ID, SYS_NAME, SET_VARIABLES]),
-    'tokenSet',
-  );
+  const ySetVars = readCanonicalTokenSetVariables(ySet);
   const embeddedId = ySet.get(SYS_ID);
   if (expectedId === undefined) assertValidIdentityString(embeddedId, 'sets.id');
   else assertMatchingIdentityString(embeddedId, expectedId, 'sets.id');
   const setId = embeddedId;
   const name = ySet.get(SYS_NAME);
   assertValidSetName(name, 'sets.name');
-  const ySetVars = ySet.get(SET_VARIABLES);
-  if (!(ySetVars instanceof Y.Map)) {
-    throw new VariableDataValidationError({
-      reason: 'InvalidRelation',
-      field: 'tokenSet.tokens',
-      value: String(ySetVars),
-    });
-  }
   const variables: Array<readonly [VariableId, ReturnType<typeof rebuildVariable>]> = [];
   ySetVars.forEach((yVar, variableId) => {
     variables.push([variableId as VariableId, rebuildVariable(yVar, variableId, setId)]);

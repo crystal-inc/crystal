@@ -6,26 +6,22 @@
  * rebuild) so the shadow shape lives in ONE place.
  */
 
-import * as Y from 'yjs';
+import type * as Y from 'yjs';
 import { deepFreeze } from '@repo/shared';
 import type {
   MaterializedVariable,
   MaterializedVariableSet,
   VariableId,
 } from './types';
-import {
-  assertExactPersistedRecordKeys,
-  assertMatchingIdentityString,
-  assertValidSetName,
-  VariableDataValidationError,
-} from './validation';
-import { SET_VARIABLES, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from './keys';
+import { assertMatchingIdentityString, assertValidSetName } from './validation';
+import { SYS_ID, SYS_NAME } from './keys';
 import { decodePersistedVariableRecord } from './persistedVariable';
 import {
   persistentOrderedMapFrom,
   PersistentOrderedMap,
 } from '../collections/PersistentOrderedMap';
 import type { SetOwnershipSource } from './NameOwnershipIndex';
+import { readCanonicalTokenSetVariables } from './persistedEntityValidation';
 
 export interface VariableSetState {
   readonly id: string;
@@ -35,24 +31,11 @@ export interface VariableSetState {
 }
 
 export function rebuildSetState(ySet: Y.Map<unknown>, setId: string): VariableSetState {
-  assertExactPersistedRecordKeys(
-    ySet,
-    new Set([SYS_ID, SYS_NAME, SYS_VERSION, SYS_INDEX, SET_VARIABLES]),
-    new Set([SYS_ID, SYS_NAME, SET_VARIABLES]),
-    'tokenSet',
-  );
+  const yVariables = readCanonicalTokenSetVariables(ySet);
   assertMatchingIdentityString(ySet.get(SYS_ID), setId, 'sets.id');
   const name = ySet.get(SYS_NAME);
   assertValidSetName(name, 'sets.name');
   const variables: Array<readonly [VariableId, MaterializedVariable]> = [];
-  const yVariables = ySet.get(SET_VARIABLES);
-  if (!(yVariables instanceof Y.Map)) {
-    throw new VariableDataValidationError({
-      reason: 'InvalidRelation',
-      field: 'tokenSet.tokens',
-      value: String(yVariables),
-    });
-  }
   yVariables.forEach((yVariable, rawVariableId) => {
     const variableId = rawVariableId as VariableId;
     variables.push([
