@@ -64,15 +64,19 @@ export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNa
       {/* Collection + Name row */}
       <div className="flex gap-2">
         <fieldset className="flex flex-col gap-1 flex-1">
-          <label className="text-label text-[var(--foreground-muted)]">Collection</label>
-          <input
-            className="h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-            value={collectionName}
-            onChange={(e) => setCollectionName(e.target.value)}
-            placeholder="e.g. Color"
-            list={datalistId}
-            autoFocus
-          />
+          {/* The label WRAPS its input so the control has an accessible name —
+              a bare sibling <label> names nothing. */}
+          <label className="flex flex-col gap-1">
+            <span className="text-label text-[var(--foreground-muted)]">Theme Group</span>
+            <input
+              className="h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+              value={collectionName}
+              onChange={(e) => setCollectionName(e.target.value)}
+              placeholder="e.g. Color"
+              list={datalistId}
+              autoFocus
+            />
+          </label>
           <datalist id={datalistId}>
             {existingCollectionNames.map((g) => (
               <option key={g} value={g} />
@@ -80,13 +84,15 @@ export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNa
           </datalist>
         </fieldset>
         <fieldset className="flex flex-col gap-1 flex-1">
-          <label className="text-label text-[var(--foreground-muted)]">Mode name</label>
-          <input
-            className="h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Light"
-          />
+          <label className="flex flex-col gap-1">
+            <span className="text-label text-[var(--foreground-muted)]">Theme name</span>
+            <input
+              className="h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Light"
+            />
+          </label>
         </fieldset>
       </div>
 

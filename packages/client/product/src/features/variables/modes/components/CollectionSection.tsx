@@ -35,7 +35,7 @@ export function CollectionSection({
           type="button"
           className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
           onClick={onAddMode}
-          title="Add mode to collection"
+          title="Add Theme to this Theme Group"
         >
           <Plus size={12} />
         </button>
