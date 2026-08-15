@@ -380,7 +380,7 @@ the remaining static behavior groups:
 | `parenting`       | `rootOnly`                                     | Must live at the document root (slice).                                                                                                                                                                                                                                                                                                                       |
 | `parenting`       | `allowedParentTypes`                           | `NodeType[] \| null` — child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']` — sections may only be nested inside other sections or at root.                                                                                                                          |
 | `parenting`       | `scalesDescendants`                            | When this container resizes, do descendants scale? Frame: true. Section: false.                                                                                                                                                                                                                                                                               |
-| `parenting`       | `absorbsSiblingsOnPlace`                       | On any placement — creation (draw, paste, duplicate, programmatic insert) or move (canvas drag-end, layer-panel reparent) — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions (a section dropped onto a larger rectangle leaves the rectangle alone). Section: true. |
+| `parenting`       | `absorbsSiblingsOnPlace`                       | On placement paths that request post-place absorption — paste, duplicate, programmatic insert, canvas drag-end, and layer-panel reparent — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions. Direct click creation never requests absorption; direct drag creation uses `creation.interaction.drag.captureContainedSiblings` instead. Section: true. |
 | `parenting`       | `unwrappable`                                  | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true.                                                                                                                                                                                                  |
 | `geometry`        | `primitive`                                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'radial' \| 'none'` — drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                               |
 | `autoLayout`      | `participates`                                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                            |
@@ -396,7 +396,13 @@ the remaining static behavior groups:
 centered click box whose size policy is either `responsive-max` (capped at
 100×100, or 500×500 for section) or `creation-properties` (Frame's canonical
 session-sticky width/height); dragging always uses pointer bounds independently
-of the click policy. `linear-segment` uses a centered horizontal 100×1 click
+of the click policy. Frame and section set
+`drag.captureContainedSiblings: true`: freeform drag creation stays transparent
+while held, then freezes and applies the legal contained-sibling plan at
+settlement. The activation is disabled inside auto-layout, where normal flow
+insertion and fill rendering remain authoritative. Click creation is always a
+discrete placement and neither captures nor runs post-place absorption.
+`linear-segment` uses a centered horizontal 100×1 click
 segment and endpoint geometry for dragging. `text-box` uses content-driven,
 auto-both click layout and fixed bounds drag layout. `asset-placement` delegates
 geometry to the placed asset. `null` disables direct creation.
@@ -425,7 +431,10 @@ slice: defineNodeTypeWithoutCreationProperties(
 
 section: defineNodeTypeWithoutCreationProperties(
   SECTION_DEFAULTS,
-  viewportBoxCreation({ width: 500, height: 500 }),
+  viewportBoxCreation({
+    maxSize: { width: 500, height: 500 },
+    captureContainedSiblings: true,
+  }),
   {
     accessibility: { role: 'group' },
     parenting: {
@@ -884,8 +893,9 @@ unwrapContainer(graph, id)  // → string[] | null
 // — no-ops on empty sections.
 absorbOverlappingNodes(graph, sectionId)
 
-// Called after any placement — creation, paste, duplicate, move (drag-end,
-// layer reparent), programmatic insertNode. If the placed node has
+// Called by placement paths that opt into post-place absorption — paste,
+// duplicate, move (drag-end / layer reparent), and programmatic insertNode.
+// Direct creation owns its separate click-vs-drag contract. If the placed node has
 // absorbsSiblingsOnPlace === true (currently: section), calls
 // absorbOverlappingNodes automatically. No-op for all other node types.
 maybeAbsorbAfterPlace(graph, nodeId)

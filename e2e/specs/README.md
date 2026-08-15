@@ -28,7 +28,7 @@ session-sticky rather than responsive.
 | `CMN-CREATE-002 — Line — <case>`  | the same for a line                                                         |
 | `CMN-CREATE-003 — Polygon`        | the contract for a polygon                                                  |
 | `CMN-CREATE-004 — Star`           | the contract for a star                                                     |
-| `CMN-CREATE-006 — Section`        | the contract for a section, which absorbs overlapping siblings on placement |
+| `CMN-CREATE-006 — Section`        | the contract for a section, whose discrete click does not capture siblings   |
 | `CMN-CREATE-007 — Slice`          | the contract for a slice, whose interior is click-through                   |
 
 Frame has its own sticky-size creation contract:

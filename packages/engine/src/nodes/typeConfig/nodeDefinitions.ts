@@ -34,10 +34,13 @@ import type {
   NodeTypeDefinitionMap,
 } from './types';
 
-function viewportBoxCreation(
-  maxSize: CreationSize = { width: 100, height: 100 },
+function viewportBoxCreation({
+  maxSize = { width: 100, height: 100 },
   captureContainedSiblings = false,
-) {
+}: {
+  readonly maxSize?: CreationSize;
+  readonly captureContainedSiblings?: boolean;
+} = {}) {
   return {
     kind: 'viewport-box',
     click: {
@@ -219,7 +222,10 @@ export const NODE_TYPE_DEFINITIONS = {
   ),
   section: defineNodeTypeWithoutCreationProperties(
     SECTION_DEFAULTS,
-    viewportBoxCreation({ width: 500, height: 500 }, true),
+    viewportBoxCreation({
+      maxSize: { width: 500, height: 500 },
+      captureContainedSiblings: true,
+    }),
     {
       accessibility: {
         role: 'group',
