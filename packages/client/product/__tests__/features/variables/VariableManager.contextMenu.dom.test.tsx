@@ -194,7 +194,7 @@ describe('VariableManager — folder row context menu', () => {
 describe('VariableManager — variable row context menu', () => {
   afterEach(() => cleanup());
 
-  it('shows Edit and Delete only — no Rename / group items', async () => {
+  it('offers the same Token commands as the basic panel — and no group items', async () => {
     const { user } = await openManagerWithBrandFolder();
 
     // The variable row's accessible name is the leaf segment ("primary") plus
@@ -208,6 +208,12 @@ describe('VariableManager — variable row context menu', () => {
 
     const deleteItem = await screen.findByRole('menuitem', { name: /Delete Token/ });
     expect(deleteItem).toBeTruthy();
+
+    // Spec §10.4/§10.5: both surfaces drive the SAME Token commands.
+    expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toBeTruthy();
+    // Move-between-Sets needs somewhere to go; this document has one Set, so
+    // the submenu is correctly absent rather than empty.
+    expect(screen.queryByRole('menuitem', { name: /Move to set/i })).toBeNull();
 
     // These items must be gone from the variable row's menu.
     expect(screen.queryByRole('menuitem', { name: /^Rename$/ })).toBeNull();

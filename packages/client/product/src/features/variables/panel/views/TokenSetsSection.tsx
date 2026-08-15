@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight } from '@repo/ui-kit/icons';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { ContextMenu } from '@repo/ui-kit/overlays';
@@ -11,8 +10,9 @@ import {
   useVariableSets,
 } from '@/features/editor/core/variables';
 import { DraggableRow } from '@/shared/components/DraggableRow';
-import { SetRow } from '@/features/variables/manager/components/SetRow';
-import { CreateSetDialog } from '@/features/variables/manager/components/CreateSetDialog';
+import { SetRow } from '../../shared/components/SetRow';
+import { TokenSetFolderRow } from '../../shared/components/TokenSetFolderRow';
+import { CreateSetDialog } from '../../shared/components/CreateSetDialog';
 import { useNotifiedAction, useTokenSetTree } from '../../shared/hooks';
 
 interface TokenSetsSectionProps {
@@ -79,18 +79,14 @@ export function TokenSetsSection({
       >
         {visibleNodes.map((node) => {
           if (node.kind === 'folder') {
-            const Chevron = isFolderCollapsed(node.path) ? ChevronRight : ChevronDown;
             return (
-              <button
+              <TokenSetFolderRow
                 key={`folder:${node.path}`}
-                type='button'
-                onClick={() => toggleFolder(node.path)}
-                style={{ paddingLeft: 8 + 5 * node.level }}
-                className='flex items-center gap-1.5 w-full pr-2 py-1 text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] rounded-md transition-colors'
-              >
-                <Chevron size={10} />
-                <span className='truncate flex-1 text-left'>{node.label}</span>
-              </button>
+                label={node.label}
+                level={node.level}
+                collapsed={isFolderCollapsed(node.path)}
+                onToggle={() => toggleFolder(node.path)}
+              />
             );
           }
 

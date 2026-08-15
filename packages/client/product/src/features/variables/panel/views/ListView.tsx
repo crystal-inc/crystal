@@ -1,5 +1,6 @@
 import { Plus } from '@repo/ui-kit/icons';
 import { VariableList } from '../../shared/components/VariableList';
+import { DEFAULT_CREATE_TOKEN_TYPE } from '../../shared/domain/tokenTypeGroups';
 import { anchorBesideTrigger } from '@/shared/overlays/modalAnchor';
 import type { UseVariableListActions } from '../../shared/hooks';
 
@@ -35,7 +36,10 @@ export function ListView({ activeSetId, actions }: ListViewProps) {
         <button
           type='button'
           onClick={(e) =>
-            actions.startCreate('color', anchorBesideTrigger(e.currentTarget))
+            actions.startCreate(
+              DEFAULT_CREATE_TOKEN_TYPE,
+              anchorBesideTrigger(e.currentTarget),
+            )
           }
           className='flex items-center gap-1 h-6 px-2 rounded-md text-section-label font-medium text-[var(--foreground-secondary)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors disabled:opacity-40 disabled:pointer-events-none'
         >

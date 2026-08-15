@@ -4,7 +4,7 @@ import {
   useSetOrder,
   useVariableActions,
 } from '@/features/editor/core/variables';
-import { useSetsDrag } from '@/features/variables/manager/hooks/useSetsDrag';
+import { useSetsDrag } from './useSetsDrag';
 import { buildSetsTree, type SetsTreeNode } from '../setsTree';
 import { hasCollapsedAncestor } from '../domain/pathUtils';
 import { useNotifiedAction } from './useNotifiedAction';

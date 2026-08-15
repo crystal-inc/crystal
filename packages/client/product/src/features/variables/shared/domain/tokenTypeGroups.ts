@@ -36,6 +36,15 @@ export const TOKEN_TYPE_CATALOG: readonly TokenTypeCatalogEntry[] =
     ),
   );
 
+/**
+ * The type a create form starts on when nothing seeds it.
+ *
+ * Named rather than spelled `'color'` at each call site: "what an unseeded
+ * create form opens as" is one product decision, and the registry's first entry
+ * is a different claim that happens to coincide today.
+ */
+export const DEFAULT_CREATE_TOKEN_TYPE: TokenType = 'color';
+
 /** Registry label for a concrete Token type; falls back to the raw type. */
 export function tokenTypeLabel(type: string): string {
   return (

@@ -3,7 +3,6 @@ import { Section } from '@repo/ui-kit/layout/Section';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
-import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
 import {
   useActiveThemes,
   useThemeGroups,
@@ -39,11 +38,13 @@ export function ThemesSection() {
       label='Themes'
       bodyClassName='px-3 pb-2 flex flex-col gap-1'
       action={
+        // A TEXT action, not an add: this modal is where a Theme is created,
+        // edited and deleted, so a `+` would name only a third of it.
         <button
           type='button'
           aria-label='Manage themes'
           title='Manage themes'
-          className={`${SECTION_HEADER_ACTION_CLASS} w-auto px-1.5 text-caption`}
+          className='h-5 px-1.5 rounded-md cursor-pointer text-caption text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors'
           onClick={() => setManageOpen(true)}
         >
           Manage
