@@ -114,7 +114,7 @@ describe('useVariableListActions', () => {
     await user.click(screen.getByRole('button', { name: 'Delete brand' }));
 
     // Confirmation dialog appears — nothing removed yet.
-    expect(screen.getByText(/Delete variable "color.brand"/)).toBeTruthy();
+    expect(screen.getByText(/Delete Token "color.brand"/)).toBeTruthy();
     expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeDefined();
 
     // Confirm — the destructive button is labelled "Delete".
@@ -260,7 +260,7 @@ describe('useVariableListActions', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete brand' }));
     // No confirmation dialog, no removal — the guard short-circuits.
-    expect(screen.queryByText(/Delete variable/)).toBeNull();
+    expect(screen.queryByText(/Delete Token/)).toBeNull();
     expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeDefined();
   });
 

@@ -19,6 +19,16 @@ import { getLeafName } from '../domain/pathUtils';
 import { ValuePreview } from '@/features/editor/ui/values/ValuePreview';
 import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
 
+/**
+ * Where a Token can move and how to send it there. One value rather than a
+ * targets/handler pair: the two are meaningless apart, and every surface that
+ * offers the move has to pass both.
+ */
+export interface MoveToSetAction {
+  readonly targets: readonly { readonly id: string; readonly name: string }[];
+  readonly onSelect: (path: string, toSetId: string) => void;
+}
+
 interface VariableRowProps {
   path: string;
   variable: Variable;
@@ -29,10 +39,8 @@ interface VariableRowProps {
   onDelete?: (path: string) => void;
   /** Copy this Token beside itself. Omitted → no Duplicate entry. */
   onDuplicate?: (path: string) => void;
-  /** Move this Token to another Set at the same path. */
-  onMoveToSet?: (path: string, toSetId: string) => void;
-  /** Candidate destination Sets, in canonical cascade order. */
-  moveTargets?: readonly { id: string; name: string }[];
+  /** Move-between-Sets affordance: where it can go, and how to send it. */
+  moveToSet?: MoveToSetAction;
   /** Optional left-click handler — fired only when there's no canvas
    *  selection (selection mode click-to-apply takes precedence). The Picker
    *  uses this for "select to apply"; the Manager omits it because the row
@@ -117,8 +125,7 @@ export function VariableRow({
   onEdit,
   onDelete,
   onDuplicate,
-  onMoveToSet,
-  moveTargets = [],
+  moveToSet,
   paddingLeft,
 }: VariableRowProps) {
   const leafName = getLeafName(path);
@@ -275,14 +282,14 @@ export function VariableRow({
             Duplicate
           </ContextMenu.Item>
         )}
-        {onMoveToSet && moveTargets.length > 0 && (
+        {moveToSet && moveToSet.targets.length > 0 && (
           <ContextMenu.Sub>
             <ContextMenu.SubTrigger>Move to set</ContextMenu.SubTrigger>
             <ContextMenu.SubContent>
-              {moveTargets.map((target) => (
+              {moveToSet.targets.map((target) => (
                 <ContextMenu.Item
                   key={target.id}
-                  onSelect={() => onMoveToSet(path, target.id)}
+                  onSelect={() => moveToSet.onSelect(path, target.id)}
                 >
                   {target.name}
                 </ContextMenu.Item>
@@ -292,7 +299,7 @@ export function VariableRow({
         )}
         {onDelete && (
           <>
-            {(onEdit || onDuplicate || onMoveToSet) && <ContextMenu.Separator />}
+            {(onEdit || onDuplicate || moveToSet) && <ContextMenu.Separator />}
             <ContextMenu.Item onSelect={() => onDelete(path)} destructive>
               Delete Token
             </ContextMenu.Item>

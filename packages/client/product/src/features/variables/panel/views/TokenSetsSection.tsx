@@ -1,24 +1,19 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { ChevronDown, ChevronRight } from '@repo/ui-kit/icons';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { DragProvider } from '@repo/ui-kit/list/drag';
-import { notify } from '@repo/ui-kit/feedback/notify';
 import { generateId } from '@repo/shared';
 import {
-  useOrderedSets,
-  useSetOrder,
   useSetStatuses,
-  useVariableSets,
   useVariableActions,
+  useVariableSets,
 } from '@/features/editor/core/variables';
 import { DraggableRow } from '@/shared/components/DraggableRow';
 import { SetRow } from '@/features/variables/manager/components/SetRow';
 import { CreateSetDialog } from '@/features/variables/manager/components/CreateSetDialog';
-import { useSetsDrag } from '@/features/variables/manager/hooks/useSetsDrag';
-import { buildSetsTree } from '../../shared/setsTree';
-import { hasCollapsedAncestor } from '../../shared/domain/pathUtils';
+import { useNotifiedAction, useTokenSetTree } from '../../shared/hooks';
 
 interface TokenSetsSectionProps {
   activeSetId: string | null;
@@ -29,115 +24,43 @@ interface TokenSetsSectionProps {
  * Token Sets, in the canonical cascade order.
  *
  * Cascade order is the GLOBAL Set order — Theme selection changes statuses,
- * never this order — so the rows here read top-to-bottom as priority. `/` in a
- * Set name is folder structure, preserved by `buildSetsTree`.
- *
- * Reorder has two affordances over the same canonical command: pointer drag
- * (the shared list-reorder primitive, as in the advanced manager) and Move
- * up / Move down in the row menu, which is what makes reordering reachable
- * without a pointer.
+ * never this order — so the rows read top-to-bottom as priority. `/` in a Set
+ * name is folder structure. The order, the folder tree and both reorder
+ * affordances come from `useTokenSetTree`, which the advanced manager shares,
+ * so the two surfaces cannot drift.
  */
 export function TokenSetsSection({
   activeSetId,
   onSelectSet,
 }: TokenSetsSectionProps) {
   const sets = useVariableSets();
-  const orderedSets = useOrderedSets();
-  const setOrder = useSetOrder();
   const setStatuses = useSetStatuses();
-  const {
-    addVariableSet,
-    updateVariableSet,
-    removeVariableSet,
-    reorderVariableSets,
-    setVariableSetStatus,
-  } = useVariableActions();
+  const { addVariableSet, updateVariableSet, removeVariableSet, setVariableSetStatus } =
+    useVariableActions();
+  const run = useNotifiedAction();
+  const { setOrder, visibleNodes, isFolderCollapsed, toggleFolder, moveSet, drag } =
+    useTokenSetTree();
 
   const [isCreating, setIsCreating] = useState(false);
   const [renamingSetId, setRenamingSetId] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-
-  const getSetOrder = useCallback(() => setOrder, [setOrder]);
-  const { intent, handleDragStart, handleDragEnd } = useSetsDrag(
-    reorderVariableSets,
-    getSetOrder,
-  );
-
-  const tree = useMemo(
-    () => buildSetsTree(orderedSets.map((set) => ({ id: set.id, name: set.name }))),
-    [orderedSets],
-  );
-
-  const toggleFolder = useCallback((path: string) => {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
-  }, []);
-
-  const run = async (label: string, action: () => Promise<unknown>) => {
-    try {
-      await action();
-      return true;
-    } catch {
-      notify(`Could not ${label}`, { error: true });
-      return false;
-    }
-  };
-
-  /** Move one Set by `delta` places in the canonical cascade order. */
-  const moveSet = (setId: string, delta: -1 | 1) => {
-    const current = [...setOrder];
-    const from = current.indexOf(setId);
-    const to = from + delta;
-    if (from === -1 || to < 0 || to >= current.length) return;
-    const [moved] = current.splice(from, 1);
-    if (!moved) return;
-    current.splice(to, 0, moved);
-    void run('reorder Token Sets', () => reorderVariableSets(current));
-  };
-
-  const handleDuplicate = async (setId: string) => {
-    const set = sets.get(setId);
-    if (!set) return;
-    const duplicate = {
-      id: generateId(),
-      name: `${set.name} copy`,
-      variables: Object.fromEntries(
-        [...set.variables].map(([id, variable]) => [id, structuredClone(variable)]),
-      ),
-    };
-    if (await run('duplicate Token Set', () => addVariableSet(duplicate))) {
-      onSelectSet(duplicate.id);
-    }
-  };
 
   const handleDelete = async (setId: string) => {
-    if (await run('delete Token Set', () => removeVariableSet(setId))) {
-      if (activeSetId !== setId) return;
-      const remaining = setOrder.filter((id) => id !== setId);
-      if (remaining[0]) onSelectSet(remaining[0]);
-    }
+    if (!(await run('delete Token Set', () => removeVariableSet(setId)))) return;
+    if (activeSetId !== setId) return;
+    const remaining = setOrder.filter((id) => id !== setId);
+    if (remaining[0]) onSelectSet(remaining[0]);
   };
 
   const handleCreate = async (name: string) => {
     const id = generateId();
-    if (!(await run('create Token Set', () => addVariableSet({ id, name, variables: {} })))) {
-      return false;
-    }
+    const created = await run('create Token Set', () =>
+      addVariableSet({ id, name, variables: {} }),
+    );
+    if (!created) return false;
     onSelectSet(id);
     setIsCreating(false);
     return true;
   };
-
-  const visibleNodes = tree.filter((node) => {
-    const path = node.kind === 'folder' ? node.path : node.parentPath;
-    if (!path) return true;
-    if (node.kind === 'leaf' && collapsed.has(path)) return false;
-    return !hasCollapsedAncestor(path, collapsed, '/');
-  });
 
   return (
     <Section
@@ -150,10 +73,13 @@ export function TokenSetsSection({
         />
       }
     >
-      <DragProvider onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+      <DragProvider
+        onDragStart={drag.handleDragStart}
+        onDragEnd={drag.handleDragEnd}
+      >
         {visibleNodes.map((node) => {
           if (node.kind === 'folder') {
-            const Chevron = collapsed.has(node.path) ? ChevronRight : ChevronDown;
+            const Chevron = isFolderCollapsed(node.path) ? ChevronRight : ChevronDown;
             return (
               <button
                 key={`folder:${node.path}`}
@@ -177,8 +103,12 @@ export function TokenSetsSection({
               key={set.id}
               id={set.id}
               dataAttribute='data-set-id'
-              insertLineBefore={intent?.type === 'before' && intent.targetId === set.id}
-              insertLineAfter={intent?.type === 'after' && intent.targetId === set.id}
+              insertLineBefore={
+                drag.intent?.type === 'before' && drag.intent.targetId === set.id
+              }
+              insertLineAfter={
+                drag.intent?.type === 'after' && drag.intent.targetId === set.id
+              }
             >
               <SetRow
                 name={node.label}
@@ -210,11 +140,6 @@ export function TokenSetsSection({
                       <ContextMenu.Item onSelect={() => setRenamingSetId(set.id)}>
                         Rename
                       </ContextMenu.Item>
-                      <ContextMenu.Item
-                        onSelect={() => void handleDuplicate(set.id)}
-                      >
-                        Duplicate
-                      </ContextMenu.Item>
                       <ContextMenu.Separator />
                       <ContextMenu.Item
                         disabled={index <= 0}
@@ -244,7 +169,7 @@ export function TokenSetsSection({
         })}
       </DragProvider>
 
-      {orderedSets.length === 0 && (
+      {setOrder.length === 0 && (
         <p className='px-2 py-1 text-caption text-[var(--foreground-muted)]'>
           No Token Sets yet
         </p>

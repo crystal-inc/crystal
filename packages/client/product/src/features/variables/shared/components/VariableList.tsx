@@ -1,6 +1,11 @@
 import { useState, useMemo, useCallback } from 'react';
 import { Plus, ChevronDown, ChevronRight } from '@repo/ui-kit/icons';
-import type { Variable, VariableId, VariableType } from '@repo/engine/variables';
+import type {
+  MaterializedVariable,
+  Variable,
+  VariableId,
+  VariableType,
+} from '@repo/engine/variables';
 import type { ParseResult } from '@repo/ui-kit/hooks';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
@@ -9,11 +14,12 @@ import { useOrderedSets, useVariableSet } from '@/features/editor/core/variables
 import { useUsageIndex } from '../hooks';
 import {
   TOKEN_TYPE_CATALOG,
+  groupTokensByRegistryType,
   tokenTypeLabel,
 } from '../domain/tokenTypeGroups';
 import { VariableGroupHeader } from './VariableGroupHeader';
 import { FolderRenameInput } from './FolderRenameInput';
-import { VariableRow } from './VariableRow';
+import { VariableRow, type MoveToSetAction } from './VariableRow';
 import { hasCollapsedAncestor } from '../domain/pathUtils';
 import { buildVariablesTree, type VariablesTreeNode } from './variablesTree';
 import { anchorBesideTrigger } from '@/shared/overlays/modalAnchor';
@@ -33,7 +39,9 @@ interface VariableListProps {
   onDeleteVariable?: (path: string) => void;
   /** Copy one Token beside itself, through the canonical duplicate command. */
   onDuplicateVariable?: (path: string) => void;
-  /** Move one Token to another Set at the same path. */
+  /** Move one Token to another Set at the same path. Destinations are derived
+   *  here from the canonical cascade order — the caller supplies only the
+   *  command. */
   onMoveVariable?: (path: string, toSetId: string) => void;
   onRenameGroup?: (oldPath: string, newPath: string) => Promise<boolean>;
   onDuplicateGroup?: (prefix: string) => void;
@@ -87,46 +95,54 @@ export function VariableList({
 
   const lowerQuery = searchQuery.toLowerCase();
 
-  // One group per CONCRETE Token type, in the engine registry's order. The
-  // catalog is the registry, never a hand-maintained list and never the types
-  // that happen to be present — that is what keeps empty groups discoverable.
-  const groupOrder: readonly string[] = TOKEN_TYPE_CATALOG.map(
-    (group) => group.type,
-  );
   const labelOf = tokenTypeLabel;
   /** Concrete type the group's `+` seeds the create modal with. */
   const createTypeOf = (key: string): VariableType => key as VariableType;
 
+  // One group per CONCRETE Token type, in the engine registry's order, via the
+  // canonical partition — the catalog is the registry, never a hand-maintained
+  // list and never the types that happen to be present, which is what keeps
+  // empty groups discoverable. Filtering happens BEFORE grouping so a search
+  // narrows the rows without changing which groups exist.
   const treesByGroup = useMemo(() => {
-    if (!set) return new Map<string, VariablesTreeNode[]>();
-
-    const groups = new Map<string, Array<[VariableId, string, Variable]>>();
-    for (const variable of set.variables.values()) {
-      if (!variable.id) throw new Error('Canonical variable is missing its ID');
-      const path = variable.path ?? variable.name;
-      if (lowerQuery && !path.toLowerCase().includes(lowerQuery)) continue;
-      if (onlyUnused && (usageIndex.get(path)?.total ?? 0) > 0) continue;
-      const existing = groups.get(variable.type);
-      if (existing) {
-        existing.push([variable.id, path, variable]);
-      } else {
-        groups.set(variable.type, [[variable.id, path, variable]]);
-      }
-    }
     const trees = new Map<string, VariablesTreeNode[]>();
-    for (const [key, entries] of groups) {
-      trees.set(key, buildVariablesTree(entries));
+    if (!set) return trees;
+
+    const matching: MaterializedVariable[] = [];
+    for (const variable of set.variables.values()) {
+      if (lowerQuery && !variable.path.toLowerCase().includes(lowerQuery)) continue;
+      if (onlyUnused && (usageIndex.get(variable.path)?.total ?? 0) > 0) continue;
+      matching.push(variable);
+    }
+    for (const group of groupTokensByRegistryType<MaterializedVariable>(matching)) {
+      if (group.tokens.length === 0) continue;
+      trees.set(
+        group.type,
+        buildVariablesTree(
+          group.tokens.map((variable): [VariableId, string, Variable] => [
+            variable.id,
+            variable.path,
+            variable,
+          ]),
+        ),
+      );
     }
     return trees;
   }, [set, lowerQuery, onlyUnused, usageIndex]);
 
-  // Move destinations: every OTHER Set, in canonical cascade order.
-  const moveTargets = useMemo(
+  // Move destinations: every OTHER Set, in canonical cascade order, paired
+  // with the command so the two never travel apart.
+  const moveToSet = useMemo<MoveToSetAction | undefined>(
     () =>
-      orderedSets
-        .filter((candidate) => candidate.id !== setId)
-        .map(({ id, name }) => ({ id, name })),
-    [orderedSets, setId],
+      onMoveVariable
+        ? {
+            targets: orderedSets
+              .filter((candidate) => candidate.id !== setId)
+              .map(({ id, name }) => ({ id, name })),
+            onSelect: onMoveVariable,
+          }
+        : undefined,
+    [onMoveVariable, orderedSets, setId],
   );
 
   const toggleFolder = useCallback((key: string) => {
@@ -158,20 +174,17 @@ export function VariableList({
     );
   }
 
-  // Registry order throughout — an empty group keeps its registry position
+  // Registry order throughout — an empty group keeps its registry POSITION
   // rather than being swept to the end, so the catalog reads the same however
-  // much of it the document happens to use. A stored type outside the registry
-  // is unreachable (the registry is exhaustive over `VariableType`) but is
-  // appended rather than dropped, so no Token can become invisible.
-  const unregistered = [...treesByGroup.keys()].filter(
-    (key) => !groupOrder.includes(key),
+  // much of it the document happens to use. The registry is exhaustive over
+  // `VariableType` (pinned at compile time in the engine), so every Token has
+  // a group here and this list is total over the data.
+  const groupOrder: readonly string[] = TOKEN_TYPE_CATALOG.map(
+    (entry) => entry.type,
   );
-  const visibleTypes: string[] = [
-    ...(showEmptyGroups
-      ? groupOrder
-      : groupOrder.filter((key) => treesByGroup.has(key))),
-    ...unregistered,
-  ];
+  const visibleTypes: readonly string[] = showEmptyGroups
+    ? groupOrder
+    : groupOrder.filter((key) => treesByGroup.has(key));
 
   const toggleType = (type: string, altKey: boolean) => {
     if (altKey) {
@@ -233,8 +246,7 @@ export function VariableList({
               onEditVariable={onEditVariable}
               onDeleteVariable={onDeleteVariable}
               onDuplicateVariable={onDuplicateVariable}
-              onMoveVariable={onMoveVariable}
-              moveTargets={moveTargets}
+              moveToSet={moveToSet}
               onRenameGroup={onRenameGroup}
               onDuplicateGroup={onDuplicateGroup}
               onDeleteGroup={onDeleteGroup}
@@ -290,7 +302,7 @@ export function VariableList({
 
 interface TreeRowsProps {
   setId: string;
-  /** Group key — a concrete `VariableType` or a general bucket key; used only to
+  /** Group key — a concrete registry `VariableType`; used only to
    *  namespace folder-collapse state, so a plain string is sufficient. */
   type: string;
   nodes: VariablesTreeNode[];
@@ -311,10 +323,7 @@ interface TreeRowsProps {
   onDeleteVariable?: (path: string) => void;
   /** Copy one Token beside itself, through the canonical duplicate command. */
   onDuplicateVariable?: (path: string) => void;
-  /** Move one Token to another Set at the same path. */
-  onMoveVariable?: (path: string, toSetId: string) => void;
-  /** Other Sets this Token can move to, in canonical cascade order. */
-  moveTargets: readonly { id: string; name: string }[];
+  moveToSet?: MoveToSetAction | undefined;
   onRenameGroup?: (oldPath: string, newPath: string) => Promise<boolean>;
   onDuplicateGroup?: (prefix: string) => void;
   onDeleteGroup?: (prefix: string) => void;
@@ -330,8 +339,7 @@ function TreeRows({
   onEditVariable,
   onDeleteVariable,
   onDuplicateVariable,
-  onMoveVariable,
-  moveTargets,
+  moveToSet,
   onRenameGroup,
   onDuplicateGroup,
   onDeleteGroup,
@@ -450,8 +458,7 @@ function TreeRows({
             withContextMenu
             onDelete={onDeleteVariable}
             onDuplicate={onDuplicateVariable}
-            onMoveToSet={onMoveVariable}
-            moveTargets={moveTargets}
+            moveToSet={moveToSet}
           />
         );
       })}

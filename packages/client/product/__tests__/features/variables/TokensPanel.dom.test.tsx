@@ -95,12 +95,20 @@ async function chooseFromSelect(
   await user.click(await screen.findByRole('option', { name: option }));
 }
 
-/** Section body for a labeled `Section`, addressed through its header button. */
-function sectionBody(label: string): HTMLElement {
-  const header = screen.getByRole('button', { name: label, expanded: true });
-  const section = header.closest('div')?.parentElement?.parentElement;
-  if (!section) throw new Error(`Missing section for "${label}"`);
-  return section as HTMLElement;
+/** Document order of the named buttons, as the reader sees them top to bottom. */
+function documentOrderOf(names: readonly (string | RegExp)[]): string[] {
+  const nodes = names.map((name) => ({
+    name: typeof name === 'string' ? name : String(name),
+    node: screen.getByRole('button', { name }),
+  }));
+  return [...nodes]
+    .sort((a, b) =>
+      a.node.compareDocumentPosition(b.node) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+        ? -1
+        : 1,
+    )
+    .map(({ name }) => name);
 }
 
 describe('Tokens panel — Team', () => {
@@ -202,13 +210,13 @@ describe('Tokens panel — Token Sets', () => {
   it('lists Sets in canonical cascade order, preserving the slash tree', async () => {
     await renderTokensPanel({ setup: seedTwoSets });
 
-    const sets = sectionBody('Token sets');
-    expect(within(sets).getByText('core')).toBeTruthy();
-    const rows = within(sets)
-      .getAllByRole('button')
-      .map((node) => node.textContent?.trim())
-      .filter((text): text is string => !!text);
-    expect(rows.indexOf('primitives')).toBeLessThan(rows.indexOf('brand'));
+    // `core/primitives` renders as a `core` folder with a `primitives` leaf,
+    // and cascade order puts it above `brand`.
+    expect(screen.getByRole('button', { name: 'core' })).toBeTruthy();
+    expect(documentOrderOf([/^primitives$/, /^brand$/])).toEqual([
+      String(/^primitives$/),
+      String(/^brand$/),
+    ]);
   });
 
   it('selects a Set from its row without changing its status', async () => {

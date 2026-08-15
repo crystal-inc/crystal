@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Plus, ChevronDown, ChevronRight } from '@repo/ui-kit/icons';
 import { DragProvider } from '@repo/ui-kit/list/drag';
@@ -8,16 +8,11 @@ import {
   useVariableSets,
   useVariableActions,
   useSetStatuses,
-  useSetOrder,
-  useOrderedSets,
 } from '@/features/editor/core/variables';
 import { SetRow } from './SetRow';
 import { DraggableRow } from '@/shared/components/DraggableRow';
-import { useSetsDrag } from '../hooks/useSetsDrag';
-import { buildSetsTree } from '../../shared/setsTree';
-import { hasCollapsedAncestor } from '../../shared/domain/pathUtils';
+import { useNotifiedAction, useTokenSetTree } from '../../shared/hooks';
 import { CreateSetDialog } from './CreateSetDialog';
-import { notify } from '@repo/ui-kit/feedback/notify';
 
 interface SetsSidebarProps {
   activeSetId: string | null;
@@ -28,24 +23,22 @@ interface SetsSidebarProps {
 
 export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: SetsSidebarProps) {
   const sets = useVariableSets();
-  const setOrder = useSetOrder();
   const setStatuses = useSetStatuses();
-  const {
-    addVariableSet,
-    updateVariableSet,
-    removeVariableSet,
-    reorderVariableSets,
-    setVariableSetStatus,
-  } = useVariableActions();
+  const { addVariableSet, updateVariableSet, removeVariableSet, setVariableSetStatus } =
+    useVariableActions();
+  const run = useNotifiedAction();
   const [isCreating, setIsCreating] = useState(false);
   const [renamingSetId, setRenamingSetId] = useState<string | null>(null);
 
-  // Fresh-order getter for the drag-end commit. No ref/identity-stability dance
-  // needed: `DragProvider` reads `onDragEnd` through its own `callbacksRef`, so
-  // a getter that changes each render never churns the drag manager.
-  const getSetOrder = useCallback(() => setOrder, [setOrder]);
-
-  const { intent, handleDragStart, handleDragEnd } = useSetsDrag(reorderVariableSets, getSetOrder);
+  // The cascade order, the `/`-folder tree, collapse state and both reorder
+  // affordances are shared with the basic panel — one derivation, so the two
+  // surfaces cannot show different orders for the same document.
+  const visibleSetIds = useMemo(
+    () => (searchMatches ? new Set(searchMatches.keys()) : undefined),
+    [searchMatches],
+  );
+  const { setOrder, visibleNodes, isFolderCollapsed, toggleFolder, drag } =
+    useTokenSetTree({ visibleSetIds });
 
   // Auto-select first set on initial mount only
   useMountEffect(() => {
@@ -53,11 +46,6 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
     const firstId = sets.keys().next().value;
     if (firstId) onActiveSetChange(firstId);
   });
-
-  function handleRename(setId: string) {
-    if (!sets.get(setId)) return;
-    setRenamingSetId(setId);
-  }
 
   async function handleDuplicate(setId: string) {
     const set = sets.get(setId);
@@ -69,76 +57,29 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
         [...set.variables].map(([id, variable]) => [id, structuredClone(variable)]),
       ),
     };
-    try {
-      await addVariableSet(newSet);
+    if (await run('duplicate variable set', () => addVariableSet(newSet))) {
       onActiveSetChange(newSet.id);
-    } catch {
-      notify('Could not duplicate variable set', { error: true });
     }
   }
 
   async function handleDelete(setId: string) {
     if (sets.size <= 1) return;
-    try {
-      await removeVariableSet(setId);
-      if (activeSetId === setId) {
-        const remaining = [...sets.keys()].filter((id) => id !== setId);
-        onActiveSetChange(remaining[0] ?? null);
-      }
-    } catch {
-      notify('Could not delete variable set', { error: true });
-    }
+    if (!(await run('delete variable set', () => removeVariableSet(setId)))) return;
+    if (activeSetId !== setId) return;
+    const remaining = setOrder.filter((id) => id !== setId);
+    onActiveSetChange(remaining[0] ?? null);
   }
 
   async function handleConfirmCreate(name: string): Promise<boolean> {
     const id = generateId();
-    try {
-      await addVariableSet({ id, name, variables: {} });
-      onActiveSetChange(id);
-      setIsCreating(false);
-      return true;
-    } catch {
-      notify('Could not create variable set', { error: true });
-      return false;
-    }
-  }
-
-  function handleCancelCreate() {
+    const created = await run('create variable set', () =>
+      addVariableSet({ id, name, variables: {} }),
+    );
+    if (!created) return false;
+    onActiveSetChange(id);
     setIsCreating(false);
+    return true;
   }
-
-  const allOrderedSets = useOrderedSets();
-  const orderedSets = useMemo(
-    () => allOrderedSets.filter((set) => !searchMatches || searchMatches.has(set.id)),
-    [allOrderedSets, searchMatches],
-  );
-
-  const tree = useMemo(
-    () => buildSetsTree(orderedSets.map((s) => ({ id: s.id, name: s.name }))),
-    [orderedSets],
-  );
-
-  // Local UI state: which folder paths are collapsed. Not persisted.
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-
-  const toggleFolder = useCallback((path: string) => {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
-  }, []);
-
-  // A node is hidden when ANY strict ancestor path is collapsed. For leaves,
-  // the leaf's `parentPath` being collapsed also hides the leaf (the parent
-  // folder wrapping its children).
-  const visibleNodes = tree.filter((node) => {
-    const path = node.kind === 'folder' ? node.path : node.parentPath;
-    if (!path) return true;
-    if (node.kind === 'leaf' && collapsed.has(path)) return false;
-    return !hasCollapsedAncestor(path, collapsed, '/');
-  });
 
   return (
     <div
@@ -162,7 +103,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
       </div>
 
       <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-0.5">
-        <DragProvider onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+        <DragProvider onDragStart={drag.handleDragStart} onDragEnd={drag.handleDragEnd}>
           {visibleNodes.map((node) => {
             if (node.kind === 'folder') {
               return (
@@ -170,7 +111,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
                   key={`folder:${node.path}`}
                   label={node.label}
                   level={node.level}
-                  collapsed={collapsed.has(node.path)}
+                  collapsed={isFolderCollapsed(node.path)}
                   onToggle={() => toggleFolder(node.path)}
                 />
               );
@@ -182,23 +123,23 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
                 key={set.id}
                 id={set.id}
                 dataAttribute="data-set-id"
-                insertLineBefore={intent?.type === 'before' && intent.targetId === set.id}
-                insertLineAfter={intent?.type === 'after' && intent.targetId === set.id}
+                insertLineBefore={
+                  drag.intent?.type === 'before' && drag.intent.targetId === set.id
+                }
+                insertLineAfter={
+                  drag.intent?.type === 'after' && drag.intent.targetId === set.id
+                }
               >
                 <SetRow
                   name={node.label}
                   level={node.level}
                   selected={set.id === activeSetId}
                   isRenaming={renamingSetId === set.id}
-                  onRename={async (next) => {
-                    try {
-                      await updateVariableSet(set.id, { name: next });
-                      return true;
-                    } catch {
-                      notify('Could not rename variable set', { error: true });
-                      return false;
-                    }
-                  }}
+                  onRename={(next) =>
+                    run('rename variable set', () =>
+                      updateVariableSet(set.id, { name: next }),
+                    )
+                  }
                   onRenameDone={() => setRenamingSetId(null)}
                   onClick={() => onActiveSetChange(set.id)}
                   badge={searchMatches ? String(searchMatches.get(set.id) ?? 0) : undefined}
@@ -212,7 +153,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
                   menu={(nameButton) => (
                     <RenameDuplicateDeleteMenu
                       className="flex flex-1 min-w-0"
-                      onRename={() => handleRename(set.id)}
+                      onRename={() => setRenamingSetId(set.id)}
                       onDuplicate={() => void handleDuplicate(set.id)}
                       onDelete={() => void handleDelete(set.id)}
                       disableDelete={sets.size <= 1}
@@ -228,7 +169,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
 
         <CreateSetDialog
           open={isCreating}
-          onCancel={handleCancelCreate}
+          onCancel={() => setIsCreating(false)}
           onCreate={handleConfirmCreate}
         />
       </div>

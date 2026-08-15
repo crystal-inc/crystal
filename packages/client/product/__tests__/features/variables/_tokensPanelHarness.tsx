@@ -8,7 +8,6 @@
  */
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { vi } from 'vitest';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
   WorkspaceCatalogContext,
@@ -17,8 +16,6 @@ import {
 import { VariablesView } from '@/features/variables/panel';
 import { renderWithDoc } from '../../_test-utils';
 import { createFakeWorkspaceCatalog, fakeUserId } from '../workspace-catalog/_fakeCatalog';
-
-export { fakeTeamId } from '../workspace-catalog/_fakeCatalog';
 
 function catalogContextValue(
   catalog: WorkspaceCatalogContextValue['catalog'],
@@ -44,13 +41,10 @@ interface RenderTokensPanelOptions {
 
 export async function renderTokensPanel(options: RenderTokensPanelOptions = {}) {
   const { withCatalog = true, setup } = options;
-  const { catalog, team } = createFakeWorkspaceCatalog();
+  const { catalog } = createFakeWorkspaceCatalog();
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  const onClose = vi.fn();
-  const onPopOut = vi.fn();
-
   const Harness = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
       {withCatalog ? (
@@ -67,10 +61,10 @@ export async function renderTokensPanel(options: RenderTokensPanelOptions = {}) 
 
   const handle = await renderWithDoc(
     <Harness>
-      <VariablesView onClose={onClose} onPopOut={onPopOut} />
+      <VariablesView onClose={() => {}} onPopOut={() => {}} />
     </Harness>,
     setup ? { setup } : {},
   );
 
-  return { ...handle, catalog, team, queryClient, onClose, onPopOut };
+  return handle;
 }
