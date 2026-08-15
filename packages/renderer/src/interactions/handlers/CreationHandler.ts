@@ -23,7 +23,6 @@ import {
 } from '@repo/engine/nodes';
 import {
   applyReversibleSiblingReparent,
-  maybeAbsorbAfterPlace,
   maybeCleanupNode,
   prepareContainedSiblingCapture,
   prepareReversibleSiblingReparent,
@@ -71,7 +70,6 @@ interface DiscreteCreateOptions {
   interactionId?: string | null;
   preserveFractionalPosition?: boolean;
   creationProperties?: TextCreationProperties;
-  allowPostPlaceAbsorption: boolean;
   returnToMove: boolean;
 }
 
@@ -762,7 +760,6 @@ export class CreationHandler extends BaseInputHandler {
     await this.discreteCreate(localNode, parentId, false, {
       interactionId,
       preserveFractionalPosition: true,
-      allowPostPlaceAbsorption: !interaction.drag.captureContainedSiblings,
       returnToMove: finishOptions.returnToMove,
     });
   }
@@ -794,7 +791,6 @@ export class CreationHandler extends BaseInputHandler {
     this.reset();
     await this.discreteCreate(localNode, parentId, false, {
       interactionId,
-      allowPostPlaceAbsorption: true,
       returnToMove: finishOptions.returnToMove,
     });
   }
@@ -827,7 +823,6 @@ export class CreationHandler extends BaseInputHandler {
     await this.discreteCreate(localNode, parentId, true, {
       interactionId,
       creationProperties,
-      allowPostPlaceAbsorption: true,
       returnToMove: finishOptions.returnToMove,
     });
   }
@@ -872,9 +867,6 @@ export class CreationHandler extends BaseInputHandler {
           nodeId: localNode.id,
         }));
         return;
-      }
-      if (options.allowPostPlaceAbsorption) {
-        maybeAbsorbAfterPlace(graph, localNode.id);
       }
     });
     const committedNode = state.getGraph().getNode(localNode.id);
