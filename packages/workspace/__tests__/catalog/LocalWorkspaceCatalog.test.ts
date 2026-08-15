@@ -5,7 +5,9 @@ import {
   createLocalWorkspaceCatalog,
   WORKSPACE_CATALOG_ROOT_KEYS,
   workspaceVisitKey,
+  encodeTeam,
   type ProjectId,
+  type TeamId,
   type UserId,
   type WorkspaceId,
 } from '../../src/catalog';
@@ -13,6 +15,7 @@ import { Persistence } from '../../src/persistence/Persistence';
 import { defineWorkspaceCatalogContract } from './_WorkspaceCatalog.contract';
 
 const projectId = (value: string) => value as ProjectId;
+const teamId = (value: string) => value as TeamId;
 const userId = (value: string) => value as UserId;
 const workspaceId = (value: string) => value as WorkspaceId;
 
@@ -65,6 +68,37 @@ async function writeUnreadableWorkspaceRecord(
   }
 }
 
+/**
+ * Add a second Team the way another client would. The port deliberately has no
+ * Team-creation method, so a multi-Team catalog can only be reached through
+ * storage — which is exactly the state a Team SELECTOR has to handle.
+ */
+async function writeExtraTeam(
+  dbName: string,
+  team: { id: string; name: string; createdBy: string; createdAt: number },
+): Promise<void> {
+  const ydoc = new Y.Doc();
+  const persistence = new Persistence(dbName, ydoc);
+  try {
+    await persistence.whenSynced();
+    const row = new Y.Map<unknown>();
+    row.set(
+      'record',
+      encodeTeam({
+        id: team.id as TeamId,
+        name: team.name,
+        createdBy: team.createdBy as UserId,
+        createdAt: team.createdAt,
+        updatedAt: team.createdAt,
+      }),
+    );
+    ydoc.getMap(WORKSPACE_CATALOG_ROOT_KEYS.teams).set(team.id, row);
+  } finally {
+    await persistence.destroy();
+    ydoc.destroy();
+  }
+}
+
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
 });
@@ -74,6 +108,41 @@ afterEach(() => {
 });
 
 describe('LocalWorkspaceCatalog', () => {
+  it('lists every Team and switches the current one between them', async () => {
+    const dbName = 'designer-workspace-catalog-v1:test:team-switching';
+    const bootstrap = await createLocalWorkspaceCatalog({ dbName });
+    const identity = await bootstrap.getLocalIdentity();
+    const defaultTeam = await bootstrap.getCurrentTeam();
+    await bootstrap.destroy();
+
+    await writeExtraTeam(dbName, {
+      id: 'team-second',
+      name: 'Second',
+      createdBy: identity.userId,
+      // Later than the bootstrap Team, so creation order is observable.
+      createdAt: defaultTeam.createdAt + 1000,
+    });
+
+    const catalog = await createLocalWorkspaceCatalog({ dbName });
+    try {
+      const teams = await catalog.listTeams();
+      expect(teams.map(({ name }) => name)).toEqual([defaultTeam.name, 'Second']);
+
+      const switched = await catalog.setCurrentTeam(teamId('team-second'));
+      expect(switched).toEqual({ ok: true, team: teams[1] });
+      await expect(catalog.getCurrentTeam()).resolves.toEqual(teams[1]);
+
+      // And back again — switching is not one-way.
+      await expect(catalog.setCurrentTeam(defaultTeam.id)).resolves.toEqual({
+        ok: true,
+        team: defaultTeam,
+      });
+      await expect(catalog.getCurrentTeam()).resolves.toEqual(defaultTeam);
+    } finally {
+      await catalog.destroy();
+    }
+  });
+
   it('keeps identical callback subscriptions owned by their individual facades', async () => {
     const dbName = 'designer-workspace-catalog-v1:test:facade-subscriptions';
     const [first, second] = await Promise.all([

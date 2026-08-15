@@ -72,6 +72,11 @@ export function readIdentity(identity: Y.Map<unknown>): LocalIdentity {
   return { userId: value as UserId };
 }
 
+/** Point the local identity at `teamId`. The caller owns the transaction. */
+export function writeCurrentTeamId(identity: Y.Map<unknown>, teamId: TeamId): void {
+  identity.set(IDENTITY_CURRENT_TEAM_ID, teamId);
+}
+
 export function readCurrentTeamId(identity: Y.Map<unknown>): TeamId {
   const value = identity.get(IDENTITY_CURRENT_TEAM_ID);
   if (typeof value !== 'string' || value.length === 0) {

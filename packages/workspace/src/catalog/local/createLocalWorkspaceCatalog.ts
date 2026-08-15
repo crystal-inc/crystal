@@ -1,9 +1,16 @@
-import { decodeProject, decodeWorkspace, encodeProject, encodeWorkspace } from '../catalogCodec';
+import {
+  decodeProject,
+  decodeTeam,
+  decodeWorkspace,
+  encodeProject,
+  encodeWorkspace,
+} from '../catalogCodec';
 import type { WorkspaceCatalog } from '../WorkspaceCatalog';
 import { LocalWorkspacePreviewRepository } from './LocalWorkspacePreviewRepository';
 import {
   readCurrentTeamId,
   readIdentity,
+  writeCurrentTeamId,
 } from './catalogBootstrap';
 import {
   acquireCatalogResource,
@@ -14,9 +21,11 @@ import {
   listWorkspaces,
   nextSortKey,
   readMutableWorkspace,
+  readRecord,
   readRequiredTeam,
   requireTeam,
   sortedRecords,
+  sortedTeams,
   writeWorkspace,
 } from './catalogRecords';
 import { recordVisit, readVisitRegister } from './catalogVisits';
@@ -78,6 +87,24 @@ function buildCatalogFacade(
       assertActive(destroyed);
       const teamId = readCurrentTeamId(roots.identity);
       return readRequiredTeam(roots.teams, teamId);
+    },
+
+    async listTeams() {
+      assertActive(destroyed);
+      return sortedTeams(roots.teams);
+    },
+
+    async setCurrentTeam(teamId) {
+      assertActive(destroyed);
+      const yTeam = roots.teams.get(teamId);
+      // A stale id is an ordinary answer, not a thrown failure — and nothing
+      // is written on the way out, so the current Team is left untouched.
+      if (!yTeam) return { ok: false, reason: 'MissingTeam', teamId };
+      const team = decodeTeam(readRecord(yTeam));
+      ydoc.transact(() => {
+        writeCurrentTeamId(roots.identity, teamId);
+      }, catalog);
+      return { ok: true, team };
     },
 
     async listProjects(teamId) {
