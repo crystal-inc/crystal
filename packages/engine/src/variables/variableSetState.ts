@@ -13,8 +13,13 @@ import type {
   MaterializedVariableSet,
   VariableId,
 } from './types';
-import { assertMatchingIdentityString, assertValidSetName } from './validation';
-import { SET_VARIABLES, SYS_ID, SYS_NAME } from './keys';
+import {
+  assertExactPersistedRecordKeys,
+  assertMatchingIdentityString,
+  assertValidSetName,
+  VariableDataValidationError,
+} from './validation';
+import { SET_VARIABLES, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from './keys';
 import { decodePersistedVariableRecord } from './persistedVariable';
 import {
   persistentOrderedMapFrom,
@@ -30,12 +35,25 @@ export interface VariableSetState {
 }
 
 export function rebuildSetState(ySet: Y.Map<unknown>, setId: string): VariableSetState {
+  assertExactPersistedRecordKeys(
+    ySet,
+    new Set([SYS_ID, SYS_NAME, SYS_VERSION, SYS_INDEX, SET_VARIABLES]),
+    new Set([SYS_ID, SYS_NAME, SET_VARIABLES]),
+    'tokenSet',
+  );
   assertMatchingIdentityString(ySet.get(SYS_ID), setId, 'sets.id');
   const name = ySet.get(SYS_NAME);
   assertValidSetName(name, 'sets.name');
   const variables: Array<readonly [VariableId, MaterializedVariable]> = [];
-  const yVariables = ySet.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
-  yVariables?.forEach((yVariable, rawVariableId) => {
+  const yVariables = ySet.get(SET_VARIABLES);
+  if (!(yVariables instanceof Y.Map)) {
+    throw new VariableDataValidationError({
+      reason: 'InvalidRelation',
+      field: 'tokenSet.tokens',
+      value: String(yVariables),
+    });
+  }
+  yVariables.forEach((yVariable, rawVariableId) => {
     const variableId = rawVariableId as VariableId;
     variables.push([
       variableId,

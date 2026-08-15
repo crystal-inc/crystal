@@ -292,7 +292,7 @@ describe('canonical TokenStore persistence', () => {
       ok: false,
       diagnostics: expect.arrayContaining([
         expect.objectContaining({
-          code: 'unsupported-value',
+          code: 'malformed-value',
           path: ['tokenSets', 'set', 'tokens', 'metric', 'value', '$value'],
         }),
       ]),
@@ -345,6 +345,101 @@ describe('canonical TokenStore persistence', () => {
             '$extensions',
             CRYSTAL_TOKEN_EXTENSION_KEY,
             'modifier',
+          ],
+        }),
+      ]),
+    });
+  });
+
+  it('rejects malformed standard wire types before the forgiving value parser', () => {
+    const source = createStandaloneVariableStore();
+    source.addSet({
+      id: 'set',
+      name: 'Standard',
+      variables: {
+        family: {
+          id: 'family' as VariableId,
+          setId: 'set',
+          path: 'font.family',
+          name: 'font.family',
+          type: 'fontFamily',
+          value: { type: 'fontFamily', source: 'Inter' },
+          scopes: [],
+        },
+        typography: {
+          id: 'typography' as VariableId,
+          setId: 'set',
+          path: 'font.typography',
+          name: 'font.typography',
+          type: 'typography',
+          value: {
+            type: 'typography',
+            parts: {
+              fontFamily: 'Inter',
+              fontSize: '16',
+              fontWeight: '400',
+              lineHeight: '24',
+              letterSpacing: '0',
+            },
+          },
+          scopes: [],
+        },
+      },
+    });
+
+    const malformedAtomic = structuredClone(
+      serializeTokenStoreToStandard(source),
+    );
+    Object.assign(
+      standardEntryAt(malformedAtomic.tokenSets.set!.tokens, ['font', 'family']),
+      { $value: null },
+    );
+    expect(
+      prepareStandardTokenStoreImport(
+        createStandaloneVariableStore(),
+        malformedAtomic,
+        'replace',
+      ),
+    ).toEqual({
+      ok: false,
+      diagnostics: expect.arrayContaining([
+        expect.objectContaining({
+          code: 'malformed-value',
+          path: ['tokenSets', 'set', 'tokens', 'font', 'family', '$value'],
+        }),
+      ]),
+    });
+
+    const malformedComposite = structuredClone(
+      serializeTokenStoreToStandard(source),
+    );
+    const typographyValue = standardEntryAt(
+      malformedComposite.tokenSets.set!.tokens,
+      ['font', 'typography'],
+    ).$value;
+    if (!typographyValue || typeof typographyValue !== 'object') {
+      throw new Error('Expected Typography standard object');
+    }
+    Object.assign(typographyValue, { fontFamily: null });
+    expect(
+      prepareStandardTokenStoreImport(
+        createStandaloneVariableStore(),
+        malformedComposite,
+        'replace',
+      ),
+    ).toEqual({
+      ok: false,
+      diagnostics: expect.arrayContaining([
+        expect.objectContaining({
+          code: 'malformed-value',
+          path: [
+            'tokenSets',
+            'set',
+            'tokens',
+            'font',
+            'typography',
+            '$value',
+            'fontFamily',
           ],
         }),
       ]),

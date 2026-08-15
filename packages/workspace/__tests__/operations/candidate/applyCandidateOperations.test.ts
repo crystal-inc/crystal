@@ -372,6 +372,7 @@ describe('applyCandidateOperations', () => {
             },
           },
         ],
+        tokenSetStatuses: { 'frozen-dimensions': 'reference-only' },
         themes: [],
         themeGroups: [],
         activeThemes: [],
@@ -404,6 +405,61 @@ describe('applyCandidateOperations', () => {
     expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(before);
     await workspace.destroy();
   });
+
+  it.each([
+    ['order', (workspace: Awaited<ReturnType<typeof WorkspaceTesting.open>>) => {
+      workspace.variableStore.reorderSets(['b', 'a']);
+    }],
+    ['status', (workspace: Awaited<ReturnType<typeof WorkspaceTesting.open>>) => {
+      workspace.variableStore.setTokenSetStatus('a', 'disabled');
+    }],
+  ] as const)(
+    'rejects live Token Set %s drift from immutable candidate resources before writing',
+    async (_field, mutateLiveStore) => {
+      const workspace = await WorkspaceTesting.open({
+        workspaceId: `candidate-frozen-token-set-${_field}`,
+      });
+      const page = workspace.getPages()[0]!;
+      workspace.variableStore.addSet({ id: 'a', name: 'A', variables: {} });
+      workspace.variableStore.addSet({ id: 'b', name: 'B', variables: {} });
+      const resources = createCandidateImmutableResourceContext({
+        snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
+        resources: createNativeSceneResourceBundle({
+          schemaVersion: 2,
+          fonts: [],
+          images: [],
+          tokenSets: [
+            { id: 'a', name: 'A', tokens: {} },
+            { id: 'b', name: 'B', tokens: {} },
+          ],
+          tokenSetOrder: ['a', 'b'],
+          tokenSetStatuses: { a: 'enabled', b: 'enabled' },
+          themes: [],
+          themeGroups: [],
+          activeThemes: [],
+        }),
+      });
+      mutateLiveStore(workspace);
+      const before = Y.encodeStateAsUpdate(workspace.ydoc);
+      const beforeUndo = workspace.undo.undoStackLength;
+
+      const result = await applyCandidateOperations({
+        workspace,
+        page,
+        resources,
+        operations: [{ kind: 'insertNode', node: candidateNode('must-not-land') }],
+      });
+
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: 'frozen-definition', operationIndex: null }],
+      });
+      expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(before);
+      expect(workspace.undo.undoStackLength).toBe(beforeUndo);
+      expect(page.sceneGraph.getNode('must-not-land')).toBeUndefined();
+      await workspace.destroy();
+    },
+  );
 
   it('rejects forward/cyclic refs and attempts to mutate frozen definitions before writing', async () => {
     const workspace = await WorkspaceTesting.open({

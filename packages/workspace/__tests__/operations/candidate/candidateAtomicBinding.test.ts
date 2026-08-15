@@ -32,6 +32,7 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
             schemaVersion: 2,
             fonts: [], images: [],
             tokenSets: [{ id: 'existing', name: 'Existing', tokens: { copy: definition } }],
+            tokenSetStatuses: { existing: manualStatus },
             themes: [], themeGroups: [], activeThemes: [],
           }),
         });
