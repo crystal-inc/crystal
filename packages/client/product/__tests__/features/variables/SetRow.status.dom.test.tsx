@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ContextMenu } from '@repo/ui-kit/overlays';
-import { SetRow } from '@/features/variables/manager/components/SetRow';
+import { SetRow } from '@/features/variables/shared/components/SetRow';
 
 function renderRow(status: 'enabled' | 'reference-only' | 'disabled') {
   const onRowClick = vi.fn();

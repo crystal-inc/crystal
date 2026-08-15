@@ -166,6 +166,10 @@ export function VariablesWorkbench({
                 onEditVariable={actions.startEdit}
                 onCreateVariable={actions.startCreate}
                 onDeleteVariable={actions.handleDeleteVariable}
+                // §10.4: both surfaces operate on the SAME Token commands, so
+                // duplicate and move-between-Sets are offered here too.
+                onDuplicateVariable={actions.handleDuplicateVariable}
+                onMoveVariable={actions.handleMoveVariable}
                 onRenameGroup={actions.handleRenameGroup}
                 onDuplicateGroup={actions.handleDuplicateGroup}
                 onDeleteGroup={actions.handleDeleteGroup}

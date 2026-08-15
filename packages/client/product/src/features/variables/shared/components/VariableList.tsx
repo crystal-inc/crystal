@@ -13,6 +13,7 @@ import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDe
 import { useOrderedSets, useVariableSet } from '@/features/editor/core/variables';
 import { useUsageIndex } from '../hooks';
 import {
+  DEFAULT_CREATE_TOKEN_TYPE,
   TOKEN_TYPE_CATALOG,
   groupTokensByRegistryType,
   tokenTypeLabel,
@@ -95,17 +96,13 @@ export function VariableList({
 
   const lowerQuery = searchQuery.toLowerCase();
 
-  const labelOf = tokenTypeLabel;
-  /** Concrete type the group's `+` seeds the create modal with. */
-  const createTypeOf = (key: string): VariableType => key as VariableType;
-
   // One group per CONCRETE Token type, in the engine registry's order, via the
   // canonical partition — the catalog is the registry, never a hand-maintained
   // list and never the types that happen to be present, which is what keeps
   // empty groups discoverable. Filtering happens BEFORE grouping so a search
   // narrows the rows without changing which groups exist.
   const treesByGroup = useMemo(() => {
-    const trees = new Map<string, VariablesTreeNode[]>();
+    const trees = new Map<VariableType, VariablesTreeNode[]>();
     if (!set) return trees;
 
     const matching: MaterializedVariable[] = [];
@@ -162,7 +159,10 @@ export function VariableList({
           <button
             type="button"
             onClick={(event) =>
-              onCreateVariable('color', anchorBesideTrigger(event.currentTarget))
+              onCreateVariable(
+                DEFAULT_CREATE_TOKEN_TYPE,
+                anchorBesideTrigger(event.currentTarget),
+              )
             }
             className="flex items-center gap-1 px-3 py-1.5 hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
           >
@@ -179,14 +179,14 @@ export function VariableList({
   // much of it the document happens to use. The registry is exhaustive over
   // `VariableType` (pinned at compile time in the engine), so every Token has
   // a group here and this list is total over the data.
-  const groupOrder: readonly string[] = TOKEN_TYPE_CATALOG.map(
+  const groupOrder: readonly VariableType[] = TOKEN_TYPE_CATALOG.map(
     (entry) => entry.type,
   );
-  const visibleTypes: readonly string[] = showEmptyGroups
+  const visibleTypes: readonly VariableType[] = showEmptyGroups
     ? groupOrder
     : groupOrder.filter((key) => treesByGroup.has(key));
 
-  const toggleType = (type: string, altKey: boolean) => {
+  const toggleType = (type: VariableType, altKey: boolean) => {
     if (altKey) {
       setCollapsedTypes((prev) => {
         const anyExpanded = visibleTypes.some((t) => !prev.has(t));
@@ -214,7 +214,10 @@ export function VariableList({
         {!hideEmptyStateAdd && (
           <button
             type="button"
-            onClick={(e) => onCreateVariable?.('color', anchorBesideTrigger(e.currentTarget))}
+            onClick={(e) => onCreateVariable?.(
+                DEFAULT_CREATE_TOKEN_TYPE,
+                anchorBesideTrigger(e.currentTarget),
+              )}
             className="flex items-center gap-1 px-3 py-1.5 text-label text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
           >
             <Plus size={12} />
@@ -262,15 +265,15 @@ export function VariableList({
           return (
             <Section
               key={type}
-              label={labelOf(type)}
+              label={tokenTypeLabel(type)}
               open={!collapsed}
               onOpenChange={() => toggleType(type, false)}
               bodyClassName="pb-1"
               action={
                 <SectionAddButton
-                  label={`Add ${labelOf(type)} token`}
+                  label={`Add ${tokenTypeLabel(type)} token`}
                   onClick={(e) =>
-                    onCreateVariable?.(createTypeOf(type), anchorBesideTrigger(e.currentTarget))
+                    onCreateVariable?.(type, anchorBesideTrigger(e.currentTarget))
                   }
                 />
               }
@@ -284,12 +287,12 @@ export function VariableList({
         return (
           <div key={type}>
             <VariableGroupHeader
-              label={labelOf(type)}
+              label={tokenTypeLabel(type)}
               count={leafCount}
               collapsed={collapsed}
               onToggle={(e) => toggleType(type, e.altKey)}
               onAdd={(e) =>
-                onCreateVariable?.(createTypeOf(type), anchorBesideTrigger(e.currentTarget))
+                onCreateVariable?.(type, anchorBesideTrigger(e.currentTarget))
               }
             />
             {!collapsed && rows}

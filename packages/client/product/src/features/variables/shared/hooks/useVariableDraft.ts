@@ -22,6 +22,7 @@ import {
 } from '@/features/editor/core/engine/currentLocalScene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { VariableLiveEditSession } from '@/features/editor/core/workspace/projections/VariableLiveEditProjection';
+import { DEFAULT_CREATE_TOKEN_TYPE } from '../domain/tokenTypeGroups';
 import { useUsageCount } from './useUsageCount';
 
 /** Engine validators for the typed name + value, in display order. */
@@ -127,7 +128,7 @@ export function useVariableDraft(
           : null;
 
   const [createType, setCreateType] = useState<VariableType>(
-    init.defaultType ?? 'color',
+    init.defaultType ?? DEFAULT_CREATE_TOKEN_TYPE,
   );
 
   // `type` is what every downstream field (value input, validation) reads. It

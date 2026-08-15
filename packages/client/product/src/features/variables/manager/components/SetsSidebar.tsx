@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { Plus, ChevronDown, ChevronRight } from '@repo/ui-kit/icons';
+import { Plus } from '@repo/ui-kit/icons';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { generateId } from '@repo/shared';
@@ -9,10 +9,11 @@ import {
   useVariableActions,
   useSetStatuses,
 } from '@/features/editor/core/variables';
-import { SetRow } from './SetRow';
+import { SetRow } from '../../shared/components/SetRow';
+import { TokenSetFolderRow } from '../../shared/components/TokenSetFolderRow';
 import { DraggableRow } from '@/shared/components/DraggableRow';
 import { useNotifiedAction, useTokenSetTree } from '../../shared/hooks';
-import { CreateSetDialog } from './CreateSetDialog';
+import { CreateSetDialog } from '../../shared/components/CreateSetDialog';
 
 interface SetsSidebarProps {
   activeSetId: string | null;
@@ -107,7 +108,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
           {visibleNodes.map((node) => {
             if (node.kind === 'folder') {
               return (
-                <SidebarFolderRow
+                <TokenSetFolderRow
                   key={`folder:${node.path}`}
                   label={node.label}
                   level={node.level}
@@ -174,27 +175,5 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
         />
       </div>
     </div>
-  );
-}
-
-interface SidebarFolderRowProps {
-  label: string;
-  level: number;
-  collapsed: boolean;
-  onToggle: () => void;
-}
-
-function SidebarFolderRow({ label, level, collapsed, onToggle }: SidebarFolderRowProps) {
-  const Chevron = collapsed ? ChevronRight : ChevronDown;
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      style={{ paddingLeft: 8 + 5 * level }}
-      className="flex items-center gap-1.5 w-full pr-2 py-1 text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
-    >
-      <Chevron size={10} />
-      <span className="truncate flex-1 text-left">{label}</span>
-    </button>
   );
 }
