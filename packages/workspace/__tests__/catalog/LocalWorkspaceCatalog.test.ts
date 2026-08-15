@@ -143,6 +143,38 @@ describe('LocalWorkspaceCatalog', () => {
     }
   });
 
+  it('keeps a switched Team across a close and reopen', async () => {
+    const dbName = 'designer-workspace-catalog-v1:test:team-switch-durability';
+    const bootstrap = await createLocalWorkspaceCatalog({ dbName });
+    const identity = await bootstrap.getLocalIdentity();
+    const defaultTeam = await bootstrap.getCurrentTeam();
+    await bootstrap.destroy();
+
+    await writeExtraTeam(dbName, {
+      id: 'team-second',
+      name: 'Second',
+      createdBy: identity.userId,
+      createdAt: defaultTeam.createdAt + 1000,
+    });
+
+    const first = await createLocalWorkspaceCatalog({ dbName });
+    const switched = await first.setCurrentTeam(teamId('team-second'));
+    expect(switched.ok).toBe(true);
+    await first.destroy();
+
+    // Reopening re-runs bootstrap; it must seed the current Team, not reset a
+    // Team the user has since chosen.
+    const reopened = await createLocalWorkspaceCatalog({ dbName });
+    try {
+      await expect(reopened.getCurrentTeam()).resolves.toMatchObject({
+        id: 'team-second',
+        name: 'Second',
+      });
+    } finally {
+      await reopened.destroy();
+    }
+  });
+
   it('keeps identical callback subscriptions owned by their individual facades', async () => {
     const dbName = 'designer-workspace-catalog-v1:test:facade-subscriptions';
     const [first, second] = await Promise.all([

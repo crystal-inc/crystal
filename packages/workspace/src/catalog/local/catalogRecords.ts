@@ -48,13 +48,19 @@ export function readRecord(yMap: Y.Map<unknown>): unknown {
   return yMap.get(RECORD);
 }
 
-export function sortedRecords<T>(
-  records: Y.Map<Y.Map<unknown>>,
+/**
+ * Decode `entries`, skipping any row this build cannot read.
+ *
+ * A row written by a newer build is data we do not understand yet, not a
+ * corrupt catalog — dropping it with a warning keeps the rest readable.
+ */
+function decodeEntries<T>(
+  entries: Iterable<readonly [string, Y.Map<unknown>]>,
   decode: (raw: unknown) => T,
   kind: string,
 ): T[] {
   const decoded: T[] = [];
-  for (const [key, yMap] of sortedEntriesBySysIndex(records)) {
+  for (const [key, yMap] of entries) {
     try {
       decoded.push(decode(readRecord(yMap)));
     } catch (error) {
@@ -65,6 +71,14 @@ export function sortedRecords<T>(
     }
   }
   return decoded;
+}
+
+export function sortedRecords<T>(
+  records: Y.Map<Y.Map<unknown>>,
+  decode: (raw: unknown) => T,
+  kind: string,
+): T[] {
+  return decodeEntries(sortedEntriesBySysIndex(records), decode, kind);
 }
 
 export function nextSortKey(records: Y.Map<Y.Map<unknown>>): string {
@@ -84,17 +98,24 @@ export function nextSortKey(records: Y.Map<Y.Map<unknown>>): string {
  * a reader can predict, and the id keeps it total.
  */
 export function sortedTeams(teams: Y.Map<Y.Map<unknown>>): Team[] {
-  const decoded: Team[] = [];
-  for (const [key, yMap] of teams.entries()) {
-    try {
-      decoded.push(decodeTeam(readRecord(yMap)));
-    } catch (error) {
-      console.warn(`[LocalWorkspaceCatalog] skipping unreadable team "${key}"`, error);
-    }
-  }
-  return decoded.sort(
+  return decodeEntries(teams.entries(), decodeTeam, 'team').sort(
     (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
+}
+
+/**
+ * The Team `id` names, or `null` when nothing readable is stored under it.
+ *
+ * The non-throwing twin of `readRequiredTeam`, for the one caller that treats
+ * an unknown Team as an answer rather than a fault.
+ */
+export function tryReadTeam(
+  teams: Y.Map<Y.Map<unknown>>,
+  id: TeamId,
+): Team | null {
+  const yTeam = teams.get(id);
+  if (!yTeam) return null;
+  return decodeTeam(readRecord(yTeam));
 }
 
 export function requireTeam(teams: Y.Map<Y.Map<unknown>>, id: TeamId): void {

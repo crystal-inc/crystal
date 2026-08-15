@@ -94,5 +94,5 @@ export function createFakeWorkspaceCatalog(options: FakeCatalogOptions = {}) {
     subscribe: vi.fn(() => () => undefined),
     destroy: vi.fn(async () => undefined),
   };
-  return { catalog, workspaces, identity, team, teams };
+  return { catalog, workspaces, identity, team };
 }

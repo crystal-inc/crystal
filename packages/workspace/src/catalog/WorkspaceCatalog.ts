@@ -41,6 +41,12 @@ export interface WorkspaceCatalog {
    * document — and therefore its Tokens — keeps the Team it was created under.
    */
   setCurrentTeam(teamId: TeamId): Promise<SetCurrentTeamResult>;
+  // Failure style, so a caller knows which to expect: a method REJECTS when a
+  // precondition the caller was responsible for is broken (an unknown Project,
+  // a trashed Workspace), and RETURNS a result when the failure is an ordinary
+  // answer the caller is expected to handle — `setCurrentTeam` is the first of
+  // that second kind. New methods pick the arm that matches, rather than
+  // defaulting to either.
   listProjects(teamId: TeamId): Promise<readonly Project[]>;
   listWorkspaces(query: WorkspaceQuery): Promise<readonly WorkspaceSummary[]>;
   createProject(input: CreateProjectInput): Promise<Project>;

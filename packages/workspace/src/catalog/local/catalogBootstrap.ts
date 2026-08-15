@@ -54,7 +54,12 @@ export function applyBootstrap(
 ): void {
   ydoc.transact(() => {
     roots.identity.set(IDENTITY_USER_ID, bootstrap.userId);
-    roots.identity.set(IDENTITY_CURRENT_TEAM_ID, bootstrap.team.id);
+    // SEED, never reset. Bootstrap runs on every open, and the current Team is
+    // mutable state now — rewriting it here would silently undo the user's
+    // choice on the next reload.
+    if (typeof roots.identity.get(IDENTITY_CURRENT_TEAM_ID) !== 'string') {
+      roots.identity.set(IDENTITY_CURRENT_TEAM_ID, bootstrap.team.id);
+    }
     if (!roots.teams.has(bootstrap.team.id)) {
       roots.teams.set(
         bootstrap.team.id,
