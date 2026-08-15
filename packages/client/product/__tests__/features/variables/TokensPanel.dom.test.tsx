@@ -331,6 +331,90 @@ describe('Tokens panel — Token Sets', () => {
   });
 });
 
+/**
+ * §10.2/§10.3: with Themes from several Groups active, a Set's displayed status
+ * is the UNION of what those Themes grant — `enabled` beats `reference-only`
+ * beats `disabled`, whatever order the Groups happen to iterate in. The panel
+ * must read that from the canonical resolution, never from per-row state.
+ */
+describe('Tokens panel — effective Set status union', () => {
+  afterEach(() => cleanup());
+
+  /** Seed one Set plus two Theme Groups that grant it `a` and `b`. */
+  function seedUnion(a: 'enabled' | 'source' | 'disabled', b: 'enabled' | 'source' | 'disabled') {
+    return (doc: WorkspaceDoc) => {
+      doc.variableStore.addSet({ id: 'core', name: 'core', variables: {} });
+      doc.variableStore.addVariableCollection({
+        id: 'group-a',
+        name: 'Appearance',
+        modeIds: ['theme-a'],
+      });
+      doc.variableStore.addVariableMode({
+        id: 'theme-a',
+        name: 'Light',
+        group: 'Appearance',
+        selectedSets: [{ setId: 'core', status: a }],
+      });
+      doc.variableStore.addVariableCollection({
+        id: 'group-b',
+        name: 'Density',
+        modeIds: ['theme-b'],
+      });
+      doc.variableStore.addVariableMode({
+        id: 'theme-b',
+        name: 'Compact',
+        group: 'Density',
+        selectedSets: [{ setId: 'core', status: b }],
+      });
+    };
+  }
+
+  async function activateBoth(user: ReturnType<typeof userEvent.setup>) {
+    await chooseFromSelect(user, 'Appearance theme', 'Light');
+    await chooseFromSelect(user, 'Density theme', 'Compact');
+  }
+
+  it('shows enabled when any active Theme enables the Set', async () => {
+    const { user } = await renderTokensPanel({ setup: seedUnion('disabled', 'enabled') });
+
+    await activateBoth(user);
+
+    expect(
+      await screen.findByRole('button', { name: 'Set status: Enabled' }),
+    ).toBeTruthy();
+  });
+
+  it('prefers Reference only over disabled', async () => {
+    const { user } = await renderTokensPanel({ setup: seedUnion('source', 'disabled') });
+
+    await activateBoth(user);
+
+    expect(
+      await screen.findByRole('button', { name: 'Set status: Reference only' }),
+    ).toBeTruthy();
+  });
+
+  it('is independent of which Group granted the stronger status', async () => {
+    const { user } = await renderTokensPanel({ setup: seedUnion('enabled', 'source') });
+
+    await activateBoth(user);
+
+    expect(
+      await screen.findByRole('button', { name: 'Set status: Enabled' }),
+    ).toBeTruthy();
+  });
+
+  it('shows disabled only when no active Theme grants the Set anything', async () => {
+    const { user } = await renderTokensPanel({ setup: seedUnion('disabled', 'disabled') });
+
+    await activateBoth(user);
+
+    expect(
+      await screen.findByRole('button', { name: 'Set status: Disabled' }),
+    ).toBeTruthy();
+  });
+});
+
 describe('Tokens panel — Token type catalog', () => {
   afterEach(() => cleanup());
 
