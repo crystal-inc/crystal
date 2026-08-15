@@ -1,0 +1,271 @@
+/**
+ * The ADVANCED Token manager — the docked workbench §10.5 keeps.
+ *
+ * Its contract is not "a second panel": it is the SAME registry catalog, the
+ * SAME Store commands and the SAME value editors as the basic panel, wearing
+ * the advanced chrome (JSON view, import/export, bulk remap, search, unused
+ * filter). These cases pin the shared half; `VariablesSpace.dom.test.tsx` pins
+ * the chrome only this surface has.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { TOKEN_DOMAIN, type TokenCompositeField } from '@repo/engine/tokens';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { VariablesSpace } from '@/features/variables/space';
+import { renderWithDoc } from '../../_test-utils';
+import { setTestVariable } from '../../_variableTestUtils';
+
+afterEach(cleanup);
+
+const REGISTRY_LABELS = TOKEN_DOMAIN.types.map((summary) => summary.label);
+
+/** The composite fields the registry declares for one composite Token type. */
+function registryFields(type: 'typography' | 'boxShadow' | 'border') {
+  const summary = TOKEN_DOMAIN.types.find((entry) => entry.type === type);
+  if (summary?.value.kind !== 'composite') {
+    throw new Error(`${type} must be a composite registry type`);
+  }
+  return summary.value.fields;
+}
+
+/**
+ * A composite field's control, found by its REGISTRY KEY rather than by the
+ * copy the editor happens to render — the contract is "every declared field is
+ * authorable", not "the label reads exactly this". Spacing and capitalization
+ * are normalized away so a humanized label still matches its key.
+ */
+function fieldControl(scope: HTMLElement, field: TokenCompositeField) {
+  return within(scope).getByLabelText(
+    (text) => text.replace(/\s+/g, '').toLowerCase() === field.key.toLowerCase(),
+  );
+}
+
+function seedOneSet(doc: WorkspaceDoc) {
+  doc.variableStore.addSet({ id: 'core', name: 'core', variables: {} });
+  setTestVariable(doc.variableStore, 'core', 'color.brand', {
+    name: 'color.brand',
+    type: 'color',
+    value: { type: 'color', source: '#ff0000ff' },
+  });
+  // A composite and an enumerated type. Under the removed general/amateur
+  // funnel these two land in the "Combination" and "Option" buckets, so a
+  // surface still grouping by that vocabulary renders those headings.
+  setTestVariable(doc.variableStore, 'core', 'type.body', {
+    name: 'type.body',
+    type: 'typography',
+    value: {
+      type: 'typography',
+      parts: {
+        fontFamily: 'Inter',
+        fontSize: '16',
+        fontWeight: '400',
+        lineHeight: '24',
+        letterSpacing: '0',
+      },
+    },
+  });
+  setTestVariable(doc.variableStore, 'core', 'text.case', {
+    name: 'text.case',
+    type: 'textCase',
+    value: { type: 'textCase', source: 'upper' },
+  });
+}
+
+function renderManager(setup: (doc: WorkspaceDoc) => void = seedOneSet) {
+  return renderWithDoc(<VariablesSpace />, { setup });
+}
+
+describe('advanced Token manager — the shared registry catalog', () => {
+  /**
+   * §10.5: the advanced manager "consumes the same registry … as the basic
+   * panel". Both surfaces derive their groups from `TOKEN_DOMAIN.types`, so
+   * neither can hand-maintain a second list or a second order without this
+   * failing — and an exact equality also proves no general/amateur bucket
+   * ("Combination", "Option", …) survives on this surface.
+   */
+  it('offers a create action for every concrete registry type, in registry order', async () => {
+    await renderManager();
+
+    const labels = screen
+      .getAllByRole('button', { name: /^Add .+ token$/ })
+      .map((node) => node.getAttribute('aria-label') ?? '')
+      .map((name) => name.replace(/^Add /, '').replace(/ token$/, ''));
+
+    expect(labels).toEqual(REGISTRY_LABELS);
+    expect(REGISTRY_LABELS).toHaveLength(24);
+  });
+
+  it('offers no scope selection in the create form', async () => {
+    const { user } = await renderManager();
+
+    await user.click(screen.getByRole('button', { name: 'Add Color token' }));
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).queryByText(/scop/i)).toBeNull();
+    // The type chooser is one flat registry Select — no general→specialize step.
+    expect(within(dialog).getByLabelText('Type')).toBeTruthy();
+  });
+});
+
+describe('advanced Token manager — composite value editors', () => {
+  /**
+   * §9: "Typography preserves line-height and letter-spacing units and includes
+   * every supported optional part, INCLUDING PARAGRAPH INDENT."
+   *
+   * The registry declares nine typography fields; the editor is composed from
+   * that schema, so all nine are authorable. A hand-maintained field list drops
+   * the four optional ones silently.
+   */
+  it('offers every typography field the registry declares', async () => {
+    const { user } = await renderManager();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Add Typography token' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+
+    const fields = registryFields('typography');
+    expect(fields.map((field) => field.key)).toContain('paragraphIndent');
+    for (const field of fields) {
+      expect(fieldControl(dialog, field)).toBeTruthy();
+    }
+  });
+
+  /**
+   * §9: "Box Shadow applies shadow type, color, x, y, blur, spread, OPTIONAL
+   * BLEND MODE, and all entries of a multi-shadow value."
+   */
+  it('offers every box shadow field the registry declares', async () => {
+    const { user } = await renderManager();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Add Box shadow token' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+
+    const fields = registryFields('boxShadow');
+    expect(fields.map((field) => field.key)).toContain('blendMode');
+    for (const field of fields) {
+      expect(fieldControl(dialog, field)).toBeTruthy();
+    }
+  });
+
+  /**
+   * §9: "Missing optional parts do not create phantom bindings." An untouched
+   * optional field — including an enumerated one whose control necessarily
+   * shows some option — must not be persisted.
+   */
+  it('does not persist optional typography parts the author never filled in', async () => {
+    const { user, doc } = await renderManager();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Add Typography token' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByLabelText('Name'));
+    await user.keyboard('type.plain');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(readParts(doc, 'type.plain')).toBeTruthy());
+    const parts = readParts(doc, 'type.plain') ?? {};
+    for (const key of [
+      'paragraphSpacing',
+      'paragraphIndent',
+      'textCase',
+      'textDecoration',
+    ]) {
+      expect(Object.hasOwn(parts, key)).toBe(false);
+    }
+  });
+
+  /**
+   * The composite SMOKE §10.5/§9 asks for: author a COMPLETE Typography Token
+   * on the advanced surface, then UPDATE it, and prove neither write loses a
+   * part — optional parts and units included.
+   */
+  it('creates and then updates a complete Typography Token without losing parts', async () => {
+    const { user, doc } = await renderManager();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Add Typography token' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByLabelText('Name'));
+    await user.keyboard('type.heading');
+
+    const fields = registryFields('typography');
+    const byKey = (key: string) => {
+      const field = fields.find((entry) => entry.key === key);
+      if (!field) throw new Error(`registry lost the ${key} typography field`);
+      return fieldControl(dialog, field);
+    };
+
+    // Units have to survive: line height authored in rem, letter spacing in %.
+    await user.clear(byKey('lineHeight'));
+    await user.type(byKey('lineHeight'), '1.5rem');
+    await user.clear(byKey('letterSpacing'));
+    await user.type(byKey('letterSpacing'), '2%');
+    await user.clear(byKey('paragraphSpacing'));
+    await user.type(byKey('paragraphSpacing'), '8');
+    await user.clear(byKey('paragraphIndent'));
+    await user.type(byKey('paragraphIndent'), '12');
+    await user.selectOptions(byKey('textCase'), 'upper');
+    await user.selectOptions(byKey('textDecoration'), 'underline');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(readParts(doc, 'type.heading')).toBeTruthy());
+    expect(readParts(doc, 'type.heading')).toEqual({
+      fontFamily: 'Inter',
+      fontSize: '16',
+      fontWeight: '400',
+      lineHeight: '1.5rem',
+      letterSpacing: '2%',
+      paragraphSpacing: '8',
+      paragraphIndent: '12',
+      textCase: 'upper',
+      textDecoration: 'underline',
+    });
+
+    // UPDATE — reopen the Token and change one required part. Every other
+    // part, optional ones and units included, has to survive that write.
+    const row = await screen.findByRole('button', { name: /\bheading\b/ });
+    await user.pointer({ keys: '[MouseRight]', target: row });
+    await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
+    const editDialog = await screen.findByRole('dialog');
+    const editField = (key: string) => {
+      const field = fields.find((entry) => entry.key === key);
+      if (!field) throw new Error(`registry lost the ${key} typography field`);
+      return fieldControl(editDialog, field);
+    };
+    await user.clear(editField('fontSize'));
+    await user.type(editField('fontSize'), '32');
+    await user.click(within(editDialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(readParts(doc, 'type.heading')).toMatchObject({ fontSize: '32' }),
+    );
+    expect(readParts(doc, 'type.heading')).toEqual({
+      fontFamily: 'Inter',
+      fontSize: '32',
+      fontWeight: '400',
+      lineHeight: '1.5rem',
+      letterSpacing: '2%',
+      paragraphSpacing: '8',
+      paragraphIndent: '12',
+      textCase: 'upper',
+      textDecoration: 'underline',
+    });
+  });
+});
+
+/** The persisted composite parts of `path` in the seeded Set. */
+function readParts(
+  doc: WorkspaceDoc,
+  path: string,
+): Record<string, unknown> | undefined {
+  const located = doc.variableStore.getVariableAtPath('core', path);
+  if (located.kind !== 'Found') return undefined;
+  const value = doc.variableStore.getVariable(located.variableId)?.value;
+  if (!value || !('parts' in value) || !value.parts) return undefined;
+  return value.parts as Record<string, unknown>;
+}
