@@ -16,6 +16,7 @@ import {
   diagnostic as addDiagnostic,
   exactKeys,
   isRecord,
+  readIdentity,
   type MutableDiagnostic,
   type PersistedToken,
   type PrepareTokenStoreImportResult,
@@ -487,11 +488,20 @@ function visitStandardTree(
       continue;
     }
     context.paths.add(tokenPath);
-    const metadataId = metadata?.tokenId;
     const tokenId =
-      typeof metadataId === 'string' && metadataId.length > 0
-        ? metadataId
-        : `standard:${context.setId}:${context.nextGeneratedId++}`;
+      metadata === null
+        ? `standard:${context.setId}:${context.nextGeneratedId++}`
+        : readIdentity(
+            metadata.tokenId,
+            [
+              ...childPath,
+              '$extensions',
+              CRYSTAL_TOKEN_EXTENSION_KEY,
+              'tokenId',
+            ],
+            context.diagnostics,
+          );
+    if (tokenId === null) continue;
     if (Object.prototype.hasOwnProperty.call(context.tokens, tokenId)) {
       addDiagnostic(context.diagnostics, 'collision', childPath, `Duplicate Token id '${tokenId}'`);
       continue;

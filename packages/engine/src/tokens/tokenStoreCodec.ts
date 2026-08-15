@@ -264,7 +264,7 @@ function readRecord(
   return null;
 }
 
-function readIdentity(
+export function readIdentity(
   value: unknown,
   path: readonly (string | number)[],
   diagnostics: MutableDiagnostic[],
