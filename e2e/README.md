@@ -36,17 +36,18 @@ pnpm e2e:web --suite components
 pnpm e2e:web --suite creation
 pnpm e2e:web --spec specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts
 pnpm e2e:web --spec specs/editor/creation/create-frame.e2e.ts
-pnpm e2e:web --spec specs/editor/creation/frame-held-capture.web.e2e.ts
+pnpm e2e:web --spec specs/editor/creation/frame-held-capture.e2e.ts
 pnpm e2e:web --suite creation --grep "Rectangle"
 ```
 
 `smoke` runs the dedicated two-case Frame sticky-size creation contract: a
 fresh-session 100 × 100 click and a remembered preset after deselection.
-`creation`, `editor`, and `full` run seven cross-target shape/container specs.
-On web they also run the web-only held-frame capture journey, for eight
-shape/container spec files; macOS remains at seven. The additional web journey
-uses a real held BiDi pointer and canvas pixel samples, so it is registered only
-for `web-chromium` and has no native-profile fallback.
+`creation`, `editor`, and `full` run seven cross-target shape/container specs,
+plus the held-frame capture journey, for eight shape/container spec files. That
+journey drives a real held pointer and samples canvas pixels, so it is
+registered for `web-chromium` and `macos-embedded` — the two profiles that
+observe the document itself — and not for `macos-mac2`, whose accessibility
+bridge does not reliably report a web control's own geometry.
 
 `--suite` without a value opens the interactive nested checkbox selector:
 
@@ -274,7 +275,7 @@ specs/
         ├── create-section.e2e.ts
         ├── create-slice.e2e.ts
         ├── create-star.e2e.ts
-        ├── frame-held-capture.web.e2e.ts
+        ├── frame-held-capture.e2e.ts
         └── native-pointer.*.gate.e2e.ts
 ```
 

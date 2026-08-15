@@ -18,10 +18,16 @@ import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCan
  * threshold-authored creation can amend its exact history item before undo.
  */
 export function useUndoKeyboard(doc: WorkspaceDoc): void {
-  const historyPending = useRef(false);
+  /**
+   * Presses QUEUE behind one another rather than being dropped while a previous
+   * one settles. Someone stepping back through history presses faster than the
+   * canvas settles — key repeat alone is well inside that window — and every
+   * press is a step they expect to get back. Serializing also keeps the pairing
+   * intact: one `beginReset` per `endReset`, never interleaved.
+   */
+  const historyChain = useRef<Promise<void>>(Promise.resolve());
   const runAfterInteractionSettlement = useCallback(
     (action: () => Promise<void>) => {
-      if (historyPending.current) return;
       const engine = getCurrentCanvasEngine();
       if (!engine) {
         void action().catch((error: unknown) => {
@@ -30,16 +36,19 @@ export function useUndoKeyboard(doc: WorkspaceDoc): void {
         return;
       }
 
-      historyPending.current = true;
-      void engine
-        .beginReset()
-        .then(action)
+      historyChain.current = historyChain.current
+        .then(async () => {
+          try {
+            await engine.beginReset();
+            await action();
+          } finally {
+            // Unfreeze even when settlement itself failed — the canvas must not
+            // be left frozen by a history step that never happened.
+            engine.endReset();
+          }
+        })
         .catch((error: unknown) => {
           console.error('[product] history settlement failed', error);
-        })
-        .finally(() => {
-          engine.endReset();
-          historyPending.current = false;
         });
     },
     [],

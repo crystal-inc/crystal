@@ -172,14 +172,18 @@ hasComponent(node, 'instance'); // read-only instance of a component
 Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNode`, `TextNode`, `LineNode`, `ArrowNode`, `ImageNode`, `PathNode`, `SliceNode`, `SectionNode`. The `SceneNode` union covers all of them.
 
 Factory: `createNode(type, init, options?)` returns a `BaseNode` with
-definition-owned defaults. `init` is required and must contain a complete
-`transform` (`x`, `y`, `width`, `height`, and `rotation`; all finite, with
-non-negative dimensions). `appearance` accepts a partial merged with its
-defaults; all other supplied components are full replacements. Production and
-geometry-sensitive test callers establish geometry at their own boundary.
+definition-owned defaults. `init.transform` is an OPTIONAL partial merged over a
+neutral `0, 0, 100 × 100, rotation 0`, so a caller supplies only the fields it
+actually knows. Only OWN ENUMERABLE fields count as overrides — an inherited or
+non-enumerable value is ignored rather than silently adopted from a prototype.
+Whatever the merge produces is then validated as a complete transform: a
+non-finite value, or a negative `width`/`height`, throws. `appearance` accepts a
+partial merged with its defaults; all other supplied components are full
+replacements. Production and geometry-sensitive callers still establish their own
+geometry — the default is a floor that keeps the node valid, not a placement.
 Tests whose geometry is irrelevant may instead import `createTestNode` from
-`@repo/engine/testing`; it supplies a neutral 100×100 transform and must not be
-used by production code. `createImageNode(src, naturalW, naturalH, x, y,
+`@repo/engine/testing`; it supplies the same neutral 100×100 transform and must
+not be used by production code. `createImageNode(src, naturalW, naturalH, x, y,
 maxSize)` handles async image creation.
 
 `CornerRadius` is the engine-domain alias for `CornerValue<number>`. Structural

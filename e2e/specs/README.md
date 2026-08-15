@@ -43,6 +43,7 @@ Frame also has one web-only held-pointer capture journey:
 | test                                                                                  | what it checks                                                                                                                                                   |
 | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `FRAME-CAPTURE-001 — held pixels reveal content before one-step hierarchy settlement` | a held frame stays transparent over visible content, then reveals its fill, captures the child in Layers, and restores the exact hierarchy through undo and redo |
+| `FRAME-CAPTURE-002 — <target> paints identically in the first settled frame` | run once for a component and once for an instance: what the held frame covered is still painted the frame after release, and stays painted through opening the inspector and selecting it in Layers |
 
 ### Native pointer gates (explicit-only, not part of `full`)
 
@@ -207,8 +208,8 @@ Background and failure-reading:
 
 | test                                                                                                    | what it checks                                                                                                                                                            |
 | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CMP-ENTER-001 — a logical child filling its instance needs a completed double click to enter`          | a layer that covers its instance leaves no instance surface to click, so one click takes the instance and only the second completed click hands over the layer inside it |
-| `CMP-ENTER-002 — an open instance still does not give up its covering layer to one click`               | the case an ordinary drill gets wrong: with the instance already selected, a single click on the covering layer must leave the instance selected rather than enter it   |
+| `CMP-ENTER-001 — a completed double click enters a logical child that fills its instance`               | the positive half of the contract: two complete press/release pairs hand over the layer that covers its instance                                                     |
+| `CMP-ENTER-002 — an open instance still does not give up its covering layer to one click`               | the half an ordinary drill gets wrong, and the one that tells the guard apart: with the instance already open, a single click must leave the instance selected        |
 
 ### Rendering — what is actually on the canvas
 

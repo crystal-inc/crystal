@@ -154,6 +154,10 @@ class NodeLiveEditProjection implements LiveEditProjection<
       nodeIds: [...this.overrides.keys()],
       overrides: new Map(this.overrides),
     };
+    // Published BEFORE the routing decision, and deliberately so: the authored
+    // edit is what the gesture means, which is independent of whether this
+    // patch happens to render through presence or LocalScene. See the test
+    // named for exactly this ("independently of its LocalScene render backend").
     this.authoredEditPublisher?.publish(snapshot);
     if (this.backendFor(intent.patch) === 'presence') {
       this.usedPresence = true;

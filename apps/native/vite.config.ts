@@ -23,7 +23,6 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
     alias: {
       '@': resolve(__dirname, '../../packages/client/product/src'),
-      '@repo/render-core': resolve(__dirname, '../../packages/render-core'),
     },
     extensions: viteExtensions(nativePlatformTarget),
   },

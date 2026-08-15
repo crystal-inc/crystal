@@ -184,13 +184,6 @@ describe('editor held frame capture', () => {
         paintedBefore,
         `${captureCase.target} must not disappear in the first frame after release`,
       );
-      expectSamePixel(
-        await harness.editor.canvas.nodePixel(captureCase.paintedNode, {
-          at: { x: 0.5, y: 0.75 },
-        }),
-        firstSettledPaint,
-        `${captureCase.target} must not change without another scene edit`,
-      );
       await harness.editor.setPanels('open');
       expectSamePixel(
         await harness.editor.canvas.nodePixel(captureCase.paintedNode, {

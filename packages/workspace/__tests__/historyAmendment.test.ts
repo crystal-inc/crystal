@@ -185,7 +185,16 @@ describe('history amendment receipts', () => {
     expect(ownerPage.sceneGraph.getNode('owner-node')?.components.transform.x).toBe(
       42,
     );
-    expect(other.getPages()[0]!.sceneGraph.getNode('owner-node')).toBeUndefined();
+
+    // The amendment folded into the action it identified, through the OWNER's
+    // untracked channel — so one undo takes the whole creation away. Were it
+    // routed as an ordinary tracked write instead, this undo would peel the
+    // transform back to its original x and leave the node standing.
+    await owner.undo.undoAsync();
+    expect(ownerPage.sceneGraph.getNode('owner-node')).toBeUndefined();
+
+    // …and none of it reached the other open document.
+    expect(other.getPages()[0]!.sceneGraph.getAllNodes().size).toBe(0);
     await owner.destroy();
     await other.destroy();
   });
