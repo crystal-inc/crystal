@@ -4,13 +4,7 @@ import {
   withCornerValue,
   withSideValue,
 } from '@repo/shared';
-import {
-  BLEND_MODES,
-  isRGBA,
-  type Effect,
-  type Paint,
-  type RGBA,
-} from '@repo/paint';
+import { isRGBA, type Effect, type Paint, type RGBA } from '@repo/paint';
 import type {
   ClearBindingIntent,
   EditIntent,
@@ -24,6 +18,7 @@ import type { SceneTarget } from '../scene/targets';
 import {
   bindingTargetKey,
   bindingTargetToPropertyTarget,
+  parseBindingTargetKey,
   type BindingTarget,
 } from '../variables/binding/targets';
 import { expectedTypeForTarget } from '../variables/binding/scoping';
@@ -49,10 +44,16 @@ import type { ColorModifier, Variable, VariableType } from '../variables/types';
 import { TOKEN_DOMAIN } from './TokenDomain';
 import {
   propertyContractForSourceTarget,
+  type CompositePropertySourceDefinition,
+  type CompositePropertyProjectionTarget,
   type NumericPropertySourceDefinition,
   type PropertySourceTarget,
 } from './propertyContracts';
-import type { TokenPropertyTarget, TokenValue } from './types';
+import type {
+  TokenCompositeValueSchema,
+  TokenPropertyTarget,
+  TokenValue,
+} from './types';
 
 export type PropertySourceSceneTarget = Extract<
   SceneTarget,
@@ -143,10 +144,17 @@ export function isPropertySourceTarget(target: PropertySourceTarget): boolean {
 export function preparePropertySource(
   input: PreparePropertySourceInput,
 ): PropertySourceResult {
+  return preparePropertySourceWithTypes(input);
+}
+
+function preparePropertySourceWithTypes(
+  input: PreparePropertySourceInput,
+  projectedTypes?: readonly VariableType[],
+): PropertySourceResult {
   const contract = propertyContractForSourceTarget(input.bindingTarget);
   const domainContract = TOKEN_DOMAIN.forProperty(contract.property);
   const policy = contract.source;
-  if (!policy || !domainContract) {
+  if (!policy || (!domainContract && projectedTypes === undefined)) {
     return failure(
       contract.property,
       'incompatible-property',
@@ -176,7 +184,11 @@ export function preparePropertySource(
   const sourceDependencies = findReferences(authoredSource);
   const dependencies = valueSourceReferences(sourceMetadata(input));
   if (
-    !referencesAreCompatible(input, domainContract.types, sourceDependencies)
+    !referencesAreCompatible(
+      input,
+      projectedTypes ?? domainContract!.types,
+      sourceDependencies,
+    )
   ) {
     return failure(
       contract.property,
@@ -186,7 +198,7 @@ export function preparePropertySource(
   }
 
   if (policy.kind === 'composite') {
-    return prepareComposite(input, contract.property, dependencies);
+    return prepareComposite(input, contract.property, dependencies, policy);
   }
 
   const resolutionType = sourceResolutionType(input, sourceDependencies);
@@ -405,6 +417,7 @@ function prepareComposite(
   input: PreparePropertySourceInput,
   propertyTarget: TokenPropertyTarget,
   dependencies: readonly string[],
+  policy: CompositePropertySourceDefinition,
 ): PropertySourceResult {
   if (input.bindingTarget.kind !== 'composite') {
     return failure(
@@ -428,10 +441,22 @@ function prepareComposite(
     );
   }
   if (expectedType === 'border') {
-    return prepareBorder(input, propertyTarget, dependencies, value.parts);
+    return prepareBorder(
+      input,
+      propertyTarget,
+      dependencies,
+      value.parts,
+      policy,
+    );
   }
   if (expectedType === 'boxShadow') {
-    return prepareBoxShadow(input, propertyTarget, dependencies, value.parts);
+    return prepareBoxShadow(
+      input,
+      propertyTarget,
+      dependencies,
+      value.parts,
+      policy,
+    );
   }
   if (input.modifier !== undefined) {
     return failure(
@@ -449,10 +474,8 @@ function prepareComposite(
   }
 
   const parts = value.parts as Readonly<Record<string, string | undefined>>;
-  const definition = TOKEN_DOMAIN.types.find(
-    ({ type }) => type === expectedType,
-  );
-  if (!definition || definition.value.kind !== 'composite') {
+  const definition = compositeSchemaForType(expectedType);
+  if (!definition) {
     return failure(
       propertyTarget,
       'invalid-source',
@@ -461,7 +484,7 @@ function prepareComposite(
   }
   const resolvedValue: Record<string, unknown> = {};
   const intents: EditIntent[] = [];
-  for (const field of definition.value.fields) {
+  for (const field of definition.fields) {
     const authoredPart = parts[field.key];
     if (authoredPart === undefined) {
       if (field.required) {
@@ -473,7 +496,12 @@ function prepareComposite(
       }
       continue;
     }
-    const bindingTarget = typographyBindingTarget(field.key);
+    const projection = policy.fields.find(
+      (candidate) => candidate.key === field.key,
+    );
+    const bindingTarget = projection
+      ? compositeFieldBindingTarget(projection.property, {})
+      : null;
     if (!bindingTarget) {
       return failure(
         propertyTarget,
@@ -481,12 +509,15 @@ function prepareComposite(
         `Typography part '${field.key}' has no Property target`,
       );
     }
-    const preparedPart = preparePropertySource({
-      ...input,
-      bindingTarget,
-      authoredSource: authoredPart,
-      modifier: undefined,
-    });
+    const preparedPart = preparePropertySourceWithTypes(
+      {
+        ...input,
+        bindingTarget,
+        authoredSource: authoredPart,
+        modifier: undefined,
+      },
+      [field.type],
+    );
     if (!preparedPart.ok) {
       return failure(
         propertyTarget,
@@ -509,9 +540,14 @@ function prepareComposite(
       },
     );
   }
-  for (const field of definition.value.fields) {
+  for (const field of definition.fields) {
     if (parts[field.key] !== undefined) continue;
-    const bindingTarget = typographyBindingTarget(field.key);
+    const projection = policy.fields.find(
+      (candidate) => candidate.key === field.key,
+    );
+    const bindingTarget = projection
+      ? compositeFieldBindingTarget(projection.property, {})
+      : null;
     if (bindingTarget && hasCompositeSource(input.currentNode, bindingTarget)) {
       intents.push(clearBindingFor(input, bindingTarget));
     }
@@ -535,6 +571,7 @@ function prepareBorder(
   propertyTarget: TokenPropertyTarget,
   dependencies: readonly string[],
   rawParts: unknown,
+  policy: CompositePropertySourceDefinition,
 ): PropertySourceResult {
   const parts = rawParts as Readonly<Record<string, string | undefined>>;
   const stroke = input.currentNode?.components.strokes?.strokes[0];
@@ -556,78 +593,99 @@ function prepareBorder(
         ) ?? [],
       ),
     );
-  const colorTarget = {
-    kind: 'stroke',
-    strokeKey,
-    field: 'paint',
-    itemIndex: 0,
-  } as const;
-  const widthTarget = {
-    kind: 'stroke',
-    strokeKey,
-    field: 'width',
-    itemIndex: 0,
-  } as const;
-  const styleTarget = {
-    kind: 'stroke',
-    strokeKey,
-    field: 'style',
-    itemIndex: 0,
-  } as const;
-  if (!parts.color || !parts.width || !parts.style) {
+  const definition = compositeSchemaForType('border');
+  if (!definition) {
+    return failure(propertyTarget, 'invalid-source', 'Missing Border schema');
+  }
+  const prepared = new Map<string, PreparedPropertySource>();
+  for (const field of definition.fields) {
+    const authoredPart = parts[field.key];
+    if (authoredPart === undefined) {
+      if (field.required) {
+        return failure(
+          propertyTarget,
+          'invalid-source',
+          `Border is missing required part '${field.key}'`,
+        );
+      }
+      continue;
+    }
+    const projection = policy.fields.find(
+      (candidate) => candidate.key === field.key,
+    );
+    const bindingTarget = projection
+      ? compositeFieldBindingTarget(projection.property, {
+          collectionKey: strokeKey,
+          itemIndex: 0,
+        })
+      : null;
+    if (!bindingTarget) {
+      return failure(
+        propertyTarget,
+        'incompatible-property',
+        `Border part '${field.key}' has no Property target`,
+      );
+    }
+    const result = preparePropertySourceWithTypes(
+      {
+        ...input,
+        bindingTarget,
+        authoredSource: authoredPart,
+        modifier:
+          propertyContractForSourceTarget(bindingTarget).resolvedKind ===
+          'color'
+            ? input.modifier
+            : undefined,
+      },
+      [field.type],
+    );
+    if (!result.ok) {
+      return compositePartFailure(propertyTarget, field.key, result);
+    }
+    prepared.set(field.key, result.value);
+  }
+  const width = prepared.get('width')?.resolvedValue;
+  const style = prepared.get('style')?.resolvedValue;
+  if (typeof width !== 'number' || typeof style !== 'string') {
     return failure(propertyTarget, 'invalid-source', 'Border is incomplete');
   }
-  const color = preparePropertySource({
-    ...input,
-    bindingTarget: colorTarget,
-    authoredSource: parts.color,
-    modifier: input.modifier,
-  });
-  if (!color.ok) return compositePartFailure(propertyTarget, 'color', color);
-  const width = preparePropertySource({
-    ...input,
-    bindingTarget: widthTarget,
-    authoredSource: parts.width,
-    modifier: undefined,
-  });
-  if (!width.ok) return compositePartFailure(propertyTarget, 'width', width);
-  const style = resolveStringPart(input, parts.style, [
-    'solid',
-    'dashed',
-    'dotted',
-  ]);
-  if (style === null) {
-    return failure(propertyTarget, 'invalid-option', 'Border style is invalid');
+  const styleProjection = policy.fields.find(({ key }) => key === 'style');
+  const styleTarget = styleProjection
+    ? compositeFieldBindingTarget(styleProjection.property, {
+        collectionKey: strokeKey,
+        itemIndex: 0,
+      })
+    : null;
+  if (!styleTarget || styleTarget.kind !== 'stroke') {
+    return failure(
+      propertyTarget,
+      'incompatible-property',
+      'Border style has no stroke Property target',
+    );
   }
 
   const intents: EditIntent[] = [
-    ...materializedOnly(color.value.intents),
-    ...materializedOnly(width.value.intents),
+    ...[...prepared]
+      .filter(([key]) => key !== 'style')
+      .flatMap(([, value]) => materializedOnly(value.intents)),
     updateCollection(
       input,
       strokeKey,
       0,
       'strokes',
-      strokeStyleChanges(
-        style,
-        input,
-        styleTarget,
-        width.value.resolvedValue as number,
-      ),
+      strokeStyleChanges(style, input, styleTarget, width),
     ),
-    compositeSourceIntent(input, colorTarget, 'color'),
-    compositeSourceIntent(input, widthTarget, 'width'),
-    compositeSourceIntent(input, styleTarget, 'style'),
+    ...[...prepared].map(([key, value]) =>
+      compositeSourceIntent(input, value.bindingTarget as BindingTarget, key),
+    ),
   ];
   return compositeSuccess(
     input,
     propertyTarget,
     dependencies,
-    {
-      color: color.value.resolvedValue,
-      width: width.value.resolvedValue,
-      style,
-    },
+    Object.fromEntries(
+      [...prepared].map(([key, value]) => [key, value.resolvedValue]),
+    ),
     intents,
   );
 }
@@ -637,6 +695,7 @@ function prepareBoxShadow(
   propertyTarget: TokenPropertyTarget,
   dependencies: readonly string[],
   rawParts: unknown,
+  policy: CompositePropertySourceDefinition,
 ): PropertySourceResult {
   const authored = (
     Array.isArray(rawParts) ? rawParts : [rawParts]
@@ -674,69 +733,79 @@ function prepareBoxShadow(
   const resolved: Record<string, unknown>[] = [];
   const nextShadows: Effect[] = [];
   const sourceIntents: EditIntent[] = [];
+  const definition = compositeSchemaForType('boxShadow');
+  if (!definition) {
+    return failure(
+      propertyTarget,
+      'invalid-source',
+      'Missing Box Shadow schema',
+    );
+  }
   for (const [index, part] of authored.entries()) {
-    const type = resolveStringPart(input, part.type, [
-      'dropShadow',
-      'innerShadow',
-    ]);
-    if (type === null) {
+    const prepared = new Map<string, PreparedPropertySource>();
+    for (const field of definition.fields) {
+      const authoredPart = part[field.key];
+      if (authoredPart === undefined) {
+        if (field.required) {
+          return failure(
+            propertyTarget,
+            'invalid-source',
+            `Shadow ${index} is missing required part '${field.key}'`,
+          );
+        }
+        continue;
+      }
+      const projection = policy.fields.find(
+        (candidate) => candidate.key === field.key,
+      );
+      const bindingTarget = projection
+        ? compositeFieldBindingTarget(projection.property, {
+            collectionKey: evaluationKey,
+            itemIndex: currentEffects.indexOf(evaluationShadow),
+          })
+        : null;
+      if (!bindingTarget) {
+        return failure(
+          propertyTarget,
+          'incompatible-property',
+          `Shadow part '${field.key}' has no Property target`,
+        );
+      }
+      const result = preparePropertySourceWithTypes(
+        {
+          ...input,
+          bindingTarget,
+          authoredSource: authoredPart,
+          modifier:
+            propertyContractForSourceTarget(bindingTarget).resolvedKind ===
+            'color'
+              ? input.modifier
+              : undefined,
+        },
+        [field.type],
+      );
+      if (!result.ok) {
+        return compositePartFailure(
+          propertyTarget,
+          `${index}.${field.key}`,
+          result,
+        );
+      }
+      prepared.set(field.key, result.value);
+    }
+    const values = Object.fromEntries(
+      [...prepared].map(([key, value]) => [key, value.resolvedValue]),
+    );
+    const type = values.type;
+    if (type !== 'dropShadow' && type !== 'innerShadow') {
       return failure(
         propertyTarget,
         'invalid-option',
         `Shadow ${index} type is invalid`,
       );
     }
-    const values: Record<string, unknown> = { type };
-    for (const [field, targetField] of [
-      ['color', 'color'],
-      ['x', 'offsetX'],
-      ['y', 'offsetY'],
-      ['blur', 'radius'],
-      ['spread', 'spread'],
-    ] as const) {
-      const authoredPart = part[field];
-      if (authoredPart === undefined) {
-        return failure(
-          propertyTarget,
-          'invalid-source',
-          `Shadow ${index} is missing required part '${field}'`,
-        );
-      }
-      const prepared = preparePropertySource({
-        ...input,
-        bindingTarget: {
-          kind: 'effect',
-          effectKey: evaluationKey,
-          field: targetField,
-          itemIndex: currentEffects.indexOf(evaluationShadow),
-        },
-        authoredSource: authoredPart,
-        modifier: field === 'color' ? input.modifier : undefined,
-      });
-      if (!prepared.ok) {
-        return compositePartFailure(
-          propertyTarget,
-          `${index}.${field}`,
-          prepared,
-        );
-      }
-      values[field] = prepared.value.resolvedValue;
-    }
-    const blendMode =
-      part.blendMode === undefined
-        ? undefined
-        : resolveStringPart(input, part.blendMode, BLEND_MODES);
-    if (part.blendMode !== undefined && blendMode === null) {
-      return failure(
-        propertyTarget,
-        'invalid-option',
-        `Shadow ${index} blend mode is invalid`,
-      );
-    }
-    const materializedBlendMode = blendMode ?? undefined;
-    if (materializedBlendMode !== undefined) {
-      values.blendMode = materializedBlendMode;
-    }
+    const materializedBlendMode =
+      typeof values.blendMode === 'string' ? values.blendMode : undefined;
     resolved.push(values);
 
     const previous = currentShadows[index];
@@ -754,23 +823,22 @@ function prepareBoxShadow(
         : { blendMode: materializedBlendMode as Effect['blendMode'] }),
     };
     nextShadows.push(effect);
-    for (const [field, targetField] of [
-      ['type', 'type'],
-      ['color', 'color'],
-      ['x', 'offsetX'],
-      ['y', 'offsetY'],
-      ['blur', 'radius'],
-      ['spread', 'spread'],
-      ...(materializedBlendMode === undefined
-        ? []
-        : ([['blendMode', 'blendMode']] as const)),
-    ] as const) {
+    for (const field of prepared.keys()) {
+      const projection = policy.fields.find(
+        (candidate) => candidate.key === field,
+      )!;
+      const bindingTarget = compositeFieldBindingTarget(projection.property, {
+        collectionKey: effectKey,
+      });
+      if (!bindingTarget) {
+        return failure(
+          propertyTarget,
+          'incompatible-property',
+          `Shadow part '${field}' has no Property target`,
+        );
+      }
       sourceIntents.push(
-        compositeSourceIntent(
-          input,
-          { kind: 'effect', effectKey, field: targetField },
-          `${index}.${field}`,
-        ),
+        compositeSourceIntent(input, bindingTarget, `${index}.${field}`),
       );
     }
   }
@@ -785,11 +853,7 @@ function prepareBoxShadow(
       nextEffects.push(effect);
     }
   }
-  const staleSourceIntents = staleShadowSourceIntents(
-    input,
-    currentShadows,
-    sourceIntents,
-  );
+  const staleSourceIntents = staleShadowSourceIntents(input, sourceIntents);
   const intents: EditIntent[] = [
     ...staleSourceIntents,
     {
@@ -814,6 +878,51 @@ function materializedOnly(intents: readonly EditIntent[]): EditIntent[] {
     (intent) =>
       intent.kind !== 'set-binding-source' && intent.kind !== 'clear-binding',
   );
+}
+
+function compositeSchemaForType(
+  type: 'typography' | 'boxShadow' | 'border',
+): TokenCompositeValueSchema | null {
+  const definition = TOKEN_DOMAIN.types.find(
+    (candidate) => candidate.type === type,
+  );
+  return definition?.value.kind === 'composite' ? definition.value : null;
+}
+
+function compositeFieldBindingTarget(
+  property: CompositePropertyProjectionTarget,
+  identity: {
+    readonly collectionKey?: string;
+    readonly itemIndex?: number;
+  },
+): BindingTarget | null {
+  const [, field] = property.split('.');
+  if (!field) return null;
+  if (property.startsWith('text.')) {
+    return {
+      kind: 'text',
+      field: field as Extract<BindingTarget, { kind: 'text' }>['field'],
+    };
+  }
+  if (!identity.collectionKey) return null;
+  if (property.startsWith('stroke.')) {
+    return {
+      kind: 'stroke',
+      strokeKey: identity.collectionKey,
+      field: field as Extract<BindingTarget, { kind: 'stroke' }>['field'],
+      ...(identity.itemIndex === undefined
+        ? {}
+        : { itemIndex: identity.itemIndex }),
+    };
+  }
+  return {
+    kind: 'effect',
+    effectKey: identity.collectionKey,
+    field: field as Extract<BindingTarget, { kind: 'effect' }>['field'],
+    ...(identity.itemIndex === undefined
+      ? {}
+      : { itemIndex: identity.itemIndex }),
+  };
 }
 
 function compositeSourceIntent(
@@ -868,23 +977,6 @@ function compositePartFailure(
   );
 }
 
-function resolveStringPart(
-  input: PreparePropertySourceInput,
-  source: string | undefined,
-  options: readonly string[],
-): string | null {
-  if (source === undefined) return null;
-  const literal = resolvePrimitiveSourceLiteral(
-    source,
-    'string',
-    variableContext(input.tokenSnapshot.values),
-    input.environment.baseFontSize,
-  );
-  if (literal?.type !== 'string' || !options.includes(literal.value))
-    return null;
-  return literal.value;
-}
-
 function colorFromMaterialized(value: unknown): RGBA {
   if (isRGBA(value)) return value;
   if (
@@ -918,10 +1010,10 @@ function prepareCompositeClear(
   input: PreparePropertySourceInput,
   propertyTarget: TokenPropertyTarget,
 ): PropertySourceResult {
-  const bindings = compositeBindingsForNode(input.currentNode, propertyTarget);
-  const intents = bindings
-    .filter((binding) => hasCompositeSource(input.currentNode, binding))
-    .map((binding) => clearBindingFor(input, binding));
+  const intents = compositeSourceBindingsForNode(
+    input.currentNode,
+    propertyTarget,
+  ).map((binding) => clearBindingFor(input, binding));
   if (intents.length === 0) {
     return failure(
       propertyTarget,
@@ -945,7 +1037,6 @@ function prepareCompositeClear(
 
 function staleShadowSourceIntents(
   input: PreparePropertySourceInput,
-  currentShadows: readonly Effect[],
   sourceIntents: readonly EditIntent[],
 ): ClearBindingIntent[] {
   const nextKeys = new Set(
@@ -955,7 +1046,10 @@ function staleShadowSourceIntents(
         : [],
     ),
   );
-  return shadowBindings(currentShadows).flatMap((binding) => {
+  return compositeSourceBindingsForNode(
+    input.currentNode,
+    'effect.boxShadow',
+  ).flatMap((binding) => {
     const key = bindingTargetKey(binding);
     return !nextKeys.has(key) && hasCompositeSource(input.currentNode, binding)
       ? [clearBindingFor(input, binding)]
@@ -963,54 +1057,30 @@ function staleShadowSourceIntents(
   });
 }
 
-function compositeBindingsForNode(
+function compositeSourceBindingsForNode(
   node: BaseNode | undefined,
   propertyTarget: TokenPropertyTarget,
 ): BindingTarget[] {
-  if (propertyTarget === 'text.typography') {
-    const definition = TOKEN_DOMAIN.types.find(
-      ({ type }) => type === 'typography',
-    );
-    return definition?.value.kind === 'composite'
-      ? definition.value.fields.flatMap((field) => {
-          const target = typographyBindingTarget(field.key);
-          return target ? [target] : [];
-        })
-      : [];
-  }
-  if (propertyTarget === 'border.all') {
-    const stroke = node?.components.strokes?.strokes[0];
-    if (!stroke) return [];
-    const strokeKey = stroke.referenceId;
-    if (!strokeKey) return [];
-    return (['paint', 'width', 'style'] as const).map((field) => ({
-      kind: 'stroke',
-      strokeKey,
-      field,
-    }));
-  }
-  const shadows = node?.components.effects?.effects.filter(
-    (effect) => effect.type === 'dropShadow' || effect.type === 'innerShadow',
+  const expectedKind =
+    propertyTarget === 'text.typography'
+      ? 'text'
+      : propertyTarget === 'border.all'
+        ? 'stroke'
+        : propertyTarget === 'effect.boxShadow'
+          ? 'effect'
+          : null;
+  if (!expectedKind) return [];
+  return Object.entries(node?.components.valueSources?.sources ?? {}).flatMap(
+    ([key, source]) => {
+      if (source.subField === undefined) return [];
+      try {
+        const binding = parseBindingTargetKey(key);
+        return binding.kind === expectedKind ? [binding] : [];
+      } catch {
+        return [];
+      }
+    },
   );
-  return shadowBindings(shadows ?? []);
-}
-
-function shadowBindings(shadows: readonly Effect[]): BindingTarget[] {
-  return shadows.flatMap((effect) => {
-    const effectKey = effect.referenceId;
-    if (!effectKey) return [];
-    return (
-      [
-        'type',
-        'color',
-        'offsetX',
-        'offsetY',
-        'radius',
-        'spread',
-        'blendMode',
-      ] as const
-    ).map((field) => ({ kind: 'effect' as const, effectKey, field }));
-  });
 }
 
 function hasCompositeSource(
@@ -1046,23 +1116,6 @@ function referencedCompositeValue(
     value = input.tokenSnapshot.values.get(next);
   }
   return value?.type === expectedType ? value : null;
-}
-
-function typographyBindingTarget(key: string): BindingTarget | null {
-  switch (key) {
-    case 'fontFamily':
-    case 'fontSize':
-    case 'fontWeight':
-    case 'lineHeight':
-    case 'letterSpacing':
-    case 'paragraphSpacing':
-    case 'paragraphIndent':
-    case 'textCase':
-    case 'textDecoration':
-      return { kind: 'text', field: key };
-    default:
-      return null;
-  }
 }
 
 function validateColorTargetShape(

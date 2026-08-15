@@ -250,7 +250,12 @@ function planBindingIntent(
   effectiveNode: BaseNode,
 ): PlanEditIntentResult {
   const property = bindingTargetToPropertyTarget(intent.binding);
-  const decision = resolveEditDecision({
+  const bindingKey = bindingTargetKey(intent.binding);
+  const clearsOrphanNodeBinding =
+    intent.kind === 'clear-binding' &&
+    intent.target.kind === 'node' &&
+    effectiveNode.components.valueSources?.sources[bindingKey] !== undefined;
+  const shapeDecision = resolveEditDecision({
     property,
     targets: [
       {
@@ -262,9 +267,18 @@ function planBindingIntent(
       },
     ],
   });
+  const decision =
+    shapeDecision.enabled === false &&
+    shapeDecision.reason === 'unsupported' &&
+    clearsOrphanNodeBinding
+      ? context.readOnly
+        ? ({ enabled: false, reason: 'read-only' } as const)
+        : effectiveNode.components.appearance.locked
+          ? ({ enabled: false, reason: 'locked' } as const)
+          : ({ enabled: true } as const)
+      : shapeDecision;
   if (!decision.enabled) return { ok: false, decision };
 
-  const bindingKey = bindingTargetKey(intent.binding);
   const writesInstanceOverride =
     resolved.rootInstance !== undefined &&
     isInstanceRootOverrideProperty(property);

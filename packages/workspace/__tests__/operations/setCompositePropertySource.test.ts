@@ -505,4 +505,98 @@ describe('setPropertySource composite lifecycle', () => {
       await doc.destroy();
     }
   });
+
+  it('clears orphan composite bindings after their shadow target is removed', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'composite-orphan-clear',
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const runner = new WorkspaceActionRunner(doc);
+      const rect = createTestNode('rect', {
+        effects: {
+          effects: [
+            {
+              referenceId: 'orphan-shadow',
+              type: 'dropShadow',
+              color: { r: 0, g: 0, b: 0, a: 1 },
+              offset: { x: 0, y: 1 },
+              radius: 2,
+              spread: 0,
+              visible: true,
+            },
+          ],
+        },
+      });
+      rect.id = 'orphan-card';
+      await doc.atomic('Add orphan target', () => graph.addNode(rect));
+
+      const applied = await runner.run('Apply orphan shadow', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: rect.id },
+          bindingTarget: {
+            kind: 'composite',
+            property: 'effect.boxShadow',
+          },
+          authoredSource: '{shadow.orphan}',
+          tokenSnapshot: {
+            values: new Map([
+              [
+                'shadow.orphan',
+                {
+                  type: 'boxShadow',
+                  parts: {
+                    type: 'dropShadow',
+                    color: '#000000ff',
+                    x: '0',
+                    y: '1',
+                    blur: '2',
+                    spread: '0',
+                  },
+                },
+              ],
+            ]),
+          },
+        }),
+      );
+      expect(applied.ok && applied.value.ok).toBe(true);
+
+      await doc.atomic('Remove bound shadow target', () =>
+        graph.replaceCollectionItems(rect.id, 'effects', []),
+      );
+      expect(
+        graph.getNode(rect.id)!.components.valueSources?.sources[
+          'effect:orphan-shadow:color'
+        ],
+      ).toBeDefined();
+
+      const cleared = await runner.run('Clear orphan shadow', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: rect.id },
+          bindingTarget: {
+            kind: 'composite',
+            property: 'effect.boxShadow',
+          },
+          authoredSource: null,
+        }),
+      );
+      expect(cleared.ok && cleared.value.ok).toBe(true);
+      expect(graph.getNode(rect.id)!.components.valueSources).toBeUndefined();
+      expect(doc.valueSourceIndex.getNodesForVariable('shadow.orphan')).toEqual(
+        [],
+      );
+
+      await doc.undo.undoAsync();
+      expect(
+        graph.getNode(rect.id)!.components.valueSources?.sources[
+          'effect:orphan-shadow:color'
+        ],
+      ).toBeDefined();
+    } finally {
+      await doc.destroy();
+    }
+  });
 });

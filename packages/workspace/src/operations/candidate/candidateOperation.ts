@@ -1145,7 +1145,12 @@ function parseParagraphAttr(
   }
   return {
     type,
-    value: bounded(value.value, `${label}.value`, 0, MAX_GEOMETRY_VALUE),
+    value: bounded(
+      value.value,
+      `${label}.value`,
+      type === "paragraphIndent" ? -MAX_GEOMETRY_VALUE : 0,
+      MAX_GEOMETRY_VALUE,
+    ),
   };
 }
 

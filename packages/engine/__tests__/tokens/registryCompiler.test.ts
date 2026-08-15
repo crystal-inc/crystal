@@ -111,4 +111,38 @@ describe('compileTokenTypeRegistry', () => {
       ]),
     ).toThrow(/Standard mapping 'number'.*ambiguous/);
   });
+
+  it('rejects a composite schema whose registered fields do not match its Property projection', () => {
+    expect(() =>
+      compileTokenTypeRegistry([
+        primitive({
+          type: 'fontSize',
+          label: 'Font size',
+          iconKey: 'fontSize',
+          appliesTo: ['text.fontSize'],
+          defaultValue: { type: 'fontSize', source: '16' },
+          standard: undefined,
+        }),
+        primitive({
+          type: 'typography',
+          label: 'Typography',
+          iconKey: 'typography',
+          value: {
+            kind: 'composite',
+            resolvedKind: 'typography',
+            cardinality: 'one',
+            fields: [{ key: 'fontSize', type: 'fontSize', required: true }],
+          },
+          authoring: {
+            kind: 'fields',
+            cardinality: 'one',
+            functions: ['reference'],
+          },
+          appliesTo: ['text.typography'],
+          defaultValue: undefined,
+          standard: undefined,
+        }),
+      ]),
+    ).toThrow(/Typography.*projection.*registered fields/i);
+  });
 });
