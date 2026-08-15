@@ -433,7 +433,7 @@ function parseTokenStore(
       );
       continue;
     }
-    const candidateValue = structuredClone(token.value) as TokenValue;
+    const candidateValue = structuredClone(token.value);
     if (!isValidTokenValue(definition, candidateValue, COMPILED_TOKEN_REGISTRY.byType)) {
       diagnostic(
         diagnostics,
