@@ -2,7 +2,7 @@
  * The modal takes `editPath` / `defaultType` as PROPS, but `useVariableDraft`
  * seeds its state from `init` at MOUNT only. Re-targeting (host re-points it at
  * another variable — edit A → edit B) is therefore a REMOUNT: the call sites
- * (`VariablesView` / `VariableManager`) key the modal on its target
+ * (`VariablesView` / `VariablesWorkbench`) key the modal on its target
  * (the serialized launch set / ID / path tuple), so a new target mounts a fresh draft — React's
  * reset-with-key, no effect choreography. This test mirrors that keying and
  * locks the contract: a keyed re-render reflects the new target.
@@ -19,7 +19,7 @@ const SET_ID = 'retarget-set';
 const ALPHA_ID = parseVariableId('var-alpha');
 const BETA_ID = parseVariableId('var-beta');
 
-/** The target key the call sites compute (VariablesView / VariableManager). */
+/** The target key the call sites compute (VariablesView / VariablesWorkbench). */
 const targetKey = (
   editSetId: string | null,
   editVariableId: VariableId | null,

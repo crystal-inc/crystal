@@ -4,42 +4,34 @@
  * (`SIDEBAR_VIEWS`) alongside the `SidebarView` type + id helpers, so Fast Refresh
  * can't isolate them. Co-locating them is the single source of truth the rest
  * of the nav derives from. */
-import { useRef, type ComponentType } from 'react';
+import { type ComponentType } from 'react';
 import { Bookshelf, File } from '@repo/ui-kit/icons';
-import { useMountEffect } from '@repo/shared/react';
 import { VariablesView } from '@/features/variables/panel';
-import { useVariableManagerVisibility } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
-import { useVariablesSurface } from '@/features/variables/shared/hooks';
 import { usePrimaryNav } from './PrimaryNavContext';
 import { SidebarHomeView } from './SidebarHomeView';
+import { useWorkSpace } from './WorkSpaceContext';
 
 /** File view — chats and layers share the persistent workspace sidebar. */
 function FileView() {
   return <SidebarHomeView />;
 }
 
-/** Variables view — the full in-panel variable list + beside-panel edit. */
+/** Tokens view — the basic left panel, plus its route to the advanced one. */
 function VariablesPanelView() {
-  const popoutRef = useRef<HTMLDivElement>(null);
-  const { toggle } = useVariableManagerVisibility();
   const { setView } = usePrimaryNav();
-  const { surface, setSurface } = useVariablesSurface();
-
-  // Re-entering the Variables view restores the last-used surface: if the user
-  // left it popped out, reopen the manager (the panel still renders beneath it).
-  // Mount-only — opening the manager never writes the surface, so there's no
-  // loop with the pop-out / close handlers that do.
-  useMountEffect(() => {
-    if (surface === 'manager') toggle(popoutRef);
-  });
+  const workSpace = useWorkSpace();
+  // §10.5 keeps ONE advanced surface, and it is the docked workbench — so this
+  // control opens THAT rather than a second, floating copy of it. It states an
+  // outcome, so it is idempotent: `showVariables` is a toggle, which is right
+  // for the workspace-actions button that owns it and wrong here.
+  const managerShowing = workSpace.open && workSpace.view.kind === 'variables';
 
   return (
-    <div ref={popoutRef} className='flex-1 min-h-0 overflow-y-auto'>
+    <div className='flex-1 min-h-0 overflow-y-auto'>
       <VariablesView
         onClose={() => setView('file')}
         onPopOut={() => {
-          toggle(popoutRef);
-          setSurface('manager');
+          if (!managerShowing) workSpace.showVariables();
         }}
       />
     </div>

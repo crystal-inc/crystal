@@ -89,20 +89,6 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
 vi.mock('@/features/variables/mode-switcher/components/ModeSwitcher', () => ({
   ModeSwitcher: () => null,
 }));
-vi.mock('@/features/variables/manager/components/VariableManager', () => ({
-  VariableManager: () => null,
-}));
-vi.mock(
-  '@/features/variables/manager/hooks/useVariableManagerVisibility',
-  () => ({
-    VariableManagerVisibilityProvider: ({
-      children,
-    }: {
-      children: ReactNode;
-    }) => children,
-    useVariableManagerVisibilityValue: () => ({}),
-  }),
-);
 
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 

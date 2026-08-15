@@ -123,10 +123,6 @@ vi.mock('@/features/variables/mode-switcher/components/ModeSwitcher', () => ({
   ModeSwitcher: () => null,
 }));
 
-vi.mock('@/features/variables/manager/components/VariableManager', () => ({
-  VariableManager: () => null,
-}));
-
 // This suite tests the work row's structure and switching behavior. The deep
 // Variables surface reads a `WorkspaceDoc` off the provider this file stubs
 // out, so only that content is mocked; the real chat surface stays integrated.

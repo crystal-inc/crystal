@@ -84,7 +84,6 @@ function resetEditorStorageBaseline(): void {
   editorStorage.remove(EDITOR_STORAGE_KEYS.inspectorWidth);
   editorStorage.remove(EDITOR_STORAGE_KEYS.inspectorCollapsed);
   editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarCollapsed);
-  editorStorage.remove(EDITOR_STORAGE_KEYS.variablesSurface);
   editorStorage.set(
     EDITOR_STORAGE_KEYS.canvasPreferences,
     DEFAULT_CANVAS_PREFERENCES,

@@ -1,43 +1,20 @@
 /**
- * Integration tests for the dot-folder row context menu in the
- * Variable Manager — right-click on a folder row exposes Rename /
- * Duplicate / Delete. Rename swaps the folder label for an inline
- * editable input (mirrors `SetRow.tsx`'s in-place rename UX).
+ * Integration tests for the dot-folder row context menu in the ADVANCED Token
+ * manager — right-click on a folder row exposes Rename / Duplicate / Delete.
+ * Rename swaps the folder label for an inline editable input (mirrors
+ * `SetRow.tsx`'s in-place rename UX).
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import { useMemo } from 'react';
 import { screen, cleanup } from '@testing-library/react';
-import { VariableManager } from '@/features/variables/manager/components/VariableManager';
-import { VariableManagerVisibilityProvider } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
+import { VariablesSpace } from '@/features/variables/space';
 import { renderWithDoc } from '../../_test-utils';
 import { addTestSet, getTestVariable } from '../../_variableTestUtils';
 
 const SET_ID = 'colors-set';
 const SET_NAME = 'Colors';
 
-function ManagerHarness() {
-  // Force the manager open with a non-undefined anchor.
-  const visibility = useMemo(
-    () => ({
-      open: true,
-      minimized: false,
-      anchor: { x: 0, y: 0 },
-      toggle: () => {},
-      close: () => {},
-      minimize: () => {},
-      expand: () => {},
-    }),
-    [],
-  );
-  return (
-    <VariableManagerVisibilityProvider value={visibility}>
-      <VariableManager />
-    </VariableManagerVisibilityProvider>
-  );
-}
-
 async function openManagerWithBrandFolder() {
-  const result = await renderWithDoc(<ManagerHarness />, {
+  const result = await renderWithDoc(<VariablesSpace />, {
     setup: (doc) => {
       addTestSet(doc.variableStore, {
         id: SET_ID,
@@ -68,7 +45,7 @@ async function openManagerWithBrandFolder() {
   return result;
 }
 
-describe('VariableManager — folder row context menu', () => {
+describe('advanced Token manager — folder row context menu', () => {
   afterEach(() => cleanup());
 
   it('Rename: right-click brand folder, click Rename, type "tone", press Enter — variables move under "tone"', async () => {
@@ -147,7 +124,7 @@ describe('VariableManager — folder row context menu', () => {
   });
 
   it('Rename: collision with another folder is rejected — originals untouched, error visible', async () => {
-    const { user, doc } = await renderWithDoc(<ManagerHarness />, {
+    const { user, doc } = await renderWithDoc(<VariablesSpace />, {
       setup: (doc) => {
         addTestSet(doc.variableStore, {
           id: SET_ID,
@@ -191,7 +168,7 @@ describe('VariableManager — folder row context menu', () => {
   });
 });
 
-describe('VariableManager — variable row context menu', () => {
+describe('advanced Token manager — Token row context menu', () => {
   afterEach(() => cleanup());
 
   it('offers the same Token commands as the basic panel — and no group items', async () => {

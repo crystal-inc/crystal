@@ -1,18 +1,16 @@
 /**
- * App-wide geometry for trigger-anchored modals that position themselves at a
- * raw point (e.g. a pop-out Dialog beside a panel) and must stay fully
- * on-screen — the editor never scrolls, so nothing may sit off-view.
+ * App-wide geometry for trigger-anchored modals: where a modal PREFERS to sit
+ * relative to the control that opened it.
  *
- * Not feature-specific: the helpers degrade gracefully outside the editor (no
+ * Not feature-specific — the helpers degrade gracefully outside the editor (no
  * enclosing `<aside>` → anchor beside the trigger itself), so any screen can
- * anchor a modal beside a button. Modals routed through Floating UI's overlay
- * don't need this — its offset/flip/shift/size already clamps; this covers the
- * NON-Floating-UI path (a Dialog that renders at the raw anchor so it can be
- * dragged).
+ * anchor a modal beside a button.
  *
- * Size-agnostic: each caller passes its OWN modal dimensions (a feature
- * constant, e.g. the VariableManager's `MANAGER_MODAL_W/H`) — there is no
- * baked-in default, so no consumer's size leaks into this shared module.
+ * Keeping the modal on-screen is the OVERLAY's job, not this module's: every
+ * consumer routes the point through Floating UI, whose offset/flip/shift/size
+ * middleware clamps it, and more cleverly than a hard clamp could. A hard
+ * viewport clamp lived here for the one modal that positioned itself at the raw
+ * point — the floating Token manager — and was removed with it (§10.5).
  */
 
 /** Min gap kept between a trigger-anchored modal and the viewport edge, and the
@@ -38,14 +36,12 @@ export function anchorBesideSurface(
  * Anchor a modal just OUTSIDE the panel/menu that holds `triggerEl` (so it sits
  * beside it, never over it), aligned to the trigger's top. Uses the nearest
  * enclosing panel (`<aside>`) as the surface; falls back to the trigger's own
- * right edge when there's none (a trigger outside any panel, or inside the
- * floating manager).
+ * right edge when there's none (a trigger outside any panel).
  *
  * Returns the PREFERRED point only — NOT clamped. The editor never scrolls, so
- * nothing may end up off-screen: every consumer MUST keep the modal on-screen —
- * either route this through Floating UI's overlay (its offset/flip/shift/size
- * clamp it, and smarter than a hard clamp) OR, for a modal that positions at the
- * raw point (a draggable Dialog), use `anchorBesideTriggerFullyOnScreen`.
+ * nothing may end up off-screen: every consumer MUST route this through Floating
+ * UI's overlay, whose offset/flip/shift/size middleware keeps the modal in the
+ * viewport.
  */
 export function anchorBesideTrigger(
   triggerEl: Element,
@@ -56,58 +52,5 @@ export function anchorBesideTrigger(
     surface.getBoundingClientRect().right,
     triggerEl.getBoundingClientRect().top,
     margin,
-  );
-}
-
-function clamp(value: number, min: number, max: number): number {
-  // When the modal is wider/taller than the viewport, `max < min`; pin to the
-  // top-left margin so the modal's origin stays on-screen rather than NaN-ing
-  // or flipping past the right edge.
-  if (max < min) return min;
-  return Math.min(Math.max(value, min), max);
-}
-
-/**
- * Clamp a trigger-relative anchor so the WHOLE modal (100%) stays inside the
- * viewport with a small margin, regardless of where the trigger sits (e.g. a
- * right-edge pop-out button that would otherwise push the modal off-screen).
- *
- * The FULL-visibility guarantee is what the name encodes — contrast ui-kit's
- * `clampOffscreen`, which keeps only a fraction on-screen (draggable bounds).
- *
- * Pure — viewport + modal size are passed in so it's testable without a DOM.
- */
-export function clampAnchorFullyOnScreen(
-  preferred: { x: number; y: number },
-  viewport: { width: number; height: number },
-  modal: { width: number; height: number },
-  margin = ANCHOR_MARGIN,
-): { x: number; y: number } {
-  return {
-    x: clamp(preferred.x, margin, viewport.width - modal.width - margin),
-    y: clamp(preferred.y, margin, viewport.height - modal.height - margin),
-  };
-}
-
-/**
- * DOM-side convenience: anchor a modal beside the trigger's panel, then keep the
- * WHOLE modal inside the LIVE viewport. Composes `anchorBesideTrigger` +
- * `clampAnchorFullyOnScreen`, reading `window` here (the two building blocks stay
- * DOM-/window-free so they can be unit-tested).
- *
- * `modal` is the caller's OWN modal size — pass a feature constant (e.g.
- * `MANAGER_MODAL_W/H`). Reach for THIS when the modal positions itself at the
- * raw anchor point (a draggable Dialog). Modals that route the anchor through
- * Floating UI's overlay should pass the raw `anchorBesideTrigger(el)` instead.
- */
-export function anchorBesideTriggerFullyOnScreen(
-  triggerEl: Element,
-  modal: { width: number; height: number },
-  margin = ANCHOR_MARGIN,
-): { x: number; y: number } {
-  return clampAnchorFullyOnScreen(
-    anchorBesideTrigger(triggerEl, margin),
-    { width: window.innerWidth, height: window.innerHeight },
-    modal,
   );
 }
