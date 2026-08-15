@@ -11,6 +11,7 @@ import {
 const FRAME_DELTA = { x: 280, y: 240 } as const;
 const CANVAS_BACKGROUND = { x: 0.02, y: 0.02 } as const;
 const PIXEL_DISTANCE_THRESHOLD = 5;
+const CAPTURE_PADDING = 8;
 
 function anchorBounds(point: Readonly<{ x: number; y: number }>): Rect {
   return { x: point.x - 1, y: point.y - 1, width: 2, height: 2 };
@@ -119,4 +120,96 @@ describe('editor held frame capture', () => {
     await harness.editor.selectLayerPath(['Frame', 'Rectangle']);
     expect(await harness.editor.selectedNames()).toEqual(['Rectangle']);
   });
+
+  for (const captureCase of [
+    {
+      target: 'Main Component',
+      paintedNode: 'Default',
+      viewportX: 500,
+    },
+    {
+      target: 'Instance A',
+      paintedNode: 'Instance A',
+      viewportX: 0,
+    },
+  ] as const) {
+    it(`FRAME-CAPTURE-002 — ${captureCase.target} paints identically in the first settled frame`, async () => {
+      await harness.app.prepareScenario(
+        'component-instance-property-overrides',
+        {
+          viewport: { x: captureCase.viewportX, y: 0, scale: 1 },
+        },
+      );
+      await harness.editor.setPanels('closed');
+
+      const targetBounds = await (
+        await harness.editor.node(captureCase.target)
+      ).bounds();
+      const paintedBefore = await harness.editor.canvas.nodePixel(
+        captureCase.paintedNode,
+        { at: { x: 0.5, y: 0.75 } },
+      );
+
+      await harness.editor.selectTool('frame');
+      const held = await harness.input.beginDragBoundsBy(
+        anchorBounds({
+          x: targetBounds.x - CAPTURE_PADDING,
+          y: targetBounds.y - CAPTURE_PADDING,
+        }),
+        {
+          x: targetBounds.width + CAPTURE_PADDING * 2,
+          y: targetBounds.height + CAPTURE_PADDING * 2,
+        },
+      );
+      try {
+        await harness.editor.waitForSelectedNames(['Frame']);
+        expectSamePixel(
+          await harness.editor.canvas.nodePixel(captureCase.paintedNode, {
+            at: { x: 0.5, y: 0.75 },
+          }),
+          paintedBefore,
+          `${captureCase.target} must remain painted through the held transparent frame`,
+        );
+      } finally {
+        await held.release();
+      }
+
+      await harness.editor.waitForSelectedNames(['Frame']);
+      const firstSettledPaint = await harness.editor.canvas.nodePixel(
+        captureCase.paintedNode,
+        { at: { x: 0.5, y: 0.75 } },
+      );
+      expectSamePixel(
+        firstSettledPaint,
+        paintedBefore,
+        `${captureCase.target} must not disappear in the first frame after release`,
+      );
+      expectSamePixel(
+        await harness.editor.canvas.nodePixel(captureCase.paintedNode, {
+          at: { x: 0.5, y: 0.75 },
+        }),
+        firstSettledPaint,
+        `${captureCase.target} must not change without another scene edit`,
+      );
+      await harness.editor.setPanels('open');
+      expectSamePixel(
+        await harness.editor.canvas.nodePixel(captureCase.paintedNode, {
+          at: { x: 0.5, y: 0.75 },
+        }),
+        firstSettledPaint,
+        `${captureCase.target} must remain painted after opening the inspector`,
+      );
+      await harness.editor.selectLayerPath(['Frame', captureCase.target]);
+      expect(await harness.editor.selectedNames()).toEqual([
+        captureCase.target,
+      ]);
+      expectSamePixel(
+        await harness.editor.canvas.nodePixel(captureCase.paintedNode, {
+          at: { x: 0.5, y: 0.75 },
+        }),
+        firstSettledPaint,
+        `${captureCase.target} must remain painted after the hierarchy interaction`,
+      );
+    });
+  }
 });
