@@ -67,10 +67,10 @@ export function ManageModesModal({ open, onClose }: ManageModesModalProps) {
   }, [editingModeId, creatingInCollection, sets, collections, modes]);
 
   return (
-    <Dialog open={open} onClose={onClose} ariaLabel="Manage modes" closeOnOutsideClick glass={false} className="w-[480px] max-h-[520px] p-0 flex flex-col">
+    <Dialog open={open} onClose={onClose} ariaLabel="Manage themes" closeOnOutsideClick glass={false} className="w-[480px] max-h-[520px] p-0 flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
-        <span className="text-title font-medium text-[var(--foreground)]">Manage Modes</span>
+        <span className="text-title font-medium text-[var(--foreground)]">Manage Themes</span>
         <button
           type="button"
           className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
@@ -97,7 +97,7 @@ export function ManageModesModal({ open, onClose }: ManageModesModalProps) {
 
         {collections.size === 0 && (
           <div className="text-label text-[var(--foreground-muted)] py-4 text-center">
-            No modes yet
+            No Themes yet
           </div>
         )}
 
@@ -108,7 +108,7 @@ export function ManageModesModal({ open, onClose }: ManageModesModalProps) {
           onClick={() => { setCreatingInCollection(''); setEditingModeId(null); }}
         >
           <Plus size={12} />
-          New Mode
+          New Theme
         </button>
       </div>
 

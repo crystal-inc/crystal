@@ -7,7 +7,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
+import { createNode } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { renderTokensPanel } from './_tokensPanelHarness';
 import { getTestVariable, setTestVariable } from '../../_variableTestUtils';
 
@@ -124,6 +127,44 @@ describe('Tokens panel — Token CRUD', () => {
     await waitFor(() => {
       const alias = getTestVariable(doc.variableStore, 'core', 'color.alias');
       expect(alias?.value).toMatchObject({ source: '{color.primary}' });
+    });
+  });
+
+  /**
+   * The short flow the surface has to prove end to end: with a node selected,
+   * clicking a Token row in the panel binds it to that node's best-match
+   * Property, writing both the source and the resolved value.
+   */
+  it('binds a Token to the canvas selection by clicking its row', async () => {
+    const { user, doc } = await renderTokensPanel({
+      setup: (workspace) => {
+        workspace.variableStore.addSet({ id: 'core', name: 'core', variables: {} });
+        setTestVariable(workspace.variableStore, 'core', 'size.card', {
+          name: 'size.card',
+          type: 'sizing',
+          value: { type: 'sizing', source: '102' },
+        });
+      },
+    });
+
+    const page = doc.getPages()[0]!;
+    attachSceneGraph(page.sceneGraph);
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    page.sceneGraph.addNode(rect);
+    act(() => {
+      useSelectionStore.getState().select({ kind: 'node', nodeId: rect.id });
+    });
+
+    await user.click(await screen.findByRole('button', { name: /^card/ }));
+
+    await waitFor(() => {
+      const stored = page.sceneGraph.getNode(rect.id);
+      expect(stored?.components.valueSources?.sources).toMatchObject({
+        'transform:width': { source: '{size.card}' },
+      });
+      expect(stored?.components.transform.width).toBe(102);
     });
   });
 

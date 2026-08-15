@@ -35,7 +35,7 @@ export function ModeSelector() {
           className="h-7 px-2 rounded-md text-label text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
           onClick={() => setManageOpen(true)}
         >
-          + Mode
+          + Theme
         </button>
         <ManageModesModal open={manageOpen} onClose={() => setManageOpen(false)} />
       </>
@@ -48,7 +48,7 @@ export function ModeSelector() {
     const mode = modes.get(modeId);
     if (mode) activeNames.push(mode.name);
   }
-  const label = activeNames.length > 0 ? activeNames.join(', ') : 'No mode';
+  const label = activeNames.length > 0 ? activeNames.join(', ') : 'No theme';
 
   return (
     <>
@@ -114,7 +114,7 @@ export function ModeSelector() {
                   setManageOpen(true);
                 }}
               >
-                Manage Modes…
+                Manage Themes…
               </button>
             </div>
           </div>

@@ -164,6 +164,25 @@ describe('Tokens panel — Themes', () => {
     );
   });
 
+  it('creates a Theme in a new Theme Group from the section action', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
+
+    await user.click(screen.getByRole('button', { name: 'Manage themes' }));
+    await user.click(await screen.findByRole('button', { name: /New Theme/i }));
+    await user.click(await screen.findByLabelText('Theme Group'));
+    await user.keyboard('Appearance');
+    await user.click(screen.getByLabelText('Theme name'));
+    await user.keyboard('Light');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      const themes = [...doc.themeStore.getThemes().values()];
+      expect(themes.map((theme) => theme.name)).toContain('Light');
+      const groups = [...doc.themeStore.getGroups().values()];
+      expect(groups.map((group) => group.name)).toContain('Appearance');
+    });
+  });
+
   it('offers Theme Group CRUD from the group row', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seedThemes });
 
