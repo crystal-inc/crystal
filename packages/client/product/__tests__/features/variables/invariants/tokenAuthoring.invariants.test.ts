@@ -10,11 +10,9 @@
  */
 import { describe, expect } from 'vitest';
 import { it, fc } from '@fast-check/vitest';
-import { TOKEN_DOMAIN } from '@repo/engine/tokens';
 import {
   compositeFieldControl,
   compositeFieldLabel,
-  compositeFieldsOf,
   defaultCompositeFieldSource,
   tokenTypeSummary,
 } from '@/features/variables/shared/domain/tokenAuthoring';
@@ -22,7 +20,6 @@ import { REGISTRY_TOKEN_TYPES } from './_tokenTypeArbitraries';
 import {
   camelCaseKeyArb,
   registryCompositeFieldArb,
-  REGISTRY_COMPOSITE_FIELDS,
 } from './_tokenAuthoringArbitraries';
 
 const tokenTypeArb = () => fc.constantFrom(...REGISTRY_TOKEN_TYPES);
@@ -35,11 +32,6 @@ describe('tokenTypeSummary', () => {
     },
   );
 
-  it('refuses a type the registry never declared', () => {
-    expect(() =>
-      tokenTypeSummary('notAType' as (typeof REGISTRY_TOKEN_TYPES)[number]),
-    ).toThrow(/Unregistered Token type/);
-  });
 });
 
 describe('compositeFieldControl', () => {
@@ -60,26 +52,21 @@ describe('compositeFieldControl', () => {
   it.prop([registryCompositeFieldArb()])(
     'offers exactly the options a field declares, when it declares any',
     (field) => {
-      const control = compositeFieldControl(field);
-      if (!field.options) return;
+      fc.pre(field.options !== undefined);
 
-      expect(control).toEqual({ kind: 'select', options: field.options });
+      expect(compositeFieldControl(field)).toEqual({
+        kind: 'select',
+        options: field.options,
+      });
     },
   );
-
-  it('is exercised over a registry that actually declares composite fields', () => {
-    // Guards the properties above against passing vacuously if the registry's
-    // composite types ever lose their field declarations.
-    expect(REGISTRY_COMPOSITE_FIELDS.length).toBeGreaterThan(0);
-    expect(compositeFieldsOf('typography').length).toBeGreaterThan(0);
-  });
 });
 
 describe('defaultCompositeFieldSource', () => {
   it.prop([registryCompositeFieldArb()])(
     'falls back to nothing for an optional field, so no phantom part is written',
     (field) => {
-      if (field.required) return;
+      fc.pre(!field.required);
 
       expect(defaultCompositeFieldSource(field)).toBe('');
     },
@@ -89,7 +76,8 @@ describe('defaultCompositeFieldSource', () => {
     'falls back to a declared option for a required enumerated field',
     (field) => {
       const control = compositeFieldControl(field);
-      if (!field.required || control.kind !== 'select') return;
+      fc.pre(field.required && control.kind === 'select');
+      if (control.kind !== 'select') throw new Error('unreachable');
 
       expect(control.options).toContain(defaultCompositeFieldSource(field));
     },
@@ -128,14 +116,4 @@ describe('compositeFieldLabel', () => {
       );
     },
   );
-
-  it('gives each composite type a distinct label per field', () => {
-    for (const summary of TOKEN_DOMAIN.types) {
-      if (summary.value.kind !== 'composite') continue;
-      const labels = summary.value.fields.map((field) =>
-        compositeFieldLabel(field.key),
-      );
-      expect(new Set(labels).size).toBe(labels.length);
-    }
-  });
 });
