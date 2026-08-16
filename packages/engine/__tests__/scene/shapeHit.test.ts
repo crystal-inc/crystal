@@ -257,6 +257,48 @@ describe('nodeShapeHit — nodes that draw no contour of their own', () => {
   });
 });
 
+describe('nodeShapeHit — a path node brings its own fill rule', () => {
+  /** A 100×100 ring with a 40×40 ring inside it, wound the SAME way — so which
+   *  rule the node carries is the only thing that decides whether the middle is
+   *  a hole. */
+  function ringedPath(fillRule: 'nonzero' | 'evenodd'): BaseNode {
+    const ring = (points: readonly (readonly [number, number])[]) => ({
+      closed: true,
+      vertices: points.map(([x, y]) => ({
+        x,
+        y,
+        handleIn: null,
+        handleOut: null,
+        vertexType: 'straight' as const,
+      })),
+    });
+    return createNode('path', {
+      transform: SQUARE,
+      path: {
+        fillRule,
+        subPaths: [
+          ring([[0, 0], [100, 0], [100, 100], [0, 100]]),
+          ring([[30, 30], [70, 30], [70, 70], [30, 70]]),
+        ],
+      },
+    });
+  }
+
+  it('passes a click through its hole under evenodd and holds it under nonzero', () => {
+    // ONE probe, ONE geometry, TWO rules, TWO answers — which is what makes the
+    // node's own `fillRule` the thing being read, rather than the maths that
+    // consumes it.
+    expect(hitAt(ringedPath('evenodd'), 50, 50)?.hit).toBe(false);
+    expect(hitAt(ringedPath('nonzero'), 50, 50)?.hit).toBe(true);
+  });
+
+  it('is solid between the rings whichever rule it carries', () => {
+    // Guards the reading above against a node that simply stopped being hittable.
+    expect(hitAt(ringedPath('evenodd'), 10, 50)?.hit).toBe(true);
+    expect(hitAt(ringedPath('nonzero'), 10, 50)?.hit).toBe(true);
+  });
+});
+
 describe('nodeShapeHit — a rounded rectangle is round', () => {
   it('refuses the square corner a radius has cut away', () => {
     const rect = createNode('rect', { transform: SQUARE });
