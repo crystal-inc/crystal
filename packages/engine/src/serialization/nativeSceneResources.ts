@@ -92,7 +92,7 @@ export interface NativeSceneTokenSetResourceV2 {
 export interface NativeSceneThemeResourceV2 {
   readonly id: string;
   readonly name: string;
-  readonly themeGroupName: string;
+  readonly themeGroupId: string;
   readonly tokenSetStatuses: readonly {
     readonly tokenSetId: string;
     readonly status: 'enabled' | 'reference-only' | 'disabled';
@@ -168,7 +168,7 @@ const SET_PAYLOAD_KEYS = new Set(['id', 'name', 'tokens']);
 const MODE_PAYLOAD_KEYS = new Set([
   'id',
   'name',
-  'themeGroupName',
+  'themeGroupId',
   'tokenSetStatuses',
 ]);
 const COLLECTION_PAYLOAD_KEYS = new Set(['id', 'name', 'themeIds']);
@@ -372,7 +372,7 @@ function validateResourceEntryShape(
     case 'theme': {
       string(entry.id, `${label}.id`);
       string(entry.name, `${label}.name`);
-      string(entry.themeGroupName, `${label}.themeGroupName`);
+      string(entry.themeGroupId, `${label}.themeGroupId`);
       if (!Array.isArray(entry.tokenSetStatuses))
         throw new Error(`${label}.tokenSetStatuses must be an array`);
       if (
@@ -851,9 +851,9 @@ export function decodeNativeSceneResourceBundle(
     const owner = ownerByThemeId.get(theme.id);
     if (!owner)
       throw new Error(`Theme "${theme.id}" is orphaned without a Theme Group owner`);
-    if (owner.name !== theme.themeGroupName)
+    if (owner.id !== theme.themeGroupId)
       throw new Error(
-        `Theme "${theme.id}" owner name does not match themeGroupName`,
+        `Theme "${theme.id}" names Theme Group "${theme.themeGroupId}" but is owned by "${owner.id}"`,
       );
   }
   for (const active of value.activeThemes) {

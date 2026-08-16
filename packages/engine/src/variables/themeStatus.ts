@@ -31,7 +31,7 @@ export function deriveActiveThemeSetStatuses(
     const group = getGroup(groupId);
     const theme = getTheme(themeId);
     if (!group || !theme || !group.modeIds.includes(themeId)) continue;
-    for (const configured of theme.selectedSets) {
+    for (const configured of theme.sets) {
       const current = statuses.get(configured.setId);
       if (
         current !== undefined &&

@@ -94,9 +94,9 @@ export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): V
   if (expectedId === undefined) assertValidIdentityString(id, 'modes.id');
   else assertMatchingIdentityString(id, expectedId, 'modes.id');
   const name = yMode.get(SYS_NAME);
-  const group = yMode.get(MODE_GROUP);
+  const groupId = yMode.get(MODE_GROUP);
   assertValidEntityName(name, 'modes.name');
-  assertValidEntityName(group, 'modes.group');
+  assertValidIdentityString(groupId, 'modes.groupId');
   const rawStatuses = yMode.get(MODE_SELECTED_SETS);
   if (rawStatuses !== undefined && !Array.isArray(rawStatuses)) {
     throw new VariableDataValidationError({
@@ -105,7 +105,7 @@ export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): V
       value: String(rawStatuses),
     });
   }
-  const selectedSets = (rawStatuses ?? []).map((raw, index) => {
+  const sets = (rawStatuses ?? []).map((raw, index) => {
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
       throw new VariableDataValidationError({
         reason: 'InvalidRelation',
@@ -138,8 +138,8 @@ export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): V
   return prepareVariableMode({
     id,
     name,
-    group,
-    selectedSets,
+    groupId,
+    sets,
   });
 }
 

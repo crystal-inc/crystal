@@ -604,8 +604,13 @@ export interface ModeSetConfig {
 export interface VariableMode {
   readonly id: string;
   readonly name: string;
-  readonly group: string;
-  readonly selectedSets: readonly ModeSetConfig[];
+  /**
+   * The Theme Group that owns this Theme, BY ID. A Theme belongs to exactly
+   * one Group, and this is where that fact lives — the Group's `modeIds` is
+   * its ordered membership list, checked against this rather than deriving it.
+   */
+  readonly groupId: string;
+  readonly sets: readonly ModeSetConfig[];
 }
 
 export interface VariableCollection {

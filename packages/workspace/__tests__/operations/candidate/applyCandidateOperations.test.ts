@@ -244,8 +244,8 @@ describe('applyCandidateOperations', () => {
           mode: {
             id: 'candidate-mode',
             name: 'Default',
-            group: 'theme',
-            selectedSets: [{ setId: 'candidate-set', status: 'enabled' }],
+            groupId: 'theme',
+            sets: [{ setId: 'candidate-set', status: 'enabled' }],
           },
         },
         {

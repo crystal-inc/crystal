@@ -29,7 +29,7 @@ export interface VariableCollectionNameConflict {
 
 export interface VariableModeNameConflict {
   readonly kind: 'VariableModeNameConflict';
-  readonly group: string;
+  readonly groupId: string;
   readonly name: string;
   readonly conflictingIds: readonly string[];
 }

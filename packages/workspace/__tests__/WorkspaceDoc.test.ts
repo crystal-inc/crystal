@@ -105,12 +105,13 @@ describe('WorkspaceDoc', () => {
       expect(token.has('scopes')).toBe(false);
 
       const theme = doc.ydoc.getMap<Y.Map<unknown>>('themes').get('dark')!;
-      expect(theme.get('themeGroupName')).toBe('Scheme');
+      expect(theme.get('themeGroupId')).toBe('scheme');
       expect(theme.get('tokenSetStatuses')).toEqual([
         { tokenSetId: 'brand', status: 'reference-only' },
       ]);
       expect(theme.has('group')).toBe(false);
-      expect(theme.has('selectedSets')).toBe(false);
+      expect(theme.has('themeGroupName')).toBe(false);
+      expect(theme.has('sets')).toBe(false);
 
       const themeGroup = doc.ydoc
         .getMap<Y.Map<unknown>>('themeGroups')

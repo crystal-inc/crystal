@@ -732,7 +732,7 @@ function variableModeFixture() {
       {
         id: 'mode-light',
         name: 'Light',
-        themeGroupName: 'Theme',
+        themeGroupId: 'collection-theme',
         tokenSetStatuses: [
           { tokenSetId: 'set-theme-a', status: 'enabled' },
           { tokenSetId: 'set-theme-b', status: 'disabled' },
@@ -743,7 +743,7 @@ function variableModeFixture() {
       {
         id: 'mode-dark',
         name: 'Dark',
-        themeGroupName: 'Theme',
+        themeGroupId: 'collection-theme',
         tokenSetStatuses: [
           { tokenSetId: 'set-theme-a', status: 'disabled' },
           { tokenSetId: 'set-theme-b', status: 'enabled' },
@@ -754,7 +754,7 @@ function variableModeFixture() {
       {
         id: 'mode-secondary',
         name: 'Secondary',
-        themeGroupName: 'Secondary',
+        themeGroupId: 'collection-secondary',
         tokenSetStatuses: [
           { tokenSetId: 'set-theme-a', status: 'disabled' },
           { tokenSetId: 'set-theme-b', status: 'enabled' },
@@ -765,7 +765,7 @@ function variableModeFixture() {
       {
         id: 'mode-other',
         name: 'Other',
-        themeGroupName: 'Other',
+        themeGroupId: 'collection-unselected',
         tokenSetStatuses: [{ tokenSetId: 'set-unused', status: 'enabled' }],
       },
     ],
@@ -838,13 +838,13 @@ function overrideModeMembershipMismatchFixture() {
         {
           id: 'mode-a',
           name: 'Mode A',
-          themeGroupName: 'A',
+          themeGroupId: 'collection-a',
           tokenSetStatuses: [{ tokenSetId: 'set-a', status: 'enabled' }],
         },
         {
           id: 'mode-b',
           name: 'Mode B',
-          themeGroupName: 'B',
+          themeGroupId: 'collection-b',
           tokenSetStatuses: [{ tokenSetId: 'set-b', status: 'enabled' }],
         },
       ],
@@ -889,13 +889,13 @@ function malformedClosureFixture() {
       {
         id: 'mode-broken',
         name: 'Broken',
-        themeGroupName: 'Theme',
+        themeGroupId: 'collection-broken',
         tokenSetStatuses: [{ tokenSetId: 'set-valid', status: 'enabled' }],
       },
       {
         id: 'mode-valid',
         name: 'Valid',
-        themeGroupName: 'Theme',
+        themeGroupId: 'collection-valid',
         tokenSetStatuses: [{ tokenSetId: 'set-valid', status: 'enabled' }],
       },
     ],

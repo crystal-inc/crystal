@@ -220,8 +220,8 @@ export function validateImmutableContext(
       hashNativeSceneResourceEntry('theme', omitUndefined({
         id: actual.id,
         name: actual.name,
-        themeGroupName: actual.group,
-        tokenSetStatuses: actual.selectedSets.map(({ setId, status }) => ({
+        themeGroupId: actual.groupId,
+        tokenSetStatuses: actual.sets.map(({ setId, status }) => ({
           tokenSetId: setId,
           status,
         })),

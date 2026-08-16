@@ -6,6 +6,8 @@ import { buildSetsTree } from '../../shared/setsTree';
 
 interface ModeEditFormProps {
   mode?: VariableMode;
+  /** The name of the Theme Group that owns `mode`, resolved from its id. */
+  modeCollectionName?: string;
   defaultCollectionName?: string;
   existingCollectionNames: string[];
   coverage?: Map<string, { covered: number; total: number }>;
@@ -16,11 +18,13 @@ interface ModeEditFormProps {
 const INDENT_BASE = 4;
 const INDENT_STEP = 12;
 
-export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNames, coverage, onSave, onCancel }: ModeEditFormProps) {
+export function ModeEditForm({ mode, modeCollectionName, defaultCollectionName, existingCollectionNames, coverage, onSave, onCancel }: ModeEditFormProps) {
   const orderedSets = useOrderedSets();
 
   const [name, setName] = useState(mode?.name ?? '');
-  const [collectionName, setCollectionName] = useState(mode?.group ?? defaultCollectionName ?? '');
+  const [collectionName, setCollectionName] = useState(
+    modeCollectionName ?? defaultCollectionName ?? '',
+  );
   // Status-per-set map seeded from the mode being edited. Sets missing from
   // the mode (created after the mode, or never configured) default to
   // 'disabled' on read. This keeps the edit form current with the live set
@@ -28,7 +32,7 @@ export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNa
   const [statuses, setStatuses] = useState<Map<string, ModeSetConfig['status']>>(() => {
     const map = new Map<string, ModeSetConfig['status']>();
     if (mode) {
-      for (const cfg of mode.selectedSets) map.set(cfg.setId, cfg.status);
+      for (const cfg of mode.sets) map.set(cfg.setId, cfg.status);
     }
     return map;
   });

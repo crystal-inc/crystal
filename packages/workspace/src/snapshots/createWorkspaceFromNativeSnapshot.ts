@@ -126,8 +126,8 @@ export async function createWorkspaceFromNativeSnapshot(
         workspace.variableStore.addVariableMode({
           id: mode.id,
           name: mode.name,
-          group: mode.themeGroupName,
-          selectedSets: mode.tokenSetStatuses.map(({ tokenSetId, status }) => ({
+          groupId: mode.themeGroupId,
+          sets: mode.tokenSetStatuses.map(({ tokenSetId, status }) => ({
             setId: tokenSetId,
             status,
           })),

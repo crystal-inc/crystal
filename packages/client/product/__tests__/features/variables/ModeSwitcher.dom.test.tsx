@@ -13,14 +13,14 @@ describe('ModeSwitcher', () => {
         workspace.variableStore.addVariableMode({
           id: 'mode-light',
           name: 'Light',
-          group: 'Theme',
-          selectedSets: [],
+          groupId: 'Theme',
+          sets: [],
         });
         workspace.variableStore.addVariableMode({
           id: 'mode-dark',
           name: 'Dark',
-          group: 'Theme',
-          selectedSets: [],
+          groupId: 'Theme',
+          sets: [],
         });
         workspace.variableStore.addVariableCollection({
           id: 'themes',

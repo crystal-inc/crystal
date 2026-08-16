@@ -81,8 +81,8 @@ describe('VariableStore change events', () => {
     store.addVariableMode({
       id: 'light-mode',
       name: 'Light',
-      group: 'Theme',
-      selectedSets: [
+      groupId: 'Theme',
+      sets: [
         { setId: 'light-set', status: 'enabled' },
         { setId: 'dark-set', status: 'disabled' },
       ],
@@ -90,8 +90,8 @@ describe('VariableStore change events', () => {
     store.addVariableMode({
       id: 'dark-mode',
       name: 'Dark',
-      group: 'Theme',
-      selectedSets: [
+      groupId: 'Theme',
+      sets: [
         { setId: 'light-set', status: 'disabled' },
         { setId: 'dark-set', status: 'enabled' },
       ],

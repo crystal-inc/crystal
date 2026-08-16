@@ -168,8 +168,8 @@ describe('VariableStore', () => {
       store.addVariableMode({
         id: 'm1',
         name: 'Dark',
-        group: 'Color',
-        selectedSets: [],
+        groupId: 'Color',
+        sets: [],
       });
       expect(store.getVariableMode('m1')?.name).toBe('Dark');
     });
@@ -186,8 +186,8 @@ describe('VariableStore', () => {
       store.addVariableMode({
         id: 'm1',
         name: 'Dark',
-        group: 'Color',
-        selectedSets: [],
+        groupId: 'Color',
+        sets: [],
       });
       store.setActiveVariableMode('c1', 'm1');
       expect(yActiveModes.get('c1')).toBe('m1');
@@ -204,8 +204,8 @@ describe('VariableStore', () => {
       store.addVariableMode({
         id: 'light-mode',
         name: 'Light',
-        group: 'Color',
-        selectedSets: [
+        groupId: 'Color',
+        sets: [
           { setId: 'base', status: 'enabled' },
           { setId: 'dark', status: 'disabled' },
         ],
@@ -228,8 +228,8 @@ describe('VariableStore', () => {
       store.addVariableMode({
         id: 'm',
         name: 'M',
-        group: 'Color',
-        selectedSets: [{ setId: 'base', status: 'enabled' }],
+        groupId: 'Color',
+        sets: [{ setId: 'base', status: 'enabled' }],
       });
       store.addVariableCollection({ id: 'c', name: 'Color', modeIds: ['m'] });
       store.setActiveVariableMode('c', 'm');
@@ -245,8 +245,8 @@ describe('VariableStore', () => {
       store.addVariableMode({
         id: 'm',
         name: 'M',
-        group: 'G',
-        selectedSets: [{ setId: 's', status: 'enabled' }],
+        groupId: 'G',
+        sets: [{ setId: 's', status: 'enabled' }],
       });
       store.addVariableCollection({ id: 'c', name: 'C', modeIds: ['m'] });
       store.setActiveVariableMode('c', 'm');
@@ -269,8 +269,8 @@ describe('VariableStore', () => {
       store.addVariableMode({
         id: 'm',
         name: 'M',
-        group: 'G',
-        selectedSets: [{ setId: 's', status: 'enabled' }],
+        groupId: 'G',
+        sets: [{ setId: 's', status: 'enabled' }],
       });
       store.addVariableCollection({ id: 'c', name: 'C', modeIds: ['m'] });
       store.setActiveVariableMode('c', 'm');
@@ -307,8 +307,8 @@ describe('VariableStore', () => {
       store.addVariableMode({
         id: 'm',
         name: 'M',
-        group: 'G',
-        selectedSets: [{ setId: 's', status: 'enabled' }],
+        groupId: 'G',
+        sets: [{ setId: 's', status: 'enabled' }],
       });
       store.addVariableCollection({ id: 'c', name: 'C', modeIds: ['m'] });
       store.setActiveVariableMode('c', 'm');
@@ -344,8 +344,8 @@ describe('VariableStore', () => {
       store.addVariableMode({
         id: 'light',
         name: 'Light',
-        group: 'Color',
-        selectedSets: [
+        groupId: 'Color',
+        sets: [
           { setId: 'light-set', status: 'enabled' },
           { setId: 'dark-set', status: 'disabled' },
         ],
@@ -353,8 +353,8 @@ describe('VariableStore', () => {
       store.addVariableMode({
         id: 'dark',
         name: 'Dark',
-        group: 'Color',
-        selectedSets: [
+        groupId: 'Color',
+        sets: [
           { setId: 'dark-set', status: 'enabled' },
           { setId: 'light-set', status: 'disabled' },
         ],
@@ -409,8 +409,8 @@ describe('VariableStore', () => {
       store.addVariableMode({
         id: 'm',
         name: 'M',
-        group: 'G',
-        selectedSets: [],
+        groupId: 'G',
+        sets: [],
       });
       cb.mockClear();
       store.setActiveVariableMode('c', 'm');

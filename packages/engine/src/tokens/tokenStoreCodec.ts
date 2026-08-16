@@ -588,8 +588,7 @@ function parseTokenStore(
     if (mode === 'append' && store.getVariableModes().has(id)) {
       diagnostic(diagnostics, 'collision', path, `Theme '${id}' already exists`);
     }
-    const group = groups.get(groupId);
-    themes.set(id, { id, name, group: group?.name ?? groupId, selectedSets });
+    themes.set(id, { id, name, groupId, sets: selectedSets });
   }
   for (const [themeId] of themeOwner) {
     if (!themes.has(themeId)) {

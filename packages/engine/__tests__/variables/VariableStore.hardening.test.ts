@@ -106,7 +106,7 @@ describe('VariableStore canonical preparation', () => {
     if (name !== undefined) record.set(SYS_NAME, name);
     if (label.startsWith('set')) record.set(SET_VARIABLES, new Y.Map());
     if (label.startsWith('mode')) {
-      record.set('themeGroupName', group);
+      record.set('themeGroupId', group);
       record.set('tokenSetStatuses', []);
       yModes.set(rootId, record);
     } else if (label.startsWith('collection')) {
@@ -191,8 +191,8 @@ describe('VariableStore canonical preparation', () => {
     store.addVariableMode({
       id: 'mode',
       name: 'Mode',
-      group: 'Group',
-      selectedSets: [],
+      groupId: 'Group',
+      sets: [],
     });
     store.addVariableCollection({
       id: 'collection',
@@ -206,8 +206,8 @@ describe('VariableStore canonical preparation', () => {
         store.addVariableMode({
           id: 'bad-mode',
           name: 42 as never,
-          group: 'Group',
-          selectedSets: [],
+          groupId: 'Group',
+          sets: [],
         }),
       () =>
         store.addVariableCollection({
@@ -258,8 +258,8 @@ describe('VariableStore canonical preparation', () => {
         store.addVariableMode({
           id: '',
           name: 'Mode',
-          group: 'Group',
-          selectedSets: [],
+          groupId: 'Group',
+          sets: [],
         }),
     ],
     [
@@ -269,8 +269,8 @@ describe('VariableStore canonical preparation', () => {
         store.addVariableMode({
           id: '\uD800',
           name: 'Mode',
-          group: 'Group',
-          selectedSets: [],
+          groupId: 'Group',
+          sets: [],
         }),
     ],
     [
@@ -366,7 +366,7 @@ describe('VariableStore canonical preparation', () => {
     expect(stateOf(ydoc)).toEqual(before);
   });
 
-  it('add mode clones selectedSets without freezing caller-owned input', () => {
+  it('add mode clones sets without freezing caller-owned input', () => {
     const { yModes, store } = freshStore();
     const selected: { setId: string; status: TokenSetStatus } = {
       setId: 'set',
@@ -375,18 +375,18 @@ describe('VariableStore canonical preparation', () => {
     const mode = {
       id: 'mode',
       name: 'Mode',
-      group: 'Group',
-      selectedSets: [selected],
+      groupId: 'Group',
+      sets: [selected],
     };
 
     store.addVariableMode(mode);
     selected.status = 'disabled';
-    mode.selectedSets.push({ setId: 'other', status: 'reference-only' });
+    mode.sets.push({ setId: 'other', status: 'reference-only' });
 
     expect(Object.isFrozen(mode)).toBe(false);
-    expect(Object.isFrozen(mode.selectedSets)).toBe(false);
+    expect(Object.isFrozen(mode.sets)).toBe(false);
     expect(Object.isFrozen(selected)).toBe(false);
-    expect(store.getVariableMode('mode')?.selectedSets).toEqual([
+    expect(store.getVariableMode('mode')?.sets).toEqual([
       { setId: 'set', status: 'enabled' },
     ]);
     expect(yModes.get('mode')?.get('tokenSetStatuses')).toEqual([
@@ -394,27 +394,27 @@ describe('VariableStore canonical preparation', () => {
     ]);
   });
 
-  it('update mode clones selectedSets without freezing caller-owned input', () => {
+  it('update mode clones sets without freezing caller-owned input', () => {
     const { yModes, store } = freshStore();
     store.addVariableMode({
       id: 'mode',
       name: 'Mode',
-      group: 'Group',
-      selectedSets: [],
+      groupId: 'Group',
+      sets: [],
     });
     const selected: { setId: string; status: TokenSetStatus } = {
       setId: 'set',
       status: 'reference-only',
     };
-    const selectedSets = [selected];
+    const sets = [selected];
 
-    store.updateVariableMode('mode', { selectedSets });
+    store.updateVariableMode('mode', { sets });
     selected.status = 'disabled';
-    selectedSets.push({ setId: 'other', status: 'enabled' });
+    sets.push({ setId: 'other', status: 'enabled' });
 
-    expect(Object.isFrozen(selectedSets)).toBe(false);
+    expect(Object.isFrozen(sets)).toBe(false);
     expect(Object.isFrozen(selected)).toBe(false);
-    expect(store.getVariableMode('mode')?.selectedSets).toEqual([
+    expect(store.getVariableMode('mode')?.sets).toEqual([
       { setId: 'set', status: 'reference-only' },
     ]);
     expect(yModes.get('mode')?.get('tokenSetStatuses')).toEqual([
@@ -431,7 +431,7 @@ describe('VariableStore canonical preparation', () => {
         { setId: 'set', status: 'disabled' },
       ],
     ],
-  ])('rejects add mode %s through canonical preparation without a write', (_case, selectedSets) => {
+  ])('rejects add mode %s through canonical preparation without a write', (_case, sets) => {
     const { ydoc, store } = freshStore();
     const before = stateOf(ydoc);
     const listener = vi.fn();
@@ -441,21 +441,21 @@ describe('VariableStore canonical preparation', () => {
       store.addVariableMode({
         id: 'mode',
         name: 'Mode',
-        group: 'Group',
-        selectedSets,
+        groupId: 'Group',
+        sets,
       } as never),
     ).toThrow(expect.objectContaining({ code: 'VariableDataValidationFailed' }));
     expect(stateOf(ydoc)).toEqual(before);
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it('rejects invalid selectedSets through update without a write', () => {
+  it('rejects invalid sets through update without a write', () => {
     const { ydoc, store } = freshStore();
     store.addVariableMode({
       id: 'existing',
       name: 'Mode',
-      group: 'Group',
-      selectedSets: [],
+      groupId: 'Group',
+      sets: [],
     });
     const before = stateOf(ydoc);
     const listener = vi.fn();
@@ -463,7 +463,7 @@ describe('VariableStore canonical preparation', () => {
 
     expect(() =>
       store.updateVariableMode('existing', {
-        selectedSets: [
+        sets: [
           { setId: 'set', status: 'enabled' },
           { setId: 'set', status: 'reference-only' },
         ],
@@ -509,14 +509,14 @@ describe('VariableStore canonical preparation', () => {
     store.addVariableMode({
       id: 'mode',
       name: 'Mode',
-      group: 'Group',
-      selectedSets: [],
+      groupId: 'Group',
+      sets: [],
     });
     store.addVariableMode({
       id: 'other-mode',
       name: 'Other',
-      group: 'Group',
-      selectedSets: [],
+      groupId: 'Group',
+      sets: [],
     });
     store.addVariableCollection({
       id: 'collection',
@@ -883,8 +883,8 @@ describe('VariableStore immutable ownership views', () => {
     store.addVariableMode({
       id: 'mode',
       name: 'Mode',
-      group: 'Group',
-      selectedSets: [],
+      groupId: 'Group',
+      sets: [],
     });
     store.addVariableCollection({
       id: 'collection',
@@ -938,8 +938,8 @@ describe('VariableStore immutable ownership views', () => {
     store.addVariableMode({
       id: 'mode',
       name: 'Mode',
-      group: 'Group',
-      selectedSets: [{ setId: 'set', status: 'enabled' }],
+      groupId: 'Group',
+      sets: [{ setId: 'set', status: 'enabled' }],
     });
     store.addVariableCollection({
       id: 'collection',
@@ -972,7 +972,7 @@ describe('VariableStore immutable ownership views', () => {
       (source.value as any).source = '999';
     }).toThrow();
     expect(() =>
-      (mode.selectedSets as ModeSetConfig[]).push({ setId: 'other', status: 'enabled' }),
+      (mode.sets as ModeSetConfig[]).push({ setId: 'other', status: 'enabled' }),
     ).toThrow();
     expect(() => (collection.modeIds as string[]).push('other')).toThrow();
     expect(() => (store.getActiveVariableModes() as Map<string, string>).clear()).toThrow();
@@ -1003,9 +1003,9 @@ describe('VariableStore immutable ownership views', () => {
     });
     store.addVariableMode({
       id: 'mode-a',
-      group: 'Duplicate group',
+      groupId: 'Duplicate group',
       name: 'Duplicate mode',
-      selectedSets: [],
+      sets: [],
     });
 
     const setInput = { id: 'set-b', name: 'Duplicate set', variables: {} };
@@ -1016,9 +1016,9 @@ describe('VariableStore immutable ownership views', () => {
     };
     const modeInput = {
       id: 'mode-b',
-      group: 'Duplicate group',
+      groupId: 'Duplicate group',
       name: 'Duplicate mode',
-      selectedSets: [] as ModeSetConfig[],
+      sets: [] as ModeSetConfig[],
     };
     const conflicts = [
       store.addSet(setInput),
@@ -1039,7 +1039,7 @@ describe('VariableStore immutable ownership views', () => {
     expect(Object.isFrozen(collectionInput)).toBe(false);
     expect(Object.isFrozen(collectionInput.modeIds)).toBe(false);
     expect(Object.isFrozen(modeInput)).toBe(false);
-    expect(Object.isFrozen(modeInput.selectedSets)).toBe(false);
+    expect(Object.isFrozen(modeInput.sets)).toBe(false);
   });
 
   it('freezes location, conflict, and duplicate result records recursively', () => {
@@ -1149,8 +1149,8 @@ describe('VariableStore immutable ownership views', () => {
     store.addVariableMode({
       id: 'mode',
       name: 'Mode',
-      group: 'Group',
-      selectedSets: [],
+      groupId: 'Group',
+      sets: [],
     });
     expect(rebuild.mock.calls.map(([domain]) => domain)).toEqual(['modes']);
     rebuild.mockClear();

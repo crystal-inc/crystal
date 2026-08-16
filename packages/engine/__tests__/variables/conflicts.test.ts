@@ -336,15 +336,15 @@ describe('local set, collection, and mode name uniqueness', () => {
     store.addVariableMode({
       id: 'mode-z',
       name: 'Dark',
-      group: 'Theme',
-      selectedSets: [],
+      groupId: 'Theme',
+      sets: [],
     });
     expect(
       store.addVariableMode({
         id: 'mode-a',
         name: 'Dark',
-        group: 'Theme',
-        selectedSets: [],
+        groupId: 'Theme',
+        sets: [],
       }),
     ).toEqual({
       ok: false,
@@ -355,18 +355,54 @@ describe('local set, collection, and mode name uniqueness', () => {
       store.addVariableMode({
         id: 'mode-other',
         name: 'Dark',
-        group: 'Density',
-        selectedSets: [],
+        groupId: 'Density',
+        sets: [],
       }).ok,
     ).toBe(true);
-    expect(store.updateVariableMode('mode-other', { group: 'Theme' })).toEqual({
+    expect(store.updateVariableMode('mode-other', { groupId: 'Theme' })).toEqual({
       ok: false,
       reason: 'VariableModeNameConflict',
       conflictingIds: ['mode-z'],
     });
     expect(store.getVariableMode('mode-other')).toMatchObject({
-      group: 'Density',
+      groupId: 'Density',
       name: 'Dark',
+    });
+  });
+
+  /**
+   * The other half of id-scoped Theme names: inside ONE Group they still
+   * collide. Without this, "different Groups do not collide" could be passing
+   * because nothing collides anywhere.
+   */
+  it('scopes Theme name uniqueness to the Group ID, not the Group name', () => {
+    const { store } = openStore();
+    store.addVariableCollection({ id: 'scheme', name: 'Scheme', modeIds: [] });
+    store.addVariableCollection({ id: 'density', name: 'Density', modeIds: [] });
+    expect(
+      store.addVariableMode({ id: 'dark-a', groupId: 'scheme', name: 'Dark', sets: [] }).ok,
+    ).toBe(true);
+
+    // Same name, same Group — refused.
+    expect(
+      store.addVariableMode({ id: 'dark-z', groupId: 'scheme', name: 'Dark', sets: [] }),
+    ).toEqual({
+      ok: false,
+      reason: 'VariableModeNameConflict',
+      conflictingIds: ['dark-a'],
+    });
+
+    // Same name, a different Group — allowed, and reported as no conflict.
+    expect(
+      store.addVariableMode({ id: 'dark-z', groupId: 'density', name: 'Dark', sets: [] }).ok,
+    ).toBe(true);
+    expect(store.getNameConflicts()).toEqual([]);
+
+    // And moving it back in collides again, by id.
+    expect(store.updateVariableMode('dark-z', { groupId: 'scheme' })).toEqual({
+      ok: false,
+      reason: 'VariableModeNameConflict',
+      conflictingIds: ['dark-a'],
     });
   });
 
@@ -398,14 +434,19 @@ describe('local set, collection, and mode name uniqueness', () => {
         modeIds: [],
       }).ok,
     ).toBe(false);
-    expect(
+    // A Theme's `groupId` is an IDENTITY, not a display name, so a malformed
+    // one throws the way its sibling `id` does rather than answering with a
+    // structured `InvalidName` the way the user-typed names above do.
+    expect(() =>
       store.addVariableMode({
         id: 'bad-mode',
         name: 'Mode',
-        group: '\uDC00',
-        selectedSets: [],
-      }).ok,
-    ).toBe(false);
+        groupId: '\uDC00',
+        sets: [],
+      }),
+    ).toThrow(
+      expect.objectContaining({ code: 'VariableDataValidationFailed' }),
+    );
     expect(store.getSet('bad-set')).toBeUndefined();
     expect(store.getVariable(variableId('var-bad'))).toBeUndefined();
     expect(store.getVariableCollection('bad-collection')).toBeUndefined();
@@ -511,15 +552,15 @@ describe('offline conflict convergence', () => {
     });
     left.store.addVariableMode({
       id: 'mode-z',
-      group: 'Theme',
+      groupId: 'collection-z',
       name: 'Dark',
-      selectedSets: [],
+      sets: [],
     });
     right.store.addVariableMode({
       id: 'mode-a',
-      group: 'Theme',
+      groupId: 'collection-a',
       name: 'Dark',
-      selectedSets: [],
+      sets: [],
     });
 
     mergeBoth(left.ydoc, right.ydoc, true);
@@ -531,17 +572,15 @@ describe('offline conflict convergence', () => {
         conflictingIds: ['collection-a', 'collection-z'],
       },
       {
-        kind: 'VariableModeNameConflict',
-        group: 'Theme',
-        name: 'Dark',
-        conflictingIds: ['mode-a', 'mode-z'],
-      },
-      {
         kind: 'VariableSetNameConflict',
         name: 'Tokens',
         conflictingIds: ['set-a', 'set-z'],
       },
     ];
+    // The two Groups collide by NAME, but each owns its own "Dark" — Theme
+    // names are scoped to a Group by ID, so same-named Themes in different
+    // Groups are not a conflict. Under the old name-scoped model both Groups
+    // were spelled "Theme", so these two read as one scope and collided.
     expect(left.store.getNameConflicts()).toEqual(expected);
     expect(right.store.getNameConflicts()).toEqual(expected);
     expect(left.store.getSets().size).toBe(2);
@@ -611,15 +650,15 @@ describe('offline conflict convergence', () => {
       });
       left.store.addVariableMode({
         id: 'mode-z',
-        group: 'Theme',
+        groupId: 'collection-z',
         name: 'Dark',
-        selectedSets: [],
+        sets: [],
       });
       right.store.addVariableMode({
         id: 'mode-a',
-        group: 'Theme',
+        groupId: 'collection-a',
         name: 'Dark',
-        selectedSets: [],
+        sets: [],
       });
       left.store.updateVariableCollection('collection-z', { modeIds: ['mode-z'] });
       right.store.updateVariableCollection('collection-a', { modeIds: ['mode-a'] });
@@ -715,10 +754,10 @@ describe('deterministic conflict derivation', () => {
         ['collection-a', { id: 'collection-a', name: 'Same collection', modeIds: [] }],
       ]),
       modes: new Map([
-        ['mode-z', { id: 'mode-z', group: 'z', name: 'Same mode', selectedSets: [] }],
-        ['mode-a', { id: 'mode-a', group: 'z', name: 'Same mode', selectedSets: [] }],
-        ['mode-b', { id: 'mode-b', group: 'aa', name: 'Same mode', selectedSets: [] }],
-        ['mode-c', { id: 'mode-c', group: 'aa', name: 'Same mode', selectedSets: [] }],
+        ['mode-z', { id: 'mode-z', groupId: 'z', name: 'Same mode', sets: [] }],
+        ['mode-a', { id: 'mode-a', groupId: 'z', name: 'Same mode', sets: [] }],
+        ['mode-b', { id: 'mode-b', groupId: 'aa', name: 'Same mode', sets: [] }],
+        ['mode-c', { id: 'mode-c', groupId: 'aa', name: 'Same mode', sets: [] }],
       ]),
     };
     const index = new NameOwnershipIndex();
@@ -785,22 +824,22 @@ describe('deterministic conflict derivation', () => {
               'mode-a',
               {
                 id: 'mode-a',
-                group: 'aa',
+                groupId: 'aa',
                 name: 'Same mode',
-                selectedSets: [],
+                sets: [],
               },
             ],
             [
               'mode-z',
               {
                 id: 'mode-z',
-                group: 'aa',
+                groupId: 'aa',
                 name: 'Same mode',
-                selectedSets: [],
+                sets: [],
               },
             ],
-            ['mode-b', { id: 'mode-b', group: 'z', name: 'Same mode', selectedSets: [] }],
-            ['mode-c', { id: 'mode-c', group: 'z', name: 'Same mode', selectedSets: [] }],
+            ['mode-b', { id: 'mode-b', groupId: 'z', name: 'Same mode', sets: [] }],
+            ['mode-c', { id: 'mode-c', groupId: 'z', name: 'Same mode', sets: [] }],
           ]);
           const source: VariableConflictSource = { sets, collections, modes };
           const index = new NameOwnershipIndex();

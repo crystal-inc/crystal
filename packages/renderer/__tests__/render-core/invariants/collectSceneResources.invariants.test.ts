@@ -116,7 +116,7 @@ function selectionFixture(): {
         return {
           id: `mode-${suffix}`,
           name: `Mode ${suffix}`,
-          themeGroupName: `Group ${suffix}`,
+          themeGroupId: `collection-${suffix}`,
           tokenSetStatuses: [
             { tokenSetId: `set-${suffix}`, status: 'enabled' as const },
           ],

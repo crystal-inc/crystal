@@ -54,7 +54,7 @@ function bundle() {
       {
         id: 'mode-a',
         name: 'Light',
-        themeGroupName: 'Theme',
+        themeGroupId: 'collection-a',
         tokenSetStatuses: [{ tokenSetId: 'set-a', status: 'enabled' }],
       },
     ],
@@ -74,7 +74,7 @@ describe('NativeSceneResourceBundleV2', () => {
       tokenSetStatuses: { 'set-a': 'enabled' },
     });
     expect(JSON.stringify(value)).not.toMatch(
-      /variableSets|variableModes|variableCollections|activeVariableModes|variables|selectedSets|modeIds|collectionId|modeId|scopes/,
+      /variableSets|variableModes|variableCollections|activeVariableModes|variables|sets|modeIds|collectionId|modeId|scopes/,
     );
 
     const incompleteV2 = structuredClone(value);
@@ -118,7 +118,7 @@ describe('NativeSceneResourceBundleV2', () => {
           {
             id: 'complete',
             name: 'Complete',
-            themeGroupName: 'A',
+            themeGroupId: 'a',
             tokenSetStatuses: [
               { tokenSetId: 'alias', status: 'enabled' },
               { tokenSetId: 'base', status: 'enabled' },
@@ -127,7 +127,7 @@ describe('NativeSceneResourceBundleV2', () => {
           {
             id: 'sparse',
             name: 'Sparse',
-            themeGroupName: 'Z',
+            themeGroupId: 'z',
             tokenSetStatuses: [
               { tokenSetId: 'base', status: 'disabled' },
             ],
@@ -214,7 +214,7 @@ describe('NativeSceneResourceBundleV2', () => {
           {
             id: 'inactive',
             name: 'Inactive',
-            themeGroupName: 'Group',
+            themeGroupId: 'group',
             tokenSetStatuses: [
               { tokenSetId: 'z-early', status: 'disabled' },
               { tokenSetId: 'alias', status: 'disabled' },
@@ -292,7 +292,7 @@ describe('NativeSceneResourceBundleV2', () => {
         {
           id: 'theme',
           name: 'Theme',
-          themeGroupName: 'Group',
+          themeGroupId: 'group',
           tokenSetStatuses: [],
         },
       ],
@@ -630,7 +630,7 @@ describe('NativeSceneResourceBundleV2', () => {
           {
             id: 'mode',
             name: 'Mode',
-            themeGroupName: 'Group',
+            themeGroupId: 'group',
             tokenSetStatuses: [{ tokenSetId: 'missing', status: 'enabled' }],
           },
         ],
@@ -791,7 +791,7 @@ describe('NativeSceneResourceBundleV2', () => {
             {
               id: 'mode-cycle',
               name: 'Cycle',
-              themeGroupName: 'Theme',
+              themeGroupId: 'collection-a',
               tokenSetStatuses: [
                 { tokenSetId: 'a-cycle', status: 'enabled' },
                 { tokenSetId: 'z-valid', status: 'disabled' },

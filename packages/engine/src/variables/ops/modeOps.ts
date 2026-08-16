@@ -69,11 +69,10 @@ export function addVariableMode(
     return freezeResult({ ok: true, modeId: preparedMode.id });
   const validName = invalidNameFailure(validateName(preparedMode.name));
   if (validName) return validName;
-  const validGroup = invalidNameFailure(validateName(preparedMode.group));
-  if (validGroup) return validGroup;
+  assertValidIdentityString(preparedMode.groupId, 'modes.groupId');
   const conflict = findModeNameConflict(
     internals.ownershipIndex,
-    preparedMode.group,
+    preparedMode.groupId,
     preparedMode.name,
     preparedMode.id,
   );
@@ -94,24 +93,23 @@ export function updateVariableMode(
   if (!current) return freezeResult({ ok: false, reason: 'Missing' });
   const preparedMode = prepareVariableMode({ ...current, ...partial, id });
   const nextName = preparedMode.name;
-  const nextGroup = preparedMode.group;
-  if (nextName !== current.name || nextGroup !== current.group) {
+  const nextGroupId = preparedMode.groupId;
+  if (nextName !== current.name || nextGroupId !== current.groupId) {
     const validName = invalidNameFailure(validateName(nextName));
     if (validName) return validName;
-    const validGroup = invalidNameFailure(validateName(nextGroup));
-    if (validGroup) return validGroup;
-    const conflict = findModeNameConflict(internals.ownershipIndex, nextGroup, nextName, id);
+    assertValidIdentityString(nextGroupId, 'modes.groupId');
+    const conflict = findModeNameConflict(internals.ownershipIndex, nextGroupId, nextName, id);
     if (conflict) return conflict;
   }
   transact(internals.ydoc, internals.origin, () => {
     const yMap = internals.yModes.get(id);
     if (!yMap) return;
     if (partial.name !== undefined) yMap.set(SYS_NAME, partial.name);
-    if (partial.group !== undefined) yMap.set(MODE_GROUP, partial.group);
-    if (partial.selectedSets !== undefined) {
+    if (partial.groupId !== undefined) yMap.set(MODE_GROUP, partial.groupId);
+    if (partial.sets !== undefined) {
       yMap.set(
         MODE_SELECTED_SETS,
-        deepClone(encodeTokenSetStatuses(preparedMode.selectedSets)),
+        deepClone(encodeTokenSetStatuses(preparedMode.sets)),
       );
     }
   });
