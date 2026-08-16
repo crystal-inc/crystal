@@ -1,18 +1,6 @@
-import { createContext, use, useCallback, useMemo, useRef, useState } from 'react';
+import { createContext, use, useCallback, useMemo, useState } from 'react';
 import { generateId } from '@repo/shared';
-import {
-  createAcpChatSession,
-  type AcpChatSession,
-} from '@/features/ai-agent/acpChatSession';
-
-/** The agent every chat task talks to. One provider today; a picker later. */
-const CHAT_PROVIDER_ID = 'acp:claude-code';
-
-const UNAVAILABLE_MESSAGE: Record<string, string> = {
-  'no-agent-host':
-    'AI chat runs an agent CLI on your machine, which the desktop app can do and the browser cannot. Open Glaze in the desktop app to use it.',
-  'unknown-provider': 'That chat provider is not available in this build.',
-};
+import { useAcpChat } from '@/features/ai-agent/useAcpChat';
 
 export interface AiChatMessage {
   readonly id: string;
@@ -54,6 +42,7 @@ export function useWorkSpaceValue({
   open,
   toggle,
 }: WorkSpacePanelControls): WorkSpaceValue {
+  const chat = useAcpChat();
   const [tasks, setTasks] = useState<ReadonlyArray<AiTask>>([]);
   const [view, setView] = useState<WorkSpaceView>({ kind: 'variables' });
 
@@ -124,6 +113,9 @@ export function useWorkSpaceValue({
       if (index === -1) return;
       const remaining = tasks.filter((task) => task.id !== taskId);
       setTasks(remaining);
+      // Closing the conversation stops its agent; otherwise the subprocess
+      // outlives the chat that started it.
+      chat.end(taskId);
       if (view.kind !== 'chat' || view.taskId !== taskId) return;
       const fallback = remaining[Math.min(index, remaining.length - 1)];
       setView(
@@ -132,12 +124,8 @@ export function useWorkSpaceValue({
           : { kind: 'variables' },
       );
     },
-    [tasks, view],
+    [tasks, view, chat],
   );
-
-  // One agent session per task, so switching tasks does not lose the agent's
-  // own conversation history.
-  const sessions = useRef(new Map<string, AcpChatSession>());
 
   const appendMessage = useCallback(
     (taskId: string, message: AiChatMessage) => {
@@ -189,35 +177,11 @@ export function useWorkSpaceValue({
         content: '',
       });
 
-      void (async () => {
-        try {
-          let session = sessions.current.get(taskId);
-          if (!session) {
-            const created = await createAcpChatSession(CHAT_PROVIDER_ID);
-            if (typeof created === 'string') {
-              // Not an error the user caused, so it reads as a reply rather
-              // than a failure toast.
-              appendToLastMessage(
-                taskId,
-                UNAVAILABLE_MESSAGE[created] ?? 'AI chat is unavailable.',
-              );
-              return;
-            }
-            session = created;
-            sessions.current.set(taskId, session);
-          }
-          await session.send(nextContent, (delta) =>
-            appendToLastMessage(taskId, delta),
-          );
-        } catch (error: unknown) {
-          appendToLastMessage(
-            taskId,
-            `\n\n${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-      })();
+      chat.send(taskId, nextContent, (delta) =>
+        appendToLastMessage(taskId, delta),
+      );
     },
-    [tasks, appendMessage, appendToLastMessage],
+    [tasks, chat, appendMessage, appendToLastMessage],
   );
 
   return useMemo(

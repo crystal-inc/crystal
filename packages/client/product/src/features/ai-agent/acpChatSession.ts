@@ -49,6 +49,15 @@ function ensureEditorLink(): void {
   editorLink ??= connectMcpEditorLink({
     url: devEditorLinkUrl(),
     token: DEV_MCP_TOKEN,
+    // A link that never registers is invisible otherwise: the agent still
+    // answers in prose while every tool call it makes times out, which reads as
+    // "the AI ignores my canvas" rather than "the bridge is down".
+    onStatus: (status) => {
+      if (status === 'registered') return;
+      console.warn(
+        `[ai-agent] MCP editor link ${status} — the agent cannot reach the scene until it registers.`,
+      );
+    },
   });
 }
 
