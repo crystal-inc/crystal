@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import {
   useSetStatuses,
@@ -10,13 +10,14 @@ import { runNotifiedAction } from '@/shared/runNotifiedAction';
 import { useTokenSetTree } from '../hooks';
 import { SetRow } from './SetRow';
 import { TokenSetFolderRow } from './TokenSetFolderRow';
+import { TokenSetRowMenu } from './TokenSetRowMenu';
 
-/** What a surface needs to build one row's own context menu. */
+/** What the row menu needs to act on one row. */
 export interface TokenSetRowContext {
   readonly setId: string;
   /** Position in the canonical cascade order; `-1` when absent. */
   readonly index: number;
-  /** How many Sets the document holds — a menu may guard the last one. */
+  /** How many Sets the document holds. */
   readonly setCount: number;
   /** Put this row into its inline rename input. */
   readonly startRename: () => void;
@@ -38,9 +39,8 @@ interface TokenSetListProps {
   visibleSetIds?: ReadonlySet<string> | undefined;
   /** Optional trailing badge per row (the manager's search-match count). */
   badge?: (setId: string) => string | undefined;
-  /** Renders the row's menu around its NAME button — see `SetRow.menu` for
-   *  why the menu belongs there and not around the whole row. */
-  renderRowMenu: (context: TokenSetRowContext, nameButton: ReactNode) => ReactNode;
+  /** A row's Duplicate landed — surfaces select the copy so the user sees it. */
+  onDuplicated: (setId: string) => void;
 }
 
 /**
@@ -62,7 +62,7 @@ export function TokenSetList({
   onActiveSetDeleted,
   visibleSetIds,
   badge,
-  renderRowMenu,
+  onDuplicated,
 }: TokenSetListProps) {
   const sets = useVariableSets();
   const setStatuses = useSetStatuses();
@@ -137,19 +137,25 @@ export function TokenSetList({
                 )
               }
               draggable
-              menu={(nameButton) =>
-                renderRowMenu(
-                  {
+              // The menu wraps only the NAME button: a ContextMenu nested
+              // inside another one's trigger is read as a submenu and never
+              // opens, which would make the status control's own
+              // "Reference only" entry unreachable.
+              menu={(nameButton) => (
+                <TokenSetRowMenu
+                  context={{
                     setId: set.id,
                     index: setOrder.indexOf(set.id),
                     setCount: sets.size,
                     startRename: () => setRenamingSetId(set.id),
                     moveSet: (delta) => moveSet(set.id, delta),
                     deleteSet: () => deleteSet(set.id),
-                  },
-                  nameButton,
-                )
-              }
+                  }}
+                  onDuplicated={onDuplicated}
+                >
+                  {nameButton}
+                </TokenSetRowMenu>
+              )}
             />
           </DraggableRow>
         );

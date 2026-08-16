@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { parseVariableId, type Variable } from '@repo/engine/variables';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
-import { duplicateTokenSet } from '../../src/operations/themes';
+import { duplicateTokenSet } from '../../src/operations/tokenSets';
 
 const brand: Variable = {
   name: 'color.brand',

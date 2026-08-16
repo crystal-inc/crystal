@@ -9,11 +9,13 @@ import {
   createThemeGroup,
   deleteTheme,
   deleteThemeGroup,
-  deleteTokenSet,
   selectTheme,
-  setManualTokenSetStatus,
   setNodeThemeOverride,
 } from '../../src/operations/themes';
+import {
+  deleteTokenSet,
+  setManualTokenSetStatus,
+} from '../../src/operations/tokenSets';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';
 
 describe('canonical Theme workspace operations', () => {

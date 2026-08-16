@@ -3,7 +3,6 @@ import { useMountEffect } from '@repo/shared/react';
 import { Plus } from '@repo/ui-kit/icons';
 import { useVariableSets } from '@/features/editor/core/variables';
 import { TokenSetList } from '../../shared/components/TokenSetList';
-import { TokenSetRowMenu } from '../../shared/components/TokenSetRowMenu';
 import { useCreateTokenSet } from '../../shared/hooks';
 
 interface SetsSidebarProps {
@@ -69,18 +68,7 @@ export function SetsSidebar({
           badge={(setId) =>
             searchMatches ? String(searchMatches.get(setId) ?? 0) : undefined
           }
-          // The row menu wraps only the NAME button: a ContextMenu nested
-          // inside another one's trigger is read as a submenu and never opens,
-          // which would make the status control's own "Reference only" entry
-          // unreachable here.
-          renderRowMenu={(context, nameButton) => (
-            <TokenSetRowMenu
-              context={context}
-              onDuplicated={onActiveSetChange}
-            >
-              {nameButton}
-            </TokenSetRowMenu>
-          )}
+          onDuplicated={onActiveSetChange}
         />
       </div>
 
