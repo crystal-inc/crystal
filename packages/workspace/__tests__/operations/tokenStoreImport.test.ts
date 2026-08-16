@@ -81,7 +81,7 @@ describe('Token store workspace import', () => {
     try {
       const page = doc.getPages()[0]!;
       const node = createTestNode('rect', {
-        variableModeOverrides: { overrides: { density: 'compact' } },
+        themeOverrides: { overrides: { density: 'compact' } },
       });
       page.sceneGraph.addNode(node);
       const beforeBytes = doc.captureSnapshot().update;
@@ -107,8 +107,8 @@ describe('Token store workspace import', () => {
   it('commits replace plus derived propagation as one undoable action', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'token-import-atomic' });
     try {
-      doc.variableStore.addSet({ id: 'old', name: 'Old', variables: {} });
-      const before = serializeTokenStore(doc.variableStore);
+      doc.tokenStore.addSet({ id: 'old', name: 'Old', tokens: {} });
+      const before = serializeTokenStore(doc.tokenStore);
       const beforeUndo = doc.undo.undoStackLength;
 
       const result = await importTokenStore(doc, {
@@ -118,10 +118,10 @@ describe('Token store workspace import', () => {
       });
 
       expect(result).toMatchObject({ ok: true });
-      expect(serializeTokenStore(doc.variableStore)).toEqual(nativeStore());
+      expect(serializeTokenStore(doc.tokenStore)).toEqual(nativeStore());
       expect(doc.undo.undoStackLength).toBe(beforeUndo + 1);
       await doc.undo.undoAsync();
-      expect(serializeTokenStore(doc.variableStore)).toEqual(before);
+      expect(serializeTokenStore(doc.tokenStore)).toEqual(before);
     } finally {
       await doc.destroy();
     }
@@ -130,7 +130,7 @@ describe('Token store workspace import', () => {
   it('rejects an append collision with byte-identical state and zero undo entries', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'token-import-append-collision' });
     try {
-      doc.variableStore.addSet({ id: 'brand', name: 'Existing Brand', variables: {} });
+      doc.tokenStore.addSet({ id: 'brand', name: 'Existing Brand', tokens: {} });
       const beforeBytes = doc.captureSnapshot().update;
       const beforeUndo = doc.undo.undoStackLength;
 

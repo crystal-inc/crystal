@@ -1,9 +1,9 @@
 /**
- * Single, hardened `expr-eval` parser shared by every variable-expression
+ * Single, hardened `expr-eval` parser shared by every token-expression
  * evaluator in the engine (the legacy `resolution/expression.ts` path AND the
  * source-AST `evalSource.ts` path).
  *
- * Hardening removes any function the variables spec doesn't allow — `sqrt`,
+ * Hardening removes any function the tokens spec doesn't allow — `sqrt`,
  * `random`, `if`, trigonometry, etc. — so a token like `"sqrt(16) + {a}"`
  * fails as "unknown function" instead of evaluating silently. Without a
  * shared parser, one branch could be hardened while the other quietly
@@ -11,7 +11,7 @@
  * existed (evalSource constructed a default `new Parser()`).
  *
  * Whitelist stays in sync via `WHITELIST` + `CUSTOM_FNS` here. New helpers
- * for the variables spec land in this file.
+ * for the tokens spec land in this file.
  */
 import { Parser } from 'expr-eval';
 

@@ -1,6 +1,6 @@
-import type { ModeSetConfig, TokenSetStatus, VariableCollection, VariableMode } from './types';
+import type { ThemeSetConfig, TokenSetStatus, ThemeGroup, Theme } from './types';
 import { deepFreeze } from '@repo/shared';
-import { assertValidIdentityString, VariableDataValidationError } from './validation';
+import { assertValidIdentityString, TokenDataValidationError } from './validation';
 
 const TOKEN_SET_STATUSES = new Set<TokenSetStatus>(['enabled', 'reference-only', 'disabled']);
 
@@ -13,22 +13,22 @@ export function isTokenSetStatus(value: unknown): value is TokenSetStatus {
  * import, and CRDT shadow materialization. It validates before cloning and
  * never freezes or aliases caller-owned records.
  */
-export function prepareVariableMode(mode: VariableMode): VariableMode {
+export function prepareTheme(mode: Theme): Theme {
   assertValidIdentityString(mode.id, 'modes.id');
   if (!Array.isArray(mode.sets)) {
-    throw new VariableDataValidationError({
+    throw new TokenDataValidationError({
       reason: 'InvalidRelation',
       field: 'theme.sets',
       value: String(mode.sets),
     });
   }
 
-  const sets: ModeSetConfig[] = [];
+  const sets: ThemeSetConfig[] = [];
   const seenSetIds = new Set<string>();
   for (let index = 0; index < mode.sets.length; index += 1) {
-    const selected = mode.sets[index] as ModeSetConfig | null | undefined;
+    const selected = mode.sets[index] as ThemeSetConfig | null | undefined;
     if (selected === null || typeof selected !== 'object' || Array.isArray(selected)) {
-      throw new VariableDataValidationError({
+      throw new TokenDataValidationError({
         reason: 'InvalidRelation',
         field: `theme.sets[${index}]`,
         value: String(selected),
@@ -36,14 +36,14 @@ export function prepareVariableMode(mode: VariableMode): VariableMode {
     }
     assertValidIdentityString(selected.setId, `theme.sets[${index}].setId`);
     if (!isTokenSetStatus(selected.status)) {
-      throw new VariableDataValidationError({
+      throw new TokenDataValidationError({
         reason: 'InvalidRelation',
         field: `theme.sets[${index}].status`,
         value: String(selected.status),
       });
     }
     if (seenSetIds.has(selected.setId)) {
-      throw new VariableDataValidationError({
+      throw new TokenDataValidationError({
         reason: 'DuplicateReference',
         field: 'theme.sets',
         value: selected.setId,
@@ -61,33 +61,33 @@ export function prepareVariableMode(mode: VariableMode): VariableMode {
   });
 }
 
-export function prepareVariableCollection(collection: VariableCollection): VariableCollection {
+export function prepareThemeGroup(collection: ThemeGroup): ThemeGroup {
   assertValidIdentityString(collection.id, 'collections.id');
-  if (!Array.isArray(collection.modeIds)) {
-    throw new VariableDataValidationError({
+  if (!Array.isArray(collection.themeIds)) {
+    throw new TokenDataValidationError({
       reason: 'InvalidRelation',
-      field: 'collection.modeIds',
-      value: String(collection.modeIds),
+      field: 'collection.themeIds',
+      value: String(collection.themeIds),
     });
   }
-  const modeIds: string[] = [];
+  const themeIds: string[] = [];
   const seen = new Set<string>();
-  for (let index = 0; index < collection.modeIds.length; index += 1) {
-    const modeId = collection.modeIds[index];
-    assertValidIdentityString(modeId, `collection.modeIds[${index}]`);
+  for (let index = 0; index < collection.themeIds.length; index += 1) {
+    const modeId = collection.themeIds[index];
+    assertValidIdentityString(modeId, `collection.themeIds[${index}]`);
     if (seen.has(modeId)) {
-      throw new VariableDataValidationError({
+      throw new TokenDataValidationError({
         reason: 'DuplicateReference',
-        field: 'collection.modeIds',
+        field: 'collection.themeIds',
         value: modeId,
       });
     }
     seen.add(modeId);
-    modeIds.push(modeId);
+    themeIds.push(modeId);
   }
   return deepFreeze({
     id: collection.id,
     name: collection.name,
-    modeIds,
+    themeIds,
   });
 }

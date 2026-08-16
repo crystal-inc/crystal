@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useSceneNode } from '@/features/editor/core/stores/scene';
-import { useVariableCollections, useVariableModes } from '@/features/editor/core/variables';
-import type { VariableMode, VariableCollection } from '@repo/engine/variables';
+import { useThemeGroups, useThemes } from '@/features/editor/core/variables';
+import type { Theme, ThemeGroup } from '@repo/engine/variables';
 import { setNodeThemeOverride } from '@repo/workspace';
 import { useScenePageId } from '@/features/editor/core/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -9,8 +9,8 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
 
 interface ModeOverridesResult {
   overrides: Record<string, string>;
-  collections: ReadonlyMap<string, VariableCollection>;
-  modes: ReadonlyMap<string, VariableMode>;
+  collections: ReadonlyMap<string, ThemeGroup>;
+  modes: ReadonlyMap<string, Theme>;
   setOverride: (collectionId: string, modeId: string | null) => void;
 }
 
@@ -23,11 +23,11 @@ export function useModeOverrides(nodeId: string): ModeOverridesResult {
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
   const node = useSceneNode(nodeId);
-  const collections = useVariableCollections();
-  const modes = useVariableModes();
+  const collections = useThemeGroups();
+  const modes = useThemes();
 
   const overrides = useMemo(
-    () => node?.components.variableModeOverrides?.overrides ?? {},
+    () => node?.components.themeOverrides?.overrides ?? {},
     [node],
   );
 

@@ -92,9 +92,9 @@ describe("createWorkspaceFromNativeSnapshot", () => {
     expect(
       encodeNativeSceneSnapshot(hydrated.page.sceneGraph, ["root"]),
     ).toEqual(snapshot);
-    expect(hydrated.workspace.variableStore.getSets().size).toBe(1);
+    expect(hydrated.workspace.tokenStore.getSets().size).toBe(1);
     expect(
-      hydrated.workspace.variableStore.getVariableAtPath("set-1", "spacing"),
+      hydrated.workspace.tokenStore.getTokenAtPath("set-1", "spacing"),
     ).toMatchObject({ kind: "Found" });
     expect(hydrated.workspace.getFont("font-1")).toEqual({
       id: "font-1",
@@ -146,14 +146,14 @@ describe("createWorkspaceFromNativeSnapshot", () => {
     });
 
     const hydrated = await createWorkspaceFromNativeSnapshot(snapshot, resources);
-    expect(hydrated.workspace.variableStore.getSetOrder()).toEqual([
+    expect(hydrated.workspace.tokenStore.getSetOrder()).toEqual([
       "brand",
       "base",
     ]);
-    expect(hydrated.workspace.variableStore.getManualTokenSetStatus("base")).toBe(
+    expect(hydrated.workspace.tokenStore.getManualTokenSetStatus("base")).toBe(
       "reference-only",
     );
-    expect(hydrated.workspace.variableStore.getManualTokenSetStatus("brand")).toBe(
+    expect(hydrated.workspace.tokenStore.getManualTokenSetStatus("brand")).toBe(
       "disabled",
     );
     await hydrated.dispose();
@@ -269,7 +269,7 @@ describe("createWorkspaceFromNativeSnapshot", () => {
                           type: "fontFamily",
                           attrs: {
                             value: "Generated",
-                            variableRef: null,
+                            tokenRef: null,
                           },
                         },
                       ],

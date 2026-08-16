@@ -94,7 +94,7 @@ describe('ValueSourceIndex', () => {
       }),
     );
 
-    expect(index.getConsumersForVariable('size.card')).toEqual([
+    expect(index.getConsumersForToken('size.card')).toEqual([
       {
         pageId: 'p1',
         sceneTarget: { kind: 'node', nodeId: 'n1' },
@@ -109,14 +109,14 @@ describe('ValueSourceIndex', () => {
     graph.setHooks(index.createHooksForPage('p1', () => graph));
     graph.addNode(instanceWithOverrideSources('instance'));
 
-    expect(index.getConsumersForVariable('size.root')).toEqual([
+    expect(index.getConsumersForToken('size.root')).toEqual([
       {
         pageId: 'p1',
         sceneTarget: { kind: 'node', nodeId: 'instance' },
         bindingTarget: { kind: 'transform', field: 'width' },
       },
     ]);
-    expect(index.getConsumersForVariable('size.child')).toEqual([
+    expect(index.getConsumersForToken('size.child')).toEqual([
       {
         pageId: 'p1',
         sceneTarget: {
@@ -157,9 +157,9 @@ describe('ValueSourceIndex', () => {
     });
 
     expect(getAllNodes).not.toHaveBeenCalled();
-    expect(index.getConsumersForVariable('size.root')).toEqual([]);
-    expect(index.getConsumersForVariable('size.next')).toHaveLength(1);
-    expect(index.getConsumersForVariable('size.child')).toHaveLength(1);
+    expect(index.getConsumersForToken('size.root')).toEqual([]);
+    expect(index.getConsumersForToken('size.next')).toHaveLength(1);
+    expect(index.getConsumersForToken('size.child')).toHaveLength(1);
   });
 
   it('keeps owner bookkeeping collision-safe across arbitrary page and node IDs', () => {
@@ -175,11 +175,11 @@ describe('ValueSourceIndex', () => {
       rectWithSources('b:c', { 'transform:width': source('{second}') }),
     );
 
-    expect(index.getConsumersForVariable('first')).toHaveLength(1);
-    expect(index.getConsumersForVariable('second')).toHaveLength(1);
+    expect(index.getConsumersForToken('first')).toHaveLength(1);
+    expect(index.getConsumersForToken('second')).toHaveLength(1);
     first.removeNode('c');
-    expect(index.getConsumersForVariable('first')).toEqual([]);
-    expect(index.getConsumersForVariable('second')).toHaveLength(1);
+    expect(index.getConsumersForToken('first')).toEqual([]);
+    expect(index.getConsumersForToken('second')).toHaveLength(1);
   });
 
   it('queries only consumers owned by one exact scene target', () => {
@@ -222,10 +222,10 @@ describe('ValueSourceIndex', () => {
           'transform:width': source('{color.primary}'),
         }),
       );
-      expect(index.getConsumersForVariable('color.primary')).toHaveLength(1);
+      expect(index.getConsumersForToken('color.primary')).toHaveLength(1);
     });
 
-    it('indexes every variable referenced by a source, including inside expressions', () => {
+    it('indexes every token referenced by a source, including inside expressions', () => {
       const { graph } = freshGraph();
       const index = new ValueSourceIndex();
       graph.setHooks(index.createHooksForPage('p1', () => graph));
@@ -235,8 +235,8 @@ describe('ValueSourceIndex', () => {
           'transform:height': source('{spacing.lg}'),
         }),
       );
-      expect(index.getConsumersForVariable('spacing.base')).toHaveLength(1);
-      expect(index.getConsumersForVariable('spacing.lg')).toHaveLength(1);
+      expect(index.getConsumersForToken('spacing.base')).toHaveLength(1);
+      expect(index.getConsumersForToken('spacing.lg')).toHaveLength(1);
     });
 
     it('indexes Color modifier amount and mix-color references', () => {
@@ -258,7 +258,7 @@ describe('ValueSourceIndex', () => {
       );
 
       for (const path of ['brand.base', 'brand.amount', 'brand.overlay']) {
-        expect(index.getConsumersForVariable(path)).toHaveLength(1);
+        expect(index.getConsumersForToken(path)).toHaveLength(1);
       }
     });
 
@@ -272,10 +272,10 @@ describe('ValueSourceIndex', () => {
           'transform:height': source('1rem'),
         }),
       );
-      expect(index.getConsumersForVariable('25')).toEqual([]);
-      expect(index.getConsumersForVariable('3')).toEqual([]);
-      expect(index.getConsumersForVariable('1rem')).toEqual([]);
-      expect(index.getConsumersForVariable('rem')).toEqual([]);
+      expect(index.getConsumersForToken('25')).toEqual([]);
+      expect(index.getConsumersForToken('3')).toEqual([]);
+      expect(index.getConsumersForToken('1rem')).toEqual([]);
+      expect(index.getConsumersForToken('rem')).toEqual([]);
     });
 
     it('onComponentChanged updates only the delta (old path gone, new path added)', () => {
@@ -285,12 +285,12 @@ describe('ValueSourceIndex', () => {
       graph.addNode(
         rectWithSources('n1', { 'transform:width': source('{a}') }),
       );
-      expect(index.getConsumersForVariable('a')).toHaveLength(1);
+      expect(index.getConsumersForToken('a')).toHaveLength(1);
       graph.updateComponent('n1', 'valueSources', {
         sources: { 'transform:width': source('{b}') },
       });
-      expect(index.getConsumersForVariable('a')).toEqual([]);
-      expect(index.getConsumersForVariable('b')).toHaveLength(1);
+      expect(index.getConsumersForToken('a')).toEqual([]);
+      expect(index.getConsumersForToken('b')).toHaveLength(1);
     });
 
     it('onNodeRemoved wipes all sources for that node', () => {
@@ -304,8 +304,8 @@ describe('ValueSourceIndex', () => {
         }),
       );
       graph.removeNode('n1');
-      expect(index.getConsumersForVariable('a')).toEqual([]);
-      expect(index.getConsumersForVariable('b')).toEqual([]);
+      expect(index.getConsumersForToken('a')).toEqual([]);
+      expect(index.getConsumersForToken('b')).toEqual([]);
     });
   });
 
@@ -327,7 +327,7 @@ describe('ValueSourceIndex', () => {
       index.rebuildPage('p1', first);
       index.rebuildPage('p2', second);
       index.removePage('p1');
-      expect(index.getConsumersForVariable('color.primary')).toEqual([
+      expect(index.getConsumersForToken('color.primary')).toEqual([
         {
           pageId: 'p2',
           sceneTarget: { kind: 'node', nodeId: 'n2' },
@@ -345,7 +345,7 @@ describe('ValueSourceIndex', () => {
       );
       const index = new ValueSourceIndex();
       index.rebuildPage('p1', graph);
-      expect(index.getConsumersForVariable('a')).toHaveLength(1);
+      expect(index.getConsumersForToken('a')).toHaveLength(1);
     });
   });
 });

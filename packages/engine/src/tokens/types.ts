@@ -1,10 +1,10 @@
 import type {
-  AnyVariableValue,
+  AtomicTokenType,
   BoxShadowPart,
-  CompositeVariableType,
-  PrimitiveVariableType,
+  CompositeTokenType,
   TokenSetStatus,
-  VariableType,
+  TokenType,
+  TokenValue,
 } from '../variables/types';
 import type {
   AtomicPropertySourceDefinition,
@@ -15,25 +15,22 @@ import type {
 } from './propertyContracts';
 
 /**
- * Canonical Token vocabulary introduced during the CRY-94 expand phase.
- *
- * The value representation deliberately reuses the current engine value model;
- * it does not add a persistence adapter or a second wire format. The CRY-55
- * contract/persistence migration slice owns removal of the legacy Variable
- * names after callers have moved to this facade.
- * Removal contract: CRY-105 deletes this expand bridge before canonical Token
- * records are persisted.
+ * Registry-facing shapes. The Token type union and value model live with the
+ * store in `variables/types.ts`; this module declares only what the registry
+ * itself adds — authoring schemas, value schemas, drafts and results.
  */
-export type TokenType = VariableType;
-export type AtomicTokenType = PrimitiveVariableType;
-export type CompositeTokenType = CompositeVariableType;
-export type TokenValue = AnyVariableValue;
 export type TokenValueFor<Type extends TokenType> = Extract<
   TokenValue,
   { type: Type }
 >;
 export type TokenBoxShadowPart = BoxShadowPart;
-export type { TokenSetStatus };
+export type {
+  AtomicTokenType,
+  CompositeTokenType,
+  TokenSetStatus,
+  TokenType,
+  TokenValue,
+};
 
 export type TokenPropertyTarget = keyof typeof TOKEN_PROPERTY_CONTRACTS;
 export type { TokenResolvedKind };

@@ -1,5 +1,5 @@
 /**
- * Yjs-backed VariableStore adapter. Backing: five top-level Y.Maps —
+ * Yjs-backed TokenStore adapter. Backing: five top-level Y.Maps —
  * `sets`, `modes`, `collections`,
  * `activeModes` (collectionId → modeId), and `setStatuses` (setId → status).
  * Each record is a shallow Y.Map with `sys:*` identity + one bare JSON body
@@ -16,73 +16,73 @@ import * as Y from 'yjs';
 import type {
   ResolvedValue,
   TokenSetStatus,
-  Variable,
-  VariableCollection,
-  VariableBatchRenameMove,
-  VariableBatchRenameResult,
-  VariableBatchDuplicateInput,
-  VariableBatchDuplicateResult,
-  VariableBatchRemoveInput,
-  VariableBatchRemoveResult,
-  VariableDuplicateInput,
-  VariableDuplicateResult,
-  VariableId,
-  VariableIdentityPolicy,
-  VariableImportPlan,
-  VariableLocation,
-  VariableLocationResult,
-  MaterializedVariable,
-  MaterializedVariableSet,
-  VariableMoveInput,
-  VariableMoveResult,
-  VariableMode,
-  VariablePathResult,
-  VariableRemoveResult,
-  VariableRenameResult,
-  VariableSet,
-  VariableStoreOptions,
-  VariableWriteRecord,
-  VariableWriteResult,
+  Token,
+  ThemeGroup,
+  TokenBatchRenameMove,
+  TokenBatchRenameResult,
+  TokenBatchDuplicateInput,
+  TokenBatchDuplicateResult,
+  TokenBatchRemoveInput,
+  TokenBatchRemoveResult,
+  TokenDuplicateInput,
+  TokenDuplicateResult,
+  TokenId,
+  TokenIdentityPolicy,
+  TokenImportPlan,
+  TokenLocation,
+  TokenLocationResult,
+  MaterializedToken,
+  MaterializedTokenSet,
+  TokenMoveInput,
+  TokenMoveResult,
+  Theme,
+  TokenPathResult,
+  TokenRemoveResult,
+  TokenRenameResult,
+  TokenSet,
+  TokenStoreOptions,
+  TokenWriteRecord,
+  TokenWriteResult,
 } from './types';
 import type {
-  VariableCollectionCreateResult,
-  VariableCollectionUpdateResult,
-  VariableModeCreateResult,
-  VariableModeUpdateResult,
-  VariableNameConflictState,
-  VariableSetCreateResult,
-  VariableSetReorderResult,
-  VariableSetUpdateResult,
+  ThemeGroupRecordCreateResult,
+  ThemeGroupRecordUpdateResult,
+  ThemeRecordCreateResult,
+  ThemeRecordUpdateResult,
+  TokenNameConflictState,
+  TokenSetCreateResult,
+  TokenSetReorderResult,
+  TokenSetUpdateResult,
 } from './conflicts';
 import type {
   ResolutionResult,
-  VariableResolutionContext,
+  TokenResolutionContext,
 } from './resolution';
 import { sortedEntriesBySysIndex } from '../crdt/FractionalIndex';
-import { createVariableId } from './identity';
+import { createTokenId } from './identity';
 import { NameOwnershipIndex } from './NameOwnershipIndex';
 import { emptyPersistentOrderedMap } from '../collections/PersistentOrderedMap';
 import {
-  VariablePreviewStore,
-  type VariablePreviewOwner,
+  TokenPreviewStore,
+  type TokenPreviewOwner,
 } from './preview/VariablePreviewStore';
-import { VariableDependencyIndex } from './VariableDependencyIndex';
+import { TokenDependencyIndex } from './VariableDependencyIndex';
 import {
-  createMutableVariableStoreChange,
-  materializeVariableStoreChange,
-  mergeVariableStoreChange,
+  createMutableTokenStoreChange,
+  materializeTokenStoreChange,
+  mergeTokenStoreChange,
   type Listener,
-  type MutableVariableStoreChange,
-  type VariableStoreChangeInput,
+  type MutableTokenStoreChange,
+  type TokenStoreChangeInput,
 } from './storeChanges';
 import {
   ResolutionCache,
-  type VariableResolutionSnapshot,
-  type VariableResolutionSnapshotOptions,
+  type TokenResolutionSnapshot,
+  type TokenResolutionSnapshotOptions,
 } from './ResolutionCache';
-import type { VariableSetState } from './variableSetState';
-import type { VariableStoreInternals } from './variableStoreInternals';
-import { hydrateVariableStoreState } from './hydrateVariableStore';
+import type { TokenSetState } from './variableSetState';
+import type { TokenStoreInternals } from './variableStoreInternals';
+import { hydrateTokenStoreState } from './hydrateVariableStore';
 import { installPreviewSync } from './variableStorePreviewSync';
 import { onSetsChanged } from './observers/onSetsChanged';
 import {
@@ -101,59 +101,59 @@ import {
 } from './ops/setOps';
 import { commitImportPlan, setBaseFontSize } from './ops/storeOps';
 import {
-  preflightVariableWrite,
-  removeVariable,
-  removeVariablesBatch,
-  setVariable,
+  preflightTokenWrite,
+  removeToken,
+  removeTokensBatch,
+  setToken,
 } from './ops/variableOps';
 import {
-  duplicateVariableAsNew,
-  duplicateVariablesBatch,
-  moveVariable,
+  duplicateTokenAsNew,
+  duplicateTokensBatch,
+  moveToken,
 } from './ops/variableMoveOps';
 import {
-  preflightRenameVariablesBatch,
-  preflightVariableRename,
-  renameVariable,
-  renameVariablesBatch,
+  preflightRenameTokensBatch,
+  preflightTokenRename,
+  renameToken,
+  renameTokensBatch,
 } from './ops/renameOps';
 import {
-  addVariableCollection,
-  addVariableMode,
-  clearActiveVariableMode,
-  clearAllActiveVariableModes,
-  removeVariableCollection,
-  removeVariableMode,
-  setActiveVariableMode,
-  updateVariableCollection,
-  updateVariableMode,
+  addThemeGroup,
+  addTheme,
+  clearActiveTheme,
+  clearAllActiveThemes,
+  removeThemeGroup,
+  removeTheme,
+  setActiveTheme,
+  updateThemeGroup,
+  updateTheme,
 } from './ops/modeOps';
 import {
-  allocateVariableIdentities,
-  chooseVariableIdentity,
+  allocateTokenIdentities,
+  chooseTokenIdentity,
   getNameConflicts,
   getManualTokenSetStatus,
   getTokenSetStatus,
-  getVariable,
-  getVariableAtPath,
-  getVariableLocation,
-  getVariableLocationConflicts,
-  getVariableLocationIndex,
-  getVariableNameConflicts,
-  getVariablePathIndex,
+  getToken,
+  getTokenAtPath,
+  getTokenLocation,
+  getTokenLocationConflicts,
+  getTokenLocationIndex,
+  getTokenNameConflicts,
+  getTokenPathIndex,
 } from './queries';
 
 export type {
-  VariableActiveModeChange,
-  VariableRecordChange,
-  VariableStoreChange,
+  TokenActiveModeChange,
+  TokenRecordChange,
+  TokenStoreChange,
 } from './storeChanges';
 export type {
-  VariableResolutionSnapshot,
-  VariableResolutionSnapshotOptions,
+  TokenResolutionSnapshot,
+  TokenResolutionSnapshotOptions,
 } from './ResolutionCache';
 
-export class VariableStore {
+export class TokenStore {
   private readonly ydoc: Y.Doc;
   private readonly ySets: Y.Map<Y.Map<unknown>>;
   private readonly yModes: Y.Map<Y.Map<unknown>>;
@@ -161,15 +161,15 @@ export class VariableStore {
   private readonly yActiveModes: Y.Map<string>;
   private readonly ySetStatuses: Y.Map<string>;
   private readonly origin: unknown;
-  private readonly variableIdGenerator: () => string;
-  private readonly onVariableStoreWork: VariableStoreOptions['onVariableStoreWork'];
-  private readonly previewStore: VariablePreviewStore;
+  private readonly tokenIdGenerator: () => string;
+  private readonly onTokenStoreWork: TokenStoreOptions['onTokenStoreWork'];
+  private readonly previewStore: TokenPreviewStore;
   private readonly unsubscribePreviews: () => void;
 
-  private readonly setStates = new Map<string, VariableSetState>();
-  private setSnapshots = emptyPersistentOrderedMap<string, MaterializedVariableSet>();
-  private modeShadow = emptyPersistentOrderedMap<string, VariableMode>();
-  private collectionShadow = emptyPersistentOrderedMap<string, VariableCollection>();
+  private readonly setStates = new Map<string, TokenSetState>();
+  private setSnapshots = emptyPersistentOrderedMap<string, MaterializedTokenSet>();
+  private modeShadow = emptyPersistentOrderedMap<string, Theme>();
+  private collectionShadow = emptyPersistentOrderedMap<string, ThemeGroup>();
   private activeModesShadow = emptyPersistentOrderedMap<string, string>();
   private readonly ownershipIndex: NameOwnershipIndex;
   private readonly resolutionCache: ResolutionCache;
@@ -180,10 +180,10 @@ export class VariableStore {
   private versionCounter = 0;
   private storeVersionCounter = 0;
   private notificationBatchDepth = 0;
-  private pendingChange: MutableVariableStoreChange | null = null;
+  private pendingChange: MutableTokenStoreChange | null = null;
 
   private readonly listeners = new Set<Listener>();
-  private readonly dependencyIndex = new VariableDependencyIndex();
+  private readonly dependencyIndex = new TokenDependencyIndex();
 
   private readonly setsObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
   private readonly modesObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
@@ -192,7 +192,7 @@ export class VariableStore {
   private readonly setStatusesObserver: (event: Y.YMapEvent<string>) => void;
 
   /** Facade context handed to every extracted op + observer. Built once below. */
-  private readonly internals: VariableStoreInternals;
+  private readonly internals: TokenStoreInternals;
 
   constructor(
     ydoc: Y.Doc,
@@ -202,7 +202,7 @@ export class VariableStore {
     yActiveModes: Y.Map<string>,
     ySetStatuses: Y.Map<string>,
     origin: unknown,
-    options: VariableStoreOptions = {},
+    options: TokenStoreOptions = {},
   ) {
     this.ydoc = ydoc;
     this.ySets = ySets;
@@ -211,9 +211,9 @@ export class VariableStore {
     this.yActiveModes = yActiveModes;
     this.ySetStatuses = ySetStatuses;
     this.origin = origin;
-    this.variableIdGenerator = options.variableIdGenerator ?? createVariableId;
-    this.onVariableStoreWork = options.onVariableStoreWork;
-    this.previewStore = options.previewStore ?? new VariablePreviewStore();
+    this.tokenIdGenerator = options.tokenIdGenerator ?? createTokenId;
+    this.onTokenStoreWork = options.onTokenStoreWork;
+    this.previewStore = options.previewStore ?? new TokenPreviewStore();
     this.resolutionCache = new ResolutionCache(
       {
         getStoreVersion: () => this.storeVersionCounter,
@@ -221,8 +221,8 @@ export class VariableStore {
         getTokenSetStatus: (setId) => this.getTokenSetStatus(setId),
         getSetState: (setId) => this.setStates.get(setId),
         setIds: () => this.setStates.keys(),
-        getVariableLocation: (variableId) => this.getVariableLocation(variableId),
-        getVariableAtPath: (setId, path) => this.getVariableAtPath(setId, path),
+        getTokenLocation: (tokenId) => this.getTokenLocation(tokenId),
+        getTokenAtPath: (setId, path) => this.getTokenAtPath(setId, path),
         getActiveModes: () => this.activeModesShadow,
         forEachActiveMode: (cb) =>
           this.yActiveModes.forEach((modeId, collectionId) => cb(modeId, collectionId)),
@@ -233,7 +233,7 @@ export class VariableStore {
     );
 
     this.ownershipIndex = new NameOwnershipIndex(options.onOwnershipIndexRebuild);
-    const shadows = hydrateVariableStoreState({
+    const shadows = hydrateTokenStoreState({
       ySets: this.ySets,
       yModes: this.yModes,
       yCollections: this.yCollections,
@@ -260,8 +260,8 @@ export class VariableStore {
       dependencyIndex: this.dependencyIndex,
       previewStore: this.previewStore,
       resolutionCache: this.resolutionCache,
-      variableIdGenerator: this.variableIdGenerator,
-      onVariableStoreWork: this.onVariableStoreWork,
+      tokenIdGenerator: this.tokenIdGenerator,
+      onTokenStoreWork: this.onTokenStoreWork,
       setStates: this.setStates,
       getSetSnapshots: () => this.setSnapshots,
       setSetSnapshots: (next) => void (this.setSnapshots = next),
@@ -310,7 +310,7 @@ export class VariableStore {
     return this.versionCounter;
   }
 
-  getPreviewStore(): VariablePreviewStore {
+  getPreviewStore(): TokenPreviewStore {
     return this.previewStore;
   }
 
@@ -325,11 +325,11 @@ export class VariableStore {
 
   // --- Sets ---
 
-  getSets(): ReadonlyMap<string, MaterializedVariableSet> {
+  getSets(): ReadonlyMap<string, MaterializedTokenSet> {
     return this.setSnapshots;
   }
 
-  getSet(id: string): MaterializedVariableSet | undefined {
+  getSet(id: string): MaterializedTokenSet | undefined {
     return this.setSnapshots.get(id);
   }
 
@@ -340,21 +340,21 @@ export class VariableStore {
     return this.setOrderCache;
   }
 
-  addSet(set: VariableSet, options?: AddSetOptions): VariableSetCreateResult {
+  addSet(set: TokenSet, options?: AddSetOptions): TokenSetCreateResult {
     return addSet(this.internals, set, options);
   }
 
   /** Apply a completely preflighted import graph in one non-branching Yjs transaction. */
-  applyImportPlan(plan: VariableImportPlan): void {
+  applyImportPlan(plan: TokenImportPlan): void {
     commitImportPlan(this.internals, plan, false);
   }
 
-  /** Atomically replace every variable domain with a completely preflighted graph. */
-  replaceWithImportPlan(plan: VariableImportPlan): void {
+  /** Atomically replace every token domain with a completely preflighted graph. */
+  replaceWithImportPlan(plan: TokenImportPlan): void {
     commitImportPlan(this.internals, plan, true);
   }
 
-  updateSet(id: string, partial: Partial<Omit<VariableSet, 'id'>>): VariableSetUpdateResult {
+  updateSet(id: string, partial: Partial<Omit<TokenSet, 'id'>>): TokenSetUpdateResult {
     return updateSet(this.internals, id, partial);
   }
 
@@ -362,7 +362,7 @@ export class VariableStore {
     removeSet(this.internals, id);
   }
 
-  reorderSets(newOrder: readonly string[]): VariableSetReorderResult {
+  reorderSets(newOrder: readonly string[]): TokenSetReorderResult {
     return reorderSets(this.internals, newOrder);
   }
 
@@ -385,82 +385,82 @@ export class VariableStore {
     setTokenSetStatus(this.internals, id, status);
   }
 
-  // --- Variables inside a set ---
+  // --- Tokens inside a set ---
 
-  getVariableLocation(variableId: VariableId): VariableLocationResult {
-    return getVariableLocation(this.internals, variableId);
+  getTokenLocation(tokenId: TokenId): TokenLocationResult {
+    return getTokenLocation(this.internals, tokenId);
   }
 
-  getVariableLocationConflicts(): readonly Extract<
-    VariableLocationResult,
-    { readonly kind: 'VariableLocationConflict' }
+  getTokenLocationConflicts(): readonly Extract<
+    TokenLocationResult,
+    { readonly kind: 'TokenLocationConflict' }
   >[] {
-    return getVariableLocationConflicts(this.internals);
+    return getTokenLocationConflicts(this.internals);
   }
 
-  getVariableAtPath(setId: string, path: string): VariablePathResult {
-    return getVariableAtPath(this.internals, setId, path);
+  getTokenAtPath(setId: string, path: string): TokenPathResult {
+    return getTokenAtPath(this.internals, setId, path);
   }
 
-  getVariableNameConflicts(): readonly Extract<
-    VariablePathResult,
-    { readonly kind: 'VariableNameConflict' }
+  getTokenNameConflicts(): readonly Extract<
+    TokenPathResult,
+    { readonly kind: 'TokenNameConflict' }
   >[] {
-    return getVariableNameConflicts(this.internals);
+    return getTokenNameConflicts(this.internals);
   }
 
-  getNameConflicts(): readonly VariableNameConflictState[] {
+  getNameConflicts(): readonly TokenNameConflictState[] {
     return getNameConflicts(this.internals);
   }
 
-  getVariableLocationIndex(): ReadonlyMap<VariableId, readonly VariableLocation[]> {
-    return getVariableLocationIndex(this.internals);
+  getTokenLocationIndex(): ReadonlyMap<TokenId, readonly TokenLocation[]> {
+    return getTokenLocationIndex(this.internals);
   }
 
-  getVariablePathIndex(): ReadonlyMap<string, ReadonlyMap<string, readonly VariableId[]>> {
-    return getVariablePathIndex(this.internals);
+  getTokenPathIndex(): ReadonlyMap<string, ReadonlyMap<string, readonly TokenId[]>> {
+    return getTokenPathIndex(this.internals);
   }
 
-  getVariable(variableId: VariableId): MaterializedVariable | undefined {
-    return getVariable(this.internals, variableId);
+  getToken(tokenId: TokenId): MaterializedToken | undefined {
+    return getToken(this.internals, tokenId);
   }
 
-  setVariable(
+  setToken(
     setId: string,
-    variableId: VariableId,
-    variable: VariableWriteRecord,
-  ): VariableWriteResult {
-    return setVariable(this.internals, setId, variableId, variable);
+    tokenId: TokenId,
+    token: TokenWriteRecord,
+  ): TokenWriteResult {
+    return setToken(this.internals, setId, tokenId, token);
   }
 
-  preflightVariableWrite(
+  preflightTokenWrite(
     setId: string,
-    variableId: VariableId,
-    variable: VariableWriteRecord,
-  ): VariableWriteResult {
-    return preflightVariableWrite(this.internals, setId, variableId, variable);
+    tokenId: TokenId,
+    token: TokenWriteRecord,
+  ): TokenWriteResult {
+    return preflightTokenWrite(this.internals, setId, tokenId, token);
   }
 
-  removeVariable(variableId: VariableId): VariableRemoveResult {
-    return removeVariable(this.internals, variableId);
+  removeToken(tokenId: TokenId): TokenRemoveResult {
+    return removeToken(this.internals, tokenId);
   }
 
-  removeVariablesBatch(inputs: readonly VariableBatchRemoveInput[]): VariableBatchRemoveResult {
-    return removeVariablesBatch(this.internals, inputs);
+  removeTokensBatch(inputs: readonly TokenBatchRemoveInput[]): TokenBatchRemoveResult {
+    return removeTokensBatch(this.internals, inputs);
   }
 
   /**
    * Minimal rename — moves the Y.Map entry to a new key. Consumer rewriting
-   * (other variables' `{refs}` and node bindings) lives in pure engine
+   * (other tokens' `{refs}` and node bindings) lives in pure engine
    * helpers and is invoked by higher-level store actions, not by this
    * method.
    */
-  renameVariable(
-    variableId: VariableId,
+  renameToken(
+    tokenId: TokenId,
     expectedPath: string,
     newPath: string,
-  ): VariableRenameResult {
-    return renameVariable(this.internals, variableId, expectedPath, newPath);
+  ): TokenRenameResult {
+    return renameToken(this.internals, tokenId, expectedPath, newPath);
   }
 
   /**
@@ -469,121 +469,121 @@ export class VariableStore {
    * synchronous Yjs transaction begins, including destinations vacated by
    * another move in the same plan.
    */
-  renameVariablesBatch(
+  renameTokensBatch(
     setId: string,
-    moves: readonly VariableBatchRenameMove[],
-  ): VariableBatchRenameResult {
-    return renameVariablesBatch(this.internals, setId, moves);
+    moves: readonly TokenBatchRenameMove[],
+  ): TokenBatchRenameResult {
+    return renameTokensBatch(this.internals, setId, moves);
   }
 
-  preflightRenameVariablesBatch(
+  preflightRenameTokensBatch(
     setId: string,
-    moves: readonly VariableBatchRenameMove[],
-  ): VariableBatchRenameResult {
-    return preflightRenameVariablesBatch(this.internals, setId, moves);
+    moves: readonly TokenBatchRenameMove[],
+  ): TokenBatchRenameResult {
+    return preflightRenameTokensBatch(this.internals, setId, moves);
   }
 
-  preflightVariableRename(
-    variableId: VariableId,
+  preflightTokenRename(
+    tokenId: TokenId,
     expectedPath: string,
     newPath: string,
-  ): VariableRenameResult {
-    return preflightVariableRename(this.internals, variableId, expectedPath, newPath);
+  ): TokenRenameResult {
+    return preflightTokenRename(this.internals, tokenId, expectedPath, newPath);
   }
 
-  moveVariable(input: VariableMoveInput): VariableMoveResult {
-    return moveVariable(this.internals, input);
+  moveToken(input: TokenMoveInput): TokenMoveResult {
+    return moveToken(this.internals, input);
   }
 
-  chooseVariableIdentity(variableId: VariableId, policy: VariableIdentityPolicy): VariableId {
-    return chooseVariableIdentity(this.internals, variableId, policy);
+  chooseTokenIdentity(tokenId: TokenId, policy: TokenIdentityPolicy): TokenId {
+    return chooseTokenIdentity(this.internals, tokenId, policy);
   }
 
-  allocateVariableIdentities(count: number): readonly VariableId[] {
-    return allocateVariableIdentities(this.internals, count);
+  allocateTokenIdentities(count: number): readonly TokenId[] {
+    return allocateTokenIdentities(this.internals, count);
   }
 
-  duplicateVariableAsNew(input: VariableDuplicateInput): VariableDuplicateResult {
-    return duplicateVariableAsNew(this.internals, input);
+  duplicateTokenAsNew(input: TokenDuplicateInput): TokenDuplicateResult {
+    return duplicateTokenAsNew(this.internals, input);
   }
 
-  duplicateVariablesBatch(
-    inputs: readonly VariableBatchDuplicateInput[],
-  ): VariableBatchDuplicateResult {
-    return duplicateVariablesBatch(this.internals, inputs);
+  duplicateTokensBatch(
+    inputs: readonly TokenBatchDuplicateInput[],
+  ): TokenBatchDuplicateResult {
+    return duplicateTokensBatch(this.internals, inputs);
   }
 
   // --- Modes ---
 
-  getVariableMode(id: string): VariableMode | undefined {
+  getTheme(id: string): Theme | undefined {
     return this.modeShadow.get(id);
   }
 
-  getVariableModes(): ReadonlyMap<string, VariableMode> {
+  getThemes(): ReadonlyMap<string, Theme> {
     return this.modeShadow;
   }
 
-  addVariableMode(mode: VariableMode): VariableModeCreateResult {
-    return addVariableMode(this.internals, mode);
+  addTheme(mode: Theme): ThemeRecordCreateResult {
+    return addTheme(this.internals, mode);
   }
 
-  updateVariableMode(
+  updateTheme(
     id: string,
-    partial: Partial<Omit<VariableMode, 'id'>>,
-  ): VariableModeUpdateResult {
-    return updateVariableMode(this.internals, id, partial);
+    partial: Partial<Omit<Theme, 'id'>>,
+  ): ThemeRecordUpdateResult {
+    return updateTheme(this.internals, id, partial);
   }
 
-  removeVariableMode(id: string): void {
-    removeVariableMode(this.internals, id);
+  removeTheme(id: string): void {
+    removeTheme(this.internals, id);
   }
 
   // --- Collections ---
 
-  getVariableCollection(id: string): VariableCollection | undefined {
+  getThemeGroup(id: string): ThemeGroup | undefined {
     return this.collectionShadow.get(id);
   }
 
-  getVariableCollections(): ReadonlyMap<string, VariableCollection> {
+  getThemeGroups(): ReadonlyMap<string, ThemeGroup> {
     return this.collectionShadow;
   }
 
-  addVariableCollection(collection: VariableCollection): VariableCollectionCreateResult {
-    return addVariableCollection(this.internals, collection);
+  addThemeGroup(collection: ThemeGroup): ThemeGroupRecordCreateResult {
+    return addThemeGroup(this.internals, collection);
   }
 
-  updateVariableCollection(
+  updateThemeGroup(
     id: string,
-    partial: Partial<Omit<VariableCollection, 'id'>>,
-  ): VariableCollectionUpdateResult {
-    return updateVariableCollection(this.internals, id, partial);
+    partial: Partial<Omit<ThemeGroup, 'id'>>,
+  ): ThemeGroupRecordUpdateResult {
+    return updateThemeGroup(this.internals, id, partial);
   }
 
-  removeVariableCollection(id: string): void {
-    removeVariableCollection(this.internals, id);
+  removeThemeGroup(id: string): void {
+    removeThemeGroup(this.internals, id);
   }
 
   // --- Active modes (shared in Y.Doc) ---
 
-  getActiveVariableModes(): ReadonlyMap<string, string> {
+  getActiveThemes(): ReadonlyMap<string, string> {
     return this.activeModesShadow;
   }
 
-  setActiveVariableMode(collectionId: string, modeId: string): void {
-    setActiveVariableMode(this.internals, collectionId, modeId);
+  setActiveTheme(collectionId: string, modeId: string): void {
+    setActiveTheme(this.internals, collectionId, modeId);
   }
 
-  clearActiveVariableMode(collectionId: string): void {
-    clearActiveVariableMode(this.internals, collectionId);
+  clearActiveTheme(collectionId: string): void {
+    clearActiveTheme(this.internals, collectionId);
   }
 
-  clearAllActiveVariableModes(): void {
-    clearAllActiveVariableModes(this.internals);
+  clearAllActiveThemes(): void {
+    clearAllActiveThemes(this.internals);
   }
 
   // --- Resolver views (delegated to ResolutionCache) ---
 
-  getFlatContext(): ReadonlyMap<string, Variable> {
+  getFlatContext(): ReadonlyMap<string, Token> {
     return this.resolutionCache.getFlatContext();
   }
 
@@ -595,25 +595,25 @@ export class VariableStore {
     return this.resolutionCache.resolve(path);
   }
 
-  getResolutionContext(): VariableResolutionContext {
+  getResolutionContext(): TokenResolutionContext {
     return this.resolutionCache.getResolutionContext();
   }
 
   getResolutionSnapshot(
-    options: VariableResolutionSnapshotOptions = {},
-  ): VariableResolutionSnapshot {
+    options: TokenResolutionSnapshotOptions = {},
+  ): TokenResolutionSnapshot {
     return this.resolutionCache.getResolutionSnapshot(options);
   }
 
-  getAffectedVariablePaths(changedPaths: Iterable<string>): readonly string[] {
+  getAffectedTokenPaths(changedPaths: Iterable<string>): readonly string[] {
     return this.dependencyIndex.getAffectedPaths(changedPaths);
   }
 
   /**
-   * Per-node context for variables resolution where the caller provides a map
+   * Per-node context for tokens resolution where the caller provides a map
    * of `collectionId → modeId` overrides that take precedence over the global
    * active modes. Used by propagation when a node (or an ancestor frame) has
-   * a `variableModeOverrides` component scoping that subtree to specific modes.
+   * a `themeOverrides` component scoping that subtree to specific modes.
    *
    * Not cached — call sites are expected to be per-node and infrequent; a
    * worker-level cache on `overrides` signature would be premature here.
@@ -622,21 +622,21 @@ export class VariableStore {
    * `getEnabledPaths()` would (use those directly for that case).
    */
   getContextWithOverrides(overrides: Record<string, string>): {
-    flatContext: ReadonlyMap<string, Variable>;
+    flatContext: ReadonlyMap<string, Token>;
     enabledPaths: ReadonlySet<string>;
   };
   getContextWithOverrides(
     overrides: Record<string, string>,
-    excludePreviewOwner: VariablePreviewOwner | undefined,
+    excludePreviewOwner: TokenPreviewOwner | undefined,
   ): {
-    flatContext: ReadonlyMap<string, Variable>;
+    flatContext: ReadonlyMap<string, Token>;
     enabledPaths: ReadonlySet<string>;
   };
   getContextWithOverrides(
     overrides: Record<string, string>,
-    excludePreviewOwner?: VariablePreviewOwner,
+    excludePreviewOwner?: TokenPreviewOwner,
   ): {
-    flatContext: ReadonlyMap<string, Variable>;
+    flatContext: ReadonlyMap<string, Token>;
     enabledPaths: ReadonlySet<string>;
   } {
     return this.resolutionCache.getContextWithOverrides(overrides, excludePreviewOwner);
@@ -654,18 +654,18 @@ export class VariableStore {
 
   // --- Internals ---
 
-  private bumpAndNotify(input: VariableStoreChangeInput): void {
+  private bumpAndNotify(input: TokenStoreChangeInput): void {
     this.enqueueChange(input, true);
   }
 
-  private notifyPreviewChange(input: VariableStoreChangeInput): void {
+  private notifyPreviewChange(input: TokenStoreChangeInput): void {
     this.enqueueChange(input, false);
   }
 
-  private enqueueChange(input: VariableStoreChangeInput, canonical: boolean): void {
-    const pending = this.pendingChange ?? createMutableVariableStoreChange();
+  private enqueueChange(input: TokenStoreChangeInput, canonical: boolean): void {
+    const pending = this.pendingChange ?? createMutableTokenStoreChange();
     pending.canonicalChanged ||= canonical;
-    mergeVariableStoreChange(pending, input);
+    mergeTokenStoreChange(pending, input);
     if (this.notificationBatchDepth > 0) {
       this.pendingChange = pending;
       return;
@@ -673,15 +673,15 @@ export class VariableStore {
     this.emitChange(pending);
   }
 
-  private emitChange(change: MutableVariableStoreChange): void {
+  private emitChange(change: MutableTokenStoreChange): void {
     this.pendingChange = null;
     if (change.canonicalChanged) this.storeVersionCounter++;
     this.versionCounter++;
-    const materialized = materializeVariableStoreChange(
+    const materialized = materializeTokenStoreChange(
       change,
       this.versionCounter,
       this.storeVersionCounter,
-      (paths) => this.getAffectedVariablePaths(paths),
+      (paths) => this.getAffectedTokenPaths(paths),
     );
     for (const cb of [...this.listeners]) cb(materialized);
   }

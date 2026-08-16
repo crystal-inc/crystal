@@ -1,25 +1,25 @@
 import { useState, type FormEvent } from 'react';
 import { Search } from '@repo/ui-kit/icons';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
-import type { BindingTarget, VariableType } from '@repo/engine/variables';
+import type { BindingTarget, TokenType } from '@repo/engine/variables';
 import type { SceneTarget } from '@repo/engine/scene';
-import { VARIABLE_PICKER_Z_INDEX } from '@/shared/overlays/stacking';
+import { TOKEN_PICKER_Z_INDEX } from '@/shared/overlays/stacking';
 import { usePickerFilter } from '../hooks/usePickerFilter';
-import { PickerVariableList } from './PickerVariableList';
+import { PickerTokenList } from './PickerVariableList';
 
-interface VariablePickerProps {
+interface TokenPickerProps {
   target: BindingTarget;
   sceneTarget?: SceneTarget;
   anchorRect: DOMRect;
   currentBinding?: string;
-  onBind: (variable: { name: string; type: VariableType }) => void;
+  onBind: (token: { name: string; type: TokenType }) => void;
   currentSource?: string;
   onSourceCommit?: (source: string) => void | Promise<unknown>;
   onDetach: () => void;
   onClose: () => void;
 }
 
-export function VariablePicker({
+export function TokenPicker({
   target,
   sceneTarget,
   anchorRect,
@@ -29,7 +29,7 @@ export function VariablePicker({
   onSourceCommit,
   onDetach,
   onClose,
-}: VariablePickerProps) {
+}: TokenPickerProps) {
   const { groups, search, setSearch } = usePickerFilter(target, sceneTarget);
   const [source, setSource] = useState(currentSource ?? '');
 
@@ -56,7 +56,7 @@ export function VariablePicker({
         className='w-[240px] rounded-lg overflow-hidden'
         style={{
           ...floatingStyles,
-          zIndex: VARIABLE_PICKER_Z_INDEX,
+          zIndex: TOKEN_PICKER_Z_INDEX,
           background: 'var(--panel-bg)',
           border: '1px solid var(--panel-border)',
           boxShadow: 'var(--panel-shadow)',
@@ -73,8 +73,8 @@ export function VariablePicker({
           />
           <input
             type='search'
-            name='variable-picker-search'
-            aria-label='Search variables'
+            name='token-picker-search'
+            aria-label='Search tokens'
             autoComplete='off'
             className='flex-1 bg-transparent text-label text-[var(--foreground)] outline-none placeholder:text-[var(--foreground-muted)]'
             placeholder='Search…'
@@ -84,8 +84,8 @@ export function VariablePicker({
           />
         </div>
 
-        {/* Variable list */}
-        <PickerVariableList groups={groups} onSelect={onBind} />
+        {/* Token list */}
+        <PickerTokenList groups={groups} onSelect={onBind} />
 
         {onSourceCommit && (
           <form
@@ -116,7 +116,7 @@ export function VariablePicker({
             className='w-full px-3 py-2 text-left text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors border-t border-[var(--panel-separator)]'
             onClick={onDetach}
           >
-            Detach variable
+            Detach token
           </button>
         )}
       </div>

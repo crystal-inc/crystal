@@ -1,7 +1,7 @@
 /**
- * Full flow: bind a `sizing` variable (e.g. "asd.d" = 102px) to a node's
+ * Full flow: bind a `sizing` token (e.g. "asd.d" = 102px) to a node's
  * width via the picker, expect `transform.width` to update to 102.
- * Guards both arms of `applyVariable`: the binding-entry write AND the
+ * Guards both arms of `applyToken`: the binding-entry write AND the
  * resolved-value write must fire — a regression that wrote only the
  * binding entry would leave the original width in place.
  */
@@ -9,22 +9,22 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { applyVariable } from '@/features/editor/core/operations/values/apply';
+import { applyToken } from '@/features/editor/core/operations/values/apply';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { renderWithDoc } from '../../_test-utils';
 import { DIMENSION_CASES } from '@engine-test/variables/_dimensionCases';
 import { addTestSet } from '../../_variableTestUtils';
 
-describe('binding sizing variable to a node width — full flow', () => {
+describe('binding sizing token to a node width — full flow', () => {
   afterEach(() => cleanup());
 
   it('REGRESSION: writes value even if currentDoc pointer is unset (e.g. bootstrap race)', async () => {
     const { doc } = await renderWithDoc(<div />, {
       setup: (doc) => {
-        addTestSet(doc.variableStore, {
+        addTestSet(doc.tokenStore, {
           id: 's',
           name: 'Sizing',
-          variables: { 'asd.d': { name: 'asd.d', type: 'sizing', value: { type: 'sizing', source: '102px' } } },
+          tokens: { 'asd.d': { name: 'asd.d', type: 'sizing', value: { type: 'sizing', source: '102px' } } },
         });
       },
     });
@@ -38,8 +38,8 @@ describe('binding sizing variable to a node width — full flow', () => {
     const rect = createNode('rect', { transform: { x: 0, y: 0, width: 109, height: 70 , rotation: 0 } });
     page.sceneGraph.addNode(rect);
 
-    await doc.atomic('Bind variable', () => {
-      applyVariable(rect.id, { name: 'asd.d', type: 'sizing' }, { variableStore: doc.variableStore }, {
+    await doc.atomic('Bind token', () => {
+      applyToken(rect.id, { name: 'asd.d', type: 'sizing' }, { tokenStore: doc.tokenStore }, {
         target: { kind: 'transform', field: 'width' },
       });
     });
@@ -61,17 +61,17 @@ describe('binding sizing variable to a node width — full flow', () => {
     it(`source "${source}" lands as transform.width=${expectedWidth}`, async () => {
       const { doc } = await renderWithDoc(<div />, {
         setup: (doc) => {
-          addTestSet(doc.variableStore, {
+          addTestSet(doc.tokenStore, {
             id: 's',
             name: 'Sizing',
-            variables: {
+            tokens: {
               'asd.d': { name: 'asd.d', type: 'sizing', value: { type: 'sizing', source } },
             },
           });
         },
       });
 
-      // Wire the imperative pointers the picker → applyVariable chain reads.
+      // Wire the imperative pointers the picker → applyToken chain reads.
       setCurrentDoc(doc);
       const page = doc.getPages()[0]!;
       attachSceneGraph(page.sceneGraph);
@@ -79,9 +79,9 @@ describe('binding sizing variable to a node width — full flow', () => {
       const rect = createNode('rect', { transform: { x: 0, y: 0, width: 109, height: 70 , rotation: 0 } });
       page.sceneGraph.addNode(rect);
 
-      // Mirror useVariablePicker.bind: applyVariable inside doc.atomic.
-      await doc.atomic('Bind variable', () => {
-        applyVariable(rect.id, { name: 'asd.d', type: 'sizing' }, { variableStore: doc.variableStore }, {
+      // Mirror useTokenPicker.bind: applyToken inside doc.atomic.
+      await doc.atomic('Bind token', () => {
+        applyToken(rect.id, { name: 'asd.d', type: 'sizing' }, { tokenStore: doc.tokenStore }, {
           target: { kind: 'transform', field: 'width' },
         });
       });

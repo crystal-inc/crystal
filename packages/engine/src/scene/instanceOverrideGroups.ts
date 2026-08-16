@@ -23,7 +23,7 @@ const INSTANCE_PLACEMENT_CAPABILITIES = new Set<EditCapability>([
   'layout-child',
   'lock',
   'export',
-  'variable-mode',
+  'token-mode',
   'vector-geometry',
 ]);
 

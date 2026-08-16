@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
 import {
-  canBindVariable,
-  compatibleTargetsForVariable,
-  type Variable,
-  type VariableType,
+  canBindToken,
+  compatibleTargetsForToken,
+  type Token,
+  type TokenType,
 } from '@repo/engine/variables';
 import { preparePropertySource, TOKEN_DOMAIN } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -17,8 +17,8 @@ import {
 } from '@/features/editor/core/operations/values';
 import {
   addTestSet,
-  getTestVariable,
-  setTestVariable,
+  getTestToken,
+  setTestToken,
 } from '../../../_variableTestUtils';
 import { compatibleTokenTypesForTarget } from '@/features/editor/core/values/autocomplete/filterTokens';
 
@@ -45,14 +45,14 @@ describe('Property-source adapters', () => {
       ['spacing', '2rem'],
       ['opacity', '40%'],
       ['borderRadius', '2rem'],
-    ] as const satisfies readonly (readonly [VariableType, string])[]) {
-      const variable = {
+    ] as const satisfies readonly (readonly [TokenType, string])[]) {
+      const token = {
         name: `card.${type}`,
         type,
         value: { type, source },
-      } as Variable;
-      const picker = canBindVariable(variable, width);
-      const applyMenu = compatibleTargetsForVariable(card, type).some(
+      } as Token;
+      const picker = canBindToken(token, width);
+      const applyMenu = compatibleTargetsForToken(card, type).some(
         (target) => target.kind === 'transform' && target.field === 'width',
       );
       const propagation = preparePropertySource({
@@ -131,10 +131,10 @@ describe('Property-source adapters', () => {
         setCurrentDoc(null);
         void doc.destroy();
       });
-      addTestSet(doc.variableStore, {
+      addTestSet(doc.tokenStore, {
         id: 'tokens',
         name: 'Tokens',
-        variables: {
+        tokens: {
           [path]: {
             name: path,
             type,
@@ -165,9 +165,9 @@ describe('Property-source adapters', () => {
         target,
         text: `{${path}}`,
       });
-      const variable = getTestVariable(doc.variableStore, 'tokens', path)!;
-      setTestVariable(doc.variableStore, 'tokens', path, {
-        ...variable,
+      const token = getTestToken(doc.tokenStore, 'tokens', path)!;
+      setTestToken(doc.tokenStore, 'tokens', path, {
+        ...token,
         value: { type, source: propagatedSource },
       });
       const propagation = await new WorkspaceActionRunner(doc).run(
@@ -264,31 +264,31 @@ describe('Property-source adapters', () => {
         setCurrentDoc(null);
         void doc.destroy();
       });
-      let variable: Variable;
+      let token: Token;
       switch (type) {
         case 'boolean':
-          variable = { name: path, type, value: { type, source } };
+          token = { name: path, type, value: { type, source } };
           break;
         case 'string':
-          variable = { name: path, type, value: { type, source } };
+          token = { name: path, type, value: { type, source } };
           break;
         case 'fontFamily':
-          variable = { name: path, type, value: { type, source } };
+          token = { name: path, type, value: { type, source } };
           break;
         case 'fontWeight':
-          variable = { name: path, type, value: { type, source } };
+          token = { name: path, type, value: { type, source } };
           break;
         case 'textCase':
-          variable = { name: path, type, value: { type, source } };
+          token = { name: path, type, value: { type, source } };
           break;
         case 'textDecoration':
-          variable = { name: path, type, value: { type, source } };
+          token = { name: path, type, value: { type, source } };
           break;
       }
-      addTestSet(doc.variableStore, {
+      addTestSet(doc.tokenStore, {
         id: 'atomic',
         name: 'Atomic',
-        variables: { [path]: variable },
+        tokens: { [path]: token },
       });
       const pickerNode = createNode(nodeType);
       const typedNode = createNode(nodeType);

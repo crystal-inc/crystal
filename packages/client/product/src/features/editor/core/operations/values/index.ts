@@ -1,9 +1,9 @@
 export {
-  applyVariable,
-  removeVariable,
+  applyToken,
+  removeToken,
   clearBindingAt,
-  isVariableApplied,
-  canApplyVariable,
+  isTokenApplied,
+  canApplyToken,
   type ApplyOptions,
 } from './apply';
 export {

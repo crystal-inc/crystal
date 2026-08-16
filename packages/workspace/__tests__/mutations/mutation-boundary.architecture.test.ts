@@ -13,7 +13,7 @@
  * logical-action boundary is `WorkspaceActionRunner`; the low-level atomic
  * mechanism (`src/atomic/`) and the runner (`src/mutations/`) are the only
  * production homes of `WorkspaceDoc.atomic` / `attachAtomic`. Every UI, renderer,
- * operation, import, plugin, and variable writer commits through the runner.
+ * operation, import, plugin, and token writer commits through the runner.
  *
  * Precedent in this program: the plugin-network transport is guarded by an
  * architecture test forbidding ambient network access. This is the same spirit,
@@ -158,7 +158,7 @@ describe('mutation boundary architecture invariant', () => {
 
   it('reaches the raw CRDT write primitive (`transact`) only from storage owners', () => {
     // The raw `transact(ydoc, origin, fn)` — the only thing that writes Yjs
-    // document maps directly — stays inside the scene / variable / doc storage
+    // document maps directly — stays inside the scene / token / doc storage
     // implementation (+ each package's own public barrel). No UI, renderer,
     // plugin, or import call site touches it.
     const importsRawTransact = (code: string): boolean =>

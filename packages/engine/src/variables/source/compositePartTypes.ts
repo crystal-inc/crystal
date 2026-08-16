@@ -1,4 +1,4 @@
-import type { TypographyParts, BorderParts, BoxShadowPart, VariableType } from '../types';
+import type { TypographyParts, BorderParts, BoxShadowPart, TokenType } from '../types';
 
 export const TYPOGRAPHY_PART_TYPES = {
   fontFamily: 'fontFamily',
@@ -10,13 +10,13 @@ export const TYPOGRAPHY_PART_TYPES = {
   paragraphIndent: 'paragraphIndent',
   textCase: 'textCase',
   textDecoration: 'textDecoration',
-} as const satisfies Record<keyof TypographyParts, VariableType>;
+} as const satisfies Record<keyof TypographyParts, TokenType>;
 
 export const BORDER_PART_TYPES = {
   color: 'color',
   width: 'borderWidth',
   style: 'string',
-} as const satisfies Record<keyof BorderParts, VariableType>;
+} as const satisfies Record<keyof BorderParts, TokenType>;
 
 export const BOX_SHADOW_PART_TYPES = {
   color: 'color',
@@ -25,4 +25,4 @@ export const BOX_SHADOW_PART_TYPES = {
   blur: 'dimension',
   spread: 'dimension',
   blendMode: 'string',
-} as const satisfies Record<keyof Omit<BoxShadowPart, 'type'>, VariableType>;
+} as const satisfies Record<keyof Omit<BoxShadowPart, 'type'>, TokenType>;

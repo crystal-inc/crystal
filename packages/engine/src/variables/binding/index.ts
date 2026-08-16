@@ -7,7 +7,7 @@ export {
   narrowBindingTarget,
 } from './targets';
 export {
-  canBindVariable,
+  canBindToken,
   expectedTypeForTarget,
   resolveBindingEditDecision,
 } from './scoping';
@@ -36,7 +36,7 @@ export {
 export {
   TEXT_FIELD_SCHEMA,
   EXPECTED_TYPE_FOR_TEXT_FIELD,
-  TEXT_FIELD_FOR_VARIABLE_TYPE,
+  TEXT_FIELD_FOR_TOKEN_TYPE,
   TYPOGRAPHY_FIELDS,
   type TextField,
 } from './textFields';

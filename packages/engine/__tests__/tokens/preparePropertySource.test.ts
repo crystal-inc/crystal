@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canBindVariable,
+  canBindToken,
   type BindingTarget,
-  type Variable,
+  type Token,
 } from '@repo/engine/variables';
 import {
   TOKEN_DOMAIN,
@@ -125,8 +125,8 @@ describe('numeric Property source contracts', () => {
       const advertised = TOKEN_DOMAIN.forProperty(property)?.types ?? [];
       for (const { type } of TOKEN_DOMAIN.types) {
         expect(
-          canBindVariable(
-            { name: 'token', type, value: {} as Variable['value'] },
+          canBindToken(
+            { name: 'token', type, value: {} as Token['value'] },
             binding,
           ),
         ).toBe(advertised.includes(type));
@@ -145,7 +145,7 @@ describe('remaining atomic Property source contracts', () => {
 
     expect(isPropertySourceTarget(target)).toBe(false);
     expect(
-      canBindVariable(
+      canBindToken(
         {
           name: 'brand',
           type: 'color',

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { readPlainText, setPlainTextOnYFragment } from '@repo/engine/nodes';
-import { parseVariableId } from '@repo/engine/variables';
+import { parseTokenId } from '@repo/engine/variables';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';
@@ -16,14 +16,14 @@ describe('setPropertySource', () => {
     try {
       const page = doc.getPages()[0]!;
       const node = createTestNode('rect', {
-        variableModeOverrides: { overrides: { scheme: 'compact' } },
+        themeOverrides: { overrides: { scheme: 'compact' } },
       });
       node.id = 'card';
       const initialWidth = node.components.transform.width;
       page.sceneGraph.addNode(node);
-      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-      const tokenId = parseVariableId('cross-group-size');
-      doc.variableStore.setVariable('tokens', tokenId, {
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+      const tokenId = parseTokenId('cross-group-size');
+      doc.tokenStore.setToken('tokens', tokenId, {
         id: tokenId, setId: 'tokens', path: 'card.size', name: 'card.size',
         type: 'sizing', value: { type: 'sizing', source: '32px' },
       });
@@ -68,17 +68,17 @@ describe('setPropertySource', () => {
       const graph = page.sceneGraph;
       const runner = new WorkspaceActionRunner(doc);
       const frame = createTestNode('frame', {
-        variableModeOverrides: { overrides: { scheme: 'dark' } },
+        themeOverrides: { overrides: { scheme: 'dark' } },
       });
       frame.id = 'frame';
       const card = createTestNode('rect');
       card.id = 'card';
 
-      doc.variableStore.addSet({ id: 'light-set', name: 'Light', variables: {} });
-      doc.variableStore.addSet({ id: 'dark-set', name: 'Dark', variables: {} });
-      const lightId = parseVariableId('light-size');
-      const darkId = parseVariableId('dark-size');
-      doc.variableStore.setVariable('light-set', lightId, {
+      doc.tokenStore.addSet({ id: 'light-set', name: 'Light', tokens: {} });
+      doc.tokenStore.addSet({ id: 'dark-set', name: 'Dark', tokens: {} });
+      const lightId = parseTokenId('light-size');
+      const darkId = parseTokenId('dark-size');
+      doc.tokenStore.setToken('light-set', lightId, {
         id: lightId,
         setId: 'light-set',
         path: 'card.size',
@@ -86,7 +86,7 @@ describe('setPropertySource', () => {
         type: 'sizing',
         value: { type: 'sizing', source: '10px' },
       });
-      doc.variableStore.setVariable('dark-set', darkId, {
+      doc.tokenStore.setToken('dark-set', darkId, {
         id: darkId,
         setId: 'dark-set',
         path: 'card.size',
@@ -155,13 +155,13 @@ describe('setPropertySource', () => {
       const card = createTestNode('rect');
       card.id = 'card';
       const initialWidth = card.components.transform.width;
-      doc.variableStore.addSet({
+      doc.tokenStore.addSet({
         id: 'primitives',
         name: 'Primitives',
-        variables: {},
+        tokens: {},
       });
-      const tokenId = parseVariableId('primitive-size');
-      doc.variableStore.setVariable('primitives', tokenId, {
+      const tokenId = parseTokenId('primitive-size');
+      doc.tokenStore.setToken('primitives', tokenId, {
         id: tokenId,
         setId: 'primitives',
         path: 'primitive.size',
@@ -169,7 +169,7 @@ describe('setPropertySource', () => {
         type: 'sizing',
         value: { type: 'sizing', source: '32px' },
       });
-      doc.variableStore.setTokenSetStatus('primitives', 'reference-only');
+      doc.tokenStore.setTokenSetStatus('primitives', 'reference-only');
       await doc.atomic('Add card', () => graph.addNode(card));
 
       const rejected = await runner.run(
@@ -197,7 +197,7 @@ describe('setPropertySource', () => {
       ).toEqual({ source: '{primitive.size}' });
 
       const recovered = await runner.run('Enable primitives', (mutation) => {
-        mutation.variables().setTokenSetStatus('primitives', 'enabled');
+        mutation.tokens().setTokenSetStatus('primitives', 'enabled');
         return propagateAllValueSources(doc, mutation);
       });
 
@@ -220,8 +220,8 @@ describe('setPropertySource', () => {
       first.id = 'first';
       const second = createTestNode('rect');
       second.id = 'second';
-      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-      const tokenId = parseVariableId('brand-token');
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+      const tokenId = parseTokenId('brand-token');
       const token = (source: string) => ({
         id: tokenId,
         setId: 'tokens',
@@ -243,7 +243,7 @@ describe('setPropertySource', () => {
         value: '0.1',
         space: 'lch' as const,
       };
-      doc.variableStore.setVariable('tokens', tokenId, token('#ff0000ff'));
+      doc.tokenStore.setToken('tokens', tokenId, token('#ff0000ff'));
       await doc.atomic('Add color targets', () => {
         graph.addNode(first);
         graph.addNode(second);
@@ -264,7 +264,7 @@ describe('setPropertySource', () => {
         }),
       );
       const propagated = await runner.run('Update brand color', (mutation) => {
-        mutation.variables().setVariable('tokens', tokenId, token('#0000ffff'));
+        mutation.tokens().setToken('tokens', tokenId, token('#0000ffff'));
         return propagateValueSources(doc, mutation, new Set(['brand.value']));
       });
       const fresh = await runner.run('Bind second color', (mutation) =>
@@ -307,9 +307,9 @@ describe('setPropertySource', () => {
     const text = createTestNode('text');
     text.id = 'copy';
     setPlainTextOnYFragment(text.components.text!.doc, 'Before');
-    doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    const tokenId = parseVariableId('copy-token');
-    doc.variableStore.setVariable('tokens', tokenId, {
+    doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+    const tokenId = parseTokenId('copy-token');
+    doc.tokenStore.setToken('tokens', tokenId, {
       id: tokenId,
       setId: 'tokens',
       path: 'copy.value',
@@ -338,7 +338,7 @@ describe('setPropertySource', () => {
     });
 
     const update = await runner.run('Update copy', (mutation) => {
-      mutation.variables().setVariable('tokens', tokenId, {
+      mutation.tokens().setToken('tokens', tokenId, {
         id: tokenId,
         setId: 'tokens',
         path: 'copy.value',
@@ -420,9 +420,9 @@ describe('setPropertySource', () => {
     const graph = page.sceneGraph;
     const card = createTestNode('rect');
     card.id = 'card';
-    doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    const tokenId = parseVariableId('card-size');
-    doc.variableStore.setVariable('tokens', tokenId, {
+    doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+    const tokenId = parseTokenId('card-size');
+    doc.tokenStore.setToken('tokens', tokenId, {
       id: tokenId,
       setId: 'tokens',
       path: 'card.size',
@@ -535,10 +535,10 @@ describe('setPropertySource', () => {
     const runner = new WorkspaceActionRunner(doc);
     const card = createTestNode('rect');
     card.id = 'card';
-    doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    const tokenId = parseVariableId('card-size');
+    doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+    const tokenId = parseTokenId('card-size');
     const writeToken = (source: string) =>
-      doc.variableStore.setVariable('tokens', tokenId, {
+      doc.tokenStore.setToken('tokens', tokenId, {
         id: tokenId,
         setId: 'tokens',
         path: 'card.size',
@@ -591,7 +591,7 @@ describe('setPropertySource', () => {
     ).toBeUndefined();
 
     const update = await runner.run('Update card size', (mutation) => {
-      mutation.variables().setVariable('tokens', tokenId, {
+      mutation.tokens().setToken('tokens', tokenId, {
         id: tokenId,
         setId: 'tokens',
         path: 'card.size',
@@ -608,7 +608,7 @@ describe('setPropertySource', () => {
     });
 
     await doc.undo.undoAsync();
-    expect(doc.variableStore.resolve('card.size')).toMatchObject({
+    expect(doc.tokenStore.resolve('card.size')).toMatchObject({
       kind: 'Resolved',
       value: 64,
     });
@@ -633,9 +633,9 @@ describe('setPropertySource', () => {
     const runner = new WorkspaceActionRunner(doc);
     const card = createTestNode('rect');
     card.id = 'card';
-    doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    const tokenId = parseVariableId('card-size');
-    doc.variableStore.setVariable('tokens', tokenId, {
+    doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+    const tokenId = parseTokenId('card-size');
+    doc.tokenStore.setToken('tokens', tokenId, {
       id: tokenId,
       setId: 'tokens',
       path: 'card.size',
@@ -652,7 +652,7 @@ describe('setPropertySource', () => {
         authoredSource: '{card.size}',
       }),
     );
-    expect(doc.valueSourceIndex.getConsumersForVariable('card.size')).toEqual([
+    expect(doc.valueSourceIndex.getConsumersForToken('card.size')).toEqual([
       {
         pageId: page.id,
         sceneTarget: { kind: 'node', nodeId: card.id },
@@ -661,9 +661,9 @@ describe('setPropertySource', () => {
     ]);
 
     const missing = await runner.run('Remove card size', (mutation) => {
-      mutation.variables().removeVariable(tokenId);
+      mutation.tokens().removeToken(tokenId);
       expect(
-        doc.valueSourceIndex.getConsumersForVariable('card.size'),
+        doc.valueSourceIndex.getConsumersForToken('card.size'),
       ).toHaveLength(1);
       return propagateValueSources(doc, mutation, new Set(['card.size']));
     });
@@ -694,9 +694,9 @@ describe('setPropertySource', () => {
       const page = doc.getPages()[0]!;
       const card = createTestNode('rect');
       card.id = 'card';
-      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-      const tokenId = parseVariableId(`card-${type}`);
-      doc.variableStore.setVariable('tokens', tokenId, {
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+      const tokenId = parseTokenId(`card-${type}`);
+      doc.tokenStore.setToken('tokens', tokenId, {
         id: tokenId,
         setId: 'tokens',
         path: `card.${type}`,

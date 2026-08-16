@@ -3,33 +3,33 @@ import { Braces, Download, Replace, Upload } from '@repo/ui-kit/icons';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { ModeSelector } from '../../modes/components/ModeSelector';
 import {
-  exportVariables,
-  importVariables,
+  exportTokens,
+  importTokens,
 } from '../../shared/operations/importExport';
 import {
   BaseFontSizeInput,
-  VariablesToolbarButton,
+  TokensToolbarButton,
 } from './VariablesWorkbenchControls';
 
-export type VariablesWorkbenchTab = 'list' | 'json';
+export type TokensWorkbenchTab = 'list' | 'json';
 
-interface VariablesWorkbenchHeaderProps {
+interface TokensWorkbenchHeaderProps {
   doc: WorkspaceDoc;
   activeSetId: string | null;
-  activeTab: VariablesWorkbenchTab;
+  activeTab: TokensWorkbenchTab;
   surfaceBackground: string;
-  onActiveTabChange: (tab: VariablesWorkbenchTab) => void;
+  onActiveTabChange: (tab: TokensWorkbenchTab) => void;
   onBulkRemap: () => void;
 }
 
-export function VariablesWorkbenchHeader({
+export function TokensWorkbenchHeader({
   doc,
   activeSetId,
   activeTab,
   surfaceBackground,
   onActiveTabChange,
   onBulkRemap,
-}: VariablesWorkbenchHeaderProps) {
+}: TokensWorkbenchHeaderProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleImport = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -37,7 +37,7 @@ export function VariablesWorkbenchHeader({
     event.target.value = '';
     if (!file) return;
 
-    const result = await importVariables(doc, file);
+    const result = await importTokens(doc, file);
     if (!result.ok) alert(result.error);
   };
 
@@ -53,14 +53,14 @@ export function VariablesWorkbenchHeader({
       <ModeSelector />
       <BaseFontSizeInput />
       {activeSetId ? (
-        <VariablesToolbarButton
+        <TokensToolbarButton
           title='Bulk remap — replace paths across the active Set'
           onClick={onBulkRemap}
         >
           <Replace aria-hidden='true' size={14} />
-        </VariablesToolbarButton>
+        </TokensToolbarButton>
       ) : null}
-      <VariablesToolbarButton
+      <TokensToolbarButton
         title={activeTab === 'list' ? 'Show JSON' : 'Show list'}
         active={activeTab === 'json'}
         onClick={() =>
@@ -68,7 +68,7 @@ export function VariablesWorkbenchHeader({
         }
       >
         <Braces aria-hidden='true' size={14} />
-      </VariablesToolbarButton>
+      </TokensToolbarButton>
 
       <span className='mx-1 h-4 w-px bg-[var(--panel-separator)]' aria-hidden />
 
@@ -79,18 +79,18 @@ export function VariablesWorkbenchHeader({
         className='hidden'
         onChange={(event) => void handleImport(event)}
       />
-      <VariablesToolbarButton
+      <TokensToolbarButton
         title='Import'
         onClick={() => fileInputRef.current?.click()}
       >
         <Upload aria-hidden='true' size={14} />
-      </VariablesToolbarButton>
-      <VariablesToolbarButton
+      </TokensToolbarButton>
+      <TokensToolbarButton
         title='Export'
-        onClick={() => void exportVariables(doc)}
+        onClick={() => void exportTokens(doc)}
       >
         <Download aria-hidden='true' size={14} />
-      </VariablesToolbarButton>
+      </TokensToolbarButton>
     </div>
   );
 }

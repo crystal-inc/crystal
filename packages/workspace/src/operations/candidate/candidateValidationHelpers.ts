@@ -76,7 +76,7 @@ const NODE_TARGETING_CANDIDATE_KINDS: ReadonlySet<CandidateOperation["kind"]> =
     "applyTextMark",
     "applyParagraphAttr",
     "applyListKind",
-    "applyVariable",
+    "applyToken",
   ]);
 
 export function assertCandidateReferenceOrder(
@@ -271,7 +271,7 @@ export function validateResolvedBindingValue(
       throw new CandidateSemanticError(
         "invalid-operation",
         index,
-        `Resolved variable value for ${target.kind} target is out of range`,
+        `Resolved token value for ${target.kind} target is out of range`,
       );
     }
   };
@@ -408,6 +408,6 @@ function paragraphOrdinal(id: string): number {
   throw new Error(`Paragraph id "${id}" is not canonical`);
 }
 
-export function variableKey(setId: string, path: string): string {
+export function tokenKey(setId: string, path: string): string {
   return `${setId}\u0000${path}`;
 }

@@ -1,9 +1,9 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
-import { createVariableId, type VariableId } from '../../src/variables';
-import { createVariableIdFrom } from '../../src/variables/identity';
+import { createTokenId, type TokenId } from '../../src/variables';
+import { createTokenIdFrom } from '../../src/variables/identity';
 
-describe('variable identity', () => {
+describe('token identity', () => {
   it('delegates its zero-argument production path to the shared generator', async () => {
     const sharedGenerateId = vi.fn(() => 'shared-generator:sentinel');
     vi.resetModules();
@@ -12,7 +12,7 @@ describe('variable identity', () => {
     try {
       const identity = await import('../../src/variables/identity');
 
-      expect(identity.createVariableId()).toBe('shared-generator:sentinel');
+      expect(identity.createTokenId()).toBe('shared-generator:sentinel');
       expect(sharedGenerateId).toHaveBeenCalledTimes(1);
     } finally {
       vi.doUnmock('@repo/shared');
@@ -37,8 +37,8 @@ describe('variable identity', () => {
     const first = makeGenerator();
     const second = makeGenerator();
 
-    const firstIds = sequence.map(() => createVariableIdFrom(first.generate));
-    const secondIds = sequence.map(() => createVariableIdFrom(second.generate));
+    const firstIds = sequence.map(() => createTokenIdFrom(first.generate));
+    const secondIds = sequence.map(() => createTokenIdFrom(second.generate));
 
     expect(firstIds).toEqual(sequence);
     expect(secondIds).toEqual(firstIds);
@@ -47,24 +47,24 @@ describe('variable identity', () => {
   });
 
   it('creates unique opaque identities across a batch from the shared default', () => {
-    const ids = Array.from({ length: 256 }, () => createVariableId());
+    const ids = Array.from({ length: 256 }, () => createTokenId());
 
     expect(new Set(ids).size).toBe(ids.length);
   });
 
   it('supports consumers that treat identity as an opaque map key', () => {
-    const id = createVariableId();
-    const labelsById = new Map<VariableId, string>();
+    const id = createTokenId();
+    const labelsById = new Map<TokenId, string>();
 
     labelsById.set(id, 'Primary color');
 
     expect(labelsById.get(id)).toBe('Primary color');
-    expectTypeOf(id).toEqualTypeOf<VariableId>();
-    expectTypeOf<VariableId>().toMatchTypeOf<string>();
-    expectTypeOf<string>().not.toMatchTypeOf<VariableId>();
+    expectTypeOf(id).toEqualTypeOf<TokenId>();
+    expectTypeOf<TokenId>().toMatchTypeOf<string>();
+    expectTypeOf<string>().not.toMatchTypeOf<TokenId>();
 
-    const acceptsVariableId = (_variableId: VariableId): void => {};
-    // @ts-expect-error A plain string must not be accepted as an opaque VariableId.
-    acceptsVariableId('raw-variable-id');
+    const acceptsTokenId = (_tokenId: TokenId): void => {};
+    // @ts-expect-error A plain string must not be accepted as an opaque TokenId.
+    acceptsTokenId('raw-token-id');
   });
 });

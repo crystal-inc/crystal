@@ -1,16 +1,16 @@
 import { useState, useMemo, useCallback } from 'react';
 import { Plus, ChevronDown, ChevronRight } from '@repo/ui-kit/icons';
 import type {
-  MaterializedVariable,
-  Variable,
-  VariableId,
-  VariableType,
+  MaterializedToken,
+  Token,
+  TokenId,
+  TokenType,
 } from '@repo/engine/variables';
 import type { ParseResult } from '@repo/ui-kit/hooks';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
-import { useOrderedSets, useVariableSet } from '@/features/editor/core/variables';
+import { useOrderedSets, useTokenSet } from '@/features/editor/core/variables';
 import { useUsageIndex } from '../hooks';
 import {
   DEFAULT_CREATE_TOKEN_TYPE,
@@ -18,45 +18,45 @@ import {
   groupTokensByRegistryType,
   tokenTypeLabel,
 } from '../domain/tokenTypeGroups';
-import { VariableGroupHeader } from './VariableGroupHeader';
+import { TokenGroupHeader } from './VariableGroupHeader';
 import { FolderRenameInput } from './FolderRenameInput';
-import { VariableRow, type MoveToSetAction } from './VariableRow';
+import { TokenRow, type MoveToSetAction } from './VariableRow';
 import { hasCollapsedAncestor } from '../domain/pathUtils';
-import { buildVariablesTree, type VariablesTreeNode } from './variablesTree';
+import { buildTokensTree, type TokensTreeNode } from './variablesTree';
 import { anchorBesideTrigger } from '@/shared/overlays/modalAnchor';
 
 /** Trigger-relative point used to anchor the edit/create modal. */
 type TriggerAnchor = { x: number; y: number };
 
-interface VariableListProps {
+interface TokenListProps {
   setId: string | null;
-  onEditVariable?: (
+  onEditToken?: (
     setId: string,
-    variableId: VariableId,
+    tokenId: TokenId,
     path: string,
     anchor?: TriggerAnchor,
   ) => void;
-  onCreateVariable?: (type: VariableType, anchor?: TriggerAnchor) => void;
-  onDeleteVariable?: (path: string) => void;
+  onCreateToken?: (type: TokenType, anchor?: TriggerAnchor) => void;
+  onDeleteToken?: (path: string) => void;
   /** Copy one Token beside itself, through the canonical duplicate command. */
-  onDuplicateVariable?: (path: string) => void;
+  onDuplicateToken?: (path: string) => void;
   /** Move one Token to another Set at the same path. Destinations are derived
    *  here from the canonical cascade order — the caller supplies only the
    *  command. */
-  onMoveVariable?: (path: string, toSetId: string) => void;
+  onMoveToken?: (path: string, toSetId: string) => void;
   onRenameGroup?: (oldPath: string, newPath: string) => Promise<boolean>;
   onDuplicateGroup?: (prefix: string) => void;
   onDeleteGroup?: (prefix: string) => void;
   searchQuery?: string;
-  /** When true, only zero-usage variables are shown. */
+  /** When true, only zero-usage tokens are shown. */
   onlyUnused?: boolean;
-  /** When true, type groups with no variables are still rendered (with a
+  /** When true, type groups with no tokens are still rendered (with a
    *  `+` action). When false, only non-empty groups appear. Controlled at
    *  the manager-toolbar level. */
   showEmptyGroups?: boolean;
-  /** When true, the "no variables" empty state shows only its message — its
-   *  own "Add Variable" button is suppressed. The popover sets this because it
-   *  already provides a persistent "New variable" button above the list, so a
+  /** When true, the "no tokens" empty state shows only its message — its
+   *  own "Add Token" button is suppressed. The popover sets this because it
+   *  already provides a persistent "New token" button above the list, so a
    *  second add affordance would be redundant. */
   hideEmptyStateAdd?: boolean;
   /**
@@ -64,7 +64,7 @@ interface VariableListProps {
    *   - `'badge'` (default) — the manager / picker header (count + hover `+`).
    *   - `'section'` — the left-panel `Section` chrome (chevron after the label,
    *     always-visible `+`, subtle separators, no bordered box). The left
-   *     variables panel uses this so it matches Pages / Layers / the right panel.
+   *     tokens panel uses this so it matches Pages / Layers / the right panel.
    */
   groupHeaderVariant?: 'badge' | 'section';
 }
@@ -73,15 +73,15 @@ const INDENT_BASE = 12;
 const INDENT_STEP = 12;
 
 /** Stable empty map for the no-Set state, so `TreeRows` never sees `undefined`. */
-const EMPTY_VARIABLES: ReadonlyMap<VariableId, Variable> = new Map();
+const EMPTY_TOKENS: ReadonlyMap<TokenId, Token> = new Map();
 
-export function VariableList({
+export function TokenList({
   setId,
-  onEditVariable,
-  onCreateVariable,
-  onDeleteVariable,
-  onDuplicateVariable,
-  onMoveVariable,
+  onEditToken,
+  onCreateToken,
+  onDeleteToken,
+  onDuplicateToken,
+  onMoveToken,
   onRenameGroup,
   onDuplicateGroup,
   onDeleteGroup,
@@ -90,8 +90,8 @@ export function VariableList({
   showEmptyGroups = true,
   hideEmptyStateAdd = false,
   groupHeaderVariant = 'badge',
-}: VariableListProps) {
-  const set = useVariableSet(setId ?? '');
+}: TokenListProps) {
+  const set = useTokenSet(setId ?? '');
   const orderedSets = useOrderedSets();
   const usageIndex = useUsageIndex();
   const [collapsedTypes, setCollapsedTypes] = useState<Set<string>>(() => new Set());
@@ -105,24 +105,24 @@ export function VariableList({
   // empty groups discoverable. Filtering happens BEFORE grouping so a search
   // narrows the rows without changing which groups exist.
   const treesByGroup = useMemo(() => {
-    const trees = new Map<VariableType, VariablesTreeNode[]>();
+    const trees = new Map<TokenType, TokensTreeNode[]>();
     if (!set) return trees;
 
-    const matching: MaterializedVariable[] = [];
-    for (const variable of set.variables.values()) {
-      if (lowerQuery && !variable.path.toLowerCase().includes(lowerQuery)) continue;
-      if (onlyUnused && (usageIndex.get(variable.path)?.total ?? 0) > 0) continue;
-      matching.push(variable);
+    const matching: MaterializedToken[] = [];
+    for (const token of set.tokens.values()) {
+      if (lowerQuery && !token.path.toLowerCase().includes(lowerQuery)) continue;
+      if (onlyUnused && (usageIndex.get(token.path)?.total ?? 0) > 0) continue;
+      matching.push(token);
     }
-    for (const group of groupTokensByRegistryType<MaterializedVariable>(matching)) {
+    for (const group of groupTokensByRegistryType<MaterializedToken>(matching)) {
       if (group.tokens.length === 0) continue;
       trees.set(
         group.type,
-        buildVariablesTree(
-          group.tokens.map((variable): [VariableId, string, Variable] => [
-            variable.id,
-            variable.path,
-            variable,
+        buildTokensTree(
+          group.tokens.map((token): [TokenId, string, Token] => [
+            token.id,
+            token.path,
+            token,
           ]),
         ),
       );
@@ -134,15 +134,15 @@ export function VariableList({
   // with the command so the two never travel apart.
   const moveToSet = useMemo<MoveToSetAction | undefined>(
     () =>
-      onMoveVariable
+      onMoveToken
         ? {
             targets: orderedSets
               .filter((candidate) => candidate.id !== setId)
               .map(({ id, name }) => ({ id, name })),
-            onSelect: onMoveVariable,
+            onSelect: onMoveToken,
           }
         : undefined,
-    [onMoveVariable, orderedSets, setId],
+    [onMoveToken, orderedSets, setId],
   );
 
   const toggleFolder = useCallback((key: string) => {
@@ -163,16 +163,16 @@ export function VariableList({
   // Registry order throughout — an empty group keeps its registry POSITION
   // rather than being swept to the end, so the catalog reads the same however
   // much of it the document happens to use. The registry is exhaustive over
-  // `VariableType` (pinned at compile time in the engine), so every Token has
+  // `TokenType` (pinned at compile time in the engine), so every Token has
   // a group here and this list is total over the data.
-  const groupOrder: readonly VariableType[] = TOKEN_TYPE_CATALOG.map(
+  const groupOrder: readonly TokenType[] = TOKEN_TYPE_CATALOG.map(
     (entry) => entry.type,
   );
-  const visibleTypes: readonly VariableType[] = showEmptyGroups
+  const visibleTypes: readonly TokenType[] = showEmptyGroups
     ? groupOrder
     : groupOrder.filter((key) => treesByGroup.has(key));
 
-  const toggleType = (type: VariableType, altKey: boolean) => {
+  const toggleType = (type: TokenType, altKey: boolean) => {
     if (altKey) {
       setCollapsedTypes((prev) => {
         const anyExpanded = visibleTypes.some((t) => !prev.has(t));
@@ -202,7 +202,7 @@ export function VariableList({
         {!hideEmptyStateAdd && (
           <button
             type="button"
-            onClick={(e) => onCreateVariable?.(
+            onClick={(e) => onCreateToken?.(
                 DEFAULT_CREATE_TOKEN_TYPE,
                 anchorBesideTrigger(e.currentTarget),
               )}
@@ -231,12 +231,12 @@ export function VariableList({
               setId={setId}
               type={type}
               nodes={tree}
-              allPaths={set?.variables ?? EMPTY_VARIABLES}
+              allPaths={set?.tokens ?? EMPTY_TOKENS}
               collapsedFolders={collapsedFolders}
               onToggleFolder={toggleFolder}
-              onEditVariable={onEditVariable}
-              onDeleteVariable={onDeleteVariable}
-              onDuplicateVariable={onDuplicateVariable}
+              onEditToken={onEditToken}
+              onDeleteToken={onDeleteToken}
+              onDuplicateToken={onDuplicateToken}
               moveToSet={moveToSet}
               onRenameGroup={onRenameGroup}
               onDuplicateGroup={onDuplicateGroup}
@@ -261,7 +261,7 @@ export function VariableList({
                 <SectionAddButton
                   label={`Add ${tokenTypeLabel(type)} token`}
                   onClick={(e) =>
-                    onCreateVariable?.(type, anchorBesideTrigger(e.currentTarget))
+                    onCreateToken?.(type, anchorBesideTrigger(e.currentTarget))
                   }
                 />
               }
@@ -274,13 +274,13 @@ export function VariableList({
         // Badge variant — the manager / picker header (count + hover `+`).
         return (
           <div key={type}>
-            <VariableGroupHeader
+            <TokenGroupHeader
               label={tokenTypeLabel(type)}
               count={leafCount}
               collapsed={collapsed}
               onToggle={(e) => toggleType(type, e.altKey)}
               onAdd={(e) =>
-                onCreateVariable?.(type, anchorBesideTrigger(e.currentTarget))
+                onCreateToken?.(type, anchorBesideTrigger(e.currentTarget))
               }
             />
             {!collapsed && rows}
@@ -293,27 +293,27 @@ export function VariableList({
 
 interface TreeRowsProps {
   setId: string;
-  /** Group key — a concrete registry `VariableType`; used only to
+  /** Group key — a concrete registry `TokenType`; used only to
    *  namespace folder-collapse state, so a plain string is sufficient. */
   type: string;
-  nodes: VariablesTreeNode[];
+  nodes: TokensTreeNode[];
   /**
-   * The full `setId`-scoped variables map. Used to validate folder rename
+   * The full `setId`-scoped tokens map. Used to validate folder rename
    * commits against collisions — paths outside the renamed group that would
    * collide with the new prefix abort the commit with an inline error.
    */
-  allPaths: ReadonlyMap<VariableId, Variable>;
+  allPaths: ReadonlyMap<TokenId, Token>;
   collapsedFolders: Set<string>;
   onToggleFolder: (key: string) => void;
-  onEditVariable?: (
+  onEditToken?: (
     setId: string,
-    variableId: VariableId,
+    tokenId: TokenId,
     path: string,
     anchor?: TriggerAnchor,
   ) => void;
-  onDeleteVariable?: (path: string) => void;
+  onDeleteToken?: (path: string) => void;
   /** Copy one Token beside itself, through the canonical duplicate command. */
-  onDuplicateVariable?: (path: string) => void;
+  onDuplicateToken?: (path: string) => void;
   moveToSet?: MoveToSetAction | undefined;
   onRenameGroup?: (oldPath: string, newPath: string) => Promise<boolean>;
   onDuplicateGroup?: (prefix: string) => void;
@@ -327,9 +327,9 @@ function TreeRows({
   allPaths,
   collapsedFolders,
   onToggleFolder,
-  onEditVariable,
-  onDeleteVariable,
-  onDuplicateVariable,
+  onEditToken,
+  onDeleteToken,
+  onDuplicateToken,
   moveToSet,
   onRenameGroup,
   onDuplicateGroup,
@@ -378,8 +378,8 @@ function TreeRows({
               if (trimmed === oldPath) return { ok: true, value: trimmed };
               // Collision: any existing path NOT in the renamed group that
               // would land in the new group's namespace.
-              const wouldCollide = [...allPaths.values()].some((variable) => {
-                const p = variable.path ?? variable.name;
+              const wouldCollide = [...allPaths.values()].some((token) => {
+                const p = token.path ?? token.name;
                 const inOldGroup = p === oldPath || p.startsWith(oldPath + '.');
                 if (inOldGroup) return false;
                 return p === trimmed || p.startsWith(trimmed + '.');
@@ -432,23 +432,23 @@ function TreeRows({
         }
 
         return (
-          <VariableRow
+          <TokenRow
             key={node.path}
             path={node.path}
-            variable={node.variable}
+            token={node.token}
             variant="row"
             paddingLeft={INDENT_BASE + INDENT_STEP * node.level + 10}
             onEdit={(e) =>
-              onEditVariable?.(
+              onEditToken?.(
                 setId,
-                node.variableId,
+                node.tokenId,
                 node.path,
                 e ? anchorBesideTrigger(e.currentTarget) : undefined,
               )
             }
             withContextMenu
-            onDelete={onDeleteVariable}
-            onDuplicate={onDuplicateVariable}
+            onDelete={onDeleteToken}
+            onDuplicate={onDuplicateToken}
             moveToSet={moveToSet}
           />
         );

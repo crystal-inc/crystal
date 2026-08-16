@@ -5,7 +5,7 @@ import {
   buildTextDocFragment,
 } from "@repo/engine/nodes";
 import {
-  canBindVariable,
+  canBindToken,
   writeResolvedValue,
   writeValueSourceEntry,
 } from "@repo/engine/variables";
@@ -109,7 +109,7 @@ export function executePlan(
           operation.mark.value,
           {
             range: resolveTextRange(fragment, operation.range),
-            variableRef: operation.mark.variableRef,
+            tokenRef: operation.mark.tokenRef,
           },
         );
         break;
@@ -145,7 +145,7 @@ export function executePlan(
         );
         break;
       }
-      case "applyVariable": {
+      case "applyToken": {
         const prepared = plan.preparedBindings.get(operationIndex)!;
         if (prepared.kind === "property-source") {
           const applied = applyEditIntentsToGraph(workspace, graph, {
@@ -154,18 +154,18 @@ export function executePlan(
           });
           if (applied.length === 0) {
             throw new Error(
-              `Variable "${operation.binding.path}" produced no Property edit`,
+              `Token "${operation.binding.path}" produced no Property edit`,
             );
           }
           break;
         }
-        const variable = prepared.variable;
+        const token = prepared.token;
         if (operation.binding.target.kind === "composite") {
           throw new Error("Composite Property source was not prepared");
         }
-        if (!canBindVariable(variable, operation.binding.target)) {
+        if (!canBindToken(token, operation.binding.target)) {
           throw new Error(
-            `Variable "${operation.binding.path}" is incompatible with target`,
+            `Token "${operation.binding.path}" is incompatible with target`,
           );
         }
         const source = `{${operation.binding.path}}`;
@@ -178,51 +178,51 @@ export function executePlan(
           operation.nodeId,
           operation.binding.target,
           prepared.literal,
-          workspace.variableStore.getBaseFontSize(),
+          workspace.tokenStore.getBaseFontSize(),
           operation.binding.path,
         );
         break;
       }
-      case "createVariableSet":
-        workspace.variableStore.addSet({ ...operation.set, variables: {} });
+      case "createTokenSet":
+        workspace.tokenStore.addSet({ ...operation.set, tokens: {} });
         break;
-      case "setVariable": {
-        // A candidate names variables by path; the store is identity-keyed, so
-        // every candidate-authored variable gets a fresh allocated id. The
+      case "setToken": {
+        // A candidate names tokens by path; the store is identity-keyed, so
+        // every candidate-authored token gets a fresh allocated id. The
         // validation pass already proved the path is free, so a write failure
         // here is a store-level invariant breach, not a candidate error.
-        const [variableId] =
-          workspace.variableStore.allocateVariableIdentities(1);
-        const result = workspace.variableStore.setVariable(
-          operation.variable.setId,
-          variableId!,
+        const [tokenId] =
+          workspace.tokenStore.allocateTokenIdentities(1);
+        const result = workspace.tokenStore.setToken(
+          operation.token.setId,
+          tokenId!,
           {
-            ...structuredClone(operation.variable.definition),
-            path: operation.variable.path,
+            ...structuredClone(operation.token.definition),
+            path: operation.token.path,
           },
         );
         if (!result.ok) {
           throw new Error(
-            `Candidate variable "${operation.variable.path}" was rejected by the store: ${result.reason}`,
+            `Candidate token "${operation.token.path}" was rejected by the store: ${result.reason}`,
           );
         }
         break;
       }
-      case "createVariableCollection":
-        workspace.variableStore.addVariableCollection({
+      case "createThemeGroup":
+        workspace.tokenStore.addThemeGroup({
           ...operation.collection,
-          modeIds: [
+          themeIds: [
             ...(plan.finalCollectionModeIds.get(operation.collection.id) ?? []),
           ],
         });
         break;
-      case "addVariableMode":
-        workspace.variableStore.addVariableMode(
+      case "addTheme":
+        workspace.tokenStore.addTheme(
           structuredClone(operation.mode),
         );
         break;
-      case "setActiveVariableMode":
-        workspace.variableStore.setActiveVariableMode(
+      case "setActiveTheme":
+        workspace.tokenStore.setActiveTheme(
           operation.collectionId,
           operation.modeId,
         );
@@ -284,8 +284,8 @@ function cloneCandidateTarget(
   targetWorkspace: WorkspaceDoc,
   targetPage: WorkspacePage,
 ): void {
-  for (const setId of targetWorkspace.variableStore.getSets().keys()) {
-    targetWorkspace.variableStore.removeSet(setId);
+  for (const setId of targetWorkspace.tokenStore.getSets().keys()) {
+    targetWorkspace.tokenStore.removeSet(setId);
   }
 
   const sourceGraph = sourcePage.sceneGraph;
@@ -299,45 +299,45 @@ function cloneCandidateTarget(
   };
   for (const rootId of sourceGraph.getRootIds()) cloneSubtree(rootId);
 
-  for (const set of sourceWorkspace.variableStore.getSets().values()) {
-    // A materialized set holds its variables in an id-keyed Map; `addSet`
+  for (const set of sourceWorkspace.tokenStore.getSets().values()) {
+    // A materialized set holds its tokens in an id-keyed Map; `addSet`
     // takes the same id-keyed shape as a plain record, so the clone preserves
-    // every variable identity rather than reallocating one per dry run.
-    const result = targetWorkspace.variableStore.addSet({
+    // every token identity rather than reallocating one per dry run.
+    const result = targetWorkspace.tokenStore.addSet({
       id: set.id,
       name: set.name,
-      variables: Object.fromEntries(
-        [...set.variables].map(([variableId, variable]) => [
-          variableId,
-          structuredClone(variable),
+      tokens: Object.fromEntries(
+        [...set.tokens].map(([tokenId, token]) => [
+          tokenId,
+          structuredClone(token),
         ]),
       ),
     });
     if (!result.ok) {
       throw new Error(
-        `Dry-run clone rejected variable set "${set.id}": ${result.reason}`,
+        `Dry-run clone rejected token set "${set.id}": ${result.reason}`,
       );
     }
   }
-  for (const mode of sourceWorkspace.variableStore
-    .getVariableModes()
+  for (const mode of sourceWorkspace.tokenStore
+    .getThemes()
     .values()) {
-    targetWorkspace.variableStore.addVariableMode(structuredClone(mode));
+    targetWorkspace.tokenStore.addTheme(structuredClone(mode));
   }
-  for (const collection of sourceWorkspace.variableStore
-    .getVariableCollections()
+  for (const collection of sourceWorkspace.tokenStore
+    .getThemeGroups()
     .values()) {
-    targetWorkspace.variableStore.addVariableCollection(
+    targetWorkspace.tokenStore.addThemeGroup(
       structuredClone(collection),
     );
   }
   for (const [
     collectionId,
     modeId,
-  ] of sourceWorkspace.variableStore.getActiveVariableModes()) {
-    targetWorkspace.variableStore.setActiveVariableMode(collectionId, modeId);
+  ] of sourceWorkspace.tokenStore.getActiveThemes()) {
+    targetWorkspace.tokenStore.setActiveTheme(collectionId, modeId);
   }
-  targetWorkspace.variableStore.setBaseFontSize(
-    sourceWorkspace.variableStore.getBaseFontSize(),
+  targetWorkspace.tokenStore.setBaseFontSize(
+    sourceWorkspace.tokenStore.getBaseFontSize(),
   );
 }

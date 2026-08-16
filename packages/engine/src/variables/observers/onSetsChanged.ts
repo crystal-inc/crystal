@@ -1,7 +1,7 @@
 /**
- * The `sets` observer for `VariableStore` — the worst-coupled of the five. Walks
+ * The `sets` observer for `TokenStore` — the worst-coupled of the five. Walks
  * one `observeDeep` batch over `ySets` (set add/remove/reorder, set-field edits,
- * and per-variable edits at every path depth), reconciles the per-set shadow +
+ * and per-token edits at every path depth), reconciles the per-set shadow +
  * snapshots + the ownership/dependency indexes, refreshes (or invalidates) the
  * resolution caches, and finally emits one accumulated change through the
  * facade's `bumpAndNotify`. Moved WHOLE from the facade — logic unchanged; only
@@ -10,38 +10,38 @@
 
 import * as Y from 'yjs';
 import { deepFreeze } from '@repo/shared';
-import type { MaterializedVariable, VariableId } from '../types';
-import { SET_VARIABLES, SYS_INDEX, SYS_NAME } from '../keys';
+import type { MaterializedToken, TokenId } from '../types';
+import { SET_TOKENS, SYS_INDEX, SYS_NAME } from '../keys';
 import { assertValidSetName } from '../validation';
-import { decodePersistedVariableRecord } from '../persistedVariable';
+import { decodePersistedTokenRecord } from '../persistedVariable';
 import type { SetOwnershipChange } from '../NameOwnershipIndex';
-import type { MutableVariableRecordChange } from '../storeChanges';
-import { materializeVariableSet, ownershipSource, rebuildSetState } from '../variableSetState';
-import type { VariableStoreInternals } from '../variableStoreInternals';
+import type { MutableTokenRecordChange } from '../storeChanges';
+import { materializeTokenSet, ownershipSource, rebuildSetState } from '../variableSetState';
+import type { TokenStoreInternals } from '../variableStoreInternals';
 
 export function onSetsChanged(
-  internals: VariableStoreInternals,
+  internals: TokenStoreInternals,
   events: Y.YEvent<Y.AbstractType<unknown>>[],
 ): void {
   const ownershipChanges: SetOwnershipChange[] = [];
   const changedSetSnapshots = new Set<string>();
   const changedSetIds = new Set<string>();
   const flatPathsChanged = new Set<string>();
-  const variableChanges: MutableVariableRecordChange[] = [];
+  const tokenChanges: MutableTokenRecordChange[] = [];
   let invalidateAllFlatCaches = false;
   let resolutionContextChanged = false;
-  let shadowVariablesDecoded = 0;
-  const recordVariableChange = (
-    variableId: VariableId,
-    previous: MaterializedVariable | undefined,
-    current: MaterializedVariable | undefined,
+  let shadowTokensDecoded = 0;
+  const recordTokenChange = (
+    tokenId: TokenId,
+    previous: MaterializedToken | undefined,
+    current: MaterializedToken | undefined,
   ): void => {
     if (previous) internals.dependencyIndex.remove(previous);
     if (current) {
       internals.dependencyIndex.upsert(internals.previewStore.getEffective(current));
     }
-    variableChanges.push({
-      variableId,
+    tokenChanges.push({
+      tokenId,
       hadPrevious: previous !== undefined,
       ...(previous?.setId === undefined ? {} : { previousSetId: previous.setId }),
       ...(previous?.path === undefined ? {} : { previousPath: previous.path }),
@@ -60,9 +60,9 @@ export function onSetsChanged(
         if (previous) ownershipChanges.push({ kind: 'remove', setId: key });
         if (change.action === 'delete') {
           if (previous) {
-            for (const [variableId, variable] of previous.variables) {
-              flatPathsChanged.add(variable.path);
-              recordVariableChange(variableId, variable, undefined);
+            for (const [tokenId, token] of previous.tokens) {
+              flatPathsChanged.add(token.path);
+              recordTokenChange(tokenId, token, undefined);
             }
           }
           internals.setStates.delete(key);
@@ -72,19 +72,19 @@ export function onSetsChanged(
         const ySet = internals.ySets.get(key);
         if (!ySet) continue;
         const next = rebuildSetState(ySet, key);
-        shadowVariablesDecoded += next.variables.size;
+        shadowTokensDecoded += next.tokens.size;
         internals.setStates.set(key, next);
         changedSetSnapshots.add(key);
-        const variableIds = new Set<VariableId>([
-          ...(previous?.variables.keys() ?? []),
-          ...next.variables.keys(),
+        const tokenIds = new Set<TokenId>([
+          ...(previous?.tokens.keys() ?? []),
+          ...next.tokens.keys(),
         ]);
-        for (const variableId of variableIds) {
-          const before = previous?.variables.get(variableId);
-          const after = next.variables.get(variableId);
+        for (const tokenId of tokenIds) {
+          const before = previous?.tokens.get(tokenId);
+          const after = next.tokens.get(tokenId);
           if (before?.path !== undefined) flatPathsChanged.add(before.path);
           if (after?.path !== undefined) flatPathsChanged.add(after.path);
-          recordVariableChange(variableId, before, after);
+          recordTokenChange(tokenId, before, after);
         }
         ownershipChanges.push({
           kind: 'add',
@@ -115,25 +115,25 @@ export function onSetsChanged(
         } else if (key === SYS_INDEX) {
           invalidateAllFlatCaches = true;
           resolutionContextChanged = true;
-        } else if (key === SET_VARIABLES) {
+        } else if (key === SET_TOKENS) {
           invalidateAllFlatCaches = true;
           resolutionContextChanged = true;
           ownershipChanges.push({ kind: 'remove', setId });
-          const previousVariables = state.variables;
+          const previousTokens = state.tokens;
           const next = rebuildSetState(ySet, setId);
-          shadowVariablesDecoded += next.variables.size;
+          shadowTokensDecoded += next.tokens.size;
           internals.setStates.set(setId, next);
           changedSetSnapshots.add(setId);
-          const variableIds = new Set<VariableId>([
-            ...previousVariables.keys(),
-            ...next.variables.keys(),
+          const tokenIds = new Set<TokenId>([
+            ...previousTokens.keys(),
+            ...next.tokens.keys(),
           ]);
-          for (const variableId of variableIds) {
-            const before = previousVariables.get(variableId);
-            const after = next.variables.get(variableId);
+          for (const tokenId of tokenIds) {
+            const before = previousTokens.get(tokenId);
+            const after = next.tokens.get(tokenId);
             if (before?.path !== undefined) flatPathsChanged.add(before.path);
             if (after?.path !== undefined) flatPathsChanged.add(after.path);
-            recordVariableChange(variableId, before, after);
+            recordTokenChange(tokenId, before, after);
           }
           ownershipChanges.push({
             kind: 'add',
@@ -145,96 +145,96 @@ export function onSetsChanged(
       continue;
     }
 
-    if (String(event.path[1]) !== SET_VARIABLES) continue;
-    const yVariables = ySet.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
-    if (!yVariables) continue;
+    if (String(event.path[1]) !== SET_TOKENS) continue;
+    const yTokens = ySet.get(SET_TOKENS) as Y.Map<Y.Map<unknown>> | undefined;
+    if (!yTokens) continue;
 
     if (event.path.length === 2) {
-      for (const [rawVariableId, change] of event.changes.keys) {
-        const variableId = rawVariableId as VariableId;
-        for (const location of internals.ownershipIndex.getLocations(variableId)) {
+      for (const [rawTokenId, change] of event.changes.keys) {
+        const tokenId = rawTokenId as TokenId;
+        for (const location of internals.ownershipIndex.getLocations(tokenId)) {
           flatPathsChanged.add(location.path);
         }
-        const previous = state.variables.get(variableId);
+        const previous = state.tokens.get(tokenId);
         if (change.action === 'delete') {
           if (!previous?.path) continue;
-          state.variables = state.variables.without(variableId);
+          state.tokens = state.tokens.without(tokenId);
           flatPathsChanged.add(previous.path);
           state.snapshot = null;
           changedSetSnapshots.add(setId);
           ownershipChanges.push({
-            kind: 'variable',
+            kind: 'token',
             setId,
-            variableId,
+            tokenId,
             previousPath: previous.path,
           });
-          recordVariableChange(variableId, previous, undefined);
+          recordTokenChange(tokenId, previous, undefined);
           continue;
         }
-        const yVariable = yVariables.get(variableId);
-        if (!yVariable) continue;
-        const variable = deepFreeze(
-          decodePersistedVariableRecord(yVariable, {
+        const yToken = yTokens.get(tokenId);
+        if (!yToken) continue;
+        const token = deepFreeze(
+          decodePersistedTokenRecord(yToken, {
             setId,
-            variableId,
+            tokenId,
           }),
-        ) as MaterializedVariable;
-        shadowVariablesDecoded += 1;
-        state.variables = state.variables.withEntry(variableId, variable);
+        ) as MaterializedToken;
+        shadowTokensDecoded += 1;
+        state.tokens = state.tokens.withEntry(tokenId, token);
         if (previous?.path !== undefined) flatPathsChanged.add(previous.path);
-        if (variable.path !== undefined) flatPathsChanged.add(variable.path);
+        if (token.path !== undefined) flatPathsChanged.add(token.path);
         state.snapshot = null;
         changedSetSnapshots.add(setId);
-        if (previous?.path !== variable.path) {
+        if (previous?.path !== token.path) {
           ownershipChanges.push({
-            kind: 'variable',
+            kind: 'token',
             setId,
-            variableId,
+            tokenId,
             ...(previous?.path === undefined ? {} : { previousPath: previous.path }),
-            ...(variable.path === undefined ? {} : { path: variable.path }),
+            ...(token.path === undefined ? {} : { path: token.path }),
           });
         }
-        recordVariableChange(variableId, previous, variable);
+        recordTokenChange(tokenId, previous, token);
       }
       continue;
     }
 
-    const variableId = String(event.path[2]) as VariableId;
-    for (const location of internals.ownershipIndex.getLocations(variableId)) {
+    const tokenId = String(event.path[2]) as TokenId;
+    for (const location of internals.ownershipIndex.getLocations(tokenId)) {
       flatPathsChanged.add(location.path);
     }
-    const yVariable = yVariables.get(variableId);
-    if (!yVariable) continue;
-    const previous = state.variables.get(variableId);
-    const variable = deepFreeze(
-      decodePersistedVariableRecord(yVariable, {
+    const yToken = yTokens.get(tokenId);
+    if (!yToken) continue;
+    const previous = state.tokens.get(tokenId);
+    const token = deepFreeze(
+      decodePersistedTokenRecord(yToken, {
         setId,
-        variableId,
+        tokenId,
       }),
-    ) as MaterializedVariable;
-    shadowVariablesDecoded += 1;
-    state.variables = state.variables.withEntry(variableId, variable);
+    ) as MaterializedToken;
+    shadowTokensDecoded += 1;
+    state.tokens = state.tokens.withEntry(tokenId, token);
     if (previous?.path !== undefined) flatPathsChanged.add(previous.path);
-    if (variable.path !== undefined) flatPathsChanged.add(variable.path);
+    if (token.path !== undefined) flatPathsChanged.add(token.path);
     state.snapshot = null;
     changedSetSnapshots.add(setId);
-    if (previous?.path !== variable.path) {
+    if (previous?.path !== token.path) {
       ownershipChanges.push({
-        kind: 'variable',
+        kind: 'token',
         setId,
-        variableId,
+        tokenId,
         ...(previous?.path === undefined ? {} : { previousPath: previous.path }),
-        ...(variable.path === undefined ? {} : { path: variable.path }),
+        ...(token.path === undefined ? {} : { path: token.path }),
       });
     }
-    recordVariableChange(variableId, previous, variable);
+    recordTokenChange(tokenId, previous, token);
   }
 
   const ownershipStats =
     ownershipChanges.length > 0
       ? internals.ownershipIndex.applySetChanges(ownershipChanges)
       : {
-          variablesVisited: 0,
+          tokensVisited: 0,
           pathBucketsVisited: 0,
           entityNameBucketsVisited: 0,
           conflictBucketsVisited: 0,
@@ -243,25 +243,25 @@ export function onSetsChanged(
     const state = internals.setStates.get(setId);
     if (state)
       internals.setSetSnapshots(
-        internals.getSetSnapshots().withEntry(setId, materializeVariableSet(state)),
+        internals.getSetSnapshots().withEntry(setId, materializeTokenSet(state)),
       );
   }
-  const flatVariablesVisited = invalidateAllFlatCaches
+  const flatTokensVisited = invalidateAllFlatCaches
     ? (internals.resolutionCache.invalidate(), 0)
     : internals.resolutionCache.refreshCachedPaths(flatPathsChanged);
-  internals.onVariableStoreWork?.({
-    shadowVariablesDecoded,
-    ownershipVariablesChanged: ownershipStats.variablesVisited,
+  internals.onTokenStoreWork?.({
+    shadowTokensDecoded,
+    ownershipTokensChanged: ownershipStats.tokensVisited,
     pathBucketsVisited: ownershipStats.pathBucketsVisited,
     entityNameBucketsVisited: ownershipStats.entityNameBucketsVisited,
     conflictBucketsVisited: ownershipStats.conflictBucketsVisited,
-    flatVariablesVisited,
+    flatTokensVisited,
   });
   // `observeDeep` fires for both set-level changes (add/remove, sys:index)
-  // and variable-level changes. Invalidate set-order + caches on every tick.
+  // and token-level changes. Invalidate set-order + caches on every tick.
   internals.clearSetOrderCache();
   internals.bumpAndNotify({
-    variableChanges,
+    tokenChanges,
     changedPaths: flatPathsChanged,
     changedSetIds,
     resolutionContextChanged,

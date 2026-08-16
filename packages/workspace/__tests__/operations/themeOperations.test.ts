@@ -1,5 +1,5 @@
 import { createTestNode } from '@repo/engine/testing';
-import { parseVariableId } from '@repo/engine/variables';
+import { parseTokenId } from '@repo/engine/variables';
 import * as Y from 'yjs';
 import { describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '../../src/testing';
@@ -22,7 +22,7 @@ describe('canonical Theme workspace operations', () => {
   it('applies a manual Set status by clearing every active Theme without creating Custom', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'theme-manual-status' });
     try {
-      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
       doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
       doc.themeStore.createGroup({ id: 'density', name: 'Density' });
       doc.themeStore.createTheme({
@@ -68,11 +68,11 @@ describe('canonical Theme workspace operations', () => {
       opacityNode.id = 'opacity';
       page.sceneGraph.addNode(widthNode);
       page.sceneGraph.addNode(opacityNode);
-      doc.variableStore.addSet({ id: 'light-set', name: 'Light', variables: {} });
-      doc.variableStore.addSet({ id: 'dark-set', name: 'Dark', variables: {} });
+      doc.tokenStore.addSet({ id: 'light-set', name: 'Light', tokens: {} });
+      doc.tokenStore.addSet({ id: 'dark-set', name: 'Dark', tokens: {} });
       const put = (setId: string, id: string, path: string, type: 'sizing' | 'opacity', source: string) =>
-        doc.variableStore.setVariable(setId, parseVariableId(id), {
-          id: parseVariableId(id), setId, path, name: path, type,
+        doc.tokenStore.setToken(setId, parseTokenId(id), {
+          id: parseTokenId(id), setId, path, name: path, type,
           value: { type, source },
         });
       put('light-set', 'light-width', 'layout.width', 'sizing', '10px');
@@ -145,7 +145,7 @@ describe('canonical Theme workspace operations', () => {
       const node = createTestNode('rect');
       node.id = 'card';
       page.sceneGraph.addNode(node);
-      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
       const runner = new WorkspaceActionRunner(doc);
       await runner.run('Create theme', (mutation) => {
         expect(createThemeGroup(mutation, { id: 'scheme', name: 'Scheme' }).ok).toBe(true);
@@ -171,16 +171,16 @@ describe('canonical Theme workspace operations', () => {
       expect(deleted.ok && deleted.value).toEqual({ ok: true });
       expect(doc.themeStore.getTheme('dark')).toBeUndefined();
       expect(doc.themeStore.getActiveThemes().get('scheme')).toBeUndefined();
-      expect(page.sceneGraph.getNode(node.id)?.components.variableModeOverrides).toBeUndefined();
+      expect(page.sceneGraph.getNode(node.id)?.components.themeOverrides).toBeUndefined();
       expect(doc.undo.undoStackLength).toBe(beforeDeleteUndo + 1);
 
       await doc.undo.undoAsync();
       expect(doc.themeStore.getTheme('dark')).toBeDefined();
       expect(doc.themeStore.getActiveThemes().get('scheme')).toBe('dark');
-      expect(page.sceneGraph.getNode(node.id)?.components.variableModeOverrides?.overrides).toEqual({ scheme: 'dark' });
+      expect(page.sceneGraph.getNode(node.id)?.components.themeOverrides?.overrides).toEqual({ scheme: 'dark' });
       await doc.undo.redoAsync();
       expect(doc.themeStore.getTheme('dark')).toBeUndefined();
-      expect(page.sceneGraph.getNode(node.id)?.components.variableModeOverrides).toBeUndefined();
+      expect(page.sceneGraph.getNode(node.id)?.components.themeOverrides).toBeUndefined();
     } finally {
       await doc.destroy();
     }
@@ -191,11 +191,11 @@ describe('canonical Theme workspace operations', () => {
     try {
       const page = doc.getPages()[0]!;
       const node = createTestNode('rect', {
-        variableModeOverrides: { overrides: { scheme: 'dark' } },
+        themeOverrides: { overrides: { scheme: 'dark' } },
       });
       node.id = 'card';
       page.sceneGraph.addNode(node);
-      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
       doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
       doc.themeStore.createTheme({
         id: 'dark', name: 'Dark', groupId: 'scheme',
@@ -219,7 +219,7 @@ describe('canonical Theme workspace operations', () => {
       expect(removedGroup.ok && removedGroup.value).toEqual({ ok: true });
       expect(doc.themeStore.getGroup('scheme')).toBeUndefined();
       expect(doc.themeStore.getTheme('dark')).toBeUndefined();
-      expect(page.sceneGraph.getNode(node.id)?.components.variableModeOverrides).toBeUndefined();
+      expect(page.sceneGraph.getNode(node.id)?.components.themeOverrides).toBeUndefined();
     } finally {
       await doc.destroy();
     }
@@ -230,18 +230,18 @@ describe('canonical Theme workspace operations', () => {
     try {
       const page = doc.getPages()[0]!;
       const node = createTestNode('rect', {
-        variableModeOverrides: { overrides: { scheme: 'dark' } },
+        themeOverrides: { overrides: { scheme: 'dark' } },
       });
       node.id = 'card';
       page.sceneGraph.addNode(node);
-      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
       doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
       doc.themeStore.createGroup({ id: 'density', name: 'Density' });
       doc.themeStore.createTheme({
         id: 'dark', name: 'Dark', groupId: 'scheme',
         sets: [{ setId: 'tokens', status: 'enabled' }],
       });
-      doc.variableStore.updateVariableCollection('density', { modeIds: ['dark'] });
+      doc.tokenStore.updateThemeGroup('density', { themeIds: ['dark'] });
       const before = Y.encodeStateAsUpdate(doc.ydoc);
       const beforeUndo = doc.undo.undoStackLength;
       const runner = new WorkspaceActionRunner(doc);
@@ -261,7 +261,7 @@ describe('canonical Theme workspace operations', () => {
       });
       expect(Y.encodeStateAsUpdate(doc.ydoc)).toEqual(before);
       expect(doc.undo.undoStackLength).toBe(beforeUndo);
-      expect(page.sceneGraph.getNode(node.id)?.components.variableModeOverrides?.overrides)
+      expect(page.sceneGraph.getNode(node.id)?.components.themeOverrides?.overrides)
         .toEqual({ scheme: 'dark' });
     } finally {
       await doc.destroy();
@@ -279,13 +279,13 @@ describe('canonical Theme workspace operations', () => {
       });
       locked.id = 'locked';
       const dangling = createTestNode('rect', {
-        variableModeOverrides: { overrides: { scheme: 'missing' } },
+        themeOverrides: { overrides: { scheme: 'missing' } },
       });
       dangling.id = 'dangling';
       page.sceneGraph.addNode(node);
       page.sceneGraph.addNode(locked);
       page.sceneGraph.addNode(dangling);
-      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
       doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
       doc.themeStore.createGroup({ id: 'density', name: 'Density' });
       doc.themeStore.createTheme({

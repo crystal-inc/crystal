@@ -49,12 +49,12 @@ function danglingNodeThemeOverrides(
 
   for (const page of doc.getPages()) {
     for (const node of page.sceneGraph.getAllNodes().values()) {
-      const overrides = node.components.variableModeOverrides?.overrides;
+      const overrides = node.components.themeOverrides?.overrides;
       if (!overrides) continue;
       for (const [groupId, themeId] of Object.entries(overrides)) {
         const group = groups.get(groupId);
         const theme = themes.get(themeId);
-        if (group && theme && group.modeIds.includes(themeId)) continue;
+        if (group && theme && group.themeIds.includes(themeId)) continue;
         diagnostics.push({
           code: 'dangling-relation',
           path: [
@@ -84,8 +84,8 @@ export async function importTokenStore(
 ): Promise<TokenStoreWorkspaceImportResult> {
   const prepared =
     input.format === 'native'
-      ? prepareTokenStoreImport(doc.variableStore, input.input, input.mode)
-      : prepareStandardTokenStoreImport(doc.variableStore, input.input, input.mode);
+      ? prepareTokenStoreImport(doc.tokenStore, input.input, input.mode)
+      : prepareStandardTokenStoreImport(doc.tokenStore, input.input, input.mode);
   if (!prepared.ok) return prepared;
 
   const sceneDiagnostics = danglingNodeThemeOverrides(doc, prepared.value);
@@ -98,7 +98,7 @@ export async function importTokenStore(
   });
   const committed = await runner.run('Import Tokens', (mutation) => {
     const applied = applyPreparedTokenStoreImport(
-      mutation.variables(),
+      mutation.tokens(),
       prepared.value,
     );
     if (!applied.ok) return applied;

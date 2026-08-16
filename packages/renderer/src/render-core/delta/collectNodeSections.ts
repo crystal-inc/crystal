@@ -26,7 +26,7 @@ import {
 import { borderContourFor } from './geometryWire';
 import { instanceComponentPropsSection } from './componentPropsWire';
 
-/** The variable sections present on one node, plus their sectionMask. */
+/** The token sections present on one node, plus their sectionMask. */
 export interface NodeSections {
   mask: number;
   fills?: readonly Fill[];

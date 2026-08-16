@@ -7,21 +7,21 @@ import {
   prepareTokenStoreImport,
   serializeTokenStore,
 } from '@repo/engine/tokens';
-import { createStandaloneVariableStore } from '@repo/engine/testing';
-import { VariableStore } from '@repo/engine/variables';
+import { createStandaloneTokenStore } from '@repo/engine/testing';
+import { TokenStore } from '@repo/engine/variables';
 import * as Y from 'yjs';
 
 describe('ThemeStore', () => {
   it('creates identity-owned Themes and resolves an order-independent capability union', () => {
-    const variables = createStandaloneVariableStore();
-    variables.addSet({ id: 'core', name: 'Core', variables: {} });
-    variables.addSet({ id: 'accent', name: 'Accent', variables: {} });
-    variables.addSet({ id: 'manual', name: 'Manual', variables: {} });
-    variables.setTokenSetStatus('core', 'reference-only');
-    variables.setTokenSetStatus('accent', 'enabled');
-    variables.setTokenSetStatus('manual', 'reference-only');
+    const tokens = createStandaloneTokenStore();
+    tokens.addSet({ id: 'core', name: 'Core', tokens: {} });
+    tokens.addSet({ id: 'accent', name: 'Accent', tokens: {} });
+    tokens.addSet({ id: 'manual', name: 'Manual', tokens: {} });
+    tokens.setTokenSetStatus('core', 'reference-only');
+    tokens.setTokenSetStatus('accent', 'enabled');
+    tokens.setTokenSetStatus('manual', 'reference-only');
 
-    const themes = new ThemeStore(variables);
+    const themes = new ThemeStore(tokens);
     expect(themes.createGroup({ id: 'scheme', name: 'Scheme' })).toEqual({
       ok: true,
       groupId: 'scheme',
@@ -70,7 +70,7 @@ describe('ThemeStore', () => {
       ]),
     );
 
-    variables.setTokenSetStatus('core', 'enabled');
+    tokens.setTokenSetStatus('core', 'enabled');
 
     expect(themes.getActiveThemes()).toEqual(new Map());
     expect(themes.getEffectiveSetStatuses()).toEqual(
@@ -83,9 +83,9 @@ describe('ThemeStore', () => {
   });
 
   it('replaces only the active Theme in the selected Theme Group', () => {
-    const variables = createStandaloneVariableStore();
-    variables.addSet({ id: 'set', name: 'Set', variables: {} });
-    const themes = new ThemeStore(variables);
+    const tokens = createStandaloneTokenStore();
+    tokens.addSet({ id: 'set', name: 'Set', tokens: {} });
+    const themes = new ThemeStore(tokens);
     themes.createGroup({ id: 'scheme', name: 'Scheme' });
     themes.createGroup({ id: 'density', name: 'Density' });
     themes.createTheme({
@@ -114,11 +114,11 @@ describe('ThemeStore', () => {
   });
 
   it('keeps slash-derived Set folders independent from identity-owned Theme Groups', () => {
-    const variables = createStandaloneVariableStore();
+    const tokens = createStandaloneTokenStore();
     expect(
-      variables.addSet({ id: 'set', name: 'Brand/Dark', variables: {} }),
+      tokens.addSet({ id: 'set', name: 'Brand/Dark', tokens: {} }),
     ).toEqual({ ok: true, setId: 'set' });
-    const themes = new ThemeStore(variables);
+    const themes = new ThemeStore(tokens);
     expect(themes.createGroup({ id: 'brand', name: 'Brand' })).toEqual({
       ok: true,
       groupId: 'brand',
@@ -133,12 +133,12 @@ describe('ThemeStore', () => {
     ).toEqual({ ok: true, themeId: 'theme' });
 
     expect(themes.getGroup('brand')?.id).toBe('brand');
-    expect(variables.getSet('set')?.name).toBe('Brand/Dark');
+    expect(tokens.getSet('set')?.name).toBe('Brand/Dark');
   });
 
   it('round-trips Theme identity, selection, configuration, and manual fallback', () => {
-    const source = createStandaloneVariableStore();
-    source.addSet({ id: 'set', name: 'Brand/Dark', variables: {} });
+    const source = createStandaloneTokenStore();
+    source.addSet({ id: 'set', name: 'Brand/Dark', tokens: {} });
     source.setTokenSetStatus('set', 'reference-only');
     const themes = new ThemeStore(source);
     themes.createGroup({ id: 'scheme', name: 'Scheme' });
@@ -151,12 +151,12 @@ describe('ThemeStore', () => {
     themes.selectTheme('scheme', 'dark');
 
     const serialized = JSON.parse(JSON.stringify(serializeTokenStore(source)));
-    const restoredVariables = createStandaloneVariableStore();
-    const prepared = prepareTokenStoreImport(restoredVariables, serialized, 'replace');
+    const restoredTokens = createStandaloneTokenStore();
+    const prepared = prepareTokenStoreImport(restoredTokens, serialized, 'replace');
     expect(prepared.ok).toBe(true);
     if (!prepared.ok) throw new Error(prepared.diagnostics[0]?.message);
-    expect(applyPreparedTokenStoreImport(restoredVariables, prepared.value)).toEqual({ ok: true });
-    const restored = new ThemeStore(restoredVariables);
+    expect(applyPreparedTokenStoreImport(restoredTokens, prepared.value)).toEqual({ ok: true });
+    const restored = new ThemeStore(restoredTokens);
 
     expect(restored.getGroups()).toEqual(themes.getGroups());
     expect(restored.getThemes()).toEqual(themes.getThemes());
@@ -167,16 +167,16 @@ describe('ThemeStore', () => {
   });
 
   it('fails closed when legacy storage assigns one Theme to multiple Groups', () => {
-    const variables = createStandaloneVariableStore();
-    variables.addSet({ id: 'set', name: 'Set', variables: {} });
-    const themes = new ThemeStore(variables);
+    const tokens = createStandaloneTokenStore();
+    tokens.addSet({ id: 'set', name: 'Set', tokens: {} });
+    const themes = new ThemeStore(tokens);
     themes.createGroup({ id: 'scheme', name: 'Scheme' });
     themes.createGroup({ id: 'density', name: 'Density' });
     themes.createTheme({
       id: 'dark', name: 'Dark', groupId: 'scheme',
       sets: [{ setId: 'set', status: 'enabled' }],
     });
-    variables.updateVariableCollection('density', { modeIds: ['dark'] });
+    tokens.updateThemeGroup('density', { themeIds: ['dark'] });
 
     expect(themes.selectTheme('scheme', 'dark')).toEqual({
       ok: false,
@@ -189,7 +189,7 @@ describe('ThemeStore', () => {
   it('fails closed when persisted active Theme membership names the wrong Group', () => {
     const ydoc = new Y.Doc();
     const activeModes = ydoc.getMap<string>('activeThemes');
-    const variables = new VariableStore(
+    const tokens = new TokenStore(
       ydoc,
       ydoc.getMap('tokenSets'),
       ydoc.getMap('themes'),
@@ -198,26 +198,26 @@ describe('ThemeStore', () => {
       ydoc.getMap('tokenSetStatuses'),
       { kind: 'test' },
     );
-    variables.addSet({ id: 'set', name: 'Set', variables: {} });
-    variables.addVariableCollection({ id: 'scheme', name: 'Scheme', modeIds: [] });
-    variables.addVariableCollection({ id: 'density', name: 'Density', modeIds: [] });
-    variables.addVariableMode({
+    tokens.addSet({ id: 'set', name: 'Set', tokens: {} });
+    tokens.addThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: [] });
+    tokens.addThemeGroup({ id: 'density', name: 'Density', themeIds: [] });
+    tokens.addTheme({
       id: 'dark', name: 'Dark', groupId: 'scheme',
       sets: [{ setId: 'set', status: 'enabled' }],
     });
-    variables.updateVariableCollection('scheme', { modeIds: ['dark'] });
+    tokens.updateThemeGroup('scheme', { themeIds: ['dark'] });
 
     activeModes.set('density', 'dark');
 
-    expect(variables.getTokenSetStatus('set')).toBe('disabled');
-    expect(variables.getResolutionSnapshot().enabledPaths.size).toBe(0);
+    expect(tokens.getTokenSetStatus('set')).toBe('disabled');
+    expect(tokens.getResolutionSnapshot().enabledPaths.size).toBe(0);
   });
 
   it('does not cache transient Theme projections that reuse candidate identities', () => {
-    const variables = createStandaloneVariableStore();
-    variables.addSet({ id: 'set', name: 'Set', variables: {} });
+    const tokens = createStandaloneTokenStore();
+    tokens.addSet({ id: 'set', name: 'Set', tokens: {} });
     const collection = new Map([
-      ['group', { id: 'group', name: 'Group', modeIds: ['theme'] }],
+      ['group', { id: 'group', name: 'Group', themeIds: ['theme'] }],
     ]);
     const projection = (status: 'enabled' | 'disabled') => ({
       collections: collection,
@@ -229,9 +229,9 @@ describe('ThemeStore', () => {
       additionalSetIds: [],
     });
 
-    expect(variables.getResolutionSnapshot({ themeProjection: projection('disabled') })
+    expect(tokens.getResolutionSnapshot({ themeProjection: projection('disabled') })
       .setStatuses.get('set')).toBe('disabled');
-    expect(variables.getResolutionSnapshot({ themeProjection: projection('enabled') })
+    expect(tokens.getResolutionSnapshot({ themeProjection: projection('enabled') })
       .setStatuses.get('set')).toBe('enabled');
   });
 });

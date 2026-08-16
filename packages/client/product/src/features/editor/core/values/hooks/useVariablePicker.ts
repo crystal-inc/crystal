@@ -1,8 +1,8 @@
 import { useCallback, useState, type MouseEvent } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import type { BindingTarget, VariableType } from '@repo/engine/variables';
+import type { BindingTarget, TokenType } from '@repo/engine/variables';
 import {
-  applyVariable,
+  applyToken,
   clearBindingAt,
   setNumericPropertySource,
 } from '@/features/editor/core/operations/values';
@@ -14,18 +14,18 @@ import { useNodeValueSources } from './useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 
 /**
- * State machine shared by every input that surfaces a `{variable}` pill +
- * picker popover — ColorInput, PropertyInput, VariableBindTrigger, etc. The
+ * State machine shared by every input that surfaces a `{token}` pill +
+ * picker popover — ColorInput, PropertyInput, TokenBindTrigger, etc. The
  * hook wraps:
  *
  *  - looking up the current binding for `(nodeId, target)`
- *  - tracking the anchor rect so callers can position a VariablePicker
+ *  - tracking the anchor rect so callers can position a TokenPicker
  *  - bind / detach actions that also close the popover
  *
  * Returning `undefined` binding when either `nodeId` or `target` is absent
  * keeps the call sites' conditional rendering tidy.
  */
-export function useVariablePicker(
+export function useTokenPicker(
   nodeId: string | undefined,
   target: BindingTarget | undefined,
 ) {
@@ -44,13 +44,13 @@ export function useVariablePicker(
   const closePicker = useCallback(() => setAnchorRect(null), []);
 
   const bind = useCallback(
-    async (variable: { name: string; type: VariableType }) => {
+    async (token: { name: string; type: TokenType }) => {
       if (!nodeId || !target) {
         return {
           ok: false as const,
           error: {
             code: 'missing-scene-target',
-            message: 'Variable binding target is unavailable',
+            message: 'Token binding target is unavailable',
           },
         };
       }
@@ -71,10 +71,10 @@ export function useVariablePicker(
           pageId,
           sceneTarget: { kind: 'node', nodeId },
           target,
-          text: `{${variable.name}}`,
+          text: `{${token.name}}`,
         });
         if (!result.ok) {
-          notify(result.error?.message ?? 'Variable binding failed', {
+          notify(result.error?.message ?? 'Token binding failed', {
             error: true,
           });
           return result;
@@ -83,11 +83,11 @@ export function useVariablePicker(
         return result;
       }
       try {
-        const applied = await runWorkspaceAction(doc, 'Bind variable', () =>
-          applyVariable(
+        const applied = await runWorkspaceAction(doc, 'Bind token', () =>
+          applyToken(
             nodeId,
-            variable,
-            { variableStore: doc.variableStore },
+            token,
+            { tokenStore: doc.tokenStore },
             { target },
           ),
         );
@@ -95,8 +95,8 @@ export function useVariablePicker(
           const result = {
             ok: false as const,
             error: {
-              code: 'unsupported-variable-binding',
-              message: 'This variable cannot be bound to the selected Property',
+              code: 'unsupported-token-binding',
+              message: 'This token cannot be bound to the selected Property',
             },
           };
           notify(result.error.message, { error: true });
@@ -108,11 +108,11 @@ export function useVariablePicker(
         const result = {
           ok: false as const,
           error: {
-            code: 'variable-binding-failed',
+            code: 'token-binding-failed',
             message:
               error instanceof Error
                 ? error.message
-                : 'Variable binding failed',
+                : 'Token binding failed',
           },
         };
         notify(result.error.message, { error: true });
@@ -164,13 +164,13 @@ export function useVariablePicker(
           sceneTarget: { kind: 'node', nodeId },
           target,
           text: null,
-        }).catch((e) => console.error('Unbind variable failed:', e));
+        }).catch((e) => console.error('Unbind token failed:', e));
         setAnchorRect(null);
         return;
       }
-      runWorkspaceAction(doc, 'Unbind variable', () => {
+      runWorkspaceAction(doc, 'Unbind token', () => {
         clearBindingAt(nodeId, target);
-      }).catch((e) => console.error('Unbind variable failed:', e));
+      }).catch((e) => console.error('Unbind token failed:', e));
     }
     setAnchorRect(null);
   }, [nodeId, target, doc, pageId]);

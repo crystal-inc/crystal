@@ -86,11 +86,11 @@ vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
 }));
 
 vi.mock('@/features/variables/space', () => ({
-  VariablesSpace: () => <div>Variables content</div>,
+  TokensSpace: () => <div>Tokens content</div>,
 }));
 
 vi.mock('@/features/variables/panel', () => ({
-  VariablesView: () => <div>Tokens panel</div>,
+  TokensView: () => <div>Tokens panel</div>,
 }));
 
 vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({

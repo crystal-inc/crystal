@@ -57,7 +57,7 @@ function belongsToDependency(
  * core applies to its scene mirror. Wire scope: every node type, with
  * multi-paint fills/strokes, effects, points, paths, image asset references,
  * and text docs (paragraphs + spans + a trailing UTF-8 blob) as
- * variable-length sections after the fixed schema-generated CORE block.
+ * token-length sections after the fixed schema-generated CORE block.
  *
  * Three ops: UPSERT (CORE + sections), REMOVE (interned id), REORDER (parent +
  * FULL ordered child list — emitted whenever the graph's child order diverges

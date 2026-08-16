@@ -1,7 +1,7 @@
 export { useModeOverrides } from './useModeOverrides';
 export { useUsageIndex, useUsageCount } from './useUsageCount';
-export { useApplyVariable, type ApplyResult } from './useApplyVariable';
-export { useVariableListActions, type UseVariableListActions } from './useVariableListActions';
+export { useApplyToken, type ApplyResult } from './useApplyVariable';
+export { useTokenListActions, type UseTokenListActions } from './useVariableListActions';
 export { useTokenSetTree } from './useTokenSetTree';
 export { useCreateTokenSet } from './useCreateTokenSet';
-export { useVariableDraft, type VariableDraft } from './useVariableDraft';
+export { useTokenDraft, type TokenDraft } from './useVariableDraft';

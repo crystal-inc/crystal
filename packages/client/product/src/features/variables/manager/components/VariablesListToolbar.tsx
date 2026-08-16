@@ -1,8 +1,8 @@
 import { Eye, EyeOff, Search } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { VariablesToolbarButton } from './VariablesWorkbenchControls';
+import { TokensToolbarButton } from './VariablesWorkbenchControls';
 
-interface VariablesListToolbarProps {
+interface TokensListToolbarProps {
   unusedCount: number;
   unusedFilter: boolean;
   showEmptyGroups: boolean;
@@ -12,7 +12,7 @@ interface VariablesListToolbarProps {
   onShowEmptyGroupsChange: (show: boolean) => void;
 }
 
-export function VariablesListToolbar({
+export function TokensListToolbar({
   unusedCount,
   unusedFilter,
   showEmptyGroups,
@@ -20,7 +20,7 @@ export function VariablesListToolbar({
   onUnusedFilterChange,
   onDeleteAllUnused,
   onShowEmptyGroupsChange,
-}: VariablesListToolbarProps) {
+}: TokensListToolbarProps) {
   const unusedLabel = `${unusedCount} unused Token${unusedCount === 1 ? '' : 's'}`;
 
   return (
@@ -33,7 +33,7 @@ export function VariablesListToolbar({
         />
         <input
           type='search'
-          name='variables-workbench-search'
+          name='tokens-workbench-search'
           aria-label='Search Tokens'
           autoComplete='off'
           placeholder='Search Tokens…'
@@ -66,7 +66,7 @@ export function VariablesListToolbar({
           Delete all
         </button>
       ) : null}
-      <VariablesToolbarButton
+      <TokensToolbarButton
         title={showEmptyGroups ? 'Hide empty groups' : 'Show empty groups'}
         active={!showEmptyGroups}
         onClick={() => onShowEmptyGroupsChange(!showEmptyGroups)}
@@ -76,7 +76,7 @@ export function VariablesListToolbar({
         ) : (
           <EyeOff aria-hidden='true' size={14} />
         )}
-      </VariablesToolbarButton>
+      </TokensToolbarButton>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 /**
- * One-shot initial hydration for `VariableStore`. Rebuilds the per-set shadow +
+ * One-shot initial hydration for `TokenStore`. Rebuilds the per-set shadow +
  * snapshots, the mode/collection/active-mode shadows, and the ownership +
  * dependency indexes from the five backing Y.Maps — the exact work the facade
  * constructor did inline, lifted whole so the constructor stays small. Fills the
@@ -9,7 +9,7 @@
  */
 
 import * as Y from 'yjs';
-import type { MaterializedVariableSet, VariableCollection, VariableMode } from './types';
+import type { MaterializedTokenSet, ThemeGroup, Theme } from './types';
 import {
   emptyPersistentOrderedMap,
   persistentOrderedMapFrom,
@@ -17,43 +17,43 @@ import {
 } from '../collections/PersistentOrderedMap';
 import { rebuildCollectionShadow, rebuildModeShadow } from './shadow';
 import {
-  materializeVariableSet,
+  materializeTokenSet,
   ownershipSource,
   rebuildSetState,
-  type VariableSetState,
+  type TokenSetState,
 } from './variableSetState';
 import { NameOwnershipIndex, type SetOwnershipSource } from './NameOwnershipIndex';
-import type { VariableDependencyIndex } from './VariableDependencyIndex';
-import type { VariablePreviewStore } from './preview/VariablePreviewStore';
+import type { TokenDependencyIndex } from './VariableDependencyIndex';
+import type { TokenPreviewStore } from './preview/VariablePreviewStore';
 
-export interface HydratedVariableStoreShadows {
-  readonly setSnapshots: PersistentOrderedMap<string, MaterializedVariableSet>;
-  readonly modeShadow: PersistentOrderedMap<string, VariableMode>;
-  readonly collectionShadow: PersistentOrderedMap<string, VariableCollection>;
+export interface HydratedTokenStoreShadows {
+  readonly setSnapshots: PersistentOrderedMap<string, MaterializedTokenSet>;
+  readonly modeShadow: PersistentOrderedMap<string, Theme>;
+  readonly collectionShadow: PersistentOrderedMap<string, ThemeGroup>;
   readonly activeModesShadow: PersistentOrderedMap<string, string>;
 }
 
-export function hydrateVariableStoreState(params: {
+export function hydrateTokenStoreState(params: {
   readonly ySets: Y.Map<Y.Map<unknown>>;
   readonly yModes: Y.Map<Y.Map<unknown>>;
   readonly yCollections: Y.Map<Y.Map<unknown>>;
   readonly yActiveModes: Y.Map<string>;
-  readonly setStates: Map<string, VariableSetState>;
+  readonly setStates: Map<string, TokenSetState>;
   readonly ownershipIndex: NameOwnershipIndex;
-  readonly dependencyIndex: VariableDependencyIndex;
-  readonly previewStore: VariablePreviewStore;
-}): HydratedVariableStoreShadows {
+  readonly dependencyIndex: TokenDependencyIndex;
+  readonly previewStore: TokenPreviewStore;
+}): HydratedTokenStoreShadows {
   const { ySets, yModes, yCollections, yActiveModes, setStates } = params;
   const { ownershipIndex, dependencyIndex, previewStore } = params;
 
-  let setSnapshots = emptyPersistentOrderedMap<string, MaterializedVariableSet>();
-  let modeShadow = emptyPersistentOrderedMap<string, VariableMode>();
-  let collectionShadow = emptyPersistentOrderedMap<string, VariableCollection>();
+  let setSnapshots = emptyPersistentOrderedMap<string, MaterializedTokenSet>();
+  let modeShadow = emptyPersistentOrderedMap<string, Theme>();
+  let collectionShadow = emptyPersistentOrderedMap<string, ThemeGroup>();
 
   ySets.forEach((yMap, id) => {
     const state = rebuildSetState(yMap, id);
     setStates.set(id, state);
-    setSnapshots = setSnapshots.withEntry(id, materializeVariableSet(state));
+    setSnapshots = setSnapshots.withEntry(id, materializeTokenSet(state));
   });
   yModes.forEach((yMap, id) => {
     modeShadow = modeShadow.withEntry(id, rebuildModeShadow(yMap, id));
@@ -72,7 +72,7 @@ export function hydrateVariableStoreState(params: {
   ownershipIndex.rebuildCollections(collectionShadow);
   dependencyIndex.rebuild(
     [...setStates.values()].flatMap((state) =>
-      [...state.variables.values()].map((variable) => previewStore.getEffective(variable)),
+      [...state.tokens.values()].map((token) => previewStore.getEffective(token)),
     ),
   );
 

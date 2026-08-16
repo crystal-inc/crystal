@@ -188,7 +188,7 @@ export function RenderCoreEngineSpikeScreen() {
         subs.add(cb);
         return () => subs.delete(cb);
       },
-      getVariableStore: () => null,
+      getTokenStore: () => null,
     };
 
     void (async () => {

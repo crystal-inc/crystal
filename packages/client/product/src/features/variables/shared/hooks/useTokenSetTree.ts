@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   useOrderedSets,
   useSetOrder,
-  useVariableActions,
+  useTokenActions,
 } from '@/features/editor/core/variables';
 import { useSetsDrag } from './useSetsDrag';
 import { buildSetsTree, type SetsTreeNode } from '../setsTree';
@@ -32,7 +32,7 @@ export function useTokenSetTree({
 }: UseTokenSetTreeOptions = {}) {
   const orderedSets = useOrderedSets();
   const setOrder = useSetOrder();
-  const { reorderVariableSets } = useVariableActions();
+  const { reorderTokenSets } = useTokenActions();
 
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -43,10 +43,10 @@ export function useTokenSetTree({
   const reorder = useCallback(
     (next: string[]) => {
       void runNotifiedAction('reorder Token Sets', () =>
-        reorderVariableSets(next),
+        reorderTokenSets(next),
       );
     },
-    [reorderVariableSets],
+    [reorderTokenSets],
   );
 
   // Fresh-order getter for the drag-end commit. No ref/identity-stability

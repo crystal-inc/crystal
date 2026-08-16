@@ -1,8 +1,8 @@
 import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import {
-  compatibleTargetsForVariable,
-  defaultTargetsForVariable,
+  compatibleTargetsForToken,
+  defaultTargetsForToken,
 } from '../../src/variables/apply';
 import { createNode } from '../../src/nodes/factory';
 import { DEFAULT_LAYOUT_CONFIG } from '../../src/layout/defaults';
@@ -10,7 +10,7 @@ import { DEFAULT_LAYOUT_CONFIG } from '../../src/layout/defaults';
 // Default-target coverage lives in `./defaultTargets.test.ts` — that file
 // owns the single source of truth for left-click apply behaviour.
 
-describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
+describe('compatibleTargetsForToken — Phase 3 expansions', () => {
   it.each(['number', 'dimension'] as const)(
     '%s preserves Width as its default application target',
     (type) => {
@@ -18,7 +18,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
         transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
       });
 
-      expect(defaultTargetsForVariable(rect, type)).toEqual([
+      expect(defaultTargetsForToken(rect, type)).toEqual([
         { kind: 'transform', field: 'width' },
       ]);
     },
@@ -46,7 +46,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
         ],
       };
 
-      const targets = compatibleTargetsForVariable(rect, 'number').filter(
+      const targets = compatibleTargetsForToken(rect, 'number').filter(
         (target) => target.kind === 'effect',
       );
       expect(targets.map(({ field }) => field)).toEqual(expectedFields);
@@ -74,7 +74,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
       },
     });
 
-    expect(compatibleTargetsForVariable(rect, 'color')).toEqual([]);
+    expect(compatibleTargetsForToken(rect, 'color')).toEqual([]);
   });
 
   it.each([
@@ -99,7 +99,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
         ],
       };
 
-      const targets = compatibleTargetsForVariable(rect, 'color').filter(
+      const targets = compatibleTargetsForToken(rect, 'color').filter(
         (target) => target.kind === 'effect',
       );
       expect(targets.map(({ field }) => field)).toEqual(expectedFields);
@@ -110,7 +110,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    expect(compatibleTargetsForVariable(rect, 'boolean')).toEqual([
+    expect(compatibleTargetsForToken(rect, 'boolean')).toEqual([
       { kind: 'appearance-visibility' },
     ]);
   });
@@ -122,10 +122,10 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    expect(compatibleTargetsForVariable(text, 'boolean')).toEqual([
+    expect(compatibleTargetsForToken(text, 'boolean')).toEqual([
       { kind: 'appearance-visibility' },
     ]);
-    expect(compatibleTargetsForVariable(frame, 'boolean')).toEqual([
+    expect(compatibleTargetsForToken(frame, 'boolean')).toEqual([
       { kind: 'appearance-visibility' },
     ]);
   });
@@ -135,7 +135,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    const targets = compatibleTargetsForVariable(rect, 'borderRadius');
+    const targets = compatibleTargetsForToken(rect, 'borderRadius');
     expect(targets).toEqual([
       { kind: 'cornerRadius', field: 'all' },
       { kind: 'cornerRadius', field: 'topLeft' },
@@ -149,7 +149,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
     const ellipse = createNode('ellipse', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    expect(compatibleTargetsForVariable(ellipse, 'borderRadius')).toEqual([]);
+    expect(compatibleTargetsForToken(ellipse, 'borderRadius')).toEqual([]);
   });
 
   // 3.3
@@ -158,7 +158,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       children: { clipContent: true, layout: { ...DEFAULT_LAYOUT_CONFIG } },
     });
-    expect(compatibleTargetsForVariable(frame, 'spacing')).toEqual([
+    expect(compatibleTargetsForToken(frame, 'spacing')).toEqual([
       { kind: 'layout', field: 'gap' },
       { kind: 'layout', field: 'paddingTop' },
       { kind: 'layout', field: 'paddingRight' },
@@ -173,7 +173,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    expect(compatibleTargetsForVariable(frame, 'spacing')).toEqual([
+    expect(compatibleTargetsForToken(frame, 'spacing')).toEqual([
       { kind: 'transform', field: 'x' },
       { kind: 'transform', field: 'y' },
     ]);
@@ -183,7 +183,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    expect(compatibleTargetsForVariable(rect, 'spacing')).toEqual([
+    expect(compatibleTargetsForToken(rect, 'spacing')).toEqual([
       { kind: 'transform', field: 'x' },
       { kind: 'transform', field: 'y' },
     ]);
@@ -194,7 +194,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
     const text = createNode('text', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    expect(compatibleTargetsForVariable(text, 'string')).toEqual([
+    expect(compatibleTargetsForToken(text, 'string')).toEqual([
       { kind: 'text', field: 'content' },
     ]);
   });
@@ -203,7 +203,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    expect(compatibleTargetsForVariable(rect, 'string')).toEqual([]);
+    expect(compatibleTargetsForToken(rect, 'string')).toEqual([]);
   });
 
   // 3.5
@@ -211,7 +211,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    const targets = compatibleTargetsForVariable(rect, 'dimension');
+    const targets = compatibleTargetsForToken(rect, 'dimension');
     expect(targets).toContainEqual({ kind: 'transform', field: 'width' });
     expect(targets).toContainEqual({ kind: 'transform', field: 'height' });
     expect(targets).toContainEqual({ kind: 'cornerRadius', field: 'all' });
@@ -241,7 +241,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    const targets = compatibleTargetsForVariable(rect, 'dimension');
+    const targets = compatibleTargetsForToken(rect, 'dimension');
     expect(targets).not.toContainEqual({ kind: 'layout', field: 'gap' });
     expect(targets).not.toContainEqual({ kind: 'layout', field: 'paddingTop' });
   });
@@ -251,7 +251,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       children: { clipContent: true, layout: { ...DEFAULT_LAYOUT_CONFIG } },
     });
-    const targets = compatibleTargetsForVariable(frame, 'dimension');
+    const targets = compatibleTargetsForToken(frame, 'dimension');
     expect(targets).toContainEqual({ kind: 'layout', field: 'gap' });
     expect(targets).toContainEqual({ kind: 'layout', field: 'paddingTop' });
     expect(targets).toContainEqual({ kind: 'layout', field: 'paddingRight' });
@@ -263,7 +263,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
     const ellipse = createNode('ellipse', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    const targets = compatibleTargetsForVariable(ellipse, 'dimension');
+    const targets = compatibleTargetsForToken(ellipse, 'dimension');
     expect(targets).not.toContainEqual({ kind: 'cornerRadius', field: 'all' });
   });
 
@@ -283,7 +283,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
         ],
       },
     });
-    const targets = compatibleTargetsForVariable(rect, 'dimension');
+    const targets = compatibleTargetsForToken(rect, 'dimension');
     expect(targets).toContainEqual({
       kind: 'stroke',
       strokeKey: 'stroke-1',
@@ -306,7 +306,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
         ],
       },
     });
-    const targets = compatibleTargetsForVariable(rect, 'dimension');
+    const targets = compatibleTargetsForToken(rect, 'dimension');
     expect(targets).toContainEqual({
       kind: 'effect',
       effectKey: 'effect-bg',
@@ -320,8 +320,8 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    const dim = compatibleTargetsForVariable(rect, 'dimension');
-    const num = compatibleTargetsForVariable(rect, 'number');
+    const dim = compatibleTargetsForToken(rect, 'dimension');
+    const num = compatibleTargetsForToken(rect, 'number');
     for (const target of dim) expect(num).toContainEqual(target);
     expect(num).toContainEqual({ kind: 'appearance', field: 'opacity' });
     expect(num).toContainEqual({ kind: 'transform', field: 'rotation' });
@@ -332,7 +332,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       children: { clipContent: true, layout: { ...DEFAULT_LAYOUT_CONFIG } },
     });
-    const targets = compatibleTargetsForVariable(frame, 'number');
+    const targets = compatibleTargetsForToken(frame, 'number');
     expect(targets).toContainEqual({ kind: 'layout', field: 'gap' });
     expect(targets).toContainEqual({ kind: 'transform', field: 'rotation' });
   });

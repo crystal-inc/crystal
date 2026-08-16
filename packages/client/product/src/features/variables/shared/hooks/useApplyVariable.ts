@@ -2,9 +2,9 @@ import { useCallback } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import {
   asPureReference,
-  defaultTargetsForVariable,
+  defaultTargetsForToken,
   type BindingTarget,
-  type VariableType,
+  type TokenType,
 } from '@repo/engine/variables';
 import {
   compositePropertySourceTargetForToken,
@@ -15,10 +15,10 @@ import {
 import { setPropertySource } from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
-  applyVariable,
-  removeVariable,
-  isVariableApplied,
-  canApplyVariable,
+  applyToken,
+  removeToken,
+  isTokenApplied,
+  canApplyToken,
 } from '@/features/editor/core/operations/values';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useScenePageId, useSelectedIds } from '@/features/editor/core/hooks';
@@ -34,7 +34,7 @@ export interface ApplyResult {
 
 export interface ApplyOptions {
   /**
-   * Override the default binding target for atomic variable types. Ignored
+   * Override the default binding target for atomic token types. Ignored
    * for composite types (typography, border, boxShadow), which fan out to
    * fixed sub-field targets. Use to surface an "Apply as..." submenu where
    * the user picks a specific fill/stroke/etc. on a node with several.
@@ -44,33 +44,33 @@ export interface ApplyOptions {
   targets?: readonly BindingTarget[];
 }
 
-function hasCompositeSource(node: BaseNode, variablePath: string): boolean {
+function hasCompositeSource(node: BaseNode, tokenPath: string): boolean {
   return Object.values(node.components.valueSources?.sources ?? {}).some(
     (entry) =>
       entry.subField !== undefined &&
-      asPureReference(entry.source) === variablePath,
+      asPureReference(entry.source) === tokenPath,
   );
 }
 
 /**
- * Apply a variable to every selected node whose shape accepts it.
+ * Apply a token to every selected node whose shape accepts it.
  *
- * Routes through the unified `applyVariable` entry point — atomic vs
+ * Routes through the unified `applyToken` entry point — atomic vs
  * composite dispatch is internal. Toggle semantics:
- *  - If every applicable node is already bound to this variable → unbind
+ *  - If every applicable node is already bound to this token → unbind
  *    all (composite: removes every sub-binding).
  *  - Otherwise → bind every applicable node that isn't yet bound.
  *
  * Returns counts for toast display. Returns `{ applied: 0, ... }` when no
  * selection or no compatible nodes exist (caller can show a hint).
  */
-export function useApplyVariable() {
+export function useApplyToken() {
   const selectedIds = useSelectedIds();
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
   return useCallback(
     async (
-      variable: { name: string; type: VariableType },
+      token: { name: string; type: TokenType },
       opts?: ApplyOptions,
     ): Promise<ApplyResult> => {
       const ids = Array.from(selectedIds);
@@ -79,7 +79,7 @@ export function useApplyVariable() {
 
       const graph = requireGraph();
 
-      // Filter the selection to nodes that can carry this variable.
+      // Filter the selection to nodes that can carry this token.
       // For atomic types: a default target (or override) must exist.
       // For composite types: the per-type plan must be non-empty (e.g.
       // typography needs a text node, border needs at least one stroke).
@@ -96,12 +96,12 @@ export function useApplyVariable() {
         const node = graph.getNode(nodeId);
         if (!node) continue;
         const compositeTarget = compositePropertySourceTargetForToken(
-          variable.type,
+          token.type,
         );
         if (compositeTarget !== null) {
           if (
             nodeAcceptsCompositePropertySource(node, compositeTarget) ||
-            hasCompositeSource(node, variable.name)
+            hasCompositeSource(node, token.name)
           ) {
             applicable.push({
               nodeId,
@@ -114,7 +114,7 @@ export function useApplyVariable() {
         }
         if (opts?.targets) {
           const targets = opts.targets.filter((target) =>
-            canApplyVariable(nodeId, variable, { target }),
+            canApplyToken(nodeId, token, { target }),
           );
           if (targets.length > 0) {
             applicable.push({
@@ -127,7 +127,7 @@ export function useApplyVariable() {
           continue;
         }
         const targetOverride = explicitTarget?.(node);
-        if (canApplyVariable(nodeId, variable, { target: targetOverride })) {
+        if (canApplyToken(nodeId, token, { target: targetOverride })) {
           applicable.push({
             nodeId,
             targetOverride,
@@ -138,8 +138,8 @@ export function useApplyVariable() {
       }
 
       if (applicable.length === 0) {
-        // The product-wide toast host surfaces variable-application feedback.
-        notify(`No selected layer accepts “${variable.name}”`);
+        // The product-wide toast host surfaces token-application feedback.
+        notify(`No selected layer accepts “${token.name}”`);
         return {
           applied: 0,
           skipped: ids.length,
@@ -153,13 +153,13 @@ export function useApplyVariable() {
         applicable.every(({ nodeId, targetOverride, propertyTargets }) => {
           const node = graph.getNode(nodeId);
           return propertyTargets?.some((target) => target.kind === 'composite')
-            ? node !== undefined && hasCompositeSource(node, variable.name)
-            : isVariableApplied(nodeId, variable, { target: targetOverride });
+            ? node !== undefined && hasCompositeSource(node, token.name)
+            : isTokenApplied(nodeId, token, { target: targetOverride });
         });
 
       const label = allBound
-        ? `Unbind ${variable.name}`
-        : `Apply ${variable.name}`;
+        ? `Unbind ${token.name}`
+        : `Apply ${token.name}`;
       let outcome: { succeeded: Set<string>; errors: string[] };
       try {
         outcome = await runWorkspaceAction(doc, label, (mutation) => {
@@ -177,7 +177,7 @@ export function useApplyVariable() {
               (targetOverride
                 ? [targetOverride]
                 : node
-                  ? defaultTargetsForVariable(node, variable.type)
+                  ? defaultTargetsForToken(node, token.type)
                   : []);
             const propertyTargets =
               preparedPropertyTargets ?? targets.filter(isPropertySourceTarget);
@@ -193,7 +193,7 @@ export function useApplyVariable() {
                   pageId,
                   sceneTarget: { kind: 'node', nodeId },
                   bindingTarget: target,
-                  authoredSource: allBound ? null : `{${variable.name}}`,
+                  authoredSource: allBound ? null : `{${token.name}}`,
                 });
                 if (result.ok) {
                   succeeded.add(nodeId);
@@ -204,11 +204,11 @@ export function useApplyVariable() {
               continue;
             }
             const changed = allBound
-              ? removeVariable(nodeId, variable, { target: targetOverride })
-              : applyVariable(
+              ? removeToken(nodeId, token, { target: targetOverride })
+              : applyToken(
                   nodeId,
-                  variable,
-                  { variableStore: doc.variableStore },
+                  token,
+                  { tokenStore: doc.tokenStore },
                   { target: targetOverride },
                 );
             if (changed) succeeded.add(nodeId);
@@ -243,8 +243,8 @@ export function useApplyVariable() {
       const layers = `${n} layer${n === 1 ? '' : 's'}`;
       notify(
         allBound
-          ? `Removed “${variable.name}” from ${layers}`
-          : `Applied “${variable.name}” to ${layers}`,
+          ? `Removed “${token.name}” from ${layers}`
+          : `Applied “${token.name}” to ${layers}`,
       );
 
       return {

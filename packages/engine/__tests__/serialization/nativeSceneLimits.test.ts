@@ -308,7 +308,7 @@ describe('native scene locked limit boundaries', () => {
     ).toThrow(/groups/i);
   });
 
-  it('deterministically reaches active-mode and variables-per-set limits', () => {
+  it('deterministically reaches active-mode and tokens-per-set limits', () => {
     const atLimitCount = NATIVE_SCENE_RESOURCE_LIMITS.maxActiveThemes;
     const modes = Array.from({ length: atLimitCount }, (_unused, index) => ({
       id: `mode-${index}`,
@@ -350,13 +350,13 @@ describe('native scene locked limit boundaries', () => {
       ),
     ).toThrow(/active/i);
 
-    const variables = Object.fromEntries(
+    const tokens = Object.fromEntries(
       Array.from(
         { length: NATIVE_SCENE_RESOURCE_LIMITS.maxTokensPerSet + 1 },
         (_unused, index) => [
-          `variable-${index}`,
+          `token-${index}`,
           {
-            name: `Variable ${index}`,
+            name: `Token ${index}`,
             type: 'string' as const,
             value: { type: 'string' as const, source: 'value' },
           },
@@ -371,7 +371,7 @@ describe('native scene locked limit boundaries', () => {
               id: 'set',
               name: 'Set',
               tokens: Object.fromEntries(
-                Object.entries(variables).slice(0, -1),
+                Object.entries(tokens).slice(0, -1),
               ),
             },
           ],
@@ -381,7 +381,7 @@ describe('native scene locked limit boundaries', () => {
     expect(() =>
       createNativeSceneResourceBundle(
         emptyResources({
-          tokenSets: [{ id: 'set', name: 'Set', tokens: variables }],
+          tokenSets: [{ id: 'set', name: 'Set', tokens: tokens }],
         }),
       ),
     ).toThrow(/tokens/i);

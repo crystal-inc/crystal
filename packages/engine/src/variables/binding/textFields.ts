@@ -1,4 +1,4 @@
-import type { VariableType } from '../types';
+import type { TokenType } from '../types';
 
 /**
  * Discriminator for fields whose value type is a tagged union with a `unit`
@@ -10,10 +10,10 @@ export type UnitKind = 'auto' | 'px' | 'percent';
 /**
  * Single source of truth for `text` binding fields. Every other text-field
  * projection in this package (the `TextField` literal union, the
- * expected-type lookup, the inverse variable-type → field lookup, the
+ * expected-type lookup, the inverse token-type → field lookup, the
  * `TYPOGRAPHY_FIELDS` composite-binding fanout) is derived from this table.
  *
- *  - `variableType`: variable type a binding to this field must have.
+ *  - `tokenType`: token type a binding to this field must have.
  *  - `inTypography`: whether composite `typography` binding fans out to this
  *    field. (`content` is excluded — string text content isn't part of a
  *    typography token.)
@@ -29,56 +29,56 @@ export type UnitKind = 'auto' | 'px' | 'percent';
  *
  * @example
  * TEXT_FIELD_SCHEMA = {
- *   fontSize: { variableType: 'fontSize', inTypography: true, storage: 'mark' },
- *   content:  { variableType: 'string',   inTypography: false, storage: 'content' },
+ *   fontSize: { tokenType: 'fontSize', inTypography: true, storage: 'mark' },
+ *   content:  { tokenType: 'string',   inTypography: false, storage: 'content' },
  *   // ...
  * }
  */
 export const TEXT_FIELD_SCHEMA = {
-  fontSize: { variableType: 'fontSize', inTypography: true, storage: 'mark' },
+  fontSize: { tokenType: 'fontSize', inTypography: true, storage: 'mark' },
   fontFamily: {
-    variableType: 'fontFamily',
+    tokenType: 'fontFamily',
     inTypography: true,
     storage: 'mark',
   },
   fontWeight: {
-    variableType: 'fontWeight',
+    tokenType: 'fontWeight',
     inTypography: true,
     storage: 'mark',
   },
   lineHeight: {
-    variableType: 'lineHeight',
+    tokenType: 'lineHeight',
     inTypography: true,
     storage: 'mark',
     units: ['auto', 'px', 'percent'] as const,
   },
   letterSpacing: {
-    variableType: 'letterSpacing',
+    tokenType: 'letterSpacing',
     inTypography: true,
     storage: 'mark',
     units: ['px', 'percent'] as const,
   },
   paragraphSpacing: {
-    variableType: 'paragraphSpacing',
+    tokenType: 'paragraphSpacing',
     inTypography: true,
     storage: 'paragraph-attr',
   },
   paragraphIndent: {
-    variableType: 'paragraphIndent',
+    tokenType: 'paragraphIndent',
     inTypography: true,
     storage: 'paragraph-attr',
   },
-  textCase: { variableType: 'textCase', inTypography: true, storage: 'mark' },
+  textCase: { tokenType: 'textCase', inTypography: true, storage: 'mark' },
   textDecoration: {
-    variableType: 'textDecoration',
+    tokenType: 'textDecoration',
     inTypography: true,
     storage: 'mark',
   },
-  content: { variableType: 'string', inTypography: false, storage: 'content' },
+  content: { tokenType: 'string', inTypography: false, storage: 'content' },
 } as const satisfies Record<
   string,
   {
-    variableType: VariableType;
+    tokenType: TokenType;
     inTypography: boolean;
     storage: 'mark' | 'paragraph-attr' | 'container' | 'content';
     units?: readonly UnitKind[];
@@ -92,7 +92,7 @@ const SCHEMA_ENTRIES = Object.entries(TEXT_FIELD_SCHEMA) as ReadonlyArray<
 >;
 
 /**
- * field → variable type the binding requires.
+ * field → token type the binding requires.
  *
  * @example
  * EXPECTED_TYPE_FOR_TEXT_FIELD = {
@@ -102,35 +102,35 @@ const SCHEMA_ENTRIES = Object.entries(TEXT_FIELD_SCHEMA) as ReadonlyArray<
  * }
  */
 export const EXPECTED_TYPE_FOR_TEXT_FIELD: Readonly<
-  Record<TextField, VariableType>
+  Record<TextField, TokenType>
 > = Object.fromEntries(
-  SCHEMA_ENTRIES.map(([field, meta]) => [field, meta.variableType]),
-) as Record<TextField, VariableType>;
+  SCHEMA_ENTRIES.map(([field, meta]) => [field, meta.tokenType]),
+) as Record<TextField, TokenType>;
 
 /**
- * Inverse lookup: variable type → text field that accepts it. Only typography
- * fields participate — `content` (variableType `string`) is intentionally
- * absent so generic string variables don't auto-bind to text content via the
+ * Inverse lookup: token type → text field that accepts it. Only typography
+ * fields participate — `content` (tokenType `string`) is intentionally
+ * absent so generic string tokens don't auto-bind to text content via the
  * "Apply as…" heuristic.
  *
  * @example
- * TEXT_FIELD_FOR_VARIABLE_TYPE = {
+ * TEXT_FIELD_FOR_TOKEN_TYPE = {
  *   fontSize:    'fontSize',
  *   lineHeight:  'lineHeight',
  *   // ...
  *   // string is intentionally absent.
  * }
  */
-export const TEXT_FIELD_FOR_VARIABLE_TYPE: Readonly<
-  Partial<Record<VariableType, TextField>>
+export const TEXT_FIELD_FOR_TOKEN_TYPE: Readonly<
+  Partial<Record<TokenType, TextField>>
 > = Object.fromEntries(
   SCHEMA_ENTRIES.filter(([, meta]) => meta.inTypography).map(
-    ([field, meta]) => [meta.variableType, field],
+    ([field, meta]) => [meta.tokenType, field],
   ),
 );
 
 /**
- * Sub-fields a composite `typography` variable fans out to.
+ * Sub-fields a composite `typography` token fans out to.
  *
  * @example
  * TYPOGRAPHY_FIELDS = [

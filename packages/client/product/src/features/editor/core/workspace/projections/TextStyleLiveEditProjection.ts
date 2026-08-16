@@ -34,7 +34,7 @@ export interface TextStyleLiveEditIntent {
   readonly scope: TextStyleScope;
   readonly markName: string;
   readonly value: unknown;
-  readonly variableRef?: string | null;
+  readonly tokenRef?: string | null;
   readonly detachValueSource?: {
     readonly nodeId: string;
     readonly target: BindingTarget;
@@ -144,7 +144,7 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
             plan.intent.markName,
             structuredClone(plan.intent.value),
             {
-              variableRef: plan.intent.variableRef ?? null,
+              tokenRef: plan.intent.tokenRef ?? null,
               ...(range ? { range } : {}),
             },
           );
@@ -209,7 +209,7 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
       const fragment = cloneTextDocFragment(base.components.text.doc);
       const range = this.resolvePreviewRange(canonical.components.text.doc, intent);
       applyMarkToYFragment(fragment, intent.markName, structuredClone(intent.value), {
-        variableRef: intent.variableRef ?? null,
+        tokenRef: intent.tokenRef ?? null,
         ...(range ? { range } : {}),
       });
       patches.set(nodeId, {

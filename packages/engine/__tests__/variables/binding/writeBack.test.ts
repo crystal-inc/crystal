@@ -4,15 +4,15 @@ import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { writeResolvedValue, resolveAndWriteSource } from '../../../src/variables/binding/writeBack';
 import type { SceneGraph } from '../../../src/scene';
-import { createStandaloneSceneGraph, createStandaloneVariableStore } from '../../../src/testing';
+import { createStandaloneSceneGraph, createStandaloneTokenStore } from '../../../src/testing';
 import { createNode } from '../../../src/nodes/factory';
 
 import { DEFAULT_LAYOUT_CONFIG } from '../../../src/layout/defaults';
 import { type Fill, type Stroke, type Effect, type RGBA } from '@repo/paint';
 import type { ParsedLiteral } from '../../../src/variables/source/literalParsers';
 import { textSchema } from '../../../src/nodes/text/schema';
-import { parseVariableId } from '../../../src/variables/identity';
-import type { Variable, ColorModifier } from '../../../src/variables/types';
+import { parseTokenId } from '../../../src/variables/identity';
+import type { Token, ColorModifier } from '../../../src/variables/types';
 
 /**
  * The Yjs-backed `SceneGraph` only serialises array collections
@@ -635,7 +635,7 @@ function addTextNode(graph: SceneGraph, withContent = false): string {
 }
 
 describe('writeResolvedValue — text targets', () => {
-  it('writes fontSize value and variableRef to text marks', () => {
+  it('writes fontSize value and tokenRef to text marks', () => {
     const graph = createStandaloneSceneGraph();
     // Seed a text run so addMark actually has content to stamp.
     const id = addTextNode(graph, true);
@@ -654,7 +654,7 @@ describe('writeResolvedValue — text targets', () => {
     const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
 
     // Walk the PM JSON to find the text run and confirm the fontSize mark was applied
-    // with the correct value and variableRef.
+    // with the correct value and tokenRef.
     const paragraph = json.content?.[0];
     const textRun = paragraph?.content?.[0];
     expect(textRun?.text).toBe('Hello');
@@ -663,10 +663,10 @@ describe('writeResolvedValue — text targets', () => {
     );
     expect(fontSizeMark).toBeDefined();
     expect(fontSizeMark?.attrs?.value).toBe(24);
-    expect(fontSizeMark?.attrs?.variableRef).toBe('var.headline.size');
+    expect(fontSizeMark?.attrs?.tokenRef).toBe('var.headline.size');
   });
 
-  it('clamps an out-of-range bound fontSize and keeps its variableRef', () => {
+  it('clamps an out-of-range bound fontSize and keeps its tokenRef', () => {
     const graph = createStandaloneSceneGraph();
     const id = addTextNode(graph, true);
 
@@ -687,7 +687,7 @@ describe('writeResolvedValue — text targets', () => {
     );
     expect(fontSizeMark?.attrs).toMatchObject({
       value: 100_000,
-      variableRef: 'var.display.size',
+      tokenRef: 'var.display.size',
     });
   });
 
@@ -713,7 +713,7 @@ describe('writeResolvedValue — text targets', () => {
     );
     expect(textCaseMark).toBeDefined();
     expect(textCaseMark?.attrs?.value).toBe('upper');
-    expect(textCaseMark?.attrs?.variableRef).toBe('var.case');
+    expect(textCaseMark?.attrs?.tokenRef).toBe('var.case');
 
     // The retired textTransform mark must NOT appear.
     const textTransformMark = textRun?.marks?.find(
@@ -890,7 +890,7 @@ describe('resolveAndWriteSource', () => {
       const id = addRect(graph, {
         fills: [{ paint: { type: 'solid', color: BLACK }, opacity: 1, visible: true, referenceId: 'f1' }],
       });
-      const context = new Map<string, Variable>([
+      const context = new Map<string, Token>([
         [
           'base',
           {
@@ -956,9 +956,9 @@ describe('resolveAndWriteSource', () => {
       const graph = createStandaloneSceneGraph();
       const id = addTextNode(graph, true);
 
-      const store = createStandaloneVariableStore();
-      store.addSet({ id: 's', name: 'Set', variables: {} });
-      const typographyVar: Variable = {
+      const store = createStandaloneTokenStore();
+      store.addSet({ id: 's', name: 'Set', tokens: {} });
+      const typographyVar: Token = {
         name: 'Body',
         type: 'typography',
         value: {
@@ -972,10 +972,10 @@ describe('resolveAndWriteSource', () => {
           },
         },
       };
-      const variableId = parseVariableId('var-type-body');
-      store.setVariable('s', variableId, {
+      const tokenId = parseTokenId('var-type-body');
+      store.setToken('s', tokenId, {
         ...typographyVar,
-        id: variableId,
+        id: tokenId,
         setId: 's',
         path: 'type.body',
       });

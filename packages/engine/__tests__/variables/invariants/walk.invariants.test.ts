@@ -11,17 +11,17 @@ import { describe, expect } from 'vitest';
 import { it } from '@fast-check/vitest';
 import { forEachSource, mapSources } from '../../../src/variables/walk';
 import { hasSource, hasParts } from '../../../src/variables/predicates';
-import { arbAnyVariableValue } from './_arbitraries';
+import { arbTokenValue } from './_arbitraries';
 
 describe('walk invariants', () => {
-  it.prop([arbAnyVariableValue])(
+  it.prop([arbTokenValue])(
     'mapSources(v, identity) returns the same reference',
     (v) => {
       expect(mapSources(v, (s) => s)).toBe(v);
     },
   );
 
-  it.prop([arbAnyVariableValue])(
+  it.prop([arbTokenValue])(
     'mapSources is deterministic',
     (v) => {
       const t = (s: string) => s + '!';
@@ -29,7 +29,7 @@ describe('walk invariants', () => {
     },
   );
 
-  it.prop([arbAnyVariableValue])(
+  it.prop([arbTokenValue])(
     'forEachSource and mapSources visit the same source strings',
     (v) => {
       const visitedByWalk: string[] = [];
@@ -45,7 +45,7 @@ describe('walk invariants', () => {
     },
   );
 
-  it.prop([arbAnyVariableValue])(
+  it.prop([arbTokenValue])(
     'mapSources composition: mapSources(mapSources(v, f), g) collects f∘g',
     (v) => {
       // After applying f then g, every collected source should be g(f(orig))
@@ -63,7 +63,7 @@ describe('walk invariants', () => {
     },
   );
 
-  it.prop([arbAnyVariableValue])(
+  it.prop([arbTokenValue])(
     'hasSource and hasParts are mutually exclusive',
     (v) => {
       const s = hasSource(v);

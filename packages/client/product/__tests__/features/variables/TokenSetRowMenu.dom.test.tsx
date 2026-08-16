@@ -12,10 +12,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { VariablesSpace } from '@/features/variables/space';
-import { VariablesView } from '@/features/variables/panel';
+import { TokensSpace } from '@/features/variables/space';
+import { TokensView } from '@/features/variables/panel';
 import { renderWithDoc } from '../../_test-utils';
-import { setTestVariable } from '../../_variableTestUtils';
+import { setTestToken } from '../../_variableTestUtils';
 
 afterEach(cleanup);
 
@@ -29,9 +29,9 @@ const SET_ROW_COMMANDS = [
 ];
 
 function seedTwoSets(doc: WorkspaceDoc) {
-  doc.variableStore.addSet({ id: 'core', name: 'core', variables: {} });
-  doc.variableStore.addSet({ id: 'brand', name: 'brand', variables: {} });
-  setTestVariable(doc.variableStore, 'core', 'color.brand', {
+  doc.tokenStore.addSet({ id: 'core', name: 'core', tokens: {} });
+  doc.tokenStore.addSet({ id: 'brand', name: 'brand', tokens: {} });
+  setTestToken(doc.tokenStore, 'core', 'color.brand', {
     name: 'color.brand',
     type: 'color',
     value: { type: 'color', source: '#ff0000ff' },
@@ -41,11 +41,11 @@ function seedTwoSets(doc: WorkspaceDoc) {
 const SURFACES = [
   {
     name: 'advanced manager',
-    ui: <VariablesSpace />,
+    ui: <TokensSpace />,
   },
   {
     name: 'basic panel',
-    ui: <VariablesView onClose={() => {}} onOpenAdvanced={() => {}} />,
+    ui: <TokensView onClose={() => {}} onOpenAdvanced={() => {}} />,
   },
 ] as const;
 
@@ -84,14 +84,14 @@ describe('the Token Set row menu', () => {
 
     await waitFor(() =>
       expect(
-        [...doc.variableStore.getSets().values()].map((set) => set.name),
+        [...doc.tokenStore.getSets().values()].map((set) => set.name),
       ).toContain('core copy'),
     );
-    const copy = [...doc.variableStore.getSets().values()].find(
+    const copy = [...doc.tokenStore.getSets().values()].find(
       (set) => set.name === 'core copy',
     );
     expect(
-      [...(copy?.variables.values() ?? [])].map((token) => token.path),
+      [...(copy?.tokens.values() ?? [])].map((token) => token.path),
     ).toEqual(['color.brand']);
   });
 
@@ -102,7 +102,7 @@ describe('the Token Set row menu', () => {
   it.each(SURFACES)('lets the last Set be deleted on the $name', async ({ ui }) => {
     const { user, doc } = await renderWithDoc(ui, {
       setup: (doc) => {
-        doc.variableStore.addSet({ id: 'only', name: 'only', variables: {} });
+        doc.tokenStore.addSet({ id: 'only', name: 'only', tokens: {} });
       },
     });
 
@@ -110,6 +110,6 @@ describe('the Token Set row menu', () => {
 
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
 
-    await waitFor(() => expect(doc.variableStore.getSetOrder()).toEqual([]));
+    await waitFor(() => expect(doc.tokenStore.getSetOrder()).toEqual([]));
   });
 });

@@ -1,8 +1,8 @@
-import type { PrimitiveVariableValue } from '@repo/engine/variables';
+import type { PrimitiveTokenValue } from '@repo/engine/variables';
 
 interface Props {
-  value: PrimitiveVariableValue<'boolean'>;
-  onChange: (value: PrimitiveVariableValue<'boolean'>) => void;
+  value: PrimitiveTokenValue<'boolean'>;
+  onChange: (value: PrimitiveTokenValue<'boolean'>) => void;
 }
 
 export function BooleanValueInput({ value, onChange }: Props) {

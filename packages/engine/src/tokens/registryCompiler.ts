@@ -5,8 +5,8 @@ import {
   hardenedParser,
 } from '../variables/source/hardenedParser';
 import { substituteReferences } from '../variables/source/references';
-import { validateVariableValue } from '../variables/validation';
-import type { VariableType } from '../variables/types';
+import { validateTokenValue } from '../variables/validation';
+import type { TokenType } from '../variables/types';
 import {
   TOKEN_PROPERTY_CONTRACTS,
   type CompositePropertySourceDefinition,
@@ -16,7 +16,6 @@ import {
 import type {
   TokenAuthoringSchema,
   TokenStandardMapping,
-  TokenType,
   TokenValue,
   TokenValueFor,
   TokenValueSchema,
@@ -84,7 +83,7 @@ function validateAuthoredSource(
   authoring: TokenAuthoringSchema,
 ): boolean {
   if (isEmptyTokenSource(type, source)) return true;
-  const parsed = parseSource(source, type as VariableType);
+  const parsed = parseSource(source, type as TokenType);
   if (parsed.kind === 'invalid') return false;
   if (parsed.kind === 'reference') {
     return authoring.functions.includes('reference');
@@ -246,7 +245,7 @@ export function tokenValueSourceExpectations(
 
 function contextFreeSourceResolves(type: string, source: string): boolean {
   if (isEmptyTokenSource(type, source)) return true;
-  const parsed = parseSource(source, type as VariableType);
+  const parsed = parseSource(source, type as TokenType);
   if (parsed.kind === 'literal') return true;
   if (parsed.kind !== 'expression') return false;
   return evaluateExpression(parsed.expr, () => undefined) !== undefined;
@@ -278,8 +277,8 @@ export function isValidTokenValue(
   ]),
 ): value is TokenValue {
   if (!hasTokenValueDiscriminator(value)) return false;
-  const structural = validateVariableValue(
-    definition.type as VariableType,
+  const structural = validateTokenValue(
+    definition.type as TokenType,
     value,
   );
   if (!structural.ok) return false;

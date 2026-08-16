@@ -28,7 +28,7 @@ import type {
   TextComponent,
   TransformComponent,
   ValueSourcesComponent,
-  VariableModeOverridesComponent,
+  ThemeOverridesComponent,
   ArrowheadComponent,
 } from '../types';
 import type { InstanceOverridesComponent } from '../../scene/componentIdentity';
@@ -287,7 +287,7 @@ export const NODE_PROPERTY_SCHEMA = {
   valueSources: fields<ValueSourcesComponent>()({
     sources: internal(),
   }),
-  variableModeOverrides: fields<VariableModeOverridesComponent>()({
+  themeOverrides: fields<ThemeOverridesComponent>()({
     overrides: internal(),
   }),
 } as const satisfies ComponentPropertySchemas;

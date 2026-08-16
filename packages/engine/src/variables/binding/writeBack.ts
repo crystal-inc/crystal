@@ -30,8 +30,8 @@ import { asPureReference } from '../source/references';
 import { expectedTypeForTarget } from './scoping';
 import { ensureCollectionReferenceId } from './valueSourceEntries';
 import type {
-  Variable,
-  VariableType,
+  Token,
+  TokenType,
   ColorModifier,
   ResolvedValue,
 } from '../types';
@@ -55,13 +55,13 @@ export type ValueSourceWritePort = Pick<
  * units.
  *
  * ATOMIC sources keep full unit fidelity: a directly-bound
- * `lineHeight`/`letterSpacing` variable (or a literal/expression typed in the
+ * `lineHeight`/`letterSpacing` token (or a literal/expression typed in the
  * panel) reaches here via `resolveAndWriteSource` → `resolveTokenSource`,
  * which preserves the literal's unit, so `'120%'` arrives as
  * `{ unit: '%', value: 120 }` and lands as `{ unit: 'percent', value: 120 }`.
  *
  * KNOWN GAP — composite only: a `lineHeight`/`letterSpacing` PART of a
- * typography composite still flows through `variableStore.resolve` →
+ * typography composite still flows through `tokenStore.resolve` →
  * `literalToResolvedValue` → `narrowDimension` (px-collapse) → a fresh
  * `{ unit: 'px' }` via `resolvedValueToParsedLiteral`, so a composite
  * typography `lineHeight: '120%'` still lands px-normalized (`1.2px`). Closing
@@ -100,7 +100,7 @@ function narrowToTaggedDimension(
   return units.includes('auto') ? { unit: 'auto' } : { unit: 'px', value: 0 };
 }
 /**
- * Write a resolved variable value into the node property addressed by
+ * Write a resolved token value into the node property addressed by
  * `target`.
  *
  * Collection-item lookups (fill/stroke/effect) go through
@@ -125,7 +125,7 @@ export function writeResolvedValue(
   target: BindingTarget,
   literal: ParsedLiteral,
   baseFontSize = 16,
-  variablePath: string | null = null,
+  tokenPath: string | null = null,
 ): void {
   const node = graph.getNode(nodeId);
   if (!node) return;
@@ -314,7 +314,7 @@ export function writeResolvedValue(
       // straight to string|number.
       //
       // Unit fidelity: an ATOMIC source (a `lineHeight`/`letterSpacing`
-      // variable bound directly, or a literal/expression typed in the panel)
+      // token bound directly, or a literal/expression typed in the panel)
       // reaches here via `resolveAndWriteSource` → `resolveTokenSource`, which
       // preserves the literal's unit — so bound `120%` lands as
       // `{ unit:'percent', value:120 }` faithfully.
@@ -344,16 +344,16 @@ export function writeResolvedValue(
       const fragment = node.components.text.doc;
       switch (meta.storage) {
         case 'mark':
-          // Apply uniformly across the whole doc, stamping the variable ref so
+          // Apply uniformly across the whole doc, stamping the token ref so
           // downstream reads (properties panel, future range-binding UI) know
           // this run is bound.
           applyMarkToYFragment(fragment, target.field, fieldValue, {
-            variableRef: variablePath ?? null,
+            tokenRef: tokenPath ?? null,
           });
           break;
         case 'paragraph-attr':
           // Paragraph attrs don't currently track which binding wrote them —
-          // variableRef is intentionally omitted here.
+          // tokenRef is intentionally omitted here.
           applyParagraphAttrToYFragment(fragment, target.field, fieldValue);
           break;
         case 'content':
@@ -423,7 +423,7 @@ export function resolveAndWriteSource(
   nodeId: string,
   target: BindingTarget,
   source: string,
-  context: ReadonlyMap<string, Variable>,
+  context: ReadonlyMap<string, Token>,
   baseFontSize = 16,
   modifier?: ColorModifier,
   subField?: string,
@@ -448,7 +448,7 @@ export function resolveAndWriteSource(
     return true;
   }
 
-  const type = expectedTypeForTarget(target) as VariableType;
+  const type = expectedTypeForTarget(target) as TokenType;
   const ctx = makeEvalContext(context, new Set());
   const pureReference = asPureReference(source);
   let literal = resolvePrimitiveSourceLiteral(

@@ -1,9 +1,9 @@
 import { ChevronDown, ChevronRight, Plus, Trash2 } from '@repo/ui-kit/icons';
-import type { VariableMode, VariableCollection } from '@repo/engine/variables';
+import type { Theme, ThemeGroup } from '@repo/engine/variables';
 
 interface CollectionSectionProps {
-  collection: VariableCollection;
-  modes: ReadonlyMap<string, VariableMode>;
+  collection: ThemeGroup;
+  modes: ReadonlyMap<string, Theme>;
   collapsed: boolean;
   onToggle: () => void;
   onAddMode: () => void;
@@ -41,7 +41,7 @@ export function CollectionSection({
         </button>
       </div>
       {!collapsed &&
-        collection.modeIds.map((modeId) => {
+        collection.themeIds.map((modeId) => {
           const mode = modes.get(modeId);
           if (!mode) return null;
           return (

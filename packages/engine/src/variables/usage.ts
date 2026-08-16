@@ -1,12 +1,12 @@
 import type { BaseNode } from '../nodes/types';
-import type { AnyVariableValue, MaterializedVariableSet } from './types';
+import type { TokenValue, MaterializedTokenSet } from './types';
 import { asPureReference, findReferences } from './source/references';
 import { forEachSource } from './walk';
 import { hasSource, hasParts } from './predicates';
 
 /** Minimal canonical store surface consumed by `computeUsageIndex`. */
-interface VariableStoreLike {
-  getSets(): ReadonlyMap<string, MaterializedVariableSet>;
+interface TokenStoreLike {
+  getSets(): ReadonlyMap<string, MaterializedTokenSet>;
 }
 
 // --- Public types ---
@@ -14,17 +14,17 @@ interface VariableStoreLike {
 export interface UsageLocation {
   // Exactly one of the following is set.
   node?: { pageId: string; nodeId: string; targetKey: string };
-  variable?: { setId: string; path: string; kind: 'reference' | 'expression' | 'composite-field' };
+  token?: { setId: string; path: string; kind: 'reference' | 'expression' | 'composite-field' };
 }
 
 export interface UsageInfo {
   total: number;
   nodes: UsageLocation[];
-  variables: UsageLocation[];
+  tokens: UsageLocation[];
   byCategory: {
     nodeCount: number;
-    variableRefCount: number;
-    variableExpressionCount: number;
+    tokenRefCount: number;
+    tokenExpressionCount: number;
     compositeFieldCount: number;
   };
 }
@@ -32,10 +32,10 @@ export interface UsageInfo {
 // --- Reference extraction ---
 
 /**
- * Extract every variable path referenced by an AnyVariableValue.
+ * Extract every token path referenced by an TokenValue.
  * Walks source strings for references, composite parts, and modifier values.
  */
-export function collectReferencedPaths(value: AnyVariableValue): string[] {
+export function collectReferencedPaths(value: TokenValue): string[] {
   const out: string[] = [];
   forEachSource(value, (src) => out.push(...findReferences(src)));
   return out;
@@ -47,7 +47,7 @@ export function collectReferencedPaths(value: AnyVariableValue): string[] {
  * Classify the top-level kind of a token for usage categorization.
  */
 function classifyTokenKind(
-  value: AnyVariableValue,
+  value: TokenValue,
 ): 'reference' | 'expression' | 'composite-field' {
   if (hasSource(value)) {
     if (asPureReference(value.source) !== null) return 'reference';
@@ -59,16 +59,16 @@ function classifyTokenKind(
 }
 
 /**
- * Walks all nodes in every page of the graph AND all variables in every set
- * of the store, builds a Map keyed by variable path. O(nodes + variables)
+ * Walks all nodes in every page of the graph AND all tokens in every set
+ * of the store, builds a Map keyed by token path. O(nodes + tokens)
  * single pass.
  *
  * The `graph` parameter is optional — when omitted (and `pages` is also
- * omitted), only variable-to-variable usages are counted (useful during
+ * omitted), only token-to-token usages are counted (useful during
  * serialization/import where the graph isn't yet available).
  */
 export function computeUsageIndex(
-  store: VariableStoreLike,
+  store: TokenStoreLike,
   graph?: { getAllNodes(): ReadonlyMap<string, BaseNode> } | null,
   pages?: Iterable<{ id: string; graph: { getAllNodes(): ReadonlyMap<string, BaseNode> } }>,
 ): Map<string, UsageInfo> {
@@ -80,11 +80,11 @@ export function computeUsageIndex(
       info = {
         total: 0,
         nodes: [],
-        variables: [],
+        tokens: [],
         byCategory: {
           nodeCount: 0,
-          variableRefCount: 0,
-          variableExpressionCount: 0,
+          tokenRefCount: 0,
+          tokenExpressionCount: 0,
           compositeFieldCount: 0,
         },
       };
@@ -93,23 +93,23 @@ export function computeUsageIndex(
     return info;
   };
 
-  // 1. Variable-to-variable references (every set)
+  // 1. Token-to-token references (every set)
   for (const set of store.getSets().values()) {
-    for (const variable of set.variables.values()) {
-      const varPath = variable.path ?? variable.name;
-      const referenced = collectReferencedPaths(variable.value);
+    for (const token of set.tokens.values()) {
+      const varPath = token.path ?? token.name;
+      const referenced = collectReferencedPaths(token.value);
       if (referenced.length === 0) continue;
 
-      const kind = classifyTokenKind(variable.value);
+      const kind = classifyTokenKind(token.value);
 
       for (const ref of referenced) {
         if (ref === varPath) continue; // don't count self-refs (cycle)
         const info = ensure(ref);
-        info.variables.push({
-          variable: { setId: set.id, path: varPath, kind },
+        info.tokens.push({
+          token: { setId: set.id, path: varPath, kind },
         });
-        if (kind === 'reference') info.byCategory.variableRefCount++;
-        else if (kind === 'expression') info.byCategory.variableExpressionCount++;
+        if (kind === 'reference') info.byCategory.tokenRefCount++;
+        else if (kind === 'expression') info.byCategory.tokenExpressionCount++;
         else info.byCategory.compositeFieldCount++;
         info.total++;
       }
@@ -122,7 +122,7 @@ export function computeUsageIndex(
       const sources = node.components.valueSources?.sources;
       if (!sources) continue;
       for (const [targetKey, entry] of Object.entries(sources)) {
-        // A source string may reference 0..n variable paths (a pure binding
+        // A source string may reference 0..n token paths (a pure binding
         // references one; an expression may reference several). Record one
         // node-usage per distinct referenced path.
         for (const path of new Set(findReferences(entry.source))) {

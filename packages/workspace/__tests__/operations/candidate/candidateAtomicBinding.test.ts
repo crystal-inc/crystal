@@ -6,7 +6,7 @@ import {
   createCandidateImmutableResourceContext,
 } from '../../../src/operations/candidate/applyCandidateOperations';
 import { WorkspaceTesting } from '../../../src/testing';
-import { candidateNode, EMPTY_CONTEXT, variableSetFromPaths } from './_fixtures';
+import { candidateNode, EMPTY_CONTEXT, tokenSetFromPaths } from './_fixtures';
 
 describe('applyCandidateOperations — canonical atomic Property sources', () => {
   it.each([
@@ -24,8 +24,8 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           name: 'copy', type: 'string' as const,
           value: { type: 'string' as const, source: 'After' },
         };
-        workspace.variableStore.addSet(variableSetFromPaths('existing', 'Existing', { copy: definition }));
-        workspace.variableStore.setTokenSetStatus('existing', manualStatus);
+        workspace.tokenStore.addSet(tokenSetFromPaths('existing', 'Existing', { copy: definition }));
+        workspace.tokenStore.setTokenSetStatus('existing', manualStatus);
         const resources = createCandidateImmutableResourceContext({
           snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
           resources: createNativeSceneResourceBundle({
@@ -41,13 +41,13 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           operations: [
             { kind: 'insertNode', node: candidateNode('copy', 'text') },
             { kind: 'setTextContent', nodeId: 'copy', document: { paragraphs: [{ id: 'p-1', text: 'Before' }] } },
-            { kind: 'createVariableCollection', collection: { id: 'group', name: 'Group' } },
-            { kind: 'addVariableMode', collectionId: 'group', mode: {
+            { kind: 'createThemeGroup', collection: { id: 'group', name: 'Group' } },
+            { kind: 'addTheme', collectionId: 'group', mode: {
               id: 'theme', name: 'Theme', groupId: 'group',
               sets: [{ setId: 'existing', status: themeStatus }],
             } },
-            { kind: 'setActiveVariableMode', collectionId: 'group', modeId: 'theme' },
-            { kind: 'applyVariable', nodeId: 'copy', binding: {
+            { kind: 'setActiveTheme', collectionId: 'group', modeId: 'theme' },
+            { kind: 'applyToken', nodeId: 'copy', binding: {
               setId: 'existing', path: 'copy', target: { kind: 'text', field: 'content' },
             } },
           ],
@@ -73,17 +73,17 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
         operations: [
           { kind: 'insertNode', node: candidateNode('copy', 'text') },
           { kind: 'setTextContent', nodeId: 'copy', document: { paragraphs: [{ id: 'p-1', text: 'Before' }] } },
-          { kind: 'createVariableSet', set: { id: 'set', name: 'Set' } },
-          { kind: 'setVariable', variable: { setId: 'set', path: 'copy', definition: {
+          { kind: 'createTokenSet', set: { id: 'set', name: 'Set' } },
+          { kind: 'setToken', token: { setId: 'set', path: 'copy', definition: {
             name: 'copy', type: 'string', value: { type: 'string', source: 'After' },
           } } },
-          { kind: 'createVariableCollection', collection: { id: 'group', name: 'Group' } },
-          { kind: 'addVariableMode', collectionId: 'group', mode: {
+          { kind: 'createThemeGroup', collection: { id: 'group', name: 'Group' } },
+          { kind: 'addTheme', collectionId: 'group', mode: {
             id: 'theme', name: 'Theme', groupId: 'group',
             sets: [{ setId: 'set', status: 'disabled' }],
           } },
-          { kind: 'setActiveVariableMode', collectionId: 'group', modeId: 'theme' },
-          { kind: 'applyVariable', nodeId: 'copy', binding: {
+          { kind: 'setActiveTheme', collectionId: 'group', modeId: 'theme' },
+          { kind: 'applyToken', nodeId: 'copy', binding: {
             setId: 'set', path: 'copy', target: { kind: 'text', field: 'content' },
           } },
         ],
@@ -109,24 +109,24 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
         operations: [
           { kind: 'insertNode', node: candidateNode('copy', 'text') },
           { kind: 'setTextContent', nodeId: 'copy', document: { paragraphs: [{ id: 'p-1', text: 'Before' }] } },
-          { kind: 'createVariableSet', set: { id: 'base', name: 'Base' } },
-          { kind: 'setVariable', variable: { setId: 'base', path: 'base', definition: {
+          { kind: 'createTokenSet', set: { id: 'base', name: 'Base' } },
+          { kind: 'setToken', token: { setId: 'base', path: 'base', definition: {
             name: 'base', type: 'string', value: { type: 'string', source: 'After' },
           } } },
-          { kind: 'createVariableSet', set: { id: 'consumer', name: 'Consumer' } },
-          { kind: 'setVariable', variable: { setId: 'consumer', path: 'copy', definition: {
+          { kind: 'createTokenSet', set: { id: 'consumer', name: 'Consumer' } },
+          { kind: 'setToken', token: { setId: 'consumer', path: 'copy', definition: {
             name: 'copy', type: 'string', value: { type: 'string', source: '{base}' },
           } } },
-          { kind: 'createVariableCollection', collection: { id: 'group', name: 'Group' } },
-          { kind: 'addVariableMode', collectionId: 'group', mode: {
+          { kind: 'createThemeGroup', collection: { id: 'group', name: 'Group' } },
+          { kind: 'addTheme', collectionId: 'group', mode: {
             id: 'theme', name: 'Theme', groupId: 'group',
             sets: [
               { setId: 'base', status: 'disabled' },
               { setId: 'consumer', status: 'enabled' },
             ],
           } },
-          { kind: 'setActiveVariableMode', collectionId: 'group', modeId: 'theme' },
-          { kind: 'applyVariable', nodeId: 'copy', binding: {
+          { kind: 'setActiveTheme', collectionId: 'group', modeId: 'theme' },
+          { kind: 'applyToken', nodeId: 'copy', binding: {
             setId: 'consumer', path: 'copy', target: { kind: 'text', field: 'content' },
           } },
         ],
@@ -151,24 +151,24 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
         operations: [
           { kind: 'insertNode', node: candidateNode('copy', 'text') },
           { kind: 'setTextContent', nodeId: 'copy', document: { paragraphs: [{ id: 'p-1', text: 'Before' }] } },
-          { kind: 'createVariableSet', set: { id: 'set', name: 'Set' } },
-          { kind: 'setVariable', variable: { setId: 'set', path: 'copy', definition: {
+          { kind: 'createTokenSet', set: { id: 'set', name: 'Set' } },
+          { kind: 'setToken', token: { setId: 'set', path: 'copy', definition: {
             name: 'copy', type: 'string', value: { type: 'string', source: 'After' },
           } } },
-          { kind: 'createVariableCollection', collection: { id: 'group', name: 'Group' } },
-          { kind: 'addVariableMode', collectionId: 'group', mode: {
+          { kind: 'createThemeGroup', collection: { id: 'group', name: 'Group' } },
+          { kind: 'addTheme', collectionId: 'group', mode: {
             id: 'enabled', name: 'Enabled', groupId: 'group',
             sets: [{ setId: 'set', status: 'enabled' }],
           } },
-          { kind: 'addVariableMode', collectionId: 'group', mode: {
+          { kind: 'addTheme', collectionId: 'group', mode: {
             id: 'disabled', name: 'Disabled', groupId: 'group',
             sets: [{ setId: 'set', status: 'disabled' }],
           } },
-          { kind: 'setActiveVariableMode', collectionId: 'group', modeId: 'enabled' },
-          { kind: 'applyVariable', nodeId: 'copy', binding: {
+          { kind: 'setActiveTheme', collectionId: 'group', modeId: 'enabled' },
+          { kind: 'applyToken', nodeId: 'copy', binding: {
             setId: 'set', path: 'copy', target: { kind: 'text', field: 'content' },
           } },
-          { kind: 'setActiveVariableMode', collectionId: 'group', modeId: 'disabled' },
+          { kind: 'setActiveTheme', collectionId: 'group', modeId: 'disabled' },
         ],
       });
 
@@ -199,10 +199,10 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
             nodeId: 'copy',
             document: { paragraphs: [{ id: 'p-1', text: 'Before' }] },
           },
-          { kind: 'createVariableSet', set: { id: 'atomic', name: 'Atomic' } },
+          { kind: 'createTokenSet', set: { id: 'atomic', name: 'Atomic' } },
           {
-            kind: 'setVariable',
-            variable: {
+            kind: 'setToken',
+            token: {
               setId: 'atomic',
               path: 'copy.value',
               definition: {
@@ -213,8 +213,8 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
             },
           },
           {
-            kind: 'setVariable',
-            variable: {
+            kind: 'setToken',
+            token: {
               setId: 'atomic',
               path: 'copy.visible',
               definition: {
@@ -225,7 +225,7 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
             },
           },
           {
-            kind: 'applyVariable',
+            kind: 'applyToken',
             nodeId: 'copy',
             binding: {
               setId: 'atomic',
@@ -234,7 +234,7 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
             },
           },
           {
-            kind: 'applyVariable',
+            kind: 'applyToken',
             nodeId: 'copy',
             binding: {
               setId: 'atomic',

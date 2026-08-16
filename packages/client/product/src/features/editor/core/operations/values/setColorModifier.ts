@@ -1,5 +1,5 @@
 /**
- * Add / edit / remove a structured color modifier on a color — variable-bound
+ * Add / edit / remove a structured color modifier on a color — token-bound
  * OR plain. Plus `setColorBase` to rewrite a modified color's base hex while
  * keeping the modifier.
  *
@@ -9,7 +9,7 @@
  * is the subtle part:
  *
  *  - **Bound color:** `source` is a pure reference (`{brand}`). The modifier
- *    rides on the entry; the base is the resolved variable color.
+ *    rides on the entry; the base is the resolved token color.
  *  - **Plain color:** no entry today — the hex lives directly on the fill paint.
  *    To add a modifier we CREATE an entry `{ source: '<currentHex>', modifier }`
  *    (the hex as a literal color source). The literal resolves via
@@ -41,7 +41,7 @@ import {
   resolveAndWriteSource,
   type BindingTarget,
   type ColorModifier,
-  type Variable,
+  type Token,
 } from '@repo/engine/variables';
 import type { OperationResult } from '@repo/workspace/operations';
 import { requireGraph } from '../../stores/scene';
@@ -71,7 +71,7 @@ export interface SetColorBaseInput {
 }
 
 interface ResolveEnv {
-  context: ReadonlyMap<string, Variable>;
+  context: ReadonlyMap<string, Token>;
   baseFontSize: number;
 }
 
@@ -221,8 +221,8 @@ function readEnv(): ResolveEnv | null {
   const doc = getCurrentDoc();
   if (!doc) return null;
   return {
-    context: doc.variableStore.getFlatContext(),
-    baseFontSize: doc.variableStore.getBaseFontSize(),
+    context: doc.tokenStore.getFlatContext(),
+    baseFontSize: doc.tokenStore.getBaseFontSize(),
   };
 }
 

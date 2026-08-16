@@ -256,15 +256,15 @@ function validatePmMark(value: unknown, label: string): void {
     assertPlainObject(value.attrs, `${label}.attrs`);
     assertExactKeys(
       value.attrs,
-      new Set(['value', 'variableRef']),
+      new Set(['value', 'tokenRef']),
       `${label}.attrs`,
     );
     if (
-      value.attrs.variableRef !== undefined &&
-      value.attrs.variableRef !== null &&
-      typeof value.attrs.variableRef !== 'string'
+      value.attrs.tokenRef !== undefined &&
+      value.attrs.tokenRef !== null &&
+      typeof value.attrs.tokenRef !== 'string'
     ) {
-      throw new Error(`${label}.attrs.variableRef is invalid`);
+      throw new Error(`${label}.attrs.tokenRef is invalid`);
     }
     validatePmMarkValue(value.type, value.attrs.value, `${label}.attrs.value`);
   }

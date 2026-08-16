@@ -29,7 +29,7 @@ import type {
   TextComponent,
   ValueSource,
   ValueSourcesComponent,
-  VariableModeOverridesComponent,
+  ThemeOverridesComponent,
 } from '../nodes/types';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type { LayoutChildConfig, LayoutConfig } from '../layout/types';
@@ -432,10 +432,10 @@ function assignComponent(
       else delete components.valueSources;
       return;
     }
-    case 'variableModeOverrides': {
+    case 'themeOverrides': {
       const overrides = readModeOverrides(yNode);
-      if (overrides) components.variableModeOverrides = overrides;
-      else delete components.variableModeOverrides;
+      if (overrides) components.themeOverrides = overrides;
+      else delete components.themeOverrides;
       return;
     }
   }
@@ -622,7 +622,7 @@ function readValueSources(
 
 function readModeOverrides(
   yNode: Y.Map<unknown>,
-): VariableModeOverridesComponent | undefined {
+): ThemeOverridesComponent | undefined {
   const yMap = yNode.get(MODE_OVERRIDES) as Y.Map<string> | undefined;
   if (!yMap || yMap.size === 0) return undefined;
   const overrides: Record<string, string> = {};

@@ -38,11 +38,11 @@ export function consumerAddressKey(address: ConsumerAddress): string {
 }
 
 /**
- * Auto-maintained reverse index: variablePath → exact authored-source slots.
+ * Auto-maintained reverse index: tokenPath → exact authored-source slots.
  * Stays in sync via NodeLifecycleHooks attached to each page's SceneGraph.
  *
  * A node carries a `valueSources.sources` bag where each entry holds a source
- * STRING that may reference 0..n variables: a pure binding references exactly
+ * STRING that may reference 0..n tokens: a pure binding references exactly
  * one (`{spacing.base}`), an expression references several (`{a} * {b}`), and
  * a literal references none (`1rem`). Every referenced path is extracted from
  * each source through the canonical ValueSource traversal and tracked
@@ -73,8 +73,8 @@ export class ValueSourceIndex {
     this.consumerKeysByNode.delete(key);
   }
 
-  getConsumersForVariable(variablePath: string): readonly ConsumerAddress[] {
-    return [...(this.consumersByPath.get(variablePath)?.entries() ?? [])]
+  getConsumersForToken(tokenPath: string): readonly ConsumerAddress[] {
+    return [...(this.consumersByPath.get(tokenPath)?.entries() ?? [])]
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([, address]) => address);
   }

@@ -1,7 +1,7 @@
 /**
  * Top-level composition. Owns the Y.Doc for one workspace. Composes:
  *   - WorkspacePage per page (each wraps a SceneGraph)
- *   - VariableStore (sets/modes/collections/activeModes/setStatuses)
+ *   - TokenStore (sets/modes/collections/activeModes/setStatuses)
  *   - ValueSourceIndex + ComponentRegistry (cross-page via per-page hooks)
  *   - Undo (Y.UndoManager with all relevant maps in scope)
  *   - Persistence (optional y-indexeddb binding)
@@ -24,7 +24,7 @@ import {
   type WorkspacePersistenceProvider,
 } from '../persistence/types';
 import { Undo } from '../undo/Undo';
-import { ThemeStore, VariableStore } from '@repo/engine/variables';
+import { ThemeStore, TokenStore } from '@repo/engine/variables';
 import {
   EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
   WorkspacePage,
@@ -105,7 +105,7 @@ export interface WorkspaceRuntimeAttachmentState {
   pageObserverAttached: boolean;
   editingObserverAttached: boolean;
   undoInitialized: boolean;
-  variableStoreInitialized: boolean;
+  tokenStoreInitialized: boolean;
 }
 
 const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
@@ -146,17 +146,17 @@ export class WorkspaceDoc {
   get componentIndex(): ComponentIndexReader {
     return this.componentRegistry;
   }
-  private _variableStore: VariableStore | null = null;
+  private _tokenStore: TokenStore | null = null;
   private _themeStore: ThemeStore | null = null;
   private _pluginData: PluginDataStore | null = null;
   /** Canonical runtime store is unavailable until hydration + schema gating finish. */
-  get variableStore(): VariableStore {
-    if (!this._variableStore) {
+  get tokenStore(): TokenStore {
+    if (!this._tokenStore) {
       throw new Error(
-        'WorkspaceDoc variableStore is unavailable before schema initialization',
+        'WorkspaceDoc tokenStore is unavailable before schema initialization',
       );
     }
-    return this._variableStore;
+    return this._tokenStore;
   }
   get themeStore(): ThemeStore {
     if (!this._themeStore) {
@@ -1019,8 +1019,8 @@ export class WorkspaceDoc {
     }
     await attempt(() => this._undo?.destroy());
     this._undo = null;
-    await attempt(() => this._variableStore?.destroy());
-    this._variableStore = null;
+    await attempt(() => this._tokenStore?.destroy());
+    this._tokenStore = null;
     this._themeStore = null;
     this._pluginData = null;
     await attempt(() => this.persistence?.destroy());
@@ -1151,7 +1151,7 @@ export class WorkspaceDoc {
     this._pages.attachUndo(this._undo);
 
     attachAtomic(this);
-    this._variableStore = new VariableStore(
+    this._tokenStore = new TokenStore(
       this.ydoc,
       this.ySets,
       this.yModes,
@@ -1160,7 +1160,7 @@ export class WorkspaceDoc {
       this.ySetStatuses,
       this,
     );
-    this._themeStore = new ThemeStore(this._variableStore);
+    this._themeStore = new ThemeStore(this._tokenStore);
     this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
       reconcileAllPropertySourceDiagnostics(this);
     });
@@ -1186,7 +1186,7 @@ export class WorkspaceDoc {
       pageObserverAttached: this._pages.isPageObserverAttached(),
       editingObserverAttached: this.editingSessionsObserver !== null,
       undoInitialized: this._undo !== null,
-      variableStoreInitialized: this._variableStore !== null,
+      tokenStoreInitialized: this._tokenStore !== null,
     };
   }
 

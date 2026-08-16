@@ -15,7 +15,7 @@ vi.mock('@/features/variables/shared/hooks', () => ({
   useModeOverrides: () => ({
     overrides: {},
     collections: new Map([
-      ['theme', { id: 'theme', name: 'Theme', modeIds: ['light'] }],
+      ['theme', { id: 'theme', name: 'Theme', themeIds: ['light'] }],
     ]),
     modes: new Map([['light', { id: 'light', name: 'Light' }]]),
     setOverride: vi.fn(),

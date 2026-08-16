@@ -1,11 +1,11 @@
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
+import { TokenPicker } from '@/features/variables/picker/components/VariablePicker';
 import { renderWithDoc } from '../../_test-utils';
 
 afterEach(cleanup);
 
-describe('VariablePicker Property source entry', () => {
+describe('TokenPicker Property source entry', () => {
   it.each([
     ['Font Family', 'fontFamily'],
     ['Font Weight', 'fontWeight'],
@@ -16,7 +16,7 @@ describe('VariablePicker Property source entry', () => {
     async (_label, field) => {
       const onSourceCommit = vi.fn();
       const { user } = await renderWithDoc(
-        <VariablePicker
+        <TokenPicker
           target={{ kind: 'text', field }}
           anchorRect={new DOMRect(0, 0, 20, 20)}
           onBind={vi.fn()}

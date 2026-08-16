@@ -3,10 +3,10 @@ import {
   COLOR_MODIFY_EXTENSION_KEY,
   colorModifierToModify,
   internalToDtcgType,
-  parseVariableValue,
-  serializeVariableValue,
+  parseTokenValue,
+  serializeTokenValue,
 } from '../../../src/variables/serialization/valueCodec';
-import type { AnyVariableValue, VariableType } from '../../../src/variables/types';
+import type { TokenValue, TokenType } from '../../../src/variables/types';
 
 /**
  * The per-VALUE codec, which both canonical whole-store lanes read through.
@@ -14,11 +14,11 @@ import type { AnyVariableValue, VariableType } from '../../../src/variables/type
  * deleted; the store codec went, this did not, so its coverage moves here.
  */
 
-const source = (value: AnyVariableValue): unknown =>
+const source = (value: TokenValue): unknown =>
   (value as { source?: unknown }).source;
 
-describe('serializeVariableValue', () => {
-  it.each<[string, AnyVariableValue, VariableType, unknown]>([
+describe('serializeTokenValue', () => {
+  it.each<[string, TokenValue, TokenType, unknown]>([
     ['color → hex', { type: 'color', source: '#ff0000' }, 'color', '#ff0000'],
     ['color keeps alpha', { type: 'color', source: '#0000ff80' }, 'color', '#0000ff80'],
     ['dimension → number', { type: 'dimension', source: '16' }, 'dimension', 16],
@@ -27,12 +27,12 @@ describe('serializeVariableValue', () => {
     ['reference stays a reference', { type: 'color', source: '{color.blue.500}' }, 'color', '{color.blue.500}'],
     ['expression stays verbatim', { type: 'dimension', source: '{spacing.base} * 2' }, 'dimension', '{spacing.base} * 2'],
   ])('%s', (_case, value, type, expected) => {
-    expect(serializeVariableValue(value, type)).toEqual(expected);
+    expect(serializeTokenValue(value, type)).toEqual(expected);
   });
 });
 
-describe('parseVariableValue', () => {
-  it.each<[string, unknown, VariableType, string]>([
+describe('parseTokenValue', () => {
+  it.each<[string, unknown, TokenType, string]>([
     ['hex → color', '#ff0000', 'color', '#ff0000'],
     ['hex8 → color', '#0000ff80', 'color', '#0000ff80'],
     ['number → dimension source string', 16, 'dimension', '16'],
@@ -42,7 +42,7 @@ describe('parseVariableValue', () => {
     ['expression → expression source', '{spacing.base} * 2', 'dimension', '{spacing.base} * 2'],
     ['two references → expression source', '{a} + {b}', 'dimension', '{a} + {b}'],
   ])('%s', (_case, input, type, expected) => {
-    const parsed = parseVariableValue(input, type);
+    const parsed = parseTokenValue(input, type);
     expect(parsed.type).toBe(type);
     expect(source(parsed)).toBe(expected);
   });
@@ -53,7 +53,7 @@ describe('parseVariableValue', () => {
       ['Inter', 'fontFamily'],
       ['{spacing.base} * 2', 'dimension'],
     ] as const) {
-      expect(serializeVariableValue(parseVariableValue(input, type), type)).toBe(input);
+      expect(serializeTokenValue(parseTokenValue(input, type), type)).toBe(input);
     }
   });
 });

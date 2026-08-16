@@ -1,6 +1,6 @@
-import { VariablesWorkbench } from '../manager/components/VariablesWorkbench';
+import { TokensWorkbench } from '../manager/components/VariablesWorkbench';
 
 /** The workspace panel's slot for the product's ONE advanced Token surface. */
-export function VariablesSpace() {
-  return <VariablesWorkbench />;
+export function TokensSpace() {
+  return <TokensWorkbench />;
 }

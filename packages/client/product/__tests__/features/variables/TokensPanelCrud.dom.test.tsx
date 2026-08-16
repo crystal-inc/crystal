@@ -12,17 +12,17 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { renderTokensPanel } from './_tokensPanelHarness';
-import { getTestVariable, setTestVariable } from '../../_variableTestUtils';
+import { getTestToken, setTestToken } from '../../_variableTestUtils';
 
 function seed(doc: WorkspaceDoc) {
-  doc.variableStore.addSet({ id: 'core', name: 'core', variables: {} });
-  doc.variableStore.addSet({ id: 'semantic', name: 'semantic', variables: {} });
-  setTestVariable(doc.variableStore, 'core', 'color.brand', {
+  doc.tokenStore.addSet({ id: 'core', name: 'core', tokens: {} });
+  doc.tokenStore.addSet({ id: 'semantic', name: 'semantic', tokens: {} });
+  setTestToken(doc.tokenStore, 'core', 'color.brand', {
     name: 'color.brand',
     type: 'color',
     value: { type: 'color', source: '#ff0000ff' },
   });
-  setTestVariable(doc.variableStore, 'core', 'color.alias', {
+  setTestToken(doc.tokenStore, 'core', 'color.alias', {
     name: 'color.alias',
     type: 'color',
     value: { type: 'color', source: '{color.brand}' },
@@ -58,17 +58,17 @@ describe('Tokens panel — Token CRUD', () => {
     await typeName(user, 'brand.primary');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(doc.variableStore.getSets().size).toBe(1));
-    const sets = [...doc.variableStore.getSets().values()];
+    await waitFor(() => expect(doc.tokenStore.getSets().size).toBe(1));
+    const sets = [...doc.tokenStore.getSets().values()];
     expect(sets[0]?.name).toBe('Global');
-    expect(getTestVariable(doc.variableStore, sets[0]!.id, 'brand.primary')).toBeDefined();
+    expect(getTestToken(doc.tokenStore, sets[0]!.id, 'brand.primary')).toBeDefined();
     expect(doc.undo.undoStackLength).toBe(1);
 
     await act(async () => doc.undo.undoAsync());
-    expect(doc.variableStore.getSets().size).toBe(0);
+    expect(doc.tokenStore.getSets().size).toBe(0);
 
     await act(async () => doc.undo.redoAsync());
-    expect(doc.variableStore.getSetOrder()).toEqual([sets[0]!.id]);
+    expect(doc.tokenStore.getSetOrder()).toEqual([sets[0]!.id]);
   });
 
   it('rejects a duplicate path before mutating', async () => {
@@ -82,7 +82,7 @@ describe('Tokens panel — Token CRUD', () => {
     expect(
       (screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled,
     ).toBe(true);
-    expect(doc.variableStore.getSet('core')?.variables.size).toBe(2);
+    expect(doc.tokenStore.getSet('core')?.tokens.size).toBe(2);
   });
 
   it('duplicates a Token beside itself', async () => {
@@ -93,7 +93,7 @@ describe('Tokens panel — Token CRUD', () => {
 
     await waitFor(() =>
       expect(
-        doc.variableStore.getVariableAtPath('core', 'color.brand-copy').kind,
+        doc.tokenStore.getTokenAtPath('core', 'color.brand-copy').kind,
       ).toBe('Found'),
     );
   });
@@ -106,10 +106,10 @@ describe('Tokens panel — Token CRUD', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'semantic' }));
 
     await waitFor(() => {
-      expect(doc.variableStore.getVariableAtPath('semantic', 'color.brand').kind).toBe(
+      expect(doc.tokenStore.getTokenAtPath('semantic', 'color.brand').kind).toBe(
         'Found',
       );
-      expect(doc.variableStore.getVariableAtPath('core', 'color.brand').kind).toBe(
+      expect(doc.tokenStore.getTokenAtPath('core', 'color.brand').kind).toBe(
         'Missing',
       );
     });
@@ -125,7 +125,7 @@ describe('Tokens panel — Token CRUD', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
-      const alias = getTestVariable(doc.variableStore, 'core', 'color.alias');
+      const alias = getTestToken(doc.tokenStore, 'core', 'color.alias');
       expect(alias?.value).toMatchObject({ source: '{color.primary}' });
     });
   });
@@ -138,8 +138,8 @@ describe('Tokens panel — Token CRUD', () => {
   it('binds a Token to the canvas selection by clicking its row', async () => {
     const { user, doc } = await renderTokensPanel({
       setup: (workspace) => {
-        workspace.variableStore.addSet({ id: 'core', name: 'core', variables: {} });
-        setTestVariable(workspace.variableStore, 'core', 'size.card', {
+        workspace.tokenStore.addSet({ id: 'core', name: 'core', tokens: {} });
+        setTestToken(workspace.tokenStore, 'core', 'size.card', {
           name: 'size.card',
           type: 'sizing',
           value: { type: 'sizing', source: '102' },
@@ -176,7 +176,7 @@ describe('Tokens panel — Token CRUD', () => {
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
 
     await waitFor(() =>
-      expect(doc.variableStore.getVariableAtPath('core', 'color.alias').kind).toBe(
+      expect(doc.tokenStore.getTokenAtPath('core', 'color.alias').kind).toBe(
         'Missing',
       ),
     );

@@ -181,13 +181,13 @@ describe("assertAuthority", () => {
   });
 
   it.each([
-    "createVariableSet",
-    "setVariable",
-    "createVariableCollection",
-    "addVariableMode",
-    "setActiveVariableMode",
+    "createTokenSet",
+    "setToken",
+    "createThemeGroup",
+    "addTheme",
+    "setActiveTheme",
   ] as const)(
-    "refuses global variable authoring kind %s under candidate-patch",
+    "refuses global token authoring kind %s under candidate-patch",
     (kind) => {
       try {
         assertAuthority([envelope(7, kind)], patch([]), new Set());
@@ -200,13 +200,13 @@ describe("assertAuthority", () => {
     },
   );
 
-  it("keeps global variable authoring available under candidate-create", () => {
+  it("keeps global token authoring available under candidate-create", () => {
     const envelopes = [
-      envelope(0, "createVariableSet"),
-      envelope(1, "setVariable"),
-      envelope(2, "createVariableCollection"),
-      envelope(3, "addVariableMode"),
-      envelope(4, "setActiveVariableMode"),
+      envelope(0, "createTokenSet"),
+      envelope(1, "setToken"),
+      envelope(2, "createThemeGroup"),
+      envelope(3, "addTheme"),
+      envelope(4, "setActiveTheme"),
     ];
 
     expect(() => assertAuthority(envelopes, CREATE, new Set())).not.toThrow();

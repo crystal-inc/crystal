@@ -4,7 +4,7 @@ import {
   type TokenType,
   type TokenTypeSummary,
 } from '@repo/engine/tokens';
-import { getDefaultVariableValue } from '@repo/engine/variables';
+import { getDefaultTokenValue } from '@repo/engine/variables';
 import { humanizeKey } from '@/shared/utils/humanizeKey';
 
 /**
@@ -150,7 +150,7 @@ export function defaultCompositeFieldSource(
 ): string {
   if (!field.required) return '';
   if (control.kind === 'select') return control.options[0] ?? '';
-  const value = getDefaultVariableValue(field.type);
+  const value = getDefaultTokenValue(field.type);
   return 'source' in value && typeof value.source === 'string'
     ? value.source
     : '';

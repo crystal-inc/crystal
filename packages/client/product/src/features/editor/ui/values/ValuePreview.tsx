@@ -1,7 +1,7 @@
 import { rgbaToCss, rgbaToHex, cssToRgba } from '@repo/paint';
 import {
-  type AnyVariableValue,
-  type Variable,
+  type TokenValue,
+  type Token,
   asPureReference,
   containsReference,
   hasParts,
@@ -10,22 +10,22 @@ import {
 import { useResolvedValue } from '@/features/editor/core/values/hooks';
 
 interface ValuePreviewProps {
-  variable: Variable;
+  token: Token;
 }
 
-function isReference(value: AnyVariableValue): string | null {
+function isReference(value: TokenValue): string | null {
   if (!hasSource(value) || !value.source) return null;
   return asPureReference(value.source);
 }
 
-function isExpression(value: AnyVariableValue): boolean {
+function isExpression(value: TokenValue): boolean {
   if (!hasSource(value) || !value.source) return false;
   return containsReference(value.source) && asPureReference(value.source) === null;
 }
 
-/** Compact value preview for a variable — color swatch, number, ref arrow, etc. */
-export function ValuePreview({ variable }: ValuePreviewProps) {
-  const { value, type } = variable;
+/** Compact value preview for a token — color swatch, number, ref arrow, etc. */
+export function ValuePreview({ token }: ValuePreviewProps) {
+  const { value, type } = token;
 
   // Composite with source = whole-composite reference
   if (hasSource(value) && value.source) {
@@ -111,7 +111,7 @@ function ResolvedBadge({ resolved }: { resolved: { text: string; error: boolean 
   );
 }
 
-function ReferencePreview({ path, value }: { path: string; value: AnyVariableValue }) {
+function ReferencePreview({ path, value }: { path: string; value: TokenValue }) {
   const resolved = useResolvedValue(value);
   return (
     <span className="flex items-center gap-1.5 text-caption text-[var(--foreground-muted)] truncate max-w-[180px]">
@@ -121,7 +121,7 @@ function ReferencePreview({ path, value }: { path: string; value: AnyVariableVal
   );
 }
 
-function ExpressionPreview({ source, value }: { source: string; value: AnyVariableValue }) {
+function ExpressionPreview({ source, value }: { source: string; value: TokenValue }) {
   const resolved = useResolvedValue(value);
   return (
     <span className="flex items-center gap-1.5 text-caption text-[var(--foreground-muted)] truncate max-w-[180px]">

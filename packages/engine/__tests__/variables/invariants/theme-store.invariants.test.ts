@@ -1,7 +1,7 @@
 import { fc, it } from '@fast-check/vitest';
 import { expect } from 'vitest';
-import { parseVariableId, ThemeStore, type TokenSetStatus } from '@repo/engine/variables';
-import { createStandaloneVariableStore } from '@repo/engine/testing';
+import { parseTokenId, ThemeStore, type TokenSetStatus } from '@repo/engine/variables';
+import { createStandaloneTokenStore } from '@repo/engine/testing';
 
 const statusArbitrary = fc.constantFrom<TokenSetStatus>(
   'disabled',
@@ -18,9 +18,9 @@ const priority: Readonly<Record<TokenSetStatus, number>> = {
 it.prop([fc.array(statusArbitrary, { minLength: 1, maxLength: 12 })])(
   'Theme capability union is independent of arbitrary Theme Group order',
   (statuses) => {
-    const variables = createStandaloneVariableStore();
-    variables.addSet({ id: 'set', name: 'Set', variables: {} });
-    const themes = new ThemeStore(variables);
+    const tokens = createStandaloneTokenStore();
+    tokens.addSet({ id: 'set', name: 'Set', tokens: {} });
+    const themes = new ThemeStore(tokens);
 
     statuses.forEach((status, index) => {
       const groupId = `group-${index}`;
@@ -52,9 +52,9 @@ it.prop([
     { maxLength: 40 },
   ),
 ])('arbitrary Theme selection sequences keep at most one active Theme per Group', (count, ops) => {
-  const variables = createStandaloneVariableStore();
-  variables.addSet({ id: 'set', name: 'Set', variables: {} });
-  const themes = new ThemeStore(variables);
+  const tokens = createStandaloneTokenStore();
+  tokens.addSet({ id: 'set', name: 'Set', tokens: {} });
+  const themes = new ThemeStore(tokens);
   for (let index = 0; index < count; index += 1) {
     const groupId = `group-${index}`;
     themes.createGroup({ id: groupId, name: `Group ${index}` });
@@ -85,13 +85,13 @@ it.prop([
   }),
   statusArbitrary,
 ])('manual status edits clear active Themes and persist the visible snapshot', (pairs, override) => {
-  const variables = createStandaloneVariableStore();
-  const themes = new ThemeStore(variables);
+  const tokens = createStandaloneTokenStore();
+  const themes = new ThemeStore(tokens);
   themes.createGroup({ id: 'group', name: 'Group' });
   pairs.forEach(([manual], index) => {
     const setId = `set-${index}`;
-    variables.addSet({ id: setId, name: `Set ${index}`, variables: {} });
-    variables.setTokenSetStatus(setId, manual);
+    tokens.addSet({ id: setId, name: `Set ${index}`, tokens: {} });
+    tokens.setTokenSetStatus(setId, manual);
   });
   themes.createTheme({
     id: 'theme',
@@ -102,7 +102,7 @@ it.prop([
   themes.selectTheme('group', 'theme');
   const before = themes.getEffectiveSetStatuses();
 
-  variables.setTokenSetStatus('set-0', override);
+  tokens.setTokenSetStatus('set-0', override);
 
   expect(themes.getActiveThemes()).toEqual(new Map());
   expect(themes.getEffectiveSetStatuses()).toEqual(
@@ -116,12 +116,12 @@ it.prop([
 });
 
 it.prop([fc.boolean()])('Theme selection order never replaces Token Set cascade order', (reverse) => {
-  const variables = createStandaloneVariableStore();
-  variables.addSet({ id: 'early', name: 'Early', variables: {} });
-  variables.addSet({ id: 'late', name: 'Late', variables: {} });
-  const earlyId = parseVariableId('early-token');
-  const lateId = parseVariableId('late-token');
-  variables.setVariable('early', earlyId, {
+  const tokens = createStandaloneTokenStore();
+  tokens.addSet({ id: 'early', name: 'Early', tokens: {} });
+  tokens.addSet({ id: 'late', name: 'Late', tokens: {} });
+  const earlyId = parseTokenId('early-token');
+  const lateId = parseTokenId('late-token');
+  tokens.setToken('early', earlyId, {
     id: earlyId,
     setId: 'early',
     path: 'same.path',
@@ -129,7 +129,7 @@ it.prop([fc.boolean()])('Theme selection order never replaces Token Set cascade 
     type: 'number',
     value: { type: 'number', source: '1' },
   });
-  variables.setVariable('late', lateId, {
+  tokens.setToken('late', lateId, {
     id: lateId,
     setId: 'late',
     path: 'same.path',
@@ -137,7 +137,7 @@ it.prop([fc.boolean()])('Theme selection order never replaces Token Set cascade 
     type: 'string',
     value: { type: 'string', source: 'late' },
   });
-  const themes = new ThemeStore(variables);
+  const themes = new ThemeStore(tokens);
   for (const groupId of ['a', 'b']) {
     themes.createGroup({ id: groupId, name: `Group ${groupId}` });
     themes.createTheme({
@@ -153,7 +153,7 @@ it.prop([fc.boolean()])('Theme selection order never replaces Token Set cascade 
   const order = reverse ? ['b', 'a'] : ['a', 'b'];
   order.forEach((groupId) => themes.selectTheme(groupId, `theme-${groupId}`));
 
-  expect(variables.getFlatContext().get('same.path')).toMatchObject({
+  expect(tokens.getFlatContext().get('same.path')).toMatchObject({
     id: lateId,
     type: 'string',
   });

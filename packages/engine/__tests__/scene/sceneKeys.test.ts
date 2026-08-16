@@ -39,7 +39,7 @@ describe('sceneKeys', () => {
       expect(componentPrefixOf('points')).toBe('points');
       expect(componentPrefixOf('path')).toBe('path');
       expect(componentPrefixOf('valueSources')).toBe('valueSources');
-      expect(componentPrefixOf('modeOverrides')).toBe('variableModeOverrides');
+      expect(componentPrefixOf('modeOverrides')).toBe('themeOverrides');
       expect(componentPrefixOf('cornerRadius')).toBe('cornerRadius');
     });
 

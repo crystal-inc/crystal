@@ -2,18 +2,18 @@ import { useCallback, useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { CreateTokenFailure } from '@repo/workspace';
 import {
-  getDefaultVariableValue,
-  validateVariableValue,
+  getDefaultTokenValue,
+  validateTokenValue,
   validateName,
-  type Variable,
-  type VariableId,
-  type VariableType,
-  type AnyVariableValue,
+  type Token,
+  type TokenId,
+  type TokenType,
+  type TokenValue,
 } from '@repo/engine/variables';
 import {
-  useVariableActions,
-  useVariableAtPath,
-  useVariableById,
+  useTokenActions,
+  useTokenAtPath,
+  useTokenById,
 } from '@/features/editor/core/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
@@ -21,7 +21,7 @@ import {
   subscribeCurrentLocalScene,
 } from '@/features/editor/core/engine/currentLocalScene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { VariableLiveEditSession } from '@/features/editor/core/workspace/projections/VariableLiveEditProjection';
+import { TokenLiveEditSession } from '@/features/editor/core/workspace/projections/VariableLiveEditProjection';
 import { DEFAULT_CREATE_TOKEN_TYPE } from '../domain/tokenTypeGroups';
 import { useUsageCount } from './useUsageCount';
 
@@ -29,31 +29,31 @@ import { useUsageCount } from './useUsageCount';
 function computeValidationError(
   isEmpty: boolean,
   name: string,
-  type: VariableType,
-  value: AnyVariableValue,
+  type: TokenType,
+  value: TokenValue,
 ): string | null {
   if (isEmpty) return null;
   const nameCheck = validateName(name);
   if (!nameCheck.ok) return nameCheck.reason;
-  const tokenCheck = validateVariableValue(type, value);
+  const tokenCheck = validateTokenValue(type, value);
   if (!tokenCheck.ok) return tokenCheck.reason;
   return null;
 }
 
 interface DraftInit {
   editSetId: string | null;
-  editVariableId: VariableId | null;
+  editTokenId: TokenId | null;
   editPath: string | null;
-  defaultType: VariableType | null;
+  defaultType: TokenType | null;
 }
 
 /** Everything the create/edit form needs — type, fields, derived flags, handlers. */
-export interface VariableDraft {
+export interface TokenDraft {
   /** The CONCRETE registry Token type. Fixed in edit mode. */
-  type: VariableType;
+  type: TokenType;
   // fields
   name: string;
-  value: AnyVariableValue;
+  value: TokenValue;
   description: string;
   updateConsumers: boolean;
   // derived flags
@@ -67,9 +67,9 @@ export interface VariableDraft {
   showConsentRow: boolean;
   usageTotal: number;
   // handlers
-  setType: (next: VariableType) => void;
+  setType: (next: TokenType) => void;
   setName: (name: string) => void;
-  setValue: (value: AnyVariableValue) => void;
+  setValue: (value: TokenValue) => void;
   setDescription: (description: string) => void;
   setUpdateConsumers: (updateConsumers: boolean) => void;
   save: () => Promise<{
@@ -92,34 +92,34 @@ export interface VariableDraft {
  * `defaultType` seeds the initial selection, so a type group's `+` opens the
  * form already on that type.
  *
- * Re-targeting at a different variable/type is a REMOUNT: `EditVariableModal`'s
+ * Re-targeting at a different token/type is a REMOUNT: `EditTokenModal`'s
  * call sites key it on its target, so this hook re-seeds from `init` naturally
  * (reset-with-key) — there is no imperative reset path.
  */
-export function useVariableDraft(
+export function useTokenDraft(
   setId: string | null,
   init: DraftInit,
-): VariableDraft {
+): TokenDraft {
   const doc = useWorkspaceDoc();
-  const { setVariable } = useVariableActions();
+  const { setToken } = useTokenActions();
 
   // All state is seeded from `init` at mount; re-targeting is a remount
   // (reset-with-key at the call site), so there's no imperative re-seed.
   const [editPath] = useState<string | null>(init.editPath);
   const [editSetId] = useState<string | null>(init.editSetId);
-  const [editVariableId] = useState<VariableId | null>(init.editVariableId);
+  const [editTokenId] = useState<TokenId | null>(init.editTokenId);
 
-  const existingLookup = useVariableById(editVariableId);
+  const existingLookup = useTokenById(editTokenId);
   const hasExpectedLocation =
     existingLookup.kind === 'Found' &&
     editSetId !== null &&
     existingLookup.location.setId === editSetId &&
     existingLookup.location.path === editPath;
-  const existing = hasExpectedLocation ? existingLookup.variable : undefined;
-  const isEditMode = editSetId !== null || editVariableId !== null || editPath !== null;
+  const existing = hasExpectedLocation ? existingLookup.token : undefined;
+  const isEditMode = editSetId !== null || editTokenId !== null || editPath !== null;
   const resolutionError = !isEditMode
     ? null
-    : existingLookup.kind === 'VariableLocationConflict'
+    : existingLookup.kind === 'TokenLocationConflict'
       ? 'The selected Token has conflicting locations. Resolve the conflict before editing.'
       : existingLookup.kind === 'Missing'
         ? 'The selected Token was removed or replaced.'
@@ -127,31 +127,31 @@ export function useVariableDraft(
           ? 'The selected Token moved while this editor was open.'
           : null;
 
-  const [createType, setCreateType] = useState<VariableType>(
+  const [createType, setCreateType] = useState<TokenType>(
     init.defaultType ?? DEFAULT_CREATE_TOKEN_TYPE,
   );
 
   // `type` is what every downstream field (value input, validation) reads. It
   // is always a concrete registry type: fixed by the record in edit mode, and
   // chosen from the registry catalog in create mode.
-  const type: VariableType = isEditMode
+  const type: TokenType = isEditMode
     ? (existing?.type ?? createType)
     : createType;
 
   const initialName = existing?.name ?? editPath ?? '';
   const [name, setName] = useState(initialName);
   const targetSetId = isEditMode && editSetId !== null ? editSetId : (setId ?? '');
-  const destinationLookup = useVariableAtPath(targetSetId, name);
-  const [value, setValue] = useState<AnyVariableValue>(
-    existing?.value ?? getDefaultVariableValue(type),
+  const destinationLookup = useTokenAtPath(targetSetId, name);
+  const [value, setValue] = useState<TokenValue>(
+    existing?.value ?? getDefaultTokenValue(type),
   );
   const [description, setDescription] = useState(existing?.description ?? '');
   const [updateConsumers, setUpdateConsumers] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const liveEditRef = useRef<VariableLiveEditSession | null>(null);
+  const liveEditRef = useRef<TokenLiveEditSession | null>(null);
   const draftRef = useRef({
     name: initialName,
-    value: existing?.value ?? getDefaultVariableValue(type),
+    value: existing?.value ?? getDefaultTokenValue(type),
     description: existing?.description ?? '',
     updateConsumers: true,
     dirty: new Set<'path' | 'name' | 'value' | 'description'>(),
@@ -180,14 +180,14 @@ export function useVariableDraft(
       !isEditMode ||
       editSetId === null ||
       editPath === null ||
-      editVariableId === null
+      editTokenId === null
     )
       return;
     let session = liveEditRef.current;
     if (!session) {
       const localScene = getCurrentLocalScene();
       const pageId = useActivePageStore.getState().activePageId;
-      session = new VariableLiveEditSession({
+      session = new TokenLiveEditSession({
         doc,
         ...(localScene && pageId ? { localScene, pageId } : {}),
       });
@@ -203,12 +203,12 @@ export function useVariableDraft(
       changes.description = draft.description.trim() || undefined;
     }
     session.preview({
-      variableId: editVariableId,
+      tokenId: editTokenId,
       expectedLocation: { setId: editSetId, path: editPath },
       changes,
       updateConsumers: draft.updateConsumers,
     });
-  }, [doc, editPath, editSetId, editVariableId, isEditMode, resolutionError]);
+  }, [doc, editPath, editSetId, editTokenId, isEditMode, resolutionError]);
 
   const setDraftName = useCallback(
     (nextName: string) => {
@@ -222,7 +222,7 @@ export function useVariableDraft(
   );
 
   const setDraftValue = useCallback(
-    (nextValue: AnyVariableValue) => {
+    (nextValue: TokenValue) => {
       draftRef.current.value = nextValue;
       draftRef.current.dirty.add('value');
       setValue(nextValue);
@@ -254,13 +254,13 @@ export function useVariableDraft(
   // registry default, so the value input never renders a stale, mismatched
   // shape — e.g. a typography composite (no `source`) leaking into the color
   // input. No useEffect: the reset rides the change handler.
-  const setType = useCallback((next: VariableType) => {
+  const setType = useCallback((next: TokenType) => {
     setCreateType(next);
-    setValue(getDefaultVariableValue(next));
+    setValue(getDefaultTokenValue(next));
   }, []);
 
   // Surface "Update X usages" only when this is a real rename (path changed
-  // on an existing variable) AND there are consumers to migrate.
+  // on an existing token) AND there are consumers to migrate.
   const usage = useUsageCount(editPath ?? '');
   const hasNameChanged = isEditMode && name !== initialName;
   const usageTotal = usage?.total ?? 0;
@@ -289,7 +289,7 @@ export function useVariableDraft(
     if (!canSave) return {};
     setSaveError(null);
 
-    const nextVariable: Variable = {
+    const nextToken: Token = {
       name,
       type,
       value,
@@ -301,22 +301,22 @@ export function useVariableDraft(
         isEditMode &&
         editSetId !== null &&
         editPath !== null &&
-        editVariableId !== null
+        editTokenId !== null
       ) {
         if (draftRef.current.dirty.size === 0) return {};
         previewDraft();
         const session = liveEditRef.current;
         liveEditRef.current = null;
-        await session?.commit('Edit variable');
+        await session?.commit('Edit token');
       } else {
-        const created = await setVariable(setId, name, nextVariable);
+        const created = await setToken(setId, name, nextToken);
         if (!created.ok) {
           const error = describeCreateTokenFailure(created);
           setSaveError(error);
           return {
             conflict:
               created.error.code === 'create-token-failed' &&
-              created.error.cause.reason === 'VariableNameConflict',
+              created.error.cause.reason === 'TokenNameConflict',
             error,
             createFailure: created.error,
           };
@@ -338,16 +338,16 @@ export function useVariableDraft(
     isEditMode,
     editSetId,
     editPath,
-    editVariableId,
+    editTokenId,
     setId,
-    setVariable,
+    setToken,
     previewDraft,
   ]);
 
   return {
     type,
     name: resolutionError ? (editPath ?? '') : name,
-    value: resolutionError ? getDefaultVariableValue(type) : value,
+    value: resolutionError ? getDefaultTokenValue(type) : value,
     description: resolutionError ? '' : description,
     updateConsumers,
     isEditMode,
@@ -377,7 +377,7 @@ function describeCreateTokenFailure(failure: CreateTokenFailure): string {
     case 'create-set-failed':
       return 'Could not create the Global Set';
     case 'create-token-failed':
-      return failure.error.cause.reason === 'VariableNameConflict'
+      return failure.error.cause.reason === 'TokenNameConflict'
         ? 'A Token with this path already exists in the selected Set'
         : 'Could not create Token';
   }

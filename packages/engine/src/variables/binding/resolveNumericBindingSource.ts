@@ -2,7 +2,7 @@ import { narrowNumber } from '../narrowing';
 import { makeEvalContext } from '../resolution/context';
 import { resolveTokenSource } from '../resolution/references';
 import { parseSource } from '../source/parseSource';
-import type { Variable, VariableType } from '../types';
+import type { Token, TokenType } from '../types';
 import { expectedTypeForTarget } from './scoping';
 import type { BindingTarget } from './targets';
 
@@ -20,10 +20,10 @@ export interface ResolvedNumericBindingSource {
 export function resolveNumericBindingSource(
   target: BindingTarget,
   source: string,
-  context: ReadonlyMap<string, Variable>,
+  context: ReadonlyMap<string, Token>,
   baseFontSize = 16,
 ): ResolvedNumericBindingSource | null {
-  const type = expectedTypeForTarget(target) as VariableType;
+  const type = expectedTypeForTarget(target) as TokenType;
   const parsed = parseSource(source, type);
   if (parsed.kind === 'invalid') return null;
 

@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Maximize2, X } from '@repo/ui-kit/icons';
 import { useOrderedSets } from '@/features/editor/core/variables';
-import { useVariableListActions } from '../shared/hooks';
-import { EditVariableModal } from '../shared/components/EditVariableModal';
+import { useTokenListActions } from '../shared/hooks';
+import { EditTokenModal } from '../shared/components/EditVariableModal';
 import { ListView } from './views/ListView';
 import { ThemesSection } from './views/ThemesSection';
 import { TokenSetsSection } from './views/TokenSetsSection';
 
-interface VariablesViewProps {
+interface TokensViewProps {
   /** ✕ — leave the Tokens view (the host returns to the normal sidebar). */
   onClose: () => void;
   /** ⤢ — show the advanced Token manager (the docked workbench). */
@@ -26,12 +26,12 @@ interface VariablesViewProps {
  * uses, and every control is an existing primitive: this surface owns
  * information architecture and behavior, not a component system.
  *
- * Creating or editing a Token opens the shared `EditVariableModal` as a
+ * Creating or editing a Token opens the shared `EditTokenModal` as a
  * floating popup anchored BESIDE the panel. The anchor is supplied by the
  * list's row/group triggers via `anchorBesideTrigger` and threaded through
- * `useVariableListActions`. There is no in-card edit drill-down.
+ * `useTokenListActions`. There is no in-card edit drill-down.
  */
-export function VariablesView({ onClose, onOpenAdvanced }: VariablesViewProps) {
+export function TokensView({ onClose, onOpenAdvanced }: TokensViewProps) {
   const sets = useOrderedSets();
 
   // Selected Set — defaults to the first in cascade order; falls back when a
@@ -46,16 +46,16 @@ export function VariablesView({ onClose, onOpenAdvanced }: VariablesViewProps) {
   // Edit/create modal state (editingPath / creatingType / anchor) + the
   // group/token mutation handlers + the confirm dialog, all scoped to the
   // active Set. The list triggers feed the modal via startEdit / startCreate.
-  const actions = useVariableListActions(activeSetId);
+  const actions = useTokenListActions(activeSetId);
   // Also guards against the edit target vanishing mid-edit (its Set deleted
   // elsewhere): otherwise the draft's type collapses to 'color' while the value
   // stays non-color and the value input crashes.
   const showEditModal =
     actions.creatingType !== null ||
     (actions.editingPath !== null &&
-      actions.editingVariableId !== null &&
+      actions.editingTokenId !== null &&
       actions.editingSetId !== null);
-  const modalSetId = actions.editingVariableId !== null ? actions.editingSetId : activeSetId;
+  const modalSetId = actions.editingTokenId !== null ? actions.editingSetId : activeSetId;
 
   return (
     <div className="flex flex-col">
@@ -93,19 +93,19 @@ export function VariablesView({ onClose, onOpenAdvanced }: VariablesViewProps) {
       <ListView activeSetId={activeSetId} actions={actions} />
 
       {/* Edit/create popup — anchored BESIDE the panel (the anchor point comes
-       *  from the trigger via `useVariableListActions`). Mounted only while
+       *  from the trigger via `useTokenListActions`). Mounted only while
        *  creating/editing; portals to the body, so it sits over the canvas next
        *  to the sidebar, never inside the card. */}
       {showEditModal && (
-        <EditVariableModal
+        <EditTokenModal
           // Key on the target so re-pointing (edit A → edit B, edit → create)
           // remounts + re-seeds the draft — reset-with-key, no effect.
-          key={JSON.stringify(actions.editingVariableId !== null
-            ? ['edit', actions.editingSetId, actions.editingVariableId, actions.editingPath]
+          key={JSON.stringify(actions.editingTokenId !== null
+            ? ['edit', actions.editingSetId, actions.editingTokenId, actions.editingPath]
             : ['new', actions.creatingType])}
           setId={modalSetId}
           editSetId={actions.editingSetId}
-          editVariableId={actions.editingVariableId}
+          editTokenId={actions.editingTokenId}
           editPath={actions.editingPath}
           defaultType={actions.creatingType}
           onClose={actions.handleCloseEdit}

@@ -42,13 +42,13 @@ vi.mock('@/features/editor/core/workspace/workspaceActions', () => ({
     label: string,
     action: (mutation: {
       scene: () => typeof doc.sceneGraph;
-      variables: () => typeof doc.variables;
+      tokens: () => typeof doc.tokens;
     }) => void | Promise<void>,
   ) =>
     doc.atomic(label, () =>
       action({
         scene: () => doc.sceneGraph,
-        variables: () => doc.variables,
+        tokens: () => doc.tokens,
       }),
     ),
 }));
@@ -112,13 +112,13 @@ function makeDoc(options?: { atomicError?: Error }) {
     getAllNodes: vi.fn(() => new Map()),
   };
   const page = { id: 'page-1', name: 'Page 1', sceneGraph };
-  const variables = {
+  const tokens = {
     getSets: vi.fn(() => new Map()),
     removeSet: vi.fn(),
   };
   return {
     sceneGraph,
-    variables,
+    tokens,
     getPages: vi.fn(() => [page]),
     getPage: vi.fn((id: string) => (id === page.id ? page : undefined)),
     addPage: vi.fn(),

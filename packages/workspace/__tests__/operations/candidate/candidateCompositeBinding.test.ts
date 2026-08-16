@@ -33,10 +33,10 @@ describe('applyCandidateOperations — canonical composite Property sources', ()
               },
             },
           },
-          { kind: 'createVariableSet', set: { id: 'tokens', name: 'Tokens' } },
+          { kind: 'createTokenSet', set: { id: 'tokens', name: 'Tokens' } },
           {
-            kind: 'setVariable',
-            variable: {
+            kind: 'setToken',
+            token: {
               setId: 'tokens',
               path: 'shadow.card',
               definition: {
@@ -68,7 +68,7 @@ describe('applyCandidateOperations — canonical composite Property sources', ()
             },
           },
           {
-            kind: 'applyVariable',
+            kind: 'applyToken',
             nodeId: 'card',
             binding: {
               setId: 'tokens',

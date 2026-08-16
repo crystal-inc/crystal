@@ -1,13 +1,13 @@
 /**
- * Pure helpers for renaming a variable and rewriting references to it. The
- * `VariableStore.renameVariable` method only moves the entry within its set —
- * rewriting references across other variables and node value sources lives in
+ * Pure helpers for renaming a token and rewriting references to it. The
+ * `TokenStore.renameToken` method only moves the entry within its set —
+ * rewriting references across other tokens and node value sources lives in
  * the consumer layer (e.g. the product's `renameConsumers.ts`) because it needs
  * to wrap the whole rewrite in a single labeled undo transaction.
  */
 
-import type { InvalidVariableNameFailure } from './conflicts';
-import type { AnyVariableValue, VariableNameConflictFailure } from './types';
+import type { InvalidTokenNameFailure } from './conflicts';
+import type { TokenValue, TokenNameConflictFailure } from './types';
 import { replaceReference, replaceReferences } from './source/references';
 import { mapSources } from './walk';
 
@@ -17,19 +17,19 @@ import { mapSources } from './walk';
 export interface RemapReportBase {
   readonly oldPath: string;
   readonly newPath: string;
-  /** Dot-paths of variables whose Token was rewritten. */
-  readonly variablesUpdated: readonly string[];
+  /** Dot-paths of tokens whose Token was rewritten. */
+  readonly tokensUpdated: readonly string[];
   /** Node IDs whose `valueSources` component was rewritten. */
   readonly nodesUpdated: readonly string[];
 }
 
-export type VariableConsumerRenameFailure =
-  | VariableNameConflictFailure
-  | InvalidVariableNameFailure
+export type TokenConsumerRenameFailure =
+  | TokenNameConflictFailure
+  | InvalidTokenNameFailure
   | {
       readonly ok: false;
       readonly reason:
-        | 'VariableLocationConflict'
+        | 'TokenLocationConflict'
         | 'Missing'
         | 'StaleSource'
         | 'DestinationMissing';
@@ -41,28 +41,28 @@ export type RemapReport =
     })
   | (RemapReportBase & {
       readonly conflict: true;
-      readonly failure: VariableConsumerRenameFailure;
+      readonly failure: TokenConsumerRenameFailure;
     });
 
 /**
- * Rewrite every reference to `oldPath` into `newPath` within an AnyVariableValue's
+ * Rewrite every reference to `oldPath` into `newPath` within an TokenValue's
  * source strings (and composite parts and modifier value/color strings).
  *
  * Returns a new token object if any reference was changed, or the same
  * object reference if nothing changed (identity-stable for cheap diffing).
  */
-export function rewriteRefsInVariableValue(
-  value: AnyVariableValue,
+export function rewriteRefsInTokenValue(
+  value: TokenValue,
   oldPath: string,
   newPath: string,
-): AnyVariableValue {
+): TokenValue {
   return mapSources(value, (src) => rewriteExpression(src, oldPath, newPath));
 }
 
-export function rewriteRefsInVariableValueBatch(
-  value: AnyVariableValue,
+export function rewriteRefsInTokenValueBatch(
+  value: TokenValue,
   paths: ReadonlyMap<string, string>,
-): AnyVariableValue {
+): TokenValue {
   return mapSources(value, (source) => replaceReferences(source, paths));
 }
 

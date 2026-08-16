@@ -101,10 +101,10 @@ describe('textSchema marks', () => {
     ['textDecorationColor', null],
     ['textDecorationSkipInk', null],
     ['hyperlink', null],
-  ])('mark %s has default value %j and variableRef default null', (name, defaultValue) => {
+  ])('mark %s has default value %j and tokenRef default null', (name, defaultValue) => {
     const mark = textSchema.marks[name]!.create();
     expect(mark.attrs.value).toEqual(defaultValue);
-    expect(mark.attrs.variableRef).toBeNull();
+    expect(mark.attrs.tokenRef).toBeNull();
   });
 
   it('lineHeight defaults to { unit: "auto" } and accepts px / percent variants', () => {
@@ -113,13 +113,13 @@ describe('textSchema marks', () => {
 
     const pxMark = textSchema.marks.lineHeight.create({
       value: { unit: 'px', value: 24 },
-      variableRef: null,
+      tokenRef: null,
     });
     expect(pxMark.attrs.value).toEqual({ unit: 'px', value: 24 });
 
     const percentMark = textSchema.marks.lineHeight.create({
       value: { unit: 'percent', value: 150 },
-      variableRef: null,
+      tokenRef: null,
     });
     expect(percentMark.attrs.value).toEqual({ unit: 'percent', value: 150 });
   });
@@ -130,7 +130,7 @@ describe('textSchema marks', () => {
 
     const pxMark = textSchema.marks.letterSpacing.create({
       value: { unit: 'px', value: 5 },
-      variableRef: null,
+      tokenRef: null,
     });
     expect(pxMark.attrs.value).toEqual({ unit: 'px', value: 5 });
   });
@@ -145,15 +145,15 @@ describe('textSchema marks', () => {
   it('hyperlink mark carries url / node value through round-trip', () => {
     const m = textSchema.marks.hyperlink.create({
       value: { type: 'url', value: 'https://example.com' },
-      variableRef: null,
+      tokenRef: null,
     });
     expect(m.attrs.value).toEqual({ type: 'url', value: 'https://example.com' });
   });
 
-  it('marks can carry variableRef', () => {
-    const m = textSchema.marks.fontSize.create({ value: 24, variableRef: 'var.headline.size' });
+  it('marks can carry tokenRef', () => {
+    const m = textSchema.marks.fontSize.create({ value: 24, tokenRef: 'var.headline.size' });
     expect(m.attrs.value).toBe(24);
-    expect(m.attrs.variableRef).toBe('var.headline.size');
+    expect(m.attrs.tokenRef).toBe('var.headline.size');
   });
 
   // -------------------------------------------------------------------------
@@ -271,7 +271,7 @@ describe('textSchema marks', () => {
   describe('mark toDOM emits inline CSS for metric-affecting marks', () => {
     function callToDOM(markName: string, value: unknown): { tag: string; attrs?: Record<string, string> } {
       const spec = textSchema.marks[markName];
-      const mark = spec!.create({ value, variableRef: null });
+      const mark = spec!.create({ value, tokenRef: null });
       const toDOM = spec!.spec.toDOM as (m: typeof mark, inline: boolean) => unknown;
       const out = toDOM(mark, true) as readonly unknown[];
       const tag = out[0] as string;

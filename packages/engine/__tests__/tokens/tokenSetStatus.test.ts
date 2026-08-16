@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { VariableStore } from '../../src/variables/VariableStore';
+import { TokenStore } from '../../src/variables/VariableStore';
 
 function openStore() {
   const ydoc = new Y.Doc();
   const yStatuses = ydoc.getMap<string>('tokenSetStatuses');
-  const store = new VariableStore(
+  const store = new TokenStore(
     ydoc,
     ydoc.getMap<Y.Map<unknown>>('tokenSets'),
     ydoc.getMap<Y.Map<unknown>>('themes'),
@@ -27,7 +27,7 @@ describe('Token Set status', () => {
    */
   it('reads back the exact status it persisted', () => {
     const { store, yStatuses } = openStore();
-    store.addSet({ id: 'primitives', name: 'Primitives', variables: {} });
+    store.addSet({ id: 'primitives', name: 'Primitives', tokens: {} });
 
     expect(store.getTokenSetStatus('primitives')).toBe('enabled');
     expect(yStatuses.get('primitives')).toBeUndefined();

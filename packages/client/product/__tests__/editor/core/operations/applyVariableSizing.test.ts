@@ -1,5 +1,5 @@
 /**
- * Binding a sizing variable to a node sets its transform.width (or height)
+ * Binding a sizing token to a node sets its transform.width (or height)
  * via the same code path the UI uses.
  */
 import { describe, expect, it, beforeEach } from 'vitest';
@@ -10,14 +10,14 @@ import {
   type WorkspaceDoc,
 } from '@repo/workspace';
 import { createNode } from '@repo/engine/nodes';
-import { canBindVariable, asPureReference } from '@repo/engine/variables';
+import { canBindToken, asPureReference } from '@repo/engine/variables';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { applyVariable } from '@/features/editor/core/operations/values/apply';
+import { applyToken } from '@/features/editor/core/operations/values/apply';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { DIMENSION_CASES } from '@engine-test/variables/_dimensionCases';
-import { addTestSet, setTestVariable } from '../../../_variableTestUtils';
+import { addTestSet, setTestToken } from '../../../_variableTestUtils';
 
-describe('applyVariable — sizing/color parity', () => {
+describe('applyToken — sizing/color parity', () => {
   let doc: WorkspaceDoc;
 
   beforeEach(async () => {
@@ -28,10 +28,10 @@ describe('applyVariable — sizing/color parity', () => {
     const page = doc.getPages()[0]!;
     attachSceneGraph(page.sceneGraph);
 
-    addTestSet(doc.variableStore, {
+    addTestSet(doc.tokenStore, {
       id: 's',
       name: 'Tokens',
-      variables: {
+      tokens: {
         'size.lg': {
           name: 'size.lg',
           type: 'sizing',
@@ -63,10 +63,10 @@ describe('applyVariable — sizing/color parity', () => {
     };
     page.sceneGraph.addNode(rect);
 
-    const ok = applyVariable(
+    const ok = applyToken(
       rect.id,
       { name: 'color.brand', type: 'color' },
-      { variableStore: doc.variableStore },
+      { tokenStore: doc.tokenStore },
     );
     expect(ok).toBe(true);
 
@@ -85,10 +85,10 @@ describe('applyVariable — sizing/color parity', () => {
     });
     page.sceneGraph.addNode(rect);
 
-    const ok = applyVariable(
+    const ok = applyToken(
       rect.id,
       { name: 'size.lg', type: 'sizing' },
-      { variableStore: doc.variableStore },
+      { tokenStore: doc.tokenStore },
     );
     expect(ok).toBe(true);
 
@@ -103,17 +103,17 @@ describe('applyVariable — sizing/color parity', () => {
     });
     page.sceneGraph.addNode(rect);
 
-    applyVariable(
+    applyToken(
       rect.id,
       { name: 'size.lg', type: 'sizing' },
-      { variableStore: doc.variableStore },
+      { tokenStore: doc.tokenStore },
     );
     expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(
       120,
     );
 
-    // Now mutate the variable's source: 120 → 240, expect bound nodes to follow.
-    setTestVariable(doc.variableStore, 's', 'size.lg', {
+    // Now mutate the token's source: 120 → 240, expect bound nodes to follow.
+    setTestToken(doc.tokenStore, 's', 'size.lg', {
       name: 'size.lg',
       type: 'sizing',
       value: { type: 'sizing', source: '240' },
@@ -136,10 +136,10 @@ describe('applyVariable — sizing/color parity', () => {
     });
     page.sceneGraph.addNode(rect);
 
-    applyVariable(
+    applyToken(
       rect.id,
       { name: 'size.lg', type: 'sizing' },
-      { variableStore: doc.variableStore },
+      { tokenStore: doc.tokenStore },
     );
 
     const stored = page.sceneGraph.getNode(rect.id);
@@ -151,8 +151,8 @@ describe('applyVariable — sizing/color parity', () => {
     ).toBe(true);
   });
 
-  // Probe: which variable types can the width-picker show?
-  // Mirrors the picker's filter (canBindVariable) for transform.width.
+  // Probe: which token types can the width-picker show?
+  // Mirrors the picker's filter (canBindToken) for transform.width.
   it.each([
     ['sizing', true],
     ['dimension', true], // registry explicitly advertises Dimension for Width
@@ -160,13 +160,13 @@ describe('applyVariable — sizing/color parity', () => {
     ['number', true], // general umbrella — binds to any numeric slot (type hierarchy)
     ['borderRadius', false],
     ['fontSize', false],
-  ])('canBindVariable(type=%j → transform.width) = %j', (type, expected) => {
-    const variable = {
+  ])('canBindToken(type=%j → transform.width) = %j', (type, expected) => {
+    const token = {
       name: 'v',
       type,
       value: { type, source: '10' },
-    } as Parameters<typeof canBindVariable>[0];
-    const allowed = canBindVariable(variable, {
+    } as Parameters<typeof canBindToken>[0];
+    const allowed = canBindToken(token, {
       kind: 'transform',
       field: 'width',
     });
@@ -183,7 +183,7 @@ describe('applyVariable — sizing/color parity', () => {
       const expectedWidth = Math.round(expectedPx);
       it(`writes ${expectedWidth} to width`, () => {
         const page = doc.getPages()[0]!;
-        setTestVariable(doc.variableStore, 's', 'width.token', {
+        setTestToken(doc.tokenStore, 's', 'width.token', {
           name: 'width.token',
           type: 'sizing',
           value: { type: 'sizing', source },
@@ -194,10 +194,10 @@ describe('applyVariable — sizing/color parity', () => {
         });
         page.sceneGraph.addNode(rect);
 
-        applyVariable(
+        applyToken(
           rect.id,
           { name: 'width.token', type: 'sizing' },
-          { variableStore: doc.variableStore },
+          { tokenStore: doc.tokenStore },
           {
             target: { kind: 'transform', field: 'width' },
           },
@@ -219,10 +219,10 @@ describe('applyVariable — sizing/color parity', () => {
     });
     page.sceneGraph.addNode(rect);
 
-    applyVariable(
+    applyToken(
       rect.id,
       { name: 'size.lg', type: 'sizing' },
-      { variableStore: doc.variableStore },
+      { tokenStore: doc.tokenStore },
     );
 
     const stored = page.sceneGraph.getNode(rect.id);

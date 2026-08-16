@@ -124,15 +124,15 @@ vi.mock('@/features/variables/mode-switcher/components/ModeSwitcher', () => ({
 }));
 
 // This suite tests the work row's structure and switching behavior. The deep
-// Variables surface reads a `WorkspaceDoc` off the provider this file stubs
+// Tokens surface reads a `WorkspaceDoc` off the provider this file stubs
 // out, so only that content is mocked; the real chat surface stays integrated.
 vi.mock('@/features/variables/space', () => ({
-  VariablesSpace: () => <div>Variables surface</div>,
+  TokensSpace: () => <div>Tokens surface</div>,
 }));
 
 // Same reason for the BASIC panel, which is what the aside shows by default.
 vi.mock('@/features/variables/panel', () => ({
-  VariablesView: () => <div>Tokens panel</div>,
+  TokensView: () => <div>Tokens panel</div>,
 }));
 
 afterEach(() => {
@@ -161,7 +161,7 @@ afterEach(() => {
 });
 
 describe('editor work space', () => {
-  it('shows only a contextual close control while Variables or AI is open', async () => {
+  it('shows only a contextual close control while Tokens or AI is open', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
@@ -226,7 +226,7 @@ describe('editor work space', () => {
     ).toBe('false');
   });
 
-  it('opens variables beside the canvas and below the shared top bar', async () => {
+  it('opens tokens beside the canvas and below the shared top bar', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
@@ -310,7 +310,7 @@ describe('editor work space', () => {
     expect(workSpaceTitlebar?.style.width).toBe(chat.style.width);
   });
 
-  it('switches the same slot to Variables and preserves the task transcript', async () => {
+  it('switches the same slot to Tokens and preserves the task transcript', async () => {
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
       configurable: true,
       value: vi.fn(),
@@ -325,9 +325,9 @@ describe('editor work space', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
-    const variables = screen.getByRole('region', { name: 'Tokens' });
+    const tokens = screen.getByRole('region', { name: 'Tokens' });
     expect(
-      variables.querySelector('[data-app-shell-work-space-border]'),
+      tokens.querySelector('[data-app-shell-work-space-border]'),
     ).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
 

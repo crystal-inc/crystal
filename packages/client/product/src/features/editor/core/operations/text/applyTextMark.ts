@@ -15,7 +15,7 @@ export function _applyTextMark(input: ApplyTextMarkInput): OperationResult {
   try {
     const graph = requireGraph();
     if (input.nodeIds.length === 0) return { ok: true };
-    const options = { variableRef: input.variableRef, range: input.range };
+    const options = { tokenRef: input.tokenRef, range: input.range };
     for (const id of input.nodeIds) {
       const node = graph.getNode(id);
       if (!node?.components.text) continue;

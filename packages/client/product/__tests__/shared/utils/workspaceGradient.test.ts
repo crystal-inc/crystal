@@ -10,7 +10,7 @@ describe('workspaceGradient', () => {
 
   it('uses varied grayscale tones across workspace ids', () => {
     const filters = new Set(
-      ['a', 'workspace-1', 'workspace-2', 'variables'].map(
+      ['a', 'workspace-1', 'workspace-2', 'tokens'].map(
         (id) => previewStyle(id).filter,
       ),
     );
@@ -21,7 +21,7 @@ describe('workspaceGradient', () => {
   });
 
   it('keeps the branded image fitted to the preview', () => {
-    const style = previewStyle('variables');
+    const style = previewStyle('tokens');
     expect(style.backgroundSize).toBe('cover');
     expect(style.backgroundPosition).toBe('center');
     expect(style.backgroundImage).toContain('url(');

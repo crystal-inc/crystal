@@ -1,4 +1,4 @@
-import type { Variable } from '../types';
+import type { Token } from '../types';
 import type { BindingTarget } from './targets';
 import { EXPECTED_TYPE_FOR_TEXT_FIELD } from './textFields';
 import { COMPILED_TOKEN_REGISTRY } from '../../tokens/registry';
@@ -10,7 +10,7 @@ import type {
 } from '../../nodes/propertySchema/types';
 import { bindingTargetToPropertyTarget } from './targets';
 
-/** Returns the variable type required for a given binding target */
+/** Returns the token type required for a given binding target */
 export function expectedTypeForTarget(target: BindingTarget): string {
   switch (target.kind) {
     case 'transform':
@@ -54,14 +54,14 @@ export function expectedTypeForTarget(target: BindingTarget): string {
   }
 }
 
-export function canBindVariable(
-  variable: Variable,
+export function canBindToken(
+  token: Token,
   target: BindingTarget,
 ): boolean {
   return (
     COMPILED_TOKEN_REGISTRY.byProperty
       .get(propertyTargetForBindingTarget(target))
-      ?.includes(variable.type) ?? false
+      ?.includes(token.type) ?? false
   );
 }
 

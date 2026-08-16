@@ -1,9 +1,9 @@
-import type { Variable } from '../variables/types';
+import type { Token } from '../variables/types';
 import { collectReferencedPaths } from '../variables/usage';
 import {
   isResolved,
   resolveFromContext,
-  type VariableResolutionMemo,
+  type TokenResolutionMemo,
 } from '../variables/resolution';
 import {
   assertCanonicalJsonValue,
@@ -12,7 +12,7 @@ import {
   hashCanonicalJsonValue,
 } from '@repo/shared';
 import type { NativeSceneReadonly } from './nativeSceneSnapshotTypes';
-import { validateVariable } from './nativeSceneVariableValidation';
+import { validateToken } from './nativeSceneVariableValidation';
 import { assertNativeSceneLimit } from './nativeSceneLimitValidation';
 
 export const NATIVE_SCENE_RESOURCE_LIMITS = Object.freeze({
@@ -85,7 +85,7 @@ export interface NativeSceneImageResourceV1 {
 export interface NativeSceneTokenSetResourceV2 {
   readonly id: string;
   readonly name: string;
-  readonly tokens: Readonly<Record<string, NativeSceneReadonly<Variable>>>;
+  readonly tokens: Readonly<Record<string, NativeSceneReadonly<Token>>>;
   readonly contentHash: string;
 }
 
@@ -364,9 +364,9 @@ function validateResourceEntryShape(
         NATIVE_SCENE_RESOURCE_LIMITS.maxTokensPerSet
       )
         throw new Error(`${label} has too many tokens`);
-      for (const [path, variable] of Object.entries(entry.tokens)) {
+      for (const [path, token] of Object.entries(entry.tokens)) {
         string(path, `${label}.tokens path`);
-        validateVariable(variable, `${label}.tokens.${path}`);
+        validateToken(token, `${label}.tokens.${path}`);
       }
       break;
     case 'theme': {
@@ -874,21 +874,21 @@ export function decodeNativeSceneResourceBundle(
 
   const contextForStatuses = (
     statuses: ReadonlyMap<string, 'enabled' | 'reference-only' | 'disabled'>,
-  ): Map<string, Variable> => {
-    const context = new Map<string, Variable>();
+  ): Map<string, Token> => {
+    const context = new Map<string, Token>();
     const tokenSetsById = new Map(
       value.tokenSets.map((set) => [set.id, set] as const),
     );
     for (const setId of value.tokenSetOrder) {
       const set = tokenSetsById.get(setId)!;
       if ((statuses.get(set.id) ?? 'disabled') === 'disabled') continue;
-      for (const [path, variable] of Object.entries(set.tokens))
-        context.set(path, variable as Variable);
+      for (const [path, token] of Object.entries(set.tokens))
+        context.set(path, token as Token);
     }
     return context;
   };
   const validateContext = (
-    context: ReadonlyMap<string, Variable>,
+    context: ReadonlyMap<string, Token>,
     label: string,
   ): void => {
     const state = new Map<string, 0 | 1 | 2>();
@@ -914,10 +914,10 @@ export function decodeNativeSceneResourceBundle(
         }
         if (!context.has(reference))
           throw new Error(
-            `${label} variable "${current.path}" references missing variable "${reference}"`,
+            `${label} token "${current.path}" references missing token "${reference}"`,
           );
         if (state.get(reference) === 1)
-          throw new Error(`${label} variable "${reference}" has a cycle`);
+          throw new Error(`${label} token "${reference}" has a cycle`);
         if (state.get(reference) === 2) continue;
         state.set(reference, 1);
         stack.push({
@@ -928,7 +928,7 @@ export function decodeNativeSceneResourceBundle(
       }
     }
 
-    const memo: VariableResolutionMemo = new Map();
+    const memo: TokenResolutionMemo = new Map();
     for (const path of order) {
       // One memo for the whole pass: `order` is topological, so each path finds
       // its predecessor cached and costs a single hop. `resolveFromContext`
@@ -937,7 +937,7 @@ export function decodeNativeSceneResourceBundle(
       const result = resolveFromContext(path, context, undefined, memo);
       if (!isResolved(result))
         throw new Error(
-          `${label} variable "${path}" has an unresolvable source`,
+          `${label} token "${path}" has an unresolvable source`,
         );
     }
   };

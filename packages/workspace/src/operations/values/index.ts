@@ -13,10 +13,10 @@ export {
   type CreateTokenResult,
 } from './createToken';
 export {
-  renameVariableWithConsumers,
-  renameVariablesWithConsumersBatch,
-  type VariableConsumersBatchRenameInput,
-  type VariableConsumersBatchRenameResult,
+  renameTokenWithConsumers,
+  renameTokensWithConsumersBatch,
+  type TokenConsumersBatchRenameInput,
+  type TokenConsumersBatchRenameResult,
 } from './renameConsumers';
 export {
   collectNearestThemeOverrides,

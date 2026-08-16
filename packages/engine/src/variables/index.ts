@@ -1,19 +1,19 @@
 export * from './types';
 export * from './conflicts';
 export {
-  createVariableId,
-  allocateVariableIds,
-  parseVariableId,
-  VariableIdentityAllocationError,
-  VARIABLE_ID_ALLOCATION_ATTEMPTS,
-  type VariableIdentityAllocationFailure,
+  createTokenId,
+  allocateTokenIds,
+  parseTokenId,
+  TokenIdentityAllocationError,
+  TOKEN_ID_ALLOCATION_ATTEMPTS,
+  type TokenIdentityAllocationFailure,
 } from './identity';
 export {
-  resolveVariableValue,
+  resolveTokenValue,
   resolveFromContext,
   resolvePrimitiveSourceLiteral,
   resolvePrimitiveSourceLiteralResult,
-  resolveCompositeVariableValue,
+  resolveCompositeTokenValue,
   evaluateExpression,
   applyColorModifier,
   applyColorModifierDirect,
@@ -21,11 +21,11 @@ export {
   literalToResolvedValue,
   resolvedValueToParsedLiteral,
   isResolved,
-  asVariableResolutionContext,
+  asTokenResolutionContext,
   type ResolutionResult,
-  type VariableResolutionContext,
-  type VariableResolutionContextInput,
-  type VariableResolutionLookup,
+  type TokenResolutionContext,
+  type TokenResolutionContextInput,
+  type TokenResolutionLookup,
 } from './resolution';
 export { parseSource, type ParsedSource } from './source/parseSource';
 export {
@@ -41,12 +41,12 @@ export {
   substituteReferences,
 } from './source/references';
 export {
-  VariableStore,
-  type VariableActiveModeChange,
-  type VariableRecordChange,
-  type VariableResolutionSnapshot,
-  type VariableResolutionSnapshotOptions,
-  type VariableStoreChange,
+  TokenStore,
+  type TokenActiveModeChange,
+  type TokenRecordChange,
+  type TokenResolutionSnapshot,
+  type TokenResolutionSnapshotOptions,
+  type TokenStoreChange,
 } from './VariableStore';
 export {
   ThemeStore,
@@ -62,39 +62,39 @@ export {
   type ThemeCreateResult,
 } from './ThemeStore';
 export {
-  VariablePreviewStore,
-  type OwnedVariablePreviewStore,
-  type VariablePreviewChange,
-  type VariablePreviewOwner,
+  TokenPreviewStore,
+  type OwnedTokenPreviewStore,
+  type TokenPreviewChange,
+  type TokenPreviewOwner,
 } from './preview/VariablePreviewStore';
-export { VariableDependencyIndex } from './VariableDependencyIndex';
+export { TokenDependencyIndex } from './VariableDependencyIndex';
 export {
-  rewriteRefsInVariableValue,
-  rewriteRefsInVariableValueBatch,
+  rewriteRefsInTokenValue,
+  rewriteRefsInTokenValueBatch,
   type RemapReport,
-  type VariableConsumerRenameFailure,
+  type TokenConsumerRenameFailure,
 } from './rename';
 export * from './binding';
 export {
   tokensToDtcgJson,
-  serializeVariableValue,
-  parseVariableValue,
+  serializeTokenValue,
+  parseTokenValue,
   internalToDtcgType,
   TokenPathProjectionConflictError,
   type TokenPathProjectionConflictKind,
 } from './serialization';
 export {
-  decodePersistedVariableRecord,
-  preparePersistedVariableRecord,
-  PersistedVariableDecodeError,
-  type PersistedVariableDecodeFailure,
-  type PersistedVariableDecodeBudget,
-  type PersistedVariableDecodeOptions,
-  type PersistedVariableRecordReader,
-  type PreparedPersistedVariableRecord,
+  decodePersistedTokenRecord,
+  preparePersistedTokenRecord,
+  PersistedTokenDecodeError,
+  type PersistedTokenDecodeFailure,
+  type PersistedTokenDecodeBudget,
+  type PersistedTokenDecodeOptions,
+  type PersistedTokenRecordReader,
+  type PreparedPersistedTokenRecord,
 } from './persistedVariable';
 export {
-  SET_VARIABLES,
+  SET_TOKENS,
   SYS_ID,
   SYS_INDEX,
   SYS_NAME,
@@ -114,27 +114,27 @@ export {
   assertMatchingIdentityString,
   assertOptionalMatchingIdentityString,
   isWellFormedUtf16,
-  VariableDataValidationError,
-  type VariableDataValidationFailure,
-  validateVariableValue,
+  TokenDataValidationError,
+  type TokenDataValidationFailure,
+  validateTokenValue,
   validateName,
   validateSetName,
-  validateVariablePath,
+  validateTokenPath,
   type ValidationResult,
 } from './validation';
 export type { AddSetOptions } from './ops/setOps';
 export {
   isTokenSetStatus,
-  prepareVariableCollection,
-  prepareVariableMode,
+  prepareThemeGroup,
+  prepareTheme,
 } from './preparedEntities';
 export {
   allocateDuplicateGroupPrefix,
   type DuplicateGroupPrefixAllocation,
 } from './pathAllocation';
 export {
-  defaultTargetsForVariable,
-  compatibleTargetsForVariable,
+  defaultTargetsForToken,
+  compatibleTargetsForToken,
 } from './apply';
 export { hasSource, hasParts, isMultiShadow } from './predicates';
 export { forEachSource, mapSources } from './walk';

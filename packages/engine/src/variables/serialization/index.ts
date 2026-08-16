@@ -1,6 +1,6 @@
 export {
-  serializeVariableValue,
-  parseVariableValue,
+  serializeTokenValue,
+  parseTokenValue,
   internalToDtcgType,
   COLOR_MODIFY_EXTENSION_KEY,
 } from './valueCodec';

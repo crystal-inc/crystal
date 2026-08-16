@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import {
   useSetStatuses,
-  useVariableActions,
-  useVariableSets,
+  useTokenActions,
+  useTokenSets,
 } from '@/features/editor/core/variables';
 import { DraggableRow } from '@/shared/components/DraggableRow';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
@@ -49,17 +49,17 @@ export function TokenSetList({
   badge,
   onDuplicated,
 }: TokenSetListProps) {
-  const sets = useVariableSets();
+  const sets = useTokenSets();
   const setStatuses = useSetStatuses();
-  const { updateVariableSet, removeVariableSet, setVariableSetStatus } =
-    useVariableActions();
+  const { updateTokenSet, removeTokenSet, setTokenSetStatus } =
+    useTokenActions();
   const { setOrder, visibleNodes, isFolderCollapsed, toggleFolder, moveSet, drag } =
     useTokenSetTree({ visibleSetIds });
   const [renamingSetId, setRenamingSetId] = useState<string | null>(null);
 
   const deleteSet = async (setId: string) => {
     const deleted = await runNotifiedAction('delete Token Set', () =>
-      removeVariableSet(setId),
+      removeTokenSet(setId),
     );
     if (deleted && setId === activeSetId) {
       onActiveSetDeleted?.(setOrder.filter((id) => id !== setId));
@@ -107,7 +107,7 @@ export function TokenSetList({
               isRenaming={renamingSetId === set.id}
               onRename={(next) =>
                 runNotifiedAction('rename Token Set', () =>
-                  updateVariableSet(set.id, { name: next }),
+                  updateTokenSet(set.id, { name: next }),
                 )
               }
               onRenameDone={() => setRenamingSetId(null)}
@@ -118,7 +118,7 @@ export function TokenSetList({
               status={setStatuses.get(set.id)}
               onStatusChange={(next) =>
                 void runNotifiedAction('change Token Set status', () =>
-                  setVariableSetStatus(set.id, next),
+                  setTokenSetStatus(set.id, next),
                 )
               }
               draggable

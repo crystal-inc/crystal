@@ -1,22 +1,22 @@
 /**
- * Cross-set move + duplicate ops for `VariableStore` — move a variable to a new
+ * Cross-set move + duplicate ops for `TokenStore` — move a token to a new
  * set/path, duplicate one as a fresh identity, and the atomic batch duplicate.
- * Free functions over `VariableStoreInternals`; the facade keeps thin public
+ * Free functions over `TokenStoreInternals`; the facade keeps thin public
  * delegators. Moved from the facade unchanged; facade state routes through
  * `internals`.
  */
 
 import { deepFreeze } from '@repo/shared';
-import { assertValidIdentityString, validateVariablePath } from '../validation';
+import { assertValidIdentityString, validateTokenPath } from '../validation';
 import type {
-  VariableBatchDuplicateInput,
-  VariableBatchDuplicateResult,
-  VariableDuplicateInput,
-  VariableDuplicateResult,
-  VariableId,
-  VariableLocation,
-  VariableMoveInput,
-  VariableMoveResult,
+  TokenBatchDuplicateInput,
+  TokenBatchDuplicateResult,
+  TokenDuplicateInput,
+  TokenDuplicateResult,
+  TokenId,
+  TokenLocation,
+  TokenMoveInput,
+  TokenMoveResult,
 } from '../types';
 import { compareCodeUnits } from '../conflicts';
 import {
@@ -24,172 +24,172 @@ import {
   freezeResult,
   invalidNameFailure,
   sameLocation,
-  variableNameConflictFailure,
+  tokenNameConflictFailure,
 } from '../variableStoreHelpers';
-import { buildVariableYMap } from '../setState';
+import { buildTokenYMap } from '../setState';
 import {
-  decodePersistedVariableRecord,
-  preparePersistedVariableRecord,
+  decodePersistedTokenRecord,
+  preparePersistedTokenRecord,
 } from '../persistedVariable';
 import { transact } from '../../crdt/transact';
 import type * as Y from 'yjs';
-import type { VariableStoreInternals } from '../variableStoreInternals';
+import type { TokenStoreInternals } from '../variableStoreInternals';
 import {
-  allocateVariableIdentities,
-  getVariableAtPath,
-  getVariableLocation,
-  getVariableYMap,
+  allocateTokenIdentities,
+  getTokenAtPath,
+  getTokenLocation,
+  getTokenYMap,
 } from '../queries';
 
-export function moveVariable(
-  internals: VariableStoreInternals,
-  input: VariableMoveInput,
-): VariableMoveResult {
-  assertValidIdentityString(input.variableId, 'variable.id');
+export function moveToken(
+  internals: TokenStoreInternals,
+  input: TokenMoveInput,
+): TokenMoveResult {
+  assertValidIdentityString(input.tokenId, 'token.id');
   assertValidIdentityString(input.expectedSource.setId, 'sets.id');
   assertValidIdentityString(input.destination.setId, 'sets.id');
-  const located = getVariableLocation(internals, input.variableId);
+  const located = getTokenLocation(internals, input.tokenId);
   if (located.kind === 'Missing') return freezeResult({ ok: false, reason: 'Missing' });
-  if (located.kind === 'VariableLocationConflict') {
-    return freezeResult({ ok: false, reason: 'VariableLocationConflict' });
+  if (located.kind === 'TokenLocationConflict') {
+    return freezeResult({ ok: false, reason: 'TokenLocationConflict' });
   }
-  const validPath = invalidNameFailure(validateVariablePath(input.destination.path));
+  const validPath = invalidNameFailure(validateTokenPath(input.destination.path));
   if (validPath) return validPath;
   if (!sameLocation(located.location, input.expectedSource)) {
     return freezeResult({ ok: false, reason: 'StaleSource' });
   }
-  const sourceVariables = getVariableYMap(internals, located.location.setId);
-  const destinationVariables = getVariableYMap(internals, input.destination.setId);
-  if (!sourceVariables?.has(input.variableId))
+  const sourceTokens = getTokenYMap(internals, located.location.setId);
+  const destinationTokens = getTokenYMap(internals, input.destination.setId);
+  if (!sourceTokens?.has(input.tokenId))
     return freezeResult({ ok: false, reason: 'StaleSource' });
-  if (!destinationVariables) return freezeResult({ ok: false, reason: 'DestinationMissing' });
-  const destinationPath = getVariableAtPath(internals, input.destination.setId, input.destination.path);
-  if (destinationPath.kind === 'VariableNameConflict') {
-    return variableNameConflictFailure(destinationPath.conflictingIds);
+  if (!destinationTokens) return freezeResult({ ok: false, reason: 'DestinationMissing' });
+  const destinationPath = getTokenAtPath(internals, input.destination.setId, input.destination.path);
+  if (destinationPath.kind === 'TokenNameConflict') {
+    return tokenNameConflictFailure(destinationPath.conflictingIds);
   }
-  if (destinationPath.kind === 'Found' && destinationPath.variableId !== input.variableId) {
-    return variableNameConflictFailure([destinationPath.variableId]);
+  if (destinationPath.kind === 'Found' && destinationPath.tokenId !== input.tokenId) {
+    return tokenNameConflictFailure([destinationPath.tokenId]);
   }
 
-  const sourceRecord = sourceVariables.get(input.variableId)!;
-  const decoded = decodePersistedVariableRecord(sourceRecord, {
+  const sourceRecord = sourceTokens.get(input.tokenId)!;
+  const decoded = decodePersistedTokenRecord(sourceRecord, {
     setId: located.location.setId,
-    variableId: input.variableId,
+    tokenId: input.tokenId,
   });
-  const prepared = preparePersistedVariableRecord(
+  const prepared = preparePersistedTokenRecord(
     {
       ...decoded,
-      id: input.variableId,
+      id: input.tokenId,
       path: input.destination.path,
       name: input.destination.path,
     },
     input.destination.setId,
   );
-  const replacement = buildVariableYMap(prepared);
+  const replacement = buildTokenYMap(prepared);
   transact(internals.ydoc, internals.origin, () => {
-    sourceVariables.delete(input.variableId);
-    destinationVariables.set(input.variableId, replacement);
+    sourceTokens.delete(input.tokenId);
+    destinationTokens.set(input.tokenId, replacement);
   });
   return freezeResult({ ok: true, location: { ...input.destination } });
 }
 
-export function duplicateVariableAsNew(
-  internals: VariableStoreInternals,
-  input: VariableDuplicateInput,
-): VariableDuplicateResult {
-  assertValidIdentityString(input.variableId, 'variable.id');
+export function duplicateTokenAsNew(
+  internals: TokenStoreInternals,
+  input: TokenDuplicateInput,
+): TokenDuplicateResult {
+  assertValidIdentityString(input.tokenId, 'token.id');
   assertValidIdentityString(input.destination.setId, 'sets.id');
-  const located = getVariableLocation(internals, input.variableId);
+  const located = getTokenLocation(internals, input.tokenId);
   if (located.kind === 'Missing') return freezeResult({ ok: false, reason: 'Missing' });
-  if (located.kind === 'VariableLocationConflict') {
-    return freezeResult({ ok: false, reason: 'VariableLocationConflict' });
+  if (located.kind === 'TokenLocationConflict') {
+    return freezeResult({ ok: false, reason: 'TokenLocationConflict' });
   }
-  const validPath = invalidNameFailure(validateVariablePath(input.destination.path));
+  const validPath = invalidNameFailure(validateTokenPath(input.destination.path));
   if (validPath) return validPath;
-  const source = getVariableYMap(internals, located.location.setId)?.get(input.variableId);
-  const destination = getVariableYMap(internals, input.destination.setId);
+  const source = getTokenYMap(internals, located.location.setId)?.get(input.tokenId);
+  const destination = getTokenYMap(internals, input.destination.setId);
   if (!source || !destination) return freezeResult({ ok: false, reason: 'DestinationMissing' });
-  const destinationPath = getVariableAtPath(internals, input.destination.setId, input.destination.path);
-  if (destinationPath.kind === 'VariableNameConflict') {
-    return variableNameConflictFailure(destinationPath.conflictingIds);
+  const destinationPath = getTokenAtPath(internals, input.destination.setId, input.destination.path);
+  if (destinationPath.kind === 'TokenNameConflict') {
+    return tokenNameConflictFailure(destinationPath.conflictingIds);
   }
   if (destinationPath.kind === 'Found') {
-    return variableNameConflictFailure([destinationPath.variableId]);
+    return tokenNameConflictFailure([destinationPath.tokenId]);
   }
-  const decoded = decodePersistedVariableRecord(source, {
+  const decoded = decodePersistedTokenRecord(source, {
     setId: located.location.setId,
-    variableId: input.variableId,
+    tokenId: input.tokenId,
   });
-  const variableId = allocateVariableIdentities(internals, 1)[0]!;
-  const prepared = preparePersistedVariableRecord(
+  const tokenId = allocateTokenIdentities(internals, 1)[0]!;
+  const prepared = preparePersistedTokenRecord(
     {
       ...decoded,
-      id: variableId,
+      id: tokenId,
       path: input.destination.path,
       name: input.destination.path,
     },
     input.destination.setId,
   );
-  const replacement = buildVariableYMap(prepared);
-  transact(internals.ydoc, internals.origin, () => destination.set(variableId, replacement));
-  return freezeResult({ ok: true, variableId });
+  const replacement = buildTokenYMap(prepared);
+  transact(internals.ydoc, internals.origin, () => destination.set(tokenId, replacement));
+  return freezeResult({ ok: true, tokenId });
 }
 
-export function duplicateVariablesBatch(
-  internals: VariableStoreInternals,
-  inputs: readonly VariableBatchDuplicateInput[],
-): VariableBatchDuplicateResult {
+export function duplicateTokensBatch(
+  internals: TokenStoreInternals,
+  inputs: readonly TokenBatchDuplicateInput[],
+): TokenBatchDuplicateResult {
   if (inputs.length === 0) return freezeResult({ ok: true, duplicates: [] });
   const sortedInputs = [...inputs].sort(
     (left, right) =>
-      compareCodeUnits(left.variableId, right.variableId) ||
+      compareCodeUnits(left.tokenId, right.tokenId) ||
       compareCodeUnits(left.destination.setId, right.destination.setId) ||
       compareCodeUnits(left.destination.path, right.destination.path),
   );
-  const seenSources = new Set<VariableId>();
-  const plannedDestinations = new Map<string, VariableId>();
+  const seenSources = new Set<TokenId>();
+  const plannedDestinations = new Map<string, TokenId>();
   const preparedInputs: Array<{
-    readonly input: VariableBatchDuplicateInput;
+    readonly input: TokenBatchDuplicateInput;
     readonly sourceSetId: string;
     readonly source: Y.Map<unknown>;
     readonly destination: Y.Map<Y.Map<unknown>>;
   }> = [];
   const plan: Array<{
-    readonly sourceVariableId: VariableId;
-    readonly variableId: VariableId;
-    readonly location: VariableLocation;
+    readonly sourceTokenId: TokenId;
+    readonly tokenId: TokenId;
+    readonly location: TokenLocation;
     readonly destination: Y.Map<Y.Map<unknown>>;
     readonly replacement: Y.Map<unknown>;
   }> = [];
 
   for (const input of sortedInputs) {
-    assertValidIdentityString(input.variableId, 'variable.id');
+    assertValidIdentityString(input.tokenId, 'token.id');
     assertValidIdentityString(input.destination.setId, 'sets.id');
-    if (seenSources.has(input.variableId))
-      return freezeResult({ ok: false, reason: 'DuplicateVariable' });
-    seenSources.add(input.variableId);
-    const validPath = invalidNameFailure(validateVariablePath(input.destination.path));
+    if (seenSources.has(input.tokenId))
+      return freezeResult({ ok: false, reason: 'DuplicateToken' });
+    seenSources.add(input.tokenId);
+    const validPath = invalidNameFailure(validateTokenPath(input.destination.path));
     if (validPath) return validPath;
-    const located = getVariableLocation(internals, input.variableId);
+    const located = getTokenLocation(internals, input.tokenId);
     if (located.kind === 'Missing') return freezeResult({ ok: false, reason: 'Missing' });
-    if (located.kind === 'VariableLocationConflict') {
-      return freezeResult({ ok: false, reason: 'VariableLocationConflict' });
+    if (located.kind === 'TokenLocationConflict') {
+      return freezeResult({ ok: false, reason: 'TokenLocationConflict' });
     }
-    const source = getVariableYMap(internals, located.location.setId)?.get(input.variableId);
-    const destination = getVariableYMap(internals, input.destination.setId);
+    const source = getTokenYMap(internals, located.location.setId)?.get(input.tokenId);
+    const destination = getTokenYMap(internals, input.destination.setId);
     if (!source || !destination) return freezeResult({ ok: false, reason: 'DestinationMissing' });
-    const occupied = getVariableAtPath(internals, input.destination.setId, input.destination.path);
-    if (occupied.kind === 'VariableNameConflict') {
-      return variableNameConflictFailure(occupied.conflictingIds);
+    const occupied = getTokenAtPath(internals, input.destination.setId, input.destination.path);
+    if (occupied.kind === 'TokenNameConflict') {
+      return tokenNameConflictFailure(occupied.conflictingIds);
     }
-    if (occupied.kind === 'Found') return variableNameConflictFailure([occupied.variableId]);
+    if (occupied.kind === 'Found') return tokenNameConflictFailure([occupied.tokenId]);
 
     const destinationKey = framedLocation(input.destination);
-    const priorVariableId = plannedDestinations.get(destinationKey);
-    if (priorVariableId) {
-      return variableNameConflictFailure([priorVariableId, input.variableId]);
+    const priorTokenId = plannedDestinations.get(destinationKey);
+    if (priorTokenId) {
+      return tokenNameConflictFailure([priorTokenId, input.tokenId]);
     }
-    plannedDestinations.set(destinationKey, input.variableId);
+    plannedDestinations.set(destinationKey, input.tokenId);
     preparedInputs.push({
       input,
       sourceSetId: located.location.setId,
@@ -198,28 +198,28 @@ export function duplicateVariablesBatch(
     });
   }
 
-  const allocatedIds = allocateVariableIdentities(internals, preparedInputs.length);
+  const allocatedIds = allocateTokenIdentities(internals, preparedInputs.length);
   for (let index = 0; index < preparedInputs.length; index += 1) {
     const preparedInput = preparedInputs[index]!;
     const { input, sourceSetId, source, destination } = preparedInput;
-    const variableId = allocatedIds[index]!;
-    const decoded = decodePersistedVariableRecord(source, {
+    const tokenId = allocatedIds[index]!;
+    const decoded = decodePersistedTokenRecord(source, {
       setId: sourceSetId,
-      variableId: input.variableId,
+      tokenId: input.tokenId,
     });
-    const prepared = preparePersistedVariableRecord(
+    const prepared = preparePersistedTokenRecord(
       {
         ...decoded,
-        id: variableId,
+        id: tokenId,
         path: input.destination.path,
         name: input.destination.path,
       },
       input.destination.setId,
     );
-    const replacement = buildVariableYMap(prepared);
+    const replacement = buildTokenYMap(prepared);
     plan.push({
-      sourceVariableId: input.variableId,
-      variableId,
+      sourceTokenId: input.tokenId,
+      tokenId,
       location: { ...input.destination },
       destination,
       replacement,
@@ -227,13 +227,13 @@ export function duplicateVariablesBatch(
   }
 
   transact(internals.ydoc, internals.origin, () => {
-    for (const item of plan) item.destination.set(item.variableId, item.replacement);
+    for (const item of plan) item.destination.set(item.tokenId, item.replacement);
   });
   return deepFreeze({
     ok: true,
-    duplicates: plan.map(({ sourceVariableId, variableId, location }) => ({
-      sourceVariableId,
-      variableId,
+    duplicates: plan.map(({ sourceTokenId, tokenId, location }) => ({
+      sourceTokenId,
+      tokenId,
       location,
     })),
   });

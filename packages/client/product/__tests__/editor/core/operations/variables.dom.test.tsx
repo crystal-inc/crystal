@@ -6,11 +6,11 @@ import {
 } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
-import { applyVariable } from '@/features/editor/core/operations/values/applyVariable';
-import { clearVariableBinding } from '@/features/editor/core/operations/values/clearVariableBinding';
-import { createVariableSet } from '@/features/editor/core/operations/values/authoring';
+import { applyToken } from '@/features/editor/core/operations/values/applyVariable';
+import { clearTokenBinding } from '@/features/editor/core/operations/values/clearVariableBinding';
+import { createTokenSet } from '@/features/editor/core/operations/values/authoring';
 import { hasComponent } from '@repo/engine/nodes';
-import { setTestVariable } from '../../../_variableTestUtils';
+import { setTestToken } from '../../../_variableTestUtils';
 
 const cleanups: Array<() => void> = [];
 
@@ -23,32 +23,32 @@ afterEach(() => {
   useSceneStore.setState({ graph: null } as never);
 });
 
-describe('variables canonical ops', () => {
+describe('tokens canonical ops', () => {
   it('preserves the exact store failure as structured operation error cause', async () => {
     const { doc } = await renderWithDoc(<div />);
     setCurrentDoc(doc);
     cleanups.push(() => setCurrentDoc(null));
-    doc.variableStore.addSet({ id: 'existing', name: 'Tokens', variables: {} });
+    doc.tokenStore.addSet({ id: 'existing', name: 'Tokens', tokens: {} });
 
-    const result = await createVariableSet({
-      set: { id: 'new', name: 'Tokens', variables: {} },
+    const result = await createTokenSet({
+      set: { id: 'new', name: 'Tokens', tokens: {} },
     });
 
     expect(result).toEqual({
       ok: false,
       error: {
         code: 'create-set-failed',
-        message: 'VariableSetNameConflict: existing',
+        message: 'TokenSetNameConflict: existing',
         cause: {
           ok: false,
-          reason: 'VariableSetNameConflict',
+          reason: 'TokenSetNameConflict',
           conflictingIds: ['existing'],
         },
       },
     });
   });
 
-  it('applyVariable returns ok when binding a color variable to a rect node', async () => {
+  it('applyToken returns ok when binding a color token to a rect node', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     const detach = attachSceneGraph(page.sceneGraph);
@@ -60,12 +60,12 @@ describe('variables canonical ops', () => {
 
     const setId = 'set-1';
     await doc.atomic('seed', () => {
-      doc.variableStore.addSet({
+      doc.tokenStore.addSet({
         id: setId,
         name: 'operation-tokens',
-        variables: {},
+        tokens: {},
       });
-      setTestVariable(doc.variableStore, setId, 'colors.primary', {
+      setTestToken(doc.tokenStore, setId, 'colors.primary', {
         name: 'colors.primary',
         type: 'color',
         value: { type: 'color', source: '#ff0000ff' },
@@ -83,15 +83,15 @@ describe('variables canonical ops', () => {
     });
     expect(f.ok).toBe(true);
 
-    const r = await applyVariable({
+    const r = await applyToken({
       nodeId: f.data!.nodeId,
-      variablePath: 'colors.primary',
-      variableSetId: setId,
+      tokenPath: 'colors.primary',
+      tokenSetId: setId,
     });
     expect(r.ok).toBe(true);
   });
 
-  it('applyVariable returns an error when variable is not found', async () => {
+  it('applyToken returns an error when token is not found', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     const detach = attachSceneGraph(page.sceneGraph);
@@ -112,16 +112,16 @@ describe('variables canonical ops', () => {
     });
     expect(f.ok).toBe(true);
 
-    const r = await applyVariable({
+    const r = await applyToken({
       nodeId: f.data!.nodeId,
-      variablePath: 'nonexistent.variable',
-      variableSetId: 'nonexistent-set',
+      tokenPath: 'nonexistent.token',
+      tokenSetId: 'nonexistent-set',
     });
     expect(r.ok).toBe(false);
-    expect(r.error?.code).toBe('apply-variable-failed');
+    expect(r.error?.code).toBe('apply-token-failed');
   });
 
-  it('applyVariable routes a multi-shadow Token through the composite Workspace target', async () => {
+  it('applyToken routes a multi-shadow Token through the composite Workspace target', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     const detach = attachSceneGraph(page.sceneGraph);
@@ -132,8 +132,8 @@ describe('variables canonical ops', () => {
     });
     const setId = 'shadow-set';
     await doc.atomic('seed', () => {
-      doc.variableStore.addSet({ id: setId, name: 'shadows', variables: {} });
-      setTestVariable(doc.variableStore, setId, 'shadow.card', {
+      doc.tokenStore.addSet({ id: setId, name: 'shadows', tokens: {} });
+      setTestToken(doc.tokenStore, setId, 'shadow.card', {
         name: 'shadow.card',
         type: 'boxShadow',
         value: {
@@ -184,10 +184,10 @@ describe('variables canonical ops', () => {
     });
     expect(inserted.ok).toBe(true);
 
-    const result = await applyVariable({
+    const result = await applyToken({
       nodeId: inserted.data!.nodeId,
-      variablePath: 'shadow.card',
-      variableSetId: setId,
+      tokenPath: 'shadow.card',
+      tokenSetId: setId,
     });
     expect(result.ok).toBe(true);
     const node = page.sceneGraph.getNode(inserted.data!.nodeId)!;
@@ -198,7 +198,7 @@ describe('variables canonical ops', () => {
     expect(Object.keys(node.components.valueSources!.sources)).toHaveLength(13);
   });
 
-  it('clearVariableBinding returns ok for a node (even with no binding at that target)', async () => {
+  it('clearTokenBinding returns ok for a node (even with no binding at that target)', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     const detach = attachSceneGraph(page.sceneGraph);
@@ -219,14 +219,14 @@ describe('variables canonical ops', () => {
     });
     expect(f.ok).toBe(true);
 
-    const r = await clearVariableBinding({
+    const r = await clearTokenBinding({
       nodeId: f.data!.nodeId,
       target: { kind: 'transform', field: 'width' },
     });
     expect(r.ok).toBe(true);
   });
 
-  it('clearVariableBinding clears a previously applied binding', async () => {
+  it('clearTokenBinding clears a previously applied binding', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     const detach = attachSceneGraph(page.sceneGraph);
@@ -238,8 +238,8 @@ describe('variables canonical ops', () => {
 
     const setId = 'set-2';
     await doc.atomic('seed', () => {
-      doc.variableStore.addSet({ id: setId, name: 'tokens', variables: {} });
-      setTestVariable(doc.variableStore, setId, 'spacing.md', {
+      doc.tokenStore.addSet({ id: setId, name: 'tokens', tokens: {} });
+      setTestToken(doc.tokenStore, setId, 'spacing.md', {
         name: 'spacing.md',
         type: 'sizing',
         value: { type: 'sizing', source: '48' },
@@ -259,11 +259,11 @@ describe('variables canonical ops', () => {
 
     const nodeId = f.data!.nodeId;
 
-    // Apply a sizing variable — fans out to width AND height
-    const applyR = await applyVariable({
+    // Apply a sizing token — fans out to width AND height
+    const applyR = await applyToken({
       nodeId,
-      variablePath: 'spacing.md',
-      variableSetId: setId,
+      tokenPath: 'spacing.md',
+      tokenSetId: setId,
     });
     expect(applyR.ok).toBe(true);
 
@@ -272,14 +272,14 @@ describe('variables canonical ops', () => {
     expect(hasComponent(nodeAfterApply, 'valueSources')).toBe(true);
 
     // Clear the width binding via the canonical op
-    const clearR = await clearVariableBinding({
+    const clearR = await clearTokenBinding({
       nodeId,
       target: { kind: 'transform', field: 'width' },
     });
     expect(clearR.ok).toBe(true);
   });
 
-  it('clearVariableBinding returns an error for unmappable collection-keyed targets', async () => {
+  it('clearTokenBinding returns an error for unmappable collection-keyed targets', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     const detach = attachSceneGraph(page.sceneGraph);
@@ -301,7 +301,7 @@ describe('variables canonical ops', () => {
     expect(f.ok).toBe(true);
 
     // 'fill' kind without itemKey cannot be mapped — returns an error
-    const r = await clearVariableBinding({
+    const r = await clearTokenBinding({
       nodeId: f.data!.nodeId,
       target: { kind: 'fill' },
     });

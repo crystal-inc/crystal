@@ -17,9 +17,9 @@ import {
 } from '@repo/engine/scene';
 import type { Effect, Fill, Stroke } from '@repo/paint';
 import {
-  parseVariableId,
-  type Variable,
-  type VariableStore,
+  parseTokenId,
+  type Token,
+  type TokenStore,
 } from '@repo/engine/variables';
 
 export const E2E_WORKSPACE = {
@@ -140,7 +140,7 @@ export interface E2EScenarioPage {
 
 export interface E2EScenarioBuildContext {
   readonly pages: ReadonlyMap<string, SceneGraphLike>;
-  readonly variables: VariableStore;
+  readonly tokens: TokenStore;
 }
 
 export interface E2EScenarioEntry {
@@ -158,7 +158,7 @@ interface TextFixture {
   readonly componentLayer?: BaseNode['components']['componentLayer'];
   readonly properties?: TextCreationProperties;
   readonly paragraphs?: readonly TextDocParagraph[];
-  readonly variableSources?: Readonly<Record<string, string>>;
+  readonly tokenSources?: Readonly<Record<string, string>>;
   readonly appearance?: {
     readonly visible?: boolean;
     readonly locked?: boolean;
@@ -273,34 +273,34 @@ function requirePage(
 }
 
 function addGlobalSet(
-  variables: VariableStore,
+  tokens: TokenStore,
   entries: readonly {
     readonly id: string;
     readonly path: string;
-    readonly variable: Variable;
+    readonly token: Token;
   }[] = [],
 ): void {
   const setId = 'e2e-global';
-  const result = variables.addSet({
+  const result = tokens.addSet({
     id: setId,
     name: 'global',
-    variables: {},
+    tokens: {},
   });
   if (!result.ok) {
-    throw new Error(`Could not create the E2E variable set: ${result.reason}`);
+    throw new Error(`Could not create the E2E token set: ${result.reason}`);
   }
   for (const entry of entries) {
-    const variableId = parseVariableId(entry.id);
-    const write = variables.setVariable(setId, variableId, {
-      ...entry.variable,
-      id: variableId,
+    const tokenId = parseTokenId(entry.id);
+    const write = tokens.setToken(setId, tokenId, {
+      ...entry.token,
+      id: tokenId,
       setId,
       path: entry.path,
       name: entry.path,
     });
     if (!write.ok) {
       throw new Error(
-        `Could not create E2E variable ${JSON.stringify(entry.path)}: ${write.reason}`,
+        `Could not create E2E token ${JSON.stringify(entry.path)}: ${write.reason}`,
       );
     }
   }
@@ -309,14 +309,14 @@ function addGlobalSet(
 function mark(
   type: string,
   value: unknown,
-  variableRef: string | null = null,
+  tokenRef: string | null = null,
 ): TextMark {
-  return { type, attrs: { value, variableRef } };
+  return { type, attrs: { value, tokenRef } };
 }
 
 function stickyMarks(
   properties: TextCreationProperties,
-  variableRefs: Readonly<
+  tokenRefs: Readonly<
     Partial<
       Record<
         | 'fontFamily'
@@ -330,14 +330,14 @@ function stickyMarks(
   > = {},
 ): readonly TextMark[] {
   return [
-    mark('fontFamily', properties.fontFamily, variableRefs.fontFamily ?? null),
-    mark('fontWeight', properties.fontWeight, variableRefs.fontWeight ?? null),
-    mark('fontSize', properties.fontSize, variableRefs.fontSize ?? null),
-    mark('lineHeight', properties.lineHeight, variableRefs.lineHeight ?? null),
+    mark('fontFamily', properties.fontFamily, tokenRefs.fontFamily ?? null),
+    mark('fontWeight', properties.fontWeight, tokenRefs.fontWeight ?? null),
+    mark('fontSize', properties.fontSize, tokenRefs.fontSize ?? null),
+    mark('lineHeight', properties.lineHeight, tokenRefs.lineHeight ?? null),
     mark(
       'letterSpacing',
       properties.letterSpacing,
-      variableRefs.letterSpacing ?? null,
+      tokenRefs.letterSpacing ?? null,
     ),
   ];
 }
@@ -346,7 +346,7 @@ function paragraph(
   text: string,
   properties: TextCreationProperties,
   options: {
-    readonly variableRefs?: Parameters<typeof stickyMarks>[1];
+    readonly tokenRefs?: Parameters<typeof stickyMarks>[1];
     readonly extraMarks?: readonly TextMark[];
     readonly paragraphSpacing?: number;
     readonly paragraphIndent?: number;
@@ -362,7 +362,7 @@ function paragraph(
       {
         text,
         marks: [
-          ...stickyMarks(properties, options.variableRefs),
+          ...stickyMarks(properties, options.tokenRefs),
           ...(options.extraMarks ?? []),
         ],
       },
@@ -425,11 +425,11 @@ function addTextFixture(
       ...(fixture.componentLayer
         ? { componentLayer: fixture.componentLayer }
         : {}),
-      ...(fixture.variableSources
+      ...(fixture.tokenSources
         ? {
             valueSources: {
               sources: Object.fromEntries(
-                Object.entries(fixture.variableSources).map(
+                Object.entries(fixture.tokenSources).map(
                   ([field, source]) => [
                     `text:${field}`,
                     {
@@ -450,17 +450,17 @@ function addTextFixture(
 
 function buildEmptyScenario(context: E2EScenarioBuildContext): void {
   requirePage(context, 'main');
-  addGlobalSet(context.variables);
+  addGlobalSet(context.tokens);
 }
 
 function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
   const graph = requirePage(context, 'main');
   requirePage(context, 'secondary');
-  addGlobalSet(context.variables, [
+  addGlobalSet(context.tokens, [
     {
       id: 'e2e-font-size-50-a',
       path: FONT_SIZE_50_A,
-      variable: {
+      token: {
         name: FONT_SIZE_50_A,
         type: 'fontSize',
         value: { type: 'fontSize', source: '50' },
@@ -469,7 +469,7 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
     {
       id: 'e2e-font-size-50-b',
       path: FONT_SIZE_50_B,
-      variable: {
+      token: {
         name: FONT_SIZE_50_B,
         type: 'fontSize',
         value: { type: 'fontSize', source: '50' },
@@ -478,7 +478,7 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
     {
       id: 'e2e-typography',
       path: TYPOGRAPHY,
-      variable: {
+      token: {
         name: TYPOGRAPHY,
         type: 'typography',
         value: {
@@ -659,21 +659,21 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
   addTextFixture(
     graph,
     {
-      name: 'T-VARIABLE',
+      name: 'T-TOKEN',
       properties: size50,
       paragraphs: [
-        paragraph('T-VARIABLE', size50, {
-          variableRefs: { fontSize: FONT_SIZE_50_A },
+        paragraph('T-TOKEN', size50, {
+          tokenRefs: { fontSize: FONT_SIZE_50_A },
         }),
       ],
-      variableSources: { fontSize: FONT_SIZE_50_A },
+      tokenSources: { fontSize: FONT_SIZE_50_A },
     },
     index++,
   );
   addTextFixture(
     graph,
     {
-      name: 'T-DIFFERENT-VARIABLES-SAME50',
+      name: 'T-DIFFERENT-TOKENS-SAME50',
       properties: size50,
       paragraphs: [
         {
@@ -694,14 +694,14 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
           ],
         },
       ],
-      variableSources: { fontSize: FONT_SIZE_50_A },
+      tokenSources: { fontSize: FONT_SIZE_50_A },
     },
     index++,
   );
   addTextFixture(
     graph,
     {
-      name: 'T-VARIABLE-AND-LITERAL50',
+      name: 'T-TOKEN-AND-LITERAL50',
       properties: size50,
       paragraphs: [
         {
@@ -719,20 +719,20 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
           ],
         },
       ],
-      variableSources: { fontSize: FONT_SIZE_50_A },
+      tokenSources: { fontSize: FONT_SIZE_50_A },
     },
     index++,
   );
   addTextFixture(
     graph,
     {
-      name: 'T-UNRESOLVABLE-VARIABLE',
+      name: 'T-UNRESOLVABLE-TOKEN',
       paragraphs: [
-        paragraph('T-UNRESOLVABLE-VARIABLE', BASELINE, {
-          variableRefs: { fontSize: DANGLING_FONT_SIZE },
+        paragraph('T-UNRESOLVABLE-TOKEN', BASELINE, {
+          tokenRefs: { fontSize: DANGLING_FONT_SIZE },
         }),
       ],
-      variableSources: { fontSize: DANGLING_FONT_SIZE },
+      tokenSources: { fontSize: DANGLING_FONT_SIZE },
     },
     index++,
   );
@@ -743,7 +743,7 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
       properties: typographyProperties,
       paragraphs: [
         paragraph('T-TYPOGRAPHY', typographyProperties, {
-          variableRefs: {
+          tokenRefs: {
             fontFamily: TYPOGRAPHY,
             fontWeight: TYPOGRAPHY,
             fontSize: TYPOGRAPHY,
@@ -758,7 +758,7 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
           ],
         }),
       ],
-      variableSources: {
+      tokenSources: {
         fontFamily: TYPOGRAPHY,
         fontWeight: TYPOGRAPHY,
         fontSize: TYPOGRAPHY,
@@ -818,7 +818,7 @@ function buildComponentInstancePropertyOverridesScenario(
   context: E2EScenarioBuildContext,
 ): void {
   const graph = requirePage(context, 'main');
-  addGlobalSet(context.variables);
+  addGlobalSet(context.tokens);
   const set = {
     ...createNode('frame', {
       transform: { x: 60, y: 60, width: 280, height: 320, rotation: 0 },
@@ -1060,7 +1060,7 @@ function buildSelectionTransformsScenario(
   context: E2EScenarioBuildContext,
 ): void {
   const graph = requirePage(context, MAIN_PAGE.key);
-  addGlobalSet(context.variables);
+  addGlobalSet(context.tokens);
   for (const fixture of SELECTION_TRANSFORM_FIXTURES) {
     const base = (() => {
       switch (fixture.type) {

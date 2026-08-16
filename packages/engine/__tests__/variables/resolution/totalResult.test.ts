@@ -2,20 +2,20 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
-import { VariableStore } from '../../../src/variables/VariableStore';
+import { TokenStore } from '../../../src/variables/VariableStore';
 import { resolveFromContext } from '../../../src/variables/resolution';
-import type { Variable, VariableId } from '../../../src/variables/types';
+import type { Token, TokenId } from '../../../src/variables/types';
 
 const TAGS = new Set(['Resolved', 'Missing', 'Conflict', 'Cycle', 'Invalid']);
 
-function numberVariable(name: string, source: string): Variable {
+function numberToken(name: string, source: string): Token {
   return { name, type: 'number', value: { type: 'number', source } };
 }
 
-function openStore(doc = new Y.Doc()): { readonly doc: Y.Doc; readonly store: VariableStore } {
+function openStore(doc = new Y.Doc()): { readonly doc: Y.Doc; readonly store: TokenStore } {
   return {
     doc,
-    store: new VariableStore(
+    store: new TokenStore(
       doc,
       doc.getMap<Y.Map<unknown>>('tokenSets'),
       doc.getMap<Y.Map<unknown>>('themes'),
@@ -27,19 +27,19 @@ function openStore(doc = new Y.Doc()): { readonly doc: Y.Doc; readonly store: Va
   };
 }
 
-function fork(source: Y.Doc): { readonly doc: Y.Doc; readonly store: VariableStore } {
+function fork(source: Y.Doc): { readonly doc: Y.Doc; readonly store: TokenStore } {
   const doc = new Y.Doc();
   Y.applyUpdate(doc, Y.encodeStateAsUpdate(source));
   return openStore(doc);
 }
 
-describe('total variable resolution result', () => {
+describe('total token resolution result', () => {
   it('distinguishes Resolved, Missing, Cycle, and Invalid', () => {
-    const context = new Map<string, Variable>([
-      ['value', numberVariable('value', '12')],
-      ['cycle.a', numberVariable('cycle.a', '{cycle.b}')],
-      ['cycle.b', numberVariable('cycle.b', '{cycle.a}')],
-      ['invalid', numberVariable('invalid', 'not + valid')],
+    const context = new Map<string, Token>([
+      ['value', numberToken('value', '12')],
+      ['cycle.a', numberToken('cycle.a', '{cycle.b}')],
+      ['cycle.b', numberToken('cycle.b', '{cycle.a}')],
+      ['invalid', numberToken('invalid', 'not + valid')],
     ]);
 
     expect(resolveFromContext('value', context)).toEqual({ kind: 'Resolved', value: 12 });
@@ -56,17 +56,17 @@ describe('total variable resolution result', () => {
 
   it('returns Conflict for an active path with two offline-created IDs', () => {
     const baseline = openStore();
-    baseline.store.addSet({ id: 'set', name: 'Set', variables: {} });
+    baseline.store.addSet({ id: 'set', name: 'Set', tokens: {} });
     const left = fork(baseline.doc);
     const right = fork(baseline.doc);
 
-    left.store.setVariable('set', 'left-id' as VariableId, {
+    left.store.setToken('set', 'left-id' as TokenId, {
       path: 'shared',
-      ...numberVariable('shared', '1'),
+      ...numberToken('shared', '1'),
     });
-    right.store.setVariable('set', 'right-id' as VariableId, {
+    right.store.setToken('set', 'right-id' as TokenId, {
       path: 'shared',
-      ...numberVariable('shared', '2'),
+      ...numberToken('shared', '2'),
     });
     Y.applyUpdate(left.doc, Y.encodeStateAsUpdate(right.doc));
 
@@ -83,11 +83,11 @@ describe('total variable resolution result', () => {
       fc.property(
         fc.array(fc.integer({ min: 0, max: 15 }), { minLength: 1, maxLength: 16 }),
         (targets) => {
-          const context = new Map<string, Variable>();
+          const context = new Map<string, Token>();
           targets.forEach((target, index) => {
             const name = `v${index}`;
             const source = target === index ? String(index) : `{v${target % targets.length}}`;
-            context.set(name, numberVariable(name, source));
+            context.set(name, numberToken(name, source));
           });
 
           const result = resolveFromContext('v0', context) as unknown as { kind?: string };
@@ -104,18 +104,18 @@ describe('total variable resolution result', () => {
       new Map([
         [
           'color',
-          { name: 'color', type: 'color', value: { type: 'color', source: '#ff0000' } } as Variable,
+          { name: 'color', type: 'color', value: { type: 'color', source: '#ff0000' } } as Token,
         ],
       ]),
     );
     const cycle = resolveFromContext(
       'a',
       new Map([
-        ['a', numberVariable('a', '{b}')],
-        ['b', numberVariable('b', '{a}')],
+        ['a', numberToken('a', '{b}')],
+        ['b', numberToken('b', '{a}')],
       ]),
     );
-    const ownedByCaller = ['external-id' as VariableId];
+    const ownedByCaller = ['external-id' as TokenId];
     const conflict = resolveFromContext('conflict', {
       lookup: (path) => ({ kind: 'Conflict', path, conflictingIds: ownedByCaller }),
     });

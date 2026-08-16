@@ -1,20 +1,20 @@
 import { useMemo, type ReactNode } from 'react';
 import { rgbaToCss, cssToRgba } from '@repo/paint';
 import {
-  compatibleTargetsForVariable,
+  compatibleTargetsForToken,
   hasSource,
   type BindingTarget,
-  type Variable,
-  type VariableType,
+  type Token,
+  type TokenType,
 } from '@repo/engine/variables';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import {
   useSceneWithVersion,
   useSelectedIds,
 } from '@/features/editor/core/hooks';
-import { useApplyVariable } from '../hooks';
+import { useApplyToken } from '../hooks';
 import { useResolvedValue } from '@/features/editor/core/values/hooks';
-import { variableValueToSourceText } from '@/features/editor/core/values/resolve/format';
+import { tokenValueToSourceText } from '@/features/editor/core/values/resolve/format';
 import { getLeafName } from '../domain/pathUtils';
 import { ValuePreview } from '@/features/editor/ui/values/ValuePreview';
 import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
@@ -29,9 +29,9 @@ export interface MoveToSetAction {
   readonly onSelect: (path: string, toSetId: string) => void;
 }
 
-interface VariableRowProps {
+interface TokenRowProps {
   path: string;
-  variable: Variable;
+  token: Token;
   /** Carries the originating click event (when available) so the caller can
    *  anchor the edit modal at the row's screen rect. The context-menu "Edit"
    *  path fires it with no event — the caller falls back to a centered modal. */
@@ -59,11 +59,11 @@ interface VariableRowProps {
 /** Builds the row's tooltip text + unresolved flag from the shared resolver. */
 function useRowTooltip(
   path: string,
-  variable: Variable,
+  token: Token,
 ): { tooltip: string; unresolved: boolean } {
-  const resolved = useResolvedValue(variable.value);
+  const resolved = useResolvedValue(token.value);
   return useMemo(() => {
-    const stored = variableValueToSourceText(variable.value);
+    const stored = tokenValueToSourceText(token.value);
     const lines = [path];
     if (stored && stored !== path) {
       lines.push(`Value: ${stored}`);
@@ -74,15 +74,15 @@ function useRowTooltip(
       );
     }
     return { tooltip: lines.join('\n'), unresolved: resolved?.error ?? false };
-  }, [path, variable, resolved]);
+  }, [path, token, resolved]);
 }
 
 /** Recursively render a single ApplyMenuNode to ContextMenu primitives. */
 function renderMenuNode(
   node: ApplyMenuNode,
   applyFanout: (legs: BindingTarget[]) => void,
-  applyVariable: ReturnType<typeof useApplyVariable>,
-  variable: { name: string; type: VariableType },
+  applyToken: ReturnType<typeof useApplyToken>,
+  token: { name: string; type: TokenType },
   keyPrefix: string,
 ): ReactNode {
   const key = `${keyPrefix}/${node.label}`;
@@ -92,7 +92,7 @@ function renderMenuNode(
         <ContextMenu.SubTrigger>{node.label}</ContextMenu.SubTrigger>
         <ContextMenu.SubContent>
           {node.children.map((c) =>
-            renderMenuNode(c, applyFanout, applyVariable, variable, key),
+            renderMenuNode(c, applyFanout, applyToken, token, key),
           )}
         </ContextMenu.SubContent>
       </ContextMenu.Sub>
@@ -106,7 +106,7 @@ function renderMenuNode(
           applyFanout(node.fanout);
         } else if (node.target) {
           const target = node.target;
-          applyVariable(variable, { target: () => target });
+          applyToken(token, { target: () => target });
         }
       }}
     >
@@ -115,9 +115,9 @@ function renderMenuNode(
   );
 }
 
-export function VariableRow({
+export function TokenRow({
   path,
-  variable,
+  token,
   onClick,
   icon,
   variant = 'chip',
@@ -127,32 +127,32 @@ export function VariableRow({
   onDuplicate,
   moveToSet,
   paddingLeft,
-}: VariableRowProps) {
+}: TokenRowProps) {
   const leafName = getLeafName(path);
-  const { tooltip, unresolved } = useRowTooltip(path, variable);
+  const { tooltip, unresolved } = useRowTooltip(path, token);
 
   // Click-to-apply: when the user has a canvas selection, clicking the row
-  // applies this variable to the selection via the best-match binding target.
+  // applies this token to the selection via the best-match binding target.
   // With no selection, falls back to the provided `onClick` (typically opens
   // edit form).
   const selectedIds = useSelectedIds();
-  const applyVariable = useApplyVariable();
+  const applyToken = useApplyToken();
   const { getNode, version: nodeVersion } = useSceneWithVersion();
   // Inline fanout for "All paddings", "Horizontal", "Sizing All" etc. — apply
-  // a variable to several explicit targets in ONE labeled transaction. Each
+  // a token to several explicit targets in ONE labeled transaction. Each
   // target is checked for compatibility per node; incompatible legs are
   // silently skipped, the rest still apply. No toggle semantics — fanout
   // always applies, never unbinds.
-  const applyVariableFanout = (
-    v: { name: string; type: VariableType },
+  const applyTokenFanout = (
+    v: { name: string; type: TokenType },
     targets: BindingTarget[],
   ) => {
     if (selectedIds.size === 0 || targets.length === 0) return;
-    void applyVariable(v, { targets });
+    void applyToken(v, { targets });
   };
   const handleClick = () => {
     if (selectedIds.size > 0) {
-      applyVariable({ name: path, type: variable.type });
+      applyToken({ name: path, type: token.type });
     } else if (onClick) {
       onClick();
     }
@@ -162,20 +162,20 @@ export function VariableRow({
   // node is offered explicitly, even when there's only one. Right-click
   // intent is "pick a slot", so listing the single option is still useful
   // confirmation. Uses the first selected node as the reference; applying
-  // still iterates the whole selection via `useApplyVariable`.
+  // still iterates the whole selection via `useApplyToken`.
   const applyTargets = useMemo<BindingTarget[]>(() => {
     if (selectedIds.size === 0) return [];
     const firstId = selectedIds.values().next().value;
     if (!firstId) return [];
     const node = getNode(firstId);
     if (!node) return [];
-    return compatibleTargetsForVariable(node, variable.type);
+    return compatibleTargetsForToken(node, token.type);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedIds, variable.type, nodeVersion, getNode]);
+  }, [selectedIds, token.type, nodeVersion, getNode]);
 
   const applyMenu = useMemo(
-    () => buildApplyMenu(variable.type, applyTargets),
-    [variable.type, applyTargets],
+    () => buildApplyMenu(token.type, applyTargets),
+    [token.type, applyTargets],
   );
 
   const button = (() => {
@@ -198,7 +198,7 @@ export function VariableRow({
             )}
           </span>
           <span className='flex items-center gap-1.5'>
-            <ValuePreview variable={variable} />
+            <ValuePreview token={token} />
           </span>
         </button>
       );
@@ -207,10 +207,10 @@ export function VariableRow({
     // Color pills render as compact round swatches (no name visible) — name
     // is shown on hover via the title attribute + in the tooltip.
     const colorLiteralRgba =
-      variable.type === 'color' &&
-      hasSource(variable.value) &&
-      variable.value.source
-        ? cssToRgba(variable.value.source)
+      token.type === 'color' &&
+      hasSource(token.value) &&
+      token.value.source
+        ? cssToRgba(token.value.source)
         : null;
     if (colorLiteralRgba) {
       return (
@@ -260,12 +260,12 @@ export function VariableRow({
               renderMenuNode(
                 n,
                 (legs) =>
-                  applyVariableFanout(
-                    { name: path, type: variable.type },
+                  applyTokenFanout(
+                    { name: path, type: token.type },
                     legs,
                   ),
-                applyVariable,
-                { name: path, type: variable.type },
+                applyToken,
+                { name: path, type: token.type },
                 'apply',
               ),
             )}

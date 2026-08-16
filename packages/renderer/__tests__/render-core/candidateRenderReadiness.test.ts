@@ -169,9 +169,9 @@ it('maps every collection diagnostic class with deterministic deduplication and 
   const input: SceneResourceCollectionDiagnosticV1[] = [
     {
       kind: 'missing-resource',
-      resourceKind: 'variable-set',
+      resourceKind: 'token-set',
       resourceId: 'set-b',
-      referencedBy: { kind: 'variable', id: 'source-a' },
+      referencedBy: { kind: 'token', id: 'source-a' },
     },
     {
       kind: 'missing-resource',
@@ -187,19 +187,19 @@ it('maps every collection diagnostic class with deterministic deduplication and 
     },
     {
       kind: 'missing-resource',
-      resourceKind: 'variable',
+      resourceKind: 'token',
       resourceId: 'color.a',
       referencedBy: { kind: 'node', id: 'node-b' },
     },
     {
       kind: 'missing-resource',
-      resourceKind: 'variable-mode',
+      resourceKind: 'token-mode',
       resourceId: 'mode-b',
-      referencedBy: { kind: 'variable-mode', id: 'mode-source' },
+      referencedBy: { kind: 'token-mode', id: 'mode-source' },
     },
     {
       kind: 'missing-resource',
-      resourceKind: 'variable-collection',
+      resourceKind: 'token-collection',
       resourceId: 'collection-b',
       referencedBy: { kind: 'node', id: 'node-a' },
     },
@@ -221,22 +221,22 @@ it('maps every collection diagnostic class with deterministic deduplication and 
     diagnostics: [
       {
         kind: 'lossy-rendering',
-        feature: 'missing-resource:variable-collection:collection-b',
+        feature: 'missing-resource:token-collection:collection-b',
         nodeId: 'node-a',
       },
       {
         kind: 'lossy-rendering',
-        feature: 'missing-resource:variable-mode:mode-b',
+        feature: 'missing-resource:token-mode:mode-b',
         nodeId: null,
       },
       {
         kind: 'lossy-rendering',
-        feature: 'missing-resource:variable-set:set-b',
+        feature: 'missing-resource:token-set:set-b',
         nodeId: null,
       },
       {
         kind: 'lossy-rendering',
-        feature: 'missing-resource:variable:color.a',
+        feature: 'missing-resource:token:color.a',
         nodeId: 'node-b',
       },
     ],

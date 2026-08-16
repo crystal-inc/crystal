@@ -1,36 +1,36 @@
 /**
- * Variable authoring surface ops — the seven canonical mutations over the
- * `VariableStore` (sets, variables, collections, modes, active modes). Every
- * write receives the expiring variable capability from one labeled workspace
+ * Token authoring surface ops — the seven canonical mutations over the
+ * `TokenStore` (sets, tokens, collections, modes, active modes). Every
+ * write receives the expiring token capability from one labeled workspace
  * action; no operation opens an ambient/nested atomic boundary.
  */
 import type {
-  CreateVariableSetInput,
-  SetVariableInput,
-  RemoveVariableInput,
-  RenameVariableInput,
-  CreateVariableCollectionInput,
-  AddVariableModeInput,
-  SetActiveVariableModeInput,
+  CreateTokenSetInput,
+  SetTokenInput,
+  RemoveTokenInput,
+  RenameTokenInput,
+  CreateThemeGroupInput,
+  AddThemeInput,
+  SetActiveThemeInput,
 } from '@repo/workspace/operations';
 import type {
-  VariableStore,
-  VariableCollectionCreateResult,
-  VariableModeCreateResult,
-  VariableRemoveResult,
-  VariableRenameResult,
-  VariableSetCreateResult,
-  VariableWriteResult,
+  TokenStore,
+  ThemeGroupRecordCreateResult,
+  ThemeRecordCreateResult,
+  TokenRemoveResult,
+  TokenRenameResult,
+  TokenSetCreateResult,
+  TokenWriteResult,
 } from '@repo/engine/variables';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
-// ── createVariableSet ──────────────────────────────────────────────────────
+// ── createTokenSet ──────────────────────────────────────────────────────
 
-async function _createVariableSet(
-  store: VariableStore,
-  input: CreateVariableSetInput,
-): Promise<VariableAuthoringResult> {
+async function _createTokenSet(
+  store: TokenStore,
+  input: CreateTokenSetInput,
+): Promise<TokenAuthoringResult> {
   try {
     const result = store.addSet(input.set);
     if (!result.ok) return mutationFailure('create-set-failed', result);
@@ -40,180 +40,180 @@ async function _createVariableSet(
   }
 }
 
-/** Adds a variable set to the store. */
-export async function createVariableSet(input: CreateVariableSetInput): Promise<VariableAuthoringResult> {
+/** Adds a token set to the store. */
+export async function createTokenSet(input: CreateTokenSetInput): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return runWorkspaceAction(doc, 'Create variable set', (mutation) =>
-    _createVariableSet(mutation.variables(), input),
+  return runWorkspaceAction(doc, 'Create token set', (mutation) =>
+    _createTokenSet(mutation.tokens(), input),
   );
 }
 
-// ── setVariable ────────────────────────────────────────────────────────────
+// ── setToken ────────────────────────────────────────────────────────────
 
-async function _setVariable(
-  store: VariableStore,
-  input: SetVariableInput,
-): Promise<VariableAuthoringResult> {
+async function _setToken(
+  store: TokenStore,
+  input: SetTokenInput,
+): Promise<TokenAuthoringResult> {
   try {
-    const result = store.setVariable(input.setId, input.variableId, {
-      ...input.variable,
-      id: input.variableId,
+    const result = store.setToken(input.setId, input.tokenId, {
+      ...input.token,
+      id: input.tokenId,
       setId: input.setId,
       path: input.path,
     });
-    if (!result.ok) return mutationFailure('set-variable-failed', result);
+    if (!result.ok) return mutationFailure('set-token-failed', result);
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'set-variable-failed', message: e instanceof Error ? e.message : String(e) } };
+    return { ok: false, error: { code: 'set-token-failed', message: e instanceof Error ? e.message : String(e) } };
   }
 }
 
-/** Writes a variable at `path` inside `setId` (creates or replaces). */
-export async function setVariable(input: SetVariableInput): Promise<VariableAuthoringResult> {
+/** Writes a token at `path` inside `setId` (creates or replaces). */
+export async function setToken(input: SetTokenInput): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return runWorkspaceAction(doc, 'Set variable', (mutation) =>
-    _setVariable(mutation.variables(), input),
+  return runWorkspaceAction(doc, 'Set token', (mutation) =>
+    _setToken(mutation.tokens(), input),
   );
 }
 
-// ── removeVariable ─────────────────────────────────────────────────────────
+// ── removeToken ─────────────────────────────────────────────────────────
 
-async function _removeVariable(
-  store: VariableStore,
-  input: RemoveVariableInput,
-): Promise<VariableAuthoringResult> {
+async function _removeToken(
+  store: TokenStore,
+  input: RemoveTokenInput,
+): Promise<TokenAuthoringResult> {
   try {
-    const result = store.removeVariable(input.variableId);
+    const result = store.removeToken(input.tokenId);
     if (result.kind !== 'Found') {
       return {
         ok: false,
         error: {
-          code: 'remove-variable-failed',
-          message: formatVariableLookupFailure(result),
+          code: 'remove-token-failed',
+          message: formatTokenLookupFailure(result),
           cause: result,
         },
       };
     }
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'remove-variable-failed', message: e instanceof Error ? e.message : String(e) } };
+    return { ok: false, error: { code: 'remove-token-failed', message: e instanceof Error ? e.message : String(e) } };
   }
 }
 
-/** Removes the variable at `path` inside `setId`. */
-export async function removeVariable(input: RemoveVariableInput): Promise<VariableAuthoringResult> {
+/** Removes the token at `path` inside `setId`. */
+export async function removeToken(input: RemoveTokenInput): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return runWorkspaceAction(doc, 'Remove variable', (mutation) =>
-    _removeVariable(mutation.variables(), input),
+  return runWorkspaceAction(doc, 'Remove token', (mutation) =>
+    _removeToken(mutation.tokens(), input),
   );
 }
 
-// ── renameVariable ─────────────────────────────────────────────────────────
+// ── renameToken ─────────────────────────────────────────────────────────
 
-async function _renameVariable(
-  store: VariableStore,
-  input: RenameVariableInput,
-): Promise<VariableAuthoringResult> {
+async function _renameToken(
+  store: TokenStore,
+  input: RenameTokenInput,
+): Promise<TokenAuthoringResult> {
   try {
-    const result = store.renameVariable(
-      input.variableId,
+    const result = store.renameToken(
+      input.tokenId,
       input.oldPath,
       input.newPath,
     );
     if (!result.ok) {
       return mutationFailure(
-        result.reason === 'VariableNameConflict' ? 'rename-conflict' : 'rename-variable-failed',
+        result.reason === 'TokenNameConflict' ? 'rename-conflict' : 'rename-token-failed',
         result,
       );
     }
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'rename-variable-failed', message: e instanceof Error ? e.message : String(e) } };
+    return { ok: false, error: { code: 'rename-token-failed', message: e instanceof Error ? e.message : String(e) } };
   }
 }
 
 /**
- * Moves a variable from `oldPath` to `newPath` inside `setId`. Surfaces the
+ * Moves a token from `oldPath` to `newPath` inside `setId`. Surfaces the
  * store's `{ conflict }` result as a `rename-conflict` failure (the store
  * leaves both paths untouched in that case). Consumer rewriting (other
- * variables' refs + node bindings) is NOT performed here — that's the separate
- * `renameVariableWithConsumers` operation.
+ * tokens' refs + node bindings) is NOT performed here — that's the separate
+ * `renameTokenWithConsumers` operation.
  */
-export async function renameVariable(input: RenameVariableInput): Promise<VariableAuthoringResult> {
+export async function renameToken(input: RenameTokenInput): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return runWorkspaceAction(doc, 'Rename variable', (mutation) =>
-    _renameVariable(mutation.variables(), input),
+  return runWorkspaceAction(doc, 'Rename token', (mutation) =>
+    _renameToken(mutation.tokens(), input),
   );
 }
 
 function mutationFailure(
-  code: VariableMutationErrorCode,
-  result: VariableMutationFailure,
-): VariableAuthoringResult {
+  code: TokenMutationErrorCode,
+  result: TokenMutationFailure,
+): TokenAuthoringResult {
   return {
     ok: false,
-    error: { code, message: formatVariableMutationFailure(result), cause: result },
+    error: { code, message: formatTokenMutationFailure(result), cause: result },
   };
 }
 
-type VariableMutationErrorCode =
+type TokenMutationErrorCode =
   | 'create-set-failed'
-  | 'set-variable-failed'
+  | 'set-token-failed'
   | 'rename-conflict'
-  | 'rename-variable-failed'
+  | 'rename-token-failed'
   | 'create-collection-failed'
   | 'add-mode-failed';
 
-type VariableAuthoringErrorCode =
-  | VariableMutationErrorCode
-  | 'remove-variable-failed'
+type TokenAuthoringErrorCode =
+  | TokenMutationErrorCode
+  | 'remove-token-failed'
   | 'set-active-mode-failed'
   | 'no-doc';
 
-type VariableMutationResult =
-  | VariableSetCreateResult
-  | VariableWriteResult
-  | VariableRenameResult
-  | VariableCollectionCreateResult
-  | VariableModeCreateResult;
+type TokenMutationResult =
+  | TokenSetCreateResult
+  | TokenWriteResult
+  | TokenRenameResult
+  | ThemeGroupRecordCreateResult
+  | ThemeRecordCreateResult;
 
-type VariableMutationFailure = Extract<VariableMutationResult, { readonly ok: false }>;
-type VariableLookupFailure = Exclude<VariableRemoveResult, { readonly kind: 'Found' }>;
+type TokenMutationFailure = Extract<TokenMutationResult, { readonly ok: false }>;
+type TokenLookupFailure = Exclude<TokenRemoveResult, { readonly kind: 'Found' }>;
 
-export type VariableAuthoringResult =
+export type TokenAuthoringResult =
   | { readonly ok: true }
   | {
       readonly ok: false;
       readonly error: {
-        readonly code: VariableAuthoringErrorCode;
+        readonly code: TokenAuthoringErrorCode;
         readonly message: string;
-        readonly cause?: VariableMutationFailure | VariableLookupFailure;
+        readonly cause?: TokenMutationFailure | TokenLookupFailure;
       };
     };
 
-function formatVariableMutationFailure(failure: VariableMutationFailure): string {
+function formatTokenMutationFailure(failure: TokenMutationFailure): string {
   switch (failure.reason) {
-    case 'VariableNameConflict':
-    case 'VariableSetNameConflict':
-    case 'VariableCollectionNameConflict':
-    case 'VariableModeNameConflict':
+    case 'TokenNameConflict':
+    case 'TokenSetNameConflict':
+    case 'ThemeGroupNameConflict':
+    case 'ThemeNameConflict':
       return `${failure.reason}: ${failure.conflictingIds.join(', ')}`;
     case 'InvalidName':
       return `${failure.reason}: ${failure.validationError}`;
     case 'Missing':
-    case 'VariableLocationConflict':
+    case 'TokenLocationConflict':
     case 'StaleSource':
     case 'DestinationMissing':
       return failure.reason;
@@ -222,29 +222,29 @@ function formatVariableMutationFailure(failure: VariableMutationFailure): string
   }
 }
 
-function formatVariableLookupFailure(failure: VariableLookupFailure): string {
+function formatTokenLookupFailure(failure: TokenLookupFailure): string {
   switch (failure.kind) {
     case 'Missing':
-      return `${failure.kind}: ${failure.variableId}`;
-    case 'VariableLocationConflict':
-      return `${failure.kind}: ${failure.variableId}`;
+      return `${failure.kind}: ${failure.tokenId}`;
+    case 'TokenLocationConflict':
+      return `${failure.kind}: ${failure.tokenId}`;
     default:
       return assertNever(failure);
   }
 }
 
 function assertNever(value: never): never {
-  throw new Error(`Unhandled variable failure: ${JSON.stringify(value)}`);
+  throw new Error(`Unhandled token failure: ${JSON.stringify(value)}`);
 }
 
-// ── createVariableCollection ───────────────────────────────────────────────
+// ── createThemeGroup ───────────────────────────────────────────────
 
-async function _createVariableCollection(
-  store: VariableStore,
-  input: CreateVariableCollectionInput,
-): Promise<VariableAuthoringResult> {
+async function _createThemeGroup(
+  store: TokenStore,
+  input: CreateThemeGroupInput,
+): Promise<TokenAuthoringResult> {
   try {
-    const result = store.addVariableCollection(input.collection);
+    const result = store.addThemeGroup(input.collection);
     if (!result.ok) return mutationFailure('create-collection-failed', result);
     return { ok: true };
   } catch (e) {
@@ -252,25 +252,25 @@ async function _createVariableCollection(
   }
 }
 
-/** Adds a variable collection to the store. */
-export async function createVariableCollection(input: CreateVariableCollectionInput): Promise<VariableAuthoringResult> {
+/** Adds a token collection to the store. */
+export async function createThemeGroup(input: CreateThemeGroupInput): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
   return runWorkspaceAction(doc, 'Create collection', (mutation) =>
-    _createVariableCollection(mutation.variables(), input),
+    _createThemeGroup(mutation.tokens(), input),
   );
 }
 
-// ── addVariableMode ────────────────────────────────────────────────────────
+// ── addTheme ────────────────────────────────────────────────────────
 
-async function _addVariableMode(
-  store: VariableStore,
-  input: AddVariableModeInput,
-): Promise<VariableAuthoringResult> {
+async function _addTheme(
+  store: TokenStore,
+  input: AddThemeInput,
+): Promise<TokenAuthoringResult> {
   try {
-    const result = store.addVariableMode(input.mode);
+    const result = store.addTheme(input.mode);
     if (!result.ok) return mutationFailure('add-mode-failed', result);
     return { ok: true };
   } catch (e) {
@@ -278,25 +278,25 @@ async function _addVariableMode(
   }
 }
 
-/** Adds a variable mode to the store. */
-export async function addVariableMode(input: AddVariableModeInput): Promise<VariableAuthoringResult> {
+/** Adds a token mode to the store. */
+export async function addTheme(input: AddThemeInput): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
   return runWorkspaceAction(doc, 'Add mode', (mutation) =>
-    _addVariableMode(mutation.variables(), input),
+    _addTheme(mutation.tokens(), input),
   );
 }
 
-// ── setActiveVariableMode ──────────────────────────────────────────────────
+// ── setActiveTheme ──────────────────────────────────────────────────
 
-async function _setActiveVariableMode(
-  store: VariableStore,
-  input: SetActiveVariableModeInput,
-): Promise<VariableAuthoringResult> {
+async function _setActiveTheme(
+  store: TokenStore,
+  input: SetActiveThemeInput,
+): Promise<TokenAuthoringResult> {
   try {
-    store.setActiveVariableMode(input.collectionId, input.modeId);
+    store.setActiveTheme(input.collectionId, input.modeId);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: { code: 'set-active-mode-failed', message: e instanceof Error ? e.message : String(e) } };
@@ -304,12 +304,12 @@ async function _setActiveVariableMode(
 }
 
 /** Sets the active mode for a collection (shared theme context). */
-export async function setActiveVariableMode(input: SetActiveVariableModeInput): Promise<VariableAuthoringResult> {
+export async function setActiveTheme(input: SetActiveThemeInput): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
   return runWorkspaceAction(doc, 'Set active mode', (mutation) =>
-    _setActiveVariableMode(mutation.variables(), input),
+    _setActiveTheme(mutation.tokens(), input),
   );
 }

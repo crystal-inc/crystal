@@ -1,16 +1,16 @@
 /**
- * fast-check arbitraries for variable-system invariants.
+ * fast-check arbitraries for token-system invariants.
  * Underscore-prefixed so vitest discovery skips this file (support code).
  */
 import fc from 'fast-check';
 import type {
-  AnyVariableValue,
+  TokenValue,
   BoxShadowPart,
   ColorModifier,
   ColorSpace,
 } from '../../../src/variables/types';
 
-/** Bare variable path — letters/digits/underscore/hyphen, dot-separated. */
+/** Bare token path — letters/digits/underscore/hyphen, dot-separated. */
 export const arbPath = fc
   .array(
     fc.stringMatching(/^[A-Za-z_][\w-]*$/).filter((s) => s.length > 0 && s.length < 8),
@@ -65,15 +65,15 @@ const arbBoxShadowPart: fc.Arbitrary<BoxShadowPart> = fc
   )
   .map(([type, color, x, y, blur, spread]) => ({ type, color, x, y, blur, spread }));
 
-export const arbAnyVariableValue: fc.Arbitrary<AnyVariableValue> = fc.oneof(
+export const arbTokenValue: fc.Arbitrary<TokenValue> = fc.oneof(
   // Primitive (representative subset of types)
-  arbSource.map((source): AnyVariableValue => ({ type: 'dimension', source })),
-  arbSource.map((source): AnyVariableValue => ({ type: 'number', source })),
-  arbSource.map((source): AnyVariableValue => ({ type: 'string', source })),
-  arbSource.map((source): AnyVariableValue => ({ type: 'fontFamily', source })),
+  arbSource.map((source): TokenValue => ({ type: 'dimension', source })),
+  arbSource.map((source): TokenValue => ({ type: 'number', source })),
+  arbSource.map((source): TokenValue => ({ type: 'string', source })),
+  arbSource.map((source): TokenValue => ({ type: 'fontFamily', source })),
   // Color with optional modifier
   fc.tuple(arbSource, fc.option(arbColorModifier, { nil: undefined })).map(
-    ([source, modifier]): AnyVariableValue =>
+    ([source, modifier]): TokenValue =>
       modifier === undefined
         ? { type: 'color', source }
         : { type: 'color', source, modifier },
@@ -83,18 +83,18 @@ export const arbAnyVariableValue: fc.Arbitrary<AnyVariableValue> = fc.oneof(
     fontFamily: fc.option(arbSource, { nil: undefined }),
     fontSize: fc.option(arbSource, { nil: undefined }),
     fontWeight: fc.option(arbSource, { nil: undefined }),
-  }).map((parts): AnyVariableValue => ({ type: 'typography', parts })),
+  }).map((parts): TokenValue => ({ type: 'typography', parts })),
   // Composite — typography (whole-source ref)
-  arbReferenceForm.map((source): AnyVariableValue => ({ type: 'typography', source })),
+  arbReferenceForm.map((source): TokenValue => ({ type: 'typography', source })),
   // Composite — border (parts)
   fc.record({
     color: fc.option(arbSource, { nil: undefined }),
     width: fc.option(arbSource, { nil: undefined }),
     style: fc.option(arbSource, { nil: undefined }),
-  }).map((parts): AnyVariableValue => ({ type: 'border', parts })),
+  }).map((parts): TokenValue => ({ type: 'border', parts })),
   // Composite — boxShadow (single part or array)
-  arbBoxShadowPart.map((parts): AnyVariableValue => ({ type: 'boxShadow', parts })),
+  arbBoxShadowPart.map((parts): TokenValue => ({ type: 'boxShadow', parts })),
   fc.array(arbBoxShadowPart, { minLength: 1, maxLength: 4 }).map(
-    (parts): AnyVariableValue => ({ type: 'boxShadow', parts }),
+    (parts): TokenValue => ({ type: 'boxShadow', parts }),
   ),
 );

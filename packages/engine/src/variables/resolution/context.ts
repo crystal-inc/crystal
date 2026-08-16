@@ -1,50 +1,50 @@
 import type { EvalContext } from '../source/evalSource';
 import type { ParsedLiteral } from '../source/literalParsers';
-import type { VariableType } from '../types';
+import type { TokenType } from '../types';
 import { hasSource } from '../predicates';
-import type { VariableResolutionMemo } from './references';
+import type { TokenResolutionMemo } from './references';
 import type {
-  VariableResolutionContext,
-  VariableResolutionContextInput,
-  VariableResolutionLookup,
+  TokenResolutionContext,
+  TokenResolutionContextInput,
+  TokenResolutionLookup,
 } from './types';
 
-export function asVariableResolutionContext(
-  input: VariableResolutionContextInput,
-): VariableResolutionContext {
+export function asTokenResolutionContext(
+  input: TokenResolutionContextInput,
+): TokenResolutionContext {
   if (!('get' in input)) return input;
-  const variables = input;
+  const tokens = input;
   return {
-    lookup(path: string): VariableResolutionLookup {
-      const variable = variables.get(path);
-      return variable ? { kind: 'Found', variable } : { kind: 'Missing', path };
+    lookup(path: string): TokenResolutionLookup {
+      const token = tokens.get(path);
+      return token ? { kind: 'Found', token } : { kind: 'Missing', path };
     },
   };
 }
 
 /**
- * Build an EvalContext from a flat variable context map.
+ * Build an EvalContext from a flat token context map.
  *
- * For each path, returns the primitive variable's source string so that
+ * For each path, returns the primitive token's source string so that
  * expression/reference evaluation can resolve `{path}` tokens transitively.
  */
 export function makeEvalContext(
-  input: VariableResolutionContextInput,
+  input: TokenResolutionContextInput,
   visited: Set<string>,
-  memo?: VariableResolutionMemo,
+  memo?: TokenResolutionMemo,
   baseFontSize = 16,
 ): EvalContext {
-  const context = asVariableResolutionContext(input);
+  const context = asTokenResolutionContext(input);
   return {
     lookup: (path) => {
       const found = context.lookup(path);
       if (found.kind !== 'Found') return found;
-      return hasSource(found.variable.value)
-        ? { kind: 'Found', source: found.variable.value.source }
+      return hasSource(found.token.value)
+        ? { kind: 'Found', source: found.token.value.source }
         : {
             kind: 'Invalid',
             path,
-            reason: 'Referenced variable has no scalar source',
+            reason: 'Referenced token has no scalar source',
           };
     },
     visited,
@@ -59,7 +59,7 @@ export function makeEvalContext(
  * produced.
  *
  * The literal is handed back exactly as the earlier walk produced it — the memo
- * entry stores it verbatim (see `VariableResolutionMemoEntry`), so no
+ * entry stores it verbatim (see `TokenResolutionMemoEntry`), so no
  * reconstruction happens here and there is nothing for a round-trip to lose. A
  * replayed hop is structurally identical to a walked one by construction, unit
  * tag included.
@@ -69,9 +69,9 @@ export function makeEvalContext(
  *
  *  - the entry must HAVE a literal. Composite values and colours whose own
  *    modifier was applied are stored without one (see
- *    `VariableResolutionMemoEntry`), so they always fall back to the walk;
+ *    `TokenResolutionMemoEntry`), so they always fall back to the walk;
  *  - the literal must have been parsed under the requesting type. The memo runs
- *    under the referenced variable's DECLARED type, while a hop re-parses its
+ *    under the referenced token's DECLARED type, while a hop re-parses its
  *    source under the type the referrer asked for; `"bold"` is `700`-shaped as a
  *    fontWeight and not a number at all.
  *
@@ -79,9 +79,9 @@ export function makeEvalContext(
  * opportunity costs time, never correctness.
  */
 function memoizedLiteral(
-  memo: VariableResolutionMemo,
+  memo: TokenResolutionMemo,
   path: string,
-  type: VariableType,
+  type: TokenType,
 ): ParsedLiteral | undefined {
   const replay = memo.get(path)?.replay;
   if (replay === undefined || replay.type !== type) return undefined;

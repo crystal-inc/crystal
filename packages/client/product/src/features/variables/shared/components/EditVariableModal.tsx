@@ -3,8 +3,8 @@ import { X } from '@repo/ui-kit/icons';
 import { Glass } from '@repo/ui-kit/containers/Glass';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { FloatingFocusManager, FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
-import type { VariableId, VariableType } from '@repo/engine/variables';
-import { useVariableDraft } from '../hooks';
+import type { TokenId, TokenType } from '@repo/engine/variables';
+import { useTokenDraft } from '../hooks';
 import { TOKEN_TYPE_CATALOG } from '../domain/tokenTypeGroups';
 import { ValueInputSwitch } from './ValueInputSwitch';
 
@@ -23,12 +23,12 @@ const TOKEN_TYPE_OPTIONS = TOKEN_TYPE_CATALOG.map(({ type, label }) => ({
   label,
 }));
 
-interface EditVariableModalProps {
+interface EditTokenModalProps {
   setId: string | null;
   editSetId: string | null;
-  editVariableId: VariableId | null;
+  editTokenId: TokenId | null;
   editPath: string | null;
-  defaultType: VariableType | null;
+  defaultType: TokenType | null;
   onClose: () => void;
   onCreatedInSet?: (setId: string) => void;
   /** Trigger-relative point to open beside (Floating UI flips/shifts/sizes it
@@ -36,8 +36,8 @@ interface EditVariableModalProps {
   anchor?: { x: number; y: number };
 }
 
-export function EditVariableModal({ setId, editSetId, editVariableId, editPath, defaultType, onClose, onCreatedInSet, anchor }: EditVariableModalProps) {
-  // All create/edit form logic lives in the shared `useVariableDraft` hook so
+export function EditTokenModal({ setId, editSetId, editTokenId, editPath, defaultType, onClose, onCreatedInSet, anchor }: EditTokenModalProps) {
+  // All create/edit form logic lives in the shared `useTokenDraft` hook so
   // the panel + the manager drive the SAME type/value/validation/save
   // behavior. The modal owns only chrome: overlay positioning, the rendered
   // JSX, and the close-on-save decision.
@@ -62,7 +62,7 @@ export function EditVariableModal({ setId, editSetId, editVariableId, editPath, 
     setDescription,
     setUpdateConsumers,
     save,
-  } = useVariableDraft(setId, { editSetId, editVariableId, editPath, defaultType });
+  } = useTokenDraft(setId, { editSetId, editTokenId, editPath, defaultType });
 
   // Accessible name (header) + initial-focus target (the Name input) for the
   // dialog's focus manager — without an explicit initialFocus, the manager
@@ -70,11 +70,11 @@ export function EditVariableModal({ setId, editSetId, editVariableId, editPath, 
   const titleId = useId();
   const nameInputRef = useRef<HTMLInputElement>(null);
 
-  // Re-targeting at a different variable/type (edit A → edit B, edit → create)
+  // Re-targeting at a different token/type (edit A → edit B, edit → create)
   // is a REMOUNT, not an in-place mutation: the call site keys this modal on its
-  // target, so `useVariableDraft` re-seeds from `init` on its own (React's
-  // reset-with-key pattern — no effect choreography). See VariablesView /
-  // VariablesWorkbench.
+  // target, so `useTokenDraft` re-seeds from `init` on its own (React's
+  // reset-with-key pattern — no effect choreography). See TokensView /
+  // TokensWorkbench.
 
   async function handleSave() {
     const result = await save();
@@ -154,7 +154,7 @@ export function EditVariableModal({ setId, editSetId, editVariableId, editPath, 
                     <span className="text-label text-[var(--foreground-muted)]">Type</span>
                     <Select
                       value={type}
-                      onChange={(next) => setType(next as VariableType)}
+                      onChange={(next) => setType(next as TokenType)}
                       options={TOKEN_TYPE_OPTIONS}
                       aria-label="Type"
                       menuZIndex={60}
@@ -189,8 +189,8 @@ export function EditVariableModal({ setId, editSetId, editVariableId, editPath, 
               </fieldset>
 
               {/* Rename-consumer consent — only shown when this is a rename
-                  (existing variable, name changed) AND there are consumers to
-                  migrate. Default-checked: refs follow the renamed variable. */}
+                  (existing token, name changed) AND there are consumers to
+                  migrate. Default-checked: refs follow the renamed token. */}
               {showConsentRow && (
                 <label className="flex items-center gap-2 text-label text-[var(--foreground-muted)]">
                   <input

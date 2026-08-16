@@ -1,56 +1,56 @@
 import { useCallback, useState } from 'react';
-import type { VariableId, VariableType } from '@repo/engine/variables';
-import { useVariableActions } from '@/features/editor/core/variables';
+import type { TokenId, TokenType } from '@repo/engine/variables';
+import { useTokenActions } from '@/features/editor/core/variables';
 import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
 /**
- * Cohesive "variable list actions" unit scoped to an active set. Bundles the
- * edit/create state (`editingPath` / `creatingType`) with the group + variable
+ * Cohesive "token list actions" unit scoped to an active set. Bundles the
+ * edit/create state (`editingPath` / `creatingType`) with the group + token
  * mutation handlers and the confirm-dialog wiring the destructive ones need.
  *
  * Shared so the existing manager modal and a future simple panel drive the
- * variable list through one source of truth. `confirm` is re-exposed so a host
+ * token list through one source of truth. `confirm` is re-exposed so a host
  * can reuse the SAME dialog for adjacent destructive actions (e.g. delete-all-
  * unused) instead of mounting a second one; render `confirmDialog` once.
  */
 /** Trigger-relative point the edit/create modal opens near. Null → centered. */
 type ModalAnchor = { x: number; y: number } | null;
 
-export function useVariableListActions(activeSetId: string | null) {
+export function useTokenListActions(activeSetId: string | null) {
   const [editingPath, setEditingPath] = useState<string | null>(null);
-  const [editingVariableId, setEditingVariableId] = useState<VariableId | null>(null);
+  const [editingTokenId, setEditingTokenId] = useState<TokenId | null>(null);
   const [editingSetId, setEditingSetId] = useState<string | null>(null);
-  const [creatingType, setCreatingType] = useState<VariableType | null>(null);
+  const [creatingType, setCreatingType] = useState<TokenType | null>(null);
   // Where the modal should open. Set alongside the path/type by the start
   // helpers so the modal anchors near whatever trigger opened it.
   const [anchor, setAnchor] = useState<ModalAnchor>(null);
 
   const {
-    removeVariable,
-    duplicateVariable,
-    moveVariableToSet,
-    duplicateVariableGroup,
-    deleteVariableGroup,
-    renameVariableGroup,
-  } = useVariableActions();
+    removeToken,
+    duplicateToken,
+    moveTokenToSet,
+    duplicateTokenGroup,
+    deleteTokenGroup,
+    renameTokenGroup,
+  } = useTokenActions();
 
   const { confirm, element: confirmDialog } = useConfirmDialog();
 
   // Open the CREATE modal for `type`, anchored near the trigger (if provided).
-  const startCreate = useCallback((type: VariableType, at?: ModalAnchor) => {
+  const startCreate = useCallback((type: TokenType, at?: ModalAnchor) => {
     setEditingSetId(null);
-    setEditingVariableId(null);
+    setEditingTokenId(null);
     setEditingPath(null);
     setCreatingType(type);
     setAnchor(at ?? null);
   }, []);
 
   // Open the EDIT modal for `path`, anchored near the trigger (if provided).
-  const startEdit = useCallback((setId: string, variableId: VariableId, path: string, at?: ModalAnchor) => {
+  const startEdit = useCallback((setId: string, tokenId: TokenId, path: string, at?: ModalAnchor) => {
     setCreatingType(null);
     setEditingSetId(setId);
-    setEditingVariableId(variableId);
+    setEditingTokenId(tokenId);
     setEditingPath(path);
     setAnchor(at ?? null);
   }, []);
@@ -58,12 +58,12 @@ export function useVariableListActions(activeSetId: string | null) {
   const handleCloseEdit = useCallback(() => {
     setEditingPath(null);
     setEditingSetId(null);
-    setEditingVariableId(null);
+    setEditingTokenId(null);
     setCreatingType(null);
     setAnchor(null);
   }, []);
 
-  const handleDeleteVariable = useCallback(
+  const handleDeleteToken = useCallback(
     async (path: string) => {
       if (!activeSetId) return;
       const ok = await confirm({
@@ -73,47 +73,47 @@ export function useVariableListActions(activeSetId: string | null) {
         destructive: true,
       });
       if (!ok) return;
-      await runNotifiedAction('delete Token', () => removeVariable(activeSetId, path));
+      await runNotifiedAction('delete Token', () => removeToken(activeSetId, path));
     },
-    [activeSetId, removeVariable, confirm],
+    [activeSetId, removeToken, confirm],
   );
 
-  const handleDuplicateVariable = useCallback(
+  const handleDuplicateToken = useCallback(
     async (path: string) => {
       if (!activeSetId) return;
-      await runNotifiedAction('duplicate Token', () => duplicateVariable(activeSetId, path));
+      await runNotifiedAction('duplicate Token', () => duplicateToken(activeSetId, path));
     },
-    [activeSetId, duplicateVariable],
+    [activeSetId, duplicateToken],
   );
 
-  const handleMoveVariable = useCallback(
+  const handleMoveToken = useCallback(
     async (path: string, toSetId: string) => {
       if (!activeSetId) return;
       await runNotifiedAction('move Token', () =>
-        moveVariableToSet(activeSetId, path, toSetId),
+        moveTokenToSet(activeSetId, path, toSetId),
       );
     },
-    [activeSetId, moveVariableToSet],
+    [activeSetId, moveTokenToSet],
   );
 
   const handleRenameGroup = useCallback(
     async (oldPath: string, newPath: string): Promise<boolean> => {
       if (!activeSetId) return false;
       return runNotifiedAction('rename Token group', () => (
-        renameVariableGroup(activeSetId, oldPath, newPath)
+        renameTokenGroup(activeSetId, oldPath, newPath)
       ));
     },
-    [activeSetId, renameVariableGroup],
+    [activeSetId, renameTokenGroup],
   );
 
   const handleDuplicateGroup = useCallback(
     async (prefix: string): Promise<boolean> => {
       if (!activeSetId) return false;
       return runNotifiedAction('duplicate Token group', () => (
-        duplicateVariableGroup(activeSetId, prefix)
+        duplicateTokenGroup(activeSetId, prefix)
       ));
     },
-    [activeSetId, duplicateVariableGroup],
+    [activeSetId, duplicateTokenGroup],
   );
 
   const handleDeleteGroup = useCallback(
@@ -126,23 +126,23 @@ export function useVariableListActions(activeSetId: string | null) {
         destructive: true,
       });
       if (!ok) return;
-      await runNotifiedAction('delete Token group', () => deleteVariableGroup(activeSetId, prefix));
+      await runNotifiedAction('delete Token group', () => deleteTokenGroup(activeSetId, prefix));
     },
-    [activeSetId, deleteVariableGroup, confirm],
+    [activeSetId, deleteTokenGroup, confirm],
   );
 
   return {
     editingPath,
     editingSetId,
-    editingVariableId,
+    editingTokenId,
     creatingType,
     anchor,
     startCreate,
     startEdit,
     handleCloseEdit,
-    handleDeleteVariable,
-    handleDuplicateVariable,
-    handleMoveVariable,
+    handleDeleteToken,
+    handleDuplicateToken,
+    handleMoveToken,
     handleRenameGroup,
     handleDuplicateGroup,
     handleDeleteGroup,
@@ -151,4 +151,4 @@ export function useVariableListActions(activeSetId: string | null) {
   };
 }
 
-export type UseVariableListActions = ReturnType<typeof useVariableListActions>;
+export type UseTokenListActions = ReturnType<typeof useTokenListActions>;

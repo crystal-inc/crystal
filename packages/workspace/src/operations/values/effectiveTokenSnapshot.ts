@@ -1,13 +1,13 @@
 import type { SceneGraphLike, SceneTarget } from '@repo/engine/scene';
 import type {
-  VariablePreviewOwner,
-  VariableResolutionSnapshot,
+  TokenPreviewOwner,
+  TokenResolutionSnapshot,
 } from '@repo/engine/variables';
 import type { PropertySourceTokenSnapshot, TokenValue } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 
 export interface NodeAwareResolutionOptions {
-  readonly excludePreviewOwner?: VariablePreviewOwner;
+  readonly excludePreviewOwner?: TokenPreviewOwner;
 }
 
 /** One node-aware Theme snapshot shared by initial apply and propagation. */
@@ -16,25 +16,25 @@ export function getNodeAwareResolutionSnapshot(
   pageId: string,
   sceneTarget: SceneTarget,
   options: NodeAwareResolutionOptions = {},
-): VariableResolutionSnapshot {
+): TokenResolutionSnapshot {
   const graph = doc.getPage(pageId)?.sceneGraph;
   const ownerId =
     sceneTarget.kind === 'node' ? sceneTarget.nodeId : sceneTarget.instanceId;
   const overrides = graph ? collectNearestThemeOverrides(graph, ownerId) : null;
-  return doc.variableStore.getResolutionSnapshot({
+  return doc.tokenStore.getResolutionSnapshot({
     ...options,
     ...(overrides ? { modeOverrides: overrides } : {}),
   });
 }
 
 export function toPropertySourceTokenSnapshot(
-  snapshot: VariableResolutionSnapshot,
+  snapshot: TokenResolutionSnapshot,
 ): PropertySourceTokenSnapshot {
   return {
     values: new Map(
-      [...snapshot.flatContext].map(([path, variable]) => [
+      [...snapshot.flatContext].map(([path, token]) => [
         path,
-        variable.value as TokenValue,
+        token.value as TokenValue,
       ]),
     ),
     enabledPaths: snapshot.enabledPaths,
@@ -61,7 +61,7 @@ export function collectNearestThemeOverridesFromNodeLookup(
   while (currentId) {
     const node = getNode(currentId);
     if (!node) break;
-    const overrides = node.components.variableModeOverrides?.overrides;
+    const overrides = node.components.themeOverrides?.overrides;
     if (overrides) {
       merged ??= {};
       for (const [groupId, themeId] of Object.entries(overrides)) {

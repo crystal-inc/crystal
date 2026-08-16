@@ -21,7 +21,7 @@ export interface AiTask {
 export type TokensSurface = 'basic' | 'advanced';
 
 export type WorkSpaceView =
-  | { readonly kind: 'variables'; readonly surface: TokensSurface }
+  | { readonly kind: 'tokens'; readonly surface: TokensSurface }
   | { readonly kind: 'chat'; readonly taskId: string };
 
 export interface WorkSpaceValue {
@@ -31,11 +31,11 @@ export interface WorkSpaceValue {
   createTask(): void;
   selectTask(taskId: string): void;
   /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
-  showVariables(): void;
+  showTokens(): void;
   /** SHOW the basic Tokens panel, idempotently — a "go here" control's verb. */
-  ensureVariables(): void;
+  ensureTokens(): void;
   /** SHOW the advanced workbench — the panel's "Open in manager" control. */
-  showAdvancedVariables(): void;
+  showAdvancedTokens(): void;
   renameTask(taskId: string, title: string): void;
   duplicateTask(taskId: string): void;
   removeTask(taskId: string): void;
@@ -55,7 +55,7 @@ export function useWorkSpaceValue({
 }: WorkSpacePanelControls): WorkSpaceValue {
   const [tasks, setTasks] = useState<ReadonlyArray<AiTask>>([]);
   const [view, setView] = useState<WorkSpaceView>({
-    kind: 'variables',
+    kind: 'tokens',
     surface: 'basic',
   });
 
@@ -83,24 +83,24 @@ export function useWorkSpaceValue({
     [ensureOpen, tasks],
   );
 
-  const showVariables = useCallback(() => {
-    if (open && view.kind === 'variables') {
+  const showTokens = useCallback(() => {
+    if (open && view.kind === 'tokens') {
       toggle();
       return;
     }
     // Opening the work space lands on the basic panel, never on the expanded
     // workbench: expanding is a move the designer makes from the panel.
-    setView({ kind: 'variables', surface: 'basic' });
+    setView({ kind: 'tokens', surface: 'basic' });
     ensureOpen();
   }, [ensureOpen, open, toggle, view.kind]);
 
-  const ensureVariables = useCallback(() => {
-    setView({ kind: 'variables', surface: 'basic' });
+  const ensureTokens = useCallback(() => {
+    setView({ kind: 'tokens', surface: 'basic' });
     ensureOpen();
   }, [ensureOpen]);
 
-  const showAdvancedVariables = useCallback(() => {
-    setView({ kind: 'variables', surface: 'advanced' });
+  const showAdvancedTokens = useCallback(() => {
+    setView({ kind: 'tokens', surface: 'advanced' });
     ensureOpen();
   }, [ensureOpen]);
 
@@ -143,7 +143,7 @@ export function useWorkSpaceValue({
       setView(
         fallback
           ? { kind: 'chat', taskId: fallback.id }
-          : { kind: 'variables', surface: 'basic' },
+          : { kind: 'tokens', surface: 'basic' },
       );
     },
     [tasks, view],
@@ -176,9 +176,9 @@ export function useWorkSpaceValue({
       tasks,
       createTask,
       selectTask,
-      showVariables,
-      ensureVariables,
-      showAdvancedVariables,
+      showTokens,
+      ensureTokens,
+      showAdvancedTokens,
       renameTask,
       duplicateTask,
       removeTask,
@@ -190,9 +190,9 @@ export function useWorkSpaceValue({
       tasks,
       createTask,
       selectTask,
-      showVariables,
-      ensureVariables,
-      showAdvancedVariables,
+      showTokens,
+      ensureTokens,
+      showAdvancedTokens,
       renameTask,
       duplicateTask,
       removeTask,

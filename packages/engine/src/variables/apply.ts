@@ -1,10 +1,10 @@
 import { generateId } from '@repo/shared';
-import type { VariableType } from './types';
+import type { TokenType } from './types';
 import type { BaseNode } from '../nodes/types';
 import type { BindingTarget } from './binding/targets';
-import { TEXT_FIELD_FOR_VARIABLE_TYPE } from './binding/textFields';
+import { TEXT_FIELD_FOR_TOKEN_TYPE } from './binding/textFields';
 import { hasComponent } from '../nodes/guards';
-import { canBindVariable } from './binding/scoping';
+import { canBindToken } from './binding/scoping';
 
 /**
  * Returns the targets that a click-without-explicit-target apply should
@@ -17,37 +17,37 @@ import { canBindVariable } from './binding/scoping';
  *     (or `[]` when no compatible target exists on this node)
  *
  * Right-click "Apply as …" overrides bypass this and pass an explicit
- * `target` to `applyVariable`. Callers wanting the canonical scalar
- * default can read `defaultTargetsForVariable(...)[0]`.
+ * `target` to `applyToken`. Callers wanting the canonical scalar
+ * default can read `defaultTargetsForToken(...)[0]`.
  */
-export function defaultTargetsForVariable(
+export function defaultTargetsForToken(
   node: BaseNode,
-  variableType: VariableType,
+  tokenType: TokenType,
 ): BindingTarget[] {
-  if (variableType === 'sizing') {
+  if (tokenType === 'sizing') {
     return [
       { kind: 'transform', field: 'width' },
       { kind: 'transform', field: 'height' },
     ];
   }
-  if (variableType === 'borderWidth') {
-    return compatibleTargetsForVariable(node, variableType).filter(
+  if (tokenType === 'borderWidth') {
+    return compatibleTargetsForToken(node, tokenType).filter(
       (target) => target.kind === 'stroke' && target.field === 'width',
     );
   }
-  const compatible = compatibleTargetsForVariable(node, variableType);
+  const compatible = compatibleTargetsForToken(node, tokenType);
   const preferred =
-    variableType === 'number' || variableType === 'dimension'
+    tokenType === 'number' || tokenType === 'dimension'
       ? compatible.find(
           (target) => target.kind === 'transform' && target.field === 'width',
         )
-      : variableType === 'opacity'
+      : tokenType === 'opacity'
         ? compatible.find((target) => target.kind === 'appearance')
-        : variableType === 'spacing'
+        : tokenType === 'spacing'
           ? compatible.find(
               (target) => target.kind === 'layout' && target.field === 'gap',
             )
-          : variableType === 'borderRadius'
+          : tokenType === 'borderRadius'
             ? compatible.find(
                 (target) =>
                   target.kind === 'cornerRadius' && target.field === 'all',
@@ -60,7 +60,7 @@ export function defaultTargetsForVariable(
 /**
  * Targets that count as "dimension" (length-typed) on a node, in canonical
  * order. Used by both `dimension` (directly) and `number` (which appends
- * `transform.rotation`). Co-located with `compatibleTargetsForVariable` so
+ * `transform.rotation`). Co-located with `compatibleTargetsForToken` so
  * the umbrella categories share a single source of truth.
  */
 function collectAvailableTargets(node: BaseNode): BindingTarget[] {
@@ -164,8 +164,8 @@ function collectAvailableTargets(node: BaseNode): BindingTarget[] {
   );
 
   if (hasComponent(node, 'text')) {
-    for (const field of Object.keys(TEXT_FIELD_FOR_VARIABLE_TYPE)) {
-      const textField = TEXT_FIELD_FOR_VARIABLE_TYPE[field as VariableType];
+    for (const field of Object.keys(TEXT_FIELD_FOR_TOKEN_TYPE)) {
+      const textField = TEXT_FIELD_FOR_TOKEN_TYPE[field as TokenType];
       if (textField) targets.push({ kind: 'text', field: textField });
     }
     targets.push({ kind: 'text', field: 'content' });
@@ -175,20 +175,20 @@ function collectAvailableTargets(node: BaseNode): BindingTarget[] {
 }
 
 /**
- * All binding targets on a node compatible with the given variable type,
+ * All binding targets on a node compatible with the given token type,
  * in canonical order — the first element is the heuristic best-match target.
  *
  * Callers (e.g. right-click "Apply as..." submenu) walk the list when the
  * user wants to pick an explicit target instead of the default. The
- * left-click default itself is computed by `defaultTargetsForVariable`.
+ * left-click default itself is computed by `defaultTargetsForToken`.
  */
-export function compatibleTargetsForVariable(
+export function compatibleTargetsForToken(
   node: BaseNode,
-  variableType: VariableType,
+  tokenType: TokenType,
 ): BindingTarget[] {
   return collectAvailableTargets(node).filter((target) =>
-    canBindVariable(
-      { name: '', type: variableType, value: {} as never },
+    canBindToken(
+      { name: '', type: tokenType, value: {} as never },
       target,
     ),
   );

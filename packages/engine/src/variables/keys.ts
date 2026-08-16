@@ -1,8 +1,8 @@
 /**
  * Y.Map keys for the canonical `tokenSets`, `themes`, and `themeGroups` roots.
  *
- * Runtime VariableStore terminology is adapted at this persistence boundary;
- * no legacy Variable / Mode / Collection key is written or accepted.
+ * Runtime TokenStore terminology is adapted at this persistence boundary;
+ * no legacy Token / Mode / Collection key is written or accepted.
  */
 
 export const SYS_ID = 'sys:id';
@@ -12,7 +12,7 @@ export const SYS_INDEX = 'sys:index';
 
 // --- Set ---
 
-export const SET_VARIABLES = 'tokens';
+export const SET_TOKENS = 'tokens';
 
 // --- Token (inside a Token Set's `tokens` map, keyed by stable TokenId) ---
 

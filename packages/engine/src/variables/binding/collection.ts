@@ -25,7 +25,7 @@ export function bindingTargetCollection(target: BindingTarget): CollectionKey | 
  * `itemIndex` carries the target's transient positional hint (the property-panel
  * row's index) through to `ensureCollectionReferenceId`, so the referenceId
  * stamp can land on the exact item the panel is editing rather than the first
- * unstamped one. `undefined` when the caller didn't supply it (e.g. variable
+ * unstamped one. `undefined` when the caller didn't supply it (e.g. token
  * binding via the picker) — the helper then falls back to first-unstamped.
  */
 export function targetCollectionLocator(

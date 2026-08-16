@@ -3,13 +3,13 @@ import {
   parseBindingTargetKey,
   replaceReference,
   resolveAndWriteSource,
-  rewriteRefsInVariableValue,
-  type MaterializedVariable,
-  type OwnedVariablePreviewStore,
-  type VariableId,
-  type VariableLocation,
-  type VariablePreviewOwner,
-  type VariableStore,
+  rewriteRefsInTokenValue,
+  type MaterializedToken,
+  type OwnedTokenPreviewStore,
+  type TokenId,
+  type TokenLocation,
+  type TokenPreviewOwner,
+  type TokenStore,
   type ValueSourceWritePort,
 } from '@repo/engine/variables';
 import {
@@ -30,26 +30,26 @@ import {
 import { LiveEditSession, type LiveEditProjection } from '@repo/renderer';
 import {
   propagateValueSources,
-  renameVariableWithConsumers,
+  renameTokenWithConsumers,
   type WorkspaceDoc,
   type WorkspaceMutationContext,
 } from '@repo/workspace';
 import { runWorkspaceAction } from '../workspaceActions';
 
-type EditableVariableFields = Pick<
-  MaterializedVariable,
+type EditableTokenFields = Pick<
+  MaterializedToken,
   'path' | 'name' | 'value' | 'description'
 >;
 
-export interface VariableLiveEditIntent {
-  readonly variableId: VariableId;
-  readonly expectedLocation: VariableLocation;
-  readonly changes: Partial<EditableVariableFields>;
+export interface TokenLiveEditIntent {
+  readonly tokenId: TokenId;
+  readonly expectedLocation: TokenLocation;
+  readonly changes: Partial<EditableTokenFields>;
   readonly updateConsumers?: boolean;
 }
 
-export interface VariableDependentProjection {
-  preview(plan: VariableDependentPreviewPlan): void;
+export interface TokenDependentProjection {
+  preview(plan: TokenDependentPreviewPlan): void;
   commit(
     affectedPaths: readonly string[],
     mutation: WorkspaceMutationContext,
@@ -57,7 +57,7 @@ export interface VariableDependentProjection {
   release(): void;
 }
 
-export interface VariableDependentPreviewPlan {
+export interface TokenDependentPreviewPlan {
   readonly affectedPaths: readonly string[];
   readonly referenceRemap?: {
     readonly oldPath: string;
@@ -65,14 +65,14 @@ export interface VariableDependentPreviewPlan {
   };
 }
 
-class CompositeVariableDependentProjection implements VariableDependentProjection {
-  private readonly projections: readonly VariableDependentProjection[];
+class CompositeTokenDependentProjection implements TokenDependentProjection {
+  private readonly projections: readonly TokenDependentProjection[];
 
-  constructor(projections: readonly VariableDependentProjection[]) {
+  constructor(projections: readonly TokenDependentProjection[]) {
     this.projections = projections;
   }
 
-  preview(plan: VariableDependentPreviewPlan): void {
+  preview(plan: TokenDependentPreviewPlan): void {
     for (const projection of this.projections) projection.preview(plan);
   }
 
@@ -89,7 +89,7 @@ class CompositeVariableDependentProjection implements VariableDependentProjectio
   }
 }
 
-class VariableDependentNodeProjection implements VariableDependentProjection {
+class TokenDependentNodeProjection implements TokenDependentProjection {
   private readonly doc: WorkspaceDoc;
   private readonly pageId: string;
   private readonly owner: OverlayOwner;
@@ -110,10 +110,10 @@ class VariableDependentNodeProjection implements VariableDependentProjection {
     this.ownedScene = options.localScene.forOwner(options.owner);
   }
 
-  preview(plan: VariableDependentPreviewPlan): void {
+  preview(plan: TokenDependentPreviewPlan): void {
     const nodeIds = new Set<string>();
     for (const path of plan.affectedPaths) {
-      for (const address of this.doc.valueSourceIndex.getConsumersForVariable(
+      for (const address of this.doc.valueSourceIndex.getConsumersForToken(
         path,
       )) {
         if (address.pageId !== this.pageId) continue;
@@ -157,11 +157,11 @@ class VariableDependentNodeProjection implements VariableDependentProjection {
 
   private projectNode(
     base: NonNullable<ReturnType<LocalSceneView['getEffectiveNode']>>,
-    referenceRemap: VariableDependentPreviewPlan['referenceRemap'],
+    referenceRemap: TokenDependentPreviewPlan['referenceRemap'],
   ): LocalSceneComponentPatch {
     const graph = new ProjectedNodeWritePort(base);
     const overrides = this.collectModeOverrides(base.id);
-    const snapshot = this.doc.variableStore.getResolutionSnapshot(
+    const snapshot = this.doc.tokenStore.getResolutionSnapshot(
       overrides ? { modeOverrides: overrides } : undefined,
     );
     const sources = Object.fromEntries(
@@ -189,7 +189,7 @@ class VariableDependentNodeProjection implements VariableDependentProjection {
           parseBindingTargetKey(key),
           entry.source,
           snapshot.flatContext,
-          this.doc.variableStore.getBaseFontSize(),
+          this.doc.tokenStore.getBaseFontSize(),
           entry.modifier,
           entry.subField,
         );
@@ -209,7 +209,7 @@ class VariableDependentNodeProjection implements VariableDependentProjection {
         this.owner,
       );
       if (!node) break;
-      const overrides = node.components.variableModeOverrides?.overrides;
+      const overrides = node.components.themeOverrides?.overrides;
       if (overrides) {
         merged ??= {};
         for (const [collectionId, modeId] of Object.entries(overrides)) {
@@ -301,11 +301,11 @@ class ProjectedNodeWritePort implements ValueSourceWritePort {
   }
 }
 
-class CanonicalVariableDependentProjection implements VariableDependentProjection {
+class CanonicalTokenDependentProjection implements TokenDependentProjection {
   private readonly doc: WorkspaceDoc;
-  private readonly owner: VariablePreviewOwner;
+  private readonly owner: TokenPreviewOwner;
 
-  constructor(doc: WorkspaceDoc, owner: VariablePreviewOwner) {
+  constructor(doc: WorkspaceDoc, owner: TokenPreviewOwner) {
     this.doc = doc;
     this.owner = owner;
   }
@@ -351,69 +351,69 @@ function componentDiff(
   return patch;
 }
 
-interface VariableCommitPlan {
-  readonly intent: VariableLiveEditIntent;
+interface TokenCommitPlan {
+  readonly intent: TokenLiveEditIntent;
   readonly affectedPaths: readonly string[];
 }
 
-export class VariableLiveEditTargetChangedError extends Error {
-  constructor(variableId: VariableId) {
-    super(`Variable live-edit target changed before commit: ${variableId}`);
-    this.name = 'VariableLiveEditTargetChangedError';
+export class TokenLiveEditTargetChangedError extends Error {
+  constructor(tokenId: TokenId) {
+    super(`Token live-edit target changed before commit: ${tokenId}`);
+    this.name = 'TokenLiveEditTargetChangedError';
   }
 }
 
 function sameLocation(
-  left: VariableLocation,
-  right: VariableLocation,
+  left: TokenLocation,
+  right: TokenLocation,
 ): boolean {
   return left.setId === right.setId && left.path === right.path;
 }
 
 function mergeChanges(
-  variable: MaterializedVariable,
-  changes: Partial<EditableVariableFields>,
-): MaterializedVariable {
+  token: MaterializedToken,
+  changes: Partial<EditableTokenFields>,
+): MaterializedToken {
   return Object.freeze({
-    ...variable,
+    ...token,
     ...structuredClone(changes),
-    id: variable.id,
-    setId: variable.setId,
+    id: token.id,
+    setId: token.setId,
   });
 }
 
 function requireTarget(
-  store: VariableStore,
-  variableId: VariableId,
-  expectedLocation: VariableLocation,
-): MaterializedVariable {
-  const located = store.getVariableLocation(variableId);
+  store: TokenStore,
+  tokenId: TokenId,
+  expectedLocation: TokenLocation,
+): MaterializedToken {
+  const located = store.getTokenLocation(tokenId);
   if (
     located.kind !== 'Found' ||
     !sameLocation(located.location, expectedLocation)
   ) {
-    throw new VariableLiveEditTargetChangedError(variableId);
+    throw new TokenLiveEditTargetChangedError(tokenId);
   }
-  const variable = store.getVariable(variableId);
-  if (!variable) throw new VariableLiveEditTargetChangedError(variableId);
-  return variable;
+  const token = store.getToken(tokenId);
+  if (!token) throw new TokenLiveEditTargetChangedError(tokenId);
+  return token;
 }
 
-class VariableLiveEditProjection implements LiveEditProjection<
-  VariableLiveEditIntent,
+class TokenLiveEditProjection implements LiveEditProjection<
+  TokenLiveEditIntent,
   undefined,
-  VariableStore,
-  VariableCommitPlan,
+  TokenStore,
+  TokenCommitPlan,
   WorkspaceMutationContext
 > {
-  private readonly store: VariableStore;
+  private readonly store: TokenStore;
   private readonly doc: WorkspaceDoc;
-  private readonly previewStore: OwnedVariablePreviewStore;
-  private readonly dependents: VariableDependentProjection;
+  private readonly previewStore: OwnedTokenPreviewStore;
+  private readonly dependents: TokenDependentProjection;
   private activeTarget:
     | {
-        readonly variableId: VariableId;
-        readonly expectedLocation: VariableLocation;
+        readonly tokenId: TokenId;
+        readonly expectedLocation: TokenLocation;
       }
     | undefined;
   private unsubscribeStore: (() => void) | undefined;
@@ -423,16 +423,16 @@ class VariableLiveEditProjection implements LiveEditProjection<
 
   constructor(
     doc: WorkspaceDoc,
-    owner: VariablePreviewOwner,
-    dependents: VariableDependentProjection,
+    owner: TokenPreviewOwner,
+    dependents: TokenDependentProjection,
   ) {
     this.doc = doc;
-    this.store = doc.variableStore;
-    this.previewStore = doc.variableStore.getPreviewStore().forOwner(owner);
+    this.store = doc.tokenStore;
+    this.previewStore = doc.tokenStore.getPreviewStore().forOwner(owner);
     this.dependents = dependents;
   }
 
-  capture(_store: VariableStore): undefined {
+  capture(_store: TokenStore): undefined {
     return undefined;
   }
 
@@ -445,63 +445,63 @@ class VariableLiveEditProjection implements LiveEditProjection<
     );
   }
 
-  preview(_owner: OverlayOwner, intent: VariableLiveEditIntent): void {
+  preview(_owner: OverlayOwner, intent: TokenLiveEditIntent): void {
     if (this.targetInvalidated)
-      throw new VariableLiveEditTargetChangedError(intent.variableId);
-    const variable = requireTarget(
+      throw new TokenLiveEditTargetChangedError(intent.tokenId);
+    const token = requireTarget(
       this.store,
-      intent.variableId,
+      intent.tokenId,
       intent.expectedLocation,
     );
     this.activeTarget = {
-      variableId: intent.variableId,
+      tokenId: intent.tokenId,
       expectedLocation: intent.expectedLocation,
     };
-    const projected = mergeChanges(variable, intent.changes);
-    const referenceRemap = this.referenceRemap(variable, projected, intent);
+    const projected = mergeChanges(token, intent.changes);
+    const referenceRemap = this.referenceRemap(token, projected, intent);
     this.previewStore.batch(() => {
       this.previewStore.clear();
       for (const [, set] of this.store.getSets()) {
-        for (const canonical of set.variables.values()) {
+        for (const canonical of set.tokens.values()) {
           const candidate =
-            canonical.id === variable.id ? projected : canonical;
+            canonical.id === token.id ? projected : canonical;
           const effective = referenceRemap
-            ? this.rewriteVariableReferences(candidate, referenceRemap)
+            ? this.rewriteTokenReferences(candidate, referenceRemap)
             : candidate;
           if (effective !== canonical) this.previewStore.set(effective);
         }
       }
     });
     this.dependents.preview({
-      affectedPaths: this.affectedPaths(variable.path, projected.path),
+      affectedPaths: this.affectedPaths(token.path, projected.path),
       ...(referenceRemap ? { referenceRemap } : {}),
     });
   }
 
   prepareCommit(
-    intent: VariableLiveEditIntent,
+    intent: TokenLiveEditIntent,
     _snapshot: undefined,
-    latest: VariableStore,
-  ): VariableCommitPlan {
-    const variable = requireTarget(
+    latest: TokenStore,
+  ): TokenCommitPlan {
+    const token = requireTarget(
       latest,
-      intent.variableId,
+      intent.tokenId,
       intent.expectedLocation,
     );
-    const merged = mergeChanges(variable, intent.changes);
-    const referenceRemap = this.referenceRemap(variable, merged, intent);
+    const merged = mergeChanges(token, intent.changes);
+    const referenceRemap = this.referenceRemap(token, merged, intent);
     const next = referenceRemap
-      ? this.rewriteVariableReferences(merged, referenceRemap)
+      ? this.rewriteTokenReferences(merged, referenceRemap)
       : merged;
-    this.assertWritable(latest, variable, next);
+    this.assertWritable(latest, token, next);
     return Object.freeze({
       intent: Object.freeze(structuredClone(intent)),
-      affectedPaths: this.affectedPaths(variable.path, next.path),
+      affectedPaths: this.affectedPaths(token.path, next.path),
     });
   }
 
   applyCommit(
-    plan: VariableCommitPlan,
+    plan: TokenCommitPlan,
     mutation: WorkspaceMutationContext,
   ): void {
     this.applyingCommit = true;
@@ -513,30 +513,30 @@ class VariableLiveEditProjection implements LiveEditProjection<
   }
 
   private applyCommitWithinScope(
-    plan: VariableCommitPlan,
+    plan: TokenCommitPlan,
     mutation: WorkspaceMutationContext,
   ): void {
-    const store = mutation.variables();
+    const store = mutation.tokens();
     const current = requireTarget(
       store,
-      plan.intent.variableId,
+      plan.intent.tokenId,
       plan.intent.expectedLocation,
     );
     const merged = mergeChanges(current, plan.intent.changes);
     const referenceRemap = this.referenceRemap(current, merged, plan.intent);
     const next = referenceRemap
-      ? this.rewriteVariableReferences(merged, referenceRemap)
+      ? this.rewriteTokenReferences(merged, referenceRemap)
       : merged;
     this.assertWritable(store, current, next);
     if (next.path !== current.path) {
       this.activeTarget = {
-        variableId: current.id,
+        tokenId: current.id,
         expectedLocation: { setId: current.setId, path: next.path },
       };
     }
 
     if (next.path !== current.path) {
-      const rename = renameVariableWithConsumers(
+      const rename = renameTokenWithConsumers(
         this.doc,
         mutation,
         current.id,
@@ -545,10 +545,10 @@ class VariableLiveEditProjection implements LiveEditProjection<
         { updateConsumers: plan.intent.updateConsumers ?? true },
       );
       if (rename.conflict)
-        throw new Error(`Variable rename failed: ${rename.failure.reason}`);
+        throw new Error(`Token rename failed: ${rename.failure.reason}`);
     }
-    const write = store.setVariable(current.setId, current.id, next);
-    if (!write.ok) throw new Error(`Variable write failed: ${write.reason}`);
+    const write = store.setToken(current.setId, current.id, next);
+    if (!write.ok) throw new Error(`Token write failed: ${write.reason}`);
     this.dependents.commit(plan.affectedPaths, mutation);
   }
 
@@ -569,11 +569,11 @@ class VariableLiveEditProjection implements LiveEditProjection<
   private releaseIfTargetChanged(): void {
     const target = this.activeTarget;
     if (!target || this.targetInvalidated || this.applyingCommit) return;
-    const located = this.store.getVariableLocation(target.variableId);
+    const located = this.store.getTokenLocation(target.tokenId);
     if (
       located.kind === 'Found' &&
       sameLocation(located.location, target.expectedLocation) &&
-      this.store.getVariable(target.variableId)
+      this.store.getToken(target.tokenId)
     ) {
       return;
     }
@@ -584,83 +584,83 @@ class VariableLiveEditProjection implements LiveEditProjection<
   }
 
   private affectedPaths(...paths: readonly string[]): readonly string[] {
-    return this.store.getAffectedVariablePaths(paths);
+    return this.store.getAffectedTokenPaths(paths);
   }
 
   private referenceRemap(
-    current: MaterializedVariable,
-    next: MaterializedVariable,
-    intent: VariableLiveEditIntent,
-  ): VariableDependentPreviewPlan['referenceRemap'] {
+    current: MaterializedToken,
+    next: MaterializedToken,
+    intent: TokenLiveEditIntent,
+  ): TokenDependentPreviewPlan['referenceRemap'] {
     if (current.path === next.path || intent.updateConsumers === false)
       return undefined;
     return Object.freeze({ oldPath: current.path, newPath: next.path });
   }
 
-  private rewriteVariableReferences(
-    variable: MaterializedVariable,
-    remap: NonNullable<VariableDependentPreviewPlan['referenceRemap']>,
-  ): MaterializedVariable {
-    const value = rewriteRefsInVariableValue(
-      variable.value,
+  private rewriteTokenReferences(
+    token: MaterializedToken,
+    remap: NonNullable<TokenDependentPreviewPlan['referenceRemap']>,
+  ): MaterializedToken {
+    const value = rewriteRefsInTokenValue(
+      token.value,
       remap.oldPath,
       remap.newPath,
     );
-    return value === variable.value
-      ? variable
-      : Object.freeze({ ...variable, value });
+    return value === token.value
+      ? token
+      : Object.freeze({ ...token, value });
   }
 
   private assertWritable(
-    store: VariableStore,
-    current: MaterializedVariable,
-    next: MaterializedVariable,
+    store: TokenStore,
+    current: MaterializedToken,
+    next: MaterializedToken,
   ): void {
     if (next.path !== current.path) {
-      const rename = store.preflightVariableRename(
+      const rename = store.preflightTokenRename(
         current.id,
         current.path,
         next.path,
       );
       if (!rename.ok)
-        throw new Error(`Variable rename failed: ${rename.reason}`);
+        throw new Error(`Token rename failed: ${rename.reason}`);
     }
-    const write = store.preflightVariableWrite(current.setId, current.id, next);
+    const write = store.preflightTokenWrite(current.setId, current.id, next);
     if (
       !write.ok &&
       !(next.path !== current.path && write.reason === 'StaleSource')
     ) {
-      throw new Error(`Variable write failed: ${write.reason}`);
+      throw new Error(`Token write failed: ${write.reason}`);
     }
   }
 }
 
-/** Variable-domain specialization of the shared one-shot live-edit lifecycle. */
-export class VariableLiveEditSession {
+/** Token-domain specialization of the shared one-shot live-edit lifecycle. */
+export class TokenLiveEditSession {
   private readonly session: LiveEditSession<
-    VariableLiveEditIntent,
+    TokenLiveEditIntent,
     undefined,
-    VariableStore,
-    VariableCommitPlan,
+    TokenStore,
+    TokenCommitPlan,
     WorkspaceMutationContext
   >;
 
   constructor(options: {
     readonly doc: WorkspaceDoc;
-    readonly dependents?: VariableDependentProjection;
+    readonly dependents?: TokenDependentProjection;
     readonly localScene?: LocalSceneView;
     readonly pageId?: string;
-    readonly owner?: VariablePreviewOwner;
+    readonly owner?: TokenPreviewOwner;
   }) {
-    const owner = options.owner ?? Symbol('variable-live-edit');
-    const dependents: VariableDependentProjection[] = [
-      new CanonicalVariableDependentProjection(options.doc, owner),
+    const owner = options.owner ?? Symbol('token-live-edit');
+    const dependents: TokenDependentProjection[] = [
+      new CanonicalTokenDependentProjection(options.doc, owner),
     ];
     if (options.localScene) {
       if (!options.pageId)
-        throw new Error('Variable node preview requires an explicit page ID');
+        throw new Error('Token node preview requires an explicit page ID');
       dependents.push(
-        new VariableDependentNodeProjection({
+        new TokenDependentNodeProjection({
           doc: options.doc,
           pageId: options.pageId,
           owner,
@@ -669,10 +669,10 @@ export class VariableLiveEditSession {
       );
     }
     if (options.dependents) dependents.push(options.dependents);
-    const dependentProjection = new CompositeVariableDependentProjection(
+    const dependentProjection = new CompositeTokenDependentProjection(
       dependents,
     );
-    const projection = new VariableLiveEditProjection(
+    const projection = new TokenLiveEditProjection(
       options.doc,
       owner,
       dependentProjection,
@@ -680,7 +680,7 @@ export class VariableLiveEditSession {
     this.session = new LiveEditSession({
       owner,
       projection,
-      readLatest: () => options.doc.variableStore,
+      readLatest: () => options.doc.tokenStore,
       getCommitIdentity: () => options.doc,
       runAction: (label, action) =>
         runWorkspaceAction(options.doc, label, action),
@@ -691,7 +691,7 @@ export class VariableLiveEditSession {
     this.session.begin();
   }
 
-  preview(intent: VariableLiveEditIntent): void {
+  preview(intent: TokenLiveEditIntent): void {
     this.session.preview(intent);
   }
 

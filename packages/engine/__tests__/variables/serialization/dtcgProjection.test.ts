@@ -3,14 +3,14 @@ import {
   TokenPathProjectionConflictError,
   tokensToDtcgJson,
 } from '../../../src/variables/serialization/dtcgProjection';
-import { VariableDataValidationError } from '../../../src/variables/validation';
-import type { Variable } from '../../../src/variables/types';
+import { TokenDataValidationError } from '../../../src/variables/validation';
+import type { Token } from '../../../src/variables/types';
 
-function token(partial: Partial<Variable> & Pick<Variable, 'type' | 'value'>): Variable {
-  return { name: 'token', ...partial } as Variable;
+function token(partial: Partial<Token> & Pick<Token, 'type' | 'value'>): Token {
+  return { name: 'token', ...partial } as Token;
 }
 
-const number = (source: string): Variable =>
+const number = (source: string): Token =>
   token({ type: 'number', value: { type: 'number', source } });
 
 describe('tokensToDtcgJson', () => {
@@ -22,7 +22,7 @@ describe('tokensToDtcgJson', () => {
       }),
     ).toEqual({
       space: {
-        // `serializeVariableValue` narrows a plain numeric source to a
+        // `serializeTokenValue` narrows a plain numeric source to a
         // number, which is what DTCG tooling expects to read.
         lg: { $value: 16, $type: 'number' },
         sm: { $value: 4, $type: 'number' },
@@ -69,7 +69,7 @@ describe('tokensToDtcgJson', () => {
 
   it('refuses a malformed path segment before projecting anything', () => {
     expect(() => tokensToDtcgJson({ 'bad\uD800.path': number('1') })).toThrow(
-      VariableDataValidationError,
+      TokenDataValidationError,
     );
   });
 

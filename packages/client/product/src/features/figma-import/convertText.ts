@@ -215,8 +215,8 @@ function convertHyperlink(raw: unknown): { type: 'url' | 'node'; value: string }
   return null;
 }
 
-/** A single PM mark carried by a text run (the `{ value, variableRef }` shape). */
-export type RunMark = { type: string; attrs: { value: unknown; variableRef: null } };
+/** A single PM mark carried by a text run (the `{ value, tokenRef }` shape). */
+export type RunMark = { type: string; attrs: { value: unknown; tokenRef: null } };
 
 /**
  * The subset of a text node's fields that drive a run's typography marks. The
@@ -292,36 +292,36 @@ export function buildRunMarks(source: TextStyleSource, opts: BuildRunMarksOption
   const hyperlink = convertHyperlink(source.hyperlink);
 
   const marks: RunMark[] = [
-    { type: 'fontSize',       attrs: { value: fontSize,       variableRef: null } },
-    { type: 'fontFamily',     attrs: { value: fontFamily,     variableRef: null } },
-    { type: 'fontWeight',     attrs: { value: fontWeight,     variableRef: null } },
-    { type: 'fontStyle',      attrs: { value: fontStyle,      variableRef: null } },
-    { type: 'color',          attrs: { value: color,          variableRef: null } },
-    { type: 'lineHeight',     attrs: { value: lineHeight,     variableRef: null } },
-    { type: 'letterSpacing',  attrs: { value: letterSpacing,  variableRef: null } },
-    { type: 'textDecoration', attrs: { value: textDecoration, variableRef: null } },
-    { type: 'textCase',       attrs: { value: textCase,       variableRef: null } },
+    { type: 'fontSize',       attrs: { value: fontSize,       tokenRef: null } },
+    { type: 'fontFamily',     attrs: { value: fontFamily,     tokenRef: null } },
+    { type: 'fontWeight',     attrs: { value: fontWeight,     tokenRef: null } },
+    { type: 'fontStyle',      attrs: { value: fontStyle,      tokenRef: null } },
+    { type: 'color',          attrs: { value: color,          tokenRef: null } },
+    { type: 'lineHeight',     attrs: { value: lineHeight,     tokenRef: null } },
+    { type: 'letterSpacing',  attrs: { value: letterSpacing,  tokenRef: null } },
+    { type: 'textDecoration', attrs: { value: textDecoration, tokenRef: null } },
+    { type: 'textCase',       attrs: { value: textCase,       tokenRef: null } },
   ];
 
   // Only push sub-decoration marks when they carry a real override — null is
   // the schema default and PM does fine without explicit null marks.
   if (textDecorationStyle !== null) {
-    marks.push({ type: 'textDecorationStyle',     attrs: { value: textDecorationStyle,     variableRef: null } });
+    marks.push({ type: 'textDecorationStyle',     attrs: { value: textDecorationStyle,     tokenRef: null } });
   }
   if (textDecorationOffset !== null) {
-    marks.push({ type: 'textDecorationOffset',    attrs: { value: textDecorationOffset,    variableRef: null } });
+    marks.push({ type: 'textDecorationOffset',    attrs: { value: textDecorationOffset,    tokenRef: null } });
   }
   if (textDecorationThickness !== null) {
-    marks.push({ type: 'textDecorationThickness', attrs: { value: textDecorationThickness, variableRef: null } });
+    marks.push({ type: 'textDecorationThickness', attrs: { value: textDecorationThickness, tokenRef: null } });
   }
   if (textDecorationColor !== null) {
-    marks.push({ type: 'textDecorationColor',     attrs: { value: textDecorationColor,     variableRef: null } });
+    marks.push({ type: 'textDecorationColor',     attrs: { value: textDecorationColor,     tokenRef: null } });
   }
   if (textDecorationSkipInk !== null) {
-    marks.push({ type: 'textDecorationSkipInk',   attrs: { value: textDecorationSkipInk,   variableRef: null } });
+    marks.push({ type: 'textDecorationSkipInk',   attrs: { value: textDecorationSkipInk,   tokenRef: null } });
   }
   if (hyperlink !== null) {
-    marks.push({ type: 'hyperlink',               attrs: { value: hyperlink,               variableRef: null } });
+    marks.push({ type: 'hyperlink',               attrs: { value: hyperlink,               tokenRef: null } });
   }
 
   return marks;

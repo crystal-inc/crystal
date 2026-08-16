@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { BaseNode } from '@repo/engine/nodes';
-import { parseVariableId } from '@repo/engine/variables';
+import { parseTokenId } from '@repo/engine/variables';
 import { WorkspaceDoc } from '../src/doc/WorkspaceDoc';
 import { WorkspacePersistenceError } from '../src/persistence/types';
 import { WorkspaceSchemaVersionError } from '../src/doc/workspaceSchema';
@@ -61,9 +61,9 @@ describe('WorkspaceDoc', () => {
   it('persists only the canonical Token, Theme, and Theme Group vocabulary', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'canonical-token-roots' });
     try {
-      doc.variableStore.addSet({ id: 'brand', name: 'Brand', variables: {} });
-      const tokenId = parseVariableId('brand-color');
-      doc.variableStore.setVariable('brand', tokenId, {
+      doc.tokenStore.addSet({ id: 'brand', name: 'Brand', tokens: {} });
+      const tokenId = parseTokenId('brand-color');
+      doc.tokenStore.setToken('brand', tokenId, {
         id: tokenId,
         setId: 'brand',
         path: 'color.brand',
@@ -149,13 +149,13 @@ describe('WorkspaceDoc', () => {
     },
   );
 
-  it('rejects legacy Variable roots even when they forge the current version', async () => {
+  it('rejects legacy Token roots even when they forge the current version', async () => {
     const source = new Y.Doc();
     source.getMap<unknown>('meta').set('storeVersion', 4);
     source.getMap<unknown>('pluginData').set('schemaVersion', 1);
     source.getMap<unknown>('sets').set('legacy', true);
     const diagnostic = await WorkspaceTesting.inspectUpdateGate(
-      { workspaceId: 'legacy-variable-roots' },
+      { workspaceId: 'legacy-token-roots' },
       Y.encodeStateAsUpdate(source),
     );
 
@@ -179,7 +179,7 @@ describe('WorkspaceDoc', () => {
       pageObserverAttached: false,
       editingObserverAttached: false,
       undoInitialized: false,
-      variableStoreInitialized: false,
+      tokenStoreInitialized: false,
     });
     expect(Y.decodeStateVector(diagnostic.stateVector).size).toBe(0);
   });
@@ -206,7 +206,7 @@ describe('WorkspaceDoc', () => {
 
       expect(diagnostic.error).toBeInstanceOf(WorkspacePersistenceError);
       expect(diagnostic.hasPersistence).toBe(false);
-      expect(diagnostic.attachments.variableStoreInitialized).toBe(false);
+      expect(diagnostic.attachments.tokenStoreInitialized).toBe(false);
       expect(destroy).toHaveBeenCalledOnce();
       const hydrated = new Y.Doc();
       Y.applyUpdate(hydrated, diagnostic.update);
@@ -234,7 +234,7 @@ describe('WorkspaceDoc', () => {
     expect(diagnostic.error).toBeInstanceOf(Error);
     expect(diagnostic.error).not.toBeInstanceOf(WorkspacePersistenceError);
     expect(destroy).toHaveBeenCalledOnce();
-    expect(diagnostic.attachments.variableStoreInitialized).toBe(false);
+    expect(diagnostic.attachments.tokenStoreInitialized).toBe(false);
   });
 
   it('preserves the primary schema error while completing teardown when provider destroy rejects', async () => {
@@ -265,7 +265,7 @@ describe('WorkspaceDoc', () => {
   it('open() creates a doc with a seeded default page and no Token Sets', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     expect(doc.getPages()).toHaveLength(1);
-    expect(doc.variableStore.getSets().size).toBe(0);
+    expect(doc.tokenStore.getSets().size).toBe(0);
     await doc.destroy();
   });
 

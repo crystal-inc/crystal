@@ -1,4 +1,4 @@
-import type { VariableType } from '../types';
+import type { TokenType } from '../types';
 import { parseUnitValue } from '../resolution/units';
 import { cssToRgba } from '@repo/paint';
 import type { RGBA } from '@repo/paint';
@@ -22,7 +22,7 @@ const FONT_WEIGHT_KEYWORDS: Record<string, number> = {
   black: 900, heavy: 900,
 };
 
-const DIMENSION_TYPES = new Set<VariableType>([
+const DIMENSION_TYPES = new Set<TokenType>([
   'dimension', 'sizing', 'spacing',
   'borderRadius', 'borderWidth',
   'fontSize', 'lineHeight', 'letterSpacing',
@@ -30,7 +30,7 @@ const DIMENSION_TYPES = new Set<VariableType>([
   'opacity', 'number',
 ]);
 
-export function parseLiteral(source: string, type: VariableType): ParsedLiteral | null {
+export function parseLiteral(source: string, type: TokenType): ParsedLiteral | null {
   if (DIMENSION_TYPES.has(type)) {
     const u = parseUnitValue(source);
     if (!u) return null;

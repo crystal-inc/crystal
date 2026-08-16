@@ -1,6 +1,6 @@
 /**
  * `propagateValueSources` re-resolves a node's `valueSources` against the
- * current variable store when the variables (or active mode) change. These
+ * current token store when the tokens (or active mode) change. These
  * tests drive the real workspace write path (`doc.atomic` → `updateComponent`)
  * so the value-source index is populated by the live hooks, then assert the
  * cached component value tracks the new resolution.
@@ -14,18 +14,18 @@ import { propagateValueSources } from '../../src/operations/values/propagateValu
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { textSchema, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
-import { parseVariableId, type Variable } from '@repo/engine/variables';
+import { parseTokenId, type Token } from '@repo/engine/variables';
 
-function setVariable(
+function setToken(
   doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>,
   setId: string,
   path: string,
-  variable: Variable,
+  token: Token,
 ): void {
-  const variableId = parseVariableId(`var-${path}`);
-  doc.variableStore.setVariable(setId, variableId, {
-    ...variable,
-    id: variableId,
+  const tokenId = parseTokenId(`var-${path}`);
+  doc.tokenStore.setToken(setId, tokenId, {
+    ...token,
+    id: tokenId,
     setId,
     path,
     name: path,
@@ -89,13 +89,13 @@ function readTextMarkValue(graph: SceneGraph, nodeId: string, markType: string):
 }
 
 describe('propagateValueSources', () => {
-  it('re-resolves a source referencing a changed variable', async () => {
+  it('re-resolves a source referencing a changed token', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'prop-1' });
     const page = doc.getPages()[0]!;
     const graph = page.sceneGraph;
 
-    doc.variableStore.addSet({ id: 's', name: 'S', variables: {} });
-    setVariable(doc, 's', 'spacing.base', {
+    doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
+    setToken(doc, 's', 'spacing.base', {
       name: 'base', type: 'number', value: { type: 'number', source: '8' },
     });
 
@@ -110,8 +110,8 @@ describe('propagateValueSources', () => {
     await propagate(doc, new Set(['spacing.base']));
     expect(graph.getNode('n1')?.components.transform.width).toBe(16);
 
-    // Change the variable → propagate → 10 * 2 = 20.
-    setVariable(doc, 's', 'spacing.base', {
+    // Change the token → propagate → 10 * 2 = 20.
+    setToken(doc, 's', 'spacing.base', {
       name: 'base', type: 'number', value: { type: 'number', source: '10' },
     });
     await propagate(doc, new Set(['spacing.base']));
@@ -120,16 +120,16 @@ describe('propagateValueSources', () => {
     await doc.destroy();
   });
 
-  it('updates nodes through the reverse transitive variable dependency closure', async () => {
+  it('updates nodes through the reverse transitive token dependency closure', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'prop-transitive' });
     const graph = doc.getPages()[0]!.sceneGraph;
-    doc.variableStore.addSet({ id: 's', name: 'S', variables: {} });
-    setVariable(doc, 's', 'primitive', {
+    doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
+    setToken(doc, 's', 'primitive', {
       name: 'primitive',
       type: 'number',
       value: { type: 'number', source: '4' },
     });
-    setVariable(doc, 's', 'semantic', {
+    setToken(doc, 's', 'semantic', {
       name: 'semantic',
       type: 'number',
       value: { type: 'number', source: '{primitive} * 2' },
@@ -141,7 +141,7 @@ describe('propagateValueSources', () => {
     await propagate(doc, new Set(['primitive']));
     expect(graph.getNode('n1')?.components.transform.width).toBe(8);
 
-    setVariable(doc, 's', 'primitive', {
+    setToken(doc, 's', 'primitive', {
       name: 'primitive',
       type: 'number',
       value: { type: 'number', source: '6' },
@@ -156,8 +156,8 @@ describe('propagateValueSources', () => {
     const page = doc.getPages()[0]!;
     const graph = page.sceneGraph;
 
-    doc.variableStore.addSet({ id: 's', name: 'S', variables: {} });
-    setVariable(doc, 's', 'spacing.base', {
+    doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
+    setToken(doc, 's', 'spacing.base', {
       name: 'base', type: 'number', value: { type: 'number', source: '8' },
     });
 
@@ -187,8 +187,8 @@ describe('propagateValueSources', () => {
     const page = doc.getPages()[0]!;
     const graph = page.sceneGraph;
 
-    doc.variableStore.addSet({ id: 's', name: 'S', variables: {} });
-    setVariable(doc, 's', 'lh.tight', {
+    doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
+    setToken(doc, 's', 'lh.tight', {
       name: 'tight', type: 'lineHeight', value: { type: 'lineHeight', source: '120%' },
     });
 
@@ -235,7 +235,7 @@ describe('propagateValueSources', () => {
     const before = graph.getNode('n1')?.components.transform.width;
     const version = graph.getVersion();
 
-    // The node's source references no variable path, so a propagation for an
+    // The node's source references no token path, so a propagation for an
     // unrelated path must leave it untouched (and emit no write).
     await propagate(doc, new Set(['anything']));
 
@@ -250,7 +250,7 @@ describe('propagateValueSources', () => {
     const page = doc.getPages()[0]!;
     const graph = page.sceneGraph;
 
-    const bodyVar = (fontSize: string): Variable => ({
+    const bodyVar = (fontSize: string): Token => ({
       name: 'Body',
       type: 'typography',
       value: {
@@ -265,8 +265,8 @@ describe('propagateValueSources', () => {
       },
     });
 
-    doc.variableStore.addSet({ id: 's', name: 'S', variables: {} });
-    setVariable(doc, 's', 'type.body', bodyVar('16'));
+    doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
+    setToken(doc, 's', 'type.body', bodyVar('16'));
 
     const text: BaseNode = {
       id: 't1',
@@ -291,7 +291,7 @@ describe('propagateValueSources', () => {
     expect(readTextMarkValue(graph, 't1', 'fontSize')).toBe(16);
 
     // Change the composite's fontSize part → propagate → mark follows.
-    setVariable(doc, 's', 'type.body', bodyVar('24'));
+    setToken(doc, 's', 'type.body', bodyVar('24'));
     await propagate(doc, new Set(['type.body']));
     expect(readTextMarkValue(graph, 't1', 'fontSize')).toBe(24);
 

@@ -1,7 +1,7 @@
 import {
   bindingTargetKey,
   type BindingTarget,
-  type VariableType,
+  type TokenType,
 } from '@repo/engine/variables';
 
 /**
@@ -19,13 +19,13 @@ export type ApplyMenuNode =
   | { kind: 'sub'; label: string; children: ApplyMenuNode[] };
 
 /**
- * Build the "Apply to..." menu for a variable + the set of compatible
+ * Build the "Apply to..." menu for a token + the set of compatible
  * targets on the active selection. For dimension/number umbrellas the
  * resulting tree groups related targets under submenus (Sizing, Spacing,
  * Border radius, Border width). All other types render as a flat list.
  */
 export function buildApplyMenu(
-  type: VariableType,
+  type: TokenType,
   targets: readonly BindingTarget[],
 ): ApplyMenuNode[] {
   if (type === 'dimension' || type === 'number') {

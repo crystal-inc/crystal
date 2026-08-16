@@ -1,5 +1,5 @@
 /**
- * Positioning test — the shared EditVariableModal positions itself via the
+ * Positioning test — the shared EditTokenModal positions itself via the
  * Floating UI overlay subsystem (offset/flip/shift/size), the SAME mechanism as
  * the colour picker: it portals to <body>, is Floating-UI-positioned, and the
  * `size` middleware caps its height + keeps the whole sheet on-screen. Exact
@@ -10,17 +10,17 @@
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import { screen, cleanup } from '@testing-library/react';
-import { EditVariableModal } from '@/features/variables/shared/components/EditVariableModal';
+import { EditTokenModal } from '@/features/variables/shared/components/EditVariableModal';
 import { renderWithDoc } from '../../_test-utils';
 
 const SET_ID = 'anchor-set';
 
 function renderModal(anchor?: { x: number; y: number }) {
   return renderWithDoc(
-    <EditVariableModal setId={SET_ID} editSetId={null} editVariableId={null} editPath={null} defaultType={null} onClose={() => {}} anchor={anchor} />,
+    <EditTokenModal setId={SET_ID} editSetId={null} editTokenId={null} editPath={null} defaultType={null} onClose={() => {}} anchor={anchor} />,
     {
       setup: (doc) => {
-        doc.variableStore.addSet({ id: SET_ID, name: 'Tokens', variables: {} });
+        doc.tokenStore.addSet({ id: SET_ID, name: 'Tokens', tokens: {} });
       },
     },
   );
@@ -36,7 +36,7 @@ function getFloatingContainer(): HTMLElement {
   throw new Error('No Floating-UI-positioned container found');
 }
 
-describe('EditVariableModal — overlay positioning', () => {
+describe('EditTokenModal — overlay positioning', () => {
   afterEach(() => cleanup());
 
   it('mounts as a Floating-UI-positioned sheet when given a trigger anchor', async () => {

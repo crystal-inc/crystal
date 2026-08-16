@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateName, validateVariablePath } from '../../src/variables/validation';
+import { validateName, validateTokenPath } from '../../src/variables/validation';
 
 describe('validateName', () => {
   it('accepts simple name', () => {
@@ -38,9 +38,9 @@ describe('validateName', () => {
         reason: 'Name must be well-formed UTF-16',
         code: 'MalformedUtf16',
       });
-      expect(validateVariablePath(`group.${name}`)).toEqual({
+      expect(validateTokenPath(`group.${name}`)).toEqual({
         ok: false,
-        reason: 'Variable path must be well-formed UTF-16',
+        reason: 'Token path must be well-formed UTF-16',
         code: 'MalformedUtf16',
       });
     },
@@ -49,7 +49,7 @@ describe('validateName', () => {
     'accepts valid edge content verbatim: %j',
     (name) => {
       expect(validateName(name)).toEqual({ ok: true });
-      expect(validateVariablePath(name)).toEqual({ ok: true });
+      expect(validateTokenPath(name)).toEqual({ ok: true });
     },
   );
 });

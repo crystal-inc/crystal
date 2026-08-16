@@ -1,5 +1,5 @@
 /**
- * The four simpler `VariableStore` observers — modes, collections, active modes,
+ * The four simpler `TokenStore` observers — modes, collections, active modes,
  * and set statuses — plus the shared `changedTopLevelIds` scan. Each reconciles
  * its shadow (and, where relevant, the ownership index + resolution caches) and
  * emits one accumulated change through the facade's `bumpAndNotify`. Moved from
@@ -13,7 +13,7 @@ import type {
   ModeOwnershipChange,
 } from '../NameOwnershipIndex';
 import type { MutableActiveModeChange } from '../storeChanges';
-import type { VariableStoreInternals } from '../variableStoreInternals';
+import type { TokenStoreInternals } from '../variableStoreInternals';
 
 function changedTopLevelIds(
   events: readonly Y.YEvent<Y.AbstractType<unknown>>[],
@@ -31,7 +31,7 @@ function changedTopLevelIds(
 }
 
 export function onModesChanged(
-  internals: VariableStoreInternals,
+  internals: TokenStoreInternals,
   events: Y.YEvent<Y.AbstractType<unknown>>[],
 ): void {
   const changedIds = changedTopLevelIds(events, internals.yModes);
@@ -58,7 +58,7 @@ export function onModesChanged(
 }
 
 export function onCollectionsChanged(
-  internals: VariableStoreInternals,
+  internals: TokenStoreInternals,
   events: Y.YEvent<Y.AbstractType<unknown>>[],
 ): void {
   const changedIds = changedTopLevelIds(events, internals.yCollections);
@@ -86,7 +86,7 @@ export function onCollectionsChanged(
 }
 
 export function onActiveModesChanged(
-  internals: VariableStoreInternals,
+  internals: TokenStoreInternals,
   event: Y.YMapEvent<string>,
 ): void {
   const activeModeChanges: MutableActiveModeChange[] = [];
@@ -124,7 +124,7 @@ export function onActiveModesChanged(
 }
 
 export function onSetStatusesChanged(
-  internals: VariableStoreInternals,
+  internals: TokenStoreInternals,
   event: Y.YMapEvent<string>,
 ): void {
   internals.resolutionCache.invalidate();

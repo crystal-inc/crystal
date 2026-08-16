@@ -1,1 +1,1 @@
-export { VariablesView } from './VariablesView';
+export { TokensView } from './VariablesView';

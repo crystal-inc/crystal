@@ -23,7 +23,7 @@
  * assigned for (cross-checked below), or a run would resolve to the wrong face.
  *
  * THE BYTES come from the renderer's harfbuzzjs font registry — the SAME TTFs
- * already loaded for HarfBuzz + `document.fonts` (bundled Inter variable TTFs +
+ * already loaded for HarfBuzz + `document.fonts` (bundled Inter token TTFs +
  * any fetched Google subsets). We never re-fetch.
  *
  * COVERAGE:

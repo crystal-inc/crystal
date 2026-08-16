@@ -1,6 +1,6 @@
 import { useModeOverrides } from '@/features/variables/shared/hooks';
 import { Properties } from '../index';
-import type { VariableMode } from '@repo/engine/variables';
+import type { Theme } from '@repo/engine/variables';
 
 interface ModeOverrideSectionProps {
   nodeId: string;
@@ -16,9 +16,9 @@ export function ModeOverrideSection({ nodeId }: ModeOverrideSectionProps) {
     <Properties.Section label='Mode Overrides'>
       <Properties.Stack>
         {[...collections.values()].map((collection) => {
-          const collectionModes = collection.modeIds
+          const collectionModes = collection.themeIds
             .map((id) => modes.get(id))
-            .filter((t): t is VariableMode => t !== undefined);
+            .filter((t): t is Theme => t !== undefined);
 
           return (
             <Properties.Field key={collection.id}>

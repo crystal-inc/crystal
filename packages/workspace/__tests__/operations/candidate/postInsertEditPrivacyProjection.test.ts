@@ -113,7 +113,7 @@ describe('post-insert edit privacy projection', () => {
       '0.789',
       'imageHash',
       'pluginData',
-      'variableValue',
+      'tokenValue',
       'prompt-sentinel',
       'raw-unknown-component-sentinel',
     ]) {
@@ -178,7 +178,7 @@ describe('post-insert edit privacy projection', () => {
           values: { title: 'raw-node-value-sentinel' },
         } as never,
         valueSources: {
-          sources: { fills: { source: 'raw-variable-sentinel' } },
+          sources: { fills: { source: 'raw-token-sentinel' } },
         },
       },
     };
@@ -200,7 +200,7 @@ describe('post-insert edit privacy projection', () => {
       layout: 1,
       style: 1,
       component: 1,
-      variable: 1,
+      token: 1,
       metadata: 1,
     });
   });
@@ -226,7 +226,7 @@ describe('post-insert edit privacy projection', () => {
       'layout',
       'style',
       'component',
-      'variable',
+      'token',
       'metadata',
     ]);
   });

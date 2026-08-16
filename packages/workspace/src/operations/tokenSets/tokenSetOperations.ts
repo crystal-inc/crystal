@@ -2,8 +2,8 @@ import type {
   ThemeMutationResult,
   ThemeStoreFailure,
   TokenSetStatus,
-  Variable,
-  VariableSetCreateResult,
+  Token,
+  TokenSetCreateResult,
 } from '@repo/engine/variables';
 import { generateId } from '@repo/shared';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
@@ -26,10 +26,10 @@ export function deleteTokenSet(
   mutation: WorkspaceMutationContext,
   setId: string,
 ): ThemeMutationResult {
-  if (!mutation.variables().getSet(setId)) {
+  if (!mutation.tokens().getSet(setId)) {
     return { ok: false, reason: 'MissingSet', ids: [setId] };
   }
-  mutation.variables().removeSet(setId);
+  mutation.tokens().removeSet(setId);
   propagateAllValueSources(doc, mutation);
   return { ok: true };
 }
@@ -47,7 +47,7 @@ export function deleteTokenSet(
 export interface DuplicateTokenSetCopyRefused {
   readonly ok: false;
   readonly reason: 'CopyRefused';
-  readonly cause: Exclude<VariableSetCreateResult, { readonly ok: true }>;
+  readonly cause: Exclude<TokenSetCreateResult, { readonly ok: true }>;
 }
 
 export type DuplicateTokenSetResult =
@@ -75,24 +75,24 @@ export function duplicateTokenSet(
   mutation: WorkspaceMutationContext,
   setId: string,
 ): DuplicateTokenSetResult {
-  const store = mutation.variables();
+  const store = mutation.tokens();
   const source = store.getSet(setId);
   if (!source) return { ok: false, reason: 'MissingSet', ids: [setId] };
 
-  const tokens = [...source.variables.values()];
+  const sourceTokens = [...source.tokens.values()];
   // The Store's contract is exactly `count` identities or a thrown
-  // `VariableIdentityAllocationError` — it never returns a short list. That
+  // `TokenIdentityAllocationError` — it never returns a short list. That
   // throw is the right shape for what it reports (identity space exhausted is
   // an exceptional condition, not a refusal the caller can act on), so it is
   // left to propagate, and this command's OWN failures stay structured like
   // every other command's here.
-  const identities = store.allocateVariableIdentities(tokens.length);
+  const identities = store.allocateTokenIdentities(sourceTokens.length);
   const copyId = generateId();
-  const variables: Record<string, Variable> = {};
-  tokens.forEach((token, index) => {
+  const tokens: Record<string, Token> = {};
+  sourceTokens.forEach((token, index) => {
     const id = identities[index]!;
     const path = token.path ?? token.name;
-    variables[id] = { ...token, id, setId: copyId, path, name: path };
+    tokens[id] = { ...token, id, setId: copyId, path, name: path };
   });
 
   // The status is SEEDED as part of creating the copy, not asserted afterwards.
@@ -110,7 +110,7 @@ export function duplicateTokenSet(
     {
       id: copyId,
       name: unusedSetName(store, source.name),
-      variables,
+      tokens,
     },
     { status: store.getManualTokenSetStatus(setId) },
   );
@@ -126,7 +126,7 @@ export function duplicateTokenSet(
  * than be refused for taking its source's obvious copy name twice.
  */
 function unusedSetName(
-  store: ReturnType<WorkspaceMutationContext['variables']>,
+  store: ReturnType<WorkspaceMutationContext['tokens']>,
   sourceName: string,
 ): string {
   const taken = new Set(
@@ -146,10 +146,10 @@ export function setManualTokenSetStatus(
   setId: string,
   status: TokenSetStatus,
 ): ThemeMutationResult {
-  if (!mutation.variables().getSet(setId)) {
+  if (!mutation.tokens().getSet(setId)) {
     return { ok: false, reason: 'MissingSet', ids: [setId] };
   }
-  mutation.variables().setTokenSetStatus(setId, status);
+  mutation.tokens().setTokenSetStatus(setId, status);
   propagateAllValueSources(doc, mutation);
   return { ok: true };
 }

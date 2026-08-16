@@ -64,7 +64,7 @@ describe('StoredMarkLiveEditSession', () => {
       view.state.tr.setStoredMarks([
         textSchema.marks.fontSize.create({
           value: 18,
-          variableRef: 'var.body.size',
+          tokenRef: 'var.body.size',
         }),
       ]),
     );
@@ -79,7 +79,7 @@ describe('StoredMarkLiveEditSession', () => {
     );
     expect(fontSize?.attrs).toMatchObject({
       value: 18,
-      variableRef: 'var.body.size',
+      tokenRef: 'var.body.size',
     });
   });
 
@@ -87,8 +87,8 @@ describe('StoredMarkLiveEditSession', () => {
     const { view } = setup();
     view.dispatch(
       view.state.tr.setStoredMarks([
-        textSchema.marks.fontSize.create({ value: 18, variableRef: null }),
-        textSchema.marks.color.create({ value: '#123456', variableRef: null }),
+        textSchema.marks.fontSize.create({ value: 18, tokenRef: null }),
+        textSchema.marks.color.create({ value: '#123456', tokenRef: null }),
       ]),
     );
     const before = view.state.storedMarks;

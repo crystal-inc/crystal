@@ -4,7 +4,7 @@
 // engine's `init()` so the shell keeps only its frame-loop driver. Attaches the
 // six pointer listeners (routing raw pointer events into the InteractionLayer,
 // with pointer capture for off-canvas drag) AND subscribes the render-on-demand
-// wake sources (state / presence / variable store) that PUSH a change signal
+// wake sources (state / presence / token store) that PUSH a change signal
 // (7f.2). Returns a SINGLE `teardown()` disposer that removes every listener and
 // runs every unsubscribe — so `destroy()` no longer re-lists the same six
 // listeners inline (the previous add-in-`init` / remove-in-`destroy` split, an
@@ -45,7 +45,7 @@ export interface WireInputAndWakeSourcesDeps {
  * Attach the six pointer listeners + subscribe the three wake sources, returning
  * the single disposer that tears them all down. Behavior-identical to the inline
  * `init` wiring it replaces: same listeners on the same events, same wake-source
- * subscriptions (the optional variable-store subscribe is skipped when absent),
+ * subscriptions (the optional token-store subscribe is skipped when absent),
  * same `wake` fired on each. Everything attached is removed by the returned
  * `teardown` — call it once from `destroy()`; a `destroy()` after a partial init
  * (this was never called) leaves the teardown reference `null`, so guard the call.
@@ -78,7 +78,7 @@ export function wireInputAndWakeSources(
   unsubs.push(state.subscribe(wake));
   unsubs.push(presence.subscribe(wake));
   unsubs.push(presence.subscribeKeyed(CANVAS_BACKGROUND_GESTURE_SLOT, wake));
-  const varStore = state.getVariableStore?.();
+  const varStore = state.getTokenStore?.();
   if (varStore?.subscribe) {
     unsubs.push(varStore.subscribe(wake));
   }

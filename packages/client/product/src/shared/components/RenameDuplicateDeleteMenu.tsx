@@ -20,7 +20,7 @@ interface RenameDuplicateDeleteMenuProps {
 
 /**
  * Right-click context menu shared by every list-row that exposes the
- * standard "Rename / Duplicate / Delete" trio (page rows, variable-set
+ * standard "Rename / Duplicate / Delete" trio (page rows, token-set
  * rows, future similar lists). Wraps any row body — pair it with
  * `DraggableRow` for full drag + context-menu list-item UX.
  */

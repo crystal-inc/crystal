@@ -9,8 +9,8 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { solidFill } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 import type { CanonicalMaterializationForRenderV1 } from '@repo/renderer';
-import interVariableUrl from '@/assets/fonts/InterVariable.ttf?url';
-import interVariableItalicUrl from '@/assets/fonts/InterVariable-Italic.ttf?url';
+import interTokenUrl from '@/assets/fonts/InterVariable.ttf?url';
+import interTokenItalicUrl from '@/assets/fonts/InterVariable-Italic.ttf?url';
 
 export type FrontierRenderE2EScenario =
   | 'capability-corpus'
@@ -277,8 +277,8 @@ export async function buildFrontierRenderCorpus(
   scenario: FrontierRenderE2EScenario,
 ): Promise<FrontierRenderCorpus> {
   const [regular, italic] = await Promise.all([
-    fetchBundledFont(interVariableUrl, 'regular'),
-    fetchBundledFont(interVariableItalicUrl, 'italic'),
+    fetchBundledFont(interTokenUrl, 'regular'),
+    fetchBundledFont(interTokenItalicUrl, 'italic'),
   ]);
   const graph = addCapabilities(scenario);
   const snapshot = encodeNativeSceneSnapshot(graph, [

@@ -1,10 +1,10 @@
-import type { AnyVariableValue, BoxShadowPart } from './types';
+import type { TokenValue, BoxShadowPart } from './types';
 
 /**
  * True when the value carries a `source` string. Primitives always do;
  * composites do when expressed as a whole-composite reference.
  */
-export function hasSource<T extends AnyVariableValue>(value: T): value is T & { source: string } {
+export function hasSource<T extends TokenValue>(value: T): value is T & { source: string } {
   return 'source' in value && typeof (value as { source?: unknown }).source === 'string';
 }
 
@@ -12,7 +12,7 @@ export function hasSource<T extends AnyVariableValue>(value: T): value is T & { 
  * True when the value carries inline `parts` (composites only — typography,
  * border, boxShadow). Composites with whole-source references return false.
  */
-export function hasParts<T extends AnyVariableValue>(
+export function hasParts<T extends TokenValue>(
   value: T,
 ): value is Extract<T, { parts: unknown }> {
   return 'parts' in value && (value as { parts?: unknown }).parts !== undefined;

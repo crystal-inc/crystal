@@ -1,11 +1,11 @@
 import type {
-  VariableType,
-  CompositeVariableType,
+  TokenType,
+  CompositeTokenType,
   ResolvedValue,
   ResolvedTypographyValue,
   ResolvedBoxShadowValue,
   ResolvedBorderValue,
-  AnyVariableValue,
+  TokenValue,
   TypographyParts,
   BorderParts,
   BoxShadowPart,
@@ -15,17 +15,17 @@ import type { EvalContext } from '../source/evalSource';
 import {
   resolveTokenSource,
   literalToResolvedValue,
-  type VariableResolutionMemo,
+  type TokenResolutionMemo,
 } from './references';
 import { makeEvalContext } from './context';
 import { parseSource } from '../source/parseSource';
 import { hasSource, hasParts, isMultiShadow } from '../predicates';
 import { narrowDimension } from '../narrowing';
-import { asVariableResolutionContext } from './context';
+import { asTokenResolutionContext } from './context';
 import {
   freezeResolutionResult,
   type ResolutionResult,
-  type VariableResolutionContextInput,
+  type TokenResolutionContextInput,
 } from './types';
 
 /**
@@ -34,7 +34,7 @@ import {
  * Two shapes:
  * 1. `{ source: "{path}" }` — the whole composite is a reference. Resolve the
  *    source first (must be a reference to another composite of the same type),
- *    then use that variable's parts.
+ *    then use that token's parts.
  * 2. `{ parts: { ... } }` — flat string parts, each part resolved independently.
  *
  * @param visited BORROWED, not copied. Each referenced path is added before
@@ -43,28 +43,28 @@ import {
  *   returns — but it IS mutated in between. Do not pass a frozen set, and do
  *   not pass a set another observer reads concurrently.
  */
-export function resolveCompositeVariableValue(
-  compositeValue: AnyVariableValue,
-  type: CompositeVariableType,
-  context: VariableResolutionContextInput,
+export function resolveCompositeTokenValue(
+  compositeValue: TokenValue,
+  type: CompositeTokenType,
+  context: TokenResolutionContextInput,
   visited: Set<string>,
-  memo?: VariableResolutionMemo,
+  memo?: TokenResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
   return freezeResolutionResult(
-    resolveCompositeVariableValueInternal(compositeValue, type, context, visited, memo),
+    resolveCompositeTokenValueInternal(compositeValue, type, context, visited, memo),
   );
 }
 
-function resolveCompositeVariableValueInternal(
-  compositeValue: AnyVariableValue,
-  type: CompositeVariableType,
-  context: VariableResolutionContextInput,
+function resolveCompositeTokenValueInternal(
+  compositeValue: TokenValue,
+  type: CompositeTokenType,
+  context: TokenResolutionContextInput,
   visited: Set<string>,
-  memo?: VariableResolutionMemo,
+  memo?: TokenResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
   if (hasSource(compositeValue)) {
     // Composite-as-reference: the source is "{path}" or similar.
-    // Resolve by looking up the referenced variable.
+    // Resolve by looking up the referenced token.
     const ast = parseSource(compositeValue.source, 'string');
     if (ast.kind !== 'reference') {
       return { kind: 'Invalid', reason: 'Composite source must be a single reference' };
@@ -80,17 +80,17 @@ function resolveCompositeVariableValueInternal(
     // Mutable backtracking set — add before descending, delete on the way out.
     visited.add(refPath);
     try {
-      const lookup = asVariableResolutionContext(context).lookup(refPath);
+      const lookup = asTokenResolutionContext(context).lookup(refPath);
       if (lookup.kind !== 'Found') return lookup;
-      if (lookup.variable.type !== type) {
+      if (lookup.token.type !== type) {
         return {
           kind: 'Invalid',
           path: refPath,
-          reason: `Expected ${type}, got ${lookup.variable.type}`,
+          reason: `Expected ${type}, got ${lookup.token.type}`,
         };
       }
-      return resolveCompositeVariableValueInternal(
-        lookup.variable.value,
+      return resolveCompositeTokenValueInternal(
+        lookup.token.value,
         type,
         context,
         visited,
@@ -122,7 +122,7 @@ function resolveCompositeVariableValueInternal(
 
 function resolvePartAsNumber(
   src: string | undefined,
-  type: VariableType,
+  type: TokenType,
   ctx: EvalContext,
 ): ResolutionResult<number> {
   if (src === undefined) return { kind: 'Invalid', reason: `Missing ${type} part` };
@@ -135,7 +135,7 @@ function resolvePartAsNumber(
 
 function resolvePartAsString(
   src: string | undefined,
-  type: VariableType,
+  type: TokenType,
   ctx: EvalContext,
 ): ResolutionResult<string> {
   if (src === undefined) return { kind: 'Invalid', reason: `Missing ${type} part` };
@@ -155,7 +155,7 @@ function resolvePartAsColor(src: string | undefined, ctx: EvalContext): Resoluti
 
 function resolvePartAsNumberOrString(
   src: string | undefined,
-  type: VariableType,
+  type: TokenType,
   ctx: EvalContext,
 ): ResolutionResult<number | string> {
   if (src === undefined) return { kind: 'Invalid', reason: `Missing ${type} part` };

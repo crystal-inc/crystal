@@ -137,7 +137,7 @@ export const FILLS = 'fills';
 export const STROKES = 'strokes';
 export const EFFECTS = 'effects';
 
-// --- Variable bindings / mode overrides ---
+// --- Token bindings / mode overrides ---
 
 export const VALUE_SOURCES = 'valueSources';
 export const MODE_OVERRIDES = 'modeOverrides';
@@ -174,7 +174,7 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'componentPropertyRefs',
   'componentProperties',
   'valueSources',
-  'variableModeOverrides',
+  'themeOverrides',
   'layoutChild',
   'constraints',
   'layoutGrids',
@@ -196,7 +196,7 @@ export function componentPrefixOf(key: string): keyof NodeComponents | null {
   if (key === COMPONENT_PROPERTY_DEFS_PRESENT) return 'componentPropertyDefs';
   if (key === COMPONENT_PROPERTIES) return 'componentProperties';
   if (key === VALUE_SOURCES) return 'valueSources';
-  if (key === MODE_OVERRIDES) return 'variableModeOverrides';
+  if (key === MODE_OVERRIDES) return 'themeOverrides';
   if (key === CORNER_RADIUS) return 'cornerRadius';
   if (key === LAYOUT_CHILD) return 'layoutChild';
   if (key === CONSTRAINTS_PRESENT) return 'constraints';

@@ -5,19 +5,19 @@ import { useBaseFontSize } from '@/features/editor/core/variables';
 const BASE_FONT_SIZE_MIN = 1;
 const BASE_FONT_SIZE_MAX = 100;
 
-interface VariablesToolbarButtonProps {
+interface TokensToolbarButtonProps {
   title: string;
   onClick: () => void;
   active?: boolean;
   children: ReactNode;
 }
 
-export function VariablesToolbarButton({
+export function TokensToolbarButton({
   title,
   onClick,
   active,
   children,
-}: VariablesToolbarButtonProps) {
+}: TokensToolbarButtonProps) {
   return (
     <button
       type='button'

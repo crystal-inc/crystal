@@ -1,5 +1,5 @@
 import type {
-  ApplyVariableInput,
+  ApplyTokenInput,
   OperationResult,
 } from '@repo/workspace/operations';
 import {
@@ -16,14 +16,14 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { resolveScenePageId } from '@/features/editor/core/engine/scenePage';
-import { applyVariable as opApplyVariable } from './apply';
+import { applyToken as opApplyToken } from './apply';
 
 /**
- * Internal logic for applyVariable — pure work, no atomic boundary.
- * Use `applyVariable` (without underscore) from external callers.
+ * Internal logic for applyToken — pure work, no atomic boundary.
+ * Use `applyToken` (without underscore) from external callers.
  */
-async function _applyVariable(
-  input: ApplyVariableInput,
+async function _applyToken(
+  input: ApplyTokenInput,
   mutation: WorkspaceMutationContext,
 ): Promise<OperationResult> {
   try {
@@ -32,41 +32,41 @@ async function _applyVariable(
       return {
         ok: false,
         error: {
-          code: 'apply-variable-failed',
+          code: 'apply-token-failed',
           message: 'No active workspace document',
         },
       };
     }
-    const variableStore = doc.variableStore;
-    const located = variableStore.getVariableAtPath(
-      input.variableSetId,
-      input.variablePath,
+    const tokenStore = doc.tokenStore;
+    const located = tokenStore.getTokenAtPath(
+      input.tokenSetId,
+      input.tokenPath,
     );
-    if (located.kind === 'VariableNameConflict') {
+    if (located.kind === 'TokenNameConflict') {
       return {
         ok: false,
         error: {
-          code: 'apply-variable-failed',
-          message: `VariableNameConflict: ${located.conflictingIds.join(', ')}`,
+          code: 'apply-token-failed',
+          message: `TokenNameConflict: ${located.conflictingIds.join(', ')}`,
         },
       };
     }
-    const variable =
+    const token =
       located.kind === 'Found'
-        ? variableStore.getVariable(located.variableId)
+        ? tokenStore.getToken(located.tokenId)
         : undefined;
-    if (!variable) {
+    if (!token) {
       return {
         ok: false,
         error: {
-          code: 'apply-variable-failed',
-          message: `Variable not found: ${input.variableSetId}/${input.variablePath}`,
+          code: 'apply-token-failed',
+          message: `Token not found: ${input.tokenSetId}/${input.tokenPath}`,
         },
       };
     }
 
     const compositeTarget = compositePropertySourceTargetForToken(
-      variable.type,
+      token.type,
     );
     if (compositeTarget !== null) {
       const graph = requireGraph();
@@ -84,7 +84,7 @@ async function _applyVariable(
         return {
           ok: false,
           error: {
-            code: 'apply-variable-failed',
+            code: 'apply-token-failed',
             message: 'No compatible binding target on this node',
           },
         };
@@ -93,7 +93,7 @@ async function _applyVariable(
         pageId,
         sceneTarget: { kind: 'node', nodeId: input.nodeId },
         bindingTarget: compositeTarget,
-        authoredSource: `{${input.variablePath}}`,
+        authoredSource: `{${input.tokenPath}}`,
       });
       return result.ok
         ? { ok: true }
@@ -116,16 +116,16 @@ async function _applyVariable(
         return {
           ok: false,
           error: {
-            code: 'apply-variable-failed',
+            code: 'apply-token-failed',
             message: `Cannot map target { kind: "${input.target.kind}", field: ${JSON.stringify(input.target.field)} } to a valid BindingTarget`,
           },
         };
       }
     }
-    const applied = opApplyVariable(
+    const applied = opApplyToken(
       input.nodeId,
-      { name: input.variablePath, type: variable.type },
-      { variableStore },
+      { name: input.tokenPath, type: token.type },
+      { tokenStore },
       target ? { target } : undefined,
     );
 
@@ -133,7 +133,7 @@ async function _applyVariable(
       return {
         ok: false,
         error: {
-          code: 'apply-variable-failed',
+          code: 'apply-token-failed',
           message: 'No compatible binding target on this node',
         },
       };
@@ -142,7 +142,7 @@ async function _applyVariable(
     return {
       ok: false,
       error: {
-        code: 'apply-variable-failed',
+        code: 'apply-token-failed',
         message: e instanceof Error ? e.message : String(e),
       },
     };
@@ -150,24 +150,24 @@ async function _applyVariable(
 }
 
 /**
- * Canonical applyVariable — typed surface input, OperationResult envelope.
- * Looks up the variable from the active WorkspaceDoc, then delegates to the
+ * Canonical applyToken — typed surface input, OperationResult envelope.
+ * Looks up the token from the active WorkspaceDoc, then delegates to the
  * internal apply primitive which handles atomic fan-out and composite bindings.
  */
-export async function applyVariable(
-  input: ApplyVariableInput,
+export async function applyToken(
+  input: ApplyTokenInput,
 ): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
       error: {
-        code: 'apply-variable-failed',
+        code: 'apply-token-failed',
         message: 'No active workspace document',
       },
     };
   }
-  return runWorkspaceAction(doc, 'Bind variable', (mutation) =>
-    _applyVariable(input, mutation),
+  return runWorkspaceAction(doc, 'Bind token', (mutation) =>
+    _applyToken(input, mutation),
   );
 }

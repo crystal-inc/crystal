@@ -1,53 +1,53 @@
 import type {
-  MaterializedVariableSet,
-  VariableCollection,
-  VariableId,
-  VariableMode,
+  MaterializedTokenSet,
+  ThemeGroup,
+  TokenId,
+  Theme,
 } from './types';
 import { NameOwnershipIndex } from './NameOwnershipIndex';
 
 export { compareCodeUnits } from './ordering';
 
-export interface VariableNameConflict {
-  readonly kind: 'VariableNameConflict';
+export interface TokenNameConflict {
+  readonly kind: 'TokenNameConflict';
   readonly setId: string;
   readonly path: string;
-  readonly conflictingIds: readonly VariableId[];
+  readonly conflictingIds: readonly TokenId[];
 }
 
-export interface VariableSetNameConflict {
-  readonly kind: 'VariableSetNameConflict';
+export interface TokenSetNameConflict {
+  readonly kind: 'TokenSetNameConflict';
   readonly name: string;
   readonly conflictingIds: readonly string[];
 }
 
-export interface VariableCollectionNameConflict {
-  readonly kind: 'VariableCollectionNameConflict';
+export interface ThemeGroupNameConflict {
+  readonly kind: 'ThemeGroupNameConflict';
   readonly name: string;
   readonly conflictingIds: readonly string[];
 }
 
-export interface VariableModeNameConflict {
-  readonly kind: 'VariableModeNameConflict';
+export interface ThemeNameConflict {
+  readonly kind: 'ThemeNameConflict';
   readonly groupId: string;
   readonly name: string;
   readonly conflictingIds: readonly string[];
 }
 
-export type VariableNameConflictState =
-  | VariableNameConflict
-  | VariableSetNameConflict
-  | VariableCollectionNameConflict
-  | VariableModeNameConflict;
+export type TokenNameConflictState =
+  | TokenNameConflict
+  | TokenSetNameConflict
+  | ThemeGroupNameConflict
+  | ThemeNameConflict;
 
-export interface VariableConflictSource {
-  readonly sets: ReadonlyMap<string, MaterializedVariableSet>;
-  readonly modes: ReadonlyMap<string, VariableMode>;
-  readonly collections: ReadonlyMap<string, VariableCollection>;
+export interface TokenConflictSource {
+  readonly sets: ReadonlyMap<string, MaterializedTokenSet>;
+  readonly modes: ReadonlyMap<string, Theme>;
+  readonly collections: ReadonlyMap<string, ThemeGroup>;
 }
 
 export interface NameConflictFailure<
-  Kind extends VariableNameConflictState['kind'],
+  Kind extends TokenNameConflictState['kind'],
   Id extends string = string,
 > {
   readonly ok: false;
@@ -55,33 +55,33 @@ export interface NameConflictFailure<
   readonly conflictingIds: readonly Id[];
 }
 
-type VariableSetWriteSuccess = { readonly ok: true; readonly setId: string };
-type VariableCollectionWriteSuccess = {
+type TokenSetWriteSuccess = { readonly ok: true; readonly setId: string };
+type ThemeGroupWriteSuccess = {
   readonly ok: true;
   readonly collectionId: string;
 };
-type VariableModeWriteSuccess = { readonly ok: true; readonly modeId: string };
+type ThemeWriteSuccess = { readonly ok: true; readonly modeId: string };
 
-export type VariableSetCreateResult =
-  | VariableSetWriteSuccess
-  | NameConflictFailure<'VariableNameConflict', VariableId>
-  | NameConflictFailure<'VariableSetNameConflict'>
-  | InvalidVariableNameFailure;
+export type TokenSetCreateResult =
+  | TokenSetWriteSuccess
+  | NameConflictFailure<'TokenNameConflict', TokenId>
+  | NameConflictFailure<'TokenSetNameConflict'>
+  | InvalidTokenNameFailure;
 
-export type VariableSetUpdateResult =
-  | VariableSetWriteSuccess
-  | NameConflictFailure<'VariableSetNameConflict'>
-  | InvalidVariableNameFailure
+export type TokenSetUpdateResult =
+  | TokenSetWriteSuccess
+  | NameConflictFailure<'TokenSetNameConflict'>
+  | InvalidTokenNameFailure
   | MissingEntityFailure;
 
-export type VariableSetWriteResult =
+export type TokenSetWriteResult =
   | { readonly ok: true; readonly setId: string }
-  | NameConflictFailure<'VariableNameConflict', VariableId>
-  | NameConflictFailure<'VariableSetNameConflict'>
-  | InvalidVariableNameFailure
+  | NameConflictFailure<'TokenNameConflict', TokenId>
+  | NameConflictFailure<'TokenSetNameConflict'>
+  | InvalidTokenNameFailure
   | MissingEntityFailure;
 
-export type VariableSetReorderResult =
+export type TokenSetReorderResult =
   | { readonly ok: true }
   | {
       readonly ok: false;
@@ -89,35 +89,35 @@ export type VariableSetReorderResult =
       readonly setIds: readonly string[];
     };
 
-export type VariableCollectionCreateResult =
-  | VariableCollectionWriteSuccess
-  | NameConflictFailure<'VariableCollectionNameConflict'>
-  | InvalidVariableNameFailure;
+export type ThemeGroupRecordCreateResult =
+  | ThemeGroupWriteSuccess
+  | NameConflictFailure<'ThemeGroupNameConflict'>
+  | InvalidTokenNameFailure;
 
-export type VariableCollectionUpdateResult =
-  | VariableCollectionWriteSuccess
-  | NameConflictFailure<'VariableCollectionNameConflict'>
-  | InvalidVariableNameFailure
+export type ThemeGroupRecordUpdateResult =
+  | ThemeGroupWriteSuccess
+  | NameConflictFailure<'ThemeGroupNameConflict'>
+  | InvalidTokenNameFailure
   | MissingEntityFailure;
 
-export type VariableCollectionWriteResult =
-  | VariableCollectionCreateResult
-  | VariableCollectionUpdateResult;
+export type ThemeGroupRecordWriteResult =
+  | ThemeGroupRecordCreateResult
+  | ThemeGroupRecordUpdateResult;
 
-export type VariableModeCreateResult =
-  | VariableModeWriteSuccess
-  | NameConflictFailure<'VariableModeNameConflict'>
-  | InvalidVariableNameFailure;
+export type ThemeRecordCreateResult =
+  | ThemeWriteSuccess
+  | NameConflictFailure<'ThemeNameConflict'>
+  | InvalidTokenNameFailure;
 
-export type VariableModeUpdateResult =
-  | VariableModeWriteSuccess
-  | NameConflictFailure<'VariableModeNameConflict'>
-  | InvalidVariableNameFailure
+export type ThemeRecordUpdateResult =
+  | ThemeWriteSuccess
+  | NameConflictFailure<'ThemeNameConflict'>
+  | InvalidTokenNameFailure
   | MissingEntityFailure;
 
-export type VariableModeWriteResult = VariableModeCreateResult | VariableModeUpdateResult;
+export type ThemeRecordWriteResult = ThemeRecordCreateResult | ThemeRecordUpdateResult;
 
-export interface InvalidVariableNameFailure {
+export interface InvalidTokenNameFailure {
   readonly ok: false;
   readonly reason: 'InvalidName';
   readonly validationError: string;
@@ -133,8 +133,8 @@ export interface MissingEntityFailure {
  * returns context-only values, and never persists a competing source of truth.
  */
 export function deriveNameConflicts(
-  source: VariableConflictSource,
-): readonly VariableNameConflictState[] {
+  source: TokenConflictSource,
+): readonly TokenNameConflictState[] {
   const index = new NameOwnershipIndex();
   index.rebuildSets(source.sets);
   index.rebuildModes(source.modes);

@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
-import { VariableStore } from '../../src/variables/VariableStore';
-import { PersistedVariableDecodeError } from '../../src/variables/persistedVariable';
+import { TokenStore } from '../../src/variables/VariableStore';
+import { PersistedTokenDecodeError } from '../../src/variables/persistedVariable';
 import {
-  SET_VARIABLES,
+  SET_TOKENS,
   SYS_ID,
   SYS_INDEX,
   SYS_NAME,
@@ -12,33 +12,33 @@ import {
   VAR_TYPE,
   VAR_VALUE,
 } from '../../src/variables/keys';
-import { type ModeSetConfig, type TokenSetStatus, type VariableId } from '../../src/variables/types';
-import { assertWellFormedUtf16, VariableDataValidationError } from '../../src/variables/validation';
+import { type ThemeSetConfig, type TokenSetStatus, type TokenId } from '../../src/variables/types';
+import { assertWellFormedUtf16, TokenDataValidationError } from '../../src/variables/validation';
 
-interface VariableStoreOptions {
-  readonly variableIdGenerator?: () => string;
+interface TokenStoreOptions {
+  readonly tokenIdGenerator?: () => string;
   readonly onOwnershipIndexRebuild?: (
     domain: 'sets' | 'modes' | 'collections',
-    stats?: { readonly variablesVisited: number },
+    stats?: { readonly tokensVisited: number },
   ) => void;
-  readonly onVariableStoreWork?: (stats: {
-    readonly shadowVariablesDecoded: number;
-    readonly ownershipVariablesChanged: number;
+  readonly onTokenStoreWork?: (stats: {
+    readonly shadowTokensDecoded: number;
+    readonly ownershipTokensChanged: number;
     readonly pathBucketsVisited: number;
     readonly entityNameBucketsVisited: number;
     readonly conflictBucketsVisited: number;
-    readonly flatVariablesVisited: number;
+    readonly flatTokensVisited: number;
   }) => void;
 }
 
-function freshStore(options?: VariableStoreOptions) {
+function freshStore(options?: TokenStoreOptions) {
   const ydoc = new Y.Doc();
   const ySets = ydoc.getMap<Y.Map<unknown>>('tokenSets');
   const yModes = ydoc.getMap<Y.Map<unknown>>('themes');
   const yCollections = ydoc.getMap<Y.Map<unknown>>('themeGroups');
   const yActiveModes = ydoc.getMap<string>('activeThemes');
   const ySetStatuses = ydoc.getMap<string>('tokenSetStatuses');
-  const store = Reflect.construct(VariableStore, [
+  const store = Reflect.construct(TokenStore, [
     ydoc,
     ySets,
     yModes,
@@ -47,13 +47,13 @@ function freshStore(options?: VariableStoreOptions) {
     ySetStatuses,
     Symbol('test'),
     options,
-  ]) as VariableStore;
+  ]) as TokenStore;
   return { ydoc, ySets, yModes, store };
 }
 
-function numberVariable(id: string, setId: string, path: string, source = '1') {
+function numberToken(id: string, setId: string, path: string, source = '1') {
   return {
-    id: id as VariableId,
+    id: id as TokenId,
     setId,
     path,
     name: path,
@@ -66,21 +66,21 @@ function stateOf(ydoc: Y.Doc): number[] {
   return [...Y.encodeStateAsUpdate(ydoc)];
 }
 
-describe('VariableStore canonical preparation', () => {
+describe('TokenStore canonical preparation', () => {
   it('reports malformed UTF-16 through the stable typed validation boundary', () => {
-    expect(() => assertWellFormedUtf16('\uD800', 'variable.name')).toThrow(
+    expect(() => assertWellFormedUtf16('\uD800', 'token.name')).toThrow(
       expect.objectContaining({
-        name: 'VariableDataValidationError',
-        code: 'VariableDataValidationFailed',
-        failure: expect.objectContaining({ reason: 'MalformedUtf16', field: 'variable.name' }),
+        name: 'TokenDataValidationError',
+        code: 'TokenDataValidationFailed',
+        failure: expect.objectContaining({ reason: 'MalformedUtf16', field: 'token.name' }),
       }),
     );
     try {
-      assertWellFormedUtf16('\uD800', 'variable.name');
+      assertWellFormedUtf16('\uD800', 'token.name');
     } catch (error) {
-      expect(error).toBeInstanceOf(VariableDataValidationError);
+      expect(error).toBeInstanceOf(TokenDataValidationError);
       expect(error).not.toBeInstanceOf(RangeError);
-      expect(Object.isFrozen((error as VariableDataValidationError).failure)).toBe(true);
+      expect(Object.isFrozen((error as TokenDataValidationError).failure)).toBe(true);
     }
   });
 
@@ -104,7 +104,7 @@ describe('VariableStore canonical preparation', () => {
     const record = new Y.Map<unknown>();
     record.set(SYS_ID, embeddedId);
     if (name !== undefined) record.set(SYS_NAME, name);
-    if (label.startsWith('set')) record.set(SET_VARIABLES, new Y.Map());
+    if (label.startsWith('set')) record.set(SET_TOKENS, new Y.Map());
     if (label.startsWith('mode')) {
       record.set('themeGroupId', group);
       record.set('tokenSetStatuses', []);
@@ -118,7 +118,7 @@ describe('VariableStore canonical preparation', () => {
 
     let caught: unknown;
     try {
-      Reflect.construct(VariableStore, [
+      Reflect.construct(TokenStore, [
         ydoc,
         ySets,
         yModes,
@@ -131,8 +131,8 @@ describe('VariableStore canonical preparation', () => {
       caught = error;
     }
     expect(caught).toMatchObject({
-      name: 'VariableDataValidationError',
-      code: 'VariableDataValidationFailed',
+      name: 'TokenDataValidationError',
+      code: 'TokenDataValidationFailed',
     });
     const typed = caught as Error & { failure: object };
     expect(typed.cause).toBe(typed.failure);
@@ -145,8 +145,8 @@ describe('VariableStore canonical preparation', () => {
     statuses.set('set', 'invalid');
     expect(() => store.getTokenSetStatus('set')).toThrow(
       expect.objectContaining({
-        name: 'VariableDataValidationError',
-        code: 'VariableDataValidationFailed',
+        name: 'TokenDataValidationError',
+        code: 'TokenDataValidationFailed',
         failure: expect.objectContaining({ reason: 'InvalidRelation' }),
       }),
     );
@@ -166,7 +166,7 @@ describe('VariableStore canonical preparation', () => {
       ydoc.getMap<Y.Map<unknown>>(rootName).set('legacy', record);
 
       expect(() =>
-        Reflect.construct(VariableStore, [
+        Reflect.construct(TokenStore, [
           ydoc,
           ydoc.getMap<Y.Map<unknown>>('tokenSets'),
           ydoc.getMap<Y.Map<unknown>>('themes'),
@@ -177,8 +177,8 @@ describe('VariableStore canonical preparation', () => {
         ]),
       ).toThrow(
         expect.objectContaining({
-          name: 'VariableDataValidationError',
-          code: 'VariableDataValidationFailed',
+          name: 'TokenDataValidationError',
+          code: 'TokenDataValidationFailed',
           failure: expect.objectContaining({ reason: 'InvalidRelation' }),
         }),
       );
@@ -187,37 +187,37 @@ describe('VariableStore canonical preparation', () => {
 
   it('returns frozen InvalidName results for non-string public add and update names', () => {
     const { ydoc, store } = freshStore();
-    store.addSet({ id: 'set', name: 'Set', variables: {} });
-    store.addVariableMode({
+    store.addSet({ id: 'set', name: 'Set', tokens: {} });
+    store.addTheme({
       id: 'mode',
       name: 'Mode',
       groupId: 'Group',
       sets: [],
     });
-    store.addVariableCollection({
+    store.addThemeGroup({
       id: 'collection',
       name: 'Collection',
-      modeIds: ['mode'],
+      themeIds: ['mode'],
     });
 
     const actions = [
-      () => store.addSet({ id: 'bad-set', name: 42 as never, variables: {} }),
+      () => store.addSet({ id: 'bad-set', name: 42 as never, tokens: {} }),
       () =>
-        store.addVariableMode({
+        store.addTheme({
           id: 'bad-mode',
           name: 42 as never,
           groupId: 'Group',
           sets: [],
         }),
       () =>
-        store.addVariableCollection({
+        store.addThemeGroup({
           id: 'bad-collection',
           name: 42 as never,
-          modeIds: [],
+          themeIds: [],
         }),
       () => store.updateSet('set', { name: 42 as never }),
-      () => store.updateVariableMode('mode', { name: 42 as never }),
-      () => store.updateVariableCollection('collection', { name: 42 as never }),
+      () => store.updateTheme('mode', { name: 42 as never }),
+      () => store.updateThemeGroup('collection', { name: 42 as never }),
     ];
 
     for (const action of actions) {
@@ -229,13 +229,13 @@ describe('VariableStore canonical preparation', () => {
     }
   });
 
-  it('returns frozen InvalidName results for non-string public variable paths', () => {
+  it('returns frozen InvalidName results for non-string public token paths', () => {
     const { ydoc, store } = freshStore();
-    store.addSet({ id: 'set', name: 'Set', variables: {} });
+    store.addSet({ id: 'set', name: 'Set', tokens: {} });
     const before = stateOf(ydoc);
 
-    const result = store.setVariable('set', 'variable' as VariableId, {
-      ...numberVariable('variable', 'set', 'valid'),
+    const result = store.setToken('set', 'token' as TokenId, {
+      ...numberToken('token', 'set', 'valid'),
       path: 42 as never,
     });
 
@@ -245,17 +245,17 @@ describe('VariableStore canonical preparation', () => {
   });
 
   it.each([
-    ['set', '', (store: VariableStore) => store.addSet({ id: '', name: 'Set', variables: {} })],
+    ['set', '', (store: TokenStore) => store.addSet({ id: '', name: 'Set', tokens: {} })],
     [
       'set',
       '\uD800',
-      (store: VariableStore) => store.addSet({ id: '\uD800', name: 'Set', variables: {} }),
+      (store: TokenStore) => store.addSet({ id: '\uD800', name: 'Set', tokens: {} }),
     ],
     [
       'mode',
       '',
-      (store: VariableStore) =>
-        store.addVariableMode({
+      (store: TokenStore) =>
+        store.addTheme({
           id: '',
           name: 'Mode',
           groupId: 'Group',
@@ -265,8 +265,8 @@ describe('VariableStore canonical preparation', () => {
     [
       'mode',
       '\uD800',
-      (store: VariableStore) =>
-        store.addVariableMode({
+      (store: TokenStore) =>
+        store.addTheme({
           id: '\uD800',
           name: 'Mode',
           groupId: 'Group',
@@ -276,21 +276,21 @@ describe('VariableStore canonical preparation', () => {
     [
       'collection',
       '',
-      (store: VariableStore) =>
-        store.addVariableCollection({
+      (store: TokenStore) =>
+        store.addThemeGroup({
           id: '',
           name: 'Collection',
-          modeIds: [],
+          themeIds: [],
         }),
     ],
     [
       'collection',
       '\uD800',
-      (store: VariableStore) =>
-        store.addVariableCollection({
+      (store: TokenStore) =>
+        store.addThemeGroup({
           id: '\uD800',
           name: 'Collection',
-          modeIds: [],
+          themeIds: [],
         }),
     ],
   ])('rejects invalid %s identity %j without a write or notification', (_kind, _id, mutate) => {
@@ -301,7 +301,7 @@ describe('VariableStore canonical preparation', () => {
 
     expect(() => mutate(store)).toThrow(
       expect.objectContaining({
-        code: 'VariableDataValidationFailed',
+        code: 'TokenDataValidationFailed',
       }),
     );
 
@@ -310,27 +310,27 @@ describe('VariableStore canonical preparation', () => {
   });
 
   it.each([
-    ['variable.id', { id: 'other' }],
-    ['variable.setId', { setId: 'other-set' }],
+    ['token.id', { id: 'other' }],
+    ['token.setId', { setId: 'other-set' }],
   ])('rejects mismatched %s instead of overwriting the supplied identity', (_field, identity) => {
     const { ydoc, store } = freshStore();
-    store.addSet({ id: 'set', name: 'Set', variables: {} });
+    store.addSet({ id: 'set', name: 'Set', tokens: {} });
     const before = stateOf(ydoc);
     const listener = vi.fn();
     store.subscribe(listener);
 
     expect(() =>
-      store.setVariable(
+      store.setToken(
         'set',
-        'variable' as VariableId,
+        'token' as TokenId,
         {
-          ...numberVariable('variable', 'set', 'value'),
+          ...numberToken('token', 'set', 'value'),
           ...identity,
         } as never,
       ),
     ).toThrow(
       expect.objectContaining({
-        code: 'VariableDataValidationFailed',
+        code: 'TokenDataValidationFailed',
         failure: expect.objectContaining({ reason: 'IdentityMismatch' }),
       }),
     );
@@ -338,7 +338,7 @@ describe('VariableStore canonical preparation', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it('rejects an applyImportPlan variable record-key mismatch before any write', () => {
+  it('rejects an applyImportPlan token record-key mismatch before any write', () => {
     const { ydoc, store } = freshStore();
     const before = stateOf(ydoc);
 
@@ -348,7 +348,7 @@ describe('VariableStore canonical preparation', () => {
           {
             id: 'set',
             name: 'Set',
-            variables: { record: numberVariable('different', 'set', 'value') },
+            tokens: { record: numberToken('different', 'set', 'value') },
           },
         ],
         modes: [],
@@ -359,7 +359,7 @@ describe('VariableStore canonical preparation', () => {
       }),
     ).toThrow(
       expect.objectContaining({
-        code: 'VariableDataValidationFailed',
+        code: 'TokenDataValidationFailed',
         failure: expect.objectContaining({ reason: 'IdentityMismatch' }),
       }),
     );
@@ -379,14 +379,14 @@ describe('VariableStore canonical preparation', () => {
       sets: [selected],
     };
 
-    store.addVariableMode(mode);
+    store.addTheme(mode);
     selected.status = 'disabled';
     mode.sets.push({ setId: 'other', status: 'reference-only' });
 
     expect(Object.isFrozen(mode)).toBe(false);
     expect(Object.isFrozen(mode.sets)).toBe(false);
     expect(Object.isFrozen(selected)).toBe(false);
-    expect(store.getVariableMode('mode')?.sets).toEqual([
+    expect(store.getTheme('mode')?.sets).toEqual([
       { setId: 'set', status: 'enabled' },
     ]);
     expect(yModes.get('mode')?.get('tokenSetStatuses')).toEqual([
@@ -396,7 +396,7 @@ describe('VariableStore canonical preparation', () => {
 
   it('update mode clones sets without freezing caller-owned input', () => {
     const { yModes, store } = freshStore();
-    store.addVariableMode({
+    store.addTheme({
       id: 'mode',
       name: 'Mode',
       groupId: 'Group',
@@ -408,13 +408,13 @@ describe('VariableStore canonical preparation', () => {
     };
     const sets = [selected];
 
-    store.updateVariableMode('mode', { sets });
+    store.updateTheme('mode', { sets });
     selected.status = 'disabled';
     sets.push({ setId: 'other', status: 'enabled' });
 
     expect(Object.isFrozen(sets)).toBe(false);
     expect(Object.isFrozen(selected)).toBe(false);
-    expect(store.getVariableMode('mode')?.sets).toEqual([
+    expect(store.getTheme('mode')?.sets).toEqual([
       { setId: 'set', status: 'reference-only' },
     ]);
     expect(yModes.get('mode')?.get('tokenSetStatuses')).toEqual([
@@ -438,20 +438,20 @@ describe('VariableStore canonical preparation', () => {
     store.subscribe(listener);
 
     expect(() =>
-      store.addVariableMode({
+      store.addTheme({
         id: 'mode',
         name: 'Mode',
         groupId: 'Group',
         sets,
       } as never),
-    ).toThrow(expect.objectContaining({ code: 'VariableDataValidationFailed' }));
+    ).toThrow(expect.objectContaining({ code: 'TokenDataValidationFailed' }));
     expect(stateOf(ydoc)).toEqual(before);
     expect(listener).not.toHaveBeenCalled();
   });
 
   it('rejects invalid sets through update without a write', () => {
     const { ydoc, store } = freshStore();
-    store.addVariableMode({
+    store.addTheme({
       id: 'existing',
       name: 'Mode',
       groupId: 'Group',
@@ -462,40 +462,40 @@ describe('VariableStore canonical preparation', () => {
     store.subscribe(listener);
 
     expect(() =>
-      store.updateVariableMode('existing', {
+      store.updateTheme('existing', {
         sets: [
           { setId: 'set', status: 'enabled' },
           { setId: 'set', status: 'reference-only' },
         ],
       }),
-    ).toThrow(expect.objectContaining({ code: 'VariableDataValidationFailed' }));
+    ).toThrow(expect.objectContaining({ code: 'TokenDataValidationFailed' }));
     expect(stateOf(ydoc)).toEqual(before);
     expect(listener).not.toHaveBeenCalled();
   });
 
   it('rejects duplicate collection relationships through add and update preparation', () => {
     const { ydoc, store } = freshStore();
-    store.addVariableCollection({
+    store.addThemeGroup({
       id: 'existing',
       name: 'Existing',
-      modeIds: [],
+      themeIds: [],
     });
     const before = stateOf(ydoc);
     const listener = vi.fn();
     store.subscribe(listener);
 
     expect(() =>
-      store.addVariableCollection({
+      store.addThemeGroup({
         id: 'collection',
         name: 'Collection',
-        modeIds: ['mode', 'mode'],
+        themeIds: ['mode', 'mode'],
       }),
-    ).toThrow(expect.objectContaining({ code: 'VariableDataValidationFailed' }));
+    ).toThrow(expect.objectContaining({ code: 'TokenDataValidationFailed' }));
     expect(() =>
-      store.updateVariableCollection('existing', {
-        modeIds: ['mode', 'mode'],
+      store.updateThemeGroup('existing', {
+        themeIds: ['mode', 'mode'],
       }),
-    ).toThrow(expect.objectContaining({ code: 'VariableDataValidationFailed' }));
+    ).toThrow(expect.objectContaining({ code: 'TokenDataValidationFailed' }));
     expect(stateOf(ydoc)).toEqual(before);
     expect(listener).not.toHaveBeenCalled();
   });
@@ -506,38 +506,38 @@ describe('VariableStore canonical preparation', () => {
     ['mode outside collection', 'collection', 'other-mode'],
   ])('rejects active-mode relationship context: %s', (_case, collectionId, modeId) => {
     const { ydoc, store } = freshStore();
-    store.addVariableMode({
+    store.addTheme({
       id: 'mode',
       name: 'Mode',
       groupId: 'Group',
       sets: [],
     });
-    store.addVariableMode({
+    store.addTheme({
       id: 'other-mode',
       name: 'Other',
       groupId: 'Group',
       sets: [],
     });
-    store.addVariableCollection({
+    store.addThemeGroup({
       id: 'collection',
       name: 'Collection',
-      modeIds: ['mode'],
+      themeIds: ['mode'],
     });
     const before = stateOf(ydoc);
 
-    expect(() => store.setActiveVariableMode(collectionId, modeId)).toThrow(
-      expect.objectContaining({ code: 'VariableDataValidationFailed' }),
+    expect(() => store.setActiveTheme(collectionId, modeId)).toThrow(
+      expect.objectContaining({ code: 'TokenDataValidationFailed' }),
     );
     expect(stateOf(ydoc)).toEqual(before);
   });
 
   it('rejects an invalid runtime set status without a write', () => {
     const { ydoc, store } = freshStore();
-    store.addSet({ id: 'set', name: 'Set', variables: {} });
+    store.addSet({ id: 'set', name: 'Set', tokens: {} });
     const before = stateOf(ydoc);
 
     expect(() => store.setTokenSetStatus('set', 'invalid' as never)).toThrow(
-      expect.objectContaining({ code: 'VariableDataValidationFailed' }),
+      expect.objectContaining({ code: 'TokenDataValidationFailed' }),
     );
     expect(stateOf(ydoc)).toEqual(before);
   });
@@ -557,20 +557,20 @@ describe('VariableStore canonical preparation', () => {
       store.addSet({
         id: 'set',
         name: 'Set',
-        variables: {
-          variable: {
-            ...numberVariable('variable', 'set', 'value'),
+        tokens: {
+          token: {
+            ...numberToken('token', 'set', 'value'),
             scopes,
           } as never,
         },
       }),
     ).toEqual({ ok: true, setId: 'set' });
 
-    const stored = store.getVariable('variable' as VariableId);
+    const stored = store.getToken('token' as TokenId);
     expect(stored).toBeDefined();
     expect(Object.hasOwn(stored as object, 'scopes')).toBe(false);
     const raw = (ySets.get('set')?.get('tokens') as Y.Map<Y.Map<unknown>>).get(
-      'variable',
+      'token',
     );
     expect(raw?.has('scopes')).toBe(false);
     expect(listener).toHaveBeenCalledOnce();
@@ -578,34 +578,34 @@ describe('VariableStore canonical preparation', () => {
 
   it('keeps valid hostile identity strings such as __proto__ safe', () => {
     const { store } = freshStore();
-    expect(store.addSet({ id: '__proto__', name: 'Set', variables: {} })).toEqual({
+    expect(store.addSet({ id: '__proto__', name: 'Set', tokens: {} })).toEqual({
       ok: true,
       setId: '__proto__',
     });
     expect(store.getSet('__proto__')?.id).toBe('__proto__');
   });
 
-  it('rejects malformed source text before setVariable writes or notifies', () => {
+  it('rejects malformed source text before setToken writes or notifies', () => {
     const { ydoc, store } = freshStore();
-    store.addSet({ id: 'set', name: 'Set', variables: {} });
+    store.addSet({ id: 'set', name: 'Set', tokens: {} });
     const before = stateOf(ydoc);
     const listener = vi.fn();
     store.subscribe(listener);
 
     expect(() =>
-      store.setVariable(
+      store.setToken(
         'set',
-        'var-bad' as VariableId,
-        numberVariable('var-bad', 'set', 'bad', '\uD800'),
+        'var-bad' as TokenId,
+        numberToken('var-bad', 'set', 'bad', '\uD800'),
       ),
-    ).toThrow(PersistedVariableDecodeError);
+    ).toThrow(PersistedTokenDecodeError);
 
     expect(stateOf(ydoc)).toEqual(before);
-    expect(store.getVariable('var-bad' as VariableId)).toBeUndefined();
+    expect(store.getToken('var-bad' as TokenId)).toBeUndefined();
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it('prepares every addSet variable before persisting any set data', () => {
+  it('prepares every addSet token before persisting any set data', () => {
     const { ydoc, store } = freshStore();
     const before = stateOf(ydoc);
 
@@ -613,10 +613,10 @@ describe('VariableStore canonical preparation', () => {
       store.addSet({
         id: 'set',
         name: 'Set',
-        variables: {
-          good: numberVariable('good', 'set', 'good'),
+        tokens: {
+          good: numberToken('good', 'set', 'good'),
           bad: {
-            ...numberVariable('bad', 'set', 'bad'),
+            ...numberToken('bad', 'set', 'bad'),
             value: {
               type: 'typography',
               parts: { fontSize: 12 },
@@ -625,51 +625,51 @@ describe('VariableStore canonical preparation', () => {
           },
         },
       }),
-    ).toThrow(PersistedVariableDecodeError);
+    ).toThrow(PersistedTokenDecodeError);
 
     expect(stateOf(ydoc)).toEqual(before);
     expect(store.getSet('set')).toBeUndefined();
   });
 
-  it('rejects attached Yjs values before writing a variable record', () => {
+  it('rejects attached Yjs values before writing a token record', () => {
     const { ydoc, store } = freshStore();
-    store.addSet({ id: 'set', name: 'Set', variables: {} });
+    store.addSet({ id: 'set', name: 'Set', tokens: {} });
     const attachedDoc = new Y.Doc();
     const attached = attachedDoc.getMap('attached');
     const before = stateOf(ydoc);
 
     expect(() =>
-      store.setVariable('set', 'var-y' as VariableId, {
-        ...numberVariable('var-y', 'set', 'y'),
+      store.setToken('set', 'var-y' as TokenId, {
+        ...numberToken('var-y', 'set', 'y'),
         value: { type: 'number', source: attached } as never,
       }),
-    ).toThrow(PersistedVariableDecodeError);
+    ).toThrow(PersistedTokenDecodeError);
 
     expect(stateOf(ydoc)).toEqual(before);
   });
 
   it.each([
     [
-      'legacy variable shape',
-      (store: VariableStore) =>
+      'legacy token shape',
+      (store: TokenStore) =>
         store.addSet({
           id: 'next',
           name: 'Next',
-          variables: {
-            variable: {
-              ...numberVariable('variable', 'next', 'path'),
+          tokens: {
+            token: {
+              ...numberToken('token', 'next', 'path'),
               path: undefined,
             },
           },
         } as never),
     ],
     [
-      'already-live variable identity',
-      (store: VariableStore) =>
+      'already-live token identity',
+      (store: TokenStore) =>
         store.addSet({
           id: 'next',
           name: 'Next',
-          variables: { live: numberVariable('live', 'next', 'path') },
+          tokens: { live: numberToken('live', 'next', 'path') },
         }),
     ],
   ])('throws a typed frozen set-preparation error for %s', (_case, mutate) => {
@@ -677,7 +677,7 @@ describe('VariableStore canonical preparation', () => {
     store.addSet({
       id: 'existing',
       name: 'Existing',
-      variables: { live: numberVariable('live', 'existing', 'live') },
+      tokens: { live: numberToken('live', 'existing', 'live') },
     });
     const before = stateOf(ydoc);
 
@@ -687,7 +687,7 @@ describe('VariableStore canonical preparation', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toMatchObject({ code: 'VariableSetPreparationFailed' });
+    expect(caught).toMatchObject({ code: 'TokenSetPreparationFailed' });
     const typed = caught as Error & { failure: object };
     expect(typed.cause).toBe(typed.failure);
     expect(Object.isFrozen(typed.failure)).toBe(true);
@@ -699,26 +699,26 @@ describe('VariableStore canonical preparation', () => {
     store.addSet({
       id: 'set',
       name: 'Set',
-      variables: { source: numberVariable('source', 'set', 'source') },
+      tokens: { source: numberToken('source', 'set', 'source') },
     });
-    const yVariables = ySets.get('set')!.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>>;
+    const yTokens = ySets.get('set')!.get(SET_TOKENS) as Y.Map<Y.Map<unknown>>;
     expect(() =>
-      yVariables.get('source')!.set(VAR_VALUE, {
+      yTokens.get('source')!.set(VAR_VALUE, {
         type: 'number',
         source: '\uD800',
       }),
-    ).toThrow(PersistedVariableDecodeError);
+    ).toThrow(PersistedTokenDecodeError);
     const beforeDuplicate = stateOf(ydoc);
 
     expect(() =>
-      store.duplicateVariableAsNew({
-        variableId: 'source' as VariableId,
+      store.duplicateTokenAsNew({
+        tokenId: 'source' as TokenId,
         destination: { setId: 'set', path: 'copy' },
       }),
-    ).toThrow(PersistedVariableDecodeError);
+    ).toThrow(PersistedTokenDecodeError);
 
     expect(stateOf(ydoc)).toEqual(beforeDuplicate);
-    expect(yVariables.size).toBe(1);
+    expect(yTokens.size).toBe(1);
   });
 
   it('materializes batch duplicates with fresh nested values at every level', () => {
@@ -726,9 +726,9 @@ describe('VariableStore canonical preparation', () => {
     store.addSet({
       id: 'set',
       name: 'Set',
-      variables: {
+      tokens: {
         source: {
-          id: 'source' as VariableId,
+          id: 'source' as TokenId,
           setId: 'set',
           path: 'source',
           name: 'source',
@@ -747,26 +747,26 @@ describe('VariableStore canonical preparation', () => {
       },
     });
 
-    const result = store.duplicateVariablesBatch([
+    const result = store.duplicateTokensBatch([
       {
-        variableId: 'source' as VariableId,
+        tokenId: 'source' as TokenId,
         destination: { setId: 'set', path: 'copy' },
       },
     ]);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    const yVariables = ySets.get('set')!.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>>;
-    const sourceValue = yVariables.get('source')!.get(VAR_VALUE) as Record<string, unknown>;
-    const copyValue = yVariables.get(result.duplicates[0]!.variableId)!.get(VAR_VALUE) as Record<
+    const yTokens = ySets.get('set')!.get(SET_TOKENS) as Y.Map<Y.Map<unknown>>;
+    const sourceValue = yTokens.get('source')!.get(VAR_VALUE) as Record<string, unknown>;
+    const copyValue = yTokens.get(result.duplicates[0]!.tokenId)!.get(VAR_VALUE) as Record<
       string,
       unknown
     >;
     expect(copyValue).not.toBe(sourceValue);
     expect(copyValue.modifier).not.toBe(sourceValue.modifier);
 
-    const source = store.getVariable('source' as VariableId)!;
-    const copy = store.getVariable(result.duplicates[0]!.variableId)!;
+    const source = store.getToken('source' as TokenId)!;
+    const copy = store.getToken(result.duplicates[0]!.tokenId)!;
     expect(copy).not.toBe(source);
     expect(copy.value).not.toBe(source.value);
     expect((copy.value as { modifier?: object }).modifier).not.toBe(
@@ -775,60 +775,60 @@ describe('VariableStore canonical preparation', () => {
   });
 });
 
-describe('VariableStore collision-safe identity allocation', () => {
+describe('TokenStore collision-safe identity allocation', () => {
   it('retries live and same-plan collisions without overwriting', () => {
     const generated = ['live', 'planned', 'planned', 'second'];
     const { store } = freshStore({
-      variableIdGenerator: () => generated.shift() ?? 'unused',
+      tokenIdGenerator: () => generated.shift() ?? 'unused',
     });
     store.addSet({
       id: 'set',
       name: 'Set',
-      variables: {
-        live: numberVariable('live', 'set', 'live'),
-        first: numberVariable('first', 'set', 'first'),
-        secondSource: numberVariable('secondSource', 'set', 'secondSource'),
+      tokens: {
+        live: numberToken('live', 'set', 'live'),
+        first: numberToken('first', 'set', 'first'),
+        secondSource: numberToken('secondSource', 'set', 'secondSource'),
       },
     });
 
-    const result = store.duplicateVariablesBatch([
+    const result = store.duplicateTokensBatch([
       {
-        variableId: 'first' as VariableId,
+        tokenId: 'first' as TokenId,
         destination: { setId: 'set', path: 'first-copy' },
       },
       {
-        variableId: 'secondSource' as VariableId,
+        tokenId: 'secondSource' as TokenId,
         destination: { setId: 'set', path: 'second-copy' },
       },
     ]);
 
     expect(result).toMatchObject({
       ok: true,
-      duplicates: [{ variableId: 'planned' }, { variableId: 'second' }],
+      duplicates: [{ tokenId: 'planned' }, { tokenId: 'second' }],
     });
-    expect(store.getSet('set')!.variables.size).toBe(5);
-    expect(store.getVariable('live' as VariableId)?.path).toBe('live');
+    expect(store.getSet('set')!.tokens.size).toBe(5);
+    expect(store.getToken('live' as TokenId)?.path).toBe('live');
   });
 
   it('fails after 32 colliding attempts without persisting a copy', () => {
     const generator = vi.fn(() => 'live');
-    const { ydoc, store } = freshStore({ variableIdGenerator: generator });
+    const { ydoc, store } = freshStore({ tokenIdGenerator: generator });
     store.addSet({
       id: 'set',
       name: 'Set',
-      variables: {
-        live: numberVariable('live', 'set', 'live'),
-        source: numberVariable('source', 'set', 'source'),
+      tokens: {
+        live: numberToken('live', 'set', 'live'),
+        source: numberToken('source', 'set', 'source'),
       },
     });
     const before = stateOf(ydoc);
 
     expect(() =>
-      store.duplicateVariableAsNew({
-        variableId: 'source' as VariableId,
+      store.duplicateTokenAsNew({
+        tokenId: 'source' as TokenId,
         destination: { setId: 'set', path: 'copy' },
       }),
-    ).toThrow(expect.objectContaining({ code: 'VariableIdentityAllocationFailed' }));
+    ).toThrow(expect.objectContaining({ code: 'TokenIdentityAllocationFailed' }));
 
     expect(generator).toHaveBeenCalledTimes(32);
     expect(stateOf(ydoc)).toEqual(before);
@@ -836,28 +836,28 @@ describe('VariableStore collision-safe identity allocation', () => {
 
 });
 
-describe('VariableStore immutable ownership views', () => {
+describe('TokenStore immutable ownership views', () => {
   it('publishes path-copy snapshots without changing old or unrelated set identities', () => {
     const { store } = freshStore();
     store.addSet({
       id: 'edited',
       name: 'Edited',
-      variables: { source: numberVariable('source', 'edited', 'before') },
+      tokens: { source: numberToken('source', 'edited', 'before') },
     });
     store.addSet({
       id: 'unrelated',
       name: 'Unrelated',
-      variables: { other: numberVariable('other', 'unrelated', 'other') },
+      tokens: { other: numberToken('other', 'unrelated', 'other') },
     });
 
     const beforeSets = store.getSets();
     const beforeEdited = beforeSets.get('edited')!;
     const beforeUnrelated = beforeSets.get('unrelated')!;
-    const beforeVariables = beforeEdited.variables;
+    const beforeTokens = beforeEdited.tokens;
 
     expect(
-      store.setVariable('edited', 'source' as VariableId, {
-        ...beforeVariables.get('source' as VariableId)!,
+      store.setToken('edited', 'source' as TokenId, {
+        ...beforeTokens.get('source' as TokenId)!,
         value: { type: 'number', source: '2' },
       }),
     ).toMatchObject({ ok: true });
@@ -866,13 +866,13 @@ describe('VariableStore immutable ownership views', () => {
     const afterEdited = afterSets.get('edited')!;
     expect(afterSets).not.toBe(beforeSets);
     expect(afterEdited).not.toBe(beforeEdited);
-    expect(afterEdited.variables).not.toBe(beforeVariables);
+    expect(afterEdited.tokens).not.toBe(beforeTokens);
     expect(afterSets.get('unrelated')).toBe(beforeUnrelated);
-    expect(beforeVariables.get('source' as VariableId)?.value).toEqual({
+    expect(beforeTokens.get('source' as TokenId)?.value).toEqual({
       type: 'number',
       source: '1',
     });
-    expect(afterEdited.variables.get('source' as VariableId)?.value).toEqual({
+    expect(afterEdited.tokens.get('source' as TokenId)?.value).toEqual({
       type: 'number',
       source: '2',
     });
@@ -880,47 +880,47 @@ describe('VariableStore immutable ownership views', () => {
 
   it('changes only the mode, collection, or active-mode snapshot that was edited', () => {
     const { store } = freshStore();
-    store.addVariableMode({
+    store.addTheme({
       id: 'mode',
       name: 'Mode',
       groupId: 'Group',
       sets: [],
     });
-    store.addVariableCollection({
+    store.addThemeGroup({
       id: 'collection',
       name: 'Collection',
-      modeIds: ['mode'],
+      themeIds: ['mode'],
     });
 
-    const initialModes = store.getVariableModes();
-    const initialCollections = store.getVariableCollections();
-    const initialActiveModes = store.getActiveVariableModes();
-    store.setActiveVariableMode('collection', 'mode');
-    const activeModes = store.getActiveVariableModes();
+    const initialModes = store.getThemes();
+    const initialCollections = store.getThemeGroups();
+    const initialActiveModes = store.getActiveThemes();
+    store.setActiveTheme('collection', 'mode');
+    const activeModes = store.getActiveThemes();
     expect(activeModes).not.toBe(initialActiveModes);
     expect(initialActiveModes.size).toBe(0);
     expect(activeModes.get('collection')).toBe('mode');
-    expect(store.getVariableModes()).toBe(initialModes);
-    expect(store.getVariableCollections()).toBe(initialCollections);
+    expect(store.getThemes()).toBe(initialModes);
+    expect(store.getThemeGroups()).toBe(initialCollections);
 
-    store.updateVariableMode('mode', { name: 'Renamed mode' });
-    const renamedModes = store.getVariableModes();
+    store.updateTheme('mode', { name: 'Renamed mode' });
+    const renamedModes = store.getThemes();
     expect(renamedModes).not.toBe(initialModes);
     expect(initialModes.get('mode')?.name).toBe('Mode');
     expect(renamedModes.get('mode')?.name).toBe('Renamed mode');
-    expect(store.getVariableCollections()).toBe(initialCollections);
-    expect(store.getActiveVariableModes()).toBe(activeModes);
+    expect(store.getThemeGroups()).toBe(initialCollections);
+    expect(store.getActiveThemes()).toBe(activeModes);
 
-    store.updateVariableCollection('collection', { name: 'Renamed collection' });
-    expect(store.getVariableCollections()).not.toBe(initialCollections);
-    expect(store.getVariableModes()).toBe(renamedModes);
-    expect(store.getActiveVariableModes()).toBe(activeModes);
+    store.updateThemeGroup('collection', { name: 'Renamed collection' });
+    expect(store.getThemeGroups()).not.toBe(initialCollections);
+    expect(store.getThemes()).toBe(renamedModes);
+    expect(store.getActiveThemes()).toBe(activeModes);
   });
 
   it('returns a runtime-frozen cached set order', () => {
     const { store } = freshStore();
-    store.addSet({ id: 'first', name: 'First', variables: {} });
-    store.addSet({ id: 'second', name: 'Second', variables: {} });
+    store.addSet({ id: 'first', name: 'First', tokens: {} });
+    store.addSet({ id: 'second', name: 'Second', tokens: {} });
 
     const order = store.getSetOrder();
     expect(Object.isFrozen(order)).toBe(true);
@@ -933,27 +933,27 @@ describe('VariableStore immutable ownership views', () => {
     store.addSet({
       id: 'set',
       name: 'Set',
-      variables: { source: numberVariable('source', 'set', 'source') },
+      tokens: { source: numberToken('source', 'set', 'source') },
     });
-    store.addVariableMode({
+    store.addTheme({
       id: 'mode',
       name: 'Mode',
       groupId: 'Group',
       sets: [{ setId: 'set', status: 'enabled' }],
     });
-    store.addVariableCollection({
+    store.addThemeGroup({
       id: 'collection',
       name: 'Collection',
-      modeIds: ['mode'],
+      themeIds: ['mode'],
     });
-    store.setActiveVariableMode('collection', 'mode');
+    store.setActiveTheme('collection', 'mode');
 
     const sets = store.getSets() as Map<string, unknown>;
     const set = store.getSet('set')!;
-    const variables = set.variables as Map<VariableId, unknown>;
-    const source = store.getVariable('source' as VariableId)!;
-    const mode = store.getVariableMode('mode')!;
-    const collection = store.getVariableCollection('collection')!;
+    const tokens = set.tokens as Map<TokenId, unknown>;
+    const source = store.getToken('source' as TokenId)!;
+    const mode = store.getTheme('mode')!;
+    const collection = store.getThemeGroup('collection')!;
 
     expect(() => sets.clear()).toThrow();
     expect((sets as unknown as { source?: Map<string, unknown> }).source).toBeUndefined();
@@ -963,19 +963,19 @@ describe('VariableStore immutable ownership views', () => {
       (set as any).name = 'mutated';
     }).toThrow();
     expect(Object.isFrozen(set)).toBe(true);
-    expect(Object.isFrozen(variables)).toBe(true);
-    expect(variables.set).toBeUndefined();
-    expect(variables.delete).toBeUndefined();
-    expect(variables.clear).toBeUndefined();
-    expect(() => Object.assign(variables, { source: undefined })).toThrow();
+    expect(Object.isFrozen(tokens)).toBe(true);
+    expect(tokens.set).toBeUndefined();
+    expect(tokens.delete).toBeUndefined();
+    expect(tokens.clear).toBeUndefined();
+    expect(() => Object.assign(tokens, { source: undefined })).toThrow();
     expect(() => {
       (source.value as any).source = '999';
     }).toThrow();
     expect(() =>
-      (mode.sets as ModeSetConfig[]).push({ setId: 'other', status: 'enabled' }),
+      (mode.sets as ThemeSetConfig[]).push({ setId: 'other', status: 'enabled' }),
     ).toThrow();
-    expect(() => (collection.modeIds as string[]).push('other')).toThrow();
-    expect(() => (store.getActiveVariableModes() as Map<string, string>).clear()).toThrow();
+    expect(() => (collection.themeIds as string[]).push('other')).toThrow();
+    expect(() => (store.getActiveThemes() as Map<string, string>).clear()).toThrow();
     expect(() => (store.getFlatContext() as Map<string, unknown>).clear()).toThrow();
     expect(() => (store.getEnabledPaths() as Set<string>).add('changed')).toThrow();
     const overrides = {
@@ -987,7 +987,7 @@ describe('VariableStore immutable ownership views', () => {
     expect(() => (overrideContext.enabledPaths as Set<string>).clear()).toThrow();
     expect(Object.isFrozen(overrides)).toBe(false);
     overrides.collection = 'caller-can-still-edit';
-    expect(store.getVariableLocation('source' as VariableId)).toMatchObject({
+    expect(store.getTokenLocation('source' as TokenId)).toMatchObject({
       kind: 'Found',
       location: { setId: 'set', path: 'source' },
     });
@@ -995,35 +995,35 @@ describe('VariableStore immutable ownership views', () => {
 
   it('freezes duplicate set, collection, and mode name conflicts without freezing inputs', () => {
     const { store } = freshStore();
-    store.addSet({ id: 'set-a', name: 'Duplicate set', variables: {} });
-    store.addVariableCollection({
+    store.addSet({ id: 'set-a', name: 'Duplicate set', tokens: {} });
+    store.addThemeGroup({
       id: 'collection-a',
       name: 'Duplicate collection',
-      modeIds: [],
+      themeIds: [],
     });
-    store.addVariableMode({
+    store.addTheme({
       id: 'mode-a',
       groupId: 'Duplicate group',
       name: 'Duplicate mode',
       sets: [],
     });
 
-    const setInput = { id: 'set-b', name: 'Duplicate set', variables: {} };
+    const setInput = { id: 'set-b', name: 'Duplicate set', tokens: {} };
     const collectionInput = {
       id: 'collection-b',
       name: 'Duplicate collection',
-      modeIds: [] as string[],
+      themeIds: [] as string[],
     };
     const modeInput = {
       id: 'mode-b',
       groupId: 'Duplicate group',
       name: 'Duplicate mode',
-      sets: [] as ModeSetConfig[],
+      sets: [] as ThemeSetConfig[],
     };
     const conflicts = [
       store.addSet(setInput),
-      store.addVariableCollection(collectionInput),
-      store.addVariableMode(modeInput),
+      store.addThemeGroup(collectionInput),
+      store.addTheme(modeInput),
     ];
 
     for (const conflict of conflicts) {
@@ -1035,9 +1035,9 @@ describe('VariableStore immutable ownership views', () => {
       }
     }
     expect(Object.isFrozen(setInput)).toBe(false);
-    expect(Object.isFrozen(setInput.variables)).toBe(false);
+    expect(Object.isFrozen(setInput.tokens)).toBe(false);
     expect(Object.isFrozen(collectionInput)).toBe(false);
-    expect(Object.isFrozen(collectionInput.modeIds)).toBe(false);
+    expect(Object.isFrozen(collectionInput.themeIds)).toBe(false);
     expect(Object.isFrozen(modeInput)).toBe(false);
     expect(Object.isFrozen(modeInput.sets)).toBe(false);
   });
@@ -1045,14 +1045,14 @@ describe('VariableStore immutable ownership views', () => {
   it('freezes location, conflict, and duplicate result records recursively', () => {
     const generated = ['copy-id', 'copy-batch'];
     const { store } = freshStore({
-      variableIdGenerator: () => generated.shift() ?? 'unused',
+      tokenIdGenerator: () => generated.shift() ?? 'unused',
     });
     store.addSet({
       id: 'set',
       name: 'Set',
-      variables: { source: numberVariable('source', 'set', 'source') },
+      tokens: { source: numberToken('source', 'set', 'source') },
     });
-    const location = store.getVariableLocation('source' as VariableId);
+    const location = store.getTokenLocation('source' as TokenId);
     expect(location.kind).toBe('Found');
     expect(Object.isFrozen(location)).toBe(true);
     if (location.kind === 'Found') {
@@ -1062,16 +1062,16 @@ describe('VariableStore immutable ownership views', () => {
       }).toThrow();
     }
 
-    const duplicate = store.duplicateVariableAsNew({
-      variableId: 'source' as VariableId,
+    const duplicate = store.duplicateTokenAsNew({
+      tokenId: 'source' as TokenId,
       destination: { setId: 'set', path: 'copy' },
     });
     expect(Object.isFrozen(duplicate)).toBe(true);
 
     const callerOwnedDestination = { setId: 'set', path: 'copy-2' };
-    const batch = store.duplicateVariablesBatch([
+    const batch = store.duplicateTokensBatch([
       {
-        variableId: 'source' as VariableId,
+        tokenId: 'source' as TokenId,
         destination: callerOwnedDestination,
       },
     ]);
@@ -1084,21 +1084,21 @@ describe('VariableStore immutable ownership views', () => {
     expect(Object.isFrozen(callerOwnedDestination)).toBe(false);
     callerOwnedDestination.path = 'caller-can-still-edit';
 
-    const conflict = store.duplicateVariableAsNew({
-      variableId: 'source' as VariableId,
+    const conflict = store.duplicateTokenAsNew({
+      tokenId: 'source' as TokenId,
       destination: { setId: 'set', path: 'source' },
     });
     expect(conflict.ok).toBe(false);
     expect(Object.isFrozen(conflict)).toBe(true);
-    if (!conflict.ok && conflict.reason === 'VariableNameConflict') {
+    if (!conflict.ok && conflict.reason === 'TokenNameConflict') {
       expect(Object.isFrozen(conflict.conflictingIds)).toBe(true);
       expect(() =>
-        (conflict.conflictingIds as VariableId[]).push('changed' as VariableId),
+        (conflict.conflictingIds as TokenId[]).push('changed' as TokenId),
       ).toThrow();
     }
-    expect(store.getVariableAtPath('set', 'source')).toMatchObject({
+    expect(store.getTokenAtPath('set', 'source')).toMatchObject({
       kind: 'Found',
-      variableId: 'source',
+      tokenId: 'source',
     });
   });
 
@@ -1107,13 +1107,13 @@ describe('VariableStore immutable ownership views', () => {
     store.addSet({
       id: 'set',
       name: 'Set',
-      variables: { source: numberVariable('source', 'set', 'source') },
+      tokens: { source: numberToken('source', 'set', 'source') },
     });
 
-    const locationIndex = (store as any).getVariableLocationIndex?.() as
-      | Map<VariableId, unknown>
+    const locationIndex = (store as any).getTokenLocationIndex?.() as
+      | Map<TokenId, unknown>
       | undefined;
-    const pathIndex = (store as any).getVariablePathIndex?.() as
+    const pathIndex = (store as any).getTokenPathIndex?.() as
       | Map<string, Map<string, unknown>>
       | undefined;
     expect(locationIndex).toBeDefined();
@@ -1121,22 +1121,22 @@ describe('VariableStore immutable ownership views', () => {
     expect(() => locationIndex!.clear()).toThrow();
     expect(() => pathIndex!.get('set')!.clear()).toThrow();
 
-    store.renameVariable('source' as VariableId, 'source', 'renamed');
-    const nextLocationIndex = (store as any).getVariableLocationIndex() as Map<
-      VariableId,
+    store.renameToken('source' as TokenId, 'source', 'renamed');
+    const nextLocationIndex = (store as any).getTokenLocationIndex() as Map<
+      TokenId,
       readonly { readonly path: string }[]
     >;
-    const nextPathIndex = (store as any).getVariablePathIndex() as Map<
+    const nextPathIndex = (store as any).getTokenPathIndex() as Map<
       string,
       Map<string, unknown>
     >;
     expect(nextLocationIndex).not.toBe(locationIndex);
     expect(nextPathIndex).not.toBe(pathIndex);
-    expect((locationIndex!.get('source' as VariableId) as any)[0].path).toBe('source');
+    expect((locationIndex!.get('source' as TokenId) as any)[0].path).toBe('source');
     expect(pathIndex!.get('set')!.has('source')).toBe(true);
-    expect(nextLocationIndex.get('source' as VariableId)?.[0]?.path).toBe('renamed');
+    expect(nextLocationIndex.get('source' as TokenId)?.[0]?.path).toBe('renamed');
     expect(nextPathIndex.get('set')!.has('renamed')).toBe(true);
-    expect(store.getVariableAtPath('set', 'source')).toMatchObject({
+    expect(store.getTokenAtPath('set', 'source')).toMatchObject({
       kind: 'Missing',
     });
   });
@@ -1146,7 +1146,7 @@ describe('VariableStore immutable ownership views', () => {
     const { store } = freshStore({ onOwnershipIndexRebuild: rebuild });
     rebuild.mockClear();
 
-    store.addVariableMode({
+    store.addTheme({
       id: 'mode',
       name: 'Mode',
       groupId: 'Group',
@@ -1155,19 +1155,19 @@ describe('VariableStore immutable ownership views', () => {
     expect(rebuild.mock.calls.map(([domain]) => domain)).toEqual(['modes']);
     rebuild.mockClear();
 
-    store.addVariableCollection({
+    store.addThemeGroup({
       id: 'collection',
       name: 'Collection',
-      modeIds: ['mode'],
+      themeIds: ['mode'],
     });
     expect(rebuild.mock.calls.map(([domain]) => domain)).toEqual(['collections']);
     rebuild.mockClear();
 
-    store.addSet({ id: 'set', name: 'Set', variables: {} });
+    store.addSet({ id: 'set', name: 'Set', tokens: {} });
     expect(rebuild.mock.calls.map(([domain]) => domain)).toEqual(['sets']);
   });
 
-  it('updates a single changed set without rescanning variables in other sets', () => {
+  it('updates a single changed set without rescanning tokens in other sets', () => {
     const rebuild = vi.fn();
     const { store } = freshStore({ onOwnershipIndexRebuild: rebuild });
     for (let index = 0; index < 100; index += 1) {
@@ -1175,49 +1175,49 @@ describe('VariableStore immutable ownership views', () => {
       store.addSet({
         id,
         name: id,
-        variables: {
-          [`var-${index}`]: numberVariable(`var-${index}`, id, `path-${index}`),
+        tokens: {
+          [`var-${index}`]: numberToken(`var-${index}`, id, `path-${index}`),
         },
       });
     }
     rebuild.mockClear();
 
-    store.setVariable(
+    store.setToken(
       'set-50',
-      'var-new' as VariableId,
-      numberVariable('var-new', 'set-50', 'new'),
+      'var-new' as TokenId,
+      numberToken('var-new', 'set-50', 'new'),
     );
 
     expect(rebuild).toHaveBeenCalledTimes(1);
-    expect(rebuild.mock.calls[0]?.[1]).toEqual({ variablesVisited: 1 });
+    expect(rebuild.mock.calls[0]?.[1]).toEqual({ tokensVisited: 1 });
   });
 
-  it('keeps observer work constant for variable-level deltas in a 100k-variable set', () => {
+  it('keeps observer work constant for token-level deltas in a 100k-token set', () => {
     const ydoc = new Y.Doc();
     const ySets = ydoc.getMap<Y.Map<unknown>>('tokenSets');
     const ySet = new Y.Map<unknown>();
-    const yVariables = new Y.Map<Y.Map<unknown>>();
+    const yTokens = new Y.Map<Y.Map<unknown>>();
     ySet.set(SYS_ID, 'large');
     ySet.set(SYS_NAME, 'Large');
     ySet.set(SYS_INDEX, 'a0');
-    ySet.set(SET_VARIABLES, yVariables);
+    ySet.set(SET_TOKENS, yTokens);
     ySets.set('large', ySet);
     ydoc.transact(() => {
       for (let index = 0; index < 100_000; index += 1) {
-        const variable = new Y.Map<unknown>();
+        const token = new Y.Map<unknown>();
         // Two owners per path creates 50k conflict records; observer work must
         // still stay bounded because conflict sorting/materialization is lazy.
-        variable.set(VAR_PATH, `path-${Math.floor(index / 2)}`);
-        variable.set(VAR_TYPE, 'number');
-        variable.set(VAR_VALUE, { type: 'number', source: String(index) });
-        yVariables.set(`variable-${index}`, variable);
+        token.set(VAR_PATH, `path-${Math.floor(index / 2)}`);
+        token.set(VAR_TYPE, 'number');
+        token.set(VAR_VALUE, { type: 'number', source: String(index) });
+        yTokens.set(`token-${index}`, token);
       }
     });
 
     const work = vi.fn();
     const yModes = ydoc.getMap<Y.Map<unknown>>('themes');
     const yCollections = ydoc.getMap<Y.Map<unknown>>('themeGroups');
-    const store = Reflect.construct(VariableStore, [
+    const store = Reflect.construct(TokenStore, [
       ydoc,
       ySets,
       yModes,
@@ -1225,11 +1225,11 @@ describe('VariableStore immutable ownership views', () => {
       ydoc.getMap<string>('activeThemes'),
       ydoc.getMap<string>('tokenSetStatuses'),
       Symbol('test'),
-      { onVariableStoreWork: work },
-    ]) as VariableStore;
+      { onTokenStoreWork: work },
+    ]) as TokenStore;
 
     const expectWork = (
-      expected: Parameters<NonNullable<VariableStoreOptions['onVariableStoreWork']>>[0],
+      expected: Parameters<NonNullable<TokenStoreOptions['onTokenStoreWork']>>[0],
     ) => {
       expect(work).toHaveBeenCalledTimes(1);
       expect(work).toHaveBeenLastCalledWith(expected);
@@ -1239,18 +1239,18 @@ describe('VariableStore immutable ownership views', () => {
     expect(store.getEnabledPaths().has('path-25000')).toBe(false);
     work.mockClear();
 
-    yVariables.get('variable-50000')!.set(VAR_VALUE, { type: 'number', source: 'changed' });
+    yTokens.get('token-50000')!.set(VAR_VALUE, { type: 'number', source: 'changed' });
     expectWork({
-      shadowVariablesDecoded: 1,
-      ownershipVariablesChanged: 0,
+      shadowTokensDecoded: 1,
+      ownershipTokensChanged: 0,
       pathBucketsVisited: 0,
       entityNameBucketsVisited: 0,
       conflictBucketsVisited: 0,
-      flatVariablesVisited: 1,
+      flatTokensVisited: 1,
     });
     work.mockClear();
     const afterValueEdit = store.getSet('large')!;
-    expect(afterValueEdit.variables.get('variable-50000' as VariableId)?.value).toEqual({
+    expect(afterValueEdit.tokens.get('token-50000' as TokenId)?.value).toEqual({
       type: 'number',
       source: 'changed',
     });
@@ -1262,74 +1262,74 @@ describe('VariableStore immutable ownership views', () => {
     expect(work).not.toHaveBeenCalled();
 
     const beforePathChange = store.getSet('large')!;
-    yVariables.get('variable-50000')!.set(VAR_PATH, 'renamed');
+    yTokens.get('token-50000')!.set(VAR_PATH, 'renamed');
     expectWork({
-      shadowVariablesDecoded: 1,
-      ownershipVariablesChanged: 1,
+      shadowTokensDecoded: 1,
+      ownershipTokensChanged: 1,
       pathBucketsVisited: 2,
       entityNameBucketsVisited: 0,
       conflictBucketsVisited: 2,
-      flatVariablesVisited: 2,
+      flatTokensVisited: 2,
     });
     const afterPathChange = store.getSet('large')!;
     expect(afterPathChange).not.toBe(beforePathChange);
-    expect(beforePathChange.variables.get('variable-50000' as VariableId)?.path).toBe('path-25000');
-    expect(afterPathChange.variables.get('variable-50000' as VariableId)?.path).toBe('renamed');
+    expect(beforePathChange.tokens.get('token-50000' as TokenId)?.path).toBe('path-25000');
+    expect(afterPathChange.tokens.get('token-50000' as TokenId)?.path).toBe('renamed');
     work.mockClear();
 
     const added = new Y.Map<unknown>();
     added.set(VAR_PATH, 'added');
     added.set(VAR_TYPE, 'number');
     added.set(VAR_VALUE, { type: 'number', source: '1' });
-    yVariables.set('added', added);
+    yTokens.set('added', added);
     expectWork({
-      shadowVariablesDecoded: 1,
-      ownershipVariablesChanged: 1,
+      shadowTokensDecoded: 1,
+      ownershipTokensChanged: 1,
       pathBucketsVisited: 1,
       entityNameBucketsVisited: 0,
       conflictBucketsVisited: 1,
-      flatVariablesVisited: 1,
+      flatTokensVisited: 1,
     });
 
-    yVariables.delete('added');
+    yTokens.delete('added');
     expectWork({
-      shadowVariablesDecoded: 0,
-      ownershipVariablesChanged: 1,
+      shadowTokensDecoded: 0,
+      ownershipTokensChanged: 1,
       pathBucketsVisited: 1,
       entityNameBucketsVisited: 0,
       conflictBucketsVisited: 1,
-      flatVariablesVisited: 1,
+      flatTokensVisited: 1,
     });
 
     ySet.set(SYS_NAME, 'Renamed');
     expectWork({
-      shadowVariablesDecoded: 0,
-      ownershipVariablesChanged: 0,
+      shadowTokensDecoded: 0,
+      ownershipTokensChanged: 0,
       pathBucketsVisited: 0,
       entityNameBucketsVisited: 2,
       conflictBucketsVisited: 2,
-      flatVariablesVisited: 0,
+      flatTokensVisited: 0,
     });
 
     ySet.set(SYS_INDEX, 'b0');
     expectWork({
-      shadowVariablesDecoded: 0,
-      ownershipVariablesChanged: 0,
+      shadowTokensDecoded: 0,
+      ownershipTokensChanged: 0,
       pathBucketsVisited: 0,
       entityNameBucketsVisited: 0,
       conflictBucketsVisited: 0,
-      flatVariablesVisited: 0,
+      flatTokensVisited: 0,
     });
 
     for (let index = 0; index < 2_000; index += 1) {
-      yVariables.get(`variable-${index}`)!.set(VAR_VALUE, {
+      yTokens.get(`token-${index}`)!.set(VAR_VALUE, {
         type: 'number',
         source: `edited-${index}`,
       });
     }
     work.mockClear();
     const afterUnrelatedEdits = store.getSet('large')!;
-    expect(afterUnrelatedEdits.variables.get('variable-99999' as VariableId)?.path).toBe(
+    expect(afterUnrelatedEdits.tokens.get('token-99999' as TokenId)?.path).toBe(
       'path-49999',
     );
     expect(work).not.toHaveBeenCalled();

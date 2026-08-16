@@ -8,7 +8,7 @@ import { CanvasAccessibilityPreference } from './CanvasAccessibilityPreference';
 
 /** Empty-state right-panel section: editor-level prefs. Theme is per-user
  *  (NOT per-doc), exposed for quick access. Base font size IS per-doc — it
- *  resolves `rem` units inside variable values. Uses the same
+ *  resolves `rem` units inside token values. Uses the same
  *  SegmentedControl + PropertyInput vocabulary as Auto Layout selectors. */
 export function PreferencesSection() {
   const { theme, setTheme } = useTheme();

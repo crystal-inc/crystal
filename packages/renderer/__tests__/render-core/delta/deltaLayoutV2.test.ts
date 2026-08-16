@@ -172,7 +172,7 @@ describe('delta layout v2', () => {
       'lower-roman': 7,
       'upper-roman': 8,
     });
-    // Fixed-record sizes — the trailing UTF-8 blob is variable and hand-walked.
+    // Fixed-record sizes — the trailing UTF-8 blob is token and hand-walked.
     expect(TEXT_CONTAINER_HEADER_SIZE).toBe(12);
     expect(TEXT_PARAGRAPH_HEADER_SIZE).toBe(16);
     expect(TEXT_SPAN_RECORD_SIZE).toBe(52);
@@ -189,7 +189,7 @@ describe('delta layout v2', () => {
     expect(CHROME_THEMES).toEqual({ light: 0, dark: 1 });
     expect(SNAP_AXES).toEqual({ x: 0, y: 1 });
     // Fixed-record sizes — the trailing UTF-8 blob (label texts + cursor names)
-    // is variable and hand-walked, indexed by each record's *ByteLen.
+    // is token and hand-walked, indexed by each record's *ByteLen.
     expect(CHROME_HEADER_SIZE).toBe(34);
     expect(CHROME_SELECTION_RECORD_SIZE).toBe(28);
     expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(8);

@@ -75,10 +75,10 @@ function reconcilePages(
   return pageIds;
 }
 
-function clearVariables(mutation: WorkspaceMutationContext): void {
-  const variables = mutation.variables();
-  for (const setId of [...variables.getSets().keys()]) {
-    variables.removeSet(setId);
+function clearTokens(mutation: WorkspaceMutationContext): void {
+  const tokens = mutation.tokens();
+  for (const setId of [...tokens.getSets().keys()]) {
+    tokens.removeSet(setId);
   }
 }
 
@@ -102,8 +102,8 @@ export function rebuildE2EScenario(
     pages.set(definition.key, scene);
   }
 
-  clearVariables(mutation);
-  entry.build({ pages, variables: mutation.variables() });
+  clearTokens(mutation);
+  entry.build({ pages, tokens: mutation.tokens() });
 
   const activePageId = pageIds.get(entry.activePageKey);
   if (!activePageId) {

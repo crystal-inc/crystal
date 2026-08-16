@@ -1,17 +1,17 @@
 import { useMemo, useState } from 'react';
-import type { VariableMode, ModeSetConfig } from '@repo/engine/variables';
+import type { Theme, ThemeSetConfig } from '@repo/engine/variables';
 import { useOrderedSets } from '@/features/editor/core/variables';
 import { STATUS_CYCLE, STATUS_ICON } from '../../shared/constants';
 import { buildSetsTree } from '../../shared/setsTree';
 
 interface ModeEditFormProps {
-  mode?: VariableMode;
+  mode?: Theme;
   /** The name of the Theme Group that owns `mode`, resolved from its id. */
   modeCollectionName?: string;
   defaultCollectionName?: string;
   existingCollectionNames: string[];
   coverage?: Map<string, { covered: number; total: number }>;
-  onSave: (name: string, collectionName: string, selectedSets: ModeSetConfig[]) => void;
+  onSave: (name: string, collectionName: string, selectedSets: ThemeSetConfig[]) => void;
   onCancel: () => void;
 }
 
@@ -29,8 +29,8 @@ export function ModeEditForm({ mode, modeCollectionName, defaultCollectionName, 
   // the mode (created after the mode, or never configured) default to
   // 'disabled' on read. This keeps the edit form current with the live set
   // list instead of frozen at mode-creation time.
-  const [statuses, setStatuses] = useState<Map<string, ModeSetConfig['status']>>(() => {
-    const map = new Map<string, ModeSetConfig['status']>();
+  const [statuses, setStatuses] = useState<Map<string, ThemeSetConfig['status']>>(() => {
+    const map = new Map<string, ThemeSetConfig['status']>();
     if (mode) {
       for (const cfg of mode.sets) map.set(cfg.setId, cfg.status);
     }
@@ -54,7 +54,7 @@ export function ModeEditForm({ mode, modeCollectionName, defaultCollectionName, 
 
   function handleSubmit() {
     if (!name.trim() || !collectionName.trim()) return;
-    const selectedSets: ModeSetConfig[] = orderedSets.map((s) => ({
+    const selectedSets: ThemeSetConfig[] = orderedSets.map((s) => ({
       setId: s.id,
       status: statuses.get(s.id) ?? 'disabled',
     }));

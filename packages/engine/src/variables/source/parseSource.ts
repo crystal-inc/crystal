@@ -1,4 +1,4 @@
-import type { VariableType } from '../types';
+import type { TokenType } from '../types';
 import type { ParsedLiteral } from './literalParsers';
 import { parseLiteral } from './literalParsers';
 import { HAS_BRACE_RE, HAS_OPERATOR_RE } from './refPatterns';
@@ -10,7 +10,7 @@ export type ParsedSource =
   | { kind: 'expression'; expr: string }
   | { kind: 'invalid'; error: string };
 
-export function parseSource(source: string, type: VariableType): ParsedSource {
+export function parseSource(source: string, type: TokenType): ParsedSource {
   const trimmed = source.trim();
   if (!trimmed) return { kind: 'invalid', error: 'Empty source' };
 

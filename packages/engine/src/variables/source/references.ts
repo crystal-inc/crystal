@@ -1,6 +1,6 @@
 /**
  * Reference handling — the single surface for detecting, extracting, and
- * rewriting variable references in a source string. Both `{path}` and
+ * rewriting token references in a source string. Both `{path}` and
  * `$path` syntaxes are accepted everywhere, in line with the DTCG ecosystem.
  *
  * Consumers SHOULD NOT use the raw `REFERENCE_RE` regex directly — go
@@ -52,7 +52,7 @@ export function containsReference(source: string): boolean {
 /**
  * Returns the path if the trimmed source is exactly ONE reference and
  * nothing else; null otherwise. Used by parser/serializer to detect
- * "this whole thing is a pointer to another variable".
+ * "this whole thing is a pointer to another token".
  *
  * Examples:
  *   asPureReference('{a.b}')   → 'a.b'

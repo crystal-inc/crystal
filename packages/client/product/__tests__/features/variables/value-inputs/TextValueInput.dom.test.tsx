@@ -1,12 +1,12 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { useState, type ReactNode } from 'react';
 import { screen, cleanup } from '@testing-library/react';
-import type { AnyVariableValue } from '@repo/engine/variables';
+import type { TokenValue } from '@repo/engine/variables';
 import { TextValueInput } from '@/features/variables/shared/components/value-inputs/TextValueInput';
 import { renderWithDoc } from '../../../_test-utils';
 
 /**
- * Mirrors the EditVariableModal flow: the parent owns `value`, passes it to
+ * Mirrors the EditTokenModal flow: the parent owns `value`, passes it to
  * the input, updates state on each onChange. The visible `<output>` mirrors
  * the persisted source so we can assert what was committed.
  */
@@ -15,11 +15,11 @@ function Harness({
   onChangeSpy,
   label = 'Value',
 }: {
-  initial: AnyVariableValue;
-  onChangeSpy?: (v: AnyVariableValue) => void;
+  initial: TokenValue;
+  onChangeSpy?: (v: TokenValue) => void;
   label?: string;
 }): ReactNode {
-  const [value, setValue] = useState<AnyVariableValue>(initial);
+  const [value, setValue] = useState<TokenValue>(initial);
   return (
     <>
       <label>
@@ -30,7 +30,7 @@ function Harness({
             setValue(v);
             onChangeSpy?.(v);
           }}
-          variableType={value.type}
+          tokenType={value.type}
           numeric
         />
       </label>

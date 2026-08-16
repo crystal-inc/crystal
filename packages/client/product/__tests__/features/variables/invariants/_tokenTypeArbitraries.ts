@@ -1,6 +1,6 @@
 import { fc } from '@fast-check/vitest';
 import { TOKEN_DOMAIN, type TokenType } from '@repo/engine/tokens';
-import { getDefaultVariableValue, type Variable } from '@repo/engine/variables';
+import { getDefaultTokenValue, type Token } from '@repo/engine/variables';
 
 /** Every concrete Token type the engine registry declares, in registry order. */
 export const REGISTRY_TOKEN_TYPES: readonly TokenType[] = TOKEN_DOMAIN.types.map(
@@ -24,19 +24,19 @@ const tokenPathArb = (): fc.Arbitrary<string> =>
  * A Token carrying a registry type and a default value for that type, so the
  * grouping properties exercise real stored records rather than casts.
  */
-const tokenArb = (): fc.Arbitrary<Variable> =>
+const tokenArb = (): fc.Arbitrary<Token> =>
   fc.record({ type: tokenTypeArb(), path: tokenPathArb() }).map(
     ({ type, path }) =>
       ({
         name: path,
         path,
         type,
-        value: getDefaultVariableValue(type),
-      }) as Variable,
+        value: getDefaultTokenValue(type),
+      }) as Token,
   );
 
 /** A list of Tokens with unique paths — the shape a single Set holds. */
-export const tokensArb = (): fc.Arbitrary<readonly Variable[]> =>
+export const tokensArb = (): fc.Arbitrary<readonly Token[]> =>
   fc
     .array(tokenArb(), { maxLength: 24 })
     .map((tokens) => {

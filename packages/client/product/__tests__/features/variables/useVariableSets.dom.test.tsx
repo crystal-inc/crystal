@@ -3,25 +3,25 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Profiler, useState } from 'react';
 
 import {
-  useVariableAtPath,
-  useVariableById,
-  useVariableCollections,
-  useVariableModes,
-  useVariableSets,
+  useTokenAtPath,
+  useTokenById,
+  useThemeGroups,
+  useThemes,
+  useTokenSets,
 } from '@/features/editor/core/variables';
 import { renderWithDoc } from '../../_test-utils';
-import { addTestSet, setTestVariable } from '../../_variableTestUtils';
+import { addTestSet, setTestToken } from '../../_variableTestUtils';
 
-function Harness({ onRead }: { onRead: (sets: ReturnType<typeof useVariableSets>) => void }) {
-  const sets = useVariableSets();
+function Harness({ onRead }: { onRead: (sets: ReturnType<typeof useTokenSets>) => void }) {
+  const sets = useTokenSets();
   return <button onClick={() => onRead(sets)}>read sets</button>;
 }
 
 function SelectorHarness() {
-  const atPath = useVariableAtPath('set', null);
-  const byId = useVariableById(null);
-  const modes = useVariableModes();
-  const collections = useVariableCollections();
+  const atPath = useTokenAtPath('set', null);
+  const byId = useTokenById(null);
+  const modes = useThemes();
+  const collections = useThemeGroups();
   const [modesMutation, setModesMutation] = useState('not-run');
   const [collectionsMutation, setCollectionsMutation] = useState('not-run');
   return (
@@ -58,11 +58,11 @@ function SelectorHarness() {
   );
 }
 
-describe('useVariableSets', () => {
+describe('useTokenSets', () => {
   afterEach(cleanup);
 
-  it('keeps snapshots stable for unrelated updates and publishes variable edits', async () => {
-    let latestSets: ReturnType<typeof useVariableSets> | undefined;
+  it('keeps snapshots stable for unrelated updates and publishes token edits', async () => {
+    let latestSets: ReturnType<typeof useTokenSets> | undefined;
     let commits = 0;
     const { doc } = await renderWithDoc(
       <Profiler id="sets" onRender={() => commits++}>
@@ -70,10 +70,10 @@ describe('useVariableSets', () => {
       </Profiler>,
       {
         setup: (workspace) => {
-          addTestSet(workspace.variableStore, {
+          addTestSet(workspace.tokenStore, {
             id: 'set',
             name: 'Set',
-            variables: {},
+            tokens: {},
           });
         },
       },
@@ -82,7 +82,7 @@ describe('useVariableSets', () => {
     const firstSets = latestSets;
     const initialCommitCount = commits;
 
-    act(() => doc.variableStore.setBaseFontSize(17));
+    act(() => doc.tokenStore.setBaseFontSize(17));
 
     await waitFor(() => {
       expect(commits).toBeGreaterThan(initialCommitCount);
@@ -90,35 +90,35 @@ describe('useVariableSets', () => {
     fireEvent.click(screen.getByRole('button', { name: 'read sets' }));
     expect(latestSets).toBe(firstSets);
 
-    const beforeVariableCommitCount = commits;
+    const beforeTokenCommitCount = commits;
     act(() => {
-      setTestVariable(doc.variableStore, 'set', 'spacing.base', {
+      setTestToken(doc.tokenStore, 'set', 'spacing.base', {
         type: 'number',
         name: 'spacing.base',
         value: { type: 'number', source: '8' },
       });
     });
     await waitFor(() => {
-      expect(commits).toBeGreaterThan(beforeVariableCommitCount);
+      expect(commits).toBeGreaterThan(beforeTokenCommitCount);
     });
     fireEvent.click(screen.getByRole('button', { name: 'read sets' }));
     expect(latestSets).not.toBe(firstSets);
-    expect(latestSets?.get('set')?.variables.size).toBe(1);
+    expect(latestSets?.get('set')?.tokens.size).toBe(1);
   });
 
   it('returns frozen selector fallbacks and runtime-readonly entity maps', async () => {
     await renderWithDoc(<SelectorHarness />, {
       setup: (workspace) => {
-        workspace.variableStore.addVariableMode({
+        workspace.tokenStore.addTheme({
           id: 'mode',
           name: 'Mode',
           groupId: 'Group',
           sets: [],
         });
-        workspace.variableStore.addVariableCollection({
+        workspace.tokenStore.addThemeGroup({
           id: 'collection',
           name: 'Collection',
-          modeIds: ['mode'],
+          themeIds: ['mode'],
         });
       },
     });

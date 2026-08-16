@@ -1,9 +1,9 @@
 import { canonicalJsonStringify, deepFreeze } from '@repo/shared';
-import type { VariableStore } from '../variables/VariableStore';
+import type { TokenStore } from '../variables/VariableStore';
 import type { ColorModifier } from '../variables/types';
 import {
-  parseVariableValue,
-  serializeVariableValue,
+  parseTokenValue,
+  serializeTokenValue,
 } from '../variables/serialization/valueCodec';
 import { COMPILED_TOKEN_REGISTRY } from './registry';
 import {
@@ -105,7 +105,7 @@ function standardEntry(token: PersistedToken): StandardTokenEntry {
   }
   const mapped = COMPILED_TOKEN_REGISTRY.byStandardType.get(definition.standard.dtcgType) ?? [];
   return {
-    $value: serializeVariableValue(token.value, token.type),
+    $value: serializeTokenValue(token.value, token.type),
     $type: definition.standard.dtcgType,
     ...(token.description === undefined ? {} : { $description: token.description }),
     $extensions: extensionFor(token, mapped.length > 1),
@@ -154,7 +154,7 @@ function insertEntry(
 
 /** Registry-driven DTCG-compatible projection with canonical Crystal domain metadata. */
 export function serializeTokenStoreToStandard(
-  store: VariableStore,
+  store: TokenStore,
 ): SerializedStandardTokenStoreV1 {
   const native = serializeTokenStore(store);
   const tokenSets: Record<string, StandardTokenSet> = Object.create(null);
@@ -403,7 +403,7 @@ function visitStandardTree(
       );
     }
     if (context.diagnostics.length > diagnosticsBeforeWireValidation) continue;
-    const parsedStandardValue = parseVariableValue(
+    const parsedStandardValue = parseTokenValue(
       rawChild.$value,
       definition.type as TokenType,
     );
@@ -447,7 +447,7 @@ function visitStandardTree(
     const authoredWireValue =
       authoredValue === undefined
         ? undefined
-        : serializeVariableValue(
+        : serializeTokenValue(
             authoredValue as TokenValue,
             definition.type as TokenType,
           );
@@ -519,7 +519,7 @@ function visitStandardTree(
 
 /** Parse the standard projection to the same native preflight plan, without writing. */
 function prepareStandardTokenStoreImportUnsafe(
-  store: VariableStore,
+  store: TokenStore,
   input: unknown,
   mode: TokenStoreImportMode,
 ): PrepareTokenStoreImportResult {
@@ -597,7 +597,7 @@ function prepareStandardTokenStoreImportUnsafe(
 
 /** Total standard preflight: hostile or uncloneable input becomes diagnostics, never a throw. */
 export function prepareStandardTokenStoreImport(
-  store: VariableStore,
+  store: TokenStore,
   input: unknown,
   mode: TokenStoreImportMode,
 ): PrepareTokenStoreImportResult {

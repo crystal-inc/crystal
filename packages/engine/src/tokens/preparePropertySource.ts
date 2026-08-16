@@ -32,7 +32,7 @@ import { makeEvalContext } from '../variables/resolution/context';
 import { applyColorModifier } from '../variables/resolution/modifier';
 import {
   resolvePrimitiveSourceLiteralResult,
-  resolveVariableValue,
+  resolveTokenValue,
 } from '../variables/resolution/references';
 import type { ResolutionResult } from '../variables/resolution/types';
 import {
@@ -44,7 +44,7 @@ import {
   type ParsedSource,
 } from '../variables/source/parseSource';
 import type { ParsedLiteral } from '../variables/source/literalParsers';
-import type { ColorModifier, Variable, VariableType } from '../variables/types';
+import type { ColorModifier, Token, TokenType } from '../variables/types';
 import { TOKEN_DOMAIN } from './TokenDomain';
 import {
   propertyContractForSourceTarget,
@@ -156,7 +156,7 @@ export function preparePropertySource(
 
 function preparePropertySourceWithTypes(
   input: PreparePropertySourceInput,
-  projectedTypes?: readonly VariableType[],
+  projectedTypes?: readonly TokenType[],
 ): PropertySourceResult {
   const contract = propertyContractForSourceTarget(input.bindingTarget);
   const domainContract = TOKEN_DOMAIN.forProperty(contract.property);
@@ -227,7 +227,7 @@ function preparePropertySourceWithTypes(
   }
 
   if (policy.kind === 'composite') {
-    const context = variableContext(input.tokenSnapshot.values);
+    const context = tokenContext(input.tokenSnapshot.values);
     for (const path of sourceDependencies) {
       const value = input.tokenSnapshot.values.get(path);
       if (value) {
@@ -238,7 +238,7 @@ function preparePropertySourceWithTypes(
           },
         );
         if (preparedToken.ok) continue;
-        const resolution = resolveVariableValue(value, value.type, context);
+        const resolution = resolveTokenValue(value, value.type, context);
         if (resolution.kind !== 'Resolved') {
           return resolutionFailure(
             contract.property,
@@ -266,7 +266,7 @@ function preparePropertySourceWithTypes(
     );
   }
 
-  const context = variableContext(input.tokenSnapshot.values);
+  const context = tokenContext(input.tokenSnapshot.values);
   const resolution = resolvePrimitiveSourceLiteralResult(
     authoredSource,
     resolutionType,
@@ -377,7 +377,7 @@ function prepareAtomic(
   initialLiteral: ParsedLiteral,
 ): PropertySourceResult {
   let literal = initialLiteral;
-  const context = variableContext(input.tokenSnapshot.values);
+  const context = tokenContext(input.tokenSnapshot.values);
   if (input.modifier !== undefined) {
     if (resolvedKind !== 'color' || literal.type !== 'color') {
       return failure(
@@ -1207,18 +1207,18 @@ function validateColorTargetShape(
 function sourceResolutionType(
   input: PreparePropertySourceInput,
   dependencies: readonly string[],
-): VariableType {
+): TokenType {
   if (dependencies.length === 1) {
     const parsed = parseSource(
       input.authoredSource ?? '',
-      expectedTypeForTarget(atomicBindingTarget(input)) as VariableType,
+      expectedTypeForTarget(atomicBindingTarget(input)) as TokenType,
     );
     if (parsed.kind === 'reference') {
       const value = input.tokenSnapshot.values.get(dependencies[0]!);
       if (value) return value.type;
     }
   }
-  return expectedTypeForTarget(atomicBindingTarget(input)) as VariableType;
+  return expectedTypeForTarget(atomicBindingTarget(input)) as TokenType;
 }
 
 function isNumericLiteral(literal: ParsedLiteral): literal is NumericLiteral {
@@ -1425,9 +1425,9 @@ function updateCollection(
   } as UpdateCollectionItemIntent;
 }
 
-function variableContext(
+function tokenContext(
   values: ReadonlyMap<string, TokenValue>,
-): ReadonlyMap<string, Variable> {
+): ReadonlyMap<string, Token> {
   return new Map(
     [...values].map(([path, value]) => [
       path,

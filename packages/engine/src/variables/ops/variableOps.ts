@@ -1,7 +1,7 @@
 /**
- * Per-variable write ops for `VariableStore` — set (upsert), the write preflight
+ * Per-token write ops for `TokenStore` — set (upsert), the write preflight
  * pair, single remove, and the atomic batch remove. Free functions over
- * `VariableStoreInternals`; the facade keeps thin public delegators. Moved from
+ * `TokenStoreInternals`; the facade keeps thin public delegators. Moved from
  * the facade unchanged; facade state routes through `internals`.
  */
 
@@ -9,172 +9,172 @@ import { deepFreeze } from '@repo/shared';
 import {
   assertOptionalMatchingIdentityString,
   assertValidIdentityString,
-  validateVariablePath,
+  validateTokenPath,
 } from '../validation';
 import type {
-  VariableBatchRemoveInput,
-  VariableBatchRemoveResult,
-  VariableId,
-  VariableNameConflictFailure,
-  VariableRemoveResult,
-  VariableWriteRecord,
-  VariableWriteResult,
+  TokenBatchRemoveInput,
+  TokenBatchRemoveResult,
+  TokenId,
+  TokenNameConflictFailure,
+  TokenRemoveResult,
+  TokenWriteRecord,
+  TokenWriteResult,
 } from '../types';
-import type { InvalidVariableNameFailure } from '../conflicts';
+import type { InvalidTokenNameFailure } from '../conflicts';
 import {
   freezeResult,
   invalidNameFailure,
   sameLocation,
-  variableNameConflictFailure,
+  tokenNameConflictFailure,
 } from '../variableStoreHelpers';
-import { SET_VARIABLES } from '../keys';
-import { buildVariableYMap, patchVariableFields } from '../setState';
+import { SET_TOKENS } from '../keys';
+import { buildTokenYMap, patchTokenFields } from '../setState';
 import {
-  preparePersistedVariableRecord,
-  type PreparedPersistedVariableRecord,
+  preparePersistedTokenRecord,
+  type PreparedPersistedTokenRecord,
 } from '../persistedVariable';
 import { transact } from '../../crdt/transact';
 import * as Y from 'yjs';
-import type { VariableStoreInternals } from '../variableStoreInternals';
-import { getVariableAtPath, getVariableLocation, getVariableYMap } from '../queries';
+import type { TokenStoreInternals } from '../variableStoreInternals';
+import { getTokenAtPath, getTokenLocation, getTokenYMap } from '../queries';
 
-export function setVariable(
-  internals: VariableStoreInternals,
+export function setToken(
+  internals: TokenStoreInternals,
   setId: string,
-  variableId: VariableId,
-  variable: VariableWriteRecord,
-): VariableWriteResult {
+  tokenId: TokenId,
+  token: TokenWriteRecord,
+): TokenWriteResult {
   assertValidIdentityString(setId, 'sets.id');
-  assertValidIdentityString(variableId, 'variable.id');
-  assertOptionalMatchingIdentityString(variable.id, variableId, 'variable.id');
-  assertOptionalMatchingIdentityString(variable.setId, setId, 'variable.setId');
-  const validPath = invalidNameFailure(validateVariablePath(variable.path));
+  assertValidIdentityString(tokenId, 'token.id');
+  assertOptionalMatchingIdentityString(token.id, tokenId, 'token.id');
+  assertOptionalMatchingIdentityString(token.setId, setId, 'token.setId');
+  const validPath = invalidNameFailure(validateTokenPath(token.path));
   if (validPath) return validPath;
-  const prepared = preparePersistedVariableRecord({ ...variable, id: variableId }, setId);
-  const preflight = preflightPreparedVariableWrite(internals, setId, variableId, prepared);
+  const prepared = preparePersistedTokenRecord({ ...token, id: tokenId }, setId);
+  const preflight = preflightPreparedTokenWrite(internals, setId, tokenId, prepared);
   if (!preflight.ok) return preflight;
   const ySet = internals.ySets.get(setId);
-  const currentVariables = ySet?.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
-  const existing = currentVariables?.get(variableId);
-  const replacement = existing ? undefined : buildVariableYMap(prepared);
+  const currentTokens = ySet?.get(SET_TOKENS) as Y.Map<Y.Map<unknown>> | undefined;
+  const existing = currentTokens?.get(tokenId);
+  const replacement = existing ? undefined : buildTokenYMap(prepared);
   transact(internals.ydoc, internals.origin, () => {
     if (!ySet) return;
-    let yVars = currentVariables;
+    let yVars = currentTokens;
     if (!yVars) {
       yVars = new Y.Map<Y.Map<unknown>>();
-      ySet.set(SET_VARIABLES, yVars);
+      ySet.set(SET_TOKENS, yVars);
     }
     if (existing) {
-      patchVariableFields(existing, prepared);
+      patchTokenFields(existing, prepared);
     } else {
-      yVars.set(variableId, replacement!);
+      yVars.set(tokenId, replacement!);
     }
   });
   return freezeResult({ ok: true });
 }
 
-export function preflightVariableWrite(
-  internals: VariableStoreInternals,
+export function preflightTokenWrite(
+  internals: TokenStoreInternals,
   setId: string,
-  variableId: VariableId,
-  variable: VariableWriteRecord,
-): VariableWriteResult {
+  tokenId: TokenId,
+  token: TokenWriteRecord,
+): TokenWriteResult {
   assertValidIdentityString(setId, 'sets.id');
-  assertValidIdentityString(variableId, 'variable.id');
-  assertOptionalMatchingIdentityString(variable.id, variableId, 'variable.id');
-  assertOptionalMatchingIdentityString(variable.setId, setId, 'variable.setId');
-  const validPath = invalidNameFailure(validateVariablePath(variable.path));
+  assertValidIdentityString(tokenId, 'token.id');
+  assertOptionalMatchingIdentityString(token.id, tokenId, 'token.id');
+  assertOptionalMatchingIdentityString(token.setId, setId, 'token.setId');
+  const validPath = invalidNameFailure(validateTokenPath(token.path));
   if (validPath) return validPath;
-  const prepared = preparePersistedVariableRecord({ ...variable, id: variableId }, setId);
-  return preflightPreparedVariableWrite(internals, setId, variableId, prepared);
+  const prepared = preparePersistedTokenRecord({ ...token, id: tokenId }, setId);
+  return preflightPreparedTokenWrite(internals, setId, tokenId, prepared);
 }
 
-function preflightPreparedVariableWrite(
-  internals: VariableStoreInternals,
+function preflightPreparedTokenWrite(
+  internals: TokenStoreInternals,
   setId: string,
-  variableId: VariableId,
-  variable: PreparedPersistedVariableRecord,
+  tokenId: TokenId,
+  token: PreparedPersistedTokenRecord,
 ):
   | { readonly ok: true }
-  | VariableNameConflictFailure
-  | InvalidVariableNameFailure
+  | TokenNameConflictFailure
+  | InvalidTokenNameFailure
   | {
       readonly ok: false;
-      readonly reason: 'VariableLocationConflict' | 'StaleSource' | 'DestinationMissing';
+      readonly reason: 'TokenLocationConflict' | 'StaleSource' | 'DestinationMissing';
     } {
-  const validPath = invalidNameFailure(validateVariablePath(variable.path));
+  const validPath = invalidNameFailure(validateTokenPath(token.path));
   if (validPath) return validPath;
-  const located = getVariableLocation(internals, variableId);
-  if (located.kind === 'VariableLocationConflict') {
-    return freezeResult({ ok: false, reason: 'VariableLocationConflict' });
+  const located = getTokenLocation(internals, tokenId);
+  if (located.kind === 'TokenLocationConflict') {
+    return freezeResult({ ok: false, reason: 'TokenLocationConflict' });
   }
   if (
     located.kind === 'Found' &&
-    (located.location.setId !== setId || located.location.path !== variable.path)
+    (located.location.setId !== setId || located.location.path !== token.path)
   ) {
     return freezeResult({ ok: false, reason: 'StaleSource' });
   }
   if (!internals.ySets.has(setId)) return freezeResult({ ok: false, reason: 'DestinationMissing' });
-  const path = getVariableAtPath(internals, setId, variable.path);
-  if (path.kind === 'VariableNameConflict') {
-    if (located.kind !== 'Found' || !path.conflictingIds.includes(variableId)) {
-      return variableNameConflictFailure(path.conflictingIds);
+  const path = getTokenAtPath(internals, setId, token.path);
+  if (path.kind === 'TokenNameConflict') {
+    if (located.kind !== 'Found' || !path.conflictingIds.includes(tokenId)) {
+      return tokenNameConflictFailure(path.conflictingIds);
     }
   }
-  if (path.kind === 'Found' && path.variableId !== variableId) {
-    return variableNameConflictFailure([path.variableId]);
+  if (path.kind === 'Found' && path.tokenId !== tokenId) {
+    return tokenNameConflictFailure([path.tokenId]);
   }
   return freezeResult({ ok: true });
 }
 
-export function removeVariable(
-  internals: VariableStoreInternals,
-  variableId: VariableId,
-): VariableRemoveResult {
-  assertValidIdentityString(variableId, 'variable.id');
-  const location = getVariableLocation(internals, variableId);
+export function removeToken(
+  internals: TokenStoreInternals,
+  tokenId: TokenId,
+): TokenRemoveResult {
+  assertValidIdentityString(tokenId, 'token.id');
+  const location = getTokenLocation(internals, tokenId);
   if (location.kind !== 'Found') return location;
   transact(internals.ydoc, internals.origin, () => {
     const ySet = internals.ySets.get(location.location.setId);
-    const yVars = ySet?.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
-    yVars?.delete(variableId);
+    const yVars = ySet?.get(SET_TOKENS) as Y.Map<Y.Map<unknown>> | undefined;
+    yVars?.delete(tokenId);
   });
   return location;
 }
 
-export function removeVariablesBatch(
-  internals: VariableStoreInternals,
-  inputs: readonly VariableBatchRemoveInput[],
-): VariableBatchRemoveResult {
-  const seen = new Set<VariableId>();
+export function removeTokensBatch(
+  internals: TokenStoreInternals,
+  inputs: readonly TokenBatchRemoveInput[],
+): TokenBatchRemoveResult {
+  const seen = new Set<TokenId>();
   const plan: Array<{
-    readonly input: VariableBatchRemoveInput;
-    readonly variables: Y.Map<Y.Map<unknown>>;
+    readonly input: TokenBatchRemoveInput;
+    readonly tokens: Y.Map<Y.Map<unknown>>;
   }> = [];
   for (const input of inputs) {
-    assertValidIdentityString(input.variableId, 'variable.id');
+    assertValidIdentityString(input.tokenId, 'token.id');
     assertValidIdentityString(input.expectedLocation.setId, 'sets.id');
-    if (seen.has(input.variableId))
-      return freezeResult({ ok: false, reason: 'DuplicateVariable' });
-    seen.add(input.variableId);
-    const located = getVariableLocation(internals, input.variableId);
+    if (seen.has(input.tokenId))
+      return freezeResult({ ok: false, reason: 'DuplicateToken' });
+    seen.add(input.tokenId);
+    const located = getTokenLocation(internals, input.tokenId);
     if (located.kind === 'Missing') return freezeResult({ ok: false, reason: 'Missing' });
-    if (located.kind === 'VariableLocationConflict') {
-      return freezeResult({ ok: false, reason: 'VariableLocationConflict' });
+    if (located.kind === 'TokenLocationConflict') {
+      return freezeResult({ ok: false, reason: 'TokenLocationConflict' });
     }
     if (!sameLocation(located.location, input.expectedLocation)) {
       return freezeResult({ ok: false, reason: 'StaleSource' });
     }
-    const variables = getVariableYMap(internals, located.location.setId);
-    if (!variables?.has(input.variableId))
+    const tokens = getTokenYMap(internals, located.location.setId);
+    if (!tokens?.has(input.tokenId))
       return freezeResult({ ok: false, reason: 'StaleSource' });
     plan.push({
       input: deepFreeze(structuredClone(input)),
-      variables,
+      tokens,
     });
   }
   transact(internals.ydoc, internals.origin, () => {
-    for (const item of plan) item.variables.delete(item.input.variableId);
+    for (const item of plan) item.tokens.delete(item.input.tokenId);
   });
   return deepFreeze({
     ok: true,

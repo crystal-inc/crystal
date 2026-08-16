@@ -31,9 +31,9 @@ function Harness({ startOpen = true }: { startOpen?: boolean }) {
       <output aria-label='Workspace panel open'>{String(workSpace.open)}</output>
       <output aria-label='Workspace view'>{workSpace.view.kind}</output>
       <output aria-label='Tokens surface'>
-        {workSpace.view.kind === 'variables' ? workSpace.view.surface : 'none'}
+        {workSpace.view.kind === 'tokens' ? workSpace.view.surface : 'none'}
       </output>
-      <button type='button' onClick={workSpace.showVariables}>
+      <button type='button' onClick={workSpace.showTokens}>
         Tokens
       </button>
       <WorkSpaceTokens />
@@ -95,7 +95,7 @@ describe('the Tokens work space', () => {
       ),
     );
     expect(screen.getByLabelText('Workspace view').textContent).toBe(
-      'variables',
+      'tokens',
     );
     expect(screen.getByLabelText('Tokens surface').textContent).toBe('advanced');
     // No floating manager dialog is mounted anywhere.
@@ -105,7 +105,7 @@ describe('the Tokens work space', () => {
   /**
    * "Open in manager" states an outcome, so pressing it while the manager is
    * already docked open must leave it open — the workspace model's own
-   * `showVariables` is a TOGGLE, which is right for the toolbar button that
+   * `showTokens` is a TOGGLE, which is right for the toolbar button that
    * owns it and wrong for this one.
    */
   it('leaves the manager open when it is already showing', async () => {
@@ -125,7 +125,7 @@ describe('the Tokens work space', () => {
       'true',
     );
     expect(screen.getByLabelText('Workspace view').textContent).toBe(
-      'variables',
+      'tokens',
     );
     expect(screen.getByLabelText('Tokens surface').textContent).toBe('advanced');
   });

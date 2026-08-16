@@ -1,4 +1,4 @@
-import type { TokenSetStatus, VariableCollection, VariableMode } from './types';
+import type { TokenSetStatus, ThemeGroup, Theme } from './types';
 
 const STATUS_PRIORITY: Readonly<Record<TokenSetStatus, number>> = {
   disabled: 0,
@@ -13,8 +13,8 @@ const STATUS_PRIORITY: Readonly<Record<TokenSetStatus, number>> = {
 export function deriveActiveThemeSetStatuses(
   setIds: Iterable<string>,
   activeThemes: Iterable<readonly [string, string]>,
-  getTheme: (themeId: string) => VariableMode | undefined,
-  getGroup: (groupId: string) => VariableCollection | undefined,
+  getTheme: (themeId: string) => Theme | undefined,
+  getGroup: (groupId: string) => ThemeGroup | undefined,
 ): ReadonlyMap<string, TokenSetStatus> | null {
   const activeThemeEntries = [...activeThemes];
   if (activeThemeEntries.length === 0) return null;
@@ -23,14 +23,14 @@ export function deriveActiveThemeSetStatuses(
   for (const setId of setIds) statuses.set(setId, 'disabled');
   for (const [groupId, themeId] of activeThemeEntries) {
     const group = getGroup(groupId);
-    if (!group || !group.modeIds.includes(themeId) || !getTheme(themeId)) {
+    if (!group || !group.themeIds.includes(themeId) || !getTheme(themeId)) {
       return statuses;
     }
   }
   for (const [groupId, themeId] of activeThemeEntries) {
     const group = getGroup(groupId);
     const theme = getTheme(themeId);
-    if (!group || !theme || !group.modeIds.includes(themeId)) continue;
+    if (!group || !theme || !group.themeIds.includes(themeId)) continue;
     for (const configured of theme.sets) {
       const current = statuses.get(configured.setId);
       if (

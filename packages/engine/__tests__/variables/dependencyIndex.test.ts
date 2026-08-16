@@ -1,13 +1,13 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-  VariableDependencyIndex,
-  type MaterializedVariable,
-  type VariableId,
+  TokenDependencyIndex,
+  type MaterializedToken,
+  type TokenId,
 } from '../../src/variables';
 
-const id = (value: string) => value as VariableId;
-const variable = (path: string, source: string): MaterializedVariable => ({
+const id = (value: string) => value as TokenId;
+const token = (path: string, source: string): MaterializedToken => ({
   id: id(`id-${path}`),
   setId: 'set',
   path,
@@ -16,15 +16,15 @@ const variable = (path: string, source: string): MaterializedVariable => ({
   value: { type: 'number', source },
 });
 
-describe('VariableDependencyIndex', () => {
+describe('TokenDependencyIndex', () => {
   it('returns cycle-safe reverse transitive closure in deterministic breadth-first order', () => {
-    const index = new VariableDependencyIndex();
+    const index = new TokenDependencyIndex();
     index.rebuild([
-      variable('primitive', '4'),
-      variable('semantic', '{primitive} * 2'),
-      variable('component', '{semantic} + 1'),
-      variable('cycle-a', '{cycle-b}'),
-      variable('cycle-b', '{cycle-a} + {primitive}'),
+      token('primitive', '4'),
+      token('semantic', '{primitive} * 2'),
+      token('component', '{semantic} + 1'),
+      token('cycle-a', '{cycle-b}'),
+      token('cycle-b', '{cycle-a} + {primitive}'),
     ]);
 
     expect(index.getAffectedPaths(['primitive'])).toEqual([
@@ -37,8 +37,8 @@ describe('VariableDependencyIndex', () => {
   });
 
   it('deduplicates repeated references and changed roots', () => {
-    const index = new VariableDependencyIndex();
-    index.rebuild([variable('semantic', '{primitive} + {primitive}')]);
+    const index = new TokenDependencyIndex();
+    index.rebuild([token('semantic', '{primitive} + {primitive}')]);
     expect(index.getAffectedPaths(['primitive', 'primitive'])).toEqual([
       'primitive',
       'semantic',
@@ -63,10 +63,10 @@ describe('VariableDependencyIndex', () => {
             refs.add(edge.from);
             referencesByTarget.set(edge.to, refs);
           }
-          const index = new VariableDependencyIndex();
+          const index = new TokenDependencyIndex();
           index.rebuild(
             [...referencesByTarget].map(([target, refs]) =>
-              variable(
+              token(
                 `v${target}`,
                 [...refs].map((ref) => `{v${ref}}`).join(' + ') || '0',
               ),

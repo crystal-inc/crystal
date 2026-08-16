@@ -456,7 +456,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
 
   it('creates plugin variables with workspace-owned identities inside one undoable action', async () => {
     const baseUndo = doc.undo.undoStackLength;
-    const baseSetIds = [...doc.variableStore.getSets().keys()];
+    const baseSetIds = [...doc.tokenStore.getSets().keys()];
     const backend = createPluginBackend(surface);
 
     await backend.commit('plugin: variables', [
@@ -470,10 +470,10 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
       },
     ]);
 
-    const sets = [...doc.variableStore.getSets().values()];
+    const sets = [...doc.tokenStore.getSets().values()];
     expect(sets).toHaveLength(baseSetIds.length + 1);
     const createdSet = sets.find((set) => set.name === 'Core');
-    const variable = [...createdSet!.variables.values()][0];
+    const variable = [...createdSet!.tokens.values()][0];
     expect(variable).toMatchObject({
       name: 'color.brand',
       type: 'color',
@@ -482,7 +482,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     expect(doc.undo.undoStackLength).toBe(baseUndo + 1);
 
     doc.undo.undo();
-    expect([...doc.variableStore.getSets().keys()]).toEqual(baseSetIds);
+    expect([...doc.tokenStore.getSets().keys()]).toEqual(baseSetIds);
   });
 
   it('scopes private plugin data to the installed identity and keeps shared data separately undoable', async () => {

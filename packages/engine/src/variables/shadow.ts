@@ -1,5 +1,5 @@
 /**
- * Y.Map → POJO rebuild for variable sets / modes / collections.
+ * Y.Map → POJO rebuild for token sets / modes / collections.
  *
  * Token Sets hold a nested `tokens: Y.Map<tokenId, Y.Map>`; each Token is
  * stored with its path and plain JSON fields. Theme records use canonical
@@ -9,11 +9,11 @@
 import type * as Y from 'yjs';
 import { deepFreeze } from '@repo/shared';
 import type {
-  VariableCollection,
-  VariableId,
-  MaterializedVariable,
-  MaterializedVariableSet,
-  VariableMode,
+  ThemeGroup,
+  TokenId,
+  MaterializedToken,
+  MaterializedTokenSet,
+  Theme,
 } from './types';
 import { persistentOrderedMapFrom } from '../collections/PersistentOrderedMap';
 import {
@@ -24,18 +24,18 @@ import {
   SYS_NAME,
   SYS_VERSION,
 } from './keys';
-import { decodePersistedVariableRecord } from './persistedVariable';
+import { decodePersistedTokenRecord } from './persistedVariable';
 import { isTokenSetStatus } from './preparedEntities';
-import { prepareVariableCollection, prepareVariableMode } from './preparedEntities';
+import { prepareThemeGroup, prepareTheme } from './preparedEntities';
 import {
   assertMatchingIdentityString,
   assertExactPersistedRecordKeys,
   assertValidEntityName,
   assertValidSetName,
   assertValidIdentityString,
-  VariableDataValidationError,
+  TokenDataValidationError,
 } from './validation';
-import { readCanonicalTokenSetVariables } from './persistedEntityValidation';
+import { readCanonicalTokenSetTokens } from './persistedEntityValidation';
 
 const MODE_RECORD_KEYS = new Set([
   SYS_ID,
@@ -54,36 +54,36 @@ const COLLECTION_RECORD_KEYS = new Set([
 export function rebuildSetShadow(
   ySet: Y.Map<unknown>,
   expectedId?: string,
-): MaterializedVariableSet {
-  const ySetVars = readCanonicalTokenSetVariables(ySet);
+): MaterializedTokenSet {
+  const ySetVars = readCanonicalTokenSetTokens(ySet);
   const embeddedId = ySet.get(SYS_ID);
   if (expectedId === undefined) assertValidIdentityString(embeddedId, 'sets.id');
   else assertMatchingIdentityString(embeddedId, expectedId, 'sets.id');
   const setId = embeddedId;
   const name = ySet.get(SYS_NAME);
   assertValidSetName(name, 'sets.name');
-  const variables: Array<readonly [VariableId, ReturnType<typeof rebuildVariable>]> = [];
-  ySetVars.forEach((yVar, variableId) => {
-    variables.push([variableId as VariableId, rebuildVariable(yVar, variableId, setId)]);
+  const tokens: Array<readonly [TokenId, ReturnType<typeof rebuildToken>]> = [];
+  ySetVars.forEach((yVar, tokenId) => {
+    tokens.push([tokenId as TokenId, rebuildToken(yVar, tokenId, setId)]);
   });
   return deepFreeze({
     id: setId,
     name,
-    variables: persistentOrderedMapFrom(variables),
+    tokens: persistentOrderedMapFrom(tokens),
   });
 }
 
-function rebuildVariable(
+function rebuildToken(
   yVar: Y.Map<unknown>,
-  variableId: string,
+  tokenId: string,
   setId: string,
-): MaterializedVariable {
+): MaterializedToken {
   return deepFreeze(
-    decodePersistedVariableRecord(yVar, { setId, variableId }),
-  ) as MaterializedVariable;
+    decodePersistedTokenRecord(yVar, { setId, tokenId }),
+  ) as MaterializedToken;
 }
 
-export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): VariableMode {
+export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): Theme {
   assertExactPersistedRecordKeys(
     yMode,
     MODE_RECORD_KEYS,
@@ -99,7 +99,7 @@ export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): V
   assertValidIdentityString(groupId, 'modes.groupId');
   const rawStatuses = yMode.get(MODE_SELECTED_SETS);
   if (rawStatuses !== undefined && !Array.isArray(rawStatuses)) {
-    throw new VariableDataValidationError({
+    throw new TokenDataValidationError({
       reason: 'InvalidRelation',
       field: 'theme.tokenSetStatuses',
       value: String(rawStatuses),
@@ -107,7 +107,7 @@ export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): V
   }
   const sets = (rawStatuses ?? []).map((raw, index) => {
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-      throw new VariableDataValidationError({
+      throw new TokenDataValidationError({
         reason: 'InvalidRelation',
         field: `theme.tokenSetStatuses[${index}]`,
         value: String(raw),
@@ -119,7 +119,7 @@ export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): V
       !Object.prototype.hasOwnProperty.call(record, 'tokenSetId') ||
       !Object.prototype.hasOwnProperty.call(record, 'status')
     ) {
-      throw new VariableDataValidationError({
+      throw new TokenDataValidationError({
         reason: 'InvalidRelation',
         field: `theme.tokenSetStatuses[${index}]`,
         value: 'unsupported fields',
@@ -127,7 +127,7 @@ export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): V
     }
     const status = record.status;
     if (typeof record.tokenSetId !== 'string' || !isTokenSetStatus(status)) {
-      throw new VariableDataValidationError({
+      throw new TokenDataValidationError({
         reason: 'InvalidRelation',
         field: `theme.tokenSetStatuses[${index}]`,
         value: String(record.status),
@@ -135,7 +135,7 @@ export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): V
     }
     return { setId: record.tokenSetId, status };
   });
-  return prepareVariableMode({
+  return prepareTheme({
     id,
     name,
     groupId,
@@ -146,7 +146,7 @@ export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): V
 export function rebuildCollectionShadow(
   yColl: Y.Map<unknown>,
   expectedId?: string,
-): VariableCollection {
+): ThemeGroup {
   assertExactPersistedRecordKeys(
     yColl,
     COLLECTION_RECORD_KEYS,
@@ -158,17 +158,17 @@ export function rebuildCollectionShadow(
   else assertMatchingIdentityString(id, expectedId, 'collections.id');
   const name = yColl.get(SYS_NAME);
   assertValidEntityName(name, 'collections.name');
-  const modeIds = yColl.get(COLLECTION_MODE_IDS);
-  if (!Array.isArray(modeIds)) {
-    throw new VariableDataValidationError({
+  const themeIds = yColl.get(COLLECTION_MODE_IDS);
+  if (!Array.isArray(themeIds)) {
+    throw new TokenDataValidationError({
       reason: 'InvalidRelation',
       field: 'themeGroup.themeIds',
-      value: String(modeIds),
+      value: String(themeIds),
     });
   }
-  return prepareVariableCollection({
+  return prepareThemeGroup({
     id,
     name,
-    modeIds,
+    themeIds,
   });
 }

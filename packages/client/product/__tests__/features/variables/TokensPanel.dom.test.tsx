@@ -13,19 +13,19 @@ import { TOKEN_DOMAIN } from '@repo/engine/tokens';
 import type { TokenSetStatus } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderTokensPanel } from './_tokensPanelHarness';
-import { setTestVariable } from '../../_variableTestUtils';
+import { setTestToken } from '../../_variableTestUtils';
 
 const REGISTRY_LABELS = TOKEN_DOMAIN.types.map((summary) => summary.label);
 
 function seedTwoSets(doc: WorkspaceDoc) {
-  doc.variableStore.addSet({ id: 'core', name: 'core/primitives', variables: {} });
-  doc.variableStore.addSet({ id: 'brand', name: 'brand', variables: {} });
-  setTestVariable(doc.variableStore, 'core', 'color.brand', {
+  doc.tokenStore.addSet({ id: 'core', name: 'core/primitives', tokens: {} });
+  doc.tokenStore.addSet({ id: 'brand', name: 'brand', tokens: {} });
+  setTestToken(doc.tokenStore, 'core', 'color.brand', {
     name: 'color.brand',
     type: 'color',
     value: { type: 'color', source: '#ff0000ff' },
   });
-  setTestVariable(doc.variableStore, 'brand', 'space.gap', {
+  setTestToken(doc.tokenStore, 'brand', 'space.gap', {
     name: 'space.gap',
     type: 'spacing',
     value: { type: 'spacing', source: '8' },
@@ -33,7 +33,7 @@ function seedTwoSets(doc: WorkspaceDoc) {
   // A composite and an enumerated type: under the removed create funnel these
   // two land in the "Combination" and "Option" buckets, so a panel that still
   // groups by that vocabulary renders those headings.
-  setTestVariable(doc.variableStore, 'core', 'type.body', {
+  setTestToken(doc.tokenStore, 'core', 'type.body', {
     name: 'type.body',
     type: 'typography',
     value: {
@@ -47,7 +47,7 @@ function seedTwoSets(doc: WorkspaceDoc) {
       },
     },
   });
-  setTestVariable(doc.variableStore, 'core', 'text.case', {
+  setTestToken(doc.tokenStore, 'core', 'text.case', {
     name: 'text.case',
     type: 'textCase',
     value: { type: 'textCase', source: 'upper' },
@@ -56,32 +56,32 @@ function seedTwoSets(doc: WorkspaceDoc) {
 
 function seedThemes(doc: WorkspaceDoc) {
   seedTwoSets(doc);
-  doc.variableStore.addVariableCollection({
+  doc.tokenStore.addThemeGroup({
     id: 'group-appearance',
     name: 'Appearance',
-    modeIds: ['theme-light', 'theme-dark'],
+    themeIds: ['theme-light', 'theme-dark'],
   });
-  doc.variableStore.addVariableMode({
+  doc.tokenStore.addTheme({
     id: 'theme-light',
     name: 'Light',
-    groupId: 'Appearance',
+    groupId: 'group-appearance',
     sets: [{ setId: 'core', status: 'enabled' }],
   });
-  doc.variableStore.addVariableMode({
+  doc.tokenStore.addTheme({
     id: 'theme-dark',
     name: 'Dark',
-    groupId: 'Appearance',
+    groupId: 'group-appearance',
     sets: [{ setId: 'brand', status: 'enabled' }],
   });
-  doc.variableStore.addVariableCollection({
+  doc.tokenStore.addThemeGroup({
     id: 'group-density',
     name: 'Density',
-    modeIds: ['theme-compact'],
+    themeIds: ['theme-compact'],
   });
-  doc.variableStore.addVariableMode({
+  doc.tokenStore.addTheme({
     id: 'theme-compact',
     name: 'Compact',
-    groupId: 'Density',
+    groupId: 'group-density',
     sets: [{ setId: 'brand', status: 'enabled' }],
   });
 }
@@ -235,7 +235,7 @@ describe('Tokens panel — Token Sets', () => {
     await user.click(screen.getByRole('button', { name: /^brand$/ }));
 
     expect(await screen.findByRole('button', { name: /^gap/ })).toBeTruthy();
-    expect(doc.variableStore.getTokenSetStatus('brand')).toBe('enabled');
+    expect(doc.tokenStore.getTokenSetStatus('brand')).toBe('enabled');
   });
 
   it('toggles enabled/disabled from the status control and offers Reference only', async () => {
@@ -246,7 +246,7 @@ describe('Tokens panel — Token Sets', () => {
     });
     await user.click(statusControls[0]!);
     await waitFor(() =>
-      expect(doc.variableStore.getTokenSetStatus('core')).toBe('disabled'),
+      expect(doc.tokenStore.getTokenSetStatus('core')).toBe('disabled'),
     );
 
     await user.pointer({
@@ -257,7 +257,7 @@ describe('Tokens panel — Token Sets', () => {
       await screen.findByRole('menuitem', { name: 'Reference only' }),
     );
     await waitFor(() =>
-      expect(doc.variableStore.getTokenSetStatus('core')).toBe('reference-only'),
+      expect(doc.tokenStore.getTokenSetStatus('core')).toBe('reference-only'),
     );
   });
 
@@ -282,7 +282,7 @@ describe('Tokens panel — Token Sets', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Move up' }));
 
     await waitFor(() =>
-      expect([...doc.variableStore.getSetOrder()]).toEqual(['brand', 'core']),
+      expect([...doc.tokenStore.getSetOrder()]).toEqual(['brand', 'core']),
     );
   });
 
@@ -296,12 +296,12 @@ describe('Tokens panel — Token Sets', () => {
     const { user, doc } = await renderTokensPanel({
       setup: (workspace) => {
         seedTwoSets(workspace);
-        workspace.variableStore.addSet({
+        workspace.tokenStore.addSet({
           id: 'semantic',
           name: 'semantic',
-          variables: {},
+          tokens: {},
         });
-        setTestVariable(workspace.variableStore, 'semantic', 'ui.accent', {
+        setTestToken(workspace.tokenStore, 'semantic', 'ui.accent', {
           name: 'ui.accent',
           type: 'color',
           value: { type: 'color', source: '#00ff00ff' },
@@ -318,7 +318,7 @@ describe('Tokens panel — Token Sets', () => {
     });
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
 
-    await waitFor(() => expect(doc.variableStore.getSet('core')).toBeUndefined());
+    await waitFor(() => expect(doc.tokenStore.getSet('core')).toBeUndefined());
     // Still on `semantic`, so its Token is still the one listed.
     expect(screen.getByRole('button', { name: /^accent/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^gap/ })).toBeNull();
@@ -335,7 +335,7 @@ describe('Tokens panel — Token Sets', () => {
 
     await waitFor(() =>
       expect(
-        [...doc.variableStore.getSets().values()].map((set) => set.name),
+        [...doc.tokenStore.getSets().values()].map((set) => set.name),
       ).toContain('semantic'),
     );
   });
@@ -353,27 +353,27 @@ describe('Tokens panel — effective Set status union', () => {
   /** Seed one Set plus two Theme Groups that grant it `a` and `b`. */
   function seedUnion(a: TokenSetStatus, b: TokenSetStatus) {
     return (doc: WorkspaceDoc) => {
-      doc.variableStore.addSet({ id: 'core', name: 'core', variables: {} });
-      doc.variableStore.addVariableCollection({
+      doc.tokenStore.addSet({ id: 'core', name: 'core', tokens: {} });
+      doc.tokenStore.addThemeGroup({
         id: 'group-a',
         name: 'Appearance',
-        modeIds: ['theme-a'],
+        themeIds: ['theme-a'],
       });
-      doc.variableStore.addVariableMode({
+      doc.tokenStore.addTheme({
         id: 'theme-a',
         name: 'Light',
-        groupId: 'Appearance',
+        groupId: 'group-a',
         sets: [{ setId: 'core', status: a }],
       });
-      doc.variableStore.addVariableCollection({
+      doc.tokenStore.addThemeGroup({
         id: 'group-b',
         name: 'Density',
-        modeIds: ['theme-b'],
+        themeIds: ['theme-b'],
       });
-      doc.variableStore.addVariableMode({
+      doc.tokenStore.addTheme({
         id: 'theme-b',
         name: 'Compact',
-        groupId: 'Density',
+        groupId: 'group-b',
         sets: [{ setId: 'core', status: b }],
       });
     };
@@ -479,12 +479,12 @@ describe('Tokens panel — Token type catalog', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
-      const sets = [...doc.variableStore.getSets().values()];
+      const sets = [...doc.tokenStore.getSets().values()];
       expect(sets.map((set) => set.name)).toEqual(['Global']);
-      const found = doc.variableStore.getVariableAtPath(sets[0]!.id, 'space.gap');
+      const found = doc.tokenStore.getTokenAtPath(sets[0]!.id, 'space.gap');
       expect(found.kind).toBe('Found');
       if (found.kind !== 'Found') return;
-      expect(doc.variableStore.getVariable(found.variableId)?.type).toBe('spacing');
+      expect(doc.tokenStore.getToken(found.tokenId)?.type).toBe('spacing');
     });
     expect(doc.undo.undoStackLength).toBe(1);
   });
@@ -500,10 +500,10 @@ describe('Tokens panel — Token type catalog', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
-      const found = doc.variableStore.getVariableAtPath('core', 'radius.md');
+      const found = doc.tokenStore.getTokenAtPath('core', 'radius.md');
       expect(found.kind).toBe('Found');
       if (found.kind !== 'Found') return;
-      expect(doc.variableStore.getVariable(found.variableId)?.type).toBe(
+      expect(doc.tokenStore.getToken(found.tokenId)?.type).toBe(
         'borderRadius',
       );
     });

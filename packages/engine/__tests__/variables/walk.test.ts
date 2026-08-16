@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { forEachSource, mapSources } from '../../src/variables/walk';
-import type { AnyVariableValue, BoxShadowPart } from '../../src/variables/types';
+import type { TokenValue, BoxShadowPart } from '../../src/variables/types';
 
-function collect(value: AnyVariableValue): string[] {
+function collect(value: TokenValue): string[] {
   const out: string[] = [];
   forEachSource(value, (s) => out.push(s));
   return out;
@@ -10,12 +10,12 @@ function collect(value: AnyVariableValue): string[] {
 
 describe('forEachSource', () => {
   it('visits a primitive source', () => {
-    const v: AnyVariableValue = { type: 'dimension', source: '16px' };
+    const v: TokenValue = { type: 'dimension', source: '16px' };
     expect(collect(v)).toEqual(['16px']);
   });
 
   it('visits modifier value and color on a color token', () => {
-    const v: AnyVariableValue = {
+    const v: TokenValue = {
       type: 'color',
       source: '{palette.blue}',
       modifier: { type: 'mix', value: '{opacity.50}', space: 'srgb', color: '{palette.red}' },
@@ -24,12 +24,12 @@ describe('forEachSource', () => {
   });
 
   it('visits a composite expressed as whole-source', () => {
-    const v: AnyVariableValue = { type: 'typography', source: '{type.body}' };
+    const v: TokenValue = { type: 'typography', source: '{type.body}' };
     expect(collect(v)).toEqual(['{type.body}']);
   });
 
   it('visits typography parts (skipping non-string fields)', () => {
-    const v: AnyVariableValue = {
+    const v: TokenValue = {
       type: 'typography',
       parts: {
         fontFamily: 'Inter',
@@ -49,7 +49,7 @@ describe('forEachSource', () => {
       blur: '4px',
       spread: '0',
     };
-    const v: AnyVariableValue = { type: 'boxShadow', parts: single };
+    const v: TokenValue = { type: 'boxShadow', parts: single };
     // Skips `type` discriminant; visits color, x, y, blur, spread
     expect(collect(v)).toEqual(['#000', '0', '2px', '4px', '0']);
   });
@@ -71,7 +71,7 @@ describe('forEachSource', () => {
       blur: '2',
       spread: '0',
     };
-    const v: AnyVariableValue = { type: 'boxShadow', parts: [a, b] };
+    const v: TokenValue = { type: 'boxShadow', parts: [a, b] };
     expect(collect(v)).toEqual([
       '#000', '0', '2', '4', '0',
       '#fff', '1', '1', '2', '0',
@@ -81,19 +81,19 @@ describe('forEachSource', () => {
 
 describe('mapSources', () => {
   it('returns the same reference when transform is identity', () => {
-    const v: AnyVariableValue = { type: 'dimension', source: '16px' };
+    const v: TokenValue = { type: 'dimension', source: '16px' };
     expect(mapSources(v, (s) => s)).toBe(v);
   });
 
   it('rewrites a primitive source', () => {
-    const v: AnyVariableValue = { type: 'dimension', source: '{old}' };
+    const v: TokenValue = { type: 'dimension', source: '{old}' };
     const out = mapSources(v, (s) => s.replace('old', 'new'));
     expect(out).toEqual({ type: 'dimension', source: '{new}' });
     expect(out).not.toBe(v);
   });
 
   it('rewrites modifier value/color on color token', () => {
-    const v: AnyVariableValue = {
+    const v: TokenValue = {
       type: 'color',
       source: '{palette.blue}',
       modifier: { type: 'mix', value: '{opacity.50}', space: 'srgb', color: '{palette.red}' },
@@ -107,7 +107,7 @@ describe('mapSources', () => {
   });
 
   it('rewrites typography parts', () => {
-    const v: AnyVariableValue = {
+    const v: TokenValue = {
       type: 'typography',
       parts: { fontFamily: 'Inter', fontSize: '{old}' },
     };
@@ -119,7 +119,7 @@ describe('mapSources', () => {
   });
 
   it('rewrites boxShadow array parts', () => {
-    const v: AnyVariableValue = {
+    const v: TokenValue = {
       type: 'boxShadow',
       parts: [
         { type: 'dropShadow', color: '{old.shadow}', x: '0', y: '2', blur: '4', spread: '0' },
@@ -137,7 +137,7 @@ describe('mapSources', () => {
   });
 
   it('returns the same reference when no source actually changes', () => {
-    const v: AnyVariableValue = {
+    const v: TokenValue = {
       type: 'typography',
       parts: { fontFamily: 'Inter', fontSize: '{base}' },
     };

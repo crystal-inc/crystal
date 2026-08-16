@@ -7,7 +7,7 @@ import {
  * Per-side rectangle stroke authoring — the property-panel UI that mirrors the
  * per-corner radius toggle. A rect stroke can flip its uniform width into four
  * independent top/right/bottom/left widths and back, each side individually
- * editable + variable-bindable (`{ kind:'borderSide', side, aspect:'width' }`).
+ * editable + token-bindable (`{ kind:'borderSide', side, aspect:'width' }`).
  *
  * These tests drive the REAL `StrokeInputs` the way a user does (click the
  * link/unlink toggle, type into a side input) and assert against the committed

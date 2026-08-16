@@ -88,7 +88,7 @@ const STROKE_HEADER_SIZE = 20;
 const EFFECT_SIZE = 24;
 const PATH_VERTEX_SIZE = 28;
 
-// IMAGE ref wire layout (VARIABLE, flags-gated). The record grows only for the
+// IMAGE ref wire layout (TOKEN, flags-gated). The record grows only for the
 // non-default parameters an image actually carries, so a plain image stays 8 B:
 //   base 8 B : assetId u32 + fit u8 + flags u8 + _pad u16
 //   [ADJUST] 28 B : f32×7 in IMAGE_ADJUSTMENT_ORDER (exposure … shadows)

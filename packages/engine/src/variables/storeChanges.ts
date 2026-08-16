@@ -1,8 +1,8 @@
 /**
- * Change-accumulator + notification model for `VariableStore`. Owns the pure
+ * Change-accumulator + notification model for `TokenStore`. Owns the pure
  * "what changed → who to notify" pipeline: the public change shapes, the
  * mutable per-batch accumulator, its merge step, and the materializer that
- * freezes the accumulator into the immutable `VariableStoreChange` handed to
+ * freezes the accumulator into the immutable `TokenStoreChange` handed to
  * subscribers.
  *
  * Stateless — the facade owns the listener set, the pending-change slot, the
@@ -11,44 +11,44 @@
  */
 
 import { compareCodeUnits } from './conflicts';
-import type { VariableId } from './types';
-import type { VariablePreviewOwner } from './preview/VariablePreviewStore';
+import type { TokenId } from './types';
+import type { TokenPreviewOwner } from './preview/VariablePreviewStore';
 
-export interface VariableRecordChange {
+export interface TokenRecordChange {
   readonly kind: 'added' | 'changed' | 'removed';
-  readonly variableId: VariableId;
+  readonly tokenId: TokenId;
   readonly previousSetId?: string;
   readonly previousPath?: string;
   readonly setId?: string;
   readonly path?: string;
 }
 
-export interface VariableActiveModeChange {
+export interface TokenActiveModeChange {
   readonly collectionId: string;
   readonly previousModeId?: string;
   readonly modeId?: string;
 }
 
-export interface VariableStoreChange {
+export interface TokenStoreChange {
   readonly version: number;
   readonly storeVersion: number;
-  readonly variableChanges: readonly VariableRecordChange[];
+  readonly tokenChanges: readonly TokenRecordChange[];
   readonly changedPaths: readonly string[];
   readonly affectedPaths: readonly string[];
   readonly changedSetIds: readonly string[];
   readonly changedModeIds: readonly string[];
   readonly changedCollectionIds: readonly string[];
-  readonly activeModeChanges: readonly VariableActiveModeChange[];
+  readonly activeModeChanges: readonly TokenActiveModeChange[];
   readonly changedSetStatusIds: readonly string[];
-  readonly previewVariableIds: readonly VariableId[];
-  readonly previewOwners: readonly VariablePreviewOwner[];
+  readonly previewTokenIds: readonly TokenId[];
+  readonly previewOwners: readonly TokenPreviewOwner[];
   readonly origins: readonly unknown[];
   readonly baseFontSizeChanged: boolean;
   readonly resolutionContextChanged: boolean;
 }
 
-export interface MutableVariableRecordChange {
-  readonly variableId: VariableId;
+export interface MutableTokenRecordChange {
+  readonly tokenId: TokenId;
   readonly hadPrevious: boolean;
   readonly previousSetId?: string;
   readonly previousPath?: string;
@@ -65,53 +65,53 @@ export interface MutableActiveModeChange {
   modeId?: string;
 }
 
-export interface MutableVariableStoreChange {
+export interface MutableTokenStoreChange {
   canonicalChanged: boolean;
-  readonly variableChanges: Map<VariableId, MutableVariableRecordChange>;
+  readonly tokenChanges: Map<TokenId, MutableTokenRecordChange>;
   readonly changedPaths: Set<string>;
   readonly changedSetIds: Set<string>;
   readonly changedModeIds: Set<string>;
   readonly changedCollectionIds: Set<string>;
   readonly activeModeChanges: Map<string, MutableActiveModeChange>;
   readonly changedSetStatusIds: Set<string>;
-  readonly previewVariableIds: Set<VariableId>;
-  readonly previewOwners: Set<VariablePreviewOwner>;
+  readonly previewTokenIds: Set<TokenId>;
+  readonly previewOwners: Set<TokenPreviewOwner>;
   readonly origins: Set<unknown>;
   baseFontSizeChanged: boolean;
   resolutionContextChanged: boolean;
 }
 
-export type VariableStoreChangeInput = Partial<
+export type TokenStoreChangeInput = Partial<
   Pick<
-    MutableVariableStoreChange,
+    MutableTokenStoreChange,
     'baseFontSizeChanged' | 'resolutionContextChanged'
   >
 > & {
-  readonly variableChanges?: Iterable<MutableVariableRecordChange>;
+  readonly tokenChanges?: Iterable<MutableTokenRecordChange>;
   readonly changedPaths?: Iterable<string>;
   readonly changedSetIds?: Iterable<string>;
   readonly changedModeIds?: Iterable<string>;
   readonly changedCollectionIds?: Iterable<string>;
   readonly activeModeChanges?: Iterable<MutableActiveModeChange>;
   readonly changedSetStatusIds?: Iterable<string>;
-  readonly previewVariableIds?: Iterable<VariableId>;
-  readonly previewOwners?: Iterable<VariablePreviewOwner>;
+  readonly previewTokenIds?: Iterable<TokenId>;
+  readonly previewOwners?: Iterable<TokenPreviewOwner>;
   readonly origins?: Iterable<unknown>;
 };
 
-export type Listener = (change: VariableStoreChange) => void;
+export type Listener = (change: TokenStoreChange) => void;
 
-export function createMutableVariableStoreChange(): MutableVariableStoreChange {
+export function createMutableTokenStoreChange(): MutableTokenStoreChange {
   return {
     canonicalChanged: false,
-    variableChanges: new Map(),
+    tokenChanges: new Map(),
     changedPaths: new Set(),
     changedSetIds: new Set(),
     changedModeIds: new Set(),
     changedCollectionIds: new Set(),
     activeModeChanges: new Map(),
     changedSetStatusIds: new Set(),
-    previewVariableIds: new Set(),
+    previewTokenIds: new Set(),
     previewOwners: new Set(),
     origins: new Set(),
     baseFontSizeChanged: false,
@@ -119,14 +119,14 @@ export function createMutableVariableStoreChange(): MutableVariableStoreChange {
   };
 }
 
-export function mergeVariableStoreChange(
-  target: MutableVariableStoreChange,
-  input: VariableStoreChangeInput,
+export function mergeTokenStoreChange(
+  target: MutableTokenStoreChange,
+  input: TokenStoreChangeInput,
 ): void {
-  for (const change of input.variableChanges ?? []) {
-    const existing = target.variableChanges.get(change.variableId);
+  for (const change of input.tokenChanges ?? []) {
+    const existing = target.tokenChanges.get(change.tokenId);
     if (!existing) {
-      target.variableChanges.set(change.variableId, { ...change });
+      target.tokenChanges.set(change.tokenId, { ...change });
       continue;
     }
     existing.hasCurrent = change.hasCurrent;
@@ -149,23 +149,23 @@ export function mergeVariableStoreChange(
   }
   for (const setId of input.changedSetStatusIds ?? [])
     target.changedSetStatusIds.add(setId);
-  for (const variableId of input.previewVariableIds ?? [])
-    target.previewVariableIds.add(variableId);
+  for (const tokenId of input.previewTokenIds ?? [])
+    target.previewTokenIds.add(tokenId);
   for (const owner of input.previewOwners ?? []) target.previewOwners.add(owner);
   for (const origin of input.origins ?? []) target.origins.add(origin);
   target.baseFontSizeChanged ||= input.baseFontSizeChanged === true;
   target.resolutionContextChanged ||= input.resolutionContextChanged === true;
 }
 
-export function materializeVariableStoreChange(
-  source: MutableVariableStoreChange,
+export function materializeTokenStoreChange(
+  source: MutableTokenStoreChange,
   version: number,
   storeVersion: number,
   affectedPathsFor: (paths: Iterable<string>) => readonly string[],
-): VariableStoreChange {
-  const variableChanges = [...source.variableChanges.values()]
-    .sort((left, right) => compareCodeUnits(left.variableId, right.variableId))
-    .flatMap((change): VariableRecordChange[] => {
+): TokenStoreChange {
+  const tokenChanges = [...source.tokenChanges.values()]
+    .sort((left, right) => compareCodeUnits(left.tokenId, right.tokenId))
+    .flatMap((change): TokenRecordChange[] => {
       if (!change.hadPrevious && !change.hasCurrent) return [];
       const kind = !change.hadPrevious
         ? 'added'
@@ -175,7 +175,7 @@ export function materializeVariableStoreChange(
       return [
         Object.freeze({
           kind,
-          variableId: change.variableId,
+          tokenId: change.tokenId,
           ...(change.previousSetId === undefined
             ? {}
             : { previousSetId: change.previousSetId }),
@@ -188,7 +188,7 @@ export function materializeVariableStoreChange(
   const changedPaths = Object.freeze([...source.changedPaths].sort(compareCodeUnits));
   const activeModeChanges = [...source.activeModeChanges.values()]
     .sort((left, right) => compareCodeUnits(left.collectionId, right.collectionId))
-    .flatMap((change): VariableActiveModeChange[] => {
+    .flatMap((change): TokenActiveModeChange[] => {
       if (!change.hadPrevious && !change.hasCurrent) return [];
       return [
         Object.freeze({
@@ -203,7 +203,7 @@ export function materializeVariableStoreChange(
   return Object.freeze({
     version,
     storeVersion,
-    variableChanges: Object.freeze(variableChanges),
+    tokenChanges: Object.freeze(tokenChanges),
     changedPaths,
     affectedPaths: Object.freeze([...affectedPathsFor(changedPaths)]),
     changedSetIds: Object.freeze([...source.changedSetIds].sort(compareCodeUnits)),
@@ -215,8 +215,8 @@ export function materializeVariableStoreChange(
     changedSetStatusIds: Object.freeze(
       [...source.changedSetStatusIds].sort(compareCodeUnits),
     ),
-    previewVariableIds: Object.freeze(
-      [...source.previewVariableIds].sort(compareCodeUnits),
+    previewTokenIds: Object.freeze(
+      [...source.previewTokenIds].sort(compareCodeUnits),
     ),
     previewOwners: Object.freeze([...source.previewOwners]),
     origins: Object.freeze([...source.origins]),

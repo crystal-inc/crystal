@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import {
-  decodePersistedVariableRecord,
-  PersistedVariableDecodeError,
-  type AnyVariableValue,
-  type VariableType,
+  decodePersistedTokenRecord,
+  PersistedTokenDecodeError,
+  type TokenValue,
+  type TokenType,
 } from '../../src/variables';
 import { rebuildSetShadow } from '../../src/variables/shadow';
 
-const PRIMITIVE_TYPES: readonly VariableType[] = [
+const PRIMITIVE_TYPES: readonly TokenType[] = [
   'color',
   'number',
   'boolean',
@@ -32,7 +32,7 @@ const PRIMITIVE_TYPES: readonly VariableType[] = [
   'other',
 ];
 
-function record(type: VariableType, value: unknown, attach = true): Y.Map<unknown> {
+function record(type: TokenType, value: unknown, attach = true): Y.Map<unknown> {
   const result = new Y.Map<unknown>();
   result.set('path', 'token.path');
   result.set('type', type);
@@ -45,23 +45,23 @@ function record(type: VariableType, value: unknown, attach = true): Y.Map<unknow
   return result;
 }
 
-function decode(type: VariableType, value: unknown) {
-  return decodePersistedVariableRecord(record(type, value), {
+function decode(type: TokenType, value: unknown) {
+  return decodePersistedTokenRecord(record(type, value), {
     setId: 'set',
-    variableId: 'var_id',
+    tokenId: 'var_id',
   });
 }
 
-describe('persisted variable decoder', () => {
+describe('persisted token decoder', () => {
   it('rejects the removed legacy scopes field', () => {
     const yRecord = record('number', { type: 'number', source: '1' });
     yRecord.set('scopes', ['GAP']);
     expect(() =>
-      decodePersistedVariableRecord(yRecord, {
+      decodePersistedTokenRecord(yRecord, {
         setId: 'set',
-        variableId: 'var_id',
+        tokenId: 'var_id',
       }),
-    ).toThrow(PersistedVariableDecodeError);
+    ).toThrow(PersistedTokenDecodeError);
   });
 
   it.each([
@@ -72,11 +72,11 @@ describe('persisted variable decoder', () => {
     const yRecord = record('number', { type: 'number', source: '1' });
     yRecord.set('scopes', [general, other]);
     expect(() =>
-      decodePersistedVariableRecord(yRecord, {
+      decodePersistedTokenRecord(yRecord, {
         setId: 'set',
-        variableId: 'var_id',
+        tokenId: 'var_id',
       }),
-    ).toThrow(PersistedVariableDecodeError);
+    ).toThrow(PersistedTokenDecodeError);
   });
 
   it.each(PRIMITIVE_TYPES)('accepts the declared primitive type %s', (type) => {
@@ -158,7 +158,7 @@ describe('persisted variable decoder', () => {
       { type: 'alpha', value: '0.5', space: 'lch' },
       { type: 'mix', value: '0.5', space: 'p3', color: '#fff' },
     ] as const) {
-      const value: AnyVariableValue = {
+      const value: TokenValue = {
         type: 'color',
         source: '#000',
         modifier,
@@ -168,7 +168,7 @@ describe('persisted variable decoder', () => {
   });
 
   it.each([
-    ['empty id', 'string', { type: 'string', source: 'x' }, { variableId: '' }],
+    ['empty id', 'string', { type: 'string', source: 'x' }, { tokenId: '' }],
     ['non-string path', 'string', { type: 'string', source: 'x' }, { path: 1 }],
     ['unknown record field', 'string', { type: 'string', source: 'x' }, { unknown: true }],
     ['null composite parts', 'boxShadow', { type: 'boxShadow', parts: null }, {}],
@@ -232,13 +232,13 @@ describe('persisted variable decoder', () => {
     ['non-string scopes', 'string', { type: 'string', source: 'x' }, { scopes: ['ok', 1] }],
   ] as const)('rejects %s', (_label, type, value, mutation) => {
     const yRecord = record(type, value);
-    const options = { setId: 'set', variableId: 'var_id' };
-    if ('variableId' in mutation) options.variableId = mutation.variableId;
+    const options = { setId: 'set', tokenId: 'var_id' };
+    if ('tokenId' in mutation) options.tokenId = mutation.tokenId;
     if ('path' in mutation) yRecord.set('path', mutation.path);
     if ('unknown' in mutation) yRecord.set('unknown', mutation.unknown);
     if ('scopes' in mutation) yRecord.set('scopes', mutation.scopes);
-    expect(() => decodePersistedVariableRecord(yRecord, options)).toThrow(
-      PersistedVariableDecodeError,
+    expect(() => decodePersistedTokenRecord(yRecord, options)).toThrow(
+      PersistedTokenDecodeError,
     );
   });
 
@@ -258,7 +258,7 @@ describe('persisted variable decoder', () => {
     } else {
       value = new Y.Map<unknown>();
     }
-    expect(() => decode('string', value)).toThrow(PersistedVariableDecodeError);
+    expect(() => decode('string', value)).toThrow(PersistedTokenDecodeError);
   });
 
   it('exposes a closed frozen typed decode failure without freezing caller input', () => {
@@ -271,10 +271,10 @@ describe('persisted variable decoder', () => {
     }
 
     expect(caught).toMatchObject({
-      name: 'PersistedVariableDecodeError',
-      code: 'InvalidPersistedVariable',
+      name: 'PersistedTokenDecodeError',
+      code: 'InvalidPersistedToken',
       failure: {
-        reason: 'InvalidPersistedVariable',
+        reason: 'InvalidPersistedToken',
         detail: 'unknown value field',
       },
     });
@@ -290,11 +290,11 @@ describe('persisted variable decoder', () => {
     yRecord.set('scopes', new Array<string>(1));
 
     expect(() =>
-      decodePersistedVariableRecord(yRecord, {
+      decodePersistedTokenRecord(yRecord, {
         setId: 'set',
-        variableId: 'var_id',
+        tokenId: 'var_id',
       }),
-    ).toThrow(PersistedVariableDecodeError);
+    ).toThrow(PersistedTokenDecodeError);
   });
 
   it('rejects array accessors without invoking them', () => {
@@ -313,15 +313,15 @@ describe('persisted variable decoder', () => {
     yRecord.set('scopes', scopes);
 
     expect(() =>
-      decodePersistedVariableRecord(yRecord, {
+      decodePersistedTokenRecord(yRecord, {
         setId: 'set',
-        variableId: 'var_id',
+        tokenId: 'var_id',
       }),
-    ).toThrow(PersistedVariableDecodeError);
+    ).toThrow(PersistedTokenDecodeError);
     expect(invocations).toBe(0);
   });
 
-  it('makes VariableStore shadow rebuilding fail closed on malformed canonical tokens', () => {
+  it('makes TokenStore shadow rebuilding fail closed on malformed canonical tokens', () => {
     const doc = new Y.Doc();
     const set = new Y.Map<unknown>();
     set.set('sys:id', 'set');
@@ -331,6 +331,6 @@ describe('persisted variable decoder', () => {
     set.set('tokens', tokens);
     doc.getMap<Y.Map<unknown>>('tokenSets').set('set', set);
 
-    expect(() => rebuildSetShadow(set)).toThrow(PersistedVariableDecodeError);
+    expect(() => rebuildSetShadow(set)).toThrow(PersistedTokenDecodeError);
   });
 });

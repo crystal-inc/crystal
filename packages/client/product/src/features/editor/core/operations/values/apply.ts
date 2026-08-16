@@ -1,24 +1,24 @@
 /**
- * Public API for applying / removing variable bindings on nodes.
+ * Public API for applying / removing token bindings on nodes.
  *
  * One entry per direction:
  *
- *  - `applyVariable(nodeId, variable, opts?)` — bind + write resolved value.
+ *  - `applyToken(nodeId, token, opts?)` — bind + write resolved value.
  *    Auto-routes:
- *      • atomic types → fan-out to `defaultTargetsForVariable` (sizing →
+ *      • atomic types → fan-out to `defaultTargetsForToken` (sizing →
  *        width AND height, borderWidth → every stroke, everything else
  *        a single target), or the explicit `opts.target` (used by the
  *        right-click "Apply as …" menu where the user picked one slot)
  *      • composite types are intentionally rejected here and routed by the
  *        Product hook/public operation through Workspace `setPropertySource`
- *  - `removeVariable(nodeId, variable, opts?)` — inverse. Composite finds
- *    every existing sub-binding of this variable on the node and clears
+ *  - `removeToken(nodeId, token, opts?)` — inverse. Composite finds
+ *    every existing sub-binding of this token on the node and clears
  *    them; atomic clears the default-target binding (or `opts.target`).
  *  - `clearBindingAt(nodeId, target)` — drop the binding at this exact
- *    target without needing to know which variable was bound. Used by the
+ *    target without needing to know which token was bound. Used by the
  *    auto-detach-on-edit hook (the user just typed a new value, kill any
  *    binding that was driving this property).
- *  - `isVariableApplied` / `canApplyVariable` — predicates for toggle UX.
+ *  - `isTokenApplied` / `canApplyToken` — predicates for toggle UX.
  *
  * Wraps the engine's `valueSources` primitives (`writeValueSourceEntries` /
  * `clearValueSourceEntries`), the engine's `resolveAndWriteSource`, and the
@@ -29,15 +29,15 @@ import { requireGraph } from '../../stores/scene';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
   bindingTargetKey,
-  defaultTargetsForVariable,
+  defaultTargetsForToken,
   asPureReference,
   resolveAndWriteSource,
   writeValueSourceEntries,
   clearValueSourceEntry,
   clearValueSourceEntries,
   type BindingTarget,
-  type VariableStore,
-  type VariableType,
+  type TokenStore,
+  type TokenType,
 } from '@repo/engine/variables';
 import {
   compositePropertySourceTargetForToken,
@@ -47,7 +47,7 @@ import { materializeInheritedTargetCollection } from './instanceCollectionOverri
 
 export interface ApplyOptions {
   /**
-   * Override the default target for atomic variable types. Ignored for
+   * Override the default target for atomic token types. Ignored for
    * composite types, which fan out to fixed sub-field targets. Use to
    * surface an "Apply as..." submenu where the user picks a specific
    * fill/stroke/etc. on a node with several.
@@ -55,32 +55,32 @@ export interface ApplyOptions {
   target?: BindingTarget;
 }
 interface ApplyContext {
-  /** Resolves the bound variable's value at apply time. Required so the
+  /** Resolves the bound token's value at apply time. Required so the
    *  initial `transform.width` (etc.) write fires the moment the binding
    *  lands — without it the binding entry exists but the property keeps
    *  its pre-binding value. */
-  variableStore: VariableStore;
+  tokenStore: TokenStore;
 }
 
-interface VariableRef {
+interface TokenRef {
   name: string;
-  type: VariableType;
+  type: TokenType;
 }
 
 /**
- * Find every existing sub-binding on `node` that points at `variablePath`.
+ * Find every existing sub-binding on `node` that points at `tokenPath`.
  * Returns the value-source key strings — feed them straight to
  * `clearValueSourceEntry`.
  *
  * Uniform for all composite types: typography/border/boxShadow legs all
  * carry `subField` on the value-source entry, so the discriminator is "the
- * source is a pure reference to `variablePath` AND has `subField`". Survives
+ * source is a pure reference to `tokenPath` AND has `subField`". Survives
  * node-shape changes after the original apply (e.g. user removed a stroke
  * after binding a border token — the orphan entry still cleans up here).
  */
 function findCompositeSubBindingKeys(
   node: BaseNode,
-  variablePath: string,
+  tokenPath: string,
 ): string[] {
   if (!hasComponent(node, 'valueSources')) return [];
   const keys: string[] = [];
@@ -88,7 +88,7 @@ function findCompositeSubBindingKeys(
     node.components.valueSources.sources,
   )) {
     if (
-      asPureReference(entry.source) === variablePath &&
+      asPureReference(entry.source) === tokenPath &&
       entry.subField !== undefined
     ) {
       keys.push(key);
@@ -98,12 +98,12 @@ function findCompositeSubBindingKeys(
 }
 
 /**
- * Bind + write the variable. Returns `true` when something was actually
+ * Bind + write the token. Returns `true` when something was actually
  * bound, `false` when no compatible target exists on this node.
  */
-export function applyVariable(
+export function applyToken(
   nodeId: string,
-  variable: VariableRef,
+  token: TokenRef,
   ctx: ApplyContext,
   options?: ApplyOptions,
 ): boolean {
@@ -111,13 +111,13 @@ export function applyVariable(
   const node = graph.getNode(nodeId);
   if (!node) return false;
 
-  // A binding to a variable is the entry whose source is the pure braced
-  // reference to the variable's path.
-  const source = `{${variable.name}}`;
-  const context = ctx.variableStore.getFlatContext();
-  const baseFontSize = ctx.variableStore.getBaseFontSize();
+  // A binding to a token is the entry whose source is the pure braced
+  // reference to the token's path.
+  const source = `{${token.name}}`;
+  const context = ctx.tokenStore.getFlatContext();
+  const baseFontSize = ctx.tokenStore.getBaseFontSize();
 
-  if (compositePropertySourceTargetForToken(variable.type) !== null)
+  if (compositePropertySourceTargetForToken(token.type) !== null)
     return false;
 
   // Atomic. Without an explicit `target` the apply fans out to every
@@ -126,12 +126,12 @@ export function applyVariable(
   // selection and bind that single slot.
   const targets = options?.target
     ? [options.target]
-    : defaultTargetsForVariable(node, variable.type);
+    : defaultTargetsForToken(node, token.type);
   if (targets.length === 0) return false;
 
   // An inheriting instance owns no collection, so there is no fill / stroke /
   // effect item for the binding to land on: the entry would be written and the
-  // value silently dropped, leaving a variable pill on a row that never changes
+  // value silently dropped, leaving a token pill on a row that never changes
   // colour. Binding IS an edit, so unlike a no-op numeric commit this
   // materialization stays.
   for (const target of targets) {
@@ -151,21 +151,21 @@ export function applyVariable(
 }
 
 /**
- * Inverse of `applyVariable`. For composite, clears every existing
- * sub-binding of this variable on the node. For atomic, removes the
+ * Inverse of `applyToken`. For composite, clears every existing
+ * sub-binding of this token on the node. For atomic, removes the
  * default-target binding (or `options.target` if provided).
  */
-export function removeVariable(
+export function removeToken(
   nodeId: string,
-  variable: VariableRef,
+  token: TokenRef,
   options?: ApplyOptions,
 ): boolean {
   const graph = requireGraph();
   const node = graph.getNode(nodeId);
   if (!node) return false;
 
-  if (compositePropertySourceTargetForToken(variable.type) !== null) {
-    const keys = findCompositeSubBindingKeys(node, variable.name);
+  if (compositePropertySourceTargetForToken(token.type) !== null) {
+    const keys = findCompositeSubBindingKeys(node, token.name);
     if (keys.length === 0) return false;
     clearValueSourceEntries(graph, nodeId, keys);
     return true;
@@ -173,17 +173,17 @@ export function removeVariable(
 
   // Multi-default atomic types (sizing → W+H, borderWidth → every stroke)
   // need every default target's entry cleared in one batch — clearing
-  // only the first would leave the variable applied to the rest.
+  // only the first would leave the token applied to the rest.
   const targets = options?.target
     ? [options.target]
-    : defaultTargetsForVariable(node, variable.type);
+    : defaultTargetsForToken(node, token.type);
   if (targets.length === 0) return false;
   clearValueSourceEntries(graph, nodeId, targets.map(bindingTargetKey));
   return true;
 }
 
 /**
- * Drop the value-source entry at this target without needing variable info.
+ * Drop the value-source entry at this target without needing token info.
  * Used by the auto-detach-on-edit flow where the user typed a new value and
  * we kill whatever binding was driving the property.
  */
@@ -194,46 +194,46 @@ export function clearBindingAt(nodeId: string, target: BindingTarget): void {
 
 /**
  * Predicate: does this node have a target shape that can carry this
- * variable? For composite, the plan must be non-empty (e.g. typography
+ * token? For composite, the plan must be non-empty (e.g. typography
  * needs a text node, border needs a stroke). For atomic, a default
  * target (or explicit override) must exist.
  *
- * Returns `false` for nodes where `applyVariable` would also return
+ * Returns `false` for nodes where `applyToken` would also return
  * `false`. Used by toggle UX to filter the selection before computing
  * "all already bound".
  */
-export function canApplyVariable(
+export function canApplyToken(
   nodeId: string,
-  variable: VariableRef,
+  token: TokenRef,
   options?: ApplyOptions,
 ): boolean {
   const graph = requireGraph();
   const node = graph.getNode(nodeId);
   if (!node) return false;
 
-  const compositeTarget = compositePropertySourceTargetForToken(variable.type);
+  const compositeTarget = compositePropertySourceTargetForToken(token.type);
   if (compositeTarget !== null) {
     return nodeAcceptsCompositePropertySource(node, compositeTarget);
   }
 
   if (options?.target) return true;
-  return defaultTargetsForVariable(node, variable.type).length > 0;
+  return defaultTargetsForToken(node, token.type).length > 0;
 }
 
 /**
- * Predicate used by toggle UX: would `removeVariable` undo a complete
- * prior `applyVariable`? For composite, every leg the current plan
- * produces must already be bound to this variable. For atomic, the
- * default target (or explicit one) must be bound to this variable.
+ * Predicate used by toggle UX: would `removeToken` undo a complete
+ * prior `applyToken`? For composite, every leg the current plan
+ * produces must already be bound to this token. For atomic, the
+ * default target (or explicit one) must be bound to this token.
  *
- * Returns `false` when the node can't carry the variable at all (no plan
+ * Returns `false` when the node can't carry the token at all (no plan
  * legs / no default target) — caller should pre-filter via
- * `canApplyVariable` and treat `false` here as "skipped" rather than
+ * `canApplyToken` and treat `false` here as "skipped" rather than
  * "already bound".
  */
-export function isVariableApplied(
+export function isTokenApplied(
   nodeId: string,
-  variable: VariableRef,
+  token: TokenRef,
   options?: ApplyOptions,
 ): boolean {
   const graph = requireGraph();
@@ -244,20 +244,20 @@ export function isVariableApplied(
   const boundTo = (key: string): boolean => {
     const entry = sources[key];
     return (
-      entry !== undefined && asPureReference(entry.source) === variable.name
+      entry !== undefined && asPureReference(entry.source) === token.name
     );
   };
 
-  if (compositePropertySourceTargetForToken(variable.type) !== null) {
-    return findCompositeSubBindingKeys(node, variable.name).length > 0;
+  if (compositePropertySourceTargetForToken(token.type) !== null) {
+    return findCompositeSubBindingKeys(node, token.name).length > 0;
   }
 
   // Multi-default atomic: ALL fan-out targets must be bound for the toggle
-  // to consider the variable "applied" (otherwise click again should bind
+  // to consider the token "applied" (otherwise click again should bind
   // the missing slot, not unbind the present one).
   const targets = options?.target
     ? [options.target]
-    : defaultTargetsForVariable(node, variable.type);
+    : defaultTargetsForToken(node, token.type);
   if (targets.length === 0) return false;
   return targets.every((target) => boundTo(bindingTargetKey(target)));
 }

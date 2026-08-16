@@ -1,5 +1,5 @@
 export {
-  resolveVariableValue,
+  resolveTokenValue,
   resolveFromContext,
   resolvePrimitiveSourceLiteral,
   resolvePrimitiveSourceLiteralResult,
@@ -7,18 +7,18 @@ export {
   resolvedValueToParsedLiteral,
 } from './references';
 export type {
-  VariableResolutionMemo,
-  VariableResolutionMemoEntry,
+  TokenResolutionMemo,
+  TokenResolutionMemoEntry,
 } from './references';
-export { resolveCompositeVariableValue } from './composite';
+export { resolveCompositeTokenValue } from './composite';
 export { evaluateExpression } from './expression';
 export { applyColorModifier, applyColorModifierDirect } from './modifier';
 export { makeEvalContext } from './context';
-export { asVariableResolutionContext } from './context';
+export { asTokenResolutionContext } from './context';
 export { isResolved } from './types';
 export type {
   ResolutionResult,
-  VariableResolutionContext,
-  VariableResolutionContextInput,
-  VariableResolutionLookup,
+  TokenResolutionContext,
+  TokenResolutionContextInput,
+  TokenResolutionLookup,
 } from './types';

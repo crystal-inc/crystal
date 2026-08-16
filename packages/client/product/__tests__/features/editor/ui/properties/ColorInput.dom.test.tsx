@@ -59,7 +59,7 @@ vi.mock('@/features/editor/core/workspace/useLiveEditSession', () => ({
 }));
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
   useWorkspaceDoc: () => ({
-    variableStore: { getResolutionContext: () => ({}) },
+    tokenStore: { getResolutionContext: () => ({}) },
     getImage: () => fixture.imageBytes,
   }),
 }));
@@ -67,7 +67,7 @@ vi.mock('@/features/editor/core/stores/scene', () => ({
   useSceneNode: () => fixture.node,
 }));
 vi.mock('@/features/editor/core/values/hooks', () => ({
-  useVariablePicker: () => ({
+  useTokenPicker: () => ({
     binding: fixture.binding,
     anchorRect: null,
     openPicker: vi.fn(),
@@ -156,10 +156,10 @@ vi.mock('@/features/editor/ui/values/color/ColorAdvancedSection', () => ({
   ColorAdvancedSection: () => null,
 }));
 vi.mock('@/features/editor/ui/values/binding/VariableBindingPill', () => ({
-  VariableBindingPill: () => null,
+  TokenBindingPill: () => null,
 }));
 vi.mock('@/features/variables/picker/components/VariablePicker', () => ({
-  VariablePicker: () => null,
+  TokenPicker: () => null,
 }));
 
 import { ColorInput } from '@/features/editor/ui/properties/inputs/ColorInput';

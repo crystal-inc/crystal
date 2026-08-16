@@ -26,12 +26,12 @@ describe('NativeSceneNodeComponentsSnapshot', () => {
     expectTypeOf<
       keyof Omit<NativeSceneNodeComponentsSnapshot, 'themeOverrides'>
     >().toEqualTypeOf<
-      keyof Omit<NodeComponents, 'variableModeOverrides'>
+      keyof Omit<NodeComponents, 'themeOverrides'>
     >();
     expectTypeOf<
       NativeSceneNodeComponentsSnapshot['themeOverrides']
     >().toEqualTypeOf<
-      NativeSceneReadonly<NodeComponents['variableModeOverrides']>
+      NativeSceneReadonly<NodeComponents['themeOverrides']>
     >();
   });
 

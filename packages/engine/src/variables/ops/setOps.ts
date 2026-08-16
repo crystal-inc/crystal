@@ -1,7 +1,7 @@
 /**
- * Variable-set CRUD ops for `VariableStore` — create / update / remove /
+ * Token-set CRUD ops for `TokenStore` — create / update / remove /
  * reorder a set, plus the manual per-set status override. Free functions over
- * `VariableStoreInternals`; the facade keeps thin public delegators. Also holds
+ * `TokenStoreInternals`; the facade keeps thin public delegators. Also holds
  * the two set-scoped helpers (`lastSetIndex`, `findSetNameConflict`) shared with
  * the import path.
  */
@@ -11,46 +11,46 @@ import {
   assertMatchingIdentityString,
   assertOptionalMatchingIdentityString,
   assertValidIdentityString,
-  VariableDataValidationError,
+  TokenDataValidationError,
   validateSetName,
-  validateVariablePath,
+  validateTokenPath,
 } from '../validation';
-import type { TokenSetStatus, Variable, VariableId, VariableSet } from '../types';
-import { VariableSetPreparationError } from '../types';
+import type { TokenSetStatus, Token, TokenId, TokenSet } from '../types';
+import { TokenSetPreparationError } from '../types';
 import type {
   NameConflictFailure,
-  VariableSetCreateResult,
-  VariableSetReorderResult,
-  VariableSetUpdateResult,
+  TokenSetCreateResult,
+  TokenSetReorderResult,
+  TokenSetUpdateResult,
 } from '../conflicts';
 import {
   freezeResult,
   invalidNameFailure,
-  variableNameConflictFailure,
+  tokenNameConflictFailure,
 } from '../variableStoreHelpers';
 import { indexAfter, sortedEntriesBySysIndex } from '../../crdt/FractionalIndex';
 import {
   MODE_SELECTED_SETS,
-  SET_VARIABLES,
+  SET_TOKENS,
   SYS_ID,
   SYS_INDEX,
   SYS_NAME,
   SYS_VERSION,
 } from '../keys';
 import {
-  buildVariableYMap,
+  buildTokenYMap,
   encodeTokenSetStatuses,
   writeSetStatuses,
 } from '../setState';
 import {
-  preparePersistedVariableRecord,
-  type PreparedPersistedVariableRecord,
+  preparePersistedTokenRecord,
+  type PreparedPersistedTokenRecord,
 } from '../persistedVariable';
 import { isTokenSetStatus } from '../preparedEntities';
 import { transact } from '../../crdt/transact';
 import type { NameOwnershipIndex } from '../NameOwnershipIndex';
-import type { VariableStoreInternals } from '../variableStoreInternals';
-import { getTokenSetStatus, getVariableLocation } from '../queries';
+import type { TokenStoreInternals } from '../variableStoreInternals';
+import { getTokenSetStatus, getTokenLocation } from '../queries';
 
 export function lastSetIndex(ySets: Y.Map<Y.Map<unknown>>): string | null {
   const entries = sortedEntriesBySysIndex(ySets);
@@ -62,12 +62,12 @@ export function findSetNameConflict(
   ownershipIndex: NameOwnershipIndex,
   name: string,
   exceptId: string,
-): NameConflictFailure<'VariableSetNameConflict'> | undefined {
+): NameConflictFailure<'TokenSetNameConflict'> | undefined {
   const conflictingIds = ownershipIndex.getSetNameOwners(name).filter((id) => id !== exceptId);
   return conflictingIds.length > 0
     ? freezeResult({
         ok: false as const,
-        reason: 'VariableSetNameConflict' as const,
+        reason: 'TokenSetNameConflict' as const,
         conflictingIds,
       })
     : undefined;
@@ -89,13 +89,13 @@ export interface AddSetOptions {
 }
 
 export function addSet(
-  internals: VariableStoreInternals,
-  set: VariableSet,
+  internals: TokenStoreInternals,
+  set: TokenSet,
   options: AddSetOptions = {},
-): VariableSetCreateResult {
+): TokenSetCreateResult {
   assertValidIdentityString(set.id, 'sets.id');
   if (options.status !== undefined && !isTokenSetStatus(options.status)) {
-    throw new VariableDataValidationError({
+    throw new TokenDataValidationError({
       reason: 'InvalidRelation',
       field: 'setStatuses.status',
       value: String(options.status),
@@ -106,44 +106,44 @@ export function addSet(
   if (validName) return validName;
   const setConflict = findSetNameConflict(internals.ownershipIndex, set.name, set.id);
   if (setConflict) return setConflict;
-  const preparedVariables: Array<readonly [VariableId, PreparedPersistedVariableRecord]> = [];
-  const idsByPath = new Map<string, VariableId[]>();
-  for (const [variableId, variable] of Object.entries(set.variables)) {
-    assertValidIdentityString(variableId, 'variable.recordId');
-    assertMatchingIdentityString(variable.id, variableId, 'variable.id');
-    assertOptionalMatchingIdentityString(variable.setId, set.id, 'variable.setId');
-    const path = variable.path;
+  const preparedTokens: Array<readonly [TokenId, PreparedPersistedTokenRecord]> = [];
+  const idsByPath = new Map<string, TokenId[]>();
+  for (const [tokenId, token] of Object.entries(set.tokens)) {
+    assertValidIdentityString(tokenId, 'token.recordId');
+    assertMatchingIdentityString(token.id, tokenId, 'token.id');
+    assertOptionalMatchingIdentityString(token.setId, set.id, 'token.setId');
+    const path = token.path;
     if (typeof path !== 'string') {
-      throw new VariableSetPreparationError({
-        reason: 'VariablePathMissing',
+      throw new TokenSetPreparationError({
+        reason: 'TokenPathMissing',
         setId: set.id,
-        variableId,
+        tokenId,
       });
     }
-    const validPath = invalidNameFailure(validateVariablePath(path));
+    const validPath = invalidNameFailure(validateTokenPath(path));
     if (validPath) return validPath;
-    if (getVariableLocation(internals, variable.id).kind !== 'Missing') {
-      throw new VariableSetPreparationError({
+    if (getTokenLocation(internals, token.id).kind !== 'Missing') {
+      throw new TokenSetPreparationError({
         reason: 'IdentityAlreadyLive',
         setId: set.id,
-        variableId,
+        tokenId,
       });
     }
     const pathIds = idsByPath.get(path) ?? [];
-    pathIds.push(variable.id);
+    pathIds.push(token.id);
     idsByPath.set(path, pathIds);
-    const prepared = preparePersistedVariableRecord(
-      variable as Variable & {
-        readonly id: VariableId;
+    const prepared = preparePersistedTokenRecord(
+      token as Token & {
+        readonly id: TokenId;
         readonly path: string;
       },
       set.id,
     );
-    preparedVariables.push([prepared.id, prepared]);
+    preparedTokens.push([prepared.id, prepared]);
   }
-  for (const variableIds of idsByPath.values()) {
-    if (variableIds.length > 1) {
-      return variableNameConflictFailure(variableIds);
+  for (const tokenIds of idsByPath.values()) {
+    if (tokenIds.length > 1) {
+      return tokenNameConflictFailure(tokenIds);
     }
   }
   const yMap = new Y.Map<unknown>();
@@ -152,10 +152,10 @@ export function addSet(
   yMap.set(SYS_VERSION, 1);
   yMap.set(SYS_INDEX, indexAfter(lastSetIndex(internals.ySets)));
   const yVars = new Y.Map<Y.Map<unknown>>();
-  for (const [variableId, variable] of preparedVariables) {
-    yVars.set(variableId, buildVariableYMap(variable));
+  for (const [tokenId, token] of preparedTokens) {
+    yVars.set(tokenId, buildTokenYMap(token));
   }
-  yMap.set(SET_VARIABLES, yVars);
+  yMap.set(SET_TOKENS, yVars);
   transact(internals.ydoc, internals.origin, () => {
     internals.ySets.set(set.id, yMap);
     if (options.status !== undefined) {
@@ -166,10 +166,10 @@ export function addSet(
 }
 
 export function updateSet(
-  internals: VariableStoreInternals,
+  internals: TokenStoreInternals,
   id: string,
-  partial: Partial<Omit<VariableSet, 'id'>>,
-): VariableSetUpdateResult {
+  partial: Partial<Omit<TokenSet, 'id'>>,
+): TokenSetUpdateResult {
   assertValidIdentityString(id, 'sets.id');
   const current = internals.setStates.get(id);
   if (!current) return freezeResult({ ok: false, reason: 'Missing' });
@@ -189,7 +189,7 @@ export function updateSet(
   return freezeResult({ ok: true, setId: id });
 }
 
-export function removeSet(internals: VariableStoreInternals, id: string): void {
+export function removeSet(internals: TokenStoreInternals, id: string): void {
   assertValidIdentityString(id, 'sets.id');
   transact(internals.ydoc, internals.origin, () => {
     for (const [themeId, theme] of internals.getModeShadow()) {
@@ -209,9 +209,9 @@ export function removeSet(internals: VariableStoreInternals, id: string): void {
 }
 
 export function reorderSets(
-  internals: VariableStoreInternals,
+  internals: TokenStoreInternals,
   newOrder: readonly string[],
-): VariableSetReorderResult {
+): TokenSetReorderResult {
   for (const id of newOrder) assertValidIdentityString(id, 'sets.order');
   const seen = new Set<string>();
   const duplicateIds: string[] = [];
@@ -244,13 +244,13 @@ export function reorderSets(
 }
 
 export function setTokenSetStatus(
-  internals: VariableStoreInternals,
+  internals: TokenStoreInternals,
   id: string,
   status: TokenSetStatus,
 ): void {
   assertValidIdentityString(id, 'setStatuses.setId');
   if (!isTokenSetStatus(status)) {
-    throw new VariableDataValidationError({
+    throw new TokenDataValidationError({
       reason: 'InvalidRelation',
       field: 'setStatuses.status',
       value: String(status),

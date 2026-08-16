@@ -28,7 +28,7 @@ import type {
   NodeLockInput,
   CreateComponentInput,
   CreateInstanceInput,
-  ApplyVariableInput,
+  ApplyTokenInput,
   ClearBindingInput,
   ConvertNodeTypeInput,
   RemoveNodeInput,
@@ -54,16 +54,16 @@ import type {
   EditComponentPropertyInput,
   DeleteComponentPropertyInput,
   SetComponentPropertyRefInput,
-  CreateVariableSetInput,
-  SetVariableInput,
-  RemoveVariableInput,
-  RenameVariableInput,
-  CreateVariableCollectionInput,
-  AddVariableModeInput,
-  SetActiveVariableModeInput,
+  CreateTokenSetInput,
+  SetTokenInput,
+  RemoveTokenInput,
+  RenameTokenInput,
+  CreateThemeGroupInput,
+  AddThemeInput,
+  SetActiveThemeInput,
 } from '../operations';
 import type { UserId } from '@repo/workspace';
-import type { VariableId } from '@repo/engine/variables';
+import type { TokenId } from '@repo/engine/variables';
 
 // ── Subscriptions ───────────────────────────────────────────────
 export interface SubscriptionOptions { signal?: AbortSignal }
@@ -82,7 +82,7 @@ export interface SelectionChangedEvent { kind: 'selectionChanged'; selectedIds: 
 export interface ViewportChangedEvent { kind: 'viewportChanged'; viewport: { x: number; y: number; scale: number } }
 export interface ToolChangedEvent { kind: 'toolChanged'; tool: { activeTool: string; activeSubTool: string | null } }
 export interface PageChangedEvent { kind: 'pageChanged'; activePageId: string }
-export interface VariableChangedEvent { kind: 'variableChanged'; setId: string; path: string; changeType: 'added' | 'changed' | 'removed' }
+export interface TokenChangedEvent { kind: 'tokenChanged'; setId: string; path: string; changeType: 'added' | 'changed' | 'removed' }
 export interface RemoteAwarenessEvent { kind: 'awareness'; userId: UserId; key: string; value: unknown }
 
 export interface WorkspaceEvents {
@@ -93,7 +93,7 @@ export interface WorkspaceEvents {
   viewportChanged(opts?: SubscriptionOptions): AsyncIterable<ViewportChangedEvent>;
   toolChanged(opts?: SubscriptionOptions): AsyncIterable<ToolChangedEvent>;
   pageChanged(opts?: SubscriptionOptions): AsyncIterable<PageChangedEvent>;
-  variableChanged(opts?: SubscriptionOptions): AsyncIterable<VariableChangedEvent>;
+  tokenChanged(opts?: SubscriptionOptions): AsyncIterable<TokenChangedEvent>;
   awareness(keyPattern: string, opts?: SubscriptionOptions): AsyncIterable<RemoteAwarenessEvent>;
 }
 
@@ -102,7 +102,7 @@ export interface SceneSnapshot {
   nodes: ReadonlyMap<NodeId, BaseNode>;
   rootIds: readonly NodeId[];
 }
-export interface VariableView { variableId: VariableId; setId: string; path: string; name: string; type: string; value: unknown }
+export interface TokenView { tokenId: TokenId; setId: string; path: string; name: string; type: string; value: unknown }
 export interface ModeView { id: string; collectionId: string; name: string }
 export interface PageMeta { id: string; name: string }
 export interface WorkspaceMeta { workspaceId: string; workspaceName: string; baseFontSize: number }
@@ -129,8 +129,8 @@ export interface WorkspaceReads {
    * node doesn't exist.
    */
   getRenderedBounds(id: NodeId): Promise<Bounds | null>;
-  getVariables(setId?: string): Promise<VariableView[]>;
-  getVariable(setId: string, path: string): Promise<VariableView | null>;
+  getTokens(setId?: string): Promise<TokenView[]>;
+  getToken(setId: string, path: string): Promise<TokenView | null>;
   getModes(): Promise<ModeView[]>;
   getActiveModes(): Promise<Record<string, string>>;
   getSelection(): Promise<NodeId[]>;
@@ -200,8 +200,8 @@ export interface WorkspaceActions {
   editComponentProperty(input: EditComponentPropertyInput): Promise<OperationResult>;
   deleteComponentProperty(input: DeleteComponentPropertyInput): Promise<OperationResult>;
   setComponentPropertyRef(input: SetComponentPropertyRefInput): Promise<OperationResult>;
-  applyVariable(input: ApplyVariableInput): Promise<OperationResult>;
-  clearVariableBinding(input: ClearBindingInput): Promise<OperationResult>;
+  applyToken(input: ApplyTokenInput): Promise<OperationResult>;
+  clearTokenBinding(input: ClearBindingInput): Promise<OperationResult>;
   unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>>;
   convertNodeType(input: ConvertNodeTypeInput): Promise<OperationResult>;
   removeNode(input: RemoveNodeInput): Promise<OperationResult>;
@@ -222,13 +222,13 @@ export interface WorkspaceActions {
   applyParagraphAttr(input: ApplyParagraphAttrInput): Promise<OperationResult>;
   applyListKind(input: ApplyListKindInput): Promise<OperationResult>;
   wrapVariantInComponentSet(input: WrapVariantInComponentSetInput): Promise<OperationResult<{ setId: NodeId }>>;
-  createVariableSet(input: CreateVariableSetInput): Promise<OperationResult>;
-  setVariable(input: SetVariableInput): Promise<OperationResult>;
-  removeVariable(input: RemoveVariableInput): Promise<OperationResult>;
-  renameVariable(input: RenameVariableInput): Promise<OperationResult>;
-  createVariableCollection(input: CreateVariableCollectionInput): Promise<OperationResult>;
-  addVariableMode(input: AddVariableModeInput): Promise<OperationResult>;
-  setActiveVariableMode(input: SetActiveVariableModeInput): Promise<OperationResult>;
+  createTokenSet(input: CreateTokenSetInput): Promise<OperationResult>;
+  setToken(input: SetTokenInput): Promise<OperationResult>;
+  removeToken(input: RemoveTokenInput): Promise<OperationResult>;
+  renameToken(input: RenameTokenInput): Promise<OperationResult>;
+  createThemeGroup(input: CreateThemeGroupInput): Promise<OperationResult>;
+  addTheme(input: AddThemeInput): Promise<OperationResult>;
+  setActiveTheme(input: SetActiveThemeInput): Promise<OperationResult>;
   dispatch(op: Operation): Promise<OperationResult>;
 }
 

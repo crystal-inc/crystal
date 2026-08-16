@@ -1,44 +1,44 @@
 /**
- * Derive a flat list of tree nodes from variable paths within a single type.
+ * Derive a flat list of tree nodes from token paths within a single type.
  * Splits each path on `.`. Synthetic folder nodes are inserted for missing
- * parents (e.g. `color.primary` when no literal `color.primary` variable
+ * parents (e.g. `color.primary` when no literal `color.primary` token
  * exists but `color.primary.500` does).
  *
  * Returns a depth-first flat list — each entry knows its `level` for
  * rendering indentation. Mirrors `setsTree.ts` but for dot-paths.
  */
 
-import type { Variable, VariableId } from '@repo/engine/variables';
+import type { Token, TokenId } from '@repo/engine/variables';
 
-export interface VariablesTreeLeaf {
+export interface TokensTreeLeaf {
   kind: 'leaf';
   path: string;
-  variableId: VariableId;
-  variable: Variable;
+  tokenId: TokenId;
+  token: Token;
   label: string;
   level: number;
   parentPath: string;
 }
 
-export interface VariablesTreeFolder {
+export interface TokensTreeFolder {
   kind: 'folder';
   path: string;
   label: string;
   level: number;
 }
 
-export type VariablesTreeNode = VariablesTreeLeaf | VariablesTreeFolder;
+export type TokensTreeNode = TokensTreeLeaf | TokensTreeFolder;
 
-export function buildVariablesTree(
-  entries: Array<[VariableId, string, Variable]>,
-): VariablesTreeNode[] {
-  const out: VariablesTreeNode[] = [];
+export function buildTokensTree(
+  entries: Array<[TokenId, string, Token]>,
+): TokensTreeNode[] {
+  const out: TokensTreeNode[] = [];
   const seenFolders = new Set<string>();
 
-  for (const [variableId, path, variable] of entries) {
+  for (const [tokenId, path, token] of entries) {
     const segments = path.split('.').filter((s) => s.length > 0);
     if (segments.length === 0) {
-      out.push({ kind: 'leaf', variableId, path, variable, label: path, level: 0, parentPath: '' });
+      out.push({ kind: 'leaf', tokenId, path, token, label: path, level: 0, parentPath: '' });
       continue;
     }
 
@@ -59,9 +59,9 @@ export function buildVariablesTree(
     const parentPath = segments.slice(0, segments.length - 1).join('.');
     out.push({
       kind: 'leaf',
-      variableId,
+      tokenId,
       path,
-      variable,
+      token,
       label: leafLabel,
       level: segments.length - 1,
       parentPath,

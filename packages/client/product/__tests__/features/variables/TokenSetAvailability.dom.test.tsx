@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
 import { useState } from 'react';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
+import { TokenPicker } from '@/features/variables/picker/components/VariablePicker';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
 import { renderWithDoc } from '../../_test-utils';
 import { addTestSet } from '../../_variableTestUtils';
 
 function seedStatuses(doc: WorkspaceDoc) {
-  for (const [id, name, variables, status] of [
+  for (const [id, name, tokens, status] of [
     [
       'enabled',
       'Enabled',
@@ -40,12 +40,12 @@ function seedStatuses(doc: WorkspaceDoc) {
       'disabled',
     ],
   ] as const) {
-    addTestSet(doc.variableStore, {
+    addTestSet(doc.tokenStore, {
       id,
       name,
-      variables,
+      tokens,
     });
-    doc.variableStore.setTokenSetStatus(id, status);
+    doc.tokenStore.setTokenSetStatus(id, status);
   }
 }
 
@@ -65,7 +65,7 @@ function AutocompleteHarness() {
       onTextChange={setText}
       onCommit={() => {}}
       compatibleTypes={['sizing']}
-      variableType='sizing'
+      tokenType='sizing'
       ariaLabel='Token source'
     />
   );
@@ -79,7 +79,7 @@ function PropertyAutocompleteHarness() {
       onTextChange={setText}
       onCommit={() => {}}
       compatibleTypes={['sizing']}
-      variableType='sizing'
+      tokenType='sizing'
       directBindingOnly
       ariaLabel='Property source'
     />
@@ -91,7 +91,7 @@ describe('Token Set status availability', () => {
 
   it('offers only enabled Tokens in the direct Property picker', async () => {
     await renderWithDoc(
-      <VariablePicker
+      <TokenPicker
         target={{ kind: 'transform', field: 'width' }}
         anchorRect={new DOMRect(0, 0, 100, 20)}
         onBind={vi.fn()}
@@ -123,13 +123,13 @@ describe('Token Set status availability', () => {
     expect(screen.getAllByText('cascade.token')).toHaveLength(1);
     expect(screen.queryByText('shadowed.token')).toBeNull();
     expect(screen.queryByText('disabled.token')).toBeNull();
-    expect([...doc.variableStore.getFlatContext().keys()]).toEqual([
+    expect([...doc.tokenStore.getFlatContext().keys()]).toEqual([
       'enabled.token',
       'cascade.token',
       'shadowed.token',
       'reference.token',
     ]);
-    expect([...doc.variableStore.getEnabledPaths()]).toEqual(['enabled.token']);
+    expect([...doc.tokenStore.getEnabledPaths()]).toEqual(['enabled.token']);
   });
 
   it('offers only enabled winners in direct Property autocomplete', async () => {
