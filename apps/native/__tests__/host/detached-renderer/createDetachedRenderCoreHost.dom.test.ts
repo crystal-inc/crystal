@@ -1,9 +1,9 @@
 import type { SceneGraph } from '@repo/engine/scene';
 import { createExportReportBuilder, vectorOutcome } from '@repo/engine/export';
 import {
-  createAsyncRenderCoreExportChannel,
+  createExportChannel,
+  type ExportTransport,
   type FrozenSceneResourceSourceV1,
-  type RenderCoreAsyncExport,
   type SceneRasterizerRegisterResourcesInputV1,
   type SceneRasterizerViewportV1,
 } from '@repo/renderer';
@@ -157,7 +157,7 @@ function setup(options: SetupOptions = {}) {
       }),
     ),
   };
-  const nativeExports: RenderCoreAsyncExport[] = [];
+  const nativeExports: ExportTransport[] = [];
   let nextSession = 1;
   const fallback = async (command: string): Promise<unknown> => {
     switch (command) {
@@ -243,10 +243,9 @@ function setup(options: SetupOptions = {}) {
   };
 }
 
-// Keep the production async-channel construction in the behavioral path while
-// still capturing its private native transport for the PDF-null assertion.
-const createDetachedRenderCoreHostNativeExportChannel =
-  createAsyncRenderCoreExportChannel;
+// Keep the production channel construction in the behavioral path while still
+// capturing the session's own transport for the PDF-stays-off-IPC assertion.
+const createDetachedRenderCoreHostNativeExportChannel = createExportChannel;
 
 async function readySession(fakes = setup()) {
   const session = await fakes.factory.createSession(
@@ -827,9 +826,15 @@ describe('createDetachedRenderCoreHostNative', () => {
     const exportCount = exported.calls.filter(
       ([command]) => command === DETACHED_RENDERER_COMMANDS.exportNode,
     ).length;
+    // A PDF request is declined by the session's own transport, so it never
+    // reaches the IPC surface.
     await expect(
-      exported.nativeExports[0]!.exportNodePdf(11, true),
-    ).resolves.toBeNull();
+      exported.nativeExports[0]!.submit({
+        kind: 'pdf',
+        nodeId: 11,
+        contentsOnly: true,
+      }).result,
+    ).resolves.toEqual({ kind: 'rejected' });
     expect(
       exported.calls.filter(
         ([command]) => command === DETACHED_RENDERER_COMMANDS.exportNode,

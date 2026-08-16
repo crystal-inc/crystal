@@ -6,11 +6,13 @@ import type {
   ExportResult,
 } from '@repo/engine/export';
 import {
-  createAsyncRenderCoreExportChannel,
+  createExportChannel,
   type ExportChannel,
   type ExportNodeIdResolver,
   type ExportNodeOptions,
-  type RenderCoreAsyncExport,
+  type ExportRequest,
+  type ExportTicket,
+  type ExportTransport,
   type SceneRasterizerApplySnapshotInputV1,
   type SceneRasterizerApplySnapshotResultV1,
   type SceneRasterizerHostFactoryV1,
@@ -70,7 +72,7 @@ export interface DetachedRenderCoreHostNativeDependencies {
     localScene: unknown,
   ) => DetachedSerializer;
   readonly createExportChannel: (
-    host: RenderCoreAsyncExport,
+    transport: ExportTransport,
     resolveId: ExportNodeIdResolver,
   ) => ExportChannel;
   readonly createPngComposer: () => DetachedPngComposer;
@@ -84,8 +86,8 @@ const defaultDependencies: DetachedRenderCoreHostNativeDependencies = {
   createLocalScene: (graph) => new LocalScene(graph),
   createSerializer: (graph, localScene) =>
     new DeltaSerializerV2(graph, localScene as LocalScene),
-  createExportChannel: (host, resolveId) =>
-    createAsyncRenderCoreExportChannel(host, resolveId),
+  createExportChannel: (transport, resolveId) =>
+    createExportChannel(transport, resolveId),
   createPngComposer: () => createDetachedPngComposer(),
   now: () => performance.now(),
 };
@@ -732,30 +734,56 @@ export function createDetachedRenderCoreHostNative(
       };
 
       let typedExportChannel: ExportChannel | null = null;
-      const nativeExport: RenderCoreAsyncExport = Object.freeze({
-        async exportNode(
-          id: number,
-          scale: number,
-          format: number,
-          quality: number,
-          contentsOnly: boolean,
-        ) {
-          const raw = await dependencies.invoke(
-            DETACHED_RENDERER_COMMANDS.exportNode,
-            buildExportRequest({
-              sessionId,
+      /**
+       * The detached session's export path as an `ExportTransport`.
+       *
+       * A detached export is ONE round-trip IPC call, so a ticket here is just
+       * that promise with an id attached. Cancellation is deliberately inert:
+       * the session-level abort path (`lifetime.abort()` + `ensureOwnedCleanup`)
+       * is what actually stops a running detached render, and a per-ticket
+       * cancel that only dropped the promise would report "cancelled" while the
+       * render thread kept working.
+       */
+      let nextExportTicketId = 0;
+      const exportTransport: ExportTransport = Object.freeze({
+        submit(request: ExportRequest): ExportTicket {
+          const id = (nextExportTicketId += 1);
+          if (request.kind !== 'node') {
+            // A detached session rasterizes one selected root; PDF and region
+            // exports are not part of that contract. Declining here keeps them
+            // OFF the IPC surface rather than sending a request the Rust side
+            // has no command for.
+            return {
               id,
-              scale,
-              format,
-              quality,
-              contentsOnly,
-            }),
-          );
-          return parseDetachedExportResponse(raw);
+              result: Promise.resolve({ kind: 'rejected' as const }),
+              cancel: () => undefined,
+            };
+          }
+          const result = dependencies
+            .invoke(
+              DETACHED_RENDERER_COMMANDS.exportNode,
+              buildExportRequest({
+                sessionId,
+                id: request.nodeId,
+                scale: request.scale,
+                format: request.format,
+                quality: request.quality,
+                contentsOnly: request.contentsOnly,
+              }),
+            )
+            .then((raw) => {
+              const bytes = parseDetachedExportResponse(raw);
+              return bytes === null
+                ? ({ kind: 'rejected' } as const)
+                : ({ kind: 'completed', bytes } as const);
+            })
+            .catch((error: unknown) => ({
+              kind: 'failed' as const,
+              detail: error instanceof Error ? error.message : String(error),
+            }));
+          return { id, result, cancel: () => undefined };
         },
-        async exportNodePdf() {
-          return null;
-        },
+        dispose: () => undefined,
       });
 
       const exportNode = async function (
@@ -769,7 +797,10 @@ export function createDetachedRenderCoreHostNative(
           );
         }
         assertCaptureReady();
-        if (options.signal) assertSignal(options.signal);
+        // An abort signal lives on the raster half of the options union only;
+        // the PDF shape has none, and this path rejects non-png below anyway.
+        const abortSignal = options.format === 'pdf' ? undefined : options.signal;
+        if (abortSignal) assertSignal(abortSignal);
         const viewport = appliedViewport!;
         const geometry = retainedGeometry.get(rootId);
         if (!geometry || !selectedRootIds.includes(rootId)) {
@@ -815,8 +846,15 @@ export function createDetachedRenderCoreHostNative(
         options.signal?.addEventListener('abort', onAbort, { once: true });
         try {
           typedExportChannel ??= dependencies.createExportChannel(
-            nativeExport,
-            (candidateRootId) => serializer?.internedId(candidateRootId),
+            exportTransport,
+            (candidateRootId) => {
+              const internedId = serializer?.internedId(candidateRootId);
+              if (internedId === undefined) return undefined;
+              // The serializer IS the generation: it holds the interning table
+              // the id came from, so a new one means the ids the channel is
+              // holding no longer refer to what it thinks they do.
+              return { id: internedId, generation: serializer };
+            },
           );
           const result = await Promise.resolve(
             typedExportChannel.exportNode(rootId, {
