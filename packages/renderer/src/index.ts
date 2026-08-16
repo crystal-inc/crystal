@@ -130,6 +130,10 @@ export {
 export {
   createRenderCoreExportChannel,
   createStubExportChannel,
+  // Composes a channel over ANY `ExportTransport`. A host whose export is not
+  // one of the two bundled transports (the detached native session, whose
+  // export is a single round-trip IPC call) builds its own and pairs it here.
+  createExportChannel,
   NativeExportTransport,
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
