@@ -78,7 +78,7 @@ export interface AddSetOptions {
   /**
    * The new Set's manual status fallback, seeded as part of creating it.
    *
-   * Deliberately only available AT CREATION. `setSetStatus``setTokenSetStatus` clears every active
+   * Deliberately only available AT CREATION. `setTokenSetStatus` clears every active
    * Theme, because asserting a manual status is exactly the act of saying the
    * document no longer derives statuses from a Theme — so a general
    * "set the status without clearing" would be a way to bypass that rule on an

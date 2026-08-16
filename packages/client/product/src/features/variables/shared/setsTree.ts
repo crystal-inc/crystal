@@ -9,7 +9,6 @@
  * Tree ORDER follows the input order: leaves keep their original position;
  * folder headers appear immediately above the first leaf that needs them.
  */
-import type { SelectNode, SelectGroup } from '@repo/ui-kit/inputs/Select';
 
 export interface SetsTreeLeaf {
   kind: 'leaf';
@@ -68,45 +67,4 @@ export function buildSetsTree(
   }
 
   return out;
-}
-
-/**
- * Build a NESTED option tree for the custom `<Select>` from set names — the
- * same `/`-splitting convention as `buildSetsTree` (the manager's sidebar tree),
- * shaped as `SelectNode[]` with arbitrarily deep groups (a native `<select>`
- * caps at one `<optgroup>` level; the custom Select doesn't). A set named
- * `a/b/c` nests under groups `a` → `b`, leaf labelled `c`. Input order is
- * preserved; a shared prefix reuses its group. A set literally named like a
- * folder (`colors` alongside `colors/light`) becomes a sibling leaf of that
- * group — mirroring `buildSetsTree`.
- */
-export function buildSetSelectTree(
-  sets: readonly { id: string; name: string }[],
-): SelectNode[] {
-  const root: SelectNode[] = [];
-  const groups = new Map<string, SelectGroup>();
-
-  const childrenOf = (parentPath: string): SelectNode[] =>
-    parentPath === '' ? root : (groups.get(parentPath)?.options ?? root);
-
-  for (const set of sets) {
-    const segments = set.name.split('/').filter((s) => s.length > 0);
-    if (segments.length === 0) {
-      root.push({ value: set.id, label: set.name });
-      continue;
-    }
-    // Create a group for each ancestor folder (parents before children).
-    for (let depth = 0; depth < segments.length - 1; depth++) {
-      const path = segments.slice(0, depth + 1).join('/');
-      if (!groups.has(path)) {
-        const group: SelectGroup = { label: segments[depth]!, options: [] };
-        groups.set(path, group);
-        childrenOf(segments.slice(0, depth).join('/')).push(group);
-      }
-    }
-    const parentPath = segments.slice(0, segments.length - 1).join('/');
-    childrenOf(parentPath).push({ value: set.id, label: segments[segments.length - 1]! });
-  }
-
-  return root;
 }
