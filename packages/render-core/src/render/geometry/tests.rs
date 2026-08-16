@@ -632,12 +632,18 @@ fn every_radial_input_independently_changes_the_pure_silhouette() {
     // Each source of radial geometry must be visible in the pure path result.
     // A cache key that splits without a silhouette change is accidental churn;
     // a silhouette change without a key split would be stale-cache corruption.
+    //
+    // The radius is deliberately well under this star's corner budget. Smoothing
+    // is spent out of whatever budget the arc itself leaves over, so a corner
+    // already clamped to its share of the adjacent edges absorbs the smoothing
+    // entirely — at radius 8 these spikes are saturated and the slider stops
+    // moving the silhouette, which is the clamp working, not the key failing.
     let base = Shape {
         id: 1,
         kind: Kind::Star,
         w: 200.0,
         h: 120.0,
-        corner_radius: [8.0; 4],
+        corner_radius: [4.0; 4],
         corner_smoothing: 0.6,
         radial: Some(RadialShapeData {
             point_count: 8,
@@ -906,7 +912,7 @@ fn radial_cutover_matches_committed_path_lod_corpus_within_m11_tolerance() {
             );
             if threshold == super::radial_benchmark::LOW_ZOOM_THRESHOLD {
                 match reference.name.as_str() {
-                    "lod-rounded-49-points-98-anchors" | "lod-rounded-50-points-100-anchors" => {
+                    "lod-rounded-24-points-96-anchors" | "lod-rounded-25-points-100-anchors" => {
                         assert_eq!(
                             old.count_points(),
                             full_old.count_points(),
@@ -914,7 +920,7 @@ fn radial_cutover_matches_committed_path_lod_corpus_within_m11_tolerance() {
                             reference.name
                         )
                     }
-                    "lod-rounded-51-points-102-anchors" => assert!(
+                    "lod-rounded-26-points-104-anchors" => assert!(
                         old.count_points() < full_old.count_points(),
                         "{} must cross the LOD gate and simplify",
                         reference.name

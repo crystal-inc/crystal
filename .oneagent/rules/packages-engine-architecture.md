@@ -116,6 +116,9 @@ src/
 │                                     (canonicalization / hashing: `canonicalJsonStringify` +
 │                                      `hashCanonicalJsonValue` from `@repo/shared`)
 ├── geometry/, layout/, paths/, snapping/
+│   └── cornerKernel.ts    — the ONE rounded / smoothed corner construction,
+│                            at any interior angle, shared by rectangles and
+│                            radial shapes (see "The corner kernel" below)
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
 ├── testing.ts             — createTestNode, createStandaloneSceneGraph, createStandaloneVariableStore
 └── index.ts               — barrel (re-exports the subpath exports)
@@ -609,6 +612,57 @@ Do not confuse it with its neighbour `overlapsFrame(item, frame, threshold)`,
 which answers a DROP-TARGET question from axis-aligned bounds and a ratio.
 
 `getNodeWorldCorners` maps all four committed local corners directly through `nodeWorldAffine`, preserving the complete ancestor composition, including the axis magnitudes introduced by nested skews. `getNodeRotatedVisualBounds` takes the AABB of those corners and inflates it uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`, so committed bounds remain exact under the full affine. `getWorldTransform` and the renderer's compatibility `EffectiveWorldTransform` expose only position, rotation, and skew; secondary chrome that rebuilds geometry from that projection can still omit composed axis scale and should use the committed or effective world-corner APIs when exact geometry matters.
+
+### The corner kernel (`@repo/engine/geometry`)
+
+`cornerKernel.ts` is the ONE construction of a rounded or smoothed corner in the
+product. A rectangle and a polygon dragged to the same corner smoothing get the
+same corner out of it, because there is nowhere else for either of them to get
+one — the rectangle places its points at the box corners, the radial shape
+places them on an ellipse, and both then hand their ring to this.
+
+```ts
+roundedCornerVertices({ previous, corner, next, radius, smoothing, budget });
+roundContourCorners(points, radii, smoothing); // the whole closed ring
+cornerSetbackDemand(previous, corner, next, radius); // what a corner wants
+```
+
+A corner is two edges meeting at an interior angle `α`, turning by `θ = π − α`.
+Rounding lays a circle of radius `r` tangent to both edges, which puts each
+contact point a setback of `r / tan(α/2)` back along its edge and gives the arc
+between them a sweep of exactly `θ`. Smoothing spends part of that sweep on a
+pair of zero-curvature transitions instead — `arcMeasure = θ · (1 − smoothing)`,
+the remainder split evenly into a tilt at each end, with the corner reaching
+`1 + smoothing` setbacks along each edge to make room. At `smoothing = 0` the
+corner IS the tangent arc and emits two anchors; partial smoothing emits four
+(onset, the arc's two ends, outset); full smoothing emits three, the arc having
+closed to a single apex.
+
+The construction is stated in terms of `α` throughout, so a hexagon's 120°
+corner and a star's spike are the same corner as a rectangle's, drawn at their
+own angles. It replaces a right-angle-only squircle on one side and, on the
+other, a cruder radial approximation that drew the plain arc with its Bézier
+handles LENGTHENED by `1 + smoothing`; that approximation is gone.
+
+**Radii clamp to the corner's budget.** A corner may consume at most its own
+share of each edge it sits on, and the two corners of an edge split it in
+proportion to what they ask for. A radius past that share is genuinely reduced
+to it, so neighbouring corners meet at most exactly and no corner is ever drawn
+past the edge it sits on — a heavily rounded rectangle becomes a clean capsule.
+Whatever budget the arc leaves over is what the smoothing can afford, so a
+corner already at its limit draws a plain arc however far the slider is pushed.
+
+Degenerate corners — a zero-length edge, collinear neighbours, a collapsed
+spike, no radius, no budget — stay sharp rather than producing invalid geometry.
+
+The kernel is pure, total and deterministic, with no engine state and no scene
+lookups, so it can be transcribed rather than reinterpreted. Its Rust twin lives
+in `render-core`'s `render/geometry/radial.rs` and is pinned against it by the
+shared corpus in `__tests__/geometry/radialShapeParity.test.ts`.
+
+Do not confuse it with `borderGeometry.ts`, which builds a rectangle's per-side
+STROKE ring from elliptical corner radii and signed insets — a different job,
+with no smoothing in it.
 
 ### SpatialIndex (`@repo/engine/geometry`)
 

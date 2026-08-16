@@ -103,6 +103,12 @@ export {
   type RectCornerRadii,
 } from './borderGeometry';
 export {
+  roundedCornerVertices,
+  roundContourCorners,
+  cornerSetbackDemand,
+  type CornerSpec,
+} from './cornerKernel';
+export {
   radialShapePoints,
   buildRadialContour,
   RADIAL_MIN_POINT_COUNT,
