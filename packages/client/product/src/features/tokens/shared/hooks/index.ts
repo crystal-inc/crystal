@@ -1,4 +1,4 @@
-export { useModeOverrides } from './useModeOverrides';
+export { useThemeOverrides } from './useThemeOverrides';
 export { useUsageIndex, useUsageCount } from './useUsageCount';
 export { useApplyToken, type ApplyResult } from './useApplyToken';
 export { useTokenListActions, type UseTokenListActions } from './useTokenListActions';

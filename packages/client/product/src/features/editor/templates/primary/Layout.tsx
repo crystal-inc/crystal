@@ -43,7 +43,7 @@ import {
   RequireWorkspacePreviewRuntime,
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
-import { ModeSwitcher } from '@/features/tokens/mode-switcher/components/ModeSwitcher';
+import { ThemeSwitcher } from '@/features/tokens/theme-switcher/components/ThemeSwitcher';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
@@ -271,7 +271,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                             <TopBarPages />
                           </div>
                         </div>
-                        <ModeSwitcher />
+                        <ThemeSwitcher />
                         {/* Trailing cluster, sized to the properties-panel column so
                           it lines up with the inspector below. Play closes the bar. */}
                         <div

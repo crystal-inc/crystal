@@ -11,8 +11,8 @@ export function computeSetCoverage(
   modes: ReadonlyMap<string, Theme>,
 ): Map<string, { covered: number; total: number }> {
   const participatingSetIds = new Set<string>();
-  for (const modeId of collection.themeIds) {
-    const mode = modes.get(modeId);
+  for (const themeId of collection.themeIds) {
+    const mode = modes.get(themeId);
     if (!mode) continue;
     for (const sc of mode.sets) {
       if (sc.status !== 'disabled') participatingSetIds.add(sc.setId);

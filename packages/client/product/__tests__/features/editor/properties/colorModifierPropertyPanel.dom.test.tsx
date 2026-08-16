@@ -37,7 +37,7 @@ import { FillInputs } from '@/features/editor/ui/properties/sections/FillInputs'
 import { renderWithDoc } from '../../../_test-utils';
 
 const SET_ID = 'colors';
-const VAR_PATH = 'brand';
+const TOKEN_PATH = 'brand';
 const VAR_ID = parseTokenId('var_brand');
 // A mid blue so darken/mix produce a clearly different RGBA.
 const BRAND_HEX = '#3366ccff';
@@ -62,8 +62,8 @@ async function setupBoundFill(): Promise<Seeded> {
           [VAR_ID]: {
             id: VAR_ID,
             setId: SET_ID,
-            path: VAR_PATH,
-            name: VAR_PATH,
+            path: TOKEN_PATH,
+            name: TOKEN_PATH,
             type: 'color',
             value: { type: 'color', source: BRAND_HEX },
           },
@@ -88,7 +88,7 @@ async function setupBoundFill(): Promise<Seeded> {
   await doc.atomic('Bind token', () => {
     applyToken(
       rect.id,
-      { name: VAR_PATH, type: 'color' },
+      { name: TOKEN_PATH, type: 'color' },
       { tokenStore: doc.tokenStore },
       {
         target: { kind: 'fill', fillKey, field: 'paint' },
@@ -362,7 +362,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
 
   it('routes Document Colors through the canonical bound-color detach path', async () => {
     const s = await setupBoundFill();
-    expect(readFillEntry(s)?.source).toBe(`{${VAR_PATH}}`);
+    expect(readFillEntry(s)?.source).toBe(`{${TOKEN_PATH}}`);
     setCurrentLocalScene(new LocalScene(s.doc.getPages()[0]!.sceneGraph));
 
     await openColorPicker(s);
@@ -528,7 +528,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
     await s.user.keyboard('{Enter}');
 
     const entry = readFillEntry(s);
-    expect(entry?.source).toBe(`{${VAR_PATH}}`);
+    expect(entry?.source).toBe(`{${TOKEN_PATH}}`);
     expect(entry?.modifier).toEqual<ColorModifier>({
       type: 'darken',
       value: '0.3',
@@ -554,7 +554,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
     await s.user.click(screen.getByRole('button', { name: 'Remove' }));
 
     const entry = readFillEntry(s);
-    expect(entry?.source).toBe(`{${VAR_PATH}}`); // binding preserved
+    expect(entry?.source).toBe(`{${TOKEN_PATH}}`); // binding preserved
     expect(entry?.modifier).toBeUndefined();
     expect(luma(readFillPaint(s))).toBeCloseTo(baseLuma, 5);
   });

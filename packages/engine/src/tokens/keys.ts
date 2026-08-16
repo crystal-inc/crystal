@@ -16,16 +16,16 @@ export const SET_TOKENS = 'tokens';
 
 // --- Token (inside a Token Set's `tokens` map, keyed by stable TokenId) ---
 
-export const VAR_PATH = 'path';
-export const VAR_TYPE = 'type';
-export const VAR_DESCRIPTION = 'description';
-export const VAR_VALUE = 'value';
+export const TOKEN_PATH = 'path';
+export const TOKEN_TYPE = 'type';
+export const TOKEN_DESCRIPTION = 'description';
+export const TOKEN_VALUE = 'value';
 
-// --- Mode ---
+// --- Theme ---
 
-export const MODE_GROUP = 'themeGroupId';
-export const MODE_SELECTED_SETS = 'tokenSetStatuses';
+export const THEME_GROUP_ID = 'themeGroupId';
+export const THEME_SET_STATUSES = 'tokenSetStatuses';
 
 // --- Collection ---
 
-export const COLLECTION_MODE_IDS = 'themeIds';
+export const THEME_GROUP_THEME_IDS = 'themeIds';

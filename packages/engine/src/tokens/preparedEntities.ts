@@ -13,20 +13,20 @@ export function isTokenSetStatus(value: unknown): value is TokenSetStatus {
  * import, and CRDT shadow materialization. It validates before cloning and
  * never freezes or aliases caller-owned records.
  */
-export function prepareTheme(mode: Theme): Theme {
-  assertValidIdentityString(mode.id, 'modes.id');
-  if (!Array.isArray(mode.sets)) {
+export function prepareTheme(theme: Theme): Theme {
+  assertValidIdentityString(theme.id, 'modes.id');
+  if (!Array.isArray(theme.sets)) {
     throw new TokenDataValidationError({
       reason: 'InvalidRelation',
       field: 'theme.sets',
-      value: String(mode.sets),
+      value: String(theme.sets),
     });
   }
 
   const sets: ThemeSetConfig[] = [];
   const seenSetIds = new Set<string>();
-  for (let index = 0; index < mode.sets.length; index += 1) {
-    const selected = mode.sets[index] as ThemeSetConfig | null | undefined;
+  for (let index = 0; index < theme.sets.length; index += 1) {
+    const selected = theme.sets[index] as ThemeSetConfig | null | undefined;
     if (selected === null || typeof selected !== 'object' || Array.isArray(selected)) {
       throw new TokenDataValidationError({
         reason: 'InvalidRelation',
@@ -54,40 +54,40 @@ export function prepareTheme(mode: Theme): Theme {
   }
 
   return deepFreeze({
-    id: mode.id,
-    name: mode.name,
-    groupId: mode.groupId,
+    id: theme.id,
+    name: theme.name,
+    groupId: theme.groupId,
     sets,
   });
 }
 
-export function prepareThemeGroup(collection: ThemeGroup): ThemeGroup {
-  assertValidIdentityString(collection.id, 'collections.id');
-  if (!Array.isArray(collection.themeIds)) {
+export function prepareThemeGroup(group: ThemeGroup): ThemeGroup {
+  assertValidIdentityString(group.id, 'collections.id');
+  if (!Array.isArray(group.themeIds)) {
     throw new TokenDataValidationError({
       reason: 'InvalidRelation',
-      field: 'collection.themeIds',
-      value: String(collection.themeIds),
+      field: 'group.themeIds',
+      value: String(group.themeIds),
     });
   }
   const themeIds: string[] = [];
   const seen = new Set<string>();
-  for (let index = 0; index < collection.themeIds.length; index += 1) {
-    const modeId = collection.themeIds[index];
-    assertValidIdentityString(modeId, `collection.themeIds[${index}]`);
-    if (seen.has(modeId)) {
+  for (let index = 0; index < group.themeIds.length; index += 1) {
+    const themeId = group.themeIds[index];
+    assertValidIdentityString(themeId, `group.themeIds[${index}]`);
+    if (seen.has(themeId)) {
       throw new TokenDataValidationError({
         reason: 'DuplicateReference',
-        field: 'collection.themeIds',
-        value: modeId,
+        field: 'group.themeIds',
+        value: themeId,
       });
     }
-    seen.add(modeId);
-    themeIds.push(modeId);
+    seen.add(themeId);
+    themeIds.push(themeId);
   }
   return deepFreeze({
-    id: collection.id,
-    name: collection.name,
+    id: group.id,
+    name: group.name,
     themeIds,
   });
 }

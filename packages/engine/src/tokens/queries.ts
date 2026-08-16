@@ -129,9 +129,9 @@ export function getTokenYMap(
 export function getTokenSetStatus(internals: TokenStoreInternals, id: string): TokenSetStatus {
   const themed = deriveActiveThemeSetStatuses(
     internals.setStates.keys(),
-    internals.getActiveModesShadow().entries(),
-    (themeId) => internals.getModeShadow().get(themeId),
-    (groupId) => internals.getCollectionShadow().get(groupId),
+    internals.getActiveThemesShadow().entries(),
+    (themeId) => internals.getThemeShadow().get(themeId),
+    (groupId) => internals.getThemeGroupShadow().get(groupId),
   );
   if (themed) return themed.get(id) ?? 'disabled';
   return getManualTokenSetStatus(internals, id);

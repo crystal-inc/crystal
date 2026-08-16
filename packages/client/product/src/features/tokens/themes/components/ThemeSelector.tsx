@@ -7,13 +7,13 @@ import {
   useTokenActions,
 } from '@/features/editor/core/tokens';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
-import { ManageModesModal } from './ManageModesModal';
+import { ManageThemesModal } from './ManageThemesModal';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
-export function ModeSelector() {
-  const modes = useThemes();
-  const collections = useThemeGroups();
-  const activeModes = useActiveThemes();
+export function ThemeSelector() {
+  const themes = useThemes();
+  const themeGroups = useThemeGroups();
+  const activeThemes = useActiveThemes();
   const { selectTheme, unselectTheme } = useTokenActions();
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -28,7 +28,7 @@ export function ModeSelector() {
     role: 'listbox',
   });
 
-  if (collections.size === 0) {
+  if (themeGroups.size === 0) {
     return (
       <>
         <button
@@ -38,16 +38,16 @@ export function ModeSelector() {
         >
           + Theme
         </button>
-        <ManageModesModal open={manageOpen} onClose={() => setManageOpen(false)} />
+        <ManageThemesModal open={manageOpen} onClose={() => setManageOpen(false)} />
       </>
     );
   }
 
-  // Build active mode label
+  // Build active theme label
   const activeNames: string[] = [];
-  for (const [, modeId] of activeModes) {
-    const mode = modes.get(modeId);
-    if (mode) activeNames.push(mode.name);
+  for (const [, themeId] of activeThemes) {
+    const theme = themes.get(themeId);
+    if (theme) activeNames.push(theme.name);
   }
   const label = activeNames.length > 0 ? activeNames.join(', ') : 'No theme';
 
@@ -67,28 +67,28 @@ export function ModeSelector() {
         {dropdownOpen && (
           <FloatingPortal>
           <div ref={setFloating} {...getFloatingProps()} style={floatingStyles} className="w-48 rounded-lg bg-[var(--glass-bg)] border border-[var(--glass-border)] shadow-lg backdrop-blur-[var(--glass-blur)] z-10 py-1">
-            {[...collections.values()].map((collection) => (
-              <div key={collection.id}>
+            {[...themeGroups.values()].map((group) => (
+              <div key={group.id}>
                 <div className="px-3 pt-2 pb-1 text-caption font-medium text-[var(--foreground-muted)]">
-                  {collection.name}
+                  {group.name}
                 </div>
-                {collection.themeIds.map((modeId) => {
-                  const mode = modes.get(modeId);
-                  if (!mode) return null;
-                  const isActive = activeModes.get(collection.id) === modeId;
+                {group.themeIds.map((themeId) => {
+                  const theme = themes.get(themeId);
+                  if (!theme) return null;
+                  const isActive = activeThemes.get(group.id) === themeId;
                   return (
                     <button
                       type="button"
-                      key={modeId}
+                      key={themeId}
                       className={`w-full text-left px-3 py-1 text-label transition-colors ${
                         isActive
                           ? 'text-[var(--foreground)] bg-[var(--surface-hover)]'
                           : 'text-[var(--foreground)] hover:bg-[var(--surface-hover)]'
                       }`}
                       onClick={() => {
-                        // Click the ACTIVE mode → deselect. Click another → switch.
-                        // Dropdown stays open — multiple collections may each
-                        // need a mode pick in one session.
+                        // Click the ACTIVE theme → deselect. Click another → switch.
+                        // Dropdown stays open — multiple themeGroups may each
+                        // need a theme pick in one session.
                         // Reported like every other Token/Theme command — a
                         // bare floating promise here was an unhandled
                         // rejection with no feedback.
@@ -96,14 +96,14 @@ export function ModeSelector() {
                           isActive ? 'clear the Theme' : 'switch Theme',
                           () =>
                             isActive
-                              ? unselectTheme(collection.id)
-                              : selectTheme(collection.id, modeId),
+                              ? unselectTheme(group.id)
+                              : selectTheme(group.id, themeId),
                         );
                       }}
                       title={isActive ? 'Click again to deselect' : undefined}
                     >
                       {isActive && <span className="mr-1">✓</span>}
-                      {mode.name}
+                      {theme.name}
                     </button>
                   );
                 })}
@@ -128,7 +128,7 @@ export function ModeSelector() {
         )}
       </div>
 
-      <ManageModesModal open={manageOpen} onClose={() => setManageOpen(false)} />
+      <ManageThemesModal open={manageOpen} onClose={() => setManageOpen(false)} />
     </>
   );
 }

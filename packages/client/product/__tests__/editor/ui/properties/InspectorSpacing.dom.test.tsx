@@ -9,15 +9,15 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { EffectsInputs } from '@/features/editor/ui/properties/sections/EffectsInputs';
-import { ModeOverrideSection } from '@/features/editor/ui/properties/sections/ModeOverrideSection';
+import { ThemeOverrideSection } from '@/features/editor/ui/properties/sections/ThemeOverrideSection';
 
 vi.mock('@/features/tokens/shared/hooks', () => ({
-  useModeOverrides: () => ({
+  useThemeOverrides: () => ({
     overrides: {},
-    collections: new Map([
-      ['theme', { id: 'theme', name: 'Theme', themeIds: ['light'] }],
+    themeGroups: new Map([
+      ['scheme', { id: 'scheme', name: 'Scheme', themeIds: ['light'] }],
     ]),
-    modes: new Map([['light', { id: 'light', name: 'Light' }]]),
+    themes: new Map([['light', { id: 'light', name: 'Light', groupId: 'scheme', sets: [] }]]),
     setOverride: vi.fn(),
   }),
 }));
@@ -78,10 +78,10 @@ describe('inspector product spacing', () => {
     expect(stack!.classList.contains('pt-1.5')).toBe(false);
   });
 
-  it('does not duplicate the Section body inset in Mode Overrides', () => {
-    render(<ModeOverrideSection nodeId='node' />);
+  it('does not duplicate the Section body inset in Theme Overrides', () => {
+    render(<ThemeOverrideSection nodeId='node' />);
     const header = screen.getByRole('button', {
-      name: 'Mode Overrides',
+      name: 'Theme Overrides',
     }).parentElement;
     const body = header?.nextElementSibling;
     const stack = body?.firstElementChild;
@@ -91,7 +91,7 @@ describe('inspector product spacing', () => {
     expect(stack!.classList.contains('pb-2')).toBe(false);
     expect(stack!.classList.contains('gap-1.5')).toBe(true);
     expect(
-      screen.getByText('Theme').classList.contains('text-editor-label-muted'),
+      screen.getByText('Scheme').classList.contains('text-editor-label-muted'),
     ).toBe(true);
   });
 

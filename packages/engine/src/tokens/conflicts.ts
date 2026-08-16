@@ -58,9 +58,9 @@ export interface NameConflictFailure<
 type TokenSetWriteSuccess = { readonly ok: true; readonly setId: string };
 type ThemeGroupWriteSuccess = {
   readonly ok: true;
-  readonly collectionId: string;
+  readonly themeGroupId: string;
 };
-type ThemeWriteSuccess = { readonly ok: true; readonly modeId: string };
+type ThemeWriteSuccess = { readonly ok: true; readonly themeId: string };
 
 export type TokenSetCreateResult =
   | TokenSetWriteSuccess
@@ -137,7 +137,7 @@ export function deriveNameConflicts(
 ): readonly TokenNameConflictState[] {
   const index = new NameOwnershipIndex();
   index.rebuildSets(source.sets);
-  index.rebuildModes(source.modes);
-  index.rebuildCollections(source.collections);
+  index.rebuildThemes(source.modes);
+  index.rebuildThemeGroups(source.collections);
   return index.getConflicts();
 }

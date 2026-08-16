@@ -762,8 +762,8 @@ describe('deterministic conflict derivation', () => {
     };
     const index = new NameOwnershipIndex();
     index.rebuildSets(source.sets);
-    index.rebuildCollections(source.collections);
-    index.rebuildModes(source.modes);
+    index.rebuildThemeGroups(source.collections);
+    index.rebuildThemes(source.modes);
 
     expect(index.getConflicts()).toEqual(deriveNameConflicts(source));
     expect(new Set(index.getConflicts().map(({ kind }) => kind))).toEqual(
@@ -844,8 +844,8 @@ describe('deterministic conflict derivation', () => {
           const source: TokenConflictSource = { sets, collections, modes };
           const index = new NameOwnershipIndex();
           index.rebuildSets(sets);
-          index.rebuildCollections(collections);
-          index.rebuildModes(modes);
+          index.rebuildThemeGroups(collections);
+          index.rebuildThemes(modes);
           let aaPath = 'same';
           let aaSetName = 'Same set';
           let collectionName = 'Same collection';
@@ -884,19 +884,19 @@ describe('deterministic conflict derivation', () => {
               const previous = collections.get('collection-a')!;
               collectionName =
                 collectionName === 'Same collection' ? 'Unique collection' : 'Same collection';
-              const collection = {
+              const themeGroup = {
                 ...previous,
                 name: collectionName,
               };
-              collections.set('collection-a', collection);
-              index.applyCollectionChanges([{ id: 'collection-a', previous, collection }]);
+              collections.set('collection-a', themeGroup);
+              index.applyThemeGroupChanges([{ id: 'collection-a', previous, themeGroup }]);
             } else {
               modeGroup = modeGroup === 'z' ? 'aaa' : 'z';
               for (const id of ['mode-b', 'mode-c']) {
                 const previous = modes.get(id)!;
-                const mode = { ...previous, group: modeGroup };
-                modes.set(id, mode);
-                index.applyModeChanges([{ id, previous, mode }]);
+                const theme = { ...previous, groupId: modeGroup };
+                modes.set(id, theme);
+                index.applyThemeChanges([{ id, previous, theme }]);
               }
             }
             expect(index.getConflicts()).toEqual(deriveNameConflicts(source));

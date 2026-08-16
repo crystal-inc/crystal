@@ -4,35 +4,35 @@ import { useOrderedSets } from '@/features/editor/core/tokens';
 import { STATUS_CYCLE, STATUS_ICON } from '../../shared/constants';
 import { buildSetsTree } from '../../shared/setsTree';
 
-interface ModeEditFormProps {
-  mode?: Theme;
-  /** The name of the Theme Group that owns `mode`, resolved from its id. */
-  modeCollectionName?: string;
-  defaultCollectionName?: string;
-  existingCollectionNames: string[];
+interface ThemeEditFormProps {
+  theme?: Theme;
+  /** The name of the Theme Group that owns `theme`, resolved from its id. */
+  themeGroupName?: string;
+  defaultGroupName?: string;
+  existingGroupNames: string[];
   coverage?: Map<string, { covered: number; total: number }>;
-  onSave: (name: string, collectionName: string, selectedSets: ThemeSetConfig[]) => void;
+  onSave: (name: string, groupName: string, selectedSets: ThemeSetConfig[]) => void;
   onCancel: () => void;
 }
 
 const INDENT_BASE = 4;
 const INDENT_STEP = 12;
 
-export function ModeEditForm({ mode, modeCollectionName, defaultCollectionName, existingCollectionNames, coverage, onSave, onCancel }: ModeEditFormProps) {
+export function ThemeEditForm({ theme, themeGroupName, defaultGroupName, existingGroupNames, coverage, onSave, onCancel }: ThemeEditFormProps) {
   const orderedSets = useOrderedSets();
 
-  const [name, setName] = useState(mode?.name ?? '');
-  const [collectionName, setCollectionName] = useState(
-    modeCollectionName ?? defaultCollectionName ?? '',
+  const [name, setName] = useState(theme?.name ?? '');
+  const [groupName, setGroupName] = useState(
+    themeGroupName ?? defaultGroupName ?? '',
   );
-  // Status-per-set map seeded from the mode being edited. Sets missing from
-  // the mode (created after the mode, or never configured) default to
+  // Status-per-set map seeded from the theme being edited. Sets missing from
+  // the theme (created after the theme, or never configured) default to
   // 'disabled' on read. This keeps the edit form current with the live set
-  // list instead of frozen at mode-creation time.
+  // list instead of frozen at theme-creation time.
   const [statuses, setStatuses] = useState<Map<string, ThemeSetConfig['status']>>(() => {
     const map = new Map<string, ThemeSetConfig['status']>();
-    if (mode) {
-      for (const cfg of mode.sets) map.set(cfg.setId, cfg.status);
+    if (theme) {
+      for (const cfg of theme.sets) map.set(cfg.setId, cfg.status);
     }
     return map;
   });
@@ -53,15 +53,15 @@ export function ModeEditForm({ mode, modeCollectionName, defaultCollectionName, 
   }
 
   function handleSubmit() {
-    if (!name.trim() || !collectionName.trim()) return;
+    if (!name.trim() || !groupName.trim()) return;
     const selectedSets: ThemeSetConfig[] = orderedSets.map((s) => ({
       setId: s.id,
       status: statuses.get(s.id) ?? 'disabled',
     }));
-    onSave(name, collectionName, selectedSets);
+    onSave(name, groupName, selectedSets);
   }
 
-  const datalistId = 'mode-collection-names';
+  const datalistId = 'theme-group-names';
 
   return (
     <div className="border-t border-[var(--panel-separator)] px-4 py-3 flex flex-col gap-3">
@@ -74,15 +74,15 @@ export function ModeEditForm({ mode, modeCollectionName, defaultCollectionName, 
             <span className="text-label text-[var(--foreground-muted)]">Theme Group</span>
             <input
               className="h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-              value={collectionName}
-              onChange={(e) => setCollectionName(e.target.value)}
+              value={groupName}
+              onChange={(e) => setGroupName(e.target.value)}
               placeholder="e.g. Color"
               list={datalistId}
               autoFocus
             />
           </label>
           <datalist id={datalistId}>
-            {existingCollectionNames.map((g) => (
+            {existingGroupNames.map((g) => (
               <option key={g} value={g} />
             ))}
           </datalist>
@@ -156,7 +156,7 @@ export function ModeEditForm({ mode, modeCollectionName, defaultCollectionName, 
           type="button"
           className="h-7 px-3 rounded-md text-label bg-[var(--foreground)] text-[var(--panel-bg)] font-medium transition-colors"
           onClick={handleSubmit}
-          disabled={!name.trim() || !collectionName.trim()}
+          disabled={!name.trim() || !groupName.trim()}
         >
           Save
         </button>

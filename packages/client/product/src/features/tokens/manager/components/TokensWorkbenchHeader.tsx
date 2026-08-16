@@ -1,7 +1,7 @@
 import { useRef, type ChangeEvent } from 'react';
 import { Braces, Download, Replace, Upload } from '@repo/ui-kit/icons';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { ModeSelector } from '../../modes/components/ModeSelector';
+import { ThemeSelector } from '../../themes/components/ThemeSelector';
 import {
   exportTokens,
   importTokens,
@@ -50,7 +50,7 @@ export function TokensWorkbenchHeader({
         Tokens
       </span>
 
-      <ModeSelector />
+      <ThemeSelector />
       <BaseFontSizeInput />
       {activeSetId ? (
         <TokensToolbarButton

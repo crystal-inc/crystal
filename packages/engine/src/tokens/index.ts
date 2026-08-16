@@ -139,7 +139,7 @@ export {
 } from './source/references';
 export {
   TokenStore,
-  type TokenActiveModeChange,
+  type ActiveThemeChange,
   type TokenRecordChange,
   type TokenResolutionSnapshot,
   type TokenResolutionSnapshotOptions,
@@ -196,10 +196,10 @@ export {
   SYS_INDEX,
   SYS_NAME,
   SYS_VERSION,
-  VAR_DESCRIPTION,
-  VAR_PATH,
-  VAR_TYPE,
-  VAR_VALUE,
+  TOKEN_DESCRIPTION,
+  TOKEN_PATH,
+  TOKEN_TYPE,
+  TOKEN_VALUE,
 } from './keys';
 export { computeUsageIndex, type UsageInfo, type UsageLocation } from './usage';
 export {

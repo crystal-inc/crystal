@@ -13,7 +13,7 @@ import {
   type PersistentOrderedMap,
 } from '../collections/PersistentOrderedMap';
 
-export type NameOwnershipDomain = 'sets' | 'modes' | 'collections';
+export type NameOwnershipDomain = 'sets' | 'themes' | 'themeGroups';
 export interface NameOwnershipRebuildStats {
   readonly tokensVisited: number;
 }
@@ -47,16 +47,16 @@ export interface NameOwnershipDeltaStats {
   readonly conflictBucketsVisited: number;
 }
 
-export interface ModeOwnershipChange {
+export interface ThemeOwnershipChange {
   readonly id: string;
   readonly previous?: Theme;
-  readonly mode?: Theme;
+  readonly theme?: Theme;
 }
 
-export interface CollectionOwnershipChange {
+export interface ThemeGroupOwnershipChange {
   readonly id: string;
   readonly previous?: ThemeGroup;
-  readonly collection?: ThemeGroup;
+  readonly themeGroup?: ThemeGroup;
 }
 
 interface MutableSetEntry {
@@ -72,19 +72,19 @@ export class NameOwnershipIndex {
   private readonly locations = new Map<TokenId, readonly TokenLocation[]>();
   private readonly paths = new Map<string, Map<string, readonly TokenId[]>>();
   private readonly setNames = new Map<string, readonly string[]>();
-  private readonly collectionNames = new Map<string, readonly string[]>();
-  private readonly modeNames = new Map<string, readonly string[]>();
+  private readonly themeGroupNames = new Map<string, readonly string[]>();
+  private readonly themeNames = new Map<string, readonly string[]>();
   private readonly setEntries = new Map<string, MutableSetEntry>();
-  private readonly modeEntries = new Map<
+  private readonly themeEntries = new Map<
     string,
     { readonly groupId: string; readonly name: string }
   >();
-  private readonly collectionEntries = new Map<string, { readonly name: string }>();
+  private readonly themeGroupEntries = new Map<string, { readonly name: string }>();
 
   private readonly tokenConflictRecords = new Map<string, TokenNameConflictState>();
   private readonly setConflictRecords = new Map<string, TokenNameConflictState>();
-  private readonly collectionConflictRecords = new Map<string, TokenNameConflictState>();
-  private readonly modeConflictRecords = new Map<string, TokenNameConflictState>();
+  private readonly themeGroupConflictRecords = new Map<string, TokenNameConflictState>();
+  private readonly themeConflictRecords = new Map<string, TokenNameConflictState>();
   private locationSnapshot: PersistentOrderedMap<TokenId, readonly TokenLocation[]> | null =
     null;
   private pathSnapshot: PersistentOrderedMap<
@@ -296,22 +296,22 @@ export class NameOwnershipIndex {
     };
   }
 
-  rebuildModes(modes: ReadonlyMap<string, Theme>): void {
+  rebuildThemes(modes: ReadonlyMap<string, Theme>): void {
     const owners = new Map<string, string[]>();
     const contexts = new Map<string, { groupId: string; name: string }>();
-    this.modeEntries.clear();
-    this.modeConflictRecords.clear();
-    for (const mode of modes.values()) {
-      const key = framedPair(mode.groupId, mode.name);
-      append(owners, key, mode.id);
-      contexts.set(key, { groupId: mode.groupId, name: mode.name });
-      this.modeEntries.set(mode.id, { groupId: mode.groupId, name: mode.name });
+    this.themeEntries.clear();
+    this.themeConflictRecords.clear();
+    for (const theme of modes.values()) {
+      const key = framedPair(theme.groupId, theme.name);
+      append(owners, key, theme.id);
+      contexts.set(key, { groupId: theme.groupId, name: theme.name });
+      this.themeEntries.set(theme.id, { groupId: theme.groupId, name: theme.name });
     }
-    replaceOwners(this.modeNames, owners);
-    for (const [key, ids] of this.modeNames) {
+    replaceOwners(this.themeNames, owners);
+    for (const [key, ids] of this.themeNames) {
       if (ids.length < 2) continue;
       const context = contexts.get(key)!;
-      this.modeConflictRecords.set(
+      this.themeConflictRecords.set(
         key,
         deepFreeze({
           kind: 'ThemeNameConflict' as const,
@@ -321,62 +321,62 @@ export class NameOwnershipIndex {
       );
     }
     this.conflictsDirty = true;
-    this.onRebuild?.('modes', { tokensVisited: 0 });
+    this.onRebuild?.('themes', { tokensVisited: 0 });
   }
 
-  rebuildCollections(collections: ReadonlyMap<string, ThemeGroup>): void {
+  rebuildThemeGroups(collections: ReadonlyMap<string, ThemeGroup>): void {
     const owners = new Map<string, string[]>();
-    this.collectionEntries.clear();
-    this.collectionConflictRecords.clear();
-    for (const collection of collections.values()) {
-      append(owners, collection.name, collection.id);
-      this.collectionEntries.set(collection.id, { name: collection.name });
+    this.themeGroupEntries.clear();
+    this.themeGroupConflictRecords.clear();
+    for (const group of collections.values()) {
+      append(owners, group.name, group.id);
+      this.themeGroupEntries.set(group.id, { name: group.name });
     }
-    replaceOwners(this.collectionNames, owners);
-    for (const name of this.collectionNames.keys()) this.refreshCollectionConflict(name);
+    replaceOwners(this.themeGroupNames, owners);
+    for (const name of this.themeGroupNames.keys()) this.refreshThemeGroupConflict(name);
     this.conflictsDirty = true;
-    this.onRebuild?.('collections', { tokensVisited: 0 });
+    this.onRebuild?.('themeGroups', { tokensVisited: 0 });
   }
 
-  applyModeChanges(changes: readonly ModeOwnershipChange[]): void {
+  applyThemeChanges(changes: readonly ThemeOwnershipChange[]): void {
     for (const change of changes) {
-      const previous = change.previous ?? this.modeEntries.get(change.id);
+      const previous = change.previous ?? this.themeEntries.get(change.id);
       if (previous) {
         const key = framedPair(previous.groupId, previous.name);
-        removeOwner(this.modeNames, key, change.id);
-        this.refreshModeConflict(previous.groupId, previous.name);
-        this.modeEntries.delete(change.id);
+        removeOwner(this.themeNames, key, change.id);
+        this.refreshThemeConflict(previous.groupId, previous.name);
+        this.themeEntries.delete(change.id);
       }
-      if (change.mode) {
-        const key = framedPair(change.mode.groupId, change.mode.name);
-        addOwner(this.modeNames, key, change.id);
-        this.modeEntries.set(change.id, {
-          groupId: change.mode.groupId,
-          name: change.mode.name,
+      if (change.theme) {
+        const key = framedPair(change.theme.groupId, change.theme.name);
+        addOwner(this.themeNames, key, change.id);
+        this.themeEntries.set(change.id, {
+          groupId: change.theme.groupId,
+          name: change.theme.name,
         });
-        this.refreshModeConflict(change.mode.groupId, change.mode.name);
+        this.refreshThemeConflict(change.theme.groupId, change.theme.name);
       }
     }
     this.conflictsDirty = true;
-    this.onRebuild?.('modes', { tokensVisited: 0 });
+    this.onRebuild?.('themes', { tokensVisited: 0 });
   }
 
-  applyCollectionChanges(changes: readonly CollectionOwnershipChange[]): void {
+  applyThemeGroupChanges(changes: readonly ThemeGroupOwnershipChange[]): void {
     for (const change of changes) {
-      const previous = change.previous ?? this.collectionEntries.get(change.id);
+      const previous = change.previous ?? this.themeGroupEntries.get(change.id);
       if (previous) {
-        removeOwner(this.collectionNames, previous.name, change.id);
-        this.refreshCollectionConflict(previous.name);
-        this.collectionEntries.delete(change.id);
+        removeOwner(this.themeGroupNames, previous.name, change.id);
+        this.refreshThemeGroupConflict(previous.name);
+        this.themeGroupEntries.delete(change.id);
       }
-      if (change.collection) {
-        addOwner(this.collectionNames, change.collection.name, change.id);
-        this.collectionEntries.set(change.id, { name: change.collection.name });
-        this.refreshCollectionConflict(change.collection.name);
+      if (change.themeGroup) {
+        addOwner(this.themeGroupNames, change.themeGroup.name, change.id);
+        this.themeGroupEntries.set(change.id, { name: change.themeGroup.name });
+        this.refreshThemeGroupConflict(change.themeGroup.name);
       }
     }
     this.conflictsDirty = true;
-    this.onRebuild?.('collections', { tokensVisited: 0 });
+    this.onRebuild?.('themeGroups', { tokensVisited: 0 });
   }
 
   getLocations(tokenId: TokenId): readonly TokenLocation[] {
@@ -390,19 +390,19 @@ export class NameOwnershipIndex {
   getSetNameOwners(name: string): readonly string[] {
     return this.setNames.get(name) ?? EMPTY_ARRAY;
   }
-  getCollectionNameOwners(name: string): readonly string[] {
-    return this.collectionNames.get(name) ?? EMPTY_ARRAY;
+  getThemeGroupNameOwners(name: string): readonly string[] {
+    return this.themeGroupNames.get(name) ?? EMPTY_ARRAY;
   }
-  getModeNameOwners(groupId: string, name: string): readonly string[] {
-    return this.modeNames.get(framedPair(groupId, name)) ?? EMPTY_ARRAY;
+  getThemeNameOwners(groupId: string, name: string): readonly string[] {
+    return this.themeNames.get(framedPair(groupId, name)) ?? EMPTY_ARRAY;
   }
   getConflicts(): readonly TokenNameConflictState[] {
     if (this.conflictsDirty) {
       this.conflicts = freezeConflicts([
         ...this.tokenConflictRecords.values(),
         ...this.setConflictRecords.values(),
-        ...this.collectionConflictRecords.values(),
-        ...this.modeConflictRecords.values(),
+        ...this.themeGroupConflictRecords.values(),
+        ...this.themeConflictRecords.values(),
       ]);
       this.conflictsDirty = false;
     }
@@ -488,13 +488,13 @@ export class NameOwnershipIndex {
     );
   }
 
-  private refreshCollectionConflict(name: string): void {
-    const conflictingIds = this.collectionNames.get(name) ?? EMPTY_ARRAY;
+  private refreshThemeGroupConflict(name: string): void {
+    const conflictingIds = this.themeGroupNames.get(name) ?? EMPTY_ARRAY;
     if (conflictingIds.length < 2) {
-      this.collectionConflictRecords.delete(name);
+      this.themeGroupConflictRecords.delete(name);
       return;
     }
-    this.collectionConflictRecords.set(
+    this.themeGroupConflictRecords.set(
       name,
       deepFreeze({
         kind: 'ThemeGroupNameConflict' as const,
@@ -504,14 +504,14 @@ export class NameOwnershipIndex {
     );
   }
 
-  private refreshModeConflict(groupId: string, name: string): void {
+  private refreshThemeConflict(groupId: string, name: string): void {
     const key = framedPair(groupId, name);
-    const conflictingIds = this.modeNames.get(key) ?? EMPTY_ARRAY;
+    const conflictingIds = this.themeNames.get(key) ?? EMPTY_ARRAY;
     if (conflictingIds.length < 2) {
-      this.modeConflictRecords.delete(key);
+      this.themeConflictRecords.delete(key);
       return;
     }
-    this.modeConflictRecords.set(
+    this.themeConflictRecords.set(
       key,
       deepFreeze({
         kind: 'ThemeNameConflict' as const,

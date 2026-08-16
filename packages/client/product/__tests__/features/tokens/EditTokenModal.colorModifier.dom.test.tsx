@@ -14,7 +14,7 @@ import { addTestSet, getTestToken } from '../../_tokenTestUtils';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 const SET_ID = 'colors';
-const VAR_PATH = 'brand';
+const TOKEN_PATH = 'brand';
 const VAR_ID = parseTokenId('var-brand-modifier');
 
 const SEED_MODIFIER: ColorModifier = { type: 'alpha', value: '0.5', space: 'srgb' };
@@ -25,7 +25,7 @@ function openModalWithModifier() {
       setId={SET_ID}
       editSetId={SET_ID}
       editTokenId={VAR_ID}
-      editPath={VAR_PATH}
+      editPath={TOKEN_PATH}
       defaultType="color"
       onClose={() => {}}
     />,
@@ -35,9 +35,9 @@ function openModalWithModifier() {
           id: SET_ID,
           name: 'Colors',
           tokens: {
-            [VAR_PATH]: {
+            [TOKEN_PATH]: {
               id: VAR_ID,
-              name: VAR_PATH,
+              name: TOKEN_PATH,
               type: 'color',
               value: { type: 'color', source: '#ff0000ff', modifier: SEED_MODIFIER },
             },
@@ -49,7 +49,7 @@ function openModalWithModifier() {
 }
 
 function readModifier(doc: WorkspaceDoc) {
-  const token = getTestToken(doc.tokenStore, SET_ID, VAR_PATH);
+  const token = getTestToken(doc.tokenStore, SET_ID, TOKEN_PATH);
   return token?.value.type === 'color' ? token.value.modifier : undefined;
 }
 

@@ -1135,16 +1135,16 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         operationNativeIds.push([operation.collection.id]);
         break;
       case "addTheme": {
-        if (!createdCollections.has(operation.collectionId)) {
+        if (!createdCollections.has(operation.themeGroupId)) {
           const code = resources.themeGroupIds.has(
-            operation.collectionId,
+            operation.themeGroupId,
           )
             ? "frozen-definition"
             : "invalid-reference";
           throw new CandidateSemanticError(
             code,
             index,
-            `Token collection "${operation.collectionId}" must be created earlier and cannot be frozen`,
+            `Token collection "${operation.themeGroupId}" must be created earlier and cannot be frozen`,
           );
         }
         if (
@@ -1171,46 +1171,46 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         }
         createdModes.add(operation.mode.id);
         finalCollectionModeIds
-          .get(operation.collectionId)!
+          .get(operation.themeGroupId)!
           .push(operation.mode.id);
         operationNativeIds.push([operation.mode.id]);
         break;
       }
       case "setActiveTheme":
-        if (!createdCollections.has(operation.collectionId)) {
+        if (!createdCollections.has(operation.themeGroupId)) {
           const code = resources.themeGroupIds.has(
-            operation.collectionId,
+            operation.themeGroupId,
           )
             ? "frozen-definition"
             : "invalid-reference";
           throw new CandidateSemanticError(
             code,
             index,
-            `Active-mode target collection "${operation.collectionId}" must be created earlier`,
+            `Active-mode target collection "${operation.themeGroupId}" must be created earlier`,
           );
         }
         if (
-          !createdModes.has(operation.modeId) &&
-          !resources.themeIds.has(operation.modeId)
+          !createdModes.has(operation.themeId) &&
+          !resources.themeIds.has(operation.themeId)
         ) {
           throw new CandidateSemanticError(
             "invalid-reference",
             index,
-            `Active mode "${operation.modeId}" is unavailable`,
+            `Active mode "${operation.themeId}" is unavailable`,
           );
         }
         if (
           !finalCollectionModeIds
-            .get(operation.collectionId)
-            ?.includes(operation.modeId)
+            .get(operation.themeGroupId)
+            ?.includes(operation.themeId)
         ) {
           throw new CandidateSemanticError(
             "invalid-reference",
             index,
-            `Mode "${operation.modeId}" is not in collection "${operation.collectionId}"`,
+            `Mode "${operation.themeId}" is not in collection "${operation.themeGroupId}"`,
           );
         }
-        operationNativeIds.push([operation.collectionId]);
+        operationNativeIds.push([operation.themeGroupId]);
         break;
       case "placeCandidateRoot":
         if (!createdNodes.has(operation.nodeId)) {
@@ -1324,9 +1324,9 @@ function collectFinalCandidateThemeProjection(
         break;
       case 'addTheme': {
         modes.set(operation.mode.id, operation.mode);
-        const collection = collections.get(operation.collectionId);
+        const collection = collections.get(operation.themeGroupId);
         if (collection) {
-          collections.set(operation.collectionId, {
+          collections.set(operation.themeGroupId, {
             ...collection,
             themeIds: [...collection.themeIds, operation.mode.id],
           });
@@ -1334,7 +1334,7 @@ function collectFinalCandidateThemeProjection(
         break;
       }
       case 'setActiveTheme':
-        activeModes.set(operation.collectionId, operation.modeId);
+        activeModes.set(operation.themeGroupId, operation.themeId);
         break;
     }
   }

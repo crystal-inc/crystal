@@ -111,7 +111,7 @@ describe('WorkspaceDoc', () => {
       ]);
       expect(theme.has('group')).toBe(false);
       expect(theme.has('themeGroupName')).toBe(false);
-      expect(theme.has('sets')).toBe(false);
+      expect(theme.has('selectedSets')).toBe(false);
 
       const themeGroup = doc.ydoc
         .getMap<Y.Map<unknown>>('themeGroups')

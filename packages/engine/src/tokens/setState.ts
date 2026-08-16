@@ -1,8 +1,8 @@
 /**
  * Token-record WRITE path — the write-mirror of `tokens/shadow.ts`'s read
  * path. Pure functions that serialize a prepared record / entity into its
- * backing Y.Map (the mirror of `rebuildToken` / `rebuildModeShadow` /
- * `rebuildCollectionShadow`), plus the two per-map reconcilers that diff a POJO
+ * backing Y.Map (the mirror of `rebuildToken` / `rebuildThemeShadow` /
+ * `rebuildThemeGroupShadow`), plus the two per-map reconcilers that diff a POJO
  * map into a Y.Map.
  *
  * Everything here takes the target Y types + data as arguments and holds no
@@ -15,24 +15,24 @@ import { shallowEqual } from '../utils/equality';
 import type { ThemeSetConfig, TokenSetStatus, ThemeGroup, Theme } from './types';
 import type { PreparedPersistedTokenRecord } from './persistedToken';
 import {
-  COLLECTION_MODE_IDS,
-  MODE_GROUP,
-  MODE_SELECTED_SETS,
+  THEME_GROUP_THEME_IDS,
+  THEME_GROUP_ID,
+  THEME_SET_STATUSES,
   SYS_ID,
   SYS_NAME,
   SYS_VERSION,
-  VAR_DESCRIPTION,
-  VAR_PATH,
-  VAR_TYPE,
-  VAR_VALUE,
+  TOKEN_DESCRIPTION,
+  TOKEN_PATH,
+  TOKEN_TYPE,
+  TOKEN_VALUE,
 } from './keys';
 
 export function buildTokenYMap(token: PreparedPersistedTokenRecord): Y.Map<unknown> {
   const yVar = new Y.Map<unknown>();
-  yVar.set(VAR_PATH, token.path);
-  yVar.set(VAR_TYPE, token.type);
-  if (token.description !== undefined) yVar.set(VAR_DESCRIPTION, token.description);
-  yVar.set(VAR_VALUE, token.value);
+  yVar.set(TOKEN_PATH, token.path);
+  yVar.set(TOKEN_TYPE, token.type);
+  if (token.description !== undefined) yVar.set(TOKEN_DESCRIPTION, token.description);
+  yVar.set(TOKEN_VALUE, token.value);
   return yVar;
 }
 
@@ -42,14 +42,14 @@ export function buildTokenYMap(token: PreparedPersistedTokenRecord): Y.Map<unkno
  * unchanged fields and avoids bumping the Y.Map version for no-op edits.
  */
 export function patchTokenFields(yMap: Y.Map<unknown>, v: PreparedPersistedTokenRecord): void {
-  if (yMap.get(VAR_PATH) !== v.path) yMap.set(VAR_PATH, v.path);
-  if (yMap.get(VAR_TYPE) !== v.type) yMap.set(VAR_TYPE, v.type);
-  if (!shallowEqual(yMap.get(VAR_VALUE), v.value)) {
-    yMap.set(VAR_VALUE, v.value);
+  if (yMap.get(TOKEN_PATH) !== v.path) yMap.set(TOKEN_PATH, v.path);
+  if (yMap.get(TOKEN_TYPE) !== v.type) yMap.set(TOKEN_TYPE, v.type);
+  if (!shallowEqual(yMap.get(TOKEN_VALUE), v.value)) {
+    yMap.set(TOKEN_VALUE, v.value);
   }
-  if (yMap.get(VAR_DESCRIPTION) !== v.description) {
-    if (v.description === undefined) yMap.delete(VAR_DESCRIPTION);
-    else yMap.set(VAR_DESCRIPTION, v.description);
+  if (yMap.get(TOKEN_DESCRIPTION) !== v.description) {
+    if (v.description === undefined) yMap.delete(TOKEN_DESCRIPTION);
+    else yMap.set(TOKEN_DESCRIPTION, v.description);
   }
 }
 
@@ -59,23 +59,23 @@ export function encodeTokenSetStatuses(
   return statuses.map(({ setId, status }) => ({ tokenSetId: setId, status }));
 }
 
-export function buildModeYMap(mode: Theme): Y.Map<unknown> {
-  const yMode = new Y.Map<unknown>();
-  yMode.set(SYS_ID, mode.id);
-  yMode.set(SYS_NAME, mode.name);
-  yMode.set(SYS_VERSION, 1);
-  yMode.set(MODE_GROUP, mode.groupId);
-  yMode.set(MODE_SELECTED_SETS, deepClone(encodeTokenSetStatuses(mode.sets)));
-  return yMode;
+export function buildThemeYMap(theme: Theme): Y.Map<unknown> {
+  const yTheme = new Y.Map<unknown>();
+  yTheme.set(SYS_ID, theme.id);
+  yTheme.set(SYS_NAME, theme.name);
+  yTheme.set(SYS_VERSION, 1);
+  yTheme.set(THEME_GROUP_ID, theme.groupId);
+  yTheme.set(THEME_SET_STATUSES, deepClone(encodeTokenSetStatuses(theme.sets)));
+  return yTheme;
 }
 
-export function buildCollectionYMap(collection: ThemeGroup): Y.Map<unknown> {
-  const yCollection = new Y.Map<unknown>();
-  yCollection.set(SYS_ID, collection.id);
-  yCollection.set(SYS_NAME, collection.name);
-  yCollection.set(SYS_VERSION, 1);
-  yCollection.set(COLLECTION_MODE_IDS, [...collection.themeIds]);
-  return yCollection;
+export function buildThemeGroupYMap(group: ThemeGroup): Y.Map<unknown> {
+  const yGroup = new Y.Map<unknown>();
+  yGroup.set(SYS_ID, group.id);
+  yGroup.set(SYS_NAME, group.name);
+  yGroup.set(SYS_VERSION, 1);
+  yGroup.set(THEME_GROUP_THEME_IDS, [...group.themeIds]);
+  return yGroup;
 }
 
 /**

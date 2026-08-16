@@ -1,6 +1,6 @@
 /**
  * One-shot initial hydration for `TokenStore`. Rebuilds the per-set shadow +
- * snapshots, the mode/collection/active-mode shadows, and the ownership +
+ * snapshots, the Theme / Theme Group / active-Theme shadows, and the ownership +
  * dependency indexes from the five backing Y.Maps — the exact work the facade
  * constructor did inline, lifted whole so the constructor stays small. Fills the
  * passed `setStates` map and rebuilds the passed indexes IN PLACE (they are the
@@ -15,7 +15,7 @@ import {
   persistentOrderedMapFrom,
   PersistentOrderedMap,
 } from '../collections/PersistentOrderedMap';
-import { rebuildCollectionShadow, rebuildModeShadow } from './shadow';
+import { rebuildThemeGroupShadow, rebuildThemeShadow } from './shadow';
 import {
   materializeTokenSet,
   ownershipSource,
@@ -28,53 +28,53 @@ import type { TokenPreviewStore } from './preview/TokenPreviewStore';
 
 export interface HydratedTokenStoreShadows {
   readonly setSnapshots: PersistentOrderedMap<string, MaterializedTokenSet>;
-  readonly modeShadow: PersistentOrderedMap<string, Theme>;
-  readonly collectionShadow: PersistentOrderedMap<string, ThemeGroup>;
-  readonly activeModesShadow: PersistentOrderedMap<string, string>;
+  readonly themeShadow: PersistentOrderedMap<string, Theme>;
+  readonly themeGroupShadow: PersistentOrderedMap<string, ThemeGroup>;
+  readonly activeThemesShadow: PersistentOrderedMap<string, string>;
 }
 
 export function hydrateTokenStoreState(params: {
   readonly ySets: Y.Map<Y.Map<unknown>>;
-  readonly yModes: Y.Map<Y.Map<unknown>>;
-  readonly yCollections: Y.Map<Y.Map<unknown>>;
-  readonly yActiveModes: Y.Map<string>;
+  readonly yThemes: Y.Map<Y.Map<unknown>>;
+  readonly yThemeGroups: Y.Map<Y.Map<unknown>>;
+  readonly yActiveThemes: Y.Map<string>;
   readonly setStates: Map<string, TokenSetState>;
   readonly ownershipIndex: NameOwnershipIndex;
   readonly dependencyIndex: TokenDependencyIndex;
   readonly previewStore: TokenPreviewStore;
 }): HydratedTokenStoreShadows {
-  const { ySets, yModes, yCollections, yActiveModes, setStates } = params;
+  const { ySets, yThemes, yThemeGroups, yActiveThemes, setStates } = params;
   const { ownershipIndex, dependencyIndex, previewStore } = params;
 
   let setSnapshots = emptyPersistentOrderedMap<string, MaterializedTokenSet>();
-  let modeShadow = emptyPersistentOrderedMap<string, Theme>();
-  let collectionShadow = emptyPersistentOrderedMap<string, ThemeGroup>();
+  let themeShadow = emptyPersistentOrderedMap<string, Theme>();
+  let themeGroupShadow = emptyPersistentOrderedMap<string, ThemeGroup>();
 
   ySets.forEach((yMap, id) => {
     const state = rebuildSetState(yMap, id);
     setStates.set(id, state);
     setSnapshots = setSnapshots.withEntry(id, materializeTokenSet(state));
   });
-  yModes.forEach((yMap, id) => {
-    modeShadow = modeShadow.withEntry(id, rebuildModeShadow(yMap, id));
+  yThemes.forEach((yMap, id) => {
+    themeShadow = themeShadow.withEntry(id, rebuildThemeShadow(yMap, id));
   });
-  yCollections.forEach((yMap, id) => {
-    collectionShadow = collectionShadow.withEntry(id, rebuildCollectionShadow(yMap, id));
+  yThemeGroups.forEach((yMap, id) => {
+    themeGroupShadow = themeGroupShadow.withEntry(id, rebuildThemeGroupShadow(yMap, id));
   });
-  const activeModesShadow = persistentOrderedMapFrom(yActiveModes);
+  const activeThemesShadow = persistentOrderedMapFrom(yActiveThemes);
 
   const setOwnershipSources = new Map<string, SetOwnershipSource>();
   for (const [setId, state] of setStates) {
     setOwnershipSources.set(setId, ownershipSource(state));
   }
   ownershipIndex.rebuildSetEntries(setOwnershipSources);
-  ownershipIndex.rebuildModes(modeShadow);
-  ownershipIndex.rebuildCollections(collectionShadow);
+  ownershipIndex.rebuildThemes(themeShadow);
+  ownershipIndex.rebuildThemeGroups(themeGroupShadow);
   dependencyIndex.rebuild(
     [...setStates.values()].flatMap((state) =>
       [...state.tokens.values()].map((token) => previewStore.getEffective(token)),
     ),
   );
 
-  return { setSnapshots, modeShadow, collectionShadow, activeModesShadow };
+  return { setSnapshots, themeShadow, themeGroupShadow, activeThemesShadow };
 }

@@ -103,7 +103,7 @@ export interface SceneSnapshot {
   rootIds: readonly NodeId[];
 }
 export interface TokenView { tokenId: TokenId; setId: string; path: string; name: string; type: string; value: unknown }
-export interface ModeView { id: string; collectionId: string; name: string }
+export interface ModeView { id: string; themeGroupId: string; name: string }
 export interface PageMeta { id: string; name: string }
 export interface WorkspaceMeta { workspaceId: string; workspaceName: string; baseFontSize: number }
 

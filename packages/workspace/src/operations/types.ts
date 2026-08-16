@@ -350,8 +350,8 @@ export interface AddThemeInput {
 }
 
 export interface SetActiveThemeInput {
-  collectionId: string;
-  modeId: string;
+  themeGroupId: string;
+  themeId: string;
 }
 
 // ── Generic op envelope (for dispatch / agent mode) ────────────

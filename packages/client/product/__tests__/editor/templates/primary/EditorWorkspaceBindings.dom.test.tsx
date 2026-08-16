@@ -86,8 +86,8 @@ vi.mock('@/features/editor/templates/primary/TopBarResources', () => ({
 vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
   TopBarWorkspace: () => null,
 }));
-vi.mock('@/features/tokens/mode-switcher/components/ModeSwitcher', () => ({
-  ModeSwitcher: () => null,
+vi.mock('@/features/tokens/theme-switcher/components/ThemeSwitcher', () => ({
+  ThemeSwitcher: () => null,
 }));
 
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';

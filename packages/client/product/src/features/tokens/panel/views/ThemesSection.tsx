@@ -8,7 +8,7 @@ import {
   useThemes,
   useTokenActions,
 } from '@/features/editor/core/tokens';
-import { ManageModesModal } from '@/features/tokens/modes/components/ManageModesModal';
+import { ManageThemesModal } from '@/features/tokens/themes/components/ManageThemesModal';
 import { InlineRenameInput } from '../../shared/components/InlineRenameInput';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
@@ -129,7 +129,7 @@ export function ThemesSection() {
         })
       )}
 
-      <ManageModesModal open={manageOpen} onClose={() => setManageOpen(false)} />
+      <ManageThemesModal open={manageOpen} onClose={() => setManageOpen(false)} />
     </Section>
   );
 }

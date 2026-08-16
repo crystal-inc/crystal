@@ -18,8 +18,8 @@ import { TokenSetPreparationError } from '../types';
 import { indexAfter } from '../../crdt/FractionalIndex';
 import { SET_TOKENS, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from '../keys';
 import {
-  buildCollectionYMap,
-  buildModeYMap,
+  buildThemeGroupYMap,
+  buildThemeYMap,
   buildTokenYMap,
   syncStringMap,
   writeSetStatuses,
@@ -59,9 +59,9 @@ export function commitImportPlan(
       assertOptionalMatchingIdentityString(token.setId, set.id, 'token.setId');
     }
   }
-  for (const [collectionId, modeId] of plan.activeModes) {
-    assertValidIdentityString(collectionId, 'activeModes.collection');
-    assertValidIdentityString(modeId, 'activeModes.mode');
+  for (const [themeGroupId, themeId] of plan.activeModes) {
+    assertValidIdentityString(themeGroupId, 'activeModes.collection');
+    assertValidIdentityString(themeId, 'activeModes.mode');
   }
   for (const setId of plan.setStatuses.keys()) {
     assertValidIdentityString(setId, 'setStatuses.setId');
@@ -102,15 +102,15 @@ export function commitImportPlan(
   }
 
   const modeRecords: Array<readonly [string, Y.Map<unknown>]> = [];
-  for (const mode of preparedModes) {
-    if (!replaceExisting && internals.yModes.has(mode.id)) continue;
-    modeRecords.push([mode.id, buildModeYMap(mode)]);
+  for (const theme of preparedModes) {
+    if (!replaceExisting && internals.yThemes.has(theme.id)) continue;
+    modeRecords.push([theme.id, buildThemeYMap(theme)]);
   }
 
   const collectionRecords: Array<readonly [string, Y.Map<unknown>]> = [];
-  for (const collection of preparedCollections) {
-    if (!replaceExisting && internals.yCollections.has(collection.id)) continue;
-    collectionRecords.push([collection.id, buildCollectionYMap(collection)]);
+  for (const group of preparedCollections) {
+    if (!replaceExisting && internals.yThemeGroups.has(group.id)) continue;
+    collectionRecords.push([group.id, buildThemeGroupYMap(group)]);
   }
 
   const baseFontSizeChanged = internals.getBaseFontSizeValue() !== plan.baseFontSize;
@@ -120,16 +120,16 @@ export function commitImportPlan(
       internals.setBaseFontSizeValue(plan.baseFontSize);
       if (replaceExisting) {
         internals.ySets.clear();
-        internals.yModes.clear();
-        internals.yCollections.clear();
-        internals.yActiveModes.clear();
+        internals.yThemes.clear();
+        internals.yThemeGroups.clear();
+        internals.yActiveThemes.clear();
         internals.ySetStatuses.clear();
       }
       for (const [id, ySet] of setRecords) internals.ySets.set(id, ySet);
-      for (const [id, yMode] of modeRecords) internals.yModes.set(id, yMode);
+      for (const [id, yMode] of modeRecords) internals.yThemes.set(id, yMode);
       for (const [id, yCollection] of collectionRecords)
-        internals.yCollections.set(id, yCollection);
-      syncStringMap(internals.yActiveModes, plan.activeModes);
+        internals.yThemeGroups.set(id, yCollection);
+      syncStringMap(internals.yActiveThemes, plan.activeModes);
       writeSetStatuses(internals.ySetStatuses, plan.setStatuses);
     });
 

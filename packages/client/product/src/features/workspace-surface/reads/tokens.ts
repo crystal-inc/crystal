@@ -65,7 +65,7 @@ export function createTokenReads(doc: WorkspaceDoc) {
       // disagree — which is the one state `groupId` exists to make visible.
       return [...store().getThemes().values()].map((theme) => ({
         id: theme.id,
-        collectionId: theme.groupId,
+        themeGroupId: theme.groupId,
         name: theme.name,
       }));
     },
@@ -73,8 +73,8 @@ export function createTokenReads(doc: WorkspaceDoc) {
     async getActiveModes(): Promise<Record<string, string>> {
       const activeModes = store().getActiveThemes();
       const result: Record<string, string> = {};
-      for (const [collectionId, modeId] of activeModes) {
-        result[collectionId] = modeId;
+      for (const [themeGroupId, themeId] of activeModes) {
+        result[themeGroupId] = themeId;
       }
       return result;
     },
