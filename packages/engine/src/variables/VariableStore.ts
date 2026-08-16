@@ -15,7 +15,6 @@
 import * as Y from 'yjs';
 import type {
   ResolvedValue,
-  SetStatus,
   TokenSetStatus,
   Variable,
   VariableCollection,
@@ -96,7 +95,7 @@ import {
   addSet,
   removeSet,
   reorderSets,
-  setSetStatus,
+  setTokenSetStatus,
   updateSet,
   type AddSetOptions,
 } from './ops/setOps';
@@ -121,7 +120,6 @@ import {
 import {
   addVariableCollection,
   addVariableMode,
-  applySetStatusesFromActiveModes,
   clearActiveVariableMode,
   clearAllActiveVariableModes,
   removeVariableCollection,
@@ -134,8 +132,8 @@ import {
   allocateVariableIdentities,
   chooseVariableIdentity,
   getNameConflicts,
-  getManualSetStatus,
-  getSetStatus,
+  getManualTokenSetStatus,
+  getTokenSetStatus,
   getVariable,
   getVariableAtPath,
   getVariableLocation,
@@ -220,7 +218,7 @@ export class VariableStore {
       {
         getStoreVersion: () => this.storeVersionCounter,
         getSetOrder: () => this.getSetOrder(),
-        getSetStatus: (setId) => this.getSetStatus(setId),
+        getTokenSetStatus: (setId) => this.getTokenSetStatus(setId),
         getSetState: (setId) => this.setStates.get(setId),
         setIds: () => this.setStates.keys(),
         getVariableLocation: (variableId) => this.getVariableLocation(variableId),
@@ -368,26 +366,23 @@ export class VariableStore {
     return reorderSets(this.internals, newOrder);
   }
 
-  getSetStatus(id: string): SetStatus {
-    return getSetStatus(this.internals, id);
+  /** Effective status: the active Theme's union, else the manual fallback. */
+  getTokenSetStatus(id: string): TokenSetStatus {
+    return getTokenSetStatus(this.internals, id);
   }
 
   /** Persisted manual fallback, independent of active Theme selections. */
-  getManualSetStatus(id: string): SetStatus {
-    return getManualSetStatus(this.internals, id);
+  getManualTokenSetStatus(id: string): TokenSetStatus {
+    return getManualTokenSetStatus(this.internals, id);
   }
 
-  setSetStatus(id: string, status: SetStatus): void {
-    setSetStatus(this.internals, id, status);
-  }
-
-  getTokenSetStatus(id: string): TokenSetStatus {
-    const status = this.getSetStatus(id);
-    return status === 'source' ? 'reference-only' : status;
-  }
-
+  /**
+   * Assert a manual status. This IS the act of saying the document no longer
+   * derives statuses from a Theme, so it clears every active Theme. Seeding a
+   * NEW Set's fallback goes through `addSet`'s `status` option instead.
+   */
   setTokenSetStatus(id: string, status: TokenSetStatus): void {
-    this.setSetStatus(id, status === 'reference-only' ? 'source' : status);
+    setTokenSetStatus(this.internals, id, status);
   }
 
   // --- Variables inside a set ---
@@ -591,10 +586,6 @@ export class VariableStore {
    * Any set not covered by an active mode falls back to `disabled`.
    * Disabled-in-mode entries force disabled. Call inside a transaction.
    */
-  applySetStatusesFromActiveModes(): void {
-    applySetStatusesFromActiveModes(this.internals);
-  }
-
   // --- Resolver views (delegated to ResolutionCache) ---
 
   getFlatContext(): ReadonlyMap<string, Variable> {

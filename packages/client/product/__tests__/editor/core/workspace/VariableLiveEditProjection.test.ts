@@ -120,7 +120,7 @@ describe('VariableLiveEditSession', () => {
     });
     const id = parseVariableId('var-spacing');
     doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    doc.variableStore.setSetStatus('tokens', 'enabled');
+    doc.variableStore.setTokenSetStatus('tokens', 'enabled');
     doc.variableStore.setVariable('tokens', id, {
       id,
       setId: 'tokens',
@@ -174,7 +174,7 @@ describe('VariableLiveEditSession', () => {
     });
     const id = parseVariableId('var-spacing');
     doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    doc.variableStore.setSetStatus('tokens', 'enabled');
+    doc.variableStore.setTokenSetStatus('tokens', 'enabled');
     doc.variableStore.setVariable('tokens', id, {
       id,
       setId: 'tokens',
@@ -229,7 +229,7 @@ describe('VariableLiveEditSession', () => {
     });
     const id = parseVariableId('var-size');
     doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    doc.variableStore.setSetStatus('tokens', 'enabled');
+    doc.variableStore.setTokenSetStatus('tokens', 'enabled');
     doc.variableStore.setVariable('tokens', id, {
       id,
       setId: 'tokens',
@@ -294,7 +294,7 @@ describe('VariableLiveEditSession', () => {
     const spacingId = parseVariableId('var-spacing');
     const semanticId = parseVariableId('var-semantic');
     doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    doc.variableStore.setSetStatus('tokens', 'enabled');
+    doc.variableStore.setTokenSetStatus('tokens', 'enabled');
     doc.variableStore.setVariable('tokens', spacingId, {
       id: spacingId,
       setId: 'tokens',
@@ -374,7 +374,7 @@ describe('VariableLiveEditSession', () => {
     });
     const id = parseVariableId('var-spacing');
     doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    doc.variableStore.setSetStatus('tokens', 'enabled');
+    doc.variableStore.setTokenSetStatus('tokens', 'enabled');
     doc.variableStore.setVariable('tokens', id, {
       id,
       setId: 'tokens',
@@ -430,7 +430,7 @@ describe('VariableLiveEditSession', () => {
     const spacingId = parseVariableId('var-spacing');
     const semanticId = parseVariableId('var-semantic');
     doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    doc.variableStore.setSetStatus('tokens', 'enabled');
+    doc.variableStore.setTokenSetStatus('tokens', 'enabled');
     doc.variableStore.setVariable('tokens', spacingId, {
       id: spacingId,
       setId: 'tokens',

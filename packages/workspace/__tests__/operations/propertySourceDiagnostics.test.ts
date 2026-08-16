@@ -353,7 +353,7 @@ describe('Property source diagnostics', () => {
         id: 'reference-theme',
         name: 'Reference',
         group: 'Theme',
-        selectedSets: [{ setId: 'state', status: 'source' }],
+        selectedSets: [{ setId: 'state', status: 'reference-only' }],
       });
       doc.variableStore.addVariableMode({
         id: 'enabled-theme',
@@ -368,7 +368,6 @@ describe('Property source diagnostics', () => {
       });
       const invalid = await runner.run('Select reference Theme', (mutation) => {
         mutation.variables().setActiveVariableMode('theme', 'reference-theme');
-        mutation.variables().applySetStatusesFromActiveModes();
         return propagateAllValueSources(doc, mutation);
       });
       expect(invalid.ok && invalid.value).toMatchObject([
@@ -384,7 +383,6 @@ describe('Property source diagnostics', () => {
 
       const recovered = await runner.run('Select enabled Theme', (mutation) => {
         mutation.variables().setActiveVariableMode('theme', 'enabled-theme');
-        mutation.variables().applySetStatusesFromActiveModes();
         return propagateAllValueSources(doc, mutation);
       });
       expect(recovered.ok && recovered.value).toMatchObject([{ ok: true }]);

@@ -81,7 +81,7 @@ export class ThemeStore {
           groupId,
           sets: mode.selectedSets.map(({ setId, status }) => ({
             setId,
-            status: fromStorageStatus(status),
+            status,
           })),
         }),
       );
@@ -184,7 +184,7 @@ export class ThemeStore {
       group: group.name,
       selectedSets: theme.sets.map(({ setId, status }) => ({
         setId,
-        status: toStorageStatus(status),
+        status,
       })),
     });
     if (!created.ok) return mapLegacyFailure(created);
@@ -214,7 +214,7 @@ export class ThemeStore {
         : {
             selectedSets: partial.sets.map(({ setId, status }) => ({
               setId,
-              status: toStorageStatus(status),
+              status,
             })),
           }),
     });
@@ -344,14 +344,6 @@ export class ThemeStore {
     }
     return null;
   }
-}
-
-function toStorageStatus(status: TokenSetStatus): 'enabled' | 'source' | 'disabled' {
-  return status === 'reference-only' ? 'source' : status;
-}
-
-function fromStorageStatus(status: 'enabled' | 'source' | 'disabled'): TokenSetStatus {
-  return status === 'source' ? 'reference-only' : status;
 }
 
 function success(): ThemeMutationResult {

@@ -165,7 +165,7 @@ describe('duplicateTokenSet', () => {
       const result = outcome.value;
       if (!result.ok) throw new Error(`refused: ${result.reason}`);
 
-      expect(doc.variableStore.getManualSetStatus(result.setId)).toBe(
+      expect(doc.variableStore.getManualTokenSetStatus(result.setId)).toBe(
         'disabled',
       );
     } finally {
@@ -254,8 +254,8 @@ describe('duplicateTokenSet', () => {
       );
       // The Theme still decides which Sets the document reads, and it never
       // mentioned the copy — so the copy is inert until someone adds it.
-      expect(doc.variableStore.getSetStatus('core')).toBe('enabled');
-      expect(doc.variableStore.getSetStatus(outcome.value.setId)).toBe(
+      expect(doc.variableStore.getTokenSetStatus('core')).toBe('enabled');
+      expect(doc.variableStore.getTokenSetStatus(outcome.value.setId)).toBe(
         'disabled',
       );
     } finally {
@@ -288,7 +288,7 @@ describe('duplicateTokenSet', () => {
       if (!outcome.ok) throw outcome.error.cause;
 
       expect(doc.themeStore.getActiveThemes()).toEqual(new Map());
-      expect(doc.variableStore.getSetStatus('core')).toBe('source');
+      expect(doc.variableStore.getTokenSetStatus('core')).toBe('reference-only');
     } finally {
       await doc.destroy();
     }

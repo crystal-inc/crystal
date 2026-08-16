@@ -12,7 +12,7 @@
 import * as Y from 'yjs';
 import { deepClone } from '../utils/clone';
 import { shallowEqual } from '../utils/equality';
-import type { ModeSetConfig, SetStatus, VariableCollection, VariableMode } from './types';
+import type { ModeSetConfig, TokenSetStatus, VariableCollection, VariableMode } from './types';
 import type { PreparedPersistedVariableRecord } from './persistedVariable';
 import {
   COLLECTION_MODE_IDS,
@@ -53,25 +53,10 @@ export function patchVariableFields(yMap: Y.Map<unknown>, v: PreparedPersistedVa
   }
 }
 
-type PersistedTokenSetStatus = 'enabled' | 'reference-only' | 'disabled';
-
-export function encodePersistedSetStatus(status: SetStatus): PersistedTokenSetStatus {
-  return status === 'source' ? 'reference-only' : status;
-}
-
-export function decodePersistedSetStatus(status: unknown): SetStatus | undefined {
-  if (status === 'reference-only') return 'source';
-  if (status === 'enabled' || status === 'disabled') return status;
-  return undefined;
-}
-
 export function encodeTokenSetStatuses(
   statuses: readonly ModeSetConfig[],
-): Array<{ readonly tokenSetId: string; readonly status: PersistedTokenSetStatus }> {
-  return statuses.map(({ setId, status }) => ({
-    tokenSetId: setId,
-    status: encodePersistedSetStatus(status),
-  }));
+): Array<{ readonly tokenSetId: string; readonly status: TokenSetStatus }> {
+  return statuses.map(({ setId, status }) => ({ tokenSetId: setId, status }));
 }
 
 export function buildModeYMap(mode: VariableMode): Y.Map<unknown> {
@@ -100,15 +85,14 @@ export function buildCollectionYMap(collection: VariableCollection): Y.Map<unkno
  */
 export function writeSetStatuses(
   ySetStatuses: Y.Map<string>,
-  next: ReadonlyMap<string, SetStatus>,
+  next: ReadonlyMap<string, TokenSetStatus>,
 ): void {
   const keep = new Set(next.keys());
   ySetStatuses.forEach((_v, k) => {
     if (!keep.has(k)) ySetStatuses.delete(k);
   });
   for (const [k, v] of next) {
-    const persisted = encodePersistedSetStatus(v);
-    if (ySetStatuses.get(k) !== persisted) ySetStatuses.set(k, persisted);
+    if (ySetStatuses.get(k) !== v) ySetStatuses.set(k, v);
   }
 }
 

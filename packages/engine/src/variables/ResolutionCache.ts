@@ -17,7 +17,7 @@ import { compareCodeUnits } from './conflicts';
 import type {
   MaterializedVariable,
   ResolvedValue,
-  SetStatus,
+  TokenSetStatus,
   Variable,
   VariableId,
   VariableCollection,
@@ -56,7 +56,7 @@ export interface VariableResolutionSnapshotOptions {
 export interface VariableResolutionSnapshot {
   readonly flatContext: ReadonlyMap<string, Variable>;
   readonly enabledPaths: ReadonlySet<string>;
-  readonly setStatuses: ReadonlyMap<string, SetStatus>;
+  readonly setStatuses: ReadonlyMap<string, TokenSetStatus>;
   readonly revision: {
     readonly storeVersion: number;
     readonly projectionRevision: number;
@@ -79,7 +79,7 @@ export interface ResolutionSetState {
 export interface ResolutionSource {
   getStoreVersion(): number;
   getSetOrder(): readonly string[];
-  getSetStatus(setId: string): SetStatus;
+  getTokenSetStatus(setId: string): TokenSetStatus;
   getSetState(setId: string): ResolutionSetState | undefined;
   setIds(): Iterable<string>;
   getVariableLocation(variableId: VariableId): VariableLocationResult;
@@ -174,13 +174,13 @@ export class ResolutionCache {
         )
       : options.excludePreviewOwner
         ? this.buildResolutionValues(
-            (setId) => this.source.getSetStatus(setId),
+            (setId) => this.source.getTokenSetStatus(setId),
             options.excludePreviewOwner,
           )
         : {
             flatContext: this.getFlatContext(),
             enabledPaths: this.getEnabledPaths(),
-            setStatuses: this.buildSetStatuses((setId) => this.source.getSetStatus(setId)),
+            setStatuses: this.buildSetStatuses((setId) => this.source.getTokenSetStatus(setId)),
           };
     const snapshot = Object.freeze({
       ...values,
@@ -216,7 +216,7 @@ export class ResolutionCache {
   ): {
     flatContext: ReadonlyMap<string, Variable>;
     enabledPaths: ReadonlySet<string>;
-    setStatuses: ReadonlyMap<string, SetStatus>;
+    setStatuses: ReadonlyMap<string, TokenSetStatus>;
   } {
     // 1. Compute effective active modes: global overlaid with per-node overrides.
     const effectiveModes = new Map<string, string>();
@@ -228,7 +228,7 @@ export class ResolutionCache {
     }
 
     // 2. Derive per-set status from effectiveModes (mirrors
-    //    applySetStatusesFromActiveModes, but without touching the Y.Doc).
+    //    active-Theme derivation, but without touching the Y.Doc).
     return this.getContextForEffectiveModes(
       effectiveModes,
       (themeId) => this.source.getMode(themeId),
@@ -252,7 +252,7 @@ export class ResolutionCache {
       getGroup,
     );
     return this.buildResolutionValues(
-      (setId) => effectiveStatuses?.get(setId) ?? this.source.getSetStatus(setId),
+      (setId) => effectiveStatuses?.get(setId) ?? this.source.getTokenSetStatus(setId),
       excludePreviewOwner,
       additionalSetIds,
     );
@@ -294,7 +294,7 @@ export class ResolutionCache {
       this.flatContext = this.flatContext.without(path);
       this.enabledPaths = this.enabledPaths.without(path);
       for (const setId of this.source.getSetOrder()) {
-        const status = this.source.getSetStatus(setId);
+        const status = this.source.getTokenSetStatus(setId);
         if (status === 'disabled') continue;
         variablesVisited += 1;
         const located = this.source.getVariableAtPath(setId, path);
@@ -321,7 +321,7 @@ export class ResolutionCache {
     enabledPaths: ReadonlySet<string>;
   } {
     const values = this.buildResolutionValues((setId) =>
-      this.source.getSetStatus(setId),
+      this.source.getTokenSetStatus(setId),
     );
     this.flatContext = values.flatContext as PersistentOrderedMap<
       string,
@@ -337,7 +337,7 @@ export class ResolutionCache {
   private lookupActivePath(path: string): VariableResolutionLookup {
     let result: VariableResolutionLookup = { kind: 'Missing', path };
     for (const setId of this.source.getSetOrder()) {
-      if (this.source.getSetStatus(setId) === 'disabled') continue;
+      if (this.source.getTokenSetStatus(setId) === 'disabled') continue;
       const candidates = this.getEffectiveVariablesAtPath(setId, path);
       if (candidates.length > 1) {
         result = {
@@ -366,17 +366,17 @@ export class ResolutionCache {
   }
 
   private buildResolutionValues(
-    statusForSet: (setId: string) => SetStatus,
+    statusForSet: (setId: string) => TokenSetStatus,
     excludePreviewOwner?: VariablePreviewOwner,
     additionalSetIds: readonly string[] = [],
   ): {
     flatContext: ReadonlyMap<string, Variable>;
     enabledPaths: ReadonlySet<string>;
-    setStatuses: ReadonlyMap<string, SetStatus>;
+    setStatuses: ReadonlyMap<string, TokenSetStatus>;
   } {
     let context = emptyPersistentOrderedMap<string, Variable>();
     let enabled = PersistentOrderedSet.empty<string>();
-    let setStatuses = emptyPersistentOrderedMap<string, SetStatus>();
+    let setStatuses = emptyPersistentOrderedMap<string, TokenSetStatus>();
     for (const setId of this.source.getSetOrder()) {
       const status = statusForSet(setId);
       setStatuses = setStatuses.withEntry(setId, status);
@@ -407,8 +407,8 @@ export class ResolutionCache {
     return deepFreeze({ flatContext: context, enabledPaths: enabled, setStatuses });
   }
 
-  private buildSetStatuses(statusForSet: (setId: string) => SetStatus) {
-    let statuses = emptyPersistentOrderedMap<string, SetStatus>();
+  private buildSetStatuses(statusForSet: (setId: string) => TokenSetStatus) {
+    let statuses = emptyPersistentOrderedMap<string, TokenSetStatus>();
     for (const setId of this.source.getSetOrder()) {
       statuses = statuses.withEntry(setId, statusForSet(setId));
     }

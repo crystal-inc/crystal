@@ -474,8 +474,8 @@ describe('offline conflict convergence', () => {
     baseline.store.addSet({ id: 'set-z', name: 'Zulu', variables: {} });
     addVariable(baseline.store, 'set-a', 'var-a', 'shared');
     addVariable(baseline.store, 'set-z', 'var-z', 'shared');
-    baseline.store.setSetStatus('set-a', 'source');
-    baseline.store.setSetStatus('set-z', 'enabled');
+    baseline.store.setTokenSetStatus('set-a', 'reference-only');
+    baseline.store.setTokenSetStatus('set-z', 'enabled');
     const order = baseline.store.getSetOrder();
     const left = fork(baseline.ydoc);
     const right = fork(baseline.ydoc);
@@ -489,8 +489,8 @@ describe('offline conflict convergence', () => {
       conflictingIds: ['set-a', 'set-z'],
     });
     expect(left.store.getSetOrder()).toEqual(order);
-    expect(left.store.getSetStatus('set-a')).toBe('source');
-    expect(left.store.getSetStatus('set-z')).toBe('enabled');
+    expect(left.store.getTokenSetStatus('set-a')).toBe('reference-only');
+    expect(left.store.getTokenSetStatus('set-z')).toBe('enabled');
     expect(left.store.getFlatContext().get('shared')?.id).toBe(variableId('var-z'));
   });
 

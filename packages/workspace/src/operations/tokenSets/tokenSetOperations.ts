@@ -96,7 +96,7 @@ export function duplicateTokenSet(
   });
 
   // The status is SEEDED as part of creating the copy, not asserted afterwards.
-  // `setSetStatus` clears every active Theme — correct for a manual status
+  // `setTokenSetStatus` clears every active Theme — correct for a manual status
   // change, which is precisely the act of saying the document no longer derives
   // statuses from a Theme, and wrong for a duplicate, which is neither that nor
   // a Theme selection. Duplicating a Set used to wipe the user's whole Theme
@@ -112,7 +112,7 @@ export function duplicateTokenSet(
       name: unusedSetName(store, source.name),
       variables,
     },
-    { status: store.getManualSetStatus(setId) },
+    { status: store.getManualTokenSetStatus(setId) },
   );
   if (!created.ok) return { ok: false, reason: 'CopyRefused', cause: created };
 

@@ -61,7 +61,7 @@ describe('VariableStore', () => {
     it('removeSet drops from shadow and clears its status', () => {
       const { store, ySetStatuses } = freshStore();
       store.addSet({ id: 's1', name: 'Base', variables: {} });
-      store.setSetStatus('s1', 'source');
+      store.setTokenSetStatus('s1', 'reference-only');
       expect(ySetStatuses.get('s1')).toBe('reference-only');
       store.removeSet('s1');
       expect(store.getSet('s1')).toBeUndefined();
@@ -217,8 +217,8 @@ describe('VariableStore', () => {
       });
       store.setActiveVariableMode('col', 'light-mode');
       expect(yActiveModes.get('col')).toBe('light-mode');
-      expect(store.getSetStatus('base')).toBe('enabled');
-      expect(store.getSetStatus('dark')).toBe('disabled');
+      expect(store.getTokenSetStatus('base')).toBe('enabled');
+      expect(store.getTokenSetStatus('dark')).toBe('disabled');
       expect(ySetStatuses.size).toBe(0);
     });
 
@@ -236,10 +236,10 @@ describe('VariableStore', () => {
       store.clearAllActiveVariableModes();
       expect(yActiveModes.size).toBe(0);
       // The implicit manual status for a Set with no row is enabled.
-      expect(store.getSetStatus('base')).toBe('enabled');
+      expect(store.getTokenSetStatus('base')).toBe('enabled');
     });
 
-    it('setSetStatus (manual override) clears active modes', () => {
+    it('setTokenSetStatus (manual override) clears active modes', () => {
       const { store, yActiveModes } = freshStore();
       store.addSet({ id: 's', name: 'S', variables: {} });
       store.addVariableMode({
@@ -251,9 +251,9 @@ describe('VariableStore', () => {
       store.addVariableCollection({ id: 'c', name: 'C', modeIds: ['m'] });
       store.setActiveVariableMode('c', 'm');
       expect(yActiveModes.size).toBe(1);
-      store.setSetStatus('s', 'source');
+      store.setTokenSetStatus('s', 'reference-only');
       expect(yActiveModes.size).toBe(0);
-      expect(store.getSetStatus('s')).toBe('source');
+      expect(store.getTokenSetStatus('s')).toBe('reference-only');
     });
 
     /**
@@ -276,14 +276,14 @@ describe('VariableStore', () => {
       store.setActiveVariableMode('c', 'm');
       expect(yActiveModes.size).toBe(1);
 
-      store.addSet({ id: 'copy', name: 'Copy', variables: {} }, { status: 'source' });
+      store.addSet({ id: 'copy', name: 'Copy', variables: {} }, { status: 'reference-only' });
 
       expect(yActiveModes.size).toBe(1);
       expect(ySetStatuses.get('copy')).toBeDefined();
-      expect(store.getManualSetStatus('copy')).toBe('source');
+      expect(store.getManualTokenSetStatus('copy')).toBe('reference-only');
       // The active mode still decides the EFFECTIVE status, and it never
       // mentioned the new Set — so the seeded fallback stays inert under it.
-      expect(store.getSetStatus('copy')).toBe('disabled');
+      expect(store.getTokenSetStatus('copy')).toBe('disabled');
     });
 
     it('addSet without a status writes no status row at all', () => {
@@ -291,7 +291,7 @@ describe('VariableStore', () => {
       store.addSet({ id: 's', name: 'S', variables: {} });
 
       expect(ySetStatuses.get('s')).toBeUndefined();
-      expect(store.getManualSetStatus('s')).toBe('enabled');
+      expect(store.getManualTokenSetStatus('s')).toBe('enabled');
     });
 
     it('getContextWithOverrides substitutes per-collection mode for status derivation', () => {
