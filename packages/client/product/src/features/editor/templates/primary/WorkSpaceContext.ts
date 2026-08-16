@@ -23,7 +23,10 @@ export interface WorkSpaceValue {
   readonly tasks: ReadonlyArray<AiTask>;
   createTask(): void;
   selectTask(taskId: string): void;
+  /** TOGGLE the Variables view — the workspace-actions button's verb. */
   showVariables(): void;
+  /** SHOW the Variables view, idempotently — a "go here" control's verb. */
+  ensureVariables(): void;
   renameTask(taskId: string, title: string): void;
   duplicateTask(taskId: string): void;
   removeTask(taskId: string): void;
@@ -76,6 +79,11 @@ export function useWorkSpaceValue({
     setView({ kind: 'variables' });
     ensureOpen();
   }, [ensureOpen, open, toggle, view.kind]);
+
+  const ensureVariables = useCallback(() => {
+    setView({ kind: 'variables' });
+    ensureOpen();
+  }, [ensureOpen]);
 
   const renameTask = useCallback((taskId: string, title: string) => {
     const nextTitle = title.trim();
@@ -150,6 +158,7 @@ export function useWorkSpaceValue({
       createTask,
       selectTask,
       showVariables,
+      ensureVariables,
       renameTask,
       duplicateTask,
       removeTask,
@@ -162,6 +171,7 @@ export function useWorkSpaceValue({
       createTask,
       selectTask,
       showVariables,
+      ensureVariables,
       renameTask,
       duplicateTask,
       removeTask,

@@ -30,6 +30,9 @@ function Harness() {
       <button type='button' onClick={value.showVariables}>
         Variables
       </button>
+      <button type='button' onClick={value.ensureVariables}>
+        Ensure variables
+      </button>
       <button
         type='button'
         onClick={() => {
@@ -86,5 +89,38 @@ describe('useWorkSpaceValue', () => {
 
     await user.click(screen.getByRole('button', { name: 'Variables' }));
     expect(screen.getByLabelText('Panel open').textContent).toBe('false');
+  });
+});
+
+describe('ensureVariables', () => {
+  /**
+   * `showVariables` is a TOGGLE — right for the workspace-actions button that
+   * owns it, wrong for a control that states an outcome ("Open in manager").
+   * `ensureVariables` is the idempotent verb such a control needs, so no call
+   * site has to re-derive "is it already showing?" from the model's own state.
+   */
+  it('shows the Variables view and keeps it shown', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: 'Ensure variables' }));
+    expect(screen.getByLabelText('Panel open').textContent).toBe('true');
+    expect(screen.getByLabelText('Workspace view').textContent).toBe('variables');
+
+    await user.click(screen.getByRole('button', { name: 'Ensure variables' }));
+    expect(screen.getByLabelText('Panel open').textContent).toBe('true');
+    expect(screen.getByLabelText('Workspace view').textContent).toBe('variables');
+  });
+
+  it('switches back from a chat task without closing the panel', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    expect(screen.getByLabelText('Workspace view').textContent).toBe('chat');
+
+    await user.click(screen.getByRole('button', { name: 'Ensure variables' }));
+    expect(screen.getByLabelText('Panel open').textContent).toBe('true');
+    expect(screen.getByLabelText('Workspace view').textContent).toBe('variables');
   });
 });

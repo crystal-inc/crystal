@@ -1,7 +1,6 @@
-import { useRef, type ChangeEvent, type ReactNode } from 'react';
+import { useRef, type ChangeEvent } from 'react';
 import type { ImportReport } from '@repo/engine/variables';
 import { Braces, Download, Replace, Upload } from '@repo/ui-kit/icons';
-import { cn } from '@repo/ui-kit/utils/cn';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { ModeSelector } from '../../modes/components/ModeSelector';
 import {
@@ -19,9 +18,7 @@ interface VariablesWorkbenchHeaderProps {
   doc: WorkspaceDoc;
   activeSetId: string | null;
   activeTab: VariablesWorkbenchTab;
-  draggable: boolean;
   surfaceBackground: string;
-  trailingActions?: ReactNode;
   onActiveTabChange: (tab: VariablesWorkbenchTab) => void;
   onBulkRemap: () => void;
   onImportReport: (report: ImportReport) => void;
@@ -31,9 +28,7 @@ export function VariablesWorkbenchHeader({
   doc,
   activeSetId,
   activeTab,
-  draggable,
   surfaceBackground,
-  trailingActions,
   onActiveTabChange,
   onBulkRemap,
   onImportReport,
@@ -57,11 +52,7 @@ export function VariablesWorkbenchHeader({
 
   return (
     <div
-      data-dialog-header={draggable ? '' : undefined}
-      className={cn(
-        'flex shrink-0 items-center gap-2 border-b border-[var(--panel-separator)] px-4 py-2.5',
-        draggable && 'cursor-grab rounded-t-xl active:cursor-grabbing',
-      )}
+      className='flex shrink-0 items-center gap-2 border-b border-[var(--panel-separator)] px-4 py-2.5'
       style={{ background: surfaceBackground }}
     >
       <span className='flex-1 text-title font-medium text-[var(--foreground)]'>
@@ -109,7 +100,6 @@ export function VariablesWorkbenchHeader({
       >
         <Download aria-hidden='true' size={14} />
       </VariablesToolbarButton>
-      {trailingActions}
     </div>
   );
 }

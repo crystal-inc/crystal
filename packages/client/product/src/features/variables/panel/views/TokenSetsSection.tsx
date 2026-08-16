@@ -1,8 +1,8 @@
 import { Section } from '@repo/ui-kit/layout/Section';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
-import { ContextMenu } from '@repo/ui-kit/overlays';
 import { useSetOrder } from '@/features/editor/core/variables';
 import { TokenSetList } from '../../shared/components/TokenSetList';
+import { TokenSetRowMenu } from '../../shared/components/TokenSetRowMenu';
 import { useCreateTokenSet } from '../../shared/hooks';
 
 interface TokenSetsSectionProps {
@@ -15,9 +15,9 @@ interface TokenSetsSectionProps {
  *
  * Cascade order is the GLOBAL Set order — Theme selection changes statuses,
  * never this order — so the rows read top-to-bottom as priority. `/` in a Set
- * name is folder structure. The list itself is `TokenSetList`, shared with the
- * advanced manager, and creating one is `useCreateTokenSet`; this section owns
- * only the panel's chrome and the contents of a row's menu.
+ * name is folder structure. The list, the row menu and the create flow are all
+ * shared with the advanced manager (`TokenSetList`, `TokenSetRowMenu`,
+ * `useCreateTokenSet`); this section owns only the panel's chrome.
  */
 export function TokenSetsSection({
   activeSetId,
@@ -38,32 +38,10 @@ export function TokenSetsSection({
         onActiveSetDeleted={(remaining) => {
           if (remaining[0]) onSelectSet(remaining[0]);
         }}
-        renderRowMenu={(
-          { index, setCount, startRename, moveSet, deleteSet },
-          nameButton,
-        ) => (
-          <ContextMenu>
-            <ContextMenu.Trigger className='flex flex-1 min-w-0'>
-              {nameButton}
-            </ContextMenu.Trigger>
-            <ContextMenu.Content>
-              <ContextMenu.Item onSelect={startRename}>Rename</ContextMenu.Item>
-              <ContextMenu.Separator />
-              <ContextMenu.Item disabled={index <= 0} onSelect={() => moveSet(-1)}>
-                Move up
-              </ContextMenu.Item>
-              <ContextMenu.Item
-                disabled={index === -1 || index >= setCount - 1}
-                onSelect={() => moveSet(1)}
-              >
-                Move down
-              </ContextMenu.Item>
-              <ContextMenu.Separator />
-              <ContextMenu.Item destructive onSelect={() => void deleteSet()}>
-                Delete
-              </ContextMenu.Item>
-            </ContextMenu.Content>
-          </ContextMenu>
+        renderRowMenu={(context, nameButton) => (
+          <TokenSetRowMenu context={context} onDuplicated={onSelectSet}>
+            {nameButton}
+          </TokenSetRowMenu>
         )}
       />
 

@@ -10,8 +10,8 @@ import { TokenSetsSection } from './views/TokenSetsSection';
 interface VariablesViewProps {
   /** ✕ — leave the Tokens view (the host returns to the normal sidebar). */
   onClose: () => void;
-  /** ⤢ — open the advanced Token manager. */
-  onPopOut: () => void;
+  /** ⤢ — show the advanced Token manager (the docked workbench, §10.5). */
+  onOpenAdvanced: () => void;
 }
 
 /**
@@ -31,7 +31,7 @@ interface VariablesViewProps {
  * list's row/group triggers via `anchorBesideTrigger` and threaded through
  * `useVariableListActions`. There is no in-card edit drill-down.
  */
-export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
+export function VariablesView({ onClose, onOpenAdvanced }: VariablesViewProps) {
   const sets = useOrderedSets();
 
   // Selected Set — defaults to the first in cascade order; falls back when a
@@ -69,7 +69,7 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
           type="button"
           aria-label="Open in manager"
           title="Open in manager"
-          onClick={onPopOut}
+          onClick={onOpenAdvanced}
           className="flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors"
         >
           <Maximize2 size={13} />

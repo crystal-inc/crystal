@@ -15,7 +15,7 @@ interface RenderTokensPanelOptions {
 
 export function renderTokensPanel(options: RenderTokensPanelOptions = {}) {
   return renderWithDoc(
-    <VariablesView onClose={() => {}} onPopOut={() => {}} />,
+    <VariablesView onClose={() => {}} onOpenAdvanced={() => {}} />,
     options.setup ? { setup: options.setup } : {},
   );
 }

@@ -179,24 +179,26 @@ export function deleteTokenSet(
   return { ok: true };
 }
 
+/**
+ * A refusal the shared Theme vocabulary cannot express.
+ *
+ * Every other command in this module answers with `ThemeStoreFailure`, and this
+ * one does too for "there is nothing to copy". But the copy itself can be
+ * refused for a reason the Theme reasons do not cover — the SOURCE Set is in a
+ * conflicted state, two Tokens merged onto one path, which the Store will not
+ * accept as a fresh Set. Carrying the Store's own answer beats restating it as
+ * a Theme reason it is not.
+ */
+export interface DuplicateTokenSetCopyRefused {
+  readonly ok: false;
+  readonly reason: 'CopyRefused';
+  readonly cause: Exclude<VariableSetCreateResult, { readonly ok: true }>;
+}
+
 export type DuplicateTokenSetResult =
   | { readonly ok: true; readonly setId: string }
-  | {
-      readonly ok: false;
-      readonly reason: 'MissingSet';
-      readonly ids: readonly string[];
-    }
-  | {
-      /**
-       * The copy itself was refused. Reachable when the SOURCE Set is in a
-       * conflicted state — two Tokens merged onto one path — which the Store
-       * will not accept as a fresh Set. Carries the Store's own answer rather
-       * than restating it, so a caller can report the real cause.
-       */
-      readonly ok: false;
-      readonly reason: 'CopyRefused';
-      readonly cause: Exclude<VariableSetCreateResult, { readonly ok: true }>;
-    };
+  | ThemeStoreFailure
+  | DuplicateTokenSetCopyRefused;
 
 /**
  * Copy a Token Set, its Tokens and its manual status into a new Set.
@@ -224,11 +226,18 @@ export function duplicateTokenSet(
 
   const tokens = [...source.variables.values()];
   const identities = store.allocateVariableIdentities(tokens.length);
+  if (identities.length !== tokens.length) {
+    // The Store allocates exactly what it is asked for, so this is impossible
+    // rather than a case. Stated anyway: the alternative is silently copying a
+    // Set minus some of its Tokens, which reads as a successful duplicate.
+    throw new Error(
+      `Token Set duplicate expected ${tokens.length} identities, got ${identities.length}`,
+    );
+  }
   const copyId = generateId();
   const variables: Record<string, Variable> = {};
   tokens.forEach((token, index) => {
-    const id = identities[index];
-    if (!id) return;
+    const id = identities[index]!;
     const path = token.path ?? token.name;
     variables[id] = { ...token, id, setId: copyId, path, name: path };
   });
