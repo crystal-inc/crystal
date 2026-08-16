@@ -30,7 +30,9 @@ the next click reaches inside.
 
 **Hover shows exactly what one click will select.**
 
-**One click selects whatever is hovered.** Exceptions are listed here; there is
+**One click selects whatever is hovered, and nothing when nothing is** — the
+body of a frame WITH children hovers nothing, so it takes neither the frame nor
+a child; that frame is taken by its name. Exceptions are listed here; there is
 one: a child whose box is exactly its parent's — same size, turn and place —
 gives the first click to the parent and itself to a completed second. Alt-click
 skips every exception and takes the deepest element under the pointer. Text and
