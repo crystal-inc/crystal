@@ -25,7 +25,7 @@ function textNode(
     marks: [
       {
         type: 'fontSize',
-        attrs: { value: fontSize, variableRef: null },
+        attrs: { value: fontSize, tokenRef: null },
       },
     ],
   });
@@ -67,7 +67,7 @@ function unresolvableTextNode(id: string): BaseNode {
                     type: 'lineHeight',
                     attrs: {
                       value: { unit: 'px', value: -1 },
-                      variableRef: null,
+                      tokenRef: null,
                     },
                   },
                 ],

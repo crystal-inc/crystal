@@ -1,21 +1,21 @@
 import { deepFreeze } from '@repo/shared';
-import { ThemeStore, type Theme, type ThemeGroup } from '../variables/ThemeStore';
-import type { VariableStore } from '../variables/VariableStore';
+import { ThemeStore } from '../variables/ThemeStore';
+import type { TokenStore } from '../variables/VariableStore';
 import type {
-  MaterializedVariable,
+  MaterializedToken,
   TokenSetStatus,
-  Variable,
-  VariableCollection,
-  VariableId,
-  VariableImportPlan,
-  VariableMode,
-  VariableSet,
+  Token,
+  ThemeGroup,
+  TokenId,
+  TokenImportPlan,
+  Theme,
+  TokenSet,
 } from '../variables/types';
 import {
   isWellFormedUtf16,
   validateName,
   validateSetName,
-  validateVariablePath,
+  validateTokenPath,
 } from '../variables/validation';
 import { COMPILED_TOKEN_REGISTRY } from './registry';
 import { isValidTokenValue } from './registryCompiler';
@@ -92,7 +92,7 @@ export interface PreparedTokenStoreImport {
   readonly mode: TokenStoreImportMode;
   readonly sourceVersion: number;
   /** Internal one-shot apply plan over the current runtime storage adapter. */
-  readonly plan: VariableImportPlan;
+  readonly plan: TokenImportPlan;
 }
 
 export type PrepareTokenStoreImportResult =
@@ -132,7 +132,7 @@ function persistedThemeGroup(group: ThemeGroup): PersistedThemeGroup {
   };
 }
 
-function persistedToken(token: MaterializedVariable): PersistedToken {
+function persistedToken(token: MaterializedToken): PersistedToken {
   return {
     id: token.id,
     tokenSetId: token.setId,
@@ -144,14 +144,14 @@ function persistedToken(token: MaterializedVariable): PersistedToken {
 }
 
 /** Canonical day-zero Token persistence projection over the runtime store adapter. */
-export function serializeTokenStore(store: VariableStore): SerializedTokenStoreV1 {
+export function serializeTokenStore(store: TokenStore): SerializedTokenStoreV1 {
   const tokens: Record<string, PersistedToken> = Object.create(null);
   const tokenSets: Record<string, PersistedTokenSet> = Object.create(null);
   for (const tokenSetId of store.getSetOrder()) {
     const set = store.getSet(tokenSetId);
     if (!set) continue;
     tokenSets[tokenSetId] = { id: tokenSetId, name: set.name };
-    for (const [tokenId, token] of [...set.variables].sort(([left], [right]) =>
+    for (const [tokenId, token] of [...set.tokens].sort(([left], [right]) =>
       compareStrings(left, right),
     )) {
       tokens[tokenId] = persistedToken(token);
@@ -295,16 +295,16 @@ function readStatus(
   return null;
 }
 
-function existingTokenIds(store: VariableStore): Set<string> {
+function existingTokenIds(store: TokenStore): Set<string> {
   const ids = new Set<string>();
   for (const set of store.getSets().values()) {
-    for (const id of set.variables.keys()) ids.add(id);
+    for (const id of set.tokens.keys()) ids.add(id);
   }
   return ids;
 }
 
 function parseTokenStore(
-  store: VariableStore,
+  store: TokenStore,
   input: Record<string, unknown>,
   mode: TokenStoreImportMode,
 ): PrepareTokenStoreImportResult {
@@ -353,7 +353,7 @@ function parseTokenStore(
   const activeRecords = readRecord(input.activeThemes, ['activeThemes'], diagnostics) ?? {};
   const statusRecords = readRecord(input.tokenSetStatuses, ['tokenSetStatuses'], diagnostics) ?? {};
 
-  const tokenSetsById = new Map<string, VariableSet>();
+  const tokenSetsById = new Map<string, TokenSet>();
   for (const [recordId, rawSet] of Object.entries(tokenSetRecords)) {
     const path = ['tokenSets', recordId] as const;
     const set = readRecord(rawSet, path, diagnostics);
@@ -368,10 +368,10 @@ function parseTokenStore(
     if (mode === 'append' && store.getSets().has(id)) {
       diagnostic(diagnostics, 'collision', path, `Token Set '${id}' already exists`);
     }
-    tokenSetsById.set(id, { id, name, variables: Object.create(null) });
+    tokenSetsById.set(id, { id, name, tokens: Object.create(null) });
   }
 
-  const tokensBySet = new Map<string, Record<string, Variable>>();
+  const tokensBySet = new Map<string, Record<string, Token>>();
   const seenTokenIds = mode === 'append' ? existingTokenIds(store) : new Set<string>();
   const pathsBySet = new Map<string, Set<string>>();
   for (const [recordId, rawToken] of Object.entries(tokenRecords)) {
@@ -408,7 +408,7 @@ function parseTokenStore(
       diagnostic(diagnostics, 'malformed-value', [...recordPath, 'path'], 'Expected a string');
       continue;
     }
-    const pathValidation = validateVariablePath(tokenPath);
+    const pathValidation = validateTokenPath(tokenPath);
     if (!pathValidation.ok) {
       diagnostic(diagnostics, 'malformed-value', [...recordPath, 'path'], pathValidation.reason);
       continue;
@@ -449,9 +449,9 @@ function parseTokenStore(
     }
     setPaths.add(tokenPath);
     pathsBySet.set(tokenSetId, setPaths);
-    const values = tokensBySet.get(tokenSetId) ?? Object.create(null) as Record<string, Variable>;
+    const values = tokensBySet.get(tokenSetId) ?? Object.create(null) as Record<string, Token>;
     values[id] = {
-      id: id as VariableId,
+      id: id as TokenId,
       setId: tokenSetId,
       path: tokenPath,
       name: tokenPath,
@@ -501,7 +501,7 @@ function parseTokenStore(
     }
   }
 
-  const groups = new Map<string, VariableCollection>();
+  const groups = new Map<string, ThemeGroup>();
   const themeOwner = new Map<string, string>();
   for (const [recordId, rawGroup] of Object.entries(groupRecords)) {
     const path = ['themeGroups', recordId] as const;
@@ -535,13 +535,13 @@ function parseTokenStore(
       themeIds.push(themeId);
     });
     if (!id || !name) continue;
-    if (mode === 'append' && store.getVariableCollections().has(id)) {
+    if (mode === 'append' && store.getThemeGroups().has(id)) {
       diagnostic(diagnostics, 'collision', path, `Theme Group '${id}' already exists`);
     }
-    groups.set(id, { id, name, modeIds: themeIds });
+    groups.set(id, { id, name, themeIds: themeIds });
   }
 
-  const themes = new Map<string, VariableMode>();
+  const themes = new Map<string, Theme>();
   for (const [recordId, rawTheme] of Object.entries(themeRecords)) {
     const path = ['themes', recordId] as const;
     const theme = readRecord(rawTheme, path, diagnostics);
@@ -585,7 +585,7 @@ function parseTokenStore(
       diagnostic(diagnostics, 'dangling-relation', path, `Theme '${recordId}' is orphaned`);
     }
     if (!id || !name || !groupId) continue;
-    if (mode === 'append' && store.getVariableModes().has(id)) {
+    if (mode === 'append' && store.getThemes().has(id)) {
       diagnostic(diagnostics, 'collision', path, `Theme '${id}' already exists`);
     }
     themes.set(id, { id, name, groupId, sets: selectedSets });
@@ -597,14 +597,14 @@ function parseTokenStore(
   }
 
   const activeThemes = new Map<string, string>(
-    mode === 'append' ? store.getActiveVariableModes() : [],
+    mode === 'append' ? store.getActiveThemes() : [],
   );
   for (const [groupId, rawThemeId] of Object.entries(activeRecords)) {
     const themeId = readIdentity(rawThemeId, ['activeThemes', groupId], diagnostics);
     const group = groups.get(groupId);
     if (!group) {
       diagnostic(diagnostics, 'dangling-relation', ['activeThemes', groupId], `Unknown Theme Group '${groupId}'`);
-    } else if (themeId && !group.modeIds.includes(themeId)) {
+    } else if (themeId && !group.themeIds.includes(themeId)) {
       diagnostic(
         diagnostics,
         'dangling-relation',
@@ -637,7 +637,7 @@ function parseTokenStore(
 
   const sets = order.map((setId) => ({
     ...tokenSetsById.get(setId)!,
-    variables: tokensBySet.get(setId) ?? Object.create(null),
+    tokens: tokensBySet.get(setId) ?? Object.create(null),
   }));
   const plannedStatuses = new Map<string, TokenSetStatus>();
   if (mode === 'append') {
@@ -663,7 +663,7 @@ function parseTokenStore(
 
 /** Pure import preflight. No store mutation occurs until its prepared plan is committed. */
 export function prepareTokenStoreImport(
-  store: VariableStore,
+  store: TokenStore,
   input: unknown,
   mode: TokenStoreImportMode,
 ): PrepareTokenStoreImportResult {
@@ -688,7 +688,7 @@ export function prepareTokenStoreImport(
 
 /** Commit one fully prepared import without re-parsing or branching during writes. */
 export function applyPreparedTokenStoreImport(
-  store: VariableStore,
+  store: TokenStore,
   prepared: PreparedTokenStoreImport,
 ): ApplyPreparedTokenStoreImportResult {
   if (store.getStoreVersion() !== prepared.sourceVersion) {

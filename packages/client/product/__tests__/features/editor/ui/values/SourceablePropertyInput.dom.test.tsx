@@ -27,7 +27,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
-import { parseVariableId } from '@repo/engine/variables';
+import { parseTokenId } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
@@ -515,16 +515,16 @@ describe('SourceablePropertyInput', () => {
   });
 
   it('keeps an existing Number reference on the legacy Width path', async () => {
-    const variableId = parseVariableId('number-width');
+    const tokenId = parseTokenId('number-width');
     const user = userEvent.setup();
     const { doc } = await renderWithDoc(<div />, {
       setup: (doc) => {
-        doc.variableStore.addSet({
+        doc.tokenStore.addSet({
           id: 'numbers',
           name: 'Numbers',
-          variables: {
-            [variableId]: {
-              id: variableId,
+          tokens: {
+            [tokenId]: {
+              id: tokenId,
               setId: 'numbers',
               path: 'legacy.width',
               name: 'legacy.width',
@@ -581,15 +581,15 @@ describe('SourceablePropertyInput', () => {
   });
 
   it('quiet `=` glyph is absent for a pure-reference source (handled by the binding pill)', async () => {
-    const variableId = parseVariableId('var_base');
+    const tokenId = parseTokenId('var_base');
     const { doc } = await renderWithDoc(<div />, {
       setup: (doc) => {
-        doc.variableStore.addSet({
+        doc.tokenStore.addSet({
           id: 's',
           name: 'Sizing',
-          variables: {
-            [variableId]: {
-              id: variableId,
+          tokens: {
+            [tokenId]: {
+              id: tokenId,
               setId: 's',
               path: 'base',
               name: 'base',

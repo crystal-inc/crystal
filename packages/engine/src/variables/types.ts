@@ -1,33 +1,33 @@
 import type { RGBA } from '@repo/paint';
 
-export type VariableId = string & { readonly __variableId: unique symbol };
+export type TokenId = string & { readonly __tokenId: unique symbol };
 
-export interface VariableStoreOptions {
+export interface TokenStoreOptions {
   /** Narrow deterministic seam; production uses the shared ID generator. */
-  readonly variableIdGenerator?: () => string;
+  readonly tokenIdGenerator?: () => string;
   /** Optional instrumentation for domain-bounded ownership rebuilds. */
   readonly onOwnershipIndexRebuild?: (
     domain: 'sets' | 'modes' | 'collections',
-    stats: { readonly variablesVisited: number },
+    stats: { readonly tokensVisited: number },
   ) => void;
   /** Per-observer instrumentation proving work is bounded by changed records/buckets. */
-  readonly onVariableStoreWork?: (stats: VariableStoreWorkStats) => void;
+  readonly onTokenStoreWork?: (stats: TokenStoreWorkStats) => void;
   /** Effective-read overlay. Canonical writes and identity indexes never read it. */
-  readonly previewStore?: import('./preview/VariablePreviewStore').VariablePreviewStore;
+  readonly previewStore?: import('./preview/VariablePreviewStore').TokenPreviewStore;
 }
 
-export interface VariableStoreWorkStats {
-  readonly shadowVariablesDecoded: number;
-  readonly ownershipVariablesChanged: number;
+export interface TokenStoreWorkStats {
+  readonly shadowTokensDecoded: number;
+  readonly ownershipTokensChanged: number;
   readonly pathBucketsVisited: number;
   readonly entityNameBucketsVisited: number;
   readonly conflictBucketsVisited: number;
-  readonly flatVariablesVisited: number;
+  readonly flatTokensVisited: number;
 }
 
-// --- Variable type discriminants ---
+// --- Token type discriminants ---
 
-export type AtomicVariableType =
+export type AtomicTokenType =
   | 'color'
   | 'number'
   | 'boolean'
@@ -50,9 +50,9 @@ export type AtomicVariableType =
   | 'asset'
   | 'other';
 
-export type CompositeVariableType = 'typography' | 'boxShadow' | 'border';
+export type CompositeTokenType = 'typography' | 'boxShadow' | 'border';
 
-export type VariableType = AtomicVariableType | CompositeVariableType;
+export type TokenType = AtomicTokenType | CompositeTokenType;
 
 // --- Resolved composite types (OUTPUT of resolution — concrete values) ---
 
@@ -67,7 +67,7 @@ export interface ResolvedTypographyValue {
   // { unit: 'percent', value }`, same for `LetterSpacingValue`).
   //
   // ATOMIC sources are now FAITHFUL: a directly-bound `lineHeight`/
-  // `letterSpacing` variable (or a literal/expression typed in the panel)
+  // `letterSpacing` token (or a literal/expression typed in the panel)
   // resolves via `resolveAndWriteSource` → `resolveTokenSource`, which keeps
   // the unit, so bound `'120%'` lands as `{ unit: 'percent', value: 120 }`.
   //
@@ -140,7 +140,7 @@ export type ColorSpace = 'srgb' | 'hsl' | 'lch' | 'p3';
  * key.
  *
  * `value` is itself a source string so modifiers can reference other
- * variables (e.g. a "hover" alpha variable: `{opacity.hover}`).
+ * tokens (e.g. a "hover" alpha token: `{opacity.hover}`).
  * `color` (for `mix`) is a source string for the mix color.
  */
 export type ColorModifier =
@@ -158,9 +158,7 @@ export type ModifiableType = 'color';
 
 export type ModifierFor<T extends ModifiableType> = T extends 'color' ? ColorModifier : never;
 
-export type PrimitiveVariableType = Exclude<VariableType, CompositeVariableType>;
-
-export type PrimitiveVariableValue<T extends PrimitiveVariableType> = T extends ModifiableType
+export type PrimitiveTokenValue<T extends AtomicTokenType> = T extends ModifiableType
   ? { readonly type: T; readonly source: string; readonly modifier?: ModifierFor<T> }
   : { readonly type: T; readonly source: string; readonly modifier?: never };
 
@@ -192,7 +190,7 @@ export type BoxShadowPart = {
   readonly blendMode?: string;
 };
 
-export type PartsFor<T extends CompositeVariableType> = T extends 'typography'
+export type PartsFor<T extends CompositeTokenType> = T extends 'typography'
   ? TypographyParts
   : T extends 'border'
     ? BorderParts
@@ -200,101 +198,101 @@ export type PartsFor<T extends CompositeVariableType> = T extends 'typography'
       ? BoxShadowPart | readonly BoxShadowPart[]
       : never;
 
-export type CompositeVariableValue<T extends CompositeVariableType> = {
+export type CompositeTokenValue<T extends CompositeTokenType> = {
   readonly type: T;
 } & (
   | { readonly source: string; readonly parts?: never }
   | { readonly parts: PartsFor<T>; readonly source?: never }
 );
 
-export type AnyVariableValue =
-  | PrimitiveVariableValue<'color'>
-  | PrimitiveVariableValue<'dimension'>
-  | PrimitiveVariableValue<'sizing'>
-  | PrimitiveVariableValue<'spacing'>
-  | PrimitiveVariableValue<'borderRadius'>
-  | PrimitiveVariableValue<'borderWidth'>
-  | PrimitiveVariableValue<'fontSize'>
-  | PrimitiveVariableValue<'lineHeight'>
-  | PrimitiveVariableValue<'letterSpacing'>
-  | PrimitiveVariableValue<'paragraphSpacing'>
-  | PrimitiveVariableValue<'paragraphIndent'>
-  | PrimitiveVariableValue<'fontFamily'>
-  | PrimitiveVariableValue<'fontWeight'>
-  | PrimitiveVariableValue<'textCase'>
-  | PrimitiveVariableValue<'textDecoration'>
-  | PrimitiveVariableValue<'opacity'>
-  | PrimitiveVariableValue<'number'>
-  | PrimitiveVariableValue<'boolean'>
-  | PrimitiveVariableValue<'string'>
-  | PrimitiveVariableValue<'asset'>
-  | PrimitiveVariableValue<'other'>
-  | CompositeVariableValue<'typography'>
-  | CompositeVariableValue<'border'>
-  | CompositeVariableValue<'boxShadow'>;
+export type TokenValue =
+  | PrimitiveTokenValue<'color'>
+  | PrimitiveTokenValue<'dimension'>
+  | PrimitiveTokenValue<'sizing'>
+  | PrimitiveTokenValue<'spacing'>
+  | PrimitiveTokenValue<'borderRadius'>
+  | PrimitiveTokenValue<'borderWidth'>
+  | PrimitiveTokenValue<'fontSize'>
+  | PrimitiveTokenValue<'lineHeight'>
+  | PrimitiveTokenValue<'letterSpacing'>
+  | PrimitiveTokenValue<'paragraphSpacing'>
+  | PrimitiveTokenValue<'paragraphIndent'>
+  | PrimitiveTokenValue<'fontFamily'>
+  | PrimitiveTokenValue<'fontWeight'>
+  | PrimitiveTokenValue<'textCase'>
+  | PrimitiveTokenValue<'textDecoration'>
+  | PrimitiveTokenValue<'opacity'>
+  | PrimitiveTokenValue<'number'>
+  | PrimitiveTokenValue<'boolean'>
+  | PrimitiveTokenValue<'string'>
+  | PrimitiveTokenValue<'asset'>
+  | PrimitiveTokenValue<'other'>
+  | CompositeTokenValue<'typography'>
+  | CompositeTokenValue<'border'>
+  | CompositeTokenValue<'boxShadow'>;
 
-// --- Variable ---
+// --- Token ---
 
-export interface Variable {
+export interface Token {
   /** Stable identity when materialized from the canonical store. */
-  readonly id?: VariableId;
+  readonly id?: TokenId;
   /** Containing set when materialized from the canonical store. */
   readonly setId?: string;
   /** Full user-facing path; canonical records persist this independently of the map key. */
   readonly path?: string;
   readonly name: string;
-  readonly value: AnyVariableValue;
-  readonly type: VariableType;
+  readonly value: TokenValue;
+  readonly type: TokenType;
   readonly description?: string;
 }
 
-/** Canonical input accepted by a variable-record write. */
-export type VariableWriteRecord = Variable & { readonly path: string };
+/** Canonical input accepted by a token-record write. */
+export type TokenWriteRecord = Token & { readonly path: string };
 
-// --- Variable Set ---
+// --- Token Set ---
 
 /** Authoring/import boundary before records enter the canonical ID-keyed store. */
-export interface VariableSet {
+export interface TokenSet {
   readonly id: string;
   readonly name: string;
-  readonly variables: Readonly<Record<string, Variable>>;
+  readonly tokens: Readonly<Record<string, Token>>;
 }
 
 /** Exact public shape guaranteed by canonical shadow preparation. */
-export type MaterializedVariable = Variable & {
-  readonly id: VariableId;
+export type MaterializedToken = Token & {
+  readonly id: TokenId;
   readonly setId: string;
   readonly path: string;
 };
 
-export interface MaterializedVariableSet {
+export interface MaterializedTokenSet {
   readonly id: string;
   readonly name: string;
-  readonly variables: ReadonlyMap<VariableId, MaterializedVariable>;
+  readonly tokens: ReadonlyMap<TokenId, MaterializedToken>;
 }
 
-export interface VariableLocation {
+export interface TokenLocation {
   readonly setId: string;
   readonly path: string;
 }
 
-export type VariableLocationResult =
+export type TokenLocationResult =
   | {
       readonly kind: 'Missing';
-      readonly variableId: VariableId;
+      readonly tokenId: TokenId;
     }
   | {
       readonly kind: 'Found';
-      readonly variableId: VariableId;
-      readonly location: VariableLocation;
+      readonly tokenId: TokenId;
+      readonly location: TokenLocation;
     }
   | {
-      readonly kind: 'VariableLocationConflict';
-      readonly variableId: VariableId;
-      readonly locations: readonly VariableLocation[];
+      readonly kind: 'TokenLocationConflict';
+      readonly tokenId: TokenId;
+      readonly locations: readonly TokenLocation[];
     };
 
-export type VariablePathResult =
+export type TokenPathResult =
   | {
       readonly kind: 'Missing';
       readonly setId: string;
@@ -304,23 +302,23 @@ export type VariablePathResult =
       readonly kind: 'Found';
       readonly setId: string;
       readonly path: string;
-      readonly variableId: VariableId;
+      readonly tokenId: TokenId;
     }
   | {
-      readonly kind: 'VariableNameConflict';
+      readonly kind: 'TokenNameConflict';
       readonly setId: string;
       readonly path: string;
-      readonly conflictingIds: readonly VariableId[];
+      readonly conflictingIds: readonly TokenId[];
     };
 
-export interface VariableNameConflictFailure {
+export interface TokenNameConflictFailure {
   readonly ok: false;
-  readonly reason: 'VariableNameConflict';
-  readonly conflictingIds: readonly VariableId[];
+  readonly reason: 'TokenNameConflict';
+  readonly conflictingIds: readonly TokenId[];
 }
 
-export type VariableWriteFailure =
-  | VariableNameConflictFailure
+export type TokenWriteFailure =
+  | TokenNameConflictFailure
   | {
       readonly ok: false;
       readonly reason: 'InvalidName';
@@ -328,94 +326,94 @@ export type VariableWriteFailure =
     }
   | {
       readonly ok: false;
-      readonly reason: 'VariableLocationConflict' | 'StaleSource' | 'DestinationMissing';
+      readonly reason: 'TokenLocationConflict' | 'StaleSource' | 'DestinationMissing';
     };
 
-export type VariableWriteResult = { readonly ok: true } | VariableWriteFailure;
+export type TokenWriteResult = { readonly ok: true } | TokenWriteFailure;
 
-export type VariableRemoveResult = VariableLocationResult;
+export type TokenRemoveResult = TokenLocationResult;
 
-export type VariableRenameFailure =
-  | VariableNameConflictFailure
-  | Extract<VariableWriteFailure, { readonly reason: 'InvalidName' }>
+export type TokenRenameFailure =
+  | TokenNameConflictFailure
+  | Extract<TokenWriteFailure, { readonly reason: 'InvalidName' }>
   | {
       readonly ok: false;
-      readonly reason: 'Missing' | 'VariableLocationConflict' | 'StaleSource';
+      readonly reason: 'Missing' | 'TokenLocationConflict' | 'StaleSource';
     };
 
-export type VariableRenameResult = { readonly ok: true } | VariableRenameFailure;
+export type TokenRenameResult = { readonly ok: true } | TokenRenameFailure;
 
-export interface VariableMoveInput {
-  readonly variableId: VariableId;
-  readonly expectedSource: VariableLocation;
-  readonly destination: VariableLocation;
+export interface TokenMoveInput {
+  readonly tokenId: TokenId;
+  readonly expectedSource: TokenLocation;
+  readonly destination: TokenLocation;
 }
 
-export type VariableMoveFailure =
-  | VariableNameConflictFailure
-  | Extract<VariableWriteFailure, { readonly reason: 'InvalidName' }>
+export type TokenMoveFailure =
+  | TokenNameConflictFailure
+  | Extract<TokenWriteFailure, { readonly reason: 'InvalidName' }>
   | {
       readonly ok: false;
       readonly reason:
         | 'Missing'
-        | 'VariableLocationConflict'
+        | 'TokenLocationConflict'
         | 'StaleSource'
         | 'DestinationMissing';
     };
 
-export type VariableMoveResult =
-  | { readonly ok: true; readonly location: VariableLocation }
-  | VariableMoveFailure;
+export type TokenMoveResult =
+  | { readonly ok: true; readonly location: TokenLocation }
+  | TokenMoveFailure;
 
-export interface VariableBatchRenameMove {
-  readonly variableId: VariableId;
+export interface TokenBatchRenameMove {
+  readonly tokenId: TokenId;
   readonly expectedPath: string;
   readonly newPath: string;
 }
 
-export interface VariableBatchDuplicateInput {
-  readonly variableId: VariableId;
-  readonly destination: VariableLocation;
+export interface TokenBatchDuplicateInput {
+  readonly tokenId: TokenId;
+  readonly destination: TokenLocation;
 }
 
-export type VariableDuplicateInput = VariableBatchDuplicateInput;
+export type TokenDuplicateInput = TokenBatchDuplicateInput;
 
-export type VariableDuplicateFailure =
-  | VariableNameConflictFailure
-  | Extract<VariableWriteFailure, { readonly reason: 'InvalidName' }>
+export type TokenDuplicateFailure =
+  | TokenNameConflictFailure
+  | Extract<TokenWriteFailure, { readonly reason: 'InvalidName' }>
   | {
       readonly ok: false;
-      readonly reason: 'Missing' | 'VariableLocationConflict' | 'DestinationMissing';
+      readonly reason: 'Missing' | 'TokenLocationConflict' | 'DestinationMissing';
     };
 
-export type VariableDuplicateResult =
-  | { readonly ok: true; readonly variableId: VariableId }
-  | VariableDuplicateFailure;
+export type TokenDuplicateResult =
+  | { readonly ok: true; readonly tokenId: TokenId }
+  | TokenDuplicateFailure;
 
-export interface VariableBatchRemoveInput {
-  readonly variableId: VariableId;
-  readonly expectedLocation: VariableLocation;
+export interface TokenBatchRemoveInput {
+  readonly tokenId: TokenId;
+  readonly expectedLocation: TokenLocation;
 }
 
-export type VariableBatchRemoveFailure = {
+export type TokenBatchRemoveFailure = {
   readonly ok: false;
-  readonly reason: 'Missing' | 'VariableLocationConflict' | 'StaleSource' | 'DuplicateVariable';
+  readonly reason: 'Missing' | 'TokenLocationConflict' | 'StaleSource' | 'DuplicateToken';
 };
 
-export type VariableBatchRemoveResult =
-  | { readonly ok: true; readonly removed: readonly VariableBatchRemoveInput[] }
-  | VariableBatchRemoveFailure;
+export type TokenBatchRemoveResult =
+  | { readonly ok: true; readonly removed: readonly TokenBatchRemoveInput[] }
+  | TokenBatchRemoveFailure;
 
-export type VariableBatchRenameFailure =
-  | VariableNameConflictFailure
+export type TokenBatchRenameFailure =
+  | TokenNameConflictFailure
   | {
       readonly ok: false;
       readonly reason:
         | 'Missing'
-        | 'VariableLocationConflict'
+        | 'TokenLocationConflict'
         | 'StaleSource'
         | 'DestinationMissing'
-        | 'DuplicateVariable';
+        | 'DuplicateToken';
     }
   | {
       readonly ok: false;
@@ -423,17 +421,17 @@ export type VariableBatchRenameFailure =
       readonly validationError: string;
     };
 
-export type VariableBatchRenameResult = { readonly ok: true } | VariableBatchRenameFailure;
+export type TokenBatchRenameResult = { readonly ok: true } | TokenBatchRenameFailure;
 
-export type VariableBatchDuplicateFailure =
-  | VariableNameConflictFailure
+export type TokenBatchDuplicateFailure =
+  | TokenNameConflictFailure
   | {
       readonly ok: false;
       readonly reason:
         | 'Missing'
-        | 'VariableLocationConflict'
+        | 'TokenLocationConflict'
         | 'DestinationMissing'
-        | 'DuplicateVariable';
+        | 'DuplicateToken';
     }
   | {
       readonly ok: false;
@@ -441,28 +439,28 @@ export type VariableBatchDuplicateFailure =
       readonly validationError: string;
     };
 
-export type VariableBatchDuplicateResult =
+export type TokenBatchDuplicateResult =
   | {
       readonly ok: true;
       readonly duplicates: readonly {
-        readonly sourceVariableId: VariableId;
-        readonly variableId: VariableId;
-        readonly location: VariableLocation;
+        readonly sourceTokenId: TokenId;
+        readonly tokenId: TokenId;
+        readonly location: TokenLocation;
       }[];
     }
-  | VariableBatchDuplicateFailure;
+  | TokenBatchDuplicateFailure;
 
-export type VariableBatchApplyInvariantFailure =
+export type TokenBatchApplyInvariantFailure =
   | {
-      readonly stage: 'VariableWrite';
+      readonly stage: 'TokenWrite';
       readonly setId: string;
-      readonly variableId: VariableId;
-      readonly failure: VariableWriteFailure;
+      readonly tokenId: TokenId;
+      readonly failure: TokenWriteFailure;
     }
   | {
-      readonly stage: 'VariableRename';
+      readonly stage: 'TokenRename';
       readonly setId: string;
-      readonly failure: VariableBatchRenameFailure;
+      readonly failure: TokenBatchRenameFailure;
     };
 
 function freezeErrorPayload<T extends object>(payload: T): T {
@@ -481,33 +479,33 @@ function freezeErrorPayload<T extends object>(payload: T): T {
   return copy;
 }
 
-export class VariableBatchApplyInvariantError extends Error {
-  readonly code = 'VariableBatchApplyInvariantFailed' as const;
-  readonly failure: VariableBatchApplyInvariantFailure;
+export class TokenBatchApplyInvariantError extends Error {
+  readonly code = 'TokenBatchApplyInvariantFailed' as const;
+  readonly failure: TokenBatchApplyInvariantFailure;
 
-  constructor(failure: VariableBatchApplyInvariantFailure) {
+  constructor(failure: TokenBatchApplyInvariantFailure) {
     const frozenFailure = freezeErrorPayload(failure);
-    super(`Prepared variable batch changed during ${failure.stage}`, {
+    super(`Prepared token batch changed during ${failure.stage}`, {
       cause: frozenFailure,
     });
-    this.name = 'VariableBatchApplyInvariantError';
+    this.name = 'TokenBatchApplyInvariantError';
     this.failure = frozenFailure;
   }
 }
 
-export type VariableConsumerApplyInvariantFailure =
+export type TokenConsumerApplyInvariantFailure =
   | {
-      readonly stage: 'VariableWrite';
+      readonly stage: 'TokenWrite';
       readonly setId: string;
-      readonly variableId: VariableId;
-      readonly failure: VariableWriteFailure;
+      readonly tokenId: TokenId;
+      readonly failure: TokenWriteFailure;
     }
   | {
-      readonly stage: 'VariableRename';
-      readonly variableId: VariableId;
+      readonly stage: 'TokenRename';
+      readonly tokenId: TokenId;
       readonly oldPath: string;
       readonly newPath: string;
-      readonly failure: VariableRenameFailure;
+      readonly failure: TokenRenameFailure;
     }
   | {
       readonly stage: 'NodeWrite';
@@ -516,107 +514,111 @@ export type VariableConsumerApplyInvariantFailure =
       readonly reason: 'PageMissing';
     };
 
-export class VariableConsumerApplyInvariantError extends Error {
-  readonly code = 'VariableConsumerApplyInvariantFailed' as const;
-  readonly failure: VariableConsumerApplyInvariantFailure;
+export class TokenConsumerApplyInvariantError extends Error {
+  readonly code = 'TokenConsumerApplyInvariantFailed' as const;
+  readonly failure: TokenConsumerApplyInvariantFailure;
 
-  constructor(failure: VariableConsumerApplyInvariantFailure) {
+  constructor(failure: TokenConsumerApplyInvariantFailure) {
     const frozenFailure = freezeErrorPayload(failure);
-    super(`Prepared variable consumer rename changed during ${failure.stage}`, {
+    super(`Prepared token consumer rename changed during ${failure.stage}`, {
       cause: frozenFailure,
     });
-    this.name = 'VariableConsumerApplyInvariantError';
+    this.name = 'TokenConsumerApplyInvariantError';
     this.failure = frozenFailure;
   }
 }
 
-export interface VariableSetPreparationFailure {
-  readonly reason: 'VariablePathMissing' | 'IdentityAlreadyLive' | 'PreparedImportVariableInvalid';
+export interface TokenSetPreparationFailure {
+  readonly reason: 'TokenPathMissing' | 'IdentityAlreadyLive' | 'PreparedImportTokenInvalid';
   readonly setId: string;
-  readonly variableId: string;
+  readonly tokenId: string;
 }
 
-export class VariableSetPreparationError extends Error {
-  readonly code = 'VariableSetPreparationFailed' as const;
-  readonly failure: VariableSetPreparationFailure;
+export class TokenSetPreparationError extends Error {
+  readonly code = 'TokenSetPreparationFailed' as const;
+  readonly failure: TokenSetPreparationFailure;
 
-  constructor(failure: VariableSetPreparationFailure) {
+  constructor(failure: TokenSetPreparationFailure) {
     const frozenFailure = freezeErrorPayload(failure);
-    super(`Variable set preparation failed: ${failure.reason}`, {
+    super(`Token set preparation failed: ${failure.reason}`, {
       cause: frozenFailure,
     });
-    this.name = 'VariableSetPreparationError';
+    this.name = 'TokenSetPreparationError';
     this.failure = frozenFailure;
   }
 }
 
-export class VariableBatchRemoveError extends Error {
-  readonly code = 'VariableBatchRemoveFailed' as const;
-  readonly failure: VariableBatchRemoveFailure;
+export class TokenBatchRemoveError extends Error {
+  readonly code = 'TokenBatchRemoveFailed' as const;
+  readonly failure: TokenBatchRemoveFailure;
 
-  constructor(failure: VariableBatchRemoveFailure) {
+  constructor(failure: TokenBatchRemoveFailure) {
     const frozenFailure = freezeErrorPayload(failure);
-    super(`Variable batch remove failed: ${failure.reason}`, {
+    super(`Token batch remove failed: ${failure.reason}`, {
       cause: frozenFailure,
     });
-    this.name = 'VariableBatchRemoveError';
+    this.name = 'TokenBatchRemoveError';
     this.failure = frozenFailure;
   }
 }
 
-export class VariableBatchRenameError extends Error {
-  readonly code = 'VariableBatchRenameFailed' as const;
-  readonly failure: VariableBatchRenameFailure;
+export class TokenBatchRenameError extends Error {
+  readonly code = 'TokenBatchRenameFailed' as const;
+  readonly failure: TokenBatchRenameFailure;
 
-  constructor(failure: VariableBatchRenameFailure) {
+  constructor(failure: TokenBatchRenameFailure) {
     const frozenFailure = freezeErrorPayload(failure);
-    super(`Variable batch rename failed: ${failure.reason}`, {
+    super(`Token batch rename failed: ${failure.reason}`, {
       cause: frozenFailure,
     });
-    this.name = 'VariableBatchRenameError';
+    this.name = 'TokenBatchRenameError';
     this.failure = frozenFailure;
   }
 }
 
-export class VariableBatchDuplicateError extends Error {
-  readonly code = 'VariableBatchDuplicateFailed' as const;
-  readonly failure: VariableBatchDuplicateFailure;
+export class TokenBatchDuplicateError extends Error {
+  readonly code = 'TokenBatchDuplicateFailed' as const;
+  readonly failure: TokenBatchDuplicateFailure;
 
-  constructor(failure: VariableBatchDuplicateFailure) {
+  constructor(failure: TokenBatchDuplicateFailure) {
     const frozenFailure = freezeErrorPayload(failure);
-    super(`Variable batch duplicate failed: ${failure.reason}`, {
+    super(`Token batch duplicate failed: ${failure.reason}`, {
       cause: frozenFailure,
     });
-    this.name = 'VariableBatchDuplicateError';
+    this.name = 'TokenBatchDuplicateError';
     this.failure = frozenFailure;
   }
 }
 
-export type VariableIdentityPolicy = 'preserve' | 'remap';
+export type TokenIdentityPolicy = 'preserve' | 'remap';
 
 // --- Modes ---
 
-export interface ModeSetConfig {
+export interface ThemeSetConfig {
   readonly setId: string;
   readonly status: TokenSetStatus;
 }
 
-export interface VariableMode {
-  readonly id: string;
+export type ThemeId = string;
+export type ThemeGroupId = string;
+
+export interface Theme {
+  readonly id: ThemeId;
   readonly name: string;
   /**
    * The Theme Group that owns this Theme, BY ID. A Theme belongs to exactly
-   * one Group, and this is where that fact lives — the Group's `modeIds` is
+   * one Group, and this is where that fact lives — the Group's `themeIds` is
    * its ordered membership list, checked against this rather than deriving it.
    */
-  readonly groupId: string;
-  readonly sets: readonly ModeSetConfig[];
+  readonly groupId: ThemeGroupId;
+  readonly sets: readonly ThemeSetConfig[];
 }
 
-export interface VariableCollection {
-  readonly id: string;
+export interface ThemeGroup {
+  readonly id: ThemeGroupId;
   readonly name: string;
-  readonly modeIds: readonly string[];
+  /** Ordered membership. Each listed Theme must name this Group as its owner. */
+  readonly themeIds: readonly ThemeId[];
 }
 
 // --- Set status ---
@@ -631,8 +633,8 @@ export type TokenSetStatus = 'enabled' | 'reference-only' | 'disabled';
 
 // --- Runtime helpers (moved to helpers.ts) ---
 export {
-  getDefaultVariableValue,
-  COMPOSITE_VARIABLE_TYPES,
+  getDefaultTokenValue,
+  COMPOSITE_TOKEN_TYPES,
   isCompositeType,
   DIMENSION_SUBTYPES,
   isDimensionSubtype,
@@ -640,10 +642,10 @@ export {
 } from './helpers';
 
 /** Fully validated graph passed to the store's non-branching import apply lane. */
-export interface VariableImportPlan {
-  readonly sets: readonly VariableSet[];
-  readonly modes: readonly VariableMode[];
-  readonly collections: readonly VariableCollection[];
+export interface TokenImportPlan {
+  readonly sets: readonly TokenSet[];
+  readonly modes: readonly Theme[];
+  readonly collections: readonly ThemeGroup[];
   readonly activeModes: ReadonlyMap<string, string>;
   readonly setStatuses: ReadonlyMap<string, TokenSetStatus>;
   readonly baseFontSize: number;

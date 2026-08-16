@@ -3,7 +3,7 @@ import { createNode } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
 import {
   bindingTargetKey,
-  compatibleTargetsForVariable,
+  compatibleTargetsForToken,
   type BindingTarget,
 } from '@repo/engine/variables';
 import {
@@ -256,7 +256,7 @@ describe('buildApplyMenu', () => {
           ],
         };
 
-        const targets = compatibleTargetsForVariable(node, type);
+        const targets = compatibleTargetsForToken(node, type);
         expect(projectedTargetKeys(buildApplyMenu(type, targets))).toEqual(
           new Set(targets.map(bindingTargetKey)),
         );

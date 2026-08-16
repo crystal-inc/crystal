@@ -1,5 +1,5 @@
 /**
- * Per-set shadow state for `VariableStore`: the `VariableSetState` record plus
+ * Per-set shadow state for `TokenStore`: the `TokenSetState` record plus
  * the three pure helpers that rebuild it from a Y.Map, project its ownership
  * source, and materialize its immutable snapshot. Shared by the facade
  * constructor (initial hydration) and the `onSetsChanged` observer (per-tick
@@ -9,67 +9,67 @@
 import type * as Y from 'yjs';
 import { deepFreeze } from '@repo/shared';
 import type {
-  MaterializedVariable,
-  MaterializedVariableSet,
-  VariableId,
+  MaterializedToken,
+  MaterializedTokenSet,
+  TokenId,
 } from './types';
 import { assertMatchingIdentityString, assertValidSetName } from './validation';
 import { SYS_ID, SYS_NAME } from './keys';
-import { decodePersistedVariableRecord } from './persistedVariable';
+import { decodePersistedTokenRecord } from './persistedVariable';
 import {
   persistentOrderedMapFrom,
   PersistentOrderedMap,
 } from '../collections/PersistentOrderedMap';
 import type { SetOwnershipSource } from './NameOwnershipIndex';
-import { readCanonicalTokenSetVariables } from './persistedEntityValidation';
+import { readCanonicalTokenSetTokens } from './persistedEntityValidation';
 
-export interface VariableSetState {
+export interface TokenSetState {
   readonly id: string;
   name: string;
-  variables: PersistentOrderedMap<VariableId, MaterializedVariable>;
-  snapshot: MaterializedVariableSet | null;
+  tokens: PersistentOrderedMap<TokenId, MaterializedToken>;
+  snapshot: MaterializedTokenSet | null;
 }
 
-export function rebuildSetState(ySet: Y.Map<unknown>, setId: string): VariableSetState {
-  const yVariables = readCanonicalTokenSetVariables(ySet);
+export function rebuildSetState(ySet: Y.Map<unknown>, setId: string): TokenSetState {
+  const yTokens = readCanonicalTokenSetTokens(ySet);
   assertMatchingIdentityString(ySet.get(SYS_ID), setId, 'sets.id');
   const name = ySet.get(SYS_NAME);
   assertValidSetName(name, 'sets.name');
-  const variables: Array<readonly [VariableId, MaterializedVariable]> = [];
-  yVariables.forEach((yVariable, rawVariableId) => {
-    const variableId = rawVariableId as VariableId;
-    variables.push([
-      variableId,
+  const tokens: Array<readonly [TokenId, MaterializedToken]> = [];
+  yTokens.forEach((yToken, rawTokenId) => {
+    const tokenId = rawTokenId as TokenId;
+    tokens.push([
+      tokenId,
       deepFreeze(
-        decodePersistedVariableRecord(yVariable, {
+        decodePersistedTokenRecord(yToken, {
           setId,
-          variableId,
+          tokenId,
         }),
-      ) as MaterializedVariable,
+      ) as MaterializedToken,
     ]);
   });
   return {
     id: setId,
     name,
-    variables: persistentOrderedMapFrom(variables),
+    tokens: persistentOrderedMapFrom(tokens),
     snapshot: null,
   };
 }
 
-export function ownershipSource(state: VariableSetState): SetOwnershipSource {
-  const variables = new Map<VariableId, string>();
-  for (const [variableId, variable] of state.variables) {
-    if (variable.path !== undefined) variables.set(variableId, variable.path);
+export function ownershipSource(state: TokenSetState): SetOwnershipSource {
+  const tokens = new Map<TokenId, string>();
+  for (const [tokenId, token] of state.tokens) {
+    if (token.path !== undefined) tokens.set(tokenId, token.path);
   }
-  return { name: state.name, variables };
+  return { name: state.name, tokens };
 }
 
-export function materializeVariableSet(state: VariableSetState): MaterializedVariableSet {
+export function materializeTokenSet(state: TokenSetState): MaterializedTokenSet {
   if (state.snapshot) return state.snapshot;
   state.snapshot = Object.freeze({
     id: state.id,
     name: state.name,
-    variables: state.variables,
+    tokens: state.tokens,
   });
   return state.snapshot;
 }

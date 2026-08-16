@@ -350,7 +350,7 @@ function missingDiagnosticsFixture() {
     'root',
   );
 
-  for (const id of ['variable-a', 'variable-b']) {
+  for (const id of ['token-a', 'token-b']) {
     graph.addNode(
       node('rect', id, {
         valueSources: {
@@ -450,7 +450,7 @@ function componentClosureFixture() {
   return encodeNativeSceneSnapshot(graph, ['screen', 'disconnected-root']);
 }
 
-function variableReferenceFixture() {
+function tokenReferenceFixture() {
   const graph = createStandaloneSceneGraph();
   graph.addNode(node('frame', 'root'));
   graph.addNode(
@@ -484,7 +484,7 @@ function variableReferenceFixture() {
           marks: [
             {
               type: 'fontSize',
-              attrs: { value: 16, variableRef: 'text.size' },
+              attrs: { value: 16, tokenRef: 'text.size' },
             },
           ],
         },
@@ -651,13 +651,13 @@ function variableReferenceFixture() {
   return { snapshot, bundle };
 }
 
-function variableModeFixture() {
+function themeFixture() {
   const graph = createStandaloneSceneGraph();
   graph.addNode(node('frame', 'root'));
   graph.addNode(
     node('rect', 'override-node', {
       valueSources: { sources: { theme: { source: '{theme.value}' } } },
-      variableModeOverrides: {
+      themeOverrides: {
         overrides: {
           'collection-theme': 'missing-mode',
           'missing-collection': 'mode-light',
@@ -799,7 +799,7 @@ function overrideModeMembershipMismatchFixture() {
   const graph = createStandaloneSceneGraph();
   graph.addNode(
     node('rect', 'override-membership-root', {
-      variableModeOverrides: {
+      themeOverrides: {
         overrides: { 'collection-a': 'mode-b' },
       },
     }),
@@ -1285,15 +1285,15 @@ describe('collectSceneResources', () => {
       },
       {
         kind: 'missing-resource',
-        resourceKind: 'variable',
+        resourceKind: 'token',
         resourceId: 'missing.var',
-        referencedBy: { kind: 'node', id: 'variable-a' },
+        referencedBy: { kind: 'node', id: 'token-a' },
       },
       {
         kind: 'missing-resource',
-        resourceKind: 'variable',
+        resourceKind: 'token',
         resourceId: 'missing.var',
-        referencedBy: { kind: 'node', id: 'variable-b' },
+        referencedBy: { kind: 'node', id: 'token-b' },
       },
     ]);
   });
@@ -1325,10 +1325,10 @@ describe('collectSceneResources', () => {
     expect(result.nodeIds).not.toContain('ignored-component');
   });
 
-  it('W5 follows direct, expression, modifier, composite, text-mark, and transitive variable paths', () => {
-    // Mutations caught: cast ValueSource into AnyVariableValue, omit modifier
-    // color/value, skip PM variableRef, scan only direct values, or choose one owner.
-    const { snapshot, bundle } = variableReferenceFixture();
+  it('W5 follows direct, expression, modifier, composite, text-mark, and transitive token paths', () => {
+    // Mutations caught: cast ValueSource into TokenValue, omit modifier
+    // color/value, skip PM tokenRef, scan only direct values, or choose one owner.
+    const { snapshot, bundle } = tokenReferenceFixture();
     const result = collectSceneResources(snapshot, bundle, {
       rootIds: ['root'],
     });
@@ -1350,8 +1350,8 @@ describe('collectSceneResources', () => {
   it('W5 closes sets, modes, collections, active modes, overrides, and transitive misses', () => {
     // Mutations caught: omit either direction of set↔mode↔collection closure,
     // copy all active modes, accept missing overrides, or blame a node for a
-    // variable-to-variable miss.
-    const { snapshot, bundle } = variableModeFixture();
+    // token-to-token miss.
+    const { snapshot, bundle } = themeFixture();
     const result = collectSceneResources(snapshot, bundle, {
       rootIds: ['root'],
     });
@@ -1382,19 +1382,19 @@ describe('collectSceneResources', () => {
     expect(result.diagnostics).toEqual([
       {
         kind: 'missing-resource',
-        resourceKind: 'variable',
+        resourceKind: 'token',
         resourceId: 'missing.transitive',
-        referencedBy: { kind: 'variable', id: 'disabled.start' },
+        referencedBy: { kind: 'token', id: 'disabled.start' },
       },
       {
         kind: 'missing-resource',
-        resourceKind: 'variable-collection',
+        resourceKind: 'token-collection',
         resourceId: 'missing-collection',
         referencedBy: { kind: 'node', id: 'override-node' },
       },
       {
         kind: 'missing-resource',
-        resourceKind: 'variable-mode',
+        resourceKind: 'token-mode',
         resourceId: 'missing-mode',
         referencedBy: { kind: 'node', id: 'override-node' },
       },
@@ -1426,34 +1426,34 @@ describe('collectSceneResources', () => {
     expect(result.diagnostics).toEqual([
       {
         kind: 'missing-resource',
-        resourceKind: 'variable-mode',
+        resourceKind: 'token-mode',
         resourceId: 'missing-mode',
         referencedBy: {
-          kind: 'variable-collection',
+          kind: 'token-collection',
           id: 'collection-broken',
         },
       },
       {
         kind: 'missing-resource',
-        resourceKind: 'variable-mode',
+        resourceKind: 'token-mode',
         resourceId: 'mode-broken',
         referencedBy: {
-          kind: 'variable-collection',
+          kind: 'token-collection',
           id: 'collection-broken',
         },
       },
       {
         kind: 'missing-resource',
-        resourceKind: 'variable-set',
+        resourceKind: 'token-set',
         resourceId: 'missing-set',
-        referencedBy: { kind: 'variable-mode', id: 'mode-broken' },
+        referencedBy: { kind: 'token-mode', id: 'mode-broken' },
       },
     ]);
   });
 
   it('W5 diagnoses a globally existing override mode outside its collection', () => {
     // Mutation caught: validate an override mode only against the global mode
-    // index instead of the referenced collection's modeIds membership.
+    // index instead of the referenced collection's themeIds membership.
     const { snapshot, bundle } = overrideModeMembershipMismatchFixture();
     const result = collectSceneResources(snapshot, bundle, {
       rootIds: ['override-membership-root'],
@@ -1466,7 +1466,7 @@ describe('collectSceneResources', () => {
     expect(result.diagnostics).toEqual([
       {
         kind: 'missing-resource',
-        resourceKind: 'variable-mode',
+        resourceKind: 'token-mode',
         resourceId: 'mode-b',
         referencedBy: { kind: 'node', id: 'override-membership-root' },
       },
@@ -1489,7 +1489,7 @@ describe('collectSceneResources', () => {
       layoutChild: 'none',
       constraints: 'none',
       layoutGrids: 'none',
-      text: 'font-variable',
+      text: 'font-token',
       points: 'none',
       arrowheads: 'none',
       image: 'image',
@@ -1503,8 +1503,8 @@ describe('collectSceneResources', () => {
       componentPropertyDefs: 'component-reference',
       componentPropertyRefs: 'component-reference',
       componentProperties: 'component-reference',
-      valueSources: 'variable',
-      themeOverrides: 'variable-mode',
+      valueSources: 'token',
+      themeOverrides: 'token-mode',
     });
     expect(Object.isFrozen(NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1)).toBe(
       true,
@@ -1571,39 +1571,39 @@ describe('collectSceneResources', () => {
     // Mutations caught: return ad-hoc bundle DTOs, omit a freeze, retain an input
     // array/entry, mutate input data, or make repeated collection nondeterministic.
     const fontImage = fontImageFixture();
-    const variableMode = variableModeFixture();
+    const theme = themeFixture();
     const fontImageBefore = JSON.stringify(fontImage);
-    const variableModeBefore = JSON.stringify(variableMode);
+    const themeBefore = JSON.stringify(theme);
 
     const fontImageResult = collectSceneResources(
       fontImage.snapshot,
       fontImage.bundle,
       { rootIds: ['root'] },
     );
-    const variableModeResult = collectSceneResources(
-      variableMode.snapshot,
-      variableMode.bundle,
+    const themeResult = collectSceneResources(
+      theme.snapshot,
+      theme.bundle,
       { rootIds: ['root'] },
     );
     const repeat = collectSceneResources(
-      variableMode.snapshot,
-      variableMode.bundle,
+      theme.snapshot,
+      theme.bundle,
       { rootIds: ['root'] },
     );
 
     expect(decodeNativeSceneResourceBundle(fontImageResult.resources))
       .toEqual(fontImageResult.resources);
-    expect(decodeNativeSceneResourceBundle(variableModeResult.resources))
-      .toEqual(variableModeResult.resources);
-    expect(canonicalizeNativeSceneResourceBundle(variableModeResult.resources))
+    expect(decodeNativeSceneResourceBundle(themeResult.resources))
+      .toEqual(themeResult.resources);
+    expect(canonicalizeNativeSceneResourceBundle(themeResult.resources))
       .toBe(canonicalizeNativeSceneResourceBundle(repeat.resources));
-    expect(repeat).toEqual(variableModeResult);
-    expect(repeat).not.toBe(variableModeResult);
+    expect(repeat).toEqual(themeResult);
+    expect(repeat).not.toBe(themeResult);
     expectOrdinaryGraphFrozen(fontImageResult);
-    expectOrdinaryGraphFrozen(variableModeResult);
+    expectOrdinaryGraphFrozen(themeResult);
 
     expect(JSON.stringify(fontImage)).toBe(fontImageBefore);
-    expect(JSON.stringify(variableMode)).toBe(variableModeBefore);
+    expect(JSON.stringify(theme)).toBe(themeBefore);
     expect(fontImageResult.resources.fonts).not.toBe(fontImage.bundle.fonts);
     expect(fontImageResult.resources.images).not.toBe(fontImage.bundle.images);
     expect(fontImageResult.resources.fonts[0]).not.toBe(
@@ -1616,40 +1616,40 @@ describe('collectSceneResources', () => {
         ({ id }) => id === fontImageResult.resources.images[0]?.id,
       ),
     );
-    expect(variableModeResult.resources.tokenSets).not.toBe(
-      variableMode.bundle.tokenSets,
+    expect(themeResult.resources.tokenSets).not.toBe(
+      theme.bundle.tokenSets,
     );
-    expect(variableModeResult.resources.themes).not.toBe(
-      variableMode.bundle.themes,
+    expect(themeResult.resources.themes).not.toBe(
+      theme.bundle.themes,
     );
-    expect(variableModeResult.resources.themeGroups).not.toBe(
-      variableMode.bundle.themeGroups,
+    expect(themeResult.resources.themeGroups).not.toBe(
+      theme.bundle.themeGroups,
     );
-    expect(variableModeResult.resources.activeThemes).not.toBe(
-      variableMode.bundle.activeThemes,
+    expect(themeResult.resources.activeThemes).not.toBe(
+      theme.bundle.activeThemes,
     );
-    expect(variableModeResult.resources.tokenSets[0]).not.toBe(
-      variableMode.bundle.tokenSets.find(
-        ({ id }) => id === variableModeResult.resources.tokenSets[0]?.id,
+    expect(themeResult.resources.tokenSets[0]).not.toBe(
+      theme.bundle.tokenSets.find(
+        ({ id }) => id === themeResult.resources.tokenSets[0]?.id,
       ),
     );
-    expect(variableModeResult.resources.themes[0]).not.toBe(
-      variableMode.bundle.themes.find(
-        ({ id }) => id === variableModeResult.resources.themes[0]?.id,
+    expect(themeResult.resources.themes[0]).not.toBe(
+      theme.bundle.themes.find(
+        ({ id }) => id === themeResult.resources.themes[0]?.id,
       ),
     );
-    expect(variableModeResult.resources.themeGroups[0]).not.toBe(
-      variableMode.bundle.themeGroups.find(
+    expect(themeResult.resources.themeGroups[0]).not.toBe(
+      theme.bundle.themeGroups.find(
         ({ id }) =>
-          id === variableModeResult.resources.themeGroups[0]?.id,
+          id === themeResult.resources.themeGroups[0]?.id,
       ),
     );
-    expect(variableModeResult.resources.activeThemes[0]).not.toBe(
-      variableMode.bundle.activeThemes.find(
+    expect(themeResult.resources.activeThemes[0]).not.toBe(
+      theme.bundle.activeThemes.find(
         ({ themeGroupId, themeId }) =>
           themeGroupId ===
-            variableModeResult.resources.activeThemes[0]?.themeGroupId &&
-          themeId === variableModeResult.resources.activeThemes[0]?.themeId,
+            themeResult.resources.activeThemes[0]?.themeGroupId &&
+          themeId === themeResult.resources.activeThemes[0]?.themeId,
       ),
     );
   });

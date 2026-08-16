@@ -1,7 +1,7 @@
 /**
- * Store-wide ops for `VariableStore`. `commitImportPlan` applies a
+ * Store-wide ops for `TokenStore`. `commitImportPlan` applies a
  * fully-preflighted import graph in ONE non-branching Yjs transaction (append
- * mode) or atomically replaces every variable domain (replace mode);
+ * mode) or atomically replaces every token domain (replace mode);
  * `setBaseFontSize` updates the resolver's base font size. Both back facade
  * delegators. Moved from the facade unchanged; facade state routes through
  * `internals`.
@@ -13,24 +13,24 @@ import {
   assertOptionalMatchingIdentityString,
   assertValidIdentityString,
 } from '../validation';
-import type { VariableId, VariableImportPlan } from '../types';
-import { VariableSetPreparationError } from '../types';
+import type { TokenId, TokenImportPlan } from '../types';
+import { TokenSetPreparationError } from '../types';
 import { indexAfter } from '../../crdt/FractionalIndex';
-import { SET_VARIABLES, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from '../keys';
+import { SET_TOKENS, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from '../keys';
 import {
   buildCollectionYMap,
   buildModeYMap,
-  buildVariableYMap,
+  buildTokenYMap,
   syncStringMap,
   writeSetStatuses,
 } from '../setState';
-import { preparePersistedVariableRecord } from '../persistedVariable';
-import { prepareVariableCollection, prepareVariableMode } from '../preparedEntities';
+import { preparePersistedTokenRecord } from '../persistedVariable';
+import { prepareThemeGroup, prepareTheme } from '../preparedEntities';
 import { transact } from '../../crdt/transact';
-import type { VariableStoreInternals } from '../variableStoreInternals';
+import type { TokenStoreInternals } from '../variableStoreInternals';
 import { lastSetIndex } from './setOps';
 
-export function setBaseFontSize(internals: VariableStoreInternals, v: number): void {
+export function setBaseFontSize(internals: TokenStoreInternals, v: number): void {
   if (!Number.isFinite(v) || v <= 0) return;
   if (internals.getBaseFontSizeValue() === v) return;
   internals.setBaseFontSizeValue(v);
@@ -43,20 +43,20 @@ export function setBaseFontSize(internals: VariableStoreInternals, v: number): v
 }
 
 export function commitImportPlan(
-  internals: VariableStoreInternals,
-  plan: VariableImportPlan,
+  internals: TokenStoreInternals,
+  plan: TokenImportPlan,
   replaceExisting: boolean,
 ): void {
-  const preparedModes = plan.modes.map((mode) => prepareVariableMode(mode));
+  const preparedModes = plan.modes.map((mode) => prepareTheme(mode));
   const preparedCollections = plan.collections.map((collection) =>
-    prepareVariableCollection(collection),
+    prepareThemeGroup(collection),
   );
   for (const set of plan.sets) {
     assertValidIdentityString(set.id, 'sets.id');
-    for (const [rawVariableId, variable] of Object.entries(set.variables)) {
-      assertValidIdentityString(rawVariableId, 'variable.recordId');
-      assertMatchingIdentityString(variable.id, rawVariableId, 'variable.id');
-      assertOptionalMatchingIdentityString(variable.setId, set.id, 'variable.setId');
+    for (const [rawTokenId, token] of Object.entries(set.tokens)) {
+      assertValidIdentityString(rawTokenId, 'token.recordId');
+      assertMatchingIdentityString(token.id, rawTokenId, 'token.id');
+      assertOptionalMatchingIdentityString(token.setId, set.id, 'token.setId');
     }
   }
   for (const [collectionId, modeId] of plan.activeModes) {
@@ -77,27 +77,27 @@ export function commitImportPlan(
     const nextIndex = indexAfter(previousSetIndex);
     previousSetIndex = nextIndex;
     ySet.set(SYS_INDEX, nextIndex);
-    const yVariables = new Y.Map<Y.Map<unknown>>();
-    for (const [rawVariableId, variable] of Object.entries(set.variables)) {
-      const variableId = rawVariableId as VariableId;
-      if (variable.path === undefined) {
-        throw new VariableSetPreparationError({
-          reason: 'PreparedImportVariableInvalid',
+    const yTokens = new Y.Map<Y.Map<unknown>>();
+    for (const [rawTokenId, token] of Object.entries(set.tokens)) {
+      const tokenId = rawTokenId as TokenId;
+      if (token.path === undefined) {
+        throw new TokenSetPreparationError({
+          reason: 'PreparedImportTokenInvalid',
           setId: set.id,
-          variableId: rawVariableId,
+          tokenId: rawTokenId,
         });
       }
-      const prepared = preparePersistedVariableRecord(
+      const prepared = preparePersistedTokenRecord(
         {
-          ...variable,
-          id: variableId,
-          path: variable.path,
+          ...token,
+          id: tokenId,
+          path: token.path,
         },
         set.id,
       );
-      yVariables.set(variableId, buildVariableYMap(prepared));
+      yTokens.set(tokenId, buildTokenYMap(prepared));
     }
-    ySet.set(SET_VARIABLES, yVariables);
+    ySet.set(SET_TOKENS, yTokens);
     setRecords.push([set.id, ySet]);
   }
 

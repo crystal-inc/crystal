@@ -1,6 +1,6 @@
 import { parseSource } from '../variables/source/parseSource';
-import { isCompositeType, isVariableType } from '../variables/helpers';
-import type { VariableType } from '../variables/types';
+import { isCompositeType, isTokenType } from '../variables/helpers';
+import type { TokenType } from '../variables/types';
 import { COMPILED_TOKEN_REGISTRY } from '../tokens/registry';
 import { isValidTokenValue } from '../tokens/registryCompiler';
 
@@ -28,13 +28,13 @@ function string(value: unknown, label: string): asserts value is string {
     throw new Error(`${label} must be a non-empty string`);
 }
 
-// Both closed sets come from the variable model itself, so a type added to
-// `VariableType` (or promoted to composite) can never leave the snapshot's
+// Both closed sets come from the token model itself, so a type added to
+// `TokenType` (or promoted to composite) can never leave the snapshot's
 // enumeration behind. Re-listing them here is what made every new type a
-// variable the codec would reject at runtime while compiling clean.
+// token the codec would reject at runtime while compiling clean.
 function validateSource(
   source: unknown,
-  type: VariableType,
+  type: TokenType,
   label: string,
 ): asserts source is string {
   if (typeof source !== 'string') throw new Error(`${label} must be a string`);
@@ -45,7 +45,7 @@ function validateSource(
 
 function validateRegistryValue(
   value: unknown,
-  type: VariableType,
+  type: TokenType,
   label: string,
 ): void {
   const definition = COMPILED_TOKEN_REGISTRY.byType.get(type);
@@ -61,7 +61,7 @@ function validateRegistryValue(
   }
 }
 
-export function validateVariable(value: unknown, label: string): void {
+export function validateToken(value: unknown, label: string): void {
   object(value, label);
   allowedKeys(
     value,
@@ -72,65 +72,65 @@ export function validateVariable(value: unknown, label: string): void {
     if (!(key in value)) throw new Error(`${label}.${key} is required`);
   string(value.name, `${label}.name`);
   string(value.type, `${label}.type`);
-  const variableType = value.type;
-  if (!isVariableType(variableType))
+  const tokenType = value.type;
+  if (!isTokenType(tokenType))
     throw new Error(`${label}.type is invalid`);
   if (value.description !== undefined && typeof value.description !== 'string')
     throw new Error(`${label}.description is invalid`);
   object(value.value, `${label}.value`);
-  const variableValue = value.value;
-  if (variableValue.type !== value.type)
-    throw new Error(`${label}.value.type must match variable type`);
-  if (!isCompositeType(variableType)) {
+  const tokenValue = value.value;
+  if (tokenValue.type !== value.type)
+    throw new Error(`${label}.value.type must match token type`);
+  if (!isCompositeType(tokenType)) {
     allowedKeys(
-      variableValue,
+      tokenValue,
       new Set(['type', 'source', 'modifier']),
       `${label}.value`,
     );
     validateSource(
-      variableValue.source,
-      variableType,
+      tokenValue.source,
+      tokenType,
       `${label}.value.source`,
     );
-    if (variableValue.modifier !== undefined) {
+    if (tokenValue.modifier !== undefined) {
       if (value.type !== 'color')
         throw new Error(`${label}.value.modifier is only valid for color`);
-      validateColorModifier(variableValue.modifier, `${label}.value.modifier`);
+      validateColorModifier(tokenValue.modifier, `${label}.value.modifier`);
     }
-    validateRegistryValue(variableValue, variableType, `${label}.value`);
+    validateRegistryValue(tokenValue, tokenType, `${label}.value`);
     return;
   }
   allowedKeys(
-    variableValue,
+    tokenValue,
     new Set(['type', 'source', 'parts']),
     `${label}.value`,
   );
-  const hasSource = typeof variableValue.source === 'string';
-  const hasParts = variableValue.parts !== undefined;
+  const hasSource = typeof tokenValue.source === 'string';
+  const hasParts = tokenValue.parts !== undefined;
   if (hasSource === hasParts)
     throw new Error(`${label}.value must have exactly one of source or parts`);
   if (hasSource) {
     validateSource(
-      variableValue.source,
-      variableType,
+      tokenValue.source,
+      tokenType,
       `${label}.value.source`,
     );
-    validateRegistryValue(variableValue, variableType, `${label}.value`);
+    validateRegistryValue(tokenValue, tokenType, `${label}.value`);
     return;
   }
   if (value.type === 'boxShadow') {
-    const shadows = Array.isArray(variableValue.parts)
-      ? variableValue.parts
-      : [variableValue.parts];
+    const shadows = Array.isArray(tokenValue.parts)
+      ? tokenValue.parts
+      : [tokenValue.parts];
     if (shadows.length > 128)
       throw new Error(`${label}.value.parts has too many shadows`);
     shadows.forEach((shadow, index) =>
       validateBoxShadowPart(shadow, `${label}.value.parts[${index}]`),
     );
-    validateRegistryValue(variableValue, variableType, `${label}.value`);
+    validateRegistryValue(tokenValue, tokenType, `${label}.value`);
     return;
   }
-  object(variableValue.parts, `${label}.value.parts`);
+  object(tokenValue.parts, `${label}.value.parts`);
   const allowed =
     value.type === 'typography'
       ? new Set([
@@ -145,8 +145,8 @@ export function validateVariable(value: unknown, label: string): void {
           'textDecoration',
         ])
       : new Set(['color', 'width', 'style']);
-  allowedKeys(variableValue.parts, allowed, `${label}.value.parts`);
-  const partTypes: Record<string, VariableType> =
+  allowedKeys(tokenValue.parts, allowed, `${label}.value.parts`);
+  const partTypes: Record<string, TokenType> =
     value.type === 'typography'
       ? {
           fontFamily: 'fontFamily',
@@ -160,9 +160,9 @@ export function validateVariable(value: unknown, label: string): void {
           textDecoration: 'textDecoration',
         }
       : { color: 'color', width: 'borderWidth', style: 'string' };
-  for (const [part, source] of Object.entries(variableValue.parts))
+  for (const [part, source] of Object.entries(tokenValue.parts))
     validateSource(source, partTypes[part]!, `${label}.value.parts.${part}`);
-  validateRegistryValue(variableValue, variableType, `${label}.value`);
+  validateRegistryValue(tokenValue, tokenType, `${label}.value`);
 }
 
 function validateColorModifier(value: unknown, label: string): void {

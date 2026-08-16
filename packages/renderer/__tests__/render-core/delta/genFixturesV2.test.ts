@@ -389,7 +389,7 @@ function buildMixedKinds(): Fixture {
   const image = createNode('image', {
     transform: { x: 20, y: 20, width: 64, height: 48, rotation: 0 },
     // fit 'crop' with a non-identity cropTransform AND non-neutral tone
-    // adjustments — exercises the P2/P3 variable-length ImageRef (ADJUST|CROP
+    // adjustments — exercises the P2/P3 token-length ImageRef (ADJUST|CROP
     // flags → a 60-byte record) through the REAL Rust reader in
     // fixtures_roundtrip, not just the TS round-trip.
     image: {
@@ -485,7 +485,7 @@ function buildReorderAfterBulk(): Fixture {
 
 /**
  * `v2-remove-cascade-with-sections` — bulk a frame whose children carry
- * variable sections (multi-fill rect, polyline line), plus a surviving root
+ * token sections (multi-fill rect, polyline line), plus a surviving root
  * sibling; then `removeNode(frame)` → incremental buffer whose REMOVE must
  * cascade the sectioned children on the reader side. Expected dump = only the
  * sibling remains.

@@ -212,11 +212,11 @@ function resourceIdentities(result: CollectedSceneResourcesV1) {
   return {
     fontIds: new Set(result.resources.fonts.map(({ id }) => id)),
     imageIds: new Set(result.resources.images.map(({ id }) => id)),
-    variableSetIds: new Set(result.resources.tokenSets.map(({ id }) => id)),
-    variableModeIds: new Set(
+    tokenSetIds: new Set(result.resources.tokenSets.map(({ id }) => id)),
+    themeIds: new Set(
       result.resources.themes.map(({ id }) => id),
     ),
-    variableCollectionIds: new Set(
+    themeGroupIds: new Set(
       result.resources.themeGroups.map(({ id }) => id),
     ),
     activeModePairs: result.resources.activeThemes.map(
@@ -261,7 +261,7 @@ it.prop(
   );
 });
 
-// Mutation caught: omit deduplication of repeated image or variable references.
+// Mutation caught: omit deduplication of repeated image or token references.
 it.prop([fc.integer({ min: 2, max: 16 })], { numRuns: 100 })(
   'P1 repeated references are idempotent',
   (repeatCount) => {
@@ -317,13 +317,13 @@ it.prop(
   expect(sorted([...subset.imageIds])).toEqual(
     sorted(rootIds.map((rootId) => IMAGE_IDS[rootId])),
   );
-  expect(sorted([...subset.variableSetIds])).toEqual(
+  expect(sorted([...subset.tokenSetIds])).toEqual(
     sorted(suffixes.map((suffix) => `set-${suffix}`)),
   );
-  expect(sorted([...subset.variableModeIds])).toEqual(
+  expect(sorted([...subset.themeIds])).toEqual(
     sorted(suffixes.map((suffix) => `mode-${suffix}`)),
   );
-  expect(sorted([...subset.variableCollectionIds])).toEqual(
+  expect(sorted([...subset.themeGroupIds])).toEqual(
     sorted(suffixes.map((suffix) => `collection-${suffix}`)),
   );
   expect(subset.activeModePairs).toEqual(
@@ -339,9 +339,9 @@ it.prop(
 
   expectSetSubset(subset.fontIds, superset.fontIds);
   expectSetSubset(subset.imageIds, superset.imageIds);
-  expectSetSubset(subset.variableSetIds, superset.variableSetIds);
-  expectSetSubset(subset.variableModeIds, superset.variableModeIds);
-  expectSetSubset(subset.variableCollectionIds, superset.variableCollectionIds);
+  expectSetSubset(subset.tokenSetIds, superset.tokenSetIds);
+  expectSetSubset(subset.themeIds, superset.themeIds);
+  expectSetSubset(subset.themeGroupIds, superset.themeGroupIds);
   for (const [themeGroupId, themeId] of subset.activeModePairs) {
     expect(
       superset.activeModePairs.some(

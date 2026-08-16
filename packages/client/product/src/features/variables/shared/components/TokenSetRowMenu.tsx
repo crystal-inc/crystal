@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ContextMenu } from '@repo/ui-kit/overlays';
-import { useVariableActions } from '@/features/editor/core/variables';
+import { useTokenActions } from '@/features/editor/core/variables';
 import { runNotifiedActionForValue } from '@/shared/runNotifiedAction';
 /** What the row menu needs to act on one row. */
 export interface TokenSetRowContext {
@@ -42,12 +42,12 @@ export function TokenSetRowMenu({
   children,
   onDuplicated,
 }: TokenSetRowMenuProps) {
-  const { duplicateVariableSet } = useVariableActions();
+  const { duplicateTokenSet } = useTokenActions();
   const { setId, index, setCount, startRename, moveSet, deleteSet } = context;
 
   async function duplicate() {
     const result = await runNotifiedActionForValue('duplicate Token Set', () =>
-      duplicateVariableSet(setId),
+      duplicateTokenSet(setId),
     );
     if (result.ok) onDuplicated(result.value);
   }

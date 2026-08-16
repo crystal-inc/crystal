@@ -13,24 +13,24 @@ import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { setValueSource } from '@/features/editor/core/operations/values';
-import { useVariablePicker } from '@/features/editor/core/values/hooks/useVariablePicker';
-import { useApplyVariable } from '@/features/variables/shared/hooks/useApplyVariable';
+import { useTokenPicker } from '@/features/editor/core/values/hooks/useVariablePicker';
+import { useApplyToken } from '@/features/variables/shared/hooks/useApplyVariable';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import { addTestSet } from '../../../_variableTestUtils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { useVariableActions } from '@/features/editor/core/variables/useVariables';
+import { useTokenActions } from '@/features/editor/core/variables/useVariables';
 
 type LegacyThemeAction = Extract<
-  keyof ReturnType<typeof useVariableActions>,
-  | 'addVariableMode'
-  | 'updateVariableMode'
-  | 'removeVariableMode'
-  | 'addVariableCollection'
-  | 'updateVariableCollection'
-  | 'removeVariableCollection'
-  | 'setActiveVariableMode'
-  | 'clearActiveVariableMode'
+  keyof ReturnType<typeof useTokenActions>,
+  | 'addTheme'
+  | 'updateTheme'
+  | 'removeTheme'
+  | 'addThemeGroup'
+  | 'updateThemeGroup'
+  | 'removeThemeGroup'
+  | 'setActiveTheme'
+  | 'clearActiveTheme'
 >;
 const legacyThemeActionsAreAbsent: [LegacyThemeAction] extends [never] ? true : false = true;
 
@@ -50,10 +50,10 @@ describe('Sizing Property-source public lifecycle', () => {
       workspaceId: `text-atomic-picker-source-${crypto.randomUUID()}`,
     });
     setCurrentDoc(doc);
-    addTestSet(doc.variableStore, {
+    addTestSet(doc.tokenStore, {
       id: 'text-tokens',
       name: 'Text tokens',
-      variables: {
+      tokens: {
         'text.family': {
           name: 'text.family',
           type: 'fontFamily',
@@ -92,7 +92,7 @@ describe('Sizing Property-source public lifecycle', () => {
       ['textDecoration', 'text.decoration'],
     ] as const) {
       const picker = renderHook(
-        () => useVariablePicker(text.id, { kind: 'text', field }),
+        () => useTokenPicker(text.id, { kind: 'text', field }),
         { wrapper },
       );
       let result: Awaited<ReturnType<typeof picker.result.current.setSource>>;
@@ -122,10 +122,10 @@ describe('Sizing Property-source public lifecycle', () => {
       workspaceId: `numeric-picker-error-${crypto.randomUUID()}`,
     });
     setCurrentDoc(doc);
-    addTestSet(doc.variableStore, {
+    addTestSet(doc.tokenStore, {
       id: 'tokens',
       name: 'Tokens',
-      variables: {
+      tokens: {
         'rotation.invalid': {
           name: 'rotation.invalid',
           type: 'number',
@@ -145,7 +145,7 @@ describe('Sizing Property-source public lifecycle', () => {
     );
     const picker = renderHook(
       () =>
-        useVariablePicker(card.id, {
+        useTokenPicker(card.id, {
           kind: 'transform',
           field: 'rotation',
         }),
@@ -181,10 +181,10 @@ describe('Sizing Property-source public lifecycle', () => {
       workspaceId: `numeric-apply-error-${crypto.randomUUID()}`,
     });
     setCurrentDoc(doc);
-    addTestSet(doc.variableStore, {
+    addTestSet(doc.tokenStore, {
       id: 'tokens',
       name: 'Tokens',
-      variables: {
+      tokens: {
         'rotation.invalid': {
           name: 'rotation.invalid',
           type: 'number',
@@ -203,7 +203,7 @@ describe('Sizing Property-source public lifecycle', () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
     );
-    const apply = renderHook(() => useApplyVariable(), { wrapper });
+    const apply = renderHook(() => useApplyToken(), { wrapper });
 
     let result: Awaited<ReturnType<typeof apply.result.current>>;
     await act(async () => {
@@ -262,10 +262,10 @@ describe('Sizing Property-source public lifecycle', () => {
       workspaceId: `numeric-picker-width-${crypto.randomUUID()}`,
     });
     setCurrentDoc(doc);
-    addTestSet(doc.variableStore, {
+    addTestSet(doc.tokenStore, {
       id: 'tokens',
       name: 'Tokens',
-      variables: {
+      tokens: {
         'card.number': {
           name: 'card.number',
           type: 'number',
@@ -289,11 +289,11 @@ describe('Sizing Property-source public lifecycle', () => {
       <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
     );
     const widthPicker = renderHook(
-      () => useVariablePicker(card.id, { kind: 'transform', field: 'width' }),
+      () => useTokenPicker(card.id, { kind: 'transform', field: 'width' }),
       { wrapper },
     );
     const heightPicker = renderHook(
-      () => useVariablePicker(card.id, { kind: 'transform', field: 'height' }),
+      () => useTokenPicker(card.id, { kind: 'transform', field: 'height' }),
       { wrapper },
     );
 
@@ -325,10 +325,10 @@ describe('Sizing Property-source public lifecycle', () => {
       workspaceId: `property-source-page-routing-${crypto.randomUUID()}`,
     });
     setCurrentDoc(doc);
-    addTestSet(doc.variableStore, {
+    addTestSet(doc.tokenStore, {
       id: 'tokens',
       name: 'Tokens',
-      variables: {
+      tokens: {
         'card.size': {
           name: 'card.size',
           type: 'sizing',
@@ -355,7 +355,7 @@ describe('Sizing Property-source public lifecycle', () => {
     );
     const picker = renderHook(
       () =>
-        useVariablePicker(card.id, {
+        useTokenPicker(card.id, {
           kind: 'transform',
           field: 'width',
         }),
@@ -384,10 +384,10 @@ describe('Sizing Property-source public lifecycle', () => {
       workspaceId: `property-source-attached-routing-${crypto.randomUUID()}`,
     });
     setCurrentDoc(doc);
-    addTestSet(doc.variableStore, {
+    addTestSet(doc.tokenStore, {
       id: 'tokens',
       name: 'Tokens',
-      variables: {
+      tokens: {
         'card.size': {
           name: 'card.size',
           type: 'sizing',
@@ -410,7 +410,7 @@ describe('Sizing Property-source public lifecycle', () => {
     );
     const picker = renderHook(
       () =>
-        useVariablePicker(card.id, {
+        useTokenPicker(card.id, {
           kind: 'transform',
           field: 'width',
         }),
@@ -439,10 +439,10 @@ describe('Sizing Property-source public lifecycle', () => {
       workspaceId: `property-source-lifecycle-${crypto.randomUUID()}`,
     });
     setCurrentDoc(doc);
-    addTestSet(doc.variableStore, {
+    addTestSet(doc.tokenStore, {
       id: 'tokens',
       name: 'Tokens',
-      variables: {
+      tokens: {
         'card.size': {
           name: 'card.size',
           type: 'sizing',
@@ -461,7 +461,7 @@ describe('Sizing Property-source public lifecycle', () => {
     );
     const picker = renderHook(
       () =>
-        useVariablePicker(card.id, {
+        useTokenPicker(card.id, {
           kind: 'transform',
           field: 'width',
         }),
@@ -486,13 +486,13 @@ describe('Sizing Property-source public lifecycle', () => {
       page.sceneGraph.getNode(card.id)?.components.transform,
     ).toMatchObject({ width: 64, height: 64 });
 
-    const token = doc.variableStore.getFlatContext().get('card.size');
+    const token = doc.tokenStore.getFlatContext().get('card.size');
     if (!token?.id) throw new Error('Expected materialized card.size Token');
     const tokenId = token.id;
     const propagated = await new WorkspaceActionRunner(doc).run(
       'Update card size',
       (mutation) => {
-        mutation.variables().setVariable('tokens', tokenId, {
+        mutation.tokens().setToken('tokens', tokenId, {
           id: tokenId,
           setId: 'tokens',
           path: 'card.size',
@@ -541,10 +541,10 @@ describe('Sizing Property-source public lifecycle', () => {
       workspaceId: `property-state-actions-${crypto.randomUUID()}`,
     });
     setCurrentDoc(doc);
-    addTestSet(doc.variableStore, {
+    addTestSet(doc.tokenStore, {
       id: 'state',
       name: 'State',
-      variables: {
+      tokens: {
         'state.size': {
           name: 'state.size',
           type: 'sizing',
@@ -573,7 +573,7 @@ describe('Sizing Property-source public lifecycle', () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
     );
-    const actions = renderHook(() => useVariableActions(), { wrapper });
+    const actions = renderHook(() => useTokenActions(), { wrapper });
 
     await act(async () => {
       await actions.result.current.setBaseFontSize(20);
@@ -582,7 +582,7 @@ describe('Sizing Property-source public lifecycle', () => {
       40,
     );
     await act(async () => {
-      await actions.result.current.setVariableSetStatus('state', 'disabled');
+      await actions.result.current.setTokenSetStatus('state', 'disabled');
     });
     expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
       code: 'missing-reference',
@@ -592,7 +592,7 @@ describe('Sizing Property-source public lifecycle', () => {
       40,
     );
     await act(async () => {
-      await actions.result.current.setVariableSetStatus('state', 'reference-only');
+      await actions.result.current.setTokenSetStatus('state', 'reference-only');
     });
     expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
       code: 'reference-only',
@@ -602,7 +602,7 @@ describe('Sizing Property-source public lifecycle', () => {
       40,
     );
     await act(async () => {
-      await actions.result.current.setVariableSetStatus('state', 'enabled');
+      await actions.result.current.setTokenSetStatus('state', 'enabled');
     });
     expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
 
@@ -650,10 +650,10 @@ describe('Sizing Property-source public lifecycle', () => {
       workspaceId: `token-set-reorder-${crypto.randomUUID()}`,
     });
     setCurrentDoc(doc);
-    addTestSet(doc.variableStore, {
+    addTestSet(doc.tokenStore, {
       id: 'fallback',
       name: 'Fallback',
-      variables: {
+      tokens: {
         'card.size': {
           name: 'card.size',
           type: 'string',
@@ -661,10 +661,10 @@ describe('Sizing Property-source public lifecycle', () => {
         },
       },
     });
-    addTestSet(doc.variableStore, {
+    addTestSet(doc.tokenStore, {
       id: 'override',
       name: 'Override',
-      variables: {
+      tokens: {
         'card.size': {
           name: 'card.size',
           type: 'sizing',
@@ -672,8 +672,8 @@ describe('Sizing Property-source public lifecycle', () => {
         },
       },
     });
-    doc.variableStore.setTokenSetStatus('fallback', 'enabled');
-    doc.variableStore.setTokenSetStatus('override', 'enabled');
+    doc.tokenStore.setTokenSetStatus('fallback', 'enabled');
+    doc.tokenStore.setTokenSetStatus('override', 'enabled');
 
     const page = doc.getPages()[0]!;
     const detachGraph = attachSceneGraph(page.sceneGraph);
@@ -698,14 +698,14 @@ describe('Sizing Property-source public lifecycle', () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
     );
-    const actions = renderHook(() => useVariableActions(), { wrapper });
+    const actions = renderHook(() => useTokenActions(), { wrapper });
     const baselineDepth = doc.undo.undoStackLength;
 
     await act(async () => {
-      await actions.result.current.reorderVariableSets(['override', 'fallback']);
+      await actions.result.current.reorderTokenSets(['override', 'fallback']);
     });
-    expect(doc.variableStore.getSetOrder()).toEqual(['override', 'fallback']);
-    expect(doc.variableStore.getFlatContext().get('card.size')).toMatchObject({
+    expect(doc.tokenStore.getSetOrder()).toEqual(['override', 'fallback']);
+    expect(doc.tokenStore.getFlatContext().get('card.size')).toMatchObject({
       type: 'string',
       value: { type: 'string', source: 'not-a-size' },
     });
@@ -716,13 +716,13 @@ describe('Sizing Property-source public lifecycle', () => {
     expect(doc.undo.undoStackLength).toBe(baselineDepth + 1);
 
     await doc.undo.undoAsync();
-    expect(doc.variableStore.getSetOrder()).toEqual(['fallback', 'override']);
-    expect(doc.variableStore.getFlatContext().get('card.size')?.type).toBe('sizing');
+    expect(doc.tokenStore.getSetOrder()).toEqual(['fallback', 'override']);
+    expect(doc.tokenStore.getFlatContext().get('card.size')?.type).toBe('sizing');
     expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
     expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(32);
 
     await doc.undo.redoAsync();
-    expect(doc.variableStore.getSetOrder()).toEqual(['override', 'fallback']);
+    expect(doc.tokenStore.getSetOrder()).toEqual(['override', 'fallback']);
     expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
       code: 'incompatible-type',
     });
@@ -738,10 +738,10 @@ describe('Sizing Property-source public lifecycle', () => {
       workspaceId: `composite-apply-menu-${crypto.randomUUID()}`,
     });
     setCurrentDoc(doc);
-    addTestSet(doc.variableStore, {
+    addTestSet(doc.tokenStore, {
       id: 'tokens',
       name: 'Tokens',
-      variables: {
+      tokens: {
         'shadow.card': {
           name: 'shadow.card',
           type: 'boxShadow',
@@ -795,7 +795,7 @@ describe('Sizing Property-source public lifecycle', () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
     );
-    const apply = renderHook(() => useApplyVariable(), { wrapper });
+    const apply = renderHook(() => useApplyToken(), { wrapper });
 
     let result: Awaited<ReturnType<typeof apply.result.current>>;
     await act(async () => {

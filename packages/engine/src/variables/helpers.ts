@@ -1,50 +1,50 @@
-import type { VariableType, CompositeVariableType, AnyVariableValue } from './types';
-import { PersistedVariableDecodeError } from './persistedVariable';
+import type { TokenType, CompositeTokenType, TokenValue } from './types';
+import { PersistedTokenDecodeError } from './persistedVariable';
 import { COMPILED_TOKEN_REGISTRY } from '../tokens/registry';
 
 // --- Defaults ---
 
-/** Default AnyVariableValue for each variable type. */
-export function getDefaultVariableValue(type: VariableType): AnyVariableValue {
+/** Default TokenValue for each token type. */
+export function getDefaultTokenValue(type: TokenType): TokenValue {
   const value = COMPILED_TOKEN_REGISTRY.byType.get(type)?.defaultValue;
-  if (!value) throw new PersistedVariableDecodeError(`unknown variable type: ${String(type)}`);
+  if (!value) throw new PersistedTokenDecodeError(`unknown token type: ${String(type)}`);
   return structuredClone(value);
 }
 
 // --- The runtime projection of the type unions ---
 
 /**
- * Every `VariableType`, keyed by the union itself so the runtime set cannot
+ * Every `TokenType`, keyed by the union itself so the runtime set cannot
  * drift from the type in either direction. Consumers that must enumerate the
- * closed list — the native-scene snapshot codec's variable validator above all
+ * closed list — the native-scene snapshot codec's token validator above all
  * — read this instead of re-listing the members, which is how a newly added
- * type used to become a variable the codec silently rejected.
+ * type used to become a token the codec silently rejected.
  */
-/** Every variable type, atomic and composite. */
-export const VARIABLE_TYPES: ReadonlySet<VariableType> = new Set(
-  COMPILED_TOKEN_REGISTRY.definitions.map(({ type }) => type as VariableType),
+/** Every token type, atomic and composite. */
+export const TOKEN_TYPES: ReadonlySet<TokenType> = new Set(
+  COMPILED_TOKEN_REGISTRY.definitions.map(({ type }) => type as TokenType),
 );
 
 /**
- * Narrow an untrusted value to a `VariableType`. The entry point for decoders
+ * Narrow an untrusted value to a `TokenType`. The entry point for decoders
  * reading a type off the wire — they get the narrowing instead of casting.
  */
-export function isVariableType(value: unknown): value is VariableType {
-  return typeof value === 'string' && VARIABLE_TYPES.has(value as VariableType);
+export function isTokenType(value: unknown): value is TokenType {
+  return typeof value === 'string' && TOKEN_TYPES.has(value as TokenType);
 }
 
 // --- Composite type detection ---
 
-/** Set of composite variable types. */
-export const COMPOSITE_VARIABLE_TYPES: ReadonlySet<VariableType> = new Set<CompositeVariableType>([
+/** Set of composite token types. */
+export const COMPOSITE_TOKEN_TYPES: ReadonlySet<TokenType> = new Set<CompositeTokenType>([
   ...COMPILED_TOKEN_REGISTRY.definitions
     .filter(({ value }) => value.kind === 'composite')
-    .map(({ type }) => type as CompositeVariableType),
+    .map(({ type }) => type as CompositeTokenType),
 ]);
 
-/** Type guard for composite variable types. */
-export function isCompositeType(type: VariableType): type is CompositeVariableType {
-  return COMPOSITE_VARIABLE_TYPES.has(type);
+/** Type guard for composite token types. */
+export function isCompositeType(type: TokenType): type is CompositeTokenType {
+  return COMPOSITE_TOKEN_TYPES.has(type);
 }
 
 // --- Dimension subtypes ---

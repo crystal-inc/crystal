@@ -17,10 +17,10 @@ describe("candidate id safety", () => {
     for (const operations of [
       [{ kind: "insertNode", node: candidateNode("constructor") }],
       [{ kind: "createInstance", nodeId: "__proto__", componentId: "c" }],
-      [{ kind: "createVariableSet", set: { id: "__proto__", name: "s" } }],
+      [{ kind: "createTokenSet", set: { id: "__proto__", name: "s" } }],
       [
         {
-          kind: "createVariableCollection",
+          kind: "createThemeGroup",
           collection: { id: "prototype", name: "c" },
         },
       ],

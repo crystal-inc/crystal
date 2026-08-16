@@ -27,11 +27,11 @@ function Harness() {
       <button type='button' onClick={value.createTask}>
         New task
       </button>
-      <button type='button' onClick={value.showVariables}>
+      <button type='button' onClick={value.showTokens}>
         Tokens
       </button>
-      <button type='button' onClick={value.ensureVariables}>
-        Ensure variables
+      <button type='button' onClick={value.ensureTokens}>
+        Ensure tokens
       </button>
       <button
         type='button'
@@ -64,7 +64,7 @@ function Harness() {
 afterEach(cleanup);
 
 describe('useWorkSpaceValue', () => {
-  it('creates and opens a task, stores its message, then returns to Variables', async () => {
+  it('creates and opens a task, stores its message, then returns to Tokens', async () => {
     const user = userEvent.setup();
     render(<Harness />);
 
@@ -83,7 +83,7 @@ describe('useWorkSpaceValue', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete active' }));
     expect(screen.getByLabelText('Workspace view').textContent).toBe(
-      'variables',
+      'tokens',
     );
     expect(screen.getByLabelText('Panel open').textContent).toBe('true');
 
@@ -92,24 +92,24 @@ describe('useWorkSpaceValue', () => {
   });
 });
 
-describe('ensureVariables', () => {
+describe('ensureTokens', () => {
   /**
-   * `showVariables` is a TOGGLE — right for the workspace-actions button that
+   * `showTokens` is a TOGGLE — right for the workspace-actions button that
    * owns it, wrong for a control that states an outcome ("Open in manager").
-   * `ensureVariables` is the idempotent verb such a control needs, so no call
+   * `ensureTokens` is the idempotent verb such a control needs, so no call
    * site has to re-derive "is it already showing?" from the model's own state.
    */
-  it('shows the Variables view and keeps it shown', async () => {
+  it('shows the Tokens view and keeps it shown', async () => {
     const user = userEvent.setup();
     render(<Harness />);
 
-    await user.click(screen.getByRole('button', { name: 'Ensure variables' }));
+    await user.click(screen.getByRole('button', { name: 'Ensure tokens' }));
     expect(screen.getByLabelText('Panel open').textContent).toBe('true');
-    expect(screen.getByLabelText('Workspace view').textContent).toBe('variables');
+    expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
 
-    await user.click(screen.getByRole('button', { name: 'Ensure variables' }));
+    await user.click(screen.getByRole('button', { name: 'Ensure tokens' }));
     expect(screen.getByLabelText('Panel open').textContent).toBe('true');
-    expect(screen.getByLabelText('Workspace view').textContent).toBe('variables');
+    expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
   });
 
   it('switches back from a chat task without closing the panel', async () => {
@@ -119,8 +119,8 @@ describe('ensureVariables', () => {
     await user.click(screen.getByRole('button', { name: 'New task' }));
     expect(screen.getByLabelText('Workspace view').textContent).toBe('chat');
 
-    await user.click(screen.getByRole('button', { name: 'Ensure variables' }));
+    await user.click(screen.getByRole('button', { name: 'Ensure tokens' }));
     expect(screen.getByLabelText('Panel open').textContent).toBe('true');
-    expect(screen.getByLabelText('Workspace view').textContent).toBe('variables');
+    expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
   });
 });

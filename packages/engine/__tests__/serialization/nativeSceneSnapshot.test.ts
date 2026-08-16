@@ -77,7 +77,7 @@ describe('NativeSceneSnapshotV4', () => {
           },
         },
       },
-      variableModeOverrides: { overrides: { scheme: 'dark' } },
+      themeOverrides: { overrides: { scheme: 'dark' } },
       instanceOverrides: {
         properties: [{
           layerPath: [componentLayerId('card-layer')],
@@ -108,7 +108,7 @@ describe('NativeSceneSnapshotV4', () => {
     expect(
       decodeNativeSceneSnapshot(snapshot).getNode('root')?.components,
     ).toMatchObject({
-      variableModeOverrides: { overrides: { scheme: 'dark' } },
+      themeOverrides: { overrides: { scheme: 'dark' } },
       valueSources: graph.getNode('root')?.components.valueSources,
       instanceOverrides: graph.getNode('root')?.components.instanceOverrides,
     });
@@ -325,7 +325,7 @@ describe('NativeSceneSnapshotV4', () => {
       valueSources: {
         sources: { 'fills.fill-ref.color': { source: '{brand.primary}' } },
       },
-      variableModeOverrides: { overrides: { theme: 'dark' } },
+      themeOverrides: { overrides: { theme: 'dark' } },
       exportSettings: {
         settings: [
           {

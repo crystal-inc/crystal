@@ -1,1 +1,1 @@
-export { VariablesSpace } from './VariablesSpace';
+export { TokensSpace } from './VariablesSpace';

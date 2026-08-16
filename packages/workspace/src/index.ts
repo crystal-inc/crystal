@@ -1,7 +1,7 @@
 /**
  * Public barrel for `@repo/workspace`. Only types + stateful classes that
  * consumers (the client product and renderer adapter) talk to. Internal helpers
- * (transact, sceneKeys, sceneShadow, variableShadow, variableKeys) stay
+ * (transact, sceneKeys, sceneShadow, tokenShadow, tokenKeys) stay
  * package-private.
  */
 
@@ -154,13 +154,13 @@ export {
   propagateAllValueSources,
   setPropertySource,
   getNodeAwareResolutionSnapshot,
-  renameVariableWithConsumers,
-  renameVariablesWithConsumersBatch,
+  renameTokenWithConsumers,
+  renameTokensWithConsumersBatch,
   type CreateTokenFailure,
   type CreateTokenInput,
   type CreateTokenResult,
-  type VariableConsumersBatchRenameInput,
-  type VariableConsumersBatchRenameResult,
+  type TokenConsumersBatchRenameInput,
+  type TokenConsumersBatchRenameResult,
   type SetPropertySourceInput,
   type NodeAwareResolutionOptions,
 } from './operations/values';

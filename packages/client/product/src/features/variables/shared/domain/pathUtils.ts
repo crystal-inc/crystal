@@ -1,5 +1,5 @@
 /**
- * Small helpers for dot-path (variables) and slash-path (sets) manipulation.
+ * Small helpers for dot-path (tokens) and slash-path (sets) manipulation.
  * Centralised so every tree-building or group-matching call goes through the
  * same boundary handling (empty segments, missing delimiters, etc.).
  */

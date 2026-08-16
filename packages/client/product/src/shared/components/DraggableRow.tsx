@@ -26,7 +26,7 @@ interface DraggableRowProps {
 
 /**
  * Shared draggable wrapper used by every list-row drag UX in the app:
- * layer tree rows, page rows, variable-set rows. All three previously had
+ * layer tree rows, page rows, token-set rows. All three previously had
  * near-identical clones; this single component subsumes them.
  *
  * Renders a wrapper `<div>` that:

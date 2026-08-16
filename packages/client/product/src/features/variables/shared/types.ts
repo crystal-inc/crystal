@@ -1,12 +1,12 @@
-import type { Variable } from '@repo/engine/variables';
+import type { Token } from '@repo/engine/variables';
 
-export interface FilteredVariable {
+export interface FilteredToken {
   path: string;
-  variable: Variable;
+  token: Token;
 }
 
-export interface FilteredVariableGroup {
+export interface FilteredTokenGroup {
   setId: string;
   setName: string;
-  variables: FilteredVariable[];
+  tokens: FilteredToken[];
 }

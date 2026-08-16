@@ -38,7 +38,7 @@ const RICH_TEXT_DOC_JSON = {
           marks: [
             {
               type: 'fontWeight',
-              attrs: { value: 700, variableRef: null },
+              attrs: { value: 700, tokenRef: null },
             },
           ],
           text: 'Clone me intact',
@@ -65,7 +65,7 @@ function createRichTextNode() {
           marks: [
             {
               type: 'fontWeight',
-              attrs: { value: 700, variableRef: null },
+              attrs: { value: 700, tokenRef: null },
             },
           ],
         },

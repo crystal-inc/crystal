@@ -29,7 +29,7 @@ import type {
   PointsComponent,
   TextComponent,
   ValueSourcesComponent,
-  VariableModeOverridesComponent,
+  ThemeOverridesComponent,
 } from '../nodes/types';
 import type { AddNodeOptions } from './SceneGraphLike';
 import type { RadialShapeComponent } from '../nodes/radialShape';
@@ -267,8 +267,8 @@ export function populateNestedYTypes(
   if (node.components.text) writeText(yNode, node.components.text);
   if (node.components.valueSources)
     writeValueSources(yNode, node.components.valueSources);
-  if (node.components.variableModeOverrides)
-    writeModeOverrides(yNode, node.components.variableModeOverrides);
+  if (node.components.themeOverrides)
+    writeModeOverrides(yNode, node.components.themeOverrides);
   if (node.components.componentPropertyDefs) {
     writeComponentPropertyDefs(yNode, node.components.componentPropertyDefs);
   }
@@ -517,10 +517,10 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
     case 'valueSources':
       writeValueSources(yNode, partial as Partial<ValueSourcesComponent>);
       return;
-    case 'variableModeOverrides':
+    case 'themeOverrides':
       writeModeOverrides(
         yNode,
-        partial as Partial<VariableModeOverridesComponent>,
+        partial as Partial<ThemeOverridesComponent>,
       );
       return;
     default: {
@@ -696,7 +696,7 @@ export function clearComponent(
     case 'valueSources':
       yNode.delete(VALUE_SOURCES);
       return;
-    case 'variableModeOverrides':
+    case 'themeOverrides':
       yNode.delete(MODE_OVERRIDES);
       return;
     default: {
@@ -805,7 +805,7 @@ function writeValueSources(
 
 function writeModeOverrides(
   yNode: Y.Map<unknown>,
-  m: Partial<VariableModeOverridesComponent>,
+  m: Partial<ThemeOverridesComponent>,
 ): void {
   if (!m.overrides) return;
   let yMap = yNode.get(MODE_OVERRIDES) as Y.Map<string> | undefined;

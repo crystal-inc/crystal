@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
 import type {
   ColorModifier,
-  PrimitiveVariableValue,
+  PrimitiveTokenValue,
 } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
@@ -50,8 +50,8 @@ function expectSolidOnlyPicker({ opacity }: { opacity: boolean }) {
   ).toBeNull();
 }
 
-function ColorVariableHarness() {
-  const [value, setValue] = useState<PrimitiveVariableValue<'color'>>({
+function ColorTokenHarness() {
+  const [value, setValue] = useState<PrimitiveTokenValue<'color'>>({
     type: 'color',
     source: '#3366CC80',
   });
@@ -121,15 +121,15 @@ describe('contextual color picker capability matrix', () => {
     expectSolidOnlyPicker({ opacity: true });
   });
 
-  it('Color variable keeps Modify outside its RGBA-only picker', async () => {
-    const { user } = await renderWithDoc(<ColorVariableHarness />, {
+  it('Color token keeps Modify outside its RGBA-only picker', async () => {
+    const { user } = await renderWithDoc(<ColorTokenHarness />, {
       setup: seedDocumentColor,
     });
 
     const modify = screen.getByRole('button', { name: '+ Modify' });
     expect(modify.closest('[role="dialog"]')).toBeNull();
     await user.click(
-      screen.getByRole('button', { name: 'Edit variable color' }),
+      screen.getByRole('button', { name: 'Edit token color' }),
     );
 
     expectSolidOnlyPicker({ opacity: true });

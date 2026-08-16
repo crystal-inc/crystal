@@ -2,30 +2,30 @@ import type { BaseNode } from "@repo/engine/nodes";
 import { createNativeSceneResourceBundle } from "@repo/engine/serialization";
 import { createTestNode as createNode } from "@repo/engine/testing";
 import type {
-  Variable,
-  VariableId,
-  VariableSet,
+  Token,
+  TokenId,
+  TokenSet,
 } from "@repo/engine/variables";
 import { identityKeyedTokenSet } from "../../../src/snapshots/variableSetResourceShape";
 import type { CandidateOperation } from "../../../src/operations/candidate/candidateOperation";
 import { createCandidateImmutableResourceContext } from "../../../src/operations/candidate/applyCandidateOperations";
 
 /**
- * Build a store-ready `VariableSet` from the path-keyed shape a resource
+ * Build a store-ready `TokenSet` from the path-keyed shape a resource
  * bundle speaks. The store is identity-keyed, so each path gets a derived,
  * deterministic id — the same conversion `createWorkspaceFromNativeSnapshot`
  * performs, with readable ids instead of allocated ones.
  */
-export function variableSetFromPaths(
+export function tokenSetFromPaths(
   id: string,
   name: string,
-  variablesByPath: Readonly<Record<string, Variable>>,
-): VariableSet {
+  tokensByPath: Readonly<Record<string, Token>>,
+): TokenSet {
   return identityKeyedTokenSet(
     id,
     name,
-    variablesByPath,
-    Object.keys(variablesByPath).map((path) => `${id}:${path}` as VariableId),
+    tokensByPath,
+    Object.keys(tokensByPath).map((path) => `${id}:${path}` as TokenId),
   );
 }
 
@@ -46,7 +46,7 @@ export function candidateNode(
     componentPropertyRefs: _componentPropertyRefs,
     componentProperties: _componentProperties,
     valueSources: _valueSources,
-    variableModeOverrides: _variableModeOverrides,
+    themeOverrides: _themeOverrides,
     ...components
   } = node.components;
   return {
@@ -107,7 +107,7 @@ export function candidateOperationExamples(): CandidateOperation[] {
       kind: "applyTextMark",
       nodeId: "node-1",
       range: { paragraphId: "p-1", from: 0, to: 5 },
-      mark: { type: "fontSize", value: 16, variableRef: null },
+      mark: { type: "fontSize", value: 16, tokenRef: null },
     },
     {
       kind: "applyParagraphAttr",
@@ -127,7 +127,7 @@ export function candidateOperationExamples(): CandidateOperation[] {
       componentId: "component-1",
     },
     {
-      kind: "applyVariable",
+      kind: "applyToken",
       nodeId: "node-1",
       binding: {
         setId: "set-1",
@@ -135,10 +135,10 @@ export function candidateOperationExamples(): CandidateOperation[] {
         target: { kind: "fill", fillKey: "fill-1", field: "paint" },
       },
     },
-    { kind: "createVariableSet", set: { id: "set-1", name: "theme" } },
+    { kind: "createTokenSet", set: { id: "set-1", name: "theme" } },
     {
-      kind: "setVariable",
-      variable: {
+      kind: "setToken",
+      token: {
         setId: "set-1",
         path: "brand",
         definition: {
@@ -149,11 +149,11 @@ export function candidateOperationExamples(): CandidateOperation[] {
       },
     },
     {
-      kind: "createVariableCollection",
+      kind: "createThemeGroup",
       collection: { id: "collection-1", name: "Theme" },
     },
     {
-      kind: "addVariableMode",
+      kind: "addTheme",
       collectionId: "collection-1",
       mode: {
         id: "mode-1",
@@ -163,7 +163,7 @@ export function candidateOperationExamples(): CandidateOperation[] {
       },
     },
     {
-      kind: "setActiveVariableMode",
+      kind: "setActiveTheme",
       collectionId: "collection-1",
       modeId: "mode-1",
     },

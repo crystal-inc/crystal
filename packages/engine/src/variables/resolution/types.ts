@@ -1,4 +1,4 @@
-import type { Variable, VariableId } from '../types';
+import type { Token, TokenId } from '../types';
 import { deepFreeze } from '@repo/shared';
 
 export type ResolutionResult<T> =
@@ -7,27 +7,27 @@ export type ResolutionResult<T> =
   | {
       readonly kind: 'Conflict';
       readonly path: string;
-      readonly conflictingIds: readonly VariableId[];
+      readonly conflictingIds: readonly TokenId[];
     }
   | { readonly kind: 'Cycle'; readonly path: string; readonly cycle: readonly string[] }
   | { readonly kind: 'Invalid'; readonly path?: string; readonly reason: string };
 
-export type VariableResolutionLookup =
-  | { readonly kind: 'Found'; readonly variable: Variable }
+export type TokenResolutionLookup =
+  | { readonly kind: 'Found'; readonly token: Token }
   | { readonly kind: 'Missing'; readonly path: string }
   | {
       readonly kind: 'Conflict';
       readonly path: string;
-      readonly conflictingIds: readonly VariableId[];
+      readonly conflictingIds: readonly TokenId[];
     };
 
-export interface VariableResolutionContext {
-  lookup(path: string): VariableResolutionLookup;
+export interface TokenResolutionContext {
+  lookup(path: string): TokenResolutionLookup;
 }
 
-export type VariableResolutionContextInput =
-  | ReadonlyMap<string, Variable>
-  | VariableResolutionContext;
+export type TokenResolutionContextInput =
+  | ReadonlyMap<string, Token>
+  | TokenResolutionContext;
 
 export function isResolved<T>(
   result: ResolutionResult<T>,

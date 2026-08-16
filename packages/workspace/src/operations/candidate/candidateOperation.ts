@@ -35,8 +35,8 @@ import { CORNER_KEYS, SIDE_KEYS } from "@repo/shared";
 import type { LayoutChildConfig } from "@repo/engine/layout";
 import type {
   BindingTarget,
-  Variable,
-  VariableMode,
+  Token,
+  Theme,
 } from "@repo/engine/variables";
 import type { PropertySourceTarget } from "@repo/engine/tokens";
 import type { PlaceCandidateRootOperation } from "./candidatePlacementContracts";
@@ -157,7 +157,7 @@ export interface CandidateTextRange {
 }
 
 interface CandidateTextMarkBase {
-  readonly variableRef: string | null;
+  readonly tokenRef: string | null;
 }
 
 export type CandidateTextMark = CandidateTextMarkBase &
@@ -204,7 +204,7 @@ export type CandidateParagraphAttr =
 
 export type CandidateListKind = "none" | "bullet" | "ordered";
 
-export interface CandidateVariableBinding {
+export interface CandidateTokenBinding {
   readonly setId: string;
   readonly path: string;
   readonly target: CandidateBindingTarget;
@@ -217,23 +217,23 @@ type CandidateBindingTarget =
   | Omit<Extract<BindingTarget, { kind: "stroke" }>, "itemIndex">
   | Omit<Extract<BindingTarget, { kind: "effect" }>, "itemIndex">;
 
-export interface CandidateVariableSetInput {
+export interface CandidateTokenSetInput {
   readonly id: string;
   readonly name: string;
 }
 
-export interface CandidateVariableInput {
+export interface CandidateTokenInput {
   readonly setId: string;
   readonly path: string;
-  readonly definition: Variable;
+  readonly definition: Token;
 }
 
-export interface CandidateVariableCollectionInput {
+export interface CandidateThemeGroupInput {
   readonly id: string;
   readonly name: string;
 }
 
-export type CandidateVariableModeInput = VariableMode;
+export type CandidateThemeInput = Theme;
 
 export type CandidateOperation =
   | { readonly kind: "insertNode"; readonly node: CandidateNodeInput }
@@ -288,26 +288,26 @@ export type CandidateOperation =
       readonly componentId: string;
     }
   | {
-      readonly kind: "applyVariable";
+      readonly kind: "applyToken";
       readonly nodeId: string;
-      readonly binding: CandidateVariableBinding;
+      readonly binding: CandidateTokenBinding;
     }
   | {
-      readonly kind: "createVariableSet";
-      readonly set: CandidateVariableSetInput;
+      readonly kind: "createTokenSet";
+      readonly set: CandidateTokenSetInput;
     }
-  | { readonly kind: "setVariable"; readonly variable: CandidateVariableInput }
+  | { readonly kind: "setToken"; readonly token: CandidateTokenInput }
   | {
-      readonly kind: "createVariableCollection";
-      readonly collection: CandidateVariableCollectionInput;
+      readonly kind: "createThemeGroup";
+      readonly collection: CandidateThemeGroupInput;
     }
   | {
-      readonly kind: "addVariableMode";
+      readonly kind: "addTheme";
       readonly collectionId: string;
-      readonly mode: CandidateVariableModeInput;
+      readonly mode: CandidateThemeInput;
     }
   | {
-      readonly kind: "setActiveVariableMode";
+      readonly kind: "setActiveTheme";
       readonly collectionId: string;
       readonly modeId: string;
     };
@@ -323,12 +323,12 @@ export const CANDIDATE_OPERATION_KINDS = Object.freeze([
   "applyParagraphAttr",
   "applyListKind",
   "createInstance",
-  "applyVariable",
-  "createVariableSet",
-  "setVariable",
-  "createVariableCollection",
-  "addVariableMode",
-  "setActiveVariableMode",
+  "applyToken",
+  "createTokenSet",
+  "setToken",
+  "createThemeGroup",
+  "addTheme",
+  "setActiveTheme",
   "placeCandidateRoot",
 ] as const);
 
@@ -453,7 +453,7 @@ function readEnvelope(
     case "applyTextMark":
     case "applyParagraphAttr":
     case "applyListKind":
-    case "applyVariable":
+    case "applyToken":
       return { ...base, targetNodeId: optionalId(value.nodeId) };
     default:
       return base;
@@ -673,36 +673,36 @@ function parseOperation(input: unknown, index: number): CandidateOperation {
         nodeId: declaredId(value.nodeId, `${label}.nodeId`),
         componentId: declaredId(value.componentId, `${label}.componentId`),
       };
-    case "applyVariable":
+    case "applyToken":
       exact(value, ["kind", "nodeId", "binding"], label);
       return {
         kind: value.kind,
         nodeId: declaredId(value.nodeId, `${label}.nodeId`),
-        binding: parseVariableBinding(value.binding, `${label}.binding`),
+        binding: parseTokenBinding(value.binding, `${label}.binding`),
       };
-    case "createVariableSet":
+    case "createTokenSet":
       exact(value, ["kind", "set"], label);
       return { kind: value.kind, set: parseNamedId(value.set, `${label}.set`) };
-    case "setVariable":
-      exact(value, ["kind", "variable"], label);
+    case "setToken":
+      exact(value, ["kind", "token"], label);
       return {
         kind: value.kind,
-        variable: parseVariable(value.variable, `${label}.variable`),
+        token: parseToken(value.token, `${label}.token`),
       };
-    case "createVariableCollection":
+    case "createThemeGroup":
       exact(value, ["kind", "collection"], label);
       return {
         kind: value.kind,
         collection: parseNamedId(value.collection, `${label}.collection`),
       };
-    case "addVariableMode":
+    case "addTheme":
       exact(value, ["kind", "collectionId", "mode"], label);
       return {
         kind: value.kind,
         collectionId: declaredId(value.collectionId, `${label}.collectionId`),
-        mode: parseVariableMode(value.mode, `${label}.mode`),
+        mode: parseTheme(value.mode, `${label}.mode`),
       };
-    case "setActiveVariableMode":
+    case "setActiveTheme":
       exact(value, ["kind", "collectionId", "modeId"], label);
       return {
         kind: value.kind,
@@ -1034,7 +1034,7 @@ function parseTextRange(input: unknown, label: string): CandidateTextRange {
 
 function parseTextMark(input: unknown, label: string): CandidateTextMark {
   const value = object(input, label);
-  exact(value, ["type", "value", "variableRef"], label);
+  exact(value, ["type", "value", "tokenRef"], label);
   const type = enumeration(
     value.type,
     [
@@ -1056,26 +1056,26 @@ function parseTextMark(input: unknown, label: string): CandidateTextMark {
     ],
     `${label}.type`,
   );
-  if (value.variableRef !== null)
-    nonEmpty(value.variableRef, `${label}.variableRef`);
+  if (value.tokenRef !== null)
+    nonEmpty(value.tokenRef, `${label}.tokenRef`);
   validateMarkViaNativeText(
     type,
     value.value,
-    value.variableRef as string | null,
+    value.tokenRef as string | null,
     label,
   );
   validateTextMarkBounds(type, value.value, `${label}.value`);
   return {
     type,
     value: cloneJson(value.value),
-    variableRef: value.variableRef as string | null,
+    tokenRef: value.tokenRef as string | null,
   } as CandidateTextMark;
 }
 
 function validateMarkViaNativeText(
   type: CandidateTextMark["type"],
   value: unknown,
-  variableRef: string | null,
+  tokenRef: string | null,
   label: string,
 ): void {
   const defaults = createValidationNodeComponents("text");
@@ -1085,7 +1085,7 @@ function validateMarkViaNativeText(
       buildTextDocFragment([
         {
           runs: [
-            { text: "x", marks: [{ type, attrs: { value, variableRef } }] },
+            { text: "x", marks: [{ type, attrs: { value, tokenRef } }] },
           ],
         },
       ]),
@@ -1154,10 +1154,10 @@ function parseParagraphAttr(
   };
 }
 
-function parseVariableBinding(
+function parseTokenBinding(
   input: unknown,
   label: string,
-): CandidateVariableBinding {
+): CandidateTokenBinding {
   const value = object(input, label);
   exact(value, ["setId", "path", "target"], label);
   return {
@@ -1328,7 +1328,7 @@ function parseBindingTarget(
 function parseNamedId(
   input: unknown,
   label: string,
-): CandidateVariableSetInput {
+): CandidateTokenSetInput {
   const value = object(input, label);
   exact(value, ["id", "name"], label);
   return {
@@ -1337,28 +1337,28 @@ function parseNamedId(
   };
 }
 
-function parseVariable(input: unknown, label: string): CandidateVariableInput {
+function parseToken(input: unknown, label: string): CandidateTokenInput {
   const value = object(input, label);
   exact(value, ["setId", "path", "definition"], label);
   const setId = declaredId(value.setId, `${label}.setId`);
   const path = nonEmpty(value.path, `${label}.path`);
   const definition = object(value.definition, `${label}.definition`);
   hashNativeSceneResourceEntry("token-set", {
-    id: "candidate-variable-validation",
+    id: "candidate-token-validation",
     name: "validation",
     tokens: { [path]: definition },
   });
   return {
     setId,
     path,
-    definition: cloneJson(definition) as unknown as Variable,
+    definition: cloneJson(definition) as unknown as Token,
   };
 }
 
-function parseVariableMode(
+function parseTheme(
   input: unknown,
   label: string,
-): CandidateVariableModeInput {
+): CandidateThemeInput {
   const value = object(input, label);
   exact(value, ["id", "name", "groupId", "sets"], label);
   declaredId(value.id, `${label}.id`);
@@ -1377,7 +1377,7 @@ function parseVariableMode(
         })
       : value.sets,
   });
-  return cloneJson(value) as unknown as CandidateVariableModeInput;
+  return cloneJson(value) as unknown as CandidateThemeInput;
 }
 
 function validateCandidateComponentBounds(

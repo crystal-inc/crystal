@@ -9,7 +9,7 @@ import {
   type NativeSceneResourceBundleV2,
   type NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
-import { canBindVariable, type Variable } from '@repo/engine/variables';
+import { canBindToken, type Token } from '@repo/engine/variables';
 import { validateNativeSnapshotResourceClosure } from '../../snapshots/createWorkspaceFromNativeSnapshot';
 import { resourceShapeFromTokenSet } from '../../snapshots/variableSetResourceShape';
 import {
@@ -24,7 +24,7 @@ import type {
   CandidateNodeInput,
   CandidateTextMark,
 } from './candidateOperation';
-import { variableKey } from './candidateValidationHelpers';
+import { tokenKey } from './candidateValidationHelpers';
 
 export function createCandidateImmutableResourceContext(
   input: CreateCandidateImmutableResourceContextInput,
@@ -51,15 +51,15 @@ export interface ValidatedImmutableContext {
     string,
     NativeSceneSnapshotV4['nodes'][number]
   >;
-  readonly variableSetIds: ReadonlySet<string>;
-  readonly variablePaths: readonly {
+  readonly tokenSetIds: ReadonlySet<string>;
+  readonly tokenPaths: readonly {
     readonly setId: string;
     readonly path: string;
   }[];
-  readonly variablePathKeys: ReadonlySet<string>;
-  readonly variablesByKey: ReadonlyMap<string, Variable>;
-  readonly variableCollectionIds: ReadonlySet<string>;
-  readonly variableModeIds: ReadonlySet<string>;
+  readonly tokenPathKeys: ReadonlySet<string>;
+  readonly tokensByKey: ReadonlyMap<string, Token>;
+  readonly themeGroupIds: ReadonlySet<string>;
+  readonly themeIds: ReadonlySet<string>;
   readonly fontFamilies: ReadonlySet<string>;
   readonly imageIds: ReadonlySet<string>;
 }
@@ -99,7 +99,7 @@ export function validateImmutableContext(
     );
   }
   const graph = input.page.sceneGraph;
-  const store = input.workspace.variableStore;
+  const store = input.workspace.tokenStore;
   let snapshot: NativeSceneSnapshotV4;
   let resources: NativeSceneResourceBundleV2;
   try {
@@ -152,14 +152,14 @@ export function validateImmutableContext(
     }
   }
 
-  const variableSetIds = new Set(resources.tokenSets.map(({ id }) => id));
-  const variableCollectionIds = new Set(
+  const tokenSetIds = new Set(resources.tokenSets.map(({ id }) => id));
+  const themeGroupIds = new Set(
     resources.themeGroups.map(({ id }) => id),
   );
-  const variableModeIds = new Set(resources.themes.map(({ id }) => id));
+  const themeIds = new Set(resources.themes.map(({ id }) => id));
   const liveTokenSetOrder = store
     .getSetOrder()
-    .filter((setId) => variableSetIds.has(setId));
+    .filter((setId) => tokenSetIds.has(setId));
   if (
     liveTokenSetOrder.length !== resources.tokenSetOrder.length ||
     liveTokenSetOrder.some((setId, index) => setId !== resources.tokenSetOrder[index])
@@ -179,16 +179,16 @@ export function validateImmutableContext(
       );
     }
   }
-  const variablePaths: { setId: string; path: string }[] = [];
-  const variablePathKeys = new Set<string>();
-  const variablesByKey = new Map<string, Variable>();
+  const tokenPaths: { setId: string; path: string }[] = [];
+  const tokenPathKeys = new Set<string>();
+  const tokensByKey = new Map<string, Token>();
   for (const set of resources.tokenSets) {
     const actual = store.getSet(set.id);
     if (!actual) {
       throw new CandidateSemanticError(
         'invalid-reference',
         null,
-        `Immutable variable set "${set.id}" does not exist`,
+        `Immutable token set "${set.id}" does not exist`,
       );
     }
     // The bundle's hash covers the PORTABLE set (path-keyed, identity-free);
@@ -203,18 +203,18 @@ export function validateImmutableContext(
       throw new CandidateSemanticError(
         'frozen-definition',
         null,
-        `Immutable variable set "${set.id}" has changed`,
+        `Immutable token set "${set.id}" has changed`,
       );
     }
     for (const [path, definition] of Object.entries(set.tokens)) {
-      const key = variableKey(set.id, path);
-      variablePathKeys.add(key);
-      variablePaths.push({ setId: set.id, path });
-      variablesByKey.set(key, structuredClone(definition) as Variable);
+      const key = tokenKey(set.id, path);
+      tokenPathKeys.add(key);
+      tokenPaths.push({ setId: set.id, path });
+      tokensByKey.set(key, structuredClone(definition) as Token);
     }
   }
   for (const mode of resources.themes) {
-    const actual = store.getVariableMode(mode.id);
+    const actual = store.getTheme(mode.id);
     if (
       !actual ||
       hashNativeSceneResourceEntry('theme', omitUndefined({
@@ -231,12 +231,12 @@ export function validateImmutableContext(
       throw new CandidateSemanticError(
         'frozen-definition',
         null,
-        `Immutable variable mode "${mode.id}" is missing or changed`,
+        `Immutable token mode "${mode.id}" is missing or changed`,
       );
     }
   }
   for (const collection of resources.themeGroups) {
-    const actual = store.getVariableCollection(collection.id);
+    const actual = store.getThemeGroup(collection.id);
     if (
       !actual ||
       hashNativeSceneResourceEntry(
@@ -244,20 +244,20 @@ export function validateImmutableContext(
         omitUndefined({
           id: actual.id,
           name: actual.name,
-          themeIds: actual.modeIds,
+          themeIds: actual.themeIds,
         }),
       ) !== collection.contentHash
     ) {
       throw new CandidateSemanticError(
         'frozen-definition',
         null,
-        `Immutable variable collection "${collection.id}" is missing or changed`,
+        `Immutable token collection "${collection.id}" is missing or changed`,
       );
     }
   }
   for (const active of resources.activeThemes) {
     if (
-      store.getActiveVariableModes().get(active.themeGroupId) !== active.themeId
+      store.getActiveThemes().get(active.themeGroupId) !== active.themeId
     ) {
       throw new CandidateSemanticError(
         'frozen-definition',
@@ -294,12 +294,12 @@ export function validateImmutableContext(
   return {
     nodeIds,
     nodesById,
-    variableSetIds,
-    variablePaths,
-    variablePathKeys,
-    variablesByKey,
-    variableCollectionIds,
-    variableModeIds,
+    tokenSetIds,
+    tokenPaths,
+    tokenPathKeys,
+    tokensByKey,
+    themeGroupIds,
+    themeIds,
     fontFamilies: new Set(resources.fonts.map(({ family }) => family)),
     imageIds: new Set(resources.images.map(({ id }) => id)),
   };
@@ -325,8 +325,8 @@ export function validateNodeResourceReferences(
   }
 }
 
-export function canBindVariableToTextMark(
-  variable: Variable,
+export function canBindTokenToTextMark(
+  token: Token,
   mark: CandidateTextMark,
 ): boolean {
   switch (mark.type) {
@@ -337,19 +337,19 @@ export function canBindVariableToTextMark(
     case 'letterSpacing':
     case 'textCase':
     case 'textDecoration':
-      return canBindVariable(variable, { kind: 'text', field: mark.type });
+      return canBindToken(token, { kind: 'text', field: mark.type });
     case 'color':
     case 'textDecorationColor':
-      return variable.type === 'color';
+      return token.type === 'color';
     case 'fontStyle':
     case 'textDecorationStyle':
     case 'hyperlink':
-      return variable.type === 'string';
+      return token.type === 'string';
     case 'textDecorationOffset':
     case 'textDecorationThickness':
-      return variable.type === 'number';
+      return token.type === 'number';
     case 'textDecorationSkipInk':
-      return variable.type === 'boolean';
+      return token.type === 'boolean';
   }
 }
 

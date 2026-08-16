@@ -1,18 +1,18 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { VariablesSpace } from '@/features/variables/space';
+import { TokensSpace } from '@/features/variables/space';
 import { renderWithDoc } from '../../_test-utils';
 import { addTestSet } from '../../_variableTestUtils';
 
 afterEach(cleanup);
 
 async function renderSpace() {
-  return renderWithDoc(<VariablesSpace />, {
+  return renderWithDoc(<TokensSpace />, {
     setup: (doc) => {
-      addTestSet(doc.variableStore, {
+      addTestSet(doc.tokenStore, {
         id: 'colors-set',
         name: 'Colors',
-        variables: {
+        tokens: {
           'brand.primary': {
             name: 'brand.primary',
             type: 'color',
@@ -24,7 +24,7 @@ async function renderSpace() {
   });
 }
 
-describe('<VariablesSpace>', () => {
+describe('<TokensSpace>', () => {
   it('keeps the deep surface the dialog had', async () => {
     await renderSpace();
 
@@ -52,7 +52,7 @@ describe('<VariablesSpace>', () => {
 
     await waitFor(() =>
       expect(
-        [...doc.variableStore.getSets().values()].map((set) => set.name),
+        [...doc.tokenStore.getSets().values()].map((set) => set.name),
       ).toContain('semantic'),
     );
     // The dialog closes and the new Set becomes the active one.

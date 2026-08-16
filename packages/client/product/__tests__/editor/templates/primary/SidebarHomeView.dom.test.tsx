@@ -75,11 +75,11 @@ describe('SidebarHomeView', () => {
     expect(stack.style.gap).toBe('6px');
   });
 
-  it('uses the Colors icon for the Variables action', async () => {
+  it('uses the Colors icon for the Tokens action', async () => {
     await renderView();
 
-    const variables = screen.getByRole('button', { name: 'Tokens' });
-    const paths = variables.querySelectorAll('svg path');
+    const tokens = screen.getByRole('button', { name: 'Tokens' });
+    const paths = tokens.querySelectorAll('svg path');
 
     expect(paths).toHaveLength(1);
     expect(paths[0]?.getAttribute('d')).toContain('M17.5798 9.71016');

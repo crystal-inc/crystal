@@ -2,12 +2,12 @@ import { useNodeHasUnresolvedBinding } from '@/features/editor/core/variables';
 
 /**
  * Compact `{dot.path}` pill shown anywhere a node property is bound to a
- * variable. Goes red when the binding can't be resolved under the current
+ * token. Goes red when the binding can't be resolved under the current
  * cascade — owning set is Off, the set is Library (bindings don't feed from
- * `source`), the variable was renamed, or it was deleted outright. The path
+ * `source`), the token was renamed, or it was deleted outright. The path
  * itself stays visible so the user can still identify & fix the binding.
  */
-interface VariableBindingPillProps {
+interface TokenBindingPillProps {
   path: string;
   /** Tailwind overrides for spacing / max-width — the base look is fixed. */
   className?: string;
@@ -16,7 +16,7 @@ interface VariableBindingPillProps {
   showDot?: boolean;
 }
 
-export function VariableBindingPill({ path, className, showDot = true }: VariableBindingPillProps) {
+export function TokenBindingPill({ path, className, showDot = true }: TokenBindingPillProps) {
   const unresolved = useNodeHasUnresolvedBinding(path);
   return (
     <span

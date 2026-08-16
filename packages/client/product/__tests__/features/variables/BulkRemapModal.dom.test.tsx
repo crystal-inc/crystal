@@ -14,10 +14,10 @@ describe('BulkRemapModal', () => {
       <BulkRemapModal open setId="tokens" onClose={() => {}} />,
       {
         setup: (doc) => {
-          addTestSet(doc.variableStore, {
+          addTestSet(doc.tokenStore, {
             id: 'tokens',
             name: 'Tokens',
-            variables: {
+            tokens: {
               'only.path': {
                 name: 'only.path',
                 type: 'number',
@@ -32,7 +32,7 @@ describe('BulkRemapModal', () => {
     await user.type(screen.getByLabelText('Find (substring match)'), 'only.path');
     await user.click(screen.getByRole('button', { name: 'Remap 1' }));
 
-    expect(await screen.findByText('Variable path cannot be empty')).toBeTruthy();
+    expect(await screen.findByText('Token path cannot be empty')).toBeTruthy();
     expect(screen.queryByText(/target already exists/i)).toBeNull();
   });
 
@@ -41,10 +41,10 @@ describe('BulkRemapModal', () => {
       <BulkRemapModal open setId="tokens" onClose={() => {}} />,
       {
         setup: (doc) => {
-          addTestSet(doc.variableStore, {
+          addTestSet(doc.tokenStore, {
             id: 'tokens',
             name: 'Tokens',
-            variables: {
+            tokens: {
               'only.path': {
                 name: 'only.path',
                 type: 'number',
@@ -53,12 +53,12 @@ describe('BulkRemapModal', () => {
             },
           });
           const set = doc.ydoc.getMap<Y.Map<unknown>>('sets').get('tokens')!;
-          const variables = set.get('variables') as Y.Map<Y.Map<unknown>>;
+          const tokens = set.get('tokens') as Y.Map<Y.Map<unknown>>;
           const duplicate = new Y.Map<unknown>();
           duplicate.set('path', 'only.path');
           duplicate.set('type', 'number');
           duplicate.set('value', { type: 'number', source: '2' });
-          variables.set('var-remote-conflict', duplicate);
+          tokens.set('var-remote-conflict', duplicate);
         },
       },
     );
@@ -68,6 +68,6 @@ describe('BulkRemapModal', () => {
     await user.click(screen.getByRole('button', { name: 'Remap 2' }));
 
     expect(await screen.findByText(/target already exists/i)).toBeTruthy();
-    expect(screen.getByRole('dialog', { name: 'Bulk remap variables' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Bulk remap tokens' })).toBeTruthy();
   });
 });

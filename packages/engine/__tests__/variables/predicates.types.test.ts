@@ -1,12 +1,12 @@
 /**
- * Types-only tests — verify predicate type-narrowing on AnyVariableValue.
+ * Types-only tests — verify predicate type-narrowing on TokenValue.
  * Runs under vitest typecheck.include only; never executed at runtime.
  */
 import { expectTypeOf } from 'vitest';
-import type { AnyVariableValue, BoxShadowPart } from '../../src/variables/types';
+import type { TokenValue, BoxShadowPart } from '../../src/variables/types';
 import { hasSource, hasParts, isMultiShadow } from '../../src/variables/predicates';
 
-declare const value: AnyVariableValue;
+declare const value: TokenValue;
 
 // hasSource narrows to a value that definitely carries `source: string`
 if (hasSource(value)) {
@@ -20,7 +20,7 @@ if (hasParts(value)) {
 }
 
 // hasSource ∧ hasParts narrows to `never` — proves mutual exclusion at the type level.
-declare const v2: AnyVariableValue;
+declare const v2: TokenValue;
 if (hasSource(v2) && hasParts(v2)) {
   expectTypeOf(v2).toEqualTypeOf<never>();
 }

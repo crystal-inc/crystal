@@ -7,7 +7,7 @@ import {
 } from "../../../src/operations/candidate/candidateOperation";
 import { candidateNode } from "./_fixtures";
 
-const variable = {
+const token = {
   name: "brand",
   type: "color" as const,
   value: { type: "color" as const, source: "#ff0000" },
@@ -62,7 +62,7 @@ function validOperations(): CandidateOperation[] {
       kind: "applyTextMark",
       nodeId: "node-1",
       range: { paragraphId: "p-1", from: 0, to: 5 },
-      mark: { type: "fontSize", value: 16, variableRef: null },
+      mark: { type: "fontSize", value: 16, tokenRef: null },
     },
     {
       kind: "applyParagraphAttr",
@@ -82,7 +82,7 @@ function validOperations(): CandidateOperation[] {
       componentId: "component-1",
     },
     {
-      kind: "applyVariable",
+      kind: "applyToken",
       nodeId: "node-1",
       binding: {
         setId: "set-1",
@@ -90,17 +90,17 @@ function validOperations(): CandidateOperation[] {
         target: { kind: "fill", fillKey: "fill-1", field: "paint" },
       },
     },
-    { kind: "createVariableSet", set: { id: "set-1", name: "theme" } },
+    { kind: "createTokenSet", set: { id: "set-1", name: "theme" } },
     {
-      kind: "setVariable",
-      variable: { setId: "set-1", path: "brand", definition: variable },
+      kind: "setToken",
+      token: { setId: "set-1", path: "brand", definition: token },
     },
     {
-      kind: "createVariableCollection",
+      kind: "createThemeGroup",
       collection: { id: "collection-1", name: "Theme" },
     },
     {
-      kind: "addVariableMode",
+      kind: "addTheme",
       collectionId: "collection-1",
       mode: {
         id: "mode-1",
@@ -110,7 +110,7 @@ function validOperations(): CandidateOperation[] {
       },
     },
     {
-      kind: "setActiveVariableMode",
+      kind: "setActiveTheme",
       collectionId: "collection-1",
       modeId: "mode-1",
     },
@@ -290,8 +290,8 @@ describe("CandidateOperation parser", () => {
     ).toBe(true);
     expect(
       Object.isFrozen(
-        (parsed[12] as Extract<CandidateOperation, { kind: "setVariable" }>)
-          .variable.definition,
+        (parsed[12] as Extract<CandidateOperation, { kind: "setToken" }>)
+          .token.definition,
       ),
     ).toBe(true);
     expect(() => {
@@ -303,11 +303,11 @@ describe("CandidateOperation parser", () => {
       ).node.components.transform.width = 99;
     }).toThrow();
     expect(() => {
-      // `Variable.name` is readonly in the type system; the assertion here is
+      // `Token.name` is readonly in the type system; the assertion here is
       // about the RUNTIME freeze, so cast to a mutable view to make the write.
       (
-        (parsed[12] as Extract<CandidateOperation, { kind: "setVariable" }>)
-          .variable.definition as { name: string }
+        (parsed[12] as Extract<CandidateOperation, { kind: "setToken" }>)
+          .token.definition as { name: string }
       ).name = "mutated";
     }).toThrow();
     expect(parsed[16]).toEqual({
@@ -492,11 +492,11 @@ describe("CandidateOperation parser", () => {
       },
     ],
     [
-      "applyVariable.binding.target",
+      "applyToken.binding.target",
       () => {
         const operation = validOperations()[10] as Extract<
           CandidateOperation,
-          { kind: "applyVariable" }
+          { kind: "applyToken" }
         >;
         return [
           {
@@ -510,39 +510,39 @@ describe("CandidateOperation parser", () => {
       },
     ],
     [
-      "createVariableSet.set",
+      "createTokenSet.set",
       () => {
         const operation = validOperations()[11] as Extract<
           CandidateOperation,
-          { kind: "createVariableSet" }
+          { kind: "createTokenSet" }
         >;
         return [{ ...operation, set: { ...operation.set, future: true } }];
       },
     ],
     [
-      "setVariable.variable.definition",
+      "setToken.token.definition",
       () => {
         const operation = validOperations()[12] as Extract<
           CandidateOperation,
-          { kind: "setVariable" }
+          { kind: "setToken" }
         >;
         return [
           {
             ...operation,
-            variable: {
-              ...operation.variable,
-              definition: { ...operation.variable.definition, future: true },
+            token: {
+              ...operation.token,
+              definition: { ...operation.token.definition, future: true },
             },
           },
         ];
       },
     ],
     [
-      "createVariableCollection.collection",
+      "createThemeGroup.collection",
       () => {
         const operation = validOperations()[13] as Extract<
           CandidateOperation,
-          { kind: "createVariableCollection" }
+          { kind: "createThemeGroup" }
         >;
         return [
           {
@@ -553,11 +553,11 @@ describe("CandidateOperation parser", () => {
       },
     ],
     [
-      "addVariableMode.mode.sets",
+      "addTheme.mode.sets",
       () => {
         const operation = validOperations()[14] as Extract<
           CandidateOperation,
-          { kind: "addVariableMode" }
+          { kind: "addTheme" }
         >;
         return [
           {
@@ -619,7 +619,7 @@ describe("CandidateOperation parser", () => {
           kind: "applyTextMark",
           nodeId: "node-1",
           range: { paragraphId: "p-1", from: -1, to: 1 },
-          mark: { type: "fontSize", value: 16, variableRef: null },
+          mark: { type: "fontSize", value: 16, tokenRef: null },
         },
       ]),
     ).toThrow(/range|from/i);
@@ -652,7 +652,7 @@ describe("CandidateOperation parser", () => {
     expect(() =>
       parseCandidateOperations([
         {
-          kind: "addVariableMode",
+          kind: "addTheme",
           collectionId: "collection-1",
           mode: {
             id: "mode-1",
@@ -862,7 +862,7 @@ describe("CandidateOperation parser", () => {
         kind: "applyTextMark",
         nodeId: "text-1",
         range: { paragraphId: "p-1", from: 0, to: 0 },
-        mark: { type: "fontSize", value: -1, variableRef: null },
+        mark: { type: "fontSize", value: -1, tokenRef: null },
       },
     ],
     [

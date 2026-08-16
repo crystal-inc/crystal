@@ -1,41 +1,41 @@
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { VariableView, ModeView } from '@repo/workspace/surface';
+import type { TokenView, ModeView } from '@repo/workspace/surface';
 
-export function createVariableReads(doc: WorkspaceDoc) {
-  const store = () => doc.variableStore;
+export function createTokenReads(doc: WorkspaceDoc) {
+  const store = () => doc.tokenStore;
 
   return {
-    async getVariables(setId?: string): Promise<VariableView[]> {
-      const variableStore = store();
-      const result: VariableView[] = [];
+    async getTokens(setId?: string): Promise<TokenView[]> {
+      const tokenStore = store();
+      const result: TokenView[] = [];
 
       if (setId !== undefined) {
-        const set = variableStore.getSet(setId);
+        const set = tokenStore.getSet(setId);
         if (!set) return [];
-        for (const variable of set.variables.values()) {
-          if (!variable.id) continue;
-          const path = variable.path ?? variable.name;
+        for (const token of set.tokens.values()) {
+          if (!token.id) continue;
+          const path = token.path ?? token.name;
           result.push({
-            variableId: variable.id,
+            tokenId: token.id,
             setId,
             path,
-            name: variable.name,
-            type: variable.type,
-            value: variable.value,
+            name: token.name,
+            type: token.type,
+            value: token.value,
           });
         }
       } else {
-        for (const [sid, set] of variableStore.getSets()) {
-          for (const variable of set.variables.values()) {
-            if (!variable.id) continue;
-            const path = variable.path ?? variable.name;
+        for (const [sid, set] of tokenStore.getSets()) {
+          for (const token of set.tokens.values()) {
+            if (!token.id) continue;
+            const path = token.path ?? token.name;
             result.push({
-              variableId: variable.id,
+              tokenId: token.id,
               setId: sid,
               path,
-              name: variable.name,
-              type: variable.type,
-              value: variable.value,
+              name: token.name,
+              type: token.type,
+              value: token.value,
             });
           }
         }
@@ -44,28 +44,28 @@ export function createVariableReads(doc: WorkspaceDoc) {
       return result;
     },
 
-    async getVariable(setId: string, path: string): Promise<VariableView | null> {
-      const located = store().getVariableAtPath(setId, path);
+    async getToken(setId: string, path: string): Promise<TokenView | null> {
+      const located = store().getTokenAtPath(setId, path);
       if (located.kind !== 'Found') return null;
-      const variable = store().getVariable(located.variableId);
-      if (!variable) return null;
+      const token = store().getToken(located.tokenId);
+      if (!token) return null;
       return {
-        variableId: located.variableId,
+        tokenId: located.tokenId,
         setId,
         path,
-        name: variable.name,
-        type: variable.type,
-        value: variable.value,
+        name: token.name,
+        type: token.type,
+        value: token.value,
       };
     },
 
     async getModes(): Promise<ModeView[]> {
-      const modes = store().getVariableModes();
+      const modes = store().getThemes();
       const result: ModeView[] = [];
       for (const [, mode] of modes) {
         // Modes belong to collections; find their collection id
-        for (const [collectionId, collection] of store().getVariableCollections()) {
-          if (collection.modeIds.includes(mode.id)) {
+        for (const [collectionId, collection] of store().getThemeGroups()) {
+          if (collection.themeIds.includes(mode.id)) {
             result.push({ id: mode.id, collectionId, name: mode.name });
             break;
           }
@@ -75,7 +75,7 @@ export function createVariableReads(doc: WorkspaceDoc) {
     },
 
     async getActiveModes(): Promise<Record<string, string>> {
-      const activeModes = store().getActiveVariableModes();
+      const activeModes = store().getActiveThemes();
       const result: Record<string, string> = {};
       for (const [collectionId, modeId] of activeModes) {
         result[collectionId] = modeId;

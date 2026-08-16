@@ -6,7 +6,7 @@
  * whole environment it needs.
  */
 import type { WorkspaceDoc } from '@repo/workspace';
-import { VariablesView } from '@/features/variables/panel';
+import { TokensView } from '@/features/variables/panel';
 import { renderWithDoc } from '../../_test-utils';
 
 interface RenderTokensPanelOptions {
@@ -15,7 +15,7 @@ interface RenderTokensPanelOptions {
 
 export function renderTokensPanel(options: RenderTokensPanelOptions = {}) {
   return renderWithDoc(
-    <VariablesView onClose={() => {}} onOpenAdvanced={() => {}} />,
+    <TokensView onClose={() => {}} onOpenAdvanced={() => {}} />,
     options.setup ? { setup: options.setup } : {},
   );
 }

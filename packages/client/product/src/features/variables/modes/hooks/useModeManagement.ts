@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import { generateId } from '@repo/shared';
-import type { ModeSetConfig } from '@repo/engine/variables';
+import type { ThemeSetConfig } from '@repo/engine/variables';
 import {
-  useVariableModes,
-  useVariableCollections,
+  useThemes,
+  useThemeGroups,
 } from '@/features/editor/core/variables';
 import {
   createTheme,
@@ -15,12 +15,12 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 /**
- * Encapsulates all CRUD logic for managing variable modes and collections.
+ * Encapsulates all CRUD logic for managing token modes and collections.
  * Used by ManageModesModal to keep the component focused on UI.
  */
 export function useModeManagement() {
-  const modes = useVariableModes();
-  const collections = useVariableCollections();
+  const modes = useThemes();
+  const collections = useThemeGroups();
   const doc = useWorkspaceDoc();
 
   const existingCollectionNames = useMemo(
@@ -32,7 +32,7 @@ export function useModeManagement() {
     modeId: string | null,
     name: string,
     collectionName: string,
-    selectedSets: ModeSetConfig[],
+    selectedSets: ThemeSetConfig[],
   ): void {
     void runWorkspaceAction(doc, modeId ? 'Edit theme' : 'Create theme', (mutation) => {
       const themes = mutation.themes();

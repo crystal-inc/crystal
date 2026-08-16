@@ -50,7 +50,7 @@ function installBinaryResources(
     bundle.themeGroups.length > 0 ||
     bundle.activeThemes.length > 0
   ) {
-    throw new Error('The development harness does not support generated variables')
+    throw new Error('The development harness does not support generated tokens')
   }
   for (const font of bundle.fonts) {
     doc.addFont({

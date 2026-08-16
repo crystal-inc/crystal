@@ -7,7 +7,7 @@
  */
 import * as Y from 'yjs';
 import { describe, expect, it } from 'vitest';
-import { parseVariableId, type Variable } from '@repo/engine/variables';
+import { parseTokenId, type Token } from '@repo/engine/variables';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import {
@@ -15,35 +15,35 @@ import {
   setManualTokenSetStatus,
 } from '../../src/operations/tokenSets';
 
-const brand: Variable = {
+const brand: Token = {
   name: 'color.brand',
   path: 'color.brand',
   type: 'color',
   value: { type: 'color', source: '#ff0000ff' },
   description: 'The brand colour',
-} as Variable;
+} as Token;
 
-const gap: Variable = {
+const gap: Token = {
   name: 'space.gap',
   path: 'space.gap',
   type: 'spacing',
   value: { type: 'spacing', source: '8' },
-} as Variable;
+} as Token;
 
 async function seededDoc(workspaceId: string) {
   const doc = await WorkspaceTesting.open({ workspaceId });
-  doc.variableStore.addSet({
+  doc.tokenStore.addSet({
     id: 'core',
     name: 'core',
-    variables: {
-      [parseVariableId('token-brand')]: {
+    tokens: {
+      [parseTokenId('token-brand')]: {
         ...brand,
-        id: parseVariableId('token-brand'),
+        id: parseTokenId('token-brand'),
         setId: 'core',
       },
-      [parseVariableId('token-gap')]: {
+      [parseTokenId('token-gap')]: {
         ...gap,
-        id: parseVariableId('token-gap'),
+        id: parseTokenId('token-gap'),
         setId: 'core',
       },
     },
@@ -64,11 +64,11 @@ describe('duplicateTokenSet', () => {
       const result = outcome.value;
       if (!result.ok) throw new Error(`refused: ${result.reason}`);
 
-      const copy = doc.variableStore.getSet(result.setId);
+      const copy = doc.tokenStore.getSet(result.setId);
       expect(copy).toBeTruthy();
       expect(copy?.name).toBe('core copy');
 
-      const copied = [...(copy?.variables.values() ?? [])];
+      const copied = [...(copy?.tokens.values() ?? [])];
       expect(copied.map((token) => token.path).sort()).toEqual([
         'color.brand',
         'space.gap',
@@ -89,8 +89,8 @@ describe('duplicateTokenSet', () => {
       expect(copiedBrand?.description).toBe('The brand colour');
 
       // The source Set is untouched.
-      const source = doc.variableStore.getSet('core');
-      expect([...(source?.variables.keys() ?? [])].sort()).toEqual([
+      const source = doc.tokenStore.getSet('core');
+      expect([...(source?.tokens.keys() ?? [])].sort()).toEqual([
         'token-brand',
         'token-gap',
       ]);
@@ -102,7 +102,7 @@ describe('duplicateTokenSet', () => {
   it('lands the copy at the end of the cascade as ONE undo entry', async () => {
     const doc = await seededDoc('duplicate-set-order');
     try {
-      doc.variableStore.addSet({ id: 'brandish', name: 'brand', variables: {} });
+      doc.tokenStore.addSet({ id: 'brandish', name: 'brand', tokens: {} });
       const runner = new WorkspaceActionRunner(doc);
       const beforeUndo = doc.undo.undoStackLength;
 
@@ -113,7 +113,7 @@ describe('duplicateTokenSet', () => {
       const result = outcome.value;
       if (!result.ok) throw new Error(`refused: ${result.reason}`);
 
-      expect(doc.variableStore.getSetOrder()).toEqual([
+      expect(doc.tokenStore.getSetOrder()).toEqual([
         'core',
         'brandish',
         result.setId,
@@ -121,8 +121,8 @@ describe('duplicateTokenSet', () => {
       expect(doc.undo.undoStackLength).toBe(beforeUndo + 1);
 
       await doc.undo.undoAsync();
-      expect(doc.variableStore.getSet(result.setId)).toBeUndefined();
-      expect(doc.variableStore.getSetOrder()).toEqual(['core', 'brandish']);
+      expect(doc.tokenStore.getSet(result.setId)).toBeUndefined();
+      expect(doc.tokenStore.getSetOrder()).toEqual(['core', 'brandish']);
     } finally {
       await doc.destroy();
     }
@@ -131,7 +131,7 @@ describe('duplicateTokenSet', () => {
   it('gives the copy an unused name when the obvious one is taken', async () => {
     const doc = await seededDoc('duplicate-set-name-taken');
     try {
-      doc.variableStore.addSet({ id: 'taken', name: 'core copy', variables: {} });
+      doc.tokenStore.addSet({ id: 'taken', name: 'core copy', tokens: {} });
       const runner = new WorkspaceActionRunner(doc);
 
       const outcome = await runner.run('Duplicate Token Set', (mutation) =>
@@ -141,7 +141,7 @@ describe('duplicateTokenSet', () => {
       const result = outcome.value;
       if (!result.ok) throw new Error(`refused: ${result.reason}`);
 
-      expect(doc.variableStore.getSet(result.setId)?.name).toBe('core copy 2');
+      expect(doc.tokenStore.getSet(result.setId)?.name).toBe('core copy 2');
     } finally {
       await doc.destroy();
     }
@@ -155,7 +155,7 @@ describe('duplicateTokenSet', () => {
   it('carries the source Set’s manual status onto the copy', async () => {
     const doc = await seededDoc('duplicate-set-status');
     try {
-      doc.variableStore.setTokenSetStatus('core', 'disabled');
+      doc.tokenStore.setTokenSetStatus('core', 'disabled');
       const runner = new WorkspaceActionRunner(doc);
 
       const outcome = await runner.run('Duplicate Token Set', (mutation) =>
@@ -165,7 +165,7 @@ describe('duplicateTokenSet', () => {
       const result = outcome.value;
       if (!result.ok) throw new Error(`refused: ${result.reason}`);
 
-      expect(doc.variableStore.getManualTokenSetStatus(result.setId)).toBe(
+      expect(doc.tokenStore.getManualTokenSetStatus(result.setId)).toBe(
         'disabled',
       );
     } finally {
@@ -182,24 +182,24 @@ describe('duplicateTokenSet', () => {
     const local = await WorkspaceTesting.open({ workspaceId: 'duplicate-set-conflict-a' });
     const peer = await WorkspaceTesting.open({ workspaceId: 'duplicate-set-conflict-b' });
     try {
-      local.variableStore.addSet({ id: 'core', name: 'core', variables: {} });
+      local.tokenStore.addSet({ id: 'core', name: 'core', tokens: {} });
       Y.applyUpdate(peer.ydoc, Y.encodeStateAsUpdate(local.ydoc));
 
       // Two peers author the same path under different identities, then sync.
-      local.variableStore.setVariable('core', parseVariableId('mine'), {
+      local.tokenStore.setToken('core', parseTokenId('mine'), {
         ...brand,
-        id: parseVariableId('mine'),
+        id: parseTokenId('mine'),
         path: 'color.brand',
         setId: 'core',
       });
-      peer.variableStore.setVariable('core', parseVariableId('theirs'), {
+      peer.tokenStore.setToken('core', parseTokenId('theirs'), {
         ...brand,
-        id: parseVariableId('theirs'),
+        id: parseTokenId('theirs'),
         path: 'color.brand',
         setId: 'core',
       });
       Y.applyUpdate(local.ydoc, Y.encodeStateAsUpdate(peer.ydoc));
-      expect(local.variableStore.getSet('core')?.variables.size).toBe(2);
+      expect(local.tokenStore.getSet('core')?.tokens.size).toBe(2);
 
       const outcome = await new WorkspaceActionRunner(local).run(
         'Duplicate Token Set',
@@ -210,9 +210,9 @@ describe('duplicateTokenSet', () => {
       expect(outcome.value).toMatchObject({
         ok: false,
         reason: 'CopyRefused',
-        cause: { ok: false, reason: 'VariableNameConflict' },
+        cause: { ok: false, reason: 'TokenNameConflict' },
       });
-      expect(local.variableStore.getSetOrder()).toEqual(['core']);
+      expect(local.tokenStore.getSetOrder()).toEqual(['core']);
     } finally {
       await peer.destroy();
       await local.destroy();
@@ -254,8 +254,8 @@ describe('duplicateTokenSet', () => {
       );
       // The Theme still decides which Sets the document reads, and it never
       // mentioned the copy — so the copy is inert until someone adds it.
-      expect(doc.variableStore.getTokenSetStatus('core')).toBe('enabled');
-      expect(doc.variableStore.getTokenSetStatus(outcome.value.setId)).toBe(
+      expect(doc.tokenStore.getTokenSetStatus('core')).toBe('enabled');
+      expect(doc.tokenStore.getTokenSetStatus(outcome.value.setId)).toBe(
         'disabled',
       );
     } finally {
@@ -288,7 +288,7 @@ describe('duplicateTokenSet', () => {
       if (!outcome.ok) throw outcome.error.cause;
 
       expect(doc.themeStore.getActiveThemes()).toEqual(new Map());
-      expect(doc.variableStore.getTokenSetStatus('core')).toBe('reference-only');
+      expect(doc.tokenStore.getTokenSetStatus('core')).toBe('reference-only');
     } finally {
       await doc.destroy();
     }
@@ -310,7 +310,7 @@ describe('duplicateTokenSet', () => {
         reason: 'MissingSet',
         ids: ['nope'],
       });
-      expect(doc.variableStore.getSetOrder()).toEqual(['core']);
+      expect(doc.tokenStore.getSetOrder()).toEqual(['core']);
       expect(doc.undo.undoStackLength).toBe(beforeUndo);
     } finally {
       await doc.destroy();

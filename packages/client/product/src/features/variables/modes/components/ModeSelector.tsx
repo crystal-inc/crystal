@@ -1,20 +1,20 @@
 import { useState } from 'react';
 import { ChevronDown } from '@repo/ui-kit/icons';
 import {
-  useVariableModes,
-  useVariableCollections,
-  useActiveVariableModes,
-  useVariableActions,
+  useThemes,
+  useThemeGroups,
+  useActiveThemes,
+  useTokenActions,
 } from '@/features/editor/core/variables';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { ManageModesModal } from './ManageModesModal';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
 export function ModeSelector() {
-  const modes = useVariableModes();
-  const collections = useVariableCollections();
-  const activeModes = useActiveVariableModes();
-  const { selectTheme, unselectTheme } = useVariableActions();
+  const modes = useThemes();
+  const collections = useThemeGroups();
+  const activeModes = useActiveThemes();
+  const { selectTheme, unselectTheme } = useTokenActions();
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
@@ -72,7 +72,7 @@ export function ModeSelector() {
                 <div className="px-3 pt-2 pb-1 text-caption font-medium text-[var(--foreground-muted)]">
                   {collection.name}
                 </div>
-                {collection.modeIds.map((modeId) => {
+                {collection.themeIds.map((modeId) => {
                   const mode = modes.get(modeId);
                   if (!mode) return null;
                   const isActive = activeModes.get(collection.id) === modeId;

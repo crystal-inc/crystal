@@ -1,16 +1,16 @@
 import { fc, it } from '@fast-check/vitest';
 import { describe, expect } from 'vitest';
 import * as Y from 'yjs';
-import { VariableStore } from '../../../src/variables/VariableStore';
+import { TokenStore } from '../../../src/variables/VariableStore';
 import type {
   TokenSetStatus,
-  Variable,
-  VariableId,
+  Token,
+  TokenId,
 } from '../../../src/variables/types';
 
 function freshStore() {
   const ydoc = new Y.Doc();
-  return new VariableStore(
+  return new TokenStore(
     ydoc,
     ydoc.getMap('tokenSets'),
     ydoc.getMap('themes'),
@@ -21,7 +21,7 @@ function freshStore() {
   );
 }
 
-function token(kind: 'number' | 'string', source: string): Variable {
+function token(kind: 'number' | 'string', source: string): Token {
   return kind === 'number'
     ? { name: 'shared.path', type: 'number', value: { type: 'number', source } }
     : { name: 'shared.path', type: 'string', value: { type: 'string', source } };
@@ -43,13 +43,13 @@ it.prop([
     const store = freshStore();
     const ids = ['a', 'b', 'c'] as const;
     for (const [index, id] of ids.entries()) {
-      store.addSet({ id, name: id.toUpperCase(), variables: {} });
-      const variableId = `token-${id}` as VariableId;
+      store.addSet({ id, name: id.toUpperCase(), tokens: {} });
+      const tokenId = `token-${id}` as TokenId;
       const kind = stringKinds[index] ? 'string' : 'number';
       expect(
-        store.setVariable(id, variableId, {
+        store.setToken(id, tokenId, {
           ...token(kind, String(index + 1)),
-          id: variableId,
+          id: tokenId,
           setId: id,
           path: 'shared.path',
         }),
@@ -86,9 +86,9 @@ describe('Token Set reorder preflight', () => {
     [['a', 'b', 'foreign'], 'UnknownSet'],
   ] as const)('fails closed for %j', (order, reason) => {
     const store = freshStore();
-    store.addSet({ id: 'a', name: 'A', variables: {} });
-    store.addSet({ id: 'b', name: 'B', variables: {} });
-    store.addSet({ id: 'c', name: 'C', variables: {} });
+    store.addSet({ id: 'a', name: 'A', tokens: {} });
+    store.addSet({ id: 'b', name: 'B', tokens: {} });
+    store.addSet({ id: 'c', name: 'C', tokens: {} });
 
     expect(store.reorderSets(order)).toMatchObject({ ok: false, reason });
     expect(store.getSetOrder()).toEqual(['a', 'b', 'c']);
@@ -106,14 +106,14 @@ it.prop([tokenPathArb])(
   'enforces path uniqueness per Set while allowing the same path and a different type across Sets',
   (path) => {
     const store = freshStore();
-    store.addSet({ id: 'left', name: 'Left', variables: {} });
-    store.addSet({ id: 'right', name: 'Right', variables: {} });
-    const leftId = 'token-left' as VariableId;
-    const rightId = 'token-right' as VariableId;
-    const renameId = 'token-rename' as VariableId;
+    store.addSet({ id: 'left', name: 'Left', tokens: {} });
+    store.addSet({ id: 'right', name: 'Right', tokens: {} });
+    const leftId = 'token-left' as TokenId;
+    const rightId = 'token-right' as TokenId;
+    const renameId = 'token-rename' as TokenId;
 
     expect(
-      store.setVariable('left', leftId, {
+      store.setToken('left', leftId, {
         ...token('number', '1'),
         id: leftId,
         setId: 'left',
@@ -121,7 +121,7 @@ it.prop([tokenPathArb])(
       }),
     ).toMatchObject({ ok: true });
     expect(
-      store.setVariable('right', rightId, {
+      store.setToken('right', rightId, {
         ...token('string', 'same path, other type'),
         id: rightId,
         setId: 'right',
@@ -130,39 +130,39 @@ it.prop([tokenPathArb])(
     ).toMatchObject({ ok: true });
 
     expect(
-      store.setVariable('right', 'token-duplicate' as VariableId, {
+      store.setToken('right', 'token-duplicate' as TokenId, {
         ...token('number', '2'),
-        id: 'token-duplicate' as VariableId,
+        id: 'token-duplicate' as TokenId,
         setId: 'right',
         path,
       }),
-    ).toMatchObject({ ok: false, reason: 'VariableNameConflict' });
-    expect(store.getSet('right')?.variables.size).toBe(1);
+    ).toMatchObject({ ok: false, reason: 'TokenNameConflict' });
+    expect(store.getSet('right')?.tokens.size).toBe(1);
 
     const otherPath = `${path}.other`;
     expect(
-      store.setVariable('right', renameId, {
+      store.setToken('right', renameId, {
         ...token('number', '3'),
         id: renameId,
         setId: 'right',
         path: otherPath,
       }),
     ).toMatchObject({ ok: true });
-    expect(store.renameVariable(renameId, otherPath, path)).toMatchObject({
+    expect(store.renameToken(renameId, otherPath, path)).toMatchObject({
       ok: false,
-      reason: 'VariableNameConflict',
+      reason: 'TokenNameConflict',
     });
-    expect(store.getVariable(renameId)?.path).toBe(otherPath);
+    expect(store.getToken(renameId)?.path).toBe(otherPath);
 
     expect(
-      store.moveVariable({
-        variableId: leftId,
+      store.moveToken({
+        tokenId: leftId,
         expectedSource: { setId: 'left', path },
         destination: { setId: 'right', path },
       }),
-    ).toMatchObject({ ok: false, reason: 'VariableNameConflict' });
-    expect(store.getVariable(leftId)).toMatchObject({ setId: 'left', path });
-    expect(store.getVariable(rightId)).toMatchObject({
+    ).toMatchObject({ ok: false, reason: 'TokenNameConflict' });
+    expect(store.getToken(leftId)).toMatchObject({ setId: 'left', path });
+    expect(store.getToken(rightId)).toMatchObject({
       setId: 'right',
       path,
       type: 'string',

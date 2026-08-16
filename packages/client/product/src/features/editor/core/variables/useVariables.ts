@@ -1,8 +1,8 @@
 /**
- * Variable store reactive hooks against `@repo/workspace`.
+ * Token store reactive hooks against `@repo/workspace`.
  *
  * Reads go through `useSyncExternalStore` subscribing to the store's own
- * listener. Writes receive an expiring variable capability from the shared
+ * listener. Writes receive an expiring token capability from the shared
  * workspace action boundary, so each named action lands as one undo entry.
  *
  * Composite operations (bulk rename, group rename, etc.) are implemented
@@ -13,37 +13,35 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { deepFreeze } from '@repo/shared';
 import type {
-  Variable,
-  VariableSet,
-  MaterializedVariable,
-  MaterializedVariableSet,
-  VariableMode,
-  VariableCollection,
+  Token,
+  TokenSet,
+  MaterializedToken,
+  MaterializedTokenSet,
   Theme,
   ThemeGroup,
   TokenSetStatus,
   RemapReport,
-  VariableStore,
-  VariableId,
-  VariablePathResult,
-  VariableLocationResult,
-  VariableMoveResult,
-  VariableRemoveResult,
-  VariableSetCreateResult,
-  VariableSetReorderResult,
-  VariableSetUpdateResult,
-  VariableWriteResult,
-  VariableModeCreateResult,
-  VariableModeUpdateResult,
-  VariableCollectionCreateResult,
-  VariableCollectionUpdateResult,
+  TokenStore,
+  TokenId,
+  TokenPathResult,
+  TokenLocationResult,
+  TokenMoveResult,
+  TokenRemoveResult,
+  TokenSetCreateResult,
+  TokenSetReorderResult,
+  TokenSetUpdateResult,
+  TokenWriteResult,
+  ThemeRecordCreateResult,
+  ThemeRecordUpdateResult,
+  ThemeGroupRecordCreateResult,
+  ThemeGroupRecordUpdateResult,
 } from '@repo/engine/variables';
 import {
   allocateDuplicateGroupPrefix,
-  createVariableId,
-  VariableBatchDuplicateError,
-  VariableBatchRemoveError,
-  VariableBatchRenameError,
+  createTokenId,
+  TokenBatchDuplicateError,
+  TokenBatchRemoveError,
+  TokenBatchRenameError,
 } from '@repo/engine/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
@@ -63,8 +61,8 @@ import {
   selectTheme as selectWorkspaceTheme,
   setManualTokenSetStatus,
   unselectTheme as unselectWorkspaceTheme,
-  renameVariableWithConsumers,
-  renameVariablesWithConsumersBatch,
+  renameTokenWithConsumers,
+  renameTokensWithConsumersBatch,
 } from '@repo/workspace';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
@@ -74,43 +72,43 @@ function freezePublicResult<T extends object>(result: T): T {
 
 export type SetStatus = TokenSetStatus;
 
-export class VariableEditPreconditionError extends Error {
-  readonly code = 'VariableEditPreconditionFailed' as const;
+export class TokenEditPreconditionError extends Error {
+  readonly code = 'TokenEditPreconditionFailed' as const;
 
   constructor() {
-    super('The selected variable changed before the edit could be saved');
-    this.name = 'VariableEditPreconditionError';
+    super('The selected token changed before the edit could be saved');
+    this.name = 'TokenEditPreconditionError';
   }
 }
 
 /**
- * Subscribe to the variable store's version counter. Returns a stable
+ * Subscribe to the token store's version counter. Returns a stable
  * primitive that bumps on every mutation, driving memoized selectors.
  */
-export function useVariableVersion(): number {
+export function useTokenVersion(): number {
   const doc = useWorkspaceDoc();
   return useSyncExternalStore(
-    useCallback((cb) => doc.variableStore.subscribe(cb), [doc]),
-    useCallback(() => doc.variableStore.getVersion(), [doc]),
+    useCallback((cb) => doc.tokenStore.subscribe(cb), [doc]),
+    useCallback(() => doc.tokenStore.getVersion(), [doc]),
   );
 }
 
-/** Variable-store actions. Stable function refs — no re-renders. */
-export function useVariableActions() {
+/** Token-store actions. Stable function refs — no re-renders. */
+export function useTokenActions() {
   const doc = useWorkspaceDoc();
 
-  // Store the doc + variableStore on memoized refs. The whole actions
+  // Store the doc + tokenStore on memoized refs. The whole actions
   // object is stable per-doc.
   return useMemo(() => {
     const transact = <T>(
       label: string,
       fn: (
-        variables: VariableStore,
+        tokens: TokenStore,
         mutation: WorkspaceMutationContext,
       ) => T | Promise<T>,
     ) =>
       runWorkspaceAction(doc, label, (mutation) =>
-        fn(mutation.variables(), mutation),
+        fn(mutation.tokens(), mutation),
       );
     const selectTheme = (groupId: string, themeId: string) =>
       transact('Switch theme', (_store, mutation) =>
@@ -126,27 +124,27 @@ export function useVariableActions() {
       );
 
     return {
-      addVariableSet: (variableSet: VariableSet) =>
-        transact('Add variable set', (store) =>
-          assertMutationSucceeded(store.addSet(variableSet)),
+      addTokenSet: (tokenSet: TokenSet) =>
+        transact('Add token set', (store) =>
+          assertMutationSucceeded(store.addSet(tokenSet)),
         ),
 
-      updateVariableSet: (
+      updateTokenSet: (
         id: string,
-        partial: Partial<Omit<VariableSet, 'id'>>,
+        partial: Partial<Omit<TokenSet, 'id'>>,
       ) =>
-        transact('Rename variable set', (store) =>
+        transact('Rename token set', (store) =>
           assertMutationSucceeded(store.updateSet(id, partial)),
         ),
 
-      removeVariableSet: (id: string) =>
-        transact('Delete variable set', (_store, mutation) =>
+      removeTokenSet: (id: string) =>
+        transact('Delete token set', (_store, mutation) =>
           assertThemeMutationSucceeded(deleteTokenSet(doc, mutation, id)),
         ),
 
       /** The ONE duplicate-Set command, shared by both surfaces.
        *  Answers with the new Set's id so the caller can select it. */
-      duplicateVariableSet: (id: string): Promise<string> =>
+      duplicateTokenSet: (id: string): Promise<string> =>
         transact(
           'Duplicate Token Set',
           (_store, mutation) =>
@@ -154,27 +152,27 @@ export function useVariableActions() {
               .setId,
         ),
 
-      reorderVariableSets: (newOrder: string[]) =>
-        transact('Reorder variable sets', (store, mutation) => {
+      reorderTokenSets: (newOrder: string[]) =>
+        transact('Reorder token sets', (store, mutation) => {
           assertMutationSucceeded(store.reorderSets(newOrder));
           propagateAllValueSources(doc, mutation);
         }),
 
-      setVariableSetStatus: (id: string, status: SetStatus) =>
+      setTokenSetStatus: (id: string, status: SetStatus) =>
         transact('Change set status', (_store, mutation) =>
           assertThemeMutationSucceeded(
             setManualTokenSetStatus(doc, mutation, id, status),
           ),
         ),
 
-      setVariable: (setId: string | null, path: string, variable: Variable) =>
-        transact('Edit variable', (_store, mutation) => {
-          const variableId = variable.id ?? createVariableId();
+      setToken: (setId: string | null, path: string, token: Token) =>
+        transact('Edit token', (_store, mutation) => {
+          const tokenId = token.id ?? createTokenId();
           const created = createWorkspaceToken(mutation, {
             selectedSetId: setId,
-            tokenId: variableId,
+            tokenId: tokenId,
             path,
-            token: variable,
+            token: token,
           });
           if (created.ok) {
             propagateValueSources(doc, mutation, new Set([path]));
@@ -182,26 +180,26 @@ export function useVariableActions() {
           return created;
         }),
 
-      removeVariable: (setId: string, path: string) =>
-        transact('Delete variable', (store, mutation) => {
-          const variableId = findVariableId(store, setId, path);
-          if (!variableId) return;
-          assertVariableRemovalSucceeded(store.removeVariable(variableId));
+      removeToken: (setId: string, path: string) =>
+        transact('Delete token', (store, mutation) => {
+          const tokenId = findTokenId(store, setId, path);
+          if (!tokenId) return;
+          assertTokenRemovalSucceeded(store.removeToken(tokenId));
           propagateValueSources(doc, mutation, new Set([path]));
         }),
 
-      renameVariable: (
+      renameToken: (
         setId: string,
         oldPath: string,
         newPath: string,
         opts: { updateConsumers: boolean },
       ): Promise<RemapReport> =>
-        transact('Rename variable', (store, mutation) => {
-          const variableId = requireVariableId(store, setId, oldPath);
-          const report = renameVariableWithConsumers(
+        transact('Rename token', (store, mutation) => {
+          const tokenId = requireTokenId(store, setId, oldPath);
+          const report = renameTokenWithConsumers(
             doc,
             mutation,
-            variableId,
+            tokenId,
             oldPath,
             newPath,
             opts,
@@ -212,45 +210,45 @@ export function useVariableActions() {
           return report;
         }),
 
-      updateVariableAtomic: (input: {
-        variableId: VariableId;
+      updateTokenAtomic: (input: {
+        tokenId: TokenId;
         setId: string;
         expectedPath: string;
         newPath: string;
-        variable: Variable;
+        token: Token;
         opts?: { updateConsumers: boolean };
       }) =>
-        transact('Edit variable', (store, mutation) => {
-          const located = store.getVariableLocation(input.variableId);
-          const pathOwner = store.getVariableAtPath(input.setId, input.expectedPath);
+        transact('Edit token', (store, mutation) => {
+          const located = store.getTokenLocation(input.tokenId);
+          const pathOwner = store.getTokenAtPath(input.setId, input.expectedPath);
           const updateConsumers = input.opts?.updateConsumers ?? true;
           const selectedByPath =
-            (pathOwner.kind === 'Found' && pathOwner.variableId === input.variableId) ||
-            (pathOwner.kind === 'VariableNameConflict' &&
-              pathOwner.conflictingIds.includes(input.variableId));
+            (pathOwner.kind === 'Found' && pathOwner.tokenId === input.tokenId) ||
+            (pathOwner.kind === 'TokenNameConflict' &&
+              pathOwner.conflictingIds.includes(input.tokenId));
           if (
             located.kind !== 'Found' ||
             located.location.setId !== input.setId ||
             located.location.path !== input.expectedPath ||
             !selectedByPath
           ) {
-            throw new VariableEditPreconditionError();
+            throw new TokenEditPreconditionError();
           }
-          if (updateConsumers && pathOwner.kind === 'VariableNameConflict') {
-            return renameVariableWithConsumers(
+          if (updateConsumers && pathOwner.kind === 'TokenNameConflict') {
+            return renameTokenWithConsumers(
               doc,
               mutation,
-              input.variableId,
+              input.tokenId,
               input.expectedPath,
               input.newPath,
               { updateConsumers: true },
             );
           }
           if (input.expectedPath !== input.newPath) {
-            const report = renameVariableWithConsumers(
+            const report = renameTokenWithConsumers(
               doc,
               mutation,
-              input.variableId,
+              input.tokenId,
               input.expectedPath,
               input.newPath,
               { updateConsumers },
@@ -260,9 +258,9 @@ export function useVariableActions() {
             }
           }
           assertMutationSucceeded(
-            store.setVariable(input.setId, input.variableId, {
-              ...input.variable,
-              id: input.variableId,
+            store.setToken(input.setId, input.tokenId, {
+              ...input.token,
+              id: input.tokenId,
               setId: input.setId,
               path: input.newPath,
             }),
@@ -275,35 +273,35 @@ export function useVariableActions() {
           return freezePublicResult({ conflict: false });
         }),
 
-      bulkRenameVariables: (
+      bulkRenameTokens: (
         setId: string,
         pairs: Array<{ oldPath: string; newPath: string }>,
       ) =>
-        transact(`Bulk rename ${pairs.length} variables`, (store, mutation) => {
+        transact(`Bulk rename ${pairs.length} tokens`, (store, mutation) => {
           const moves = [] as Array<{
-            variableId: VariableId;
+            tokenId: TokenId;
             expectedPath: string;
             newPath: string;
           }>;
           for (const { oldPath, newPath } of pairs) {
             if (oldPath === newPath) continue;
-            const lookup = store.getVariableAtPath(setId, oldPath);
+            const lookup = store.getTokenAtPath(setId, oldPath);
             if (lookup.kind === 'Missing')
               return freezePublicResult({ ok: false as const, reason: 'Missing' as const });
-            if (lookup.kind === 'VariableNameConflict') {
+            if (lookup.kind === 'TokenNameConflict') {
               return freezePublicResult({
                 ok: false as const,
-                reason: 'VariableNameConflict' as const,
+                reason: 'TokenNameConflict' as const,
                 conflictingIds: lookup.conflictingIds,
               });
             }
             moves.push({
-              variableId: lookup.variableId,
+              tokenId: lookup.tokenId,
               expectedPath: oldPath,
               newPath,
             });
           }
-          const renamed = renameVariablesWithConsumersBatch(doc, mutation, {
+          const renamed = renameTokensWithConsumersBatch(doc, mutation, {
             setId,
             moves,
             updateConsumers: true,
@@ -315,41 +313,41 @@ export function useVariableActions() {
           propagateValueSources(doc, mutation, touched);
           return freezePublicResult({
             ok: true as const,
-            variablesUpdated: renamed.variablesUpdated,
+            tokensUpdated: renamed.tokensUpdated,
             nodesUpdated: [...renamed.nodesUpdated],
           });
         }),
 
-      renameVariableGroup: (
+      renameTokenGroup: (
         setId: string,
         oldPrefix: string,
         newPrefix: string,
-      ): Promise<{ variablesUpdated: string[]; nodesUpdated: string[] }> =>
+      ): Promise<{ tokensUpdated: string[]; nodesUpdated: string[] }> =>
         transact(`Rename group ${oldPrefix}`, (store, mutation) => {
           const out = {
-            variablesUpdated: [] as string[],
+            tokensUpdated: [] as string[],
             nodesUpdated: [] as string[],
           };
-          const variableSet = store.getSet(setId);
-          if (!variableSet) return freezePublicResult(out);
-          const matching = [...variableSet.variables.values()].flatMap((variable) => {
-            const path = variable.path;
+          const tokenSet = store.getSet(setId);
+          if (!tokenSet) return freezePublicResult(out);
+          const matching = [...tokenSet.tokens.values()].flatMap((token) => {
+            const path = token.path;
             return path === oldPrefix || path.startsWith(oldPrefix + '.')
-              ? [{ variableId: variable.id, path }]
+              ? [{ tokenId: token.id, path }]
               : [];
           });
-          const moves = matching.map(({ variableId, path }) => ({
-            variableId,
+          const moves = matching.map(({ tokenId, path }) => ({
+            tokenId,
             expectedPath: path,
             newPath: newPrefix + path.slice(oldPrefix.length),
           }));
-          const renamed = renameVariablesWithConsumersBatch(doc, mutation, {
+          const renamed = renameTokensWithConsumersBatch(doc, mutation, {
             setId,
             moves,
             updateConsumers: true,
           });
-          if (!renamed.ok) throw new VariableBatchRenameError(renamed);
-          out.variablesUpdated.push(...renamed.variablesUpdated);
+          if (!renamed.ok) throw new TokenBatchRenameError(renamed);
+          out.tokensUpdated.push(...renamed.tokensUpdated);
           out.nodesUpdated.push(...renamed.nodesUpdated);
           const touched = new Set<string>();
           for (const { path: oldPath } of matching) {
@@ -365,21 +363,21 @@ export function useVariableActions() {
        * Copy ONE Token beside itself, using the same `-copy` path allocation
        * as the group duplicate so both read identically in the tree.
        */
-      duplicateVariable: (setId: string, path: string) =>
+      duplicateToken: (setId: string, path: string) =>
         transact(`Duplicate ${path}`, (store) => {
-          const variableSet = store.getSet(setId);
-          if (!variableSet) return;
-          const variableId = requireVariableId(store, setId, path);
+          const tokenSet = store.getSet(setId);
+          if (!tokenSet) return;
+          const tokenId = requireTokenId(store, setId, path);
           const { prefix } = allocateDuplicateGroupPrefix(
-            [...variableSet.variables.values()].map(
-              (variable) => variable.path ?? variable.name,
+            [...tokenSet.tokens.values()].map(
+              (token) => token.path ?? token.name,
             ),
             path,
           );
-          const duplicated = store.duplicateVariablesBatch([
-            { variableId, destination: { setId, path: prefix } },
+          const duplicated = store.duplicateTokensBatch([
+            { tokenId, destination: { setId, path: prefix } },
           ]);
-          if (!duplicated.ok) throw new VariableBatchDuplicateError(duplicated);
+          if (!duplicated.ok) throw new TokenBatchDuplicateError(duplicated);
           return duplicated;
         }),
 
@@ -388,67 +386,67 @@ export function useVariableActions() {
        * so nothing is rewritten — but the cascade owner may change, so every
        * consumer of the path is re-evaluated in the same atomic action.
        */
-      moveVariableToSet: (fromSetId: string, path: string, toSetId: string) => {
+      moveTokenToSet: (fromSetId: string, path: string, toSetId: string) => {
         // Moving a Token to the Set it is already in is nothing at all, so the
         // labeled action is never opened rather than opened and left empty.
         if (fromSetId === toSetId) {
           return Promise.resolve(freezePublicResult({ ok: true as const }));
         }
         return transact(`Move ${path}`, (store, mutation) => {
-          const variableId = requireVariableId(store, fromSetId, path);
-          const moved = store.moveVariable({
-            variableId,
+          const tokenId = requireTokenId(store, fromSetId, path);
+          const moved = store.moveToken({
+            tokenId,
             expectedSource: { setId: fromSetId, path },
             destination: { setId: toSetId, path },
           });
-          if (!moved.ok) throw new VariableMoveError(moved);
+          if (!moved.ok) throw new TokenMoveError(moved);
           propagateValueSources(doc, mutation, new Set([path]));
           return freezePublicResult({ ok: true as const });
         });
       },
 
-      duplicateVariableGroup: (setId: string, prefix: string) =>
+      duplicateTokenGroup: (setId: string, prefix: string) =>
         transact(`Duplicate group ${prefix}`, (store) => {
-          const variableSet = store.getSet(setId);
-          if (!variableSet) return;
+          const tokenSet = store.getSet(setId);
+          if (!tokenSet) return;
           const paths: string[] = [];
-          const matching = [...variableSet.variables.values()].flatMap((variable) => {
-            const path = variable.path ?? variable.name;
+          const matching = [...tokenSet.tokens.values()].flatMap((token) => {
+            const path = token.path ?? token.name;
             paths.push(path);
-            return path === prefix || path.startsWith(prefix + '.') ? [{ variable, path }] : [];
+            return path === prefix || path.startsWith(prefix + '.') ? [{ token, path }] : [];
           });
           const { prefix: newPrefix } = allocateDuplicateGroupPrefix(paths, prefix);
-          const inputs = matching.map(({ variable, path: oldPath }) => {
+          const inputs = matching.map(({ token, path: oldPath }) => {
             return {
-              variableId: variable.id,
+              tokenId: token.id,
               destination: {
                 setId,
                 path: newPrefix + oldPath.slice(prefix.length),
               },
             };
           });
-          const duplicated = store.duplicateVariablesBatch(inputs);
-          if (!duplicated.ok) throw new VariableBatchDuplicateError(duplicated);
+          const duplicated = store.duplicateTokensBatch(inputs);
+          if (!duplicated.ok) throw new TokenBatchDuplicateError(duplicated);
           return duplicated;
         }),
 
-      deleteVariableGroup: (setId: string, prefix: string) =>
+      deleteTokenGroup: (setId: string, prefix: string) =>
         transact(`Delete group ${prefix}`, (store, mutation) => {
-          const variableSet = store.getSet(setId);
-          if (!variableSet) return;
-          const matching = [...variableSet.variables.values()].flatMap((variable) => {
-            const path = variable.path ?? variable.name;
-            return path === prefix || path.startsWith(prefix + '.') ? [{ variable, path }] : [];
+          const tokenSet = store.getSet(setId);
+          if (!tokenSet) return;
+          const matching = [...tokenSet.tokens.values()].flatMap((token) => {
+            const path = token.path ?? token.name;
+            return path === prefix || path.startsWith(prefix + '.') ? [{ token, path }] : [];
           });
-          const removed = store.removeVariablesBatch(
-            matching.map(({ variable, path }) => {
+          const removed = store.removeTokensBatch(
+            matching.map(({ token, path }) => {
               return {
-                variableId: variable.id,
+                tokenId: token.id,
                 expectedLocation: { setId, path },
               };
             }),
           );
-          if (!removed.ok) throw new VariableBatchRemoveError(removed);
+          if (!removed.ok) throw new TokenBatchRemoveError(removed);
           propagateValueSources(
             doc,
             mutation,
@@ -501,111 +499,111 @@ function assertThemeMutationSucceeded<T extends { readonly ok: boolean }>(
   return result as Extract<T, { readonly ok: true }>;
 }
 
-function findVariableId(store: VariableStore, setId: string, path: string): VariableId | null {
-  const result = store.getVariableAtPath(setId, path);
+function findTokenId(store: TokenStore, setId: string, path: string): TokenId | null {
+  const result = store.getTokenAtPath(setId, path);
   if (result.kind === 'Missing') return null;
-  if (result.kind === 'VariableNameConflict') {
-    throw new VariablePathLookupError(result);
+  if (result.kind === 'TokenNameConflict') {
+    throw new TokenPathLookupError(result);
   }
-  return result.variableId;
+  return result.tokenId;
 }
 
-function requireVariableId(store: VariableStore, setId: string, path: string): VariableId {
-  const result = store.getVariableAtPath(setId, path);
-  if (result.kind !== 'Found') throw new VariablePathLookupError(result);
-  return result.variableId;
+function requireTokenId(store: TokenStore, setId: string, path: string): TokenId {
+  const result = store.getTokenAtPath(setId, path);
+  if (result.kind !== 'Found') throw new TokenPathLookupError(result);
+  return result.tokenId;
 }
 
-function assertMutationSucceeded(result: VariableMutationResult): void {
+function assertMutationSucceeded(result: TokenMutationResult): void {
   if (result.ok) return;
-  throw new VariableMutationError(result);
+  throw new TokenMutationError(result);
 }
 
-function assertVariableRemovalSucceeded(result: VariableRemoveResult): void {
+function assertTokenRemovalSucceeded(result: TokenRemoveResult): void {
   switch (result.kind) {
     case 'Found':
       return;
     case 'Missing':
-    case 'VariableLocationConflict':
-      throw new VariableRemovalError(result);
+    case 'TokenLocationConflict':
+      throw new TokenRemovalError(result);
     default:
       assertNever(result);
   }
 }
 
-type VariableMutationResult =
-  | VariableSetCreateResult
-  | VariableSetReorderResult
-  | VariableSetUpdateResult
-  | VariableWriteResult
-  | VariableModeCreateResult
-  | VariableModeUpdateResult
-  | VariableCollectionCreateResult
-  | VariableCollectionUpdateResult;
+type TokenMutationResult =
+  | TokenSetCreateResult
+  | TokenSetReorderResult
+  | TokenSetUpdateResult
+  | TokenWriteResult
+  | ThemeRecordCreateResult
+  | ThemeRecordUpdateResult
+  | ThemeGroupRecordCreateResult
+  | ThemeGroupRecordUpdateResult;
 
-type VariableMutationFailure = Extract<VariableMutationResult, { readonly ok: false }>;
-type VariableRemovalFailure = Exclude<VariableRemoveResult, { readonly kind: 'Found' }>;
+type TokenMutationFailure = Extract<TokenMutationResult, { readonly ok: false }>;
+type TokenRemovalFailure = Exclude<TokenRemoveResult, { readonly kind: 'Found' }>;
 
-class VariableMutationError extends Error {
-  readonly code = 'VariableMutationFailed' as const;
-  readonly failure: VariableMutationFailure;
+class TokenMutationError extends Error {
+  readonly code = 'TokenMutationFailed' as const;
+  readonly failure: TokenMutationFailure;
 
-  constructor(failure: VariableMutationFailure) {
-    super(formatVariableMutationFailure(failure), { cause: failure });
-    this.name = 'VariableMutationError';
+  constructor(failure: TokenMutationFailure) {
+    super(formatTokenMutationFailure(failure), { cause: failure });
+    this.name = 'TokenMutationError';
     this.failure = failure;
   }
 }
 
-class VariableRemovalError extends Error {
-  readonly code = 'VariableRemovalFailed' as const;
-  readonly failure: VariableRemovalFailure;
+class TokenRemovalError extends Error {
+  readonly code = 'TokenRemovalFailed' as const;
+  readonly failure: TokenRemovalFailure;
 
-  constructor(failure: VariableRemovalFailure) {
-    super(formatVariableRemovalFailure(failure), { cause: failure });
-    this.name = 'VariableRemovalError';
+  constructor(failure: TokenRemovalFailure) {
+    super(formatTokenRemovalFailure(failure), { cause: failure });
+    this.name = 'TokenRemovalError';
     this.failure = failure;
   }
 }
 
-class VariableMoveError extends Error {
-  readonly code = 'VariableMoveFailed' as const;
-  readonly failure: Extract<VariableMoveResult, { readonly ok: false }>;
+class TokenMoveError extends Error {
+  readonly code = 'TokenMoveFailed' as const;
+  readonly failure: Extract<TokenMoveResult, { readonly ok: false }>;
 
-  constructor(failure: Extract<VariableMoveResult, { readonly ok: false }>) {
+  constructor(failure: Extract<TokenMoveResult, { readonly ok: false }>) {
     super(`Move failed: ${failure.reason}`, { cause: failure });
-    this.name = 'VariableMoveError';
+    this.name = 'TokenMoveError';
     this.failure = failure;
   }
 }
 
-class VariablePathLookupError extends Error {
-  readonly code = 'VariablePathLookupFailed' as const;
-  readonly failure: Exclude<VariablePathResult, { readonly kind: 'Found' }>;
+class TokenPathLookupError extends Error {
+  readonly code = 'TokenPathLookupFailed' as const;
+  readonly failure: Exclude<TokenPathResult, { readonly kind: 'Found' }>;
 
-  constructor(failure: Exclude<VariablePathResult, { readonly kind: 'Found' }>) {
+  constructor(failure: Exclude<TokenPathResult, { readonly kind: 'Found' }>) {
     super(
-      failure.kind === 'VariableNameConflict'
+      failure.kind === 'TokenNameConflict'
         ? `${failure.kind}: ${failure.conflictingIds.join(', ')}`
         : `${failure.kind}: ${failure.setId}/${failure.path}`,
       { cause: failure },
     );
-    this.name = 'VariablePathLookupError';
+    this.name = 'TokenPathLookupError';
     this.failure = failure;
   }
 }
 
-function formatVariableMutationFailure(failure: VariableMutationFailure): string {
+function formatTokenMutationFailure(failure: TokenMutationFailure): string {
   switch (failure.reason) {
-    case 'VariableNameConflict':
-    case 'VariableSetNameConflict':
-    case 'VariableCollectionNameConflict':
-    case 'VariableModeNameConflict':
+    case 'TokenNameConflict':
+    case 'TokenSetNameConflict':
+    case 'ThemeGroupNameConflict':
+    case 'ThemeNameConflict':
       return `${failure.reason}: ${failure.conflictingIds.join(', ')}`;
     case 'InvalidName':
       return `${failure.reason}: ${failure.validationError}`;
     case 'Missing':
-    case 'VariableLocationConflict':
+    case 'TokenLocationConflict':
     case 'StaleSource':
     case 'DestinationMissing':
       return failure.reason;
@@ -618,126 +616,111 @@ function formatVariableMutationFailure(failure: VariableMutationFailure): string
   }
 }
 
-function formatVariableRemovalFailure(failure: VariableRemovalFailure): string {
+function formatTokenRemovalFailure(failure: TokenRemovalFailure): string {
   switch (failure.kind) {
     case 'Missing':
-      return `${failure.kind}: ${failure.variableId}`;
-    case 'VariableLocationConflict':
-      return `${failure.kind}: ${failure.variableId}`;
+      return `${failure.kind}: ${failure.tokenId}`;
+    case 'TokenLocationConflict':
+      return `${failure.kind}: ${failure.tokenId}`;
     default:
       return assertNever(failure);
   }
 }
 
 function assertNever(value: never): never {
-  throw new Error(`Unhandled variable failure: ${JSON.stringify(value)}`);
+  throw new Error(`Unhandled token failure: ${JSON.stringify(value)}`);
 }
 
 // ---------------------------------------------------------------------------
 // Snapshot helper — re-read the store each time the version bumps.
 // ---------------------------------------------------------------------------
 
-function useVariableSnapshot<T>(selector: (store: VariableStore, doc: WorkspaceDoc) => T): T {
+function useTokenSnapshot<T>(selector: (store: TokenStore, doc: WorkspaceDoc) => T): T {
   const doc = useWorkspaceDoc();
-  const v = useVariableVersion();
+  const v = useTokenVersion();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => selector(doc.variableStore, doc), [doc, v, selector]);
+  return useMemo(() => selector(doc.tokenStore, doc), [doc, v, selector]);
 }
 
 // ---------------------------------------------------------------------------
 // Read hooks
 // ---------------------------------------------------------------------------
 
-const selectBaseFontSize = (store: VariableStore) => store.getBaseFontSize();
+const selectBaseFontSize = (store: TokenStore) => store.getBaseFontSize();
 export function useBaseFontSize(): [number, (v: number) => void] {
-  const value = useVariableSnapshot(selectBaseFontSize);
-  const { setBaseFontSize } = useVariableActions();
+  const value = useTokenSnapshot(selectBaseFontSize);
+  const { setBaseFontSize } = useTokenActions();
   return [value, setBaseFontSize];
 }
 
-const selectSets = (store: VariableStore) => store.getSets();
-export function useVariableSets(): ReadonlyMap<string, MaterializedVariableSet> {
-  return useVariableSnapshot(selectSets);
+const selectSets = (store: TokenStore) => store.getSets();
+export function useTokenSets(): ReadonlyMap<string, MaterializedTokenSet> {
+  return useTokenSnapshot(selectSets);
 }
 
-export function useOrderedSets(): readonly MaterializedVariableSet[] {
+export function useOrderedSets(): readonly MaterializedTokenSet[] {
   const setOrder = useSetOrder();
-  const sets = useVariableSets();
+  const sets = useTokenSets();
   return useMemo(
-    () => setOrder.map((id) => sets.get(id)).filter((s): s is MaterializedVariableSet => !!s),
+    () => setOrder.map((id) => sets.get(id)).filter((s): s is MaterializedTokenSet => !!s),
     [setOrder, sets],
   );
 }
 
-export function useVariableSet(setId: string): MaterializedVariableSet | undefined {
-  const selector = useCallback((store: VariableStore) => store.getSet(setId), [setId]);
-  return useVariableSnapshot(selector);
+export function useTokenSet(setId: string): MaterializedTokenSet | undefined {
+  const selector = useCallback((store: TokenStore) => store.getSet(setId), [setId]);
+  return useTokenSnapshot(selector);
 }
 
-export type VariableAtPathLookup =
-  | Extract<VariablePathResult, { readonly kind: 'Missing' | 'VariableNameConflict' }>
-  | (Extract<VariablePathResult, { readonly kind: 'Found' }> & {
-      readonly variable: Variable;
+export type TokenAtPathLookup =
+  | Extract<TokenPathResult, { readonly kind: 'Missing' | 'TokenNameConflict' }>
+  | (Extract<TokenPathResult, { readonly kind: 'Found' }> & {
+      readonly token: Token;
     });
 
 /** Canonical reactive visible-path lookup; never selects by object iteration order. */
-export function useVariableAtPath(setId: string, path: string | null): VariableAtPathLookup {
+export function useTokenAtPath(setId: string, path: string | null): TokenAtPathLookup {
   const selector = useCallback(
-    (store: VariableStore): VariableAtPathLookup => {
+    (store: TokenStore): TokenAtPathLookup => {
       if (path === null) return freezePublicResult({ kind: 'Missing', setId, path: '' });
-      const located = store.getVariableAtPath(setId, path);
+      const located = store.getTokenAtPath(setId, path);
       if (located.kind !== 'Found') return located;
-      const variable = store.getVariable(located.variableId);
-      return variable
-        ? freezePublicResult({ ...located, variable })
+      const token = store.getToken(located.tokenId);
+      return token
+        ? freezePublicResult({ ...located, token })
         : freezePublicResult({ kind: 'Missing', setId, path });
     },
     [path, setId],
   );
-  return useVariableSnapshot(selector);
+  return useTokenSnapshot(selector);
 }
 
-export type VariableByIdLookup =
-  | { readonly kind: 'Missing'; readonly variableId: VariableId | null }
-  | (Extract<VariableLocationResult, { readonly kind: 'Found' }> & {
-      readonly variable: Variable;
+export type TokenByIdLookup =
+  | { readonly kind: 'Missing'; readonly tokenId: TokenId | null }
+  | (Extract<TokenLocationResult, { readonly kind: 'Found' }> & {
+      readonly token: Token;
     })
-  | Extract<VariableLocationResult, { readonly kind: 'VariableLocationConflict' }>;
+  | Extract<TokenLocationResult, { readonly kind: 'TokenLocationConflict' }>;
 
 /** Canonical reactive identity lookup; never falls back to a visible path. */
-export function useVariableById(variableId: VariableId | null): VariableByIdLookup {
+export function useTokenById(tokenId: TokenId | null): TokenByIdLookup {
   const selector = useCallback(
-    (store: VariableStore): VariableByIdLookup => {
-      if (variableId === null) return freezePublicResult({ kind: 'Missing', variableId });
-      const located = store.getVariableLocation(variableId);
+    (store: TokenStore): TokenByIdLookup => {
+      if (tokenId === null) return freezePublicResult({ kind: 'Missing', tokenId });
+      const located = store.getTokenLocation(tokenId);
       if (located.kind !== 'Found') return located;
-      const variable = store.getVariable(variableId);
-      return variable
-        ? freezePublicResult({ ...located, variable })
+      const token = store.getToken(tokenId);
+      return token
+        ? freezePublicResult({ ...located, token })
         : freezePublicResult({
-            kind: 'VariableLocationConflict',
-            variableId,
+            kind: 'TokenLocationConflict',
+            tokenId,
             locations: [located.location],
           });
     },
-    [variableId],
+    [tokenId],
   );
-  return useVariableSnapshot(selector);
-}
-
-const selectModes = (store: VariableStore) => store.getVariableModes();
-export function useVariableModes(): ReadonlyMap<string, VariableMode> {
-  return useVariableSnapshot(selectModes);
-}
-
-const selectCollections = (store: VariableStore) => store.getVariableCollections();
-export function useVariableCollections(): ReadonlyMap<string, VariableCollection> {
-  return useVariableSnapshot(selectCollections);
-}
-
-const selectActiveModes = (store: VariableStore) => store.getActiveVariableModes();
-export function useActiveVariableModes(): ReadonlyMap<string, string> {
-  return useVariableSnapshot(selectActiveModes);
+  return useTokenSnapshot(selector);
 }
 
 /**
@@ -745,34 +728,34 @@ export function useActiveVariableModes(): ReadonlyMap<string, string> {
  *
  * The Theme model is owned by the workspace document's `ThemeStore`; these
  * hooks are the only way product components reach it, so no component imports
- * a store. They ride the variable-store version counter because every Theme
+ * a store. They ride the token-store version counter because every Theme
  * write lands in those same Yjs records.
  */
-const selectThemes = (_store: VariableStore, doc: WorkspaceDoc) =>
+const selectThemes = (_store: TokenStore, doc: WorkspaceDoc) =>
   doc.themeStore.getThemes();
 export function useThemes(): ReadonlyMap<string, Theme> {
-  return useVariableSnapshot(selectThemes);
+  return useTokenSnapshot(selectThemes);
 }
 
-const selectThemeGroups = (_store: VariableStore, doc: WorkspaceDoc) =>
+const selectThemeGroups = (_store: TokenStore, doc: WorkspaceDoc) =>
   doc.themeStore.getGroups();
 export function useThemeGroups(): ReadonlyMap<string, ThemeGroup> {
-  return useVariableSnapshot(selectThemeGroups);
+  return useTokenSnapshot(selectThemeGroups);
 }
 
-const selectActiveThemes = (_store: VariableStore, doc: WorkspaceDoc) =>
+const selectActiveThemes = (_store: TokenStore, doc: WorkspaceDoc) =>
   doc.themeStore.getActiveThemes();
 /** One active Theme per Theme Group; groups with no selection are absent. */
 export function useActiveThemes(): ReadonlyMap<string, string> {
-  return useVariableSnapshot(selectActiveThemes);
+  return useTokenSnapshot(selectActiveThemes);
 }
 
-const selectSetOrder = (store: VariableStore) => [...store.getSetOrder()];
+const selectSetOrder = (store: TokenStore) => [...store.getSetOrder()];
 export function useSetOrder(): readonly string[] {
-  return useVariableSnapshot(selectSetOrder);
+  return useTokenSnapshot(selectSetOrder);
 }
 
-const selectSetStatuses = (store: VariableStore) => {
+const selectSetStatuses = (store: TokenStore) => {
   const statuses = new Map<string, SetStatus>();
   for (const setId of store.getSetOrder()) {
     statuses.set(setId, store.getTokenSetStatus(setId));
@@ -780,7 +763,7 @@ const selectSetStatuses = (store: VariableStore) => {
   return statuses;
 };
 export function useSetStatuses(): ReadonlyMap<string, SetStatus> {
-  return useVariableSnapshot(selectSetStatuses);
+  return useTokenSnapshot(selectSetStatuses);
 }
 
 /**
@@ -788,59 +771,59 @@ export function useSetStatuses(): ReadonlyMap<string, SetStatus> {
  * appears exactly once, owned by the winning enabled or Reference-only Set in
  * the canonical global cascade.
  */
-export function useParticipatingVariableSets(): ReadonlyMap<
+export function useParticipatingTokenSets(): ReadonlyMap<
   string,
-  MaterializedVariableSet
+  MaterializedTokenSet
 > {
-  return useVariableSnapshot(selectParticipatingVariableSets);
+  return useTokenSnapshot(selectParticipatingTokenSets);
 }
 
-function selectParticipatingVariableSets(
-  store: VariableStore,
-): ReadonlyMap<string, MaterializedVariableSet> {
+function selectParticipatingTokenSets(
+  store: TokenStore,
+): ReadonlyMap<string, MaterializedTokenSet> {
   const groups = new Map<
     string,
-    { readonly name: string; readonly variables: Map<VariableId, MaterializedVariable> }
+    { readonly name: string; readonly tokens: Map<TokenId, MaterializedToken> }
   >();
   const sets = store.getSets();
   for (const setId of store.getSetOrder()) {
     const set = sets.get(setId);
-    if (set) groups.set(setId, { name: set.name, variables: new Map() });
+    if (set) groups.set(setId, { name: set.name, tokens: new Map() });
   }
-  for (const variable of store.getFlatContext().values()) {
+  for (const token of store.getFlatContext().values()) {
     if (
-      variable.id === undefined ||
-      variable.setId === undefined ||
-      variable.path === undefined
+      token.id === undefined ||
+      token.setId === undefined ||
+      token.path === undefined
     ) {
       continue;
     }
-    groups.get(variable.setId)?.variables.set(variable.id, {
-      ...variable,
-      id: variable.id,
-      setId: variable.setId,
-      path: variable.path,
+    groups.get(token.setId)?.tokens.set(token.id, {
+      ...token,
+      id: token.id,
+      setId: token.setId,
+      path: token.path,
     });
   }
   return new Map(
     [...groups]
-      .filter(([, group]) => group.variables.size > 0)
+      .filter(([, group]) => group.tokens.size > 0)
       .map(([setId, group]) => [
         setId,
-        { id: setId, name: group.name, variables: group.variables },
+        { id: setId, name: group.name, tokens: group.tokens },
       ]),
   );
 }
 
 /** Effective paths exposed by enabled Sets to direct Property pickers. */
-export function useEnabledVariablePaths(): ReadonlySet<string> {
-  return useVariableSnapshot((store) => store.getEnabledPaths());
+export function useEnabledTokenPaths(): ReadonlySet<string> {
+  return useTokenSnapshot((store) => store.getEnabledPaths());
 }
 
 export function useNodeHasUnresolvedBinding(path: string | undefined): boolean {
   const selector = useCallback(
-    (store: VariableStore) => (path ? !store.getEnabledPaths().has(path) : false),
+    (store: TokenStore) => (path ? !store.getEnabledPaths().has(path) : false),
     [path],
   );
-  return useVariableSnapshot(selector);
+  return useTokenSnapshot(selector);
 }

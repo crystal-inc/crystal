@@ -10,10 +10,10 @@
  * place the claim is expressible.
  */
 import { describe, expectTypeOf, it } from 'vitest';
-import { VariablesWorkbench } from '@/features/variables/manager/components/VariablesWorkbench';
+import { TokensWorkbench } from '@/features/variables/manager/components/VariablesWorkbench';
 
-describe('VariablesWorkbench', () => {
+describe('TokensWorkbench', () => {
   it('is hosted exactly one way, so it takes no host-shaped props', () => {
-    expectTypeOf(VariablesWorkbench).parameters.toEqualTypeOf<[]>();
+    expectTypeOf(TokensWorkbench).parameters.toEqualTypeOf<[]>();
   });
 });

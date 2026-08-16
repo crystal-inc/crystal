@@ -1,7 +1,7 @@
 /**
  * Single source of truth for dimension-resolution test cases.
  *
- * Every dimension-family variable type ("sizing", "spacing", "fontSize",
+ * Every dimension-family token type ("sizing", "spacing", "fontSize",
  * "borderRadius", "borderWidth", "lineHeight", "letterSpacing",
  * "paragraphSpacing", "paragraphIndent", "dimension") parses the same
  * unit grammar and resolves to a px number with the same rules:
@@ -23,7 +23,7 @@
  * Underscore-prefixed (`_dimensionCases.ts`) so vitest test discovery
  * skips the file. See `.oneagent/rules/testing-conventions.md`.
  */
-import type { VariableType } from '../../src/variables/types';
+import type { TokenType } from '../../src/variables/types';
 
 export interface DimensionCase {
   /** Source string the user types (or that lives in storage). */
@@ -44,8 +44,8 @@ export const DIMENSION_CASES: readonly DimensionCase[] = [
   { source: '0',      expectedPx: 0 },
 ];
 
-/** Every variable type that resolves through the dimension pipeline. */
-export const DIMENSION_FAMILY: readonly VariableType[] = [
+/** Every token type that resolves through the dimension pipeline. */
+export const DIMENSION_FAMILY: readonly TokenType[] = [
   'dimension', 'sizing', 'spacing',
   'borderRadius', 'borderWidth',
   'fontSize', 'lineHeight', 'letterSpacing',

@@ -1,42 +1,42 @@
 /**
- * Mode / collection / active-mode ops for `VariableStore` — CRUD for modes and
+ * Mode / collection / active-mode ops for `TokenStore` — CRUD for modes and
  * collections plus the active-mode setters. Effective Theme statuses are
  * derived at read time so manual Set statuses remain an independent fallback.
- * Free functions over `VariableStoreInternals`; the facade keeps thin public
+ * Free functions over `TokenStoreInternals`; the facade keeps thin public
  * delegators. Also holds the mode/collection name-conflict finders. Moved from
  * the facade unchanged; facade state routes through `internals`.
  */
 
-import { assertValidIdentityString, validateName, VariableDataValidationError } from '../validation';
-import type { VariableCollection, VariableMode } from '../types';
+import { assertValidIdentityString, validateName, TokenDataValidationError } from '../validation';
+import type { ThemeGroup, Theme } from '../types';
 import type {
   NameConflictFailure,
-  VariableCollectionCreateResult,
-  VariableCollectionUpdateResult,
-  VariableModeCreateResult,
-  VariableModeUpdateResult,
+  ThemeGroupRecordCreateResult,
+  ThemeGroupRecordUpdateResult,
+  ThemeRecordCreateResult,
+  ThemeRecordUpdateResult,
 } from '../conflicts';
 import { freezeResult, invalidNameFailure } from '../variableStoreHelpers';
-import { prepareVariableCollection, prepareVariableMode } from '../preparedEntities';
+import { prepareThemeGroup, prepareTheme } from '../preparedEntities';
 import { buildCollectionYMap, buildModeYMap, encodeTokenSetStatuses } from '../setState';
 import { deepClone } from '../../utils/clone';
 import { COLLECTION_MODE_IDS, MODE_GROUP, MODE_SELECTED_SETS, SYS_NAME } from '../keys';
 import { transact } from '../../crdt/transact';
 import type { NameOwnershipIndex } from '../NameOwnershipIndex';
-import type { VariableStoreInternals } from '../variableStoreInternals';
+import type { TokenStoreInternals } from '../variableStoreInternals';
 
 export function findCollectionNameConflict(
   ownershipIndex: NameOwnershipIndex,
   name: string,
   exceptId: string,
-): NameConflictFailure<'VariableCollectionNameConflict'> | undefined {
+): NameConflictFailure<'ThemeGroupNameConflict'> | undefined {
   const conflictingIds = ownershipIndex
     .getCollectionNameOwners(name)
     .filter((id) => id !== exceptId);
   return conflictingIds.length > 0
     ? freezeResult({
         ok: false as const,
-        reason: 'VariableCollectionNameConflict' as const,
+        reason: 'ThemeGroupNameConflict' as const,
         conflictingIds,
       })
     : undefined;
@@ -47,24 +47,24 @@ export function findModeNameConflict(
   group: string,
   name: string,
   exceptId: string,
-): NameConflictFailure<'VariableModeNameConflict'> | undefined {
+): NameConflictFailure<'ThemeNameConflict'> | undefined {
   const conflictingIds = ownershipIndex
     .getModeNameOwners(group, name)
     .filter((id) => id !== exceptId);
   return conflictingIds.length > 0
     ? freezeResult({
         ok: false as const,
-        reason: 'VariableModeNameConflict' as const,
+        reason: 'ThemeNameConflict' as const,
         conflictingIds,
       })
     : undefined;
 }
 
-export function addVariableMode(
-  internals: VariableStoreInternals,
-  mode: VariableMode,
-): VariableModeCreateResult {
-  const preparedMode = prepareVariableMode(mode);
+export function addTheme(
+  internals: TokenStoreInternals,
+  mode: Theme,
+): ThemeRecordCreateResult {
+  const preparedMode = prepareTheme(mode);
   if (internals.yModes.has(preparedMode.id))
     return freezeResult({ ok: true, modeId: preparedMode.id });
   const validName = invalidNameFailure(validateName(preparedMode.name));
@@ -83,15 +83,15 @@ export function addVariableMode(
   return freezeResult({ ok: true, modeId: preparedMode.id });
 }
 
-export function updateVariableMode(
-  internals: VariableStoreInternals,
+export function updateTheme(
+  internals: TokenStoreInternals,
   id: string,
-  partial: Partial<Omit<VariableMode, 'id'>>,
-): VariableModeUpdateResult {
+  partial: Partial<Omit<Theme, 'id'>>,
+): ThemeRecordUpdateResult {
   assertValidIdentityString(id, 'modes.id');
   const current = internals.getModeShadow().get(id);
   if (!current) return freezeResult({ ok: false, reason: 'Missing' });
-  const preparedMode = prepareVariableMode({ ...current, ...partial, id });
+  const preparedMode = prepareTheme({ ...current, ...partial, id });
   const nextName = preparedMode.name;
   const nextGroupId = preparedMode.groupId;
   if (nextName !== current.name || nextGroupId !== current.groupId) {
@@ -116,18 +116,18 @@ export function updateVariableMode(
   return freezeResult({ ok: true, modeId: id });
 }
 
-export function removeVariableMode(internals: VariableStoreInternals, id: string): void {
+export function removeTheme(internals: TokenStoreInternals, id: string): void {
   assertValidIdentityString(id, 'modes.id');
   transact(internals.ydoc, internals.origin, () => {
     internals.yModes.delete(id);
   });
 }
 
-export function addVariableCollection(
-  internals: VariableStoreInternals,
-  collection: VariableCollection,
-): VariableCollectionCreateResult {
-  const preparedCollection = prepareVariableCollection(collection);
+export function addThemeGroup(
+  internals: TokenStoreInternals,
+  collection: ThemeGroup,
+): ThemeGroupRecordCreateResult {
+  const preparedCollection = prepareThemeGroup(collection);
   if (internals.yCollections.has(preparedCollection.id)) {
     return freezeResult({ ok: true, collectionId: preparedCollection.id });
   }
@@ -145,15 +145,15 @@ export function addVariableCollection(
   return freezeResult({ ok: true, collectionId: preparedCollection.id });
 }
 
-export function updateVariableCollection(
-  internals: VariableStoreInternals,
+export function updateThemeGroup(
+  internals: TokenStoreInternals,
   id: string,
-  partial: Partial<Omit<VariableCollection, 'id'>>,
-): VariableCollectionUpdateResult {
+  partial: Partial<Omit<ThemeGroup, 'id'>>,
+): ThemeGroupRecordUpdateResult {
   assertValidIdentityString(id, 'collections.id');
   const current = internals.getCollectionShadow().get(id);
   if (!current) return freezeResult({ ok: false, reason: 'Missing' });
-  const preparedCollection = prepareVariableCollection({
+  const preparedCollection = prepareThemeGroup({
     ...current,
     ...partial,
     id,
@@ -170,14 +170,14 @@ export function updateVariableCollection(
     const yMap = internals.yCollections.get(id);
     if (!yMap) return;
     if (partial.name !== undefined) yMap.set(SYS_NAME, partial.name);
-    if (partial.modeIds !== undefined) {
-      yMap.set(COLLECTION_MODE_IDS, [...preparedCollection.modeIds]);
+    if (partial.themeIds !== undefined) {
+      yMap.set(COLLECTION_MODE_IDS, [...preparedCollection.themeIds]);
     }
   });
   return freezeResult({ ok: true, collectionId: id });
 }
 
-export function removeVariableCollection(internals: VariableStoreInternals, id: string): void {
+export function removeThemeGroup(internals: TokenStoreInternals, id: string): void {
   assertValidIdentityString(id, 'collections.id');
   transact(internals.ydoc, internals.origin, () => {
     internals.yCollections.delete(id);
@@ -185,8 +185,8 @@ export function removeVariableCollection(internals: VariableStoreInternals, id: 
   });
 }
 
-export function setActiveVariableMode(
-  internals: VariableStoreInternals,
+export function setActiveTheme(
+  internals: TokenStoreInternals,
   collectionId: string,
   modeId: string,
 ): void {
@@ -196,9 +196,9 @@ export function setActiveVariableMode(
   if (
     !collection ||
     !internals.getModeShadow().has(modeId) ||
-    !collection.modeIds.includes(modeId)
+    !collection.themeIds.includes(modeId)
   ) {
-    throw new VariableDataValidationError({
+    throw new TokenDataValidationError({
       reason: 'InvalidRelation',
       field: 'activeModes',
       value: `${collectionId}/${modeId}`,
@@ -209,8 +209,8 @@ export function setActiveVariableMode(
   });
 }
 
-export function clearActiveVariableMode(
-  internals: VariableStoreInternals,
+export function clearActiveTheme(
+  internals: TokenStoreInternals,
   collectionId: string,
 ): void {
   assertValidIdentityString(collectionId, 'activeModes.collection');
@@ -219,7 +219,7 @@ export function clearActiveVariableMode(
   });
 }
 
-export function clearAllActiveVariableModes(internals: VariableStoreInternals): void {
+export function clearAllActiveThemes(internals: TokenStoreInternals): void {
   transact(internals.ydoc, internals.origin, () => {
     internals.yActiveModes.clear();
   });

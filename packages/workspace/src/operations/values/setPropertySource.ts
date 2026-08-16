@@ -37,7 +37,7 @@ export function setPropertySource(
   mutation: WorkspaceMutationContext,
   input: SetPropertySourceInput,
 ): PropertySourceResult {
-  const variables = mutation.variables();
+  const tokens = mutation.tokens();
   const graph = mutation.scene(input.pageId);
   const currentNode = resolveSceneTarget({
     pageId: input.pageId,
@@ -59,7 +59,7 @@ export function setPropertySource(
     bindingTarget: input.bindingTarget,
     authoredSource: input.authoredSource,
     tokenSnapshot,
-    environment: { baseFontSize: variables.getBaseFontSize() },
+    environment: { baseFontSize: tokens.getBaseFontSize() },
     ...(currentNode ? { currentNode } : {}),
     ...(input.modifier === undefined ? {} : { modifier: input.modifier }),
   });

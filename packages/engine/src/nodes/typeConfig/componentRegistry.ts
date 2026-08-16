@@ -50,7 +50,7 @@ const COMPONENT_HOST_TYPES: NodeType[] = ['frame'];
 
 /** Declarative per-component node-type support. Only components whose meaning
  *  is tied to a shape's own model are restricted; `transform`, `appearance`,
- *  `effects`, `exportSettings`, `componentPropertyRefs` and the variable
+ *  `effects`, `exportSettings`, `componentPropertyRefs` and the token
  *  components apply to any type and stay `null` (see the DEFAULT entries). */
 const ALLOWED_NODE_TYPES: Partial<Record<keyof NodeComponents, NodeType[]>> = {
   fills: BOX_PAINT_TYPES,
@@ -110,7 +110,7 @@ export const COMPONENT_CONFIG: ComponentConfigMap = {
   componentLayer: carrier('componentLayer'),
   instanceOverrides: carrier('instanceOverrides'),
   valueSources: DEFAULT,
-  variableModeOverrides: DEFAULT,
+  themeOverrides: DEFAULT,
 
   // ── Component roles ──
   // A variant is an explicit role and must be a direct ComponentSet child.

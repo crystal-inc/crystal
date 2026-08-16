@@ -18,8 +18,8 @@ describe('buildTextDocFragment', () => {
           {
             text: 'Hello world',
             marks: [
-              { type: 'fontSize', attrs: { value: 18, variableRef: null } },
-              { type: 'color', attrs: { value: '#ff0000', variableRef: null } },
+              { type: 'fontSize', attrs: { value: 18, tokenRef: null } },
+              { type: 'color', attrs: { value: '#ff0000', tokenRef: null } },
             ],
           },
         ],

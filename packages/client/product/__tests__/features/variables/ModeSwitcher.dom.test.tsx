@@ -10,22 +10,22 @@ describe('ModeSwitcher', () => {
   it('restores pointer interaction inside the transparent editor top bar and changes mode', async () => {
     const { doc } = await renderWithDoc(<ModeSwitcher />, {
       setup: (workspace) => {
-        workspace.variableStore.addVariableMode({
+        workspace.tokenStore.addTheme({
           id: 'mode-light',
           name: 'Light',
-          groupId: 'Theme',
+          groupId: 'themes',
           sets: [],
         });
-        workspace.variableStore.addVariableMode({
+        workspace.tokenStore.addTheme({
           id: 'mode-dark',
           name: 'Dark',
-          groupId: 'Theme',
+          groupId: 'themes',
           sets: [],
         });
-        workspace.variableStore.addVariableCollection({
+        workspace.tokenStore.addThemeGroup({
           id: 'themes',
           name: 'Themes',
-          modeIds: ['mode-light', 'mode-dark'],
+          themeIds: ['mode-light', 'mode-dark'],
         });
       },
     });
@@ -38,7 +38,7 @@ describe('ModeSwitcher', () => {
     fireEvent.change(select, { target: { value: 'mode-dark' } });
 
     await waitFor(() => {
-      expect(doc.variableStore.getActiveVariableModes().get('themes')).toBe('mode-dark');
+      expect(doc.tokenStore.getActiveThemes().get('themes')).toBe('mode-dark');
     });
     expect((select as HTMLSelectElement).value).toBe('mode-dark');
   });

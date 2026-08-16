@@ -1,38 +1,38 @@
 import { describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 
-import { importVariables } from '@/features/variables/shared/operations/importExport';
+import { importTokens } from '@/features/variables/shared/operations/importExport';
 import { addTestSet } from '../../_variableTestUtils';
 
-describe('variable import replacement preflight', () => {
+describe('token import replacement preflight', () => {
   it('rejects a malformed canonical Glaze export before deleting or notifying', async () => {
     const doc = await WorkspaceTesting.open({
-      workspaceId: `variables-import-${crypto.randomUUID()}`,
+      workspaceId: `tokens-import-${crypto.randomUUID()}`,
     });
-    addTestSet(doc.variableStore, { id: 'existing', name: 'Existing', variables: {} });
+    addTestSet(doc.tokenStore, { id: 'existing', name: 'Existing', tokens: {} });
     const listener = vi.fn();
-    doc.variableStore.subscribe(listener);
+    doc.tokenStore.subscribe(listener);
 
     const file = new File(
       [
         JSON.stringify({
-          kind: 'glaze-variable-store',
+          kind: 'glaze-token-store',
           schemaVersion: 1,
-          sets: { imported: { name: 'Imported', variables: null } },
+          sets: { imported: { name: 'Imported', tokens: null } },
           modes: {},
           collections: {},
           activeModes: {},
           setStatuses: { imported: 'enabled' },
         }),
       ],
-      'variables.tokens.json',
+      'tokens.tokens.json',
       { type: 'application/json' },
     );
 
-    const result = await importVariables(doc, file);
+    const result = await importTokens(doc, file);
 
     expect(result.ok).toBe(false);
-    expect(doc.variableStore.getSet('existing')?.name).toBe('Existing');
+    expect(doc.tokenStore.getSet('existing')?.name).toBe('Existing');
     expect(listener).not.toHaveBeenCalled();
     await doc.destroy();
   });
@@ -41,7 +41,7 @@ describe('variable import replacement preflight', () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `tokens-import-${crypto.randomUUID()}`,
     });
-    addTestSet(doc.variableStore, { id: 'existing', name: 'Existing', variables: {} });
+    addTestSet(doc.tokenStore, { id: 'existing', name: 'Existing', tokens: {} });
     const beforeUndo = doc.undo.undoStackLength;
     const file = new File([JSON.stringify({
       kind: 'crystal-token-store',
@@ -55,10 +55,10 @@ describe('variable import replacement preflight', () => {
       tokenSetStatuses: { imported: 'enabled' },
     })], 'tokens.crystal.json', { type: 'application/json' });
 
-    const result = await importVariables(doc, file);
+    const result = await importTokens(doc, file);
 
     expect(result).toEqual({ ok: true });
-    expect(doc.variableStore.getSetOrder()).toEqual(['imported']);
+    expect(doc.tokenStore.getSetOrder()).toEqual(['imported']);
     expect(doc.undo.undoStackLength).toBe(beforeUndo + 1);
     await doc.destroy();
   });

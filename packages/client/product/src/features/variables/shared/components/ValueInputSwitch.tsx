@@ -1,8 +1,8 @@
 import type { ReactElement } from 'react';
 import type {
-  VariableType,
-  AnyVariableValue,
-  PrimitiveVariableValue,
+  TokenType,
+  TokenValue,
+  PrimitiveTokenValue,
 } from '@repo/engine/variables';
 import {
   tokenTypeSummary,
@@ -17,9 +17,9 @@ import {
 } from './value-inputs';
 
 interface Props {
-  type: VariableType;
-  value: AnyVariableValue;
-  onChange: (value: AnyVariableValue) => void;
+  type: TokenType;
+  value: TokenValue;
+  onChange: (value: TokenValue) => void;
   /** Path of the Token being edited — excluded from autocomplete to prevent self-reference. */
   editingPath?: string;
 }
@@ -80,16 +80,16 @@ function ValueControl({
     case 'color':
       return (
         <ColorValueInput
-          value={value as PrimitiveVariableValue<'color'>}
-          onChange={onChange as (v: PrimitiveVariableValue<'color'>) => void}
+          value={value as PrimitiveTokenValue<'color'>}
+          onChange={onChange as (v: PrimitiveTokenValue<'color'>) => void}
         />
       );
 
     case 'toggle':
       return (
         <BooleanValueInput
-          value={value as PrimitiveVariableValue<'boolean'>}
-          onChange={onChange as (v: PrimitiveVariableValue<'boolean'>) => void}
+          value={value as PrimitiveTokenValue<'boolean'>}
+          onChange={onChange as (v: PrimitiveTokenValue<'boolean'>) => void}
         />
       );
 
@@ -107,7 +107,7 @@ function ValueControl({
         <TextValueInput
           value={value}
           onChange={onChange}
-          variableType={type}
+          tokenType={type}
           excludePath={editingPath}
           numeric
         />
@@ -118,7 +118,7 @@ function ValueControl({
         <TextValueInput
           value={value}
           onChange={onChange}
-          variableType={type}
+          tokenType={type}
           excludePath={editingPath}
         />
       );

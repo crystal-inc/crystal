@@ -1,6 +1,6 @@
 import type { BaseNode } from '../nodes/types';
 import type { BindingTarget } from '../variables/binding/targets';
-import type { VariableType } from '../variables/types';
+import type { TokenType } from '../variables/types';
 import { TOKEN_DOMAIN } from './TokenDomain';
 import {
   propertyContractForSourceTarget,
@@ -9,7 +9,7 @@ import {
 
 /** Registry-derived canonical source target for a composite Token type. */
 export function compositePropertySourceTargetForToken(
-  type: VariableType,
+  type: TokenType,
 ): CompositePropertySourceTarget | null {
   const definition = TOKEN_DOMAIN.types.find(
     (candidate) => candidate.type === type,

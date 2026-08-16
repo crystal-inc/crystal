@@ -1,15 +1,15 @@
-import type { AnyVariableValue } from './types';
+import type { TokenValue } from './types';
 import { hasParts, hasSource } from './predicates';
 
 /**
- * Visit every source string inside a variable value:
+ * Visit every source string inside a token value:
  *  - primitive `source`,
  *  - color modifier `value` and `color` strings,
  *  - composite `parts` (string-valued fields, recursing into arrays for boxShadow).
  *
  * Read-only — used by reference extraction (`usage.collectReferencedPaths`).
  */
-export function forEachSource(value: AnyVariableValue, visit: (src: string) => void): void {
+export function forEachSource(value: TokenValue, visit: (src: string) => void): void {
   if (hasSource(value)) {
     visit(value.source);
     const modifier = (value as { modifier?: { value?: unknown; color?: unknown } }).modifier;
@@ -44,9 +44,9 @@ function visitParts(parts: unknown, visit: (src: string) => void): void {
  * Used by reference rewriting on rename.
  */
 export function mapSources(
-  value: AnyVariableValue,
+  value: TokenValue,
   transform: (src: string) => string,
-): AnyVariableValue {
+): TokenValue {
   if (hasSource(value)) {
     const newSource = transform(value.source);
     let changed = newSource !== value.source;
@@ -69,14 +69,14 @@ export function mapSources(
     if (!changed) return value;
     const out = { ...(value as Record<string, unknown>), source: newSource } as Record<string, unknown>;
     if (newModifier !== (value as { modifier?: unknown }).modifier) out.modifier = newModifier;
-    return out as AnyVariableValue;
+    return out as TokenValue;
   }
 
   if (hasParts(value)) {
     const parts = (value as { parts: unknown }).parts;
     const newParts = mapParts(parts, transform);
     if (newParts === parts) return value;
-    return { ...(value as Record<string, unknown>), parts: newParts } as AnyVariableValue;
+    return { ...(value as Record<string, unknown>), parts: newParts } as TokenValue;
   }
 
   return value;

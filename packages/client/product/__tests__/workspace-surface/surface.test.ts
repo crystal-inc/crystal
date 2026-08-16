@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it } from 'vitest';
-import { parseVariableId } from '@repo/engine/variables';
+import { parseTokenId } from '@repo/engine/variables';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
@@ -33,16 +33,16 @@ describe('createWorkspaceSurface', () => {
     await doc.destroy();
   });
 
-  it('emits only the variable record that actually changed', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'surface-variable-events' });
+  it('emits only the token record that actually changed', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'surface-token-events' });
     const lifetime = new AbortController();
     const surface = createWorkspaceSurface(doc, presenceProvider, lifetime.signal);
-    doc.variableStore.addSet({ id: 'set', name: 'Set', variables: {} });
-    const firstId = parseVariableId('first-id');
-    const secondId = parseVariableId('second-id');
-    const write = (variableId: typeof firstId, path: string, source: string) =>
-      doc.variableStore.setVariable('set', variableId, {
-        id: variableId,
+    doc.tokenStore.addSet({ id: 'set', name: 'Set', tokens: {} });
+    const firstId = parseTokenId('first-id');
+    const secondId = parseTokenId('second-id');
+    const write = (tokenId: typeof firstId, path: string, source: string) =>
+      doc.tokenStore.setToken('set', tokenId, {
+        id: tokenId,
         setId: 'set',
         path,
         name: path,
@@ -51,7 +51,7 @@ describe('createWorkspaceSurface', () => {
       });
     expect(write(firstId, 'first', '1')).toEqual({ ok: true });
     expect(write(secondId, 'second', '2')).toEqual({ ok: true });
-    const events = surface.events.variableChanged({ signal: lifetime.signal })[
+    const events = surface.events.tokenChanged({ signal: lifetime.signal })[
       Symbol.asyncIterator
     ]();
 
@@ -60,7 +60,7 @@ describe('createWorkspaceSurface', () => {
     await expect(events.next()).resolves.toEqual({
       done: false,
       value: {
-        kind: 'variableChanged',
+        kind: 'tokenChanged',
         setId: 'set',
         path: 'second',
         changeType: 'changed',

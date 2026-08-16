@@ -1,5 +1,5 @@
 /**
- * Verifies that `borderRadius` variables can bind to BOTH:
+ * Verifies that `borderRadius` tokens can bind to BOTH:
  *   - uniform target `cornerRadius:all` (one value writes `UniformValue`)
  *   - per-corner targets (`topLeft`/`topRight`/`bottomRight`/`bottomLeft`)
  *     individually (each writes one slot of `PerCornerValue`)
@@ -19,12 +19,12 @@ import { createNode } from '@repo/engine/nodes';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import { asPureReference } from '@repo/engine/variables';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { addTestSet, setTestVariable } from '../../../_variableTestUtils';
-import { applyVariable } from '@/features/editor/core/operations/values/apply';
+import { addTestSet, setTestToken } from '../../../_variableTestUtils';
+import { applyToken } from '@/features/editor/core/operations/values/apply';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { DIMENSION_CASES } from '@engine-test/variables/_dimensionCases';
 
-describe('borderRadius variable binding — uniform & per-corner', () => {
+describe('borderRadius token binding — uniform & per-corner', () => {
   let doc: WorkspaceDoc;
 
   beforeEach(async () => {
@@ -33,10 +33,10 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
     const page = doc.getPages()[0]!;
     attachSceneGraph(page.sceneGraph);
 
-    addTestSet(doc.variableStore, {
+    addTestSet(doc.tokenStore, {
       id: 's',
       name: 'Radii',
-      variables: {
+      tokens: {
         'radius.lg': { name: 'radius.lg', type: 'borderRadius', value: { type: 'borderRadius', source: '12' } },
       },
     });
@@ -48,7 +48,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
     rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
     page.sceneGraph.addNode(rect);
 
-    applyVariable(rect.id, { name: 'radius.lg', type: 'borderRadius' }, { variableStore: doc.variableStore });
+    applyToken(rect.id, { name: 'radius.lg', type: 'borderRadius' }, { tokenStore: doc.tokenStore });
 
     const stored = page.sceneGraph.getNode(rect.id);
     expect(stored?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(12));
@@ -63,10 +63,10 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
     };
     page.sceneGraph.addNode(rect);
 
-    applyVariable(
+    applyToken(
       rect.id,
       { name: 'radius.lg', type: 'borderRadius' },
-      { variableStore: doc.variableStore },
+      { tokenStore: doc.tokenStore },
       { target: { kind: 'cornerRadius', field: 'topLeft' } },
     );
 
@@ -83,12 +83,12 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
     rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
     page.sceneGraph.addNode(rect);
 
-    applyVariable(rect.id, { name: 'radius.lg', type: 'borderRadius' }, { variableStore: doc.variableStore });
+    applyToken(rect.id, { name: 'radius.lg', type: 'borderRadius' }, { tokenStore: doc.tokenStore });
     expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toEqual(
       uniformValue(12),
     );
 
-    setTestVariable(doc.variableStore, 's', 'radius.lg', {
+    setTestToken(doc.tokenStore, 's', 'radius.lg', {
       name: 'radius.lg',
       type: 'borderRadius',
       value: { type: 'borderRadius', source: '24' },
@@ -110,7 +110,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
   describe.each(DIMENSION_CASES)('uniform bind with source "$source"', ({ source, expectedPx }) => {
     it(`writes cornerRadius=${expectedPx}`, () => {
       const page = doc.getPages()[0]!;
-      setTestVariable(doc.variableStore, 's', 'r', {
+      setTestToken(doc.tokenStore, 's', 'r', {
         name: 'r',
         type: 'borderRadius',
         value: { type: 'borderRadius', source },
@@ -119,7 +119,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
       rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
       page.sceneGraph.addNode(rect);
 
-      applyVariable(rect.id, { name: 'r', type: 'borderRadius' }, { variableStore: doc.variableStore });
+      applyToken(rect.id, { name: 'r', type: 'borderRadius' }, { tokenStore: doc.tokenStore });
 
       expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toEqual(
         uniformValue(Math.max(0, expectedPx)),

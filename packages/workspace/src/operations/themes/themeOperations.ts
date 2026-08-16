@@ -110,7 +110,7 @@ export function setNodeThemeOverride(
     }
   }
 
-  const current = node.components.variableModeOverrides?.overrides ?? {};
+  const current = node.components.themeOverrides?.overrides ?? {};
   for (const [groupId, themeId] of Object.entries(current)) {
     const theme = themes.getTheme(themeId);
     if (!themes.getGroup(groupId) || !theme || theme.groupId !== groupId) {
@@ -122,9 +122,9 @@ export function setNodeThemeOverride(
   if (input.themeId === null) delete next[input.groupId];
   else next[input.groupId] = input.themeId;
   if (Object.keys(next).length === 0) {
-    graph.removeComponent(nodeId, 'variableModeOverrides');
+    graph.removeComponent(nodeId, 'themeOverrides');
   } else {
-    graph.updateComponent(nodeId, 'variableModeOverrides', { overrides: next });
+    graph.updateComponent(nodeId, 'themeOverrides', { overrides: next });
   }
   propagateAllValueSources(doc, mutation);
   return { ok: true };
@@ -171,16 +171,16 @@ function removeNodeOverrides(
     const graph = mutation.scene(page.id);
     graph.batchUpdate(() => {
       for (const node of graph.getAllNodes().values()) {
-        const current = node.components.variableModeOverrides?.overrides;
+        const current = node.components.themeOverrides?.overrides;
         if (!current) continue;
         const next = Object.fromEntries(
           Object.entries(current).filter(([groupId, themeId]) => !remove(groupId, themeId)),
         );
         if (Object.keys(next).length === Object.keys(current).length) continue;
         if (Object.keys(next).length === 0) {
-          graph.removeComponent(node.id, 'variableModeOverrides');
+          graph.removeComponent(node.id, 'themeOverrides');
         } else {
-          graph.updateComponent(node.id, 'variableModeOverrides', { overrides: next });
+          graph.updateComponent(node.id, 'themeOverrides', { overrides: next });
         }
       }
     });

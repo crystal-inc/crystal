@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { X } from '@repo/ui-kit/icons';
-import type { VariableBatchRenameFailure } from '@repo/engine/variables';
+import type { TokenBatchRenameFailure } from '@repo/engine/variables';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import { useVariableSet, useVariableActions } from '@/features/editor/core/variables';
+import { useTokenSet, useTokenActions } from '@/features/editor/core/variables';
 
 interface BulkRemapModalProps {
   open: boolean;
@@ -16,7 +16,7 @@ interface RemapPath {
 }
 
 interface BulkRemapFailureState {
-  readonly report: VariableBatchRenameFailure;
+  readonly report: TokenBatchRenameFailure;
   readonly affected: readonly RemapPath[];
 }
 
@@ -33,7 +33,7 @@ function presentFailure({ report, affected }: BulkRemapFailureState): BulkRemapF
   const reason = report.reason;
 
   switch (reason) {
-    case 'VariableNameConflict':
+    case 'TokenNameConflict':
       return {
         message: `${affected.length} path${affected.length === 1 ? '' : 's'} skipped — target already exists:`,
         paths: affected,
@@ -42,13 +42,13 @@ function presentFailure({ report, affected }: BulkRemapFailureState): BulkRemapF
       return { message: report.validationError };
     case 'Missing':
       return { message: 'A source Token no longer exists.' };
-    case 'VariableLocationConflict':
+    case 'TokenLocationConflict':
       return { message: 'A source Token has conflicting locations.' };
     case 'StaleSource':
       return { message: 'A source Token changed before the remap was applied.' };
     case 'DestinationMissing':
       return { message: 'The destination Token Set no longer exists.' };
-    case 'DuplicateVariable':
+    case 'DuplicateToken':
       return { message: 'The remap contains the same Token more than once.' };
     default:
       return assertNever(reason);
@@ -57,16 +57,16 @@ function presentFailure({ report, affected }: BulkRemapFailureState): BulkRemapF
 
 /**
  * Bulk path-prefix rewrite across the active set. Drives the existing
- * `renameVariable` engine action in batch — each match is rewritten
- * individually with `updateConsumers: true` so references (other variables +
+ * `renameToken` engine action in batch — each match is rewritten
+ * individually with `updateConsumers: true` so references (other tokens +
  * node bindings) follow along.
  *
- * Matches any variable whose path contains `find` as a substring. Simple
+ * Matches any token whose path contains `find` as a substring. Simple
  * string replacement — regex mode is a follow-up.
  */
 export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
-  const set = useVariableSet(setId);
-  const { bulkRenameVariables } = useVariableActions();
+  const set = useTokenSet(setId);
+  const { bulkRenameTokens } = useTokenActions();
   const [failure, setFailure] = useState<BulkRemapFailureState | null>(null);
   const [unexpectedError, setUnexpectedError] = useState<string | null>(null);
   const [find, setFind] = useState('');
@@ -76,8 +76,8 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
     if (!set || !find.trim()) return [] as Array<{ oldPath: string; newPath: string }>;
     const needle = find.trim();
     const repl = replace.trim();
-    return [...set.variables.values()]
-      .map((variable) => variable.path ?? variable.name)
+    return [...set.tokens.values()]
+      .map((token) => token.path ?? token.name)
       .filter((p) => p.includes(needle))
       .map((oldPath) => ({
         oldPath,
@@ -88,7 +88,7 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
 
   async function commit() {
     try {
-      const report = await bulkRenameVariables(setId, affected);
+      const report = await bulkRenameTokens(setId, affected);
       if (!report.ok) {
         // Leave the dialog open so the user can correct the complete atomic plan.
         setFailure({ report, affected });
@@ -110,7 +110,7 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
     <Dialog
       open={open}
       onClose={onClose}
-      ariaLabel="Bulk remap variables"
+      ariaLabel="Bulk remap tokens"
       closeOnOutsideClick
       glass={false}
       className="w-[460px] p-0"
@@ -176,8 +176,8 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
         </div>
 
         <span className="text-label text-[var(--foreground-muted)]">
-          {affected.length} variable{affected.length === 1 ? '' : 's'} will be renamed. Consumers
-          (other variables + node bindings) will be updated automatically.
+          {affected.length} token{affected.length === 1 ? '' : 's'} will be renamed. Consumers
+          (other tokens + node bindings) will be updated automatically.
         </span>
 
         {failurePresentation && (

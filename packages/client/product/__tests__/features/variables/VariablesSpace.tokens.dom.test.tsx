@@ -1,11 +1,11 @@
 /**
- * `VariablesSpace` — the docked workbench that IS the advanced Token manager,
+ * `TokensSpace` — the docked workbench that IS the advanced Token manager,
  * and the product's one advanced Tokens surface.
  *
  * Its contract is not "a second panel": it is the SAME registry catalog, the
  * SAME Store commands and the SAME value editors as the basic panel, wearing
  * the advanced chrome (JSON view, import/export, bulk remap, search, unused
- * filter). These cases pin the shared half; `VariablesSpace.dom.test.tsx` pins
+ * filter). These cases pin the shared half; `TokensSpace.dom.test.tsx` pins
  * the chrome only this surface has.
  */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -16,11 +16,11 @@ import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import type { SceneGraph } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { VariablesSpace } from '@/features/variables/space';
+import { TokensSpace } from '@/features/variables/space';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { renderWithDoc } from '../../_test-utils';
-import { setTestVariable } from '../../_variableTestUtils';
+import { setTestToken } from '../../_variableTestUtils';
 
 afterEach(cleanup);
 
@@ -71,8 +71,8 @@ async function compositeFields(type: 'typography' | 'boxShadow' | 'border') {
 }
 
 function seedOneSet(doc: WorkspaceDoc) {
-  doc.variableStore.addSet({ id: 'core', name: 'core', variables: {} });
-  setTestVariable(doc.variableStore, 'core', 'color.brand', {
+  doc.tokenStore.addSet({ id: 'core', name: 'core', tokens: {} });
+  setTestToken(doc.tokenStore, 'core', 'color.brand', {
     name: 'color.brand',
     type: 'color',
     value: { type: 'color', source: '#ff0000ff' },
@@ -80,7 +80,7 @@ function seedOneSet(doc: WorkspaceDoc) {
   // A composite and an enumerated type. Under the removed general/amateur
   // funnel these two land in the "Combination" and "Option" buckets, so a
   // surface still grouping by that vocabulary renders those headings.
-  setTestVariable(doc.variableStore, 'core', 'type.body', {
+  setTestToken(doc.tokenStore, 'core', 'type.body', {
     name: 'type.body',
     type: 'typography',
     value: {
@@ -94,7 +94,7 @@ function seedOneSet(doc: WorkspaceDoc) {
       },
     },
   });
-  setTestVariable(doc.variableStore, 'core', 'text.case', {
+  setTestToken(doc.tokenStore, 'core', 'text.case', {
     name: 'text.case',
     type: 'textCase',
     value: { type: 'textCase', source: 'upper' },
@@ -104,7 +104,7 @@ function seedOneSet(doc: WorkspaceDoc) {
 /** Two Sets and one Theme Group whose two Themes grant them oppositely. */
 function seedThemedSets(doc: WorkspaceDoc) {
   seedOneSet(doc);
-  doc.variableStore.addSet({ id: 'brand', name: 'brand', variables: {} });
+  doc.tokenStore.addSet({ id: 'brand', name: 'brand', tokens: {} });
   doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
   doc.themeStore.createTheme({
     id: 'light',
@@ -124,7 +124,7 @@ function renderManager(setup: (doc: WorkspaceDoc) => void = seedOneSet) {
   // The composite cases fill a dozen registry fields between them, and every
   // keystroke re-renders the draft — so the per-key wait, not the assertions,
   // is what makes this file the slowest in the suite.
-  return renderWithDoc(<VariablesSpace />, {
+  return renderWithDoc(<TokensSpace />, {
     setup,
     userEventOptions: { delay: null },
   });
@@ -166,7 +166,7 @@ describe('advanced Token manager — the shared registry catalog', () => {
    * and this manager all say Token.
    *
    * Not yet every string in the product — the binding controls on the
-   * properties panel and the picker's own search box still say "variable", and
+   * properties panel and the picker's own search box still say "token", and
    * they belong to the Properties surface rather than to either Tokens
    * surface. This case asserts what it can see: within the rendered manager.
    */
@@ -199,18 +199,18 @@ describe('advanced Token manager — Token Set commands', () => {
 
     await waitFor(() =>
       expect(
-        [...doc.variableStore.getSets().values()].map((set) => set.name),
+        [...doc.tokenStore.getSets().values()].map((set) => set.name),
       ).toEqual(['core', 'core copy']),
     );
 
-    const copy = [...doc.variableStore.getSets().values()].find(
+    const copy = [...doc.tokenStore.getSets().values()].find(
       (set) => set.name === 'core copy',
     );
     // Every Token came along, under a fresh identity in the new Set.
     expect(
-      [...(copy?.variables.values() ?? [])].map((token) => token.path).sort(),
+      [...(copy?.tokens.values() ?? [])].map((token) => token.path).sort(),
     ).toEqual(['color.brand', 'text.case', 'type.body']);
-    for (const token of copy?.variables.values() ?? []) {
+    for (const token of copy?.tokens.values() ?? []) {
       expect(token.setId).toBe(copy?.id);
     }
     // And the copy becomes the Set the workbench is showing.
@@ -247,22 +247,22 @@ describe('advanced Token manager — Set status, Themes and apply', () => {
    */
   it('re-resolves bound layers when a Set status is changed by hand', async () => {
     const { user, doc } = await renderManager((workspace) => {
-      workspace.variableStore.addSet({
+      workspace.tokenStore.addSet({
         id: 'core',
         name: 'core',
-        variables: {},
+        tokens: {},
       });
-      workspace.variableStore.addSet({
+      workspace.tokenStore.addSet({
         id: 'brand',
         name: 'brand',
-        variables: {},
+        tokens: {},
       });
-      setTestVariable(workspace.variableStore, 'core', 'size.card', {
+      setTestToken(workspace.tokenStore, 'core', 'size.card', {
         name: 'size.card',
         type: 'sizing',
         value: { type: 'sizing', source: '102' },
       });
-      setTestVariable(workspace.variableStore, 'brand', 'size.card', {
+      setTestToken(workspace.tokenStore, 'brand', 'size.card', {
         name: 'size.card',
         type: 'sizing',
         value: { type: 'sizing', source: '200' },
@@ -320,8 +320,8 @@ describe('advanced Token manager — Set status, Themes and apply', () => {
       ),
     );
     // The Theme's own Set selection is what the document now reads.
-    expect(doc.variableStore.getTokenSetStatus('core')).toBe('disabled');
-    expect(doc.variableStore.getTokenSetStatus('brand')).toBe('enabled');
+    expect(doc.tokenStore.getTokenSetStatus('core')).toBe('disabled');
+    expect(doc.tokenStore.getTokenSetStatus('brand')).toBe('enabled');
   });
 
   /**
@@ -330,12 +330,12 @@ describe('advanced Token manager — Set status, Themes and apply', () => {
    */
   it('applies a Token to the canvas selection from a Token row', async () => {
     const { user, doc } = await renderManager((workspace) => {
-      workspace.variableStore.addSet({
+      workspace.tokenStore.addSet({
         id: 'core',
         name: 'core',
-        variables: {},
+        tokens: {},
       });
-      setTestVariable(workspace.variableStore, 'core', 'size.card', {
+      setTestToken(workspace.tokenStore, 'core', 'size.card', {
         name: 'size.card',
         type: 'sizing',
         value: { type: 'sizing', source: '102' },
@@ -683,9 +683,9 @@ function readParts(
   doc: WorkspaceDoc,
   path: string,
 ): Record<string, unknown> | undefined {
-  const located = doc.variableStore.getVariableAtPath('core', path);
+  const located = doc.tokenStore.getTokenAtPath('core', path);
   if (located.kind !== 'Found') return undefined;
-  const value = doc.variableStore.getVariable(located.variableId)?.value;
+  const value = doc.tokenStore.getToken(located.tokenId)?.value;
   if (!value || !('parts' in value) || !value.parts) return undefined;
   return value.parts as Record<string, unknown>;
 }

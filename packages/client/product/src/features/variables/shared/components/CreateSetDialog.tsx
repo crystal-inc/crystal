@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { X } from '@repo/ui-kit/icons';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import { useVariableSets } from '@/features/editor/core/variables';
+import { useTokenSets } from '@/features/editor/core/variables';
 
 interface CreateSetDialogProps {
   open: boolean;
@@ -10,13 +10,13 @@ interface CreateSetDialogProps {
 }
 
 /**
- * Modal for creating a new variable set. Exposes the `/`-grouping convention
+ * Modal for creating a new token set. Exposes the `/`-grouping convention
  * via a hint under the name input — otherwise users never discover that
  * naming a set `colors/light` puts it inside a `colors` folder.
  */
 export function CreateSetDialog({ open, onCancel, onCreate }: CreateSetDialogProps) {
   const [name, setName] = useState('');
-  const sets = useVariableSets();
+  const sets = useTokenSets();
 
   const trimmed = name.trim();
   const isEmpty = trimmed === '';

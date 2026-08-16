@@ -3,13 +3,13 @@ import { cn } from '@repo/ui-kit/utils/cn';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { useDebouncedCallback } from '@repo/shared/react';
 import {
-  useEnabledVariablePaths,
-  useParticipatingVariableSets,
-  useVariableVersion,
+  useEnabledTokenPaths,
+  useParticipatingTokenSets,
+  useTokenVersion,
 } from '@/features/editor/core/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import type { VariableType } from '@repo/engine/variables';
-import { filterVariables } from '@/features/editor/core/values/autocomplete/filterTokens';
+import type { TokenType } from '@repo/engine/variables';
+import { filterTokens } from '@/features/editor/core/values/autocomplete/filterTokens';
 import { resolveRawTextToDisplay } from '@/features/editor/core/values/resolve/resolveSourceForDisplay';
 import { extractPartialRef } from '@/features/editor/core/values/autocomplete/extractPartialRef';
 
@@ -25,12 +25,12 @@ interface ValueSourceInputProps {
   /** Called when user commits (Enter/blur) */
   onCommit: (text: string) => void;
   /** Filter suggestions to these types. Undefined = show all. */
-  compatibleTypes?: VariableType[];
+  compatibleTypes?: TokenType[];
   /** Restrict suggestions to Tokens eligible for direct Property binding. */
   directBindingOnly?: boolean;
-  /** Variable type for parsing and resolving. Used for the preview hint. */
-  variableType?: VariableType;
-  /** Path of the variable being edited — excluded from suggestions to prevent self-reference. */
+  /** Token type for parsing and resolving. Used for the preview hint. */
+  tokenType?: TokenType;
+  /** Path of the token being edited — excluded from suggestions to prevent self-reference. */
   excludePath?: string;
   className?: string;
   /** Classes for the wrapping element (the `relative` positioning context that
@@ -48,7 +48,7 @@ interface ValueSourceInputProps {
 }
 
 /**
- * Text input with inline variable autocomplete and resolved value preview.
+ * Text input with inline token autocomplete and resolved value preview.
  *
  * Typing `{` opens a suggestion dropdown. Supports:
  * - Pure references: `{spacing.base}` → kind: 'reference'
@@ -65,7 +65,7 @@ export function ValueSourceInput({
   onCommit,
   compatibleTypes,
   directBindingOnly = false,
-  variableType = 'string',
+  tokenType = 'string',
   excludePath,
   className,
   containerClassName,
@@ -76,9 +76,9 @@ export function ValueSourceInput({
   const inputRef = useRef<HTMLInputElement>(null);
   const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const sets = useParticipatingVariableSets();
-  const enabledPaths = useEnabledVariablePaths();
-  const wsVersion = useVariableVersion();
+  const sets = useParticipatingTokenSets();
+  const enabledPaths = useEnabledTokenPaths();
+  const wsVersion = useTokenVersion();
   const doc = useWorkspaceDoc();
 
   // An Enter (or suggestion-select) commit already fires `onCommit` and then
@@ -100,7 +100,7 @@ export function ValueSourceInput({
 
   const suggestions = useMemo(() => {
     if (partialRef === null) return [];
-    return filterVariables(sets, {
+    return filterTokens(sets, {
       query: partialRef.partial,
       compatibleTypes,
       ...(directBindingOnly ? { allowedPaths: enabledPaths } : {}),
@@ -135,10 +135,10 @@ export function ValueSourceInput({
 
   // Resolve the current text to show a preview hint
   const resolvedHint = useMemo(() => {
-    const context = doc.variableStore.getFlatContext();
-    return resolveRawTextToDisplay(text, variableType, context);
+    const context = doc.tokenStore.getFlatContext();
+    return resolveRawTextToDisplay(text, tokenType, context);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, variableType, wsVersion, doc]);
+  }, [text, tokenType, wsVersion, doc]);
 
   function handleSelect(path: string) {
     if (partialRef === null) return;

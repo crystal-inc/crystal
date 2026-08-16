@@ -380,7 +380,7 @@ export interface ComponentConfig<
    *  otherwise only implied by `getNodeDefaults(type)` and therefore
    *  unavailable to any caller validating a component bag it did not build.
    *  `null` = every type may carry it (transform / appearance / effects /
-   *  export / variable bindings).
+   *  export / token bindings).
    *  Read via `canNodeTypeCarryComponent(type, key)`. */
   allowedNodeTypes: NodeType[] | null;
   /** When this component is on a node, force the effective `hoverBehavior` to

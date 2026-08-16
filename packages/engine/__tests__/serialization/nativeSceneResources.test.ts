@@ -74,7 +74,7 @@ describe('NativeSceneResourceBundleV2', () => {
       tokenSetStatuses: { 'set-a': 'enabled' },
     });
     expect(JSON.stringify(value)).not.toMatch(
-      /variableSets|variableModes|variableCollections|activeVariableModes|variables|sets|modeIds|collectionId|modeId|scopes/,
+      /variableSets|variableModes|variableCollections|activeVariableModes|variables|modeIds|collectionId|modeId|scopes/,
     );
 
     const incompleteV2 = structuredClone(value);
@@ -411,11 +411,11 @@ describe('NativeSceneResourceBundleV2', () => {
     expect(Object.isFrozen(captured)).toBe(true);
   });
 
-  it('checks the variable-per-set cap before reading or copying variable descriptors', () => {
+  it('checks the token-per-set cap before reading or copying token descriptors', () => {
     const value = JSON.parse(JSON.stringify(bundle()));
     const keys = Array.from({ length: 10_001 }, (_, index) => `v${index}`);
     const descriptorReads = vi.fn(() => {
-      throw new Error('variable descriptor must not be read');
+      throw new Error('token descriptor must not be read');
     });
     value.tokenSets[0].tokens = new Proxy({}, {
       ownKeys: () => keys,
@@ -470,7 +470,7 @@ describe('NativeSceneResourceBundleV2', () => {
     );
   });
 
-  it('owns exact bytes, frozen variable state, hashes every entry, and sorts canonically', () => {
+  it('owns exact bytes, frozen token state, hashes every entry, and sorts canonically', () => {
     const value = bundle();
 
     expect(value.fonts[0]!.bytes).toEqual([0, 1, 255]);
@@ -692,7 +692,7 @@ describe('NativeSceneResourceBundleV2', () => {
     );
   });
 
-  it('preserves JSON-owned __proto__ variable paths and rejects malformed variables', () => {
+  it('preserves JSON-owned __proto__ token paths and rejects malformed tokens', () => {
     const tokens = JSON.parse(
       '{"__proto__":{"name":"Safe","type":"string","value":{"type":"string","source":"safe"}}}',
     );
@@ -756,7 +756,7 @@ describe('NativeSceneResourceBundleV2', () => {
     ['selected-set mode', []],
     ['active mode', [{ themeGroupId: 'collection', themeId: 'mode-cycle' }]],
   ] as const)(
-    'validates duplicate variable paths in the effective %s context',
+    'validates duplicate token paths in the effective %s context',
     (_label, activeThemes) => {
       expect(() =>
         createNativeSceneResourceBundle({
@@ -867,7 +867,7 @@ describe('NativeSceneResourceBundleV2', () => {
     );
   }, 15_000);
 
-  it('rejects a memoized alias whose referenced variable has an incompatible type', () => {
+  it('rejects a memoized alias whose referenced token has an incompatible type', () => {
     expect(() =>
       createNativeSceneResourceBundle({
         schemaVersion: 2,

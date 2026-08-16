@@ -1,48 +1,48 @@
 import { deepClone } from '../../utils/clone';
 import { deepFreeze } from '@repo/shared';
-import type { MaterializedVariable, VariableId } from '../types';
+import type { MaterializedToken, TokenId } from '../types';
 
-export type VariablePreviewOwner = symbol;
+export type TokenPreviewOwner = symbol;
 
-export interface VariablePreviewChange {
+export interface TokenPreviewChange {
   readonly revision: number;
-  readonly affectedVariableIds: readonly VariableId[];
-  readonly affectedOwners: readonly VariablePreviewOwner[];
+  readonly affectedTokenIds: readonly TokenId[];
+  readonly affectedOwners: readonly TokenPreviewOwner[];
 }
 
-export interface OwnedVariablePreviewStore {
-  set(variable: MaterializedVariable): void;
-  remove(variableId: VariableId): void;
+export interface OwnedTokenPreviewStore {
+  set(token: MaterializedToken): void;
+  remove(tokenId: TokenId): void;
   batch<T>(action: () => T): T;
   clear(): void;
 }
 
 interface PreviewEntry {
   readonly sequence: number;
-  readonly variable: MaterializedVariable;
+  readonly token: MaterializedToken;
 }
 
-type Listener = (change: VariablePreviewChange) => void;
+type Listener = (change: TokenPreviewChange) => void;
 
-/** Owner-scoped, ID-addressed variable substitutions used only by effective reads. */
-export class VariablePreviewStore {
+/** Owner-scoped, ID-addressed token substitutions used only by effective reads. */
+export class TokenPreviewStore {
   private readonly owners = new Map<
-    VariablePreviewOwner,
-    Map<VariableId, PreviewEntry>
+    TokenPreviewOwner,
+    Map<TokenId, PreviewEntry>
   >();
   private readonly listeners = new Set<Listener>();
   private sequence = 0;
   private revision = 0;
   private contextRevision = 0;
-  private readonly ownerContextRevisions = new Map<VariablePreviewOwner, number>();
+  private readonly ownerContextRevisions = new Map<TokenPreviewOwner, number>();
   private batchDepth = 0;
-  private readonly pendingIds = new Set<VariableId>();
-  private readonly pendingOwners = new Set<VariablePreviewOwner>();
+  private readonly pendingIds = new Set<TokenId>();
+  private readonly pendingOwners = new Set<TokenPreviewOwner>();
 
-  forOwner(owner: VariablePreviewOwner): OwnedVariablePreviewStore {
+  forOwner(owner: TokenPreviewOwner): OwnedTokenPreviewStore {
     return Object.freeze({
-      set: (variable: MaterializedVariable) => this.set(owner, variable),
-      remove: (variableId: VariableId) => this.remove(owner, variableId),
+      set: (token: MaterializedToken) => this.set(owner, token),
+      remove: (tokenId: TokenId) => this.remove(owner, tokenId),
       batch: <T>(action: () => T) => this.batch(action),
       clear: () => this.clear(owner),
     });
@@ -52,7 +52,7 @@ export class VariablePreviewStore {
     return this.revision;
   }
 
-  getContextRevision(excludingOwner?: VariablePreviewOwner): number {
+  getContextRevision(excludingOwner?: TokenPreviewOwner): number {
     return (
       this.contextRevision -
       (excludingOwner === undefined
@@ -62,7 +62,7 @@ export class VariablePreviewStore {
   }
 
   /** Stable cache key for the effective preview layer visible to one reader. */
-  getContextKey(excludingOwner?: VariablePreviewOwner): string {
+  getContextKey(excludingOwner?: TokenPreviewOwner): string {
     if (excludingOwner === undefined) return String(this.revision);
     const sequences: number[] = [];
     for (const [owner, entries] of this.owners) {
@@ -77,9 +77,9 @@ export class VariablePreviewStore {
   }
 
   getEffective(
-    canonical: MaterializedVariable,
-    excludingOwner?: VariablePreviewOwner,
-  ): MaterializedVariable {
+    canonical: MaterializedToken,
+    excludingOwner?: TokenPreviewOwner,
+  ): MaterializedToken {
     let winner: PreviewEntry | undefined;
     for (const [owner, entries] of this.owners) {
       if (owner === excludingOwner) continue;
@@ -87,7 +87,7 @@ export class VariablePreviewStore {
       if (candidate && (!winner || candidate.sequence > winner.sequence))
         winner = candidate;
     }
-    return winner?.variable ?? canonical;
+    return winner?.token ?? canonical;
   }
 
   subscribe(listener: Listener): () => void {
@@ -96,8 +96,8 @@ export class VariablePreviewStore {
   }
 
   private set(
-    owner: VariablePreviewOwner,
-    variable: MaterializedVariable,
+    owner: TokenPreviewOwner,
+    token: MaterializedToken,
   ): void {
     let entries = this.owners.get(owner);
     if (!entries) {
@@ -105,25 +105,25 @@ export class VariablePreviewStore {
       this.owners.set(owner, entries);
     }
     const owned = deepFreeze(
-      deepClone(variable),
-    ) as MaterializedVariable;
-    entries.set(variable.id, { sequence: ++this.sequence, variable: owned });
-    this.changed(owner, variable.id);
+      deepClone(token),
+    ) as MaterializedToken;
+    entries.set(token.id, { sequence: ++this.sequence, token: owned });
+    this.changed(owner, token.id);
   }
 
-  private remove(owner: VariablePreviewOwner, variableId: VariableId): void {
+  private remove(owner: TokenPreviewOwner, tokenId: TokenId): void {
     const entries = this.owners.get(owner);
-    if (!entries?.delete(variableId)) return;
+    if (!entries?.delete(tokenId)) return;
     if (entries.size === 0) this.owners.delete(owner);
-    this.changed(owner, variableId);
+    this.changed(owner, tokenId);
   }
 
-  private clear(owner: VariablePreviewOwner): void {
+  private clear(owner: TokenPreviewOwner): void {
     const entries = this.owners.get(owner);
     if (!entries) return;
     this.owners.delete(owner);
     this.batch(() => {
-      for (const variableId of entries.keys()) this.changed(owner, variableId);
+      for (const tokenId of entries.keys()) this.changed(owner, tokenId);
     });
   }
 
@@ -137,8 +137,8 @@ export class VariablePreviewStore {
     }
   }
 
-  private changed(owner: VariablePreviewOwner, variableId: VariableId): void {
-    this.pendingIds.add(variableId);
+  private changed(owner: TokenPreviewOwner, tokenId: TokenId): void {
+    this.pendingIds.add(tokenId);
     this.pendingOwners.add(owner);
     if (this.batchDepth === 0) this.flush();
   }
@@ -155,7 +155,7 @@ export class VariablePreviewStore {
     }
     const change = Object.freeze({
       revision: ++this.revision,
-      affectedVariableIds: Object.freeze([...this.pendingIds]),
+      affectedTokenIds: Object.freeze([...this.pendingIds]),
       affectedOwners,
     });
     this.pendingIds.clear();

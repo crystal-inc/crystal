@@ -6,9 +6,9 @@ import type { BaseNode } from '../../nodes/types';
  *
  * All three importers (svg / figma / web) normalize their native output into
  * this ONE shape. A downstream finalize step (task 5.9) then validates it and
- * stages + commits it atomically into a `WorkspaceDoc`. Mirrors the variable
+ * stages + commits it atomically into a `WorkspaceDoc`. Mirrors the token
  * store's "validate a complete graph off-document, then apply in one atomic
- * transaction" model (`VariableImportPlan` / `applyImportPlan`), one layer up
+ * transaction" model (`TokenImportPlan` / `applyImportPlan`), one layer up
  * at the scene-node level.
  *
  * ## Reuse over reinvention

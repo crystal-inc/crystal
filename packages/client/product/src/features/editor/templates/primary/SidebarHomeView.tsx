@@ -61,10 +61,10 @@ export function SidebarHomeView() {
           <button
             type='button'
             aria-label='Tokens'
-            aria-pressed={workSpace.open && workSpace.view.kind === 'variables'}
+            aria-pressed={workSpace.open && workSpace.view.kind === 'tokens'}
             className={ACTION_CONTROL_CLASS}
             style={{ width: CONTROL_HEIGHT, height: CONTROL_HEIGHT }}
-            onClick={workSpace.showVariables}
+            onClick={workSpace.showTokens}
           >
             <ColorsIcon aria-hidden='true' size={16} strokeWidth={1.5} />
           </button>

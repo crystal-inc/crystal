@@ -9,13 +9,13 @@
  * does not grow a counterpart parse function.
  */
 
-import type { ColorModifier, Variable } from '../types';
-import { VariableDataValidationError, isWellFormedUtf16 } from '../validation';
+import type { ColorModifier, Token } from '../types';
+import { TokenDataValidationError, isWellFormedUtf16 } from '../validation';
 import {
   COLOR_MODIFY_EXTENSION_KEY,
   colorModifierToModify,
   internalToDtcgType,
-  serializeVariableValue,
+  serializeTokenValue,
 } from './valueCodec';
 
 export type TokenPathProjectionConflictKind =
@@ -51,7 +51,7 @@ function assertProjectablePaths(paths: readonly string[]): void {
     let node = root;
     for (const segment of path.split('.')) {
       if (!isWellFormedUtf16(segment)) {
-        throw new VariableDataValidationError({
+        throw new TokenDataValidationError({
           reason: 'MalformedUtf16',
           field: 'DTCG path segment',
           value: segment,
@@ -74,7 +74,7 @@ function assertProjectablePaths(paths: readonly string[]): void {
 }
 
 /** Project path-keyed Tokens onto the nested DTCG JSON tree they describe. */
-export function tokensToDtcgJson(tokens: Record<string, Variable>): object {
+export function tokensToDtcgJson(tokens: Record<string, Token>): object {
   const entries = Object.entries(tokens).sort(([left], [right]) =>
     left < right ? -1 : left > right ? 1 : 0,
   );
@@ -93,7 +93,7 @@ export function tokensToDtcgJson(tokens: Record<string, Variable>): object {
     }
 
     const entry: Record<string, unknown> = Object.create(null);
-    entry.$value = serializeVariableValue(token.value, token.type);
+    entry.$value = serializeTokenValue(token.value, token.type);
     entry.$type = internalToDtcgType(token.type);
     if (token.description) entry.$description = token.description;
 

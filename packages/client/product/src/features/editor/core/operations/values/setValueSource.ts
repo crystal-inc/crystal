@@ -2,7 +2,7 @@
  * Write a "value source" from a property field commit.
  *
  * A property field accepts advanced values — plain numbers (`100`), math
- * (`25 + 3`), unit literals (`1rem`, `50%`), and variable references
+ * (`25 + 3`), unit literals (`1rem`, `50%`), and token references
  * (`{spacing.base}`). This op classifies the typed text and routes it:
  *
  *  - **Trivial plain number** (a unitless dimension literal like `100`) — no
@@ -32,8 +32,8 @@ import {
   resolveNumericBindingSource,
   type BindingTarget,
   type ResolvedNumericBindingSource,
-  type Variable,
-  type VariableType,
+  type Token,
+  type TokenType,
 } from '@repo/engine/variables';
 import {
   discardUnchangedMaterialization,
@@ -59,7 +59,7 @@ export interface SetValueSourceInput {
   text: string;
 }
 interface ResolveEnv {
-  context: ReadonlyMap<string, Variable>;
+  context: ReadonlyMap<string, Token>;
   baseFontSize: number;
 }
 
@@ -131,8 +131,8 @@ export function resolveNumericValueSource(
   return resolveNumericBindingSource(
     target,
     text,
-    doc.variableStore.getFlatContext(),
-    doc.variableStore.getBaseFontSize(),
+    doc.tokenStore.getFlatContext(),
+    doc.tokenStore.getBaseFontSize(),
   );
 }
 
@@ -146,7 +146,7 @@ function _setValueSource(
 ): OperationResult {
   const { nodeId, target, text } = input;
   const graph = requireGraph();
-  const type = expectedTypeForTarget(target) as VariableType;
+  const type = expectedTypeForTarget(target) as TokenType;
   const parsed = parseSource(text, type);
 
   if (parsed.kind === 'invalid') {
@@ -206,7 +206,7 @@ function _setValueSource(
     env.baseFontSize,
   );
   if (!wrote) {
-    // The source parsed but couldn't resolve (e.g. a reference to a variable
+    // The source parsed but couldn't resolve (e.g. a reference to a token
     // that doesn't exist). The op RETURNS rather than throws, so doc.atomic
     // won't roll back — clear the entry we just wrote so no orphan
     // `valueSources` record (dead `=` glyph, stale index seed) is committed.
@@ -263,8 +263,8 @@ export async function setValueSource(
     });
   }
   const env: ResolveEnv = {
-    context: doc.variableStore.getFlatContext(),
-    baseFontSize: doc.variableStore.getBaseFontSize(),
+    context: doc.tokenStore.getFlatContext(),
+    baseFontSize: doc.tokenStore.getBaseFontSize(),
   };
   return runWorkspaceAction(doc, 'Edit value', () =>
     _setValueSource(input, env),

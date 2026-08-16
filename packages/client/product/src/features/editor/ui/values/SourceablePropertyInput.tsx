@@ -5,7 +5,7 @@ import {
   bindingTargetKey,
   formatNumberLiteral,
   type BindingTarget,
-  type VariableType,
+  type TokenType,
   expectedTypeForTarget,
 } from '@repo/engine/variables';
 import type {
@@ -67,7 +67,7 @@ interface SourceablePropertyInputProps {
   /**
    * Optional affordance rendered inside the input row, between the value cell
    * (`=` glyph included) and the suffix. The parent (`PropertyInput`) uses this
-   * slot to mount the variable-binding pill / picker trigger so it sits inside
+   * slot to mount the token-binding pill / picker trigger so it sits inside
    * the shared `Input.Root` (gets the `group` hover behavior + the same
    * baseline). Pure-reference bindings own the pill here; this component keeps
    * the `=` glyph suppressed for them, so there's never a pill + glyph double-up.
@@ -107,14 +107,14 @@ function ScrubAwareValueSourceInput({
 
 /**
  * A property-panel number field that ALSO accepts advanced values — math
- * (`25 + 3`), unit literals (`1rem`, `50%`), and variable references
+ * (`25 + 3`), unit literals (`1rem`, `50%`), and token references
  * (`{spacing.base}`).
  *
  * - **Blurred (idle):** shows the resolved px number. The label is a
  *   drag-to-scrub handle, exactly like the plain numeric field.
  * - **Focused:** swaps to an editable text field showing the *source string*
  *   for the target (from the node's stored `valueSources` entry, or the
- *   formatted px when there's no entry). Typing `{` opens variable
+ *   formatted px when there's no entry). Typing `{` opens token
  *   autocomplete and a `= <resolved>` hint shows live (reusing
  *   `ValueSourceInput`).
  * - **Commit (Enter/blur):** a plain number with an exact scene target uses the
@@ -130,7 +130,7 @@ function ScrubAwareValueSourceInput({
  *
  * A very subtle `=` glyph indicates a non-trivial source entry (a unit literal
  * or expression) exists. A pure-reference entry is rendered by the parent's
- * `VariableBindingPill` instead, and a plain number shows no glyph.
+ * `TokenBindingPill` instead, and a plain number shows no glyph.
  *
  * `@repo/ui-kit` stays untouched — the scrub handle (`Input.DragLabel` +
  * `useScrub` inside `Input.Provider`) is composed as-is, while the value cell
@@ -176,7 +176,7 @@ export function SourceablePropertyInput({
   const entry = getBindingForTarget(sources, target);
   const entrySource = entry?.source ?? null;
 
-  const variableType = expectedTypeForTarget(target) as VariableType;
+  const tokenType = expectedTypeForTarget(target) as TokenType;
   const compatibleTypes = compatibleTokenTypesForTarget(target);
 
   const [focused, setFocused] = useState(false);
@@ -383,7 +383,7 @@ export function SourceablePropertyInput({
             onTextChange={handleDraftChange}
             onCommit={commit}
             onFocus={seedDraftOnFocus}
-            variableType={variableType}
+            tokenType={tokenType}
             compatibleTypes={[...compatibleTypes]}
             directBindingOnly
             ariaLabel={inputAriaLabel}

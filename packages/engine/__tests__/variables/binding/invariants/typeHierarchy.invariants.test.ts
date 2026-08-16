@@ -4,12 +4,12 @@ import {
   TOKEN_DOMAIN,
   propertyTargetForBindingTarget,
 } from '@repo/engine/tokens';
-import { canBindVariable } from '../../../../src/variables/binding/scoping';
-import type { Variable, VariableType } from '../../../../src/variables/types';
+import { canBindToken } from '../../../../src/variables/binding/scoping';
+import type { Token, TokenType } from '../../../../src/variables/types';
 import type { BindingTarget } from '../../../../src/variables/binding/targets';
 
-function makeVar(type: VariableType): Variable {
-  return { name: 't', type, value: {} as Variable['value'] };
+function makeVar(type: TokenType): Token {
+  return { name: 't', type, value: {} as Token['value'] };
 }
 
 const TARGETS: readonly BindingTarget[] = [
@@ -37,12 +37,12 @@ const arbType = fc.constantFrom(...TOKEN_DOMAIN.types.map(({ type }) => type));
 
 describe('registry-derived binding invariants', () => {
   it.prop([arbType, arbTarget])(
-    'canBindVariable agrees with the sole appliesTo catalog for every generated pair',
+    'canBindToken agrees with the sole appliesTo catalog for every generated pair',
     (type, target) => {
       const property = propertyTargetForBindingTarget(target);
       const advertised =
         TOKEN_DOMAIN.forProperty(property)?.types.includes(type) ?? false;
-      expect(canBindVariable(makeVar(type), target)).toBe(advertised);
+      expect(canBindToken(makeVar(type), target)).toBe(advertised);
     },
   );
 
@@ -52,7 +52,7 @@ describe('registry-derived binding invariants', () => {
   ])(
     'Number and Dimension both preserve canonical Width/Height compatibility',
     (type, field) => {
-      expect(canBindVariable(makeVar(type), { kind: 'transform', field })).toBe(
+      expect(canBindToken(makeVar(type), { kind: 'transform', field })).toBe(
         true,
       );
     },

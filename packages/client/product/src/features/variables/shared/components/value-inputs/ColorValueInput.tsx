@@ -8,7 +8,7 @@ import {
 } from '@repo/paint';
 import { ColorSwatch } from '@repo/ui-kit/color';
 import {
-  type PrimitiveVariableValue,
+  type PrimitiveTokenValue,
   asPureReference,
   containsReference,
 } from '@repo/engine/variables';
@@ -17,11 +17,11 @@ import {
   EditorColorPickerPopover,
   RGBA_COLOR_PICKER,
 } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
-import { VariableInput } from '@/features/editor/ui/values/VariableInput';
+import { TokenInput } from '@/features/editor/ui/values/VariableInput';
 
 interface Props {
-  value: PrimitiveVariableValue<'color'>;
-  onChange: (value: PrimitiveVariableValue<'color'>) => void;
+  value: PrimitiveTokenValue<'color'>;
+  onChange: (value: PrimitiveTokenValue<'color'>) => void;
 }
 
 export function ColorValueInput({ value, onChange }: Props) {
@@ -49,7 +49,7 @@ export function ColorValueInput({ value, onChange }: Props) {
 
   if (isRef || isExpr) {
     return (
-      <VariableInput
+      <TokenInput
         value={value.source}
         onChange={(e) => onChange({ type: 'color', source: e.target.value })}
       />
@@ -81,8 +81,8 @@ function RawColorEditor({
   value,
   onChange,
 }: {
-  value: PrimitiveVariableValue<'color'>;
-  onChange: (value: PrimitiveVariableValue<'color'>) => void;
+  value: PrimitiveTokenValue<'color'>;
+  onChange: (value: PrimitiveTokenValue<'color'>) => void;
 }) {
   const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
   const rgba: RGBA = cssToRgba(value.source) ?? { r: 0, g: 0, b: 0, a: 1 };
@@ -98,13 +98,13 @@ function RawColorEditor({
     <div className='flex items-center gap-2'>
       <button
         type='button'
-        aria-label='Edit variable color'
+        aria-label='Edit token color'
         className='flex shrink-0'
         onClick={(event) => setAnchorElement(event.currentTarget)}
       >
         <ColorSwatch paint={paint} size={24} />
       </button>
-      <VariableInput
+      <TokenInput
         className='flex-1'
         value={hex}
         onChange={(e) => {

@@ -24,7 +24,7 @@
  *                    `todo` naming who would close the gap.
  *  - `unsupported` — the stage CANNOT represent the feature and drops it (angular /
  *                    diamond gradient, per-side stroke on import, a slice marker on
- *                    export, constraints / auto-layout / components / variables —
+ *                    export, constraints / auto-layout / components / tokens —
  *                    concepts with no SVG equivalent at all). Every unsupported cell
  *                    carries a `reason` + a `todo`.
  *
@@ -61,7 +61,7 @@ export type FidelityCell =
  * paints (incl. all 4 gradients), strokes (uniform / per-side / alignment),
  * corner radius + smoothing, effects, blend mode, text (content / runs / lists /
  * paragraph align), clipping, and the doc-model features SVG can't carry
- * (constraints, auto-layout, components, variables).
+ * (constraints, auto-layout, components, tokens).
  */
 export type FidelityFeature =
   | 'node-frame'
@@ -96,7 +96,7 @@ export type FidelityFeature =
   | 'constraints'
   | 'auto-layout'
   | 'components-instances'
-  | 'variables-bindings';
+  | 'tokens-bindings';
 
 /** Every {@link FidelityFeature}, once, as runtime data for iteration/validation. */
 export const FIDELITY_FEATURES: readonly FidelityFeature[] = Object.freeze([
@@ -132,7 +132,7 @@ export const FIDELITY_FEATURES: readonly FidelityFeature[] = Object.freeze([
   'constraints',
   'auto-layout',
   'components-instances',
-  'variables-bindings',
+  'tokens-bindings',
 ]);
 
 /** The total (feature × stage) fidelity table. */
@@ -348,14 +348,14 @@ export const ROUND_TRIP_FIDELITY_MATRIX: RoundTripFidelityMatrix = Object.freeze
       'TODO(svg-export): emit an instance as a faithful vector snapshot of its active variant',
     ),
   },
-  'variables-bindings': {
+  'tokens-bindings': {
     'svg-import': unsupported(
-      'SVG has no variable/token concept — variable bindings are not importable',
-      'TODO(deferred): SVG cannot carry variable bindings; not recoverable on import',
+      'SVG has no token/token concept — token bindings are not importable',
+      'TODO(deferred): SVG cannot carry token bindings; not recoverable on import',
     ),
     'svg-export': unsupported(
       'a bound value exports as its resolved literal — the binding metadata is not emitted',
-      'TODO(deferred): variable bindings have no SVG serialization; only resolved values are emitted',
+      'TODO(deferred): token bindings have no SVG serialization; only resolved values are emitted',
     ),
   },
 });

@@ -1,10 +1,10 @@
-import type { VariableType } from './types';
+import type { TokenType } from './types';
 
 export type ValidationResult =
   | { ok: true }
   | { ok: false; reason: string; code?: 'MalformedUtf16' };
 
-export interface VariableDataValidationFailure {
+export interface TokenDataValidationFailure {
   readonly reason:
     | 'EmptyIdentity'
     | 'MalformedUtf16'
@@ -16,16 +16,16 @@ export interface VariableDataValidationFailure {
   readonly expected?: string;
 }
 
-export class VariableDataValidationError extends Error {
-  readonly code = 'VariableDataValidationFailed' as const;
-  readonly failure: VariableDataValidationFailure;
+export class TokenDataValidationError extends Error {
+  readonly code = 'TokenDataValidationFailed' as const;
+  readonly failure: TokenDataValidationFailure;
 
-  constructor(failure: VariableDataValidationFailure) {
+  constructor(failure: TokenDataValidationFailure) {
     const frozenFailure = Object.freeze({ ...failure });
-    super(`Variable data validation failed: ${failure.field} (${failure.reason})`, {
+    super(`Token data validation failed: ${failure.field} (${failure.reason})`, {
       cause: frozenFailure,
     });
-    this.name = 'VariableDataValidationError';
+    this.name = 'TokenDataValidationError';
     this.failure = frozenFailure;
   }
 }
@@ -56,7 +56,7 @@ export function isWellFormedUtf16(value: string): boolean {
 
 export function assertWellFormedUtf16(value: string, fieldName: string): void {
   if (!isWellFormedUtf16(value)) {
-    throw new VariableDataValidationError({
+    throw new TokenDataValidationError({
       reason: 'MalformedUtf16',
       field: fieldName,
       value,
@@ -67,14 +67,14 @@ export function assertWellFormedUtf16(value: string, fieldName: string): void {
 /** Validate IDs and relationship endpoints before they enter a plan or Yjs. */
 export function assertValidIdentityString(value: unknown, field: string): asserts value is string {
   if (typeof value !== 'string' || value.length === 0) {
-    throw new VariableDataValidationError({
+    throw new TokenDataValidationError({
       reason: 'EmptyIdentity',
       field,
       value: typeof value === 'string' ? value : String(value),
     });
   }
   if (!isWellFormedUtf16(value)) {
-    throw new VariableDataValidationError({
+    throw new TokenDataValidationError({
       reason: 'MalformedUtf16',
       field,
       value,
@@ -84,14 +84,14 @@ export function assertValidIdentityString(value: unknown, field: string): assert
 
 export function assertValidDataString(value: unknown, field: string): asserts value is string {
   if (typeof value !== 'string') {
-    throw new VariableDataValidationError({
+    throw new TokenDataValidationError({
       reason: 'InvalidRelation',
       field,
       value: String(value),
     });
   }
   if (!isWellFormedUtf16(value)) {
-    throw new VariableDataValidationError({
+    throw new TokenDataValidationError({
       reason: 'MalformedUtf16',
       field,
       value,
@@ -103,7 +103,7 @@ export function assertValidEntityName(value: unknown, field: string): asserts va
   assertValidDataString(value, field);
   const validation = validateName(value);
   if (!validation.ok) {
-    throw new VariableDataValidationError({
+    throw new TokenDataValidationError({
       reason: 'InvalidRelation',
       field,
       value,
@@ -115,7 +115,7 @@ export function assertValidSetName(value: unknown, field: string): asserts value
   assertValidDataString(value, field);
   const validation = validateSetName(value);
   if (!validation.ok) {
-    throw new VariableDataValidationError({
+    throw new TokenDataValidationError({
       reason: 'InvalidRelation',
       field,
       value,
@@ -132,7 +132,7 @@ export function assertMatchingIdentityString(
   assertValidIdentityString(value, field);
   assertValidIdentityString(expected, `${field}.expected`);
   if (value !== expected) {
-    throw new VariableDataValidationError({
+    throw new TokenDataValidationError({
       reason: 'IdentityMismatch',
       field,
       value,
@@ -159,7 +159,7 @@ export function assertExactPersistedRecordKeys(
   for (const key of record.keys()) {
     present.add(key);
     if (!allowed.has(key)) {
-      throw new VariableDataValidationError({
+      throw new TokenDataValidationError({
         reason: 'InvalidRelation',
         field,
         value: `unsupported field "${key}"`,
@@ -168,7 +168,7 @@ export function assertExactPersistedRecordKeys(
   }
   for (const key of required) {
     if (!present.has(key)) {
-      throw new VariableDataValidationError({
+      throw new TokenDataValidationError({
         reason: 'InvalidRelation',
         field,
         value: `missing field "${key}"`,
@@ -178,14 +178,14 @@ export function assertExactPersistedRecordKeys(
 }
 
 /**
- * Validate an AnyVariableValue about to be assigned to a variable of the given type.
+ * Validate an TokenValue about to be assigned to a token of the given type.
  * Checks structural invariants:
  * - Modifier only allowed on color tokens.
  * - Composite tokens must have either `source` or `parts`, not both.
  * - Source strings must be non-empty.
  */
-export function validateVariableValue(
-  type: VariableType,
+export function validateTokenValue(
+  type: TokenType,
   value: unknown,
 ): ValidationResult {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -195,7 +195,7 @@ export function validateVariableValue(
   if (valueType !== type) {
     return {
       ok: false,
-      reason: `Token type '${String(valueType)}' does not match variable type '${type}'`,
+      reason: `Token type '${String(valueType)}' does not match token type '${type}'`,
     };
   }
 
@@ -244,7 +244,7 @@ export function validateVariableValue(
 }
 
 /**
- * Validate a variable name (leaf, not path). Checks: non-empty after trim,
+ * Validate a token name (leaf, not path). Checks: non-empty after trim,
  * no `/` or `{` or `}` or whitespace-only. Paths use `.` as separators — the
  * leaf segment may contain letters/digits/underscore/hyphen.
  */
@@ -285,17 +285,17 @@ export function validateSetName(name: unknown): ValidationResult {
   return { ok: true };
 }
 
-export function validateVariablePath(path: unknown): ValidationResult {
+export function validateTokenPath(path: unknown): ValidationResult {
   if (typeof path !== 'string') {
-    return { ok: false, reason: 'Variable path must be a string' };
+    return { ok: false, reason: 'Token path must be a string' };
   }
   if (!isWellFormedUtf16(path)) {
     return {
       ok: false,
-      reason: 'Variable path must be well-formed UTF-16',
+      reason: 'Token path must be well-formed UTF-16',
       code: 'MalformedUtf16',
     };
   }
-  if (!path.trim()) return { ok: false, reason: 'Variable path cannot be empty' };
+  if (!path.trim()) return { ok: false, reason: 'Token path cannot be empty' };
   return { ok: true };
 }

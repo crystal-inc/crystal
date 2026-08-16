@@ -6,8 +6,8 @@ import {
   tokenValueSourceExpectations,
   type TokenRegistryDefinition,
 } from './registryCompiler';
-import { resolveVariableValue } from '../variables/resolution';
-import type { Variable } from '../variables/types';
+import { resolveTokenValue } from '../variables/resolution';
+import type { Token } from '../variables/types';
 import { findReferences } from '../variables/source/references';
 import { subsumesTokenType } from './typeCompatibility';
 import { TOKEN_PROPERTY_CONTRACTS } from './propertyContracts';
@@ -141,7 +141,7 @@ function prepareToken<Type extends TokenType>(
   ) {
     return invalidSource(input.type);
   }
-  const resolutionContext = new Map<string, Variable>();
+  const resolutionContext = new Map<string, Token>();
   for (const [path, value] of context.values ?? []) {
     resolutionContext.set(path, {
       name: path,
@@ -159,7 +159,7 @@ function prepareToken<Type extends TokenType>(
     isEmptyTokenSource(input.type, input.value.source);
   if (
     !isEmptyStringValue &&
-    resolveVariableValue(input.value, input.type, resolutionContext).kind !==
+    resolveTokenValue(input.value, input.type, resolutionContext).kind !==
       'Resolved'
   ) {
     return invalidSource(input.type);

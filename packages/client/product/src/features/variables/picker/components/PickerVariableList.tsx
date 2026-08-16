@@ -1,17 +1,17 @@
-import type { VariableType } from '@repo/engine/variables';
-import type { FilteredVariableGroup } from '../../shared/types';
-import { VariableRow } from '../../shared/components/VariableRow';
+import type { TokenType } from '@repo/engine/variables';
+import type { FilteredTokenGroup } from '../../shared/types';
+import { TokenRow } from '../../shared/components/VariableRow';
 
-interface PickerVariableListProps {
-  groups: FilteredVariableGroup[];
-  onSelect: (variable: { name: string; type: VariableType }) => void;
+interface PickerTokenListProps {
+  groups: FilteredTokenGroup[];
+  onSelect: (token: { name: string; type: TokenType }) => void;
 }
 
-export function PickerVariableList({ groups, onSelect }: PickerVariableListProps) {
+export function PickerTokenList({ groups, onSelect }: PickerTokenListProps) {
   if (groups.length === 0) {
     return (
       <div className="px-3 py-4 text-center text-label text-[var(--foreground-muted)]">
-        No matching variables
+        No matching tokens
       </div>
     );
   }
@@ -23,13 +23,13 @@ export function PickerVariableList({ groups, onSelect }: PickerVariableListProps
           <div className="px-3 py-1 text-caption font-medium text-[var(--foreground-muted)]">
             {group.setName}
           </div>
-          {group.variables.map(({ path, variable }) => (
-            <VariableRow
+          {group.tokens.map(({ path, token }) => (
+            <TokenRow
               key={path}
               path={path}
-              variable={variable}
+              token={token}
               variant="row"
-              onClick={() => onSelect({ name: path, type: variable.type })}
+              onClick={() => onSelect({ name: path, type: token.type })}
             />
           ))}
         </div>

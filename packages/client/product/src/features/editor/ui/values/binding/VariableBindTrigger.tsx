@@ -2,11 +2,11 @@ import { type ReactNode } from 'react';
 import { Braces } from '@repo/ui-kit/icons';
 import { asPureReference, type BindingTarget } from '@repo/engine/variables';
 import type { ValueSource } from '@repo/engine/nodes';
-import { useVariablePicker } from '@/features/editor/core/values/hooks';
-import { VariableBindingPill } from './VariableBindingPill';
-import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
+import { useTokenPicker } from '@/features/editor/core/values/hooks';
+import { TokenBindingPill } from './VariableBindingPill';
+import { TokenPicker } from '@/features/variables/picker/components/VariablePicker';
 
-interface VariableBindTriggerProps {
+interface TokenBindTriggerProps {
   nodeId: string;
   target: BindingTarget;
   binding: ValueSource | undefined;
@@ -16,19 +16,19 @@ interface VariableBindTriggerProps {
 }
 
 /**
- * Inline variable bind trigger.
- * - When bound: shows the `{variable.path}` pill (red when unresolved)
+ * Inline token bind trigger.
+ * - When bound: shows the `{token.path}` pill (red when unresolved)
  * - When unbound: shows fallback content + small {x} icon on hover
  */
-export function VariableBindTrigger({
+export function TokenBindTrigger({
   nodeId,
   target,
   binding,
   ariaLabel,
   fallback,
-}: VariableBindTriggerProps) {
+}: TokenBindTriggerProps) {
   const { anchorRect, openPicker, closePicker, bind, setSource, detach } =
-    useVariablePicker(nodeId, target);
+    useTokenPicker(nodeId, target);
 
   const boundPath = binding ? asPureReference(binding.source) : null;
 
@@ -42,7 +42,7 @@ export function VariableBindTrigger({
           onClick={openPicker}
           className='flex-1 flex items-center gap-1 min-w-0 overflow-hidden'
         >
-          <VariableBindingPill path={boundPath} className='max-w-[80px]' />
+          <TokenBindingPill path={boundPath} className='max-w-[80px]' />
           {fallback && <span className='opacity-50 truncate'>{fallback}</span>}
         </button>
       ) : (
@@ -54,7 +54,7 @@ export function VariableBindTrigger({
             value='unbound'
             onClick={openPicker}
             className='p-0.5 rounded opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity'
-            title='Bind variable'
+            title='Bind token'
           >
             <Braces size={10} className='text-[var(--foreground-muted)]' />
           </button>
@@ -62,7 +62,7 @@ export function VariableBindTrigger({
       )}
 
       {anchorRect && (
-        <VariablePicker
+        <TokenPicker
           target={target}
           sceneTarget={{ kind: 'node', nodeId }}
           anchorRect={anchorRect}

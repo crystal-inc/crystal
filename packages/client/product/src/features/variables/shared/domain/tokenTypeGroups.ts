@@ -1,5 +1,5 @@
 import { TOKEN_DOMAIN, type TokenType } from '@repo/engine/tokens';
-import type { Variable } from '@repo/engine/variables';
+import type { Token } from '@repo/engine/variables';
 import { findTokenTypeSummary } from './tokenAuthoring';
 
 /** One concrete Token type as the Tokens surfaces name it. */
@@ -15,13 +15,13 @@ export interface TokenTypeCatalogEntry {
  * a type with nothing authored still gets a row (and therefore a create
  * action) and a new user can discover every available Token type.
  */
-export interface TokenTypeGroup<Token extends TypedToken = Variable>
+export interface TokenTypeGroup<Entry extends TypedToken = TypedToken>
   extends TokenTypeCatalogEntry {
-  readonly tokens: readonly Token[];
+  readonly tokens: readonly Entry[];
 }
 
 /** The only thing grouping reads off a Token: its concrete registry type. */
-type TypedToken = Pick<Variable, 'type'>;
+type TypedToken = Pick<Token, 'type'>;
 
 /**
  * The canonical, registry-ORDERED catalog of concrete Token types.

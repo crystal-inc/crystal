@@ -1,16 +1,16 @@
 /**
- * Re-resolve bound node properties when variables or modes change.
+ * Re-resolve bound node properties when tokens or modes change.
  *
  * A node carries a `valueSources.sources` bag: each entry maps a targetKey
  * (e.g. `"transform:width"`, `"text:fontSize"`) to a `ValueSource`
  * (`{ source, subField?, modifier? }`). The source string may reference 0..n
- * variables; when those variables (or the active mode) change we walk every
+ * tokens; when those tokens (or the active mode) change we walk every
  * affected node and re-run `resolveAndWriteSource` per entry so the cached
  * component value tracks the new resolution.
  *
  * This is pure doc / index / store / graph orchestration — no React, no editor
  * state. It lives in `@repo/workspace` because it composes the
- * `ValueSourceIndex`, the `VariableStore`, and each page's `SceneGraph` write
+ * `ValueSourceIndex`, the `TokenStore`, and each page's `SceneGraph` write
  * path, all of which are workspace-owned.
  *
  * The inner resolve uses the engine's direct, unit-faithful
@@ -30,8 +30,8 @@ import {
 import {
   resolveAndWriteSource,
   asPureReference,
-  type VariablePreviewOwner,
-  type VariableStore,
+  type TokenPreviewOwner,
+  type TokenStore,
 } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import {
@@ -46,7 +46,7 @@ import {
 } from './effectiveTokenSnapshot';
 
 export interface ValueSourcePropagationOptions {
-  readonly excludePreviewOwner?: VariablePreviewOwner;
+  readonly excludePreviewOwner?: TokenPreviewOwner;
 }
 
 /**
@@ -63,20 +63,20 @@ export function propagateValueSources(
   changedPaths: Set<string>,
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
-  const { variableStore, valueSourceIndex } = doc;
+  const { tokenStore, valueSourceIndex } = doc;
   // A removed Token no longer exists in the dependency index, but its direct
   // consumers still need one final preparation attempt so they receive the
   // canonical missing-source error and retain their last materialized value.
   const affectedPaths = new Set([
     ...changedPaths,
-    ...variableStore.getAffectedVariablePaths(changedPaths),
+    ...tokenStore.getAffectedTokenPaths(changedPaths),
   ]);
   const propertySourceResults: PropertySourceResult[] = [];
 
   // Snapshot exact consumers before writes mutate the live reverse index.
   const consumersToUpdate = new Map<string, Map<string, ConsumerAddress>>();
   for (const path of affectedPaths) {
-    for (const address of valueSourceIndex.getConsumersForVariable(path)) {
+    for (const address of valueSourceIndex.getConsumersForToken(path)) {
       let consumers = consumersToUpdate.get(address.pageId);
       if (!consumers) {
         consumers = new Map();
@@ -96,7 +96,7 @@ export function propagateValueSources(
           ...resolveAndWriteConsumer(
             doc,
             mutation,
-            variableStore,
+            tokenStore,
             graph,
             address,
             preparedComposites,
@@ -119,7 +119,7 @@ export function propagateAllValueSources(
   mutation: WorkspaceMutationContext,
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
-  const { variableStore } = doc;
+  const { tokenStore } = doc;
   const propertySourceResults: PropertySourceResult[] = [];
   const consumersByPage = new Map<string, ConsumerAddress[]>();
   for (const address of doc.valueSourceIndex.getAllConsumers()) {
@@ -137,7 +137,7 @@ export function propagateAllValueSources(
           ...resolveAndWriteConsumer(
             doc,
             mutation,
-            variableStore,
+            tokenStore,
             graph,
             address,
             preparedComposites,
@@ -158,7 +158,7 @@ export function propagateAllValueSources(
  * index through the same canonical Property preparation pipeline.
  */
 export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
-  const store = doc.variableStore;
+  const store = doc.tokenStore;
   for (const address of doc.valueSourceIndex.getAllConsumers()) {
     const page = doc.getPage(address.pageId);
     const source = doc.valueSourceIndex.getSource(address);
@@ -198,9 +198,9 @@ export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
       authoredSource: source.source,
       tokenSnapshot: {
         values: new Map(
-          [...snapshot.flatContext].map(([path, variable]) => [
+          [...snapshot.flatContext].map(([path, token]) => [
             path,
-            variable.value,
+            token.value,
           ]),
         ),
         enabledPaths: snapshot.enabledPaths,
@@ -216,17 +216,17 @@ export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
 
 /**
  * Walk up from `nodeId` through the graph and merge every ancestor's
- * `variableModeOverrides.overrides` map (nearest ancestor wins per
+ * `themeOverrides.overrides` map (nearest ancestor wins per
  * collection). Returns `null` when no ancestor has overrides — callers
  * should fall back to the global flat context in that case.
  *
  * Ported verbatim from the former client propagation helper — the
- * `variableModeOverrides` component is unchanged.
+ * `themeOverrides` component is unchanged.
  */
 function resolveAndWriteConsumer(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
-  store: VariableStore,
+  store: TokenStore,
   graph: SceneGraphLike,
   address: ConsumerAddress,
   preparedComposites: Set<string>,
@@ -242,7 +242,7 @@ function resolveAndWriteConsumer(
   if (!node || !entry) return [];
   const propertySourceResults: PropertySourceResult[] = [];
 
-  // If any ancestor (or this node) carries `variableModeOverrides`, resolve
+  // If any ancestor (or this node) carries `themeOverrides`, resolve
   // with a per-node context that layers those overrides over the global
   // active modes. Otherwise the cheap cached global context is fine.
   const snapshot = getNodeAwareResolutionSnapshot(

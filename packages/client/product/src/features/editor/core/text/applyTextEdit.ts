@@ -52,23 +52,23 @@ export async function applyMarkAtScope(
   nodeIds: readonly NodeId[],
   markName: string,
   value: unknown,
-  variableRef?: string | null,
+  tokenRef?: string | null,
 ): Promise<OperationResult> {
   if (scope.kind === 'whole') {
-    return applyTextMark({ nodeIds, markName, value, variableRef });
+    return applyTextMark({ nodeIds, markName, value, tokenRef });
   }
   if (scope.kind === 'range') {
     return applyTextMark({
       nodeIds: [scope.nodeId],
       markName,
       value,
-      variableRef,
+      tokenRef,
       range: { from: scope.from, to: scope.to },
     });
   }
   // cursor mode — push the mark onto the active PM view's storedMarks so the
   // next-typed character inherits it. No fragment mutation; no undo entry.
-  setStoredMark(markName, value, variableRef ?? null);
+  setStoredMark(markName, value, tokenRef ?? null);
   return ok;
 }
 
@@ -152,7 +152,7 @@ export async function applyTextVerticalAlign(
 // ---------------------------------------------------------------------------
 
 /**
- * Push `{ value, variableRef }` onto the active PM view's storedMarks for
+ * Push `{ value, tokenRef }` onto the active PM view's storedMarks for
  * `markName`. PM merges the new mark into the current mark set (replacing
  * any same-type mark via `addToSet`'s "one mark per type" semantics), so
  * clicking e.g. `fontSize=18` with a `fontSize=14` already stored cleanly
@@ -163,13 +163,13 @@ export async function applyTextVerticalAlign(
  * context should always be present; the guard is defence against a
  * tear-down race rather than a real branch.
  */
-function setStoredMark(markName: string, value: unknown, variableRef: string | null): void {
+function setStoredMark(markName: string, value: unknown, tokenRef: string | null): void {
   const ctx = getActiveTextEditingContext();
   if (!ctx) return;
-  setStoredMarkOnView(ctx.view, markName, value, variableRef);
+  setStoredMarkOnView(ctx.view, markName, value, tokenRef);
 }
 
-function setStoredMarkOnView(view: EditorView, markName: string, value: unknown, variableRef: string | null): void {
+function setStoredMarkOnView(view: EditorView, markName: string, value: unknown, tokenRef: string | null): void {
   const markType = textSchema.marks[markName];
   if (!markType) return;
   let canonicalValue = value;
@@ -179,7 +179,7 @@ function setStoredMarkOnView(view: EditorView, markName: string, value: unknown,
     canonicalValue = fontSize;
   }
   const current = view.state.storedMarks ?? view.state.selection.$from.marks();
-  const next = markType.create({ value: canonicalValue, variableRef }).addToSet(current);
+  const next = markType.create({ value: canonicalValue, tokenRef }).addToSet(current);
   view.dispatch(view.state.tr.setStoredMarks(next));
 }
 
@@ -203,13 +203,13 @@ export class StoredMarkLiveEditSession {
     this.active = true;
   }
 
-  preview(markName: string, value: unknown, variableRef: string | null = null): void {
+  preview(markName: string, value: unknown, tokenRef: string | null = null): void {
     if (!this.active || !this.view) return;
     if (getActiveTextEditingContext()?.view !== this.view) {
       this.cancel();
       throw new Error('Stored-mark live-edit target changed');
     }
-    setStoredMarkOnView(this.view, markName, value, variableRef);
+    setStoredMarkOnView(this.view, markName, value, tokenRef);
   }
 
   commit(): void {

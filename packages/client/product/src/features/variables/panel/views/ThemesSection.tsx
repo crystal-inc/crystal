@@ -6,7 +6,7 @@ import {
   useActiveThemes,
   useThemeGroups,
   useThemes,
-  useVariableActions,
+  useTokenActions,
 } from '@/features/editor/core/variables';
 import { ManageModesModal } from '@/features/variables/modes/components/ManageModesModal';
 import { InlineRenameInput } from '../../shared/components/InlineRenameInput';
@@ -28,7 +28,7 @@ export function ThemesSection() {
   const themes = useThemes();
   const activeThemes = useActiveThemes();
   const { selectTheme, unselectTheme, renameThemeGroup, deleteThemeGroup } =
-    useVariableActions();
+    useTokenActions();
   const [manageOpen, setManageOpen] = useState(false);
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null);
 

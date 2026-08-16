@@ -5,9 +5,9 @@
  * `_dimensionCases` matrix so every unit shape is exercised.
  */
 import { describe, expect, it } from 'vitest';
-import { resolveCompositeVariableValue as resolveCompositeVariableValueResult } from '../../../src/variables/resolution';
+import { resolveCompositeTokenValue as resolveCompositeTokenValueResult } from '../../../src/variables/resolution';
 import type {
-  AnyVariableValue,
+  TokenValue,
   BoxShadowPart,
   ResolvedTypographyValue,
   ResolvedBoxShadowValue,
@@ -16,14 +16,14 @@ import type {
 import { DIMENSION_CASES } from '../_dimensionCases';
 import { resolvedValue } from './_resultTestUtils';
 
-const resolveCompositeVariableValue = (
-  ...args: Parameters<typeof resolveCompositeVariableValueResult>
-) => resolvedValue(resolveCompositeVariableValueResult(...args));
+const resolveCompositeTokenValue = (
+  ...args: Parameters<typeof resolveCompositeTokenValueResult>
+) => resolvedValue(resolveCompositeTokenValueResult(...args));
 
 describe('typography parts apply unit conversion', () => {
   for (const { source, expectedPx } of DIMENSION_CASES) {
     it(`fontSize "${source}" resolves to ${expectedPx}`, () => {
-      const value: AnyVariableValue = {
+      const value: TokenValue = {
         type: 'typography',
         parts: {
           fontFamily: 'Inter',
@@ -33,14 +33,14 @@ describe('typography parts apply unit conversion', () => {
           letterSpacing: '0',
         },
       };
-      const result = resolveCompositeVariableValue(
+      const result = resolveCompositeTokenValue(
         value, 'typography', new Map(), new Set(),
       ) as ResolvedTypographyValue | undefined;
       expect(result?.fontSize).toBe(expectedPx);
     });
 
     it(`lineHeight "${source}" resolves to ${expectedPx}`, () => {
-      const value: AnyVariableValue = {
+      const value: TokenValue = {
         type: 'typography',
         parts: {
           fontFamily: 'Inter',
@@ -50,7 +50,7 @@ describe('typography parts apply unit conversion', () => {
           letterSpacing: '0',
         },
       };
-      const result = resolveCompositeVariableValue(
+      const result = resolveCompositeTokenValue(
         value, 'typography', new Map(), new Set(),
       ) as ResolvedTypographyValue | undefined;
       expect(result?.lineHeight).toBe(expectedPx);
@@ -60,11 +60,11 @@ describe('typography parts apply unit conversion', () => {
 describe('border width applies unit conversion', () => {
   for (const { source, expectedPx } of DIMENSION_CASES) {
     it(`width "${source}" resolves to ${expectedPx}`, () => {
-      const value: AnyVariableValue = {
+      const value: TokenValue = {
         type: 'border',
         parts: { color: '#000', width: source, style: 'solid' },
       };
-      const result = resolveCompositeVariableValue(
+      const result = resolveCompositeTokenValue(
         value, 'border', new Map(), new Set(),
       ) as ResolvedBorderValue | undefined;
       expect(result?.width).toBe(expectedPx);
@@ -83,8 +83,8 @@ describe('boxShadow parts apply unit conversion', () => {
         blur: '0',
         spread: '0',
       };
-      const result = resolveCompositeVariableValue(
-        { type: 'boxShadow', parts: part } as AnyVariableValue,
+      const result = resolveCompositeTokenValue(
+        { type: 'boxShadow', parts: part } as TokenValue,
         'boxShadow', new Map(), new Set(),
       ) as ResolvedBoxShadowValue | undefined;
       expect(result?.x).toBe(expectedPx);
@@ -99,8 +99,8 @@ describe('boxShadow parts apply unit conversion', () => {
         blur: source,
         spread: '0',
       };
-      const result = resolveCompositeVariableValue(
-        { type: 'boxShadow', parts: part } as AnyVariableValue,
+      const result = resolveCompositeTokenValue(
+        { type: 'boxShadow', parts: part } as TokenValue,
         'boxShadow', new Map(), new Set(),
       ) as ResolvedBoxShadowValue | undefined;
       expect(result?.blur).toBe(expectedPx);

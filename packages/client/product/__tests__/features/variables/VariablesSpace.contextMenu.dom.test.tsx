@@ -1,25 +1,25 @@
 /**
- * Integration tests for the dot-folder row context menu in `VariablesSpace`,
+ * Integration tests for the dot-folder row context menu in `TokensSpace`,
  * the advanced Token manager — right-click on a folder row exposes Rename / Duplicate / Delete.
  * Rename swaps the folder label for an inline editable input (mirrors
  * `SetRow.tsx`'s in-place rename UX).
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import { screen, cleanup } from '@testing-library/react';
-import { VariablesSpace } from '@/features/variables/space';
+import { TokensSpace } from '@/features/variables/space';
 import { renderWithDoc } from '../../_test-utils';
-import { addTestSet, getTestVariable } from '../../_variableTestUtils';
+import { addTestSet, getTestToken } from '../../_variableTestUtils';
 
 const SET_ID = 'colors-set';
 const SET_NAME = 'Colors';
 
 async function openManagerWithBrandFolder() {
-  const result = await renderWithDoc(<VariablesSpace />, {
+  const result = await renderWithDoc(<TokensSpace />, {
     setup: (doc) => {
-      addTestSet(doc.variableStore, {
+      addTestSet(doc.tokenStore, {
         id: SET_ID,
         name: SET_NAME,
-        variables: {
+        tokens: {
           'brand.primary': {
             name: 'brand.primary',
             type: 'color',
@@ -48,7 +48,7 @@ async function openManagerWithBrandFolder() {
 describe('advanced Token manager — folder row context menu', () => {
   afterEach(() => cleanup());
 
-  it('Rename: right-click brand folder, click Rename, type "tone", press Enter — variables move under "tone"', async () => {
+  it('Rename: right-click brand folder, click Rename, type "tone", press Enter — tokens move under "tone"', async () => {
     const { user, doc } = await openManagerWithBrandFolder();
 
     const folderRow = await screen.findByRole('button', { name: /^brand$/ });
@@ -62,13 +62,13 @@ describe('advanced Token manager — folder row context menu', () => {
     await user.keyboard('tone');
     await user.keyboard('{Enter}');
 
-    expect(getTestVariable(doc.variableStore, SET_ID, 'tone.primary')).toBeDefined();
-    expect(getTestVariable(doc.variableStore, SET_ID, 'tone.secondary')).toBeDefined();
-    expect(getTestVariable(doc.variableStore, SET_ID, 'brand.primary')).toBeUndefined();
-    expect(getTestVariable(doc.variableStore, SET_ID, 'brand.secondary')).toBeUndefined();
+    expect(getTestToken(doc.tokenStore, SET_ID, 'tone.primary')).toBeDefined();
+    expect(getTestToken(doc.tokenStore, SET_ID, 'tone.secondary')).toBeDefined();
+    expect(getTestToken(doc.tokenStore, SET_ID, 'brand.primary')).toBeUndefined();
+    expect(getTestToken(doc.tokenStore, SET_ID, 'brand.secondary')).toBeUndefined();
   }, 15_000);
 
-  it('Delete: right-click brand folder, click Delete — every variable under brand is removed', async () => {
+  it('Delete: right-click brand folder, click Delete — every token under brand is removed', async () => {
     const { user, doc } = await openManagerWithBrandFolder();
 
     const folderRow = await screen.findByRole('button', { name: /^brand$/ });
@@ -81,7 +81,7 @@ describe('advanced Token manager — folder row context menu', () => {
     const confirmBtn = await screen.findByRole('button', { name: /Delete group/i });
     await user.click(confirmBtn);
 
-    const stored = doc.variableStore.getSet(SET_ID)?.variables ?? {};
+    const stored = doc.tokenStore.getSet(SET_ID)?.tokens ?? {};
     expect(Object.keys(stored)).toEqual([]);
   });
 
@@ -104,8 +104,8 @@ describe('advanced Token manager — folder row context menu', () => {
     await screen.findByRole('button', { name: /^brand$/ });
 
     // Store is untouched.
-    expect(getTestVariable(doc.variableStore, SET_ID, 'brand.primary')).toBeDefined();
-    expect(getTestVariable(doc.variableStore, SET_ID, 'brand.secondary')).toBeDefined();
+    expect(getTestToken(doc.tokenStore, SET_ID, 'brand.primary')).toBeDefined();
+    expect(getTestToken(doc.tokenStore, SET_ID, 'brand.secondary')).toBeDefined();
   });
 
   it('Duplicate: right-click brand folder, click Duplicate — adds copies under "brand-copy"', async () => {
@@ -117,19 +117,19 @@ describe('advanced Token manager — folder row context menu', () => {
     const duplicateItem = await screen.findByRole('menuitem', { name: 'Duplicate' });
     await user.click(duplicateItem);
 
-    expect(getTestVariable(doc.variableStore, SET_ID, 'brand-copy.primary')).toBeDefined();
-    expect(getTestVariable(doc.variableStore, SET_ID, 'brand-copy.secondary')).toBeDefined();
-    expect(getTestVariable(doc.variableStore, SET_ID, 'brand.primary')).toBeDefined();
-    expect(getTestVariable(doc.variableStore, SET_ID, 'brand.secondary')).toBeDefined();
+    expect(getTestToken(doc.tokenStore, SET_ID, 'brand-copy.primary')).toBeDefined();
+    expect(getTestToken(doc.tokenStore, SET_ID, 'brand-copy.secondary')).toBeDefined();
+    expect(getTestToken(doc.tokenStore, SET_ID, 'brand.primary')).toBeDefined();
+    expect(getTestToken(doc.tokenStore, SET_ID, 'brand.secondary')).toBeDefined();
   });
 
   it('Rename: collision with another folder is rejected — originals untouched, error visible', async () => {
-    const { user, doc } = await renderWithDoc(<VariablesSpace />, {
+    const { user, doc } = await renderWithDoc(<TokensSpace />, {
       setup: (doc) => {
-        addTestSet(doc.variableStore, {
+        addTestSet(doc.tokenStore, {
           id: SET_ID,
           name: SET_NAME,
-          variables: {
+          tokens: {
             'brand.primary': {
               name: 'brand.primary',
               type: 'color',
@@ -162,9 +162,9 @@ describe('advanced Token manager — folder row context menu', () => {
     // Error surface is visible inline.
     await screen.findByText(/already exist/i);
 
-    // Original variables both still present — no half-rename.
-    expect(getTestVariable(doc.variableStore, SET_ID, 'brand.primary')).toBeDefined();
-    expect(getTestVariable(doc.variableStore, SET_ID, 'tone.primary')).toBeDefined();
+    // Original tokens both still present — no half-rename.
+    expect(getTestToken(doc.tokenStore, SET_ID, 'brand.primary')).toBeDefined();
+    expect(getTestToken(doc.tokenStore, SET_ID, 'tone.primary')).toBeDefined();
   });
 });
 
@@ -174,7 +174,7 @@ describe('advanced Token manager — Token row context menu', () => {
   it('offers the same Token commands as the basic panel — and no group items', async () => {
     const { user } = await openManagerWithBrandFolder();
 
-    // The variable row's accessible name is the leaf segment ("primary") plus
+    // The token row's accessible name is the leaf segment ("primary") plus
     // its ValuePreview text (color hex). Matching on the leaf segment with a
     // word boundary excludes "secondary".
     const row = await screen.findByRole('button', { name: /\bprimary\b/ });
@@ -192,28 +192,28 @@ describe('advanced Token manager — Token row context menu', () => {
     // the submenu is correctly absent rather than empty.
     expect(screen.queryByRole('menuitem', { name: /Move to set/i })).toBeNull();
 
-    // These items must be gone from the variable row's menu.
+    // These items must be gone from the token row's menu.
     expect(screen.queryByRole('menuitem', { name: /^Rename$/ })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /Rename group/ })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /Duplicate group/ })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /^Delete group/ })).toBeNull();
   });
 
-  it('Edit menu item opens the EditVariableModal', async () => {
+  it('Edit menu item opens the EditTokenModal', async () => {
     const { user } = await openManagerWithBrandFolder();
 
     const row = await screen.findByRole('button', { name: /\bprimary\b/ });
     await user.pointer({ keys: '[MouseRight]', target: row });
     await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
 
-    // Modal opens — the Name input is in the DOM with the variable's current
+    // Modal opens — the Name input is in the DOM with the token's current
     // (leaf) name. The exact content isn't load-bearing here, only that the
-    // modal opened in edit mode for this variable.
+    // modal opened in edit mode for this token.
     const nameInput = (await screen.findByLabelText('Name')) as HTMLInputElement;
     expect(nameInput.value).toBe('brand.primary');
   });
 
-  it('left-click on a variable row in the manager does NOT open the modal', async () => {
+  it('left-click on a token row in the manager does NOT open the modal', async () => {
     const { user } = await openManagerWithBrandFolder();
 
     const row = await screen.findByRole('button', { name: /\bprimary\b/ });

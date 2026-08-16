@@ -42,7 +42,7 @@ import { useTextMarkNumberEditBinding } from '@/features/editor/core/workspace/u
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PROPERTY_TARGET } from '../propertyTargets';
-import { VariableBindTrigger } from '@/features/editor/ui/values/binding/VariableBindTrigger';
+import { TokenBindTrigger } from '@/features/editor/ui/values/binding/VariableBindTrigger';
 
 interface ToggleOption<T extends string> {
   value: T;
@@ -217,7 +217,7 @@ const TEXT_PARAGRAPH_PROPERTY = {
  *    value passed to inputs.
  *  - Writes fan out to all selected nodes via the canonical mark / paragraph
  *    ops (which accept `nodeIds[]`) and semantic intents for container fields.
- *  - Variable binding affordances target the first selected id — same
+ *  - Token binding affordances target the first selected id — same
  *    convention as `TransformInputs` (single-node binding picker, multi-node
  *    detach is a known follow-up across the whole property panel).
  */
@@ -390,11 +390,11 @@ export function TextInputs({
               />
             </div>
             {firstId && (
-              <VariableBindTrigger
+              <TokenBindTrigger
                 nodeId={firstId}
                 target={FONT_FAMILY_TARGET}
                 binding={getBindingForTarget(bindings, FONT_FAMILY_TARGET)}
-                ariaLabel='Variable binding: Font family'
+                ariaLabel='Token binding: Font family'
               />
             )}
           </div>
@@ -422,11 +422,11 @@ export function TextInputs({
                 }
               />
               {firstId && (
-                <VariableBindTrigger
+                <TokenBindTrigger
                   nodeId={firstId}
                   target={FONT_WEIGHT_TARGET}
                   binding={getBindingForTarget(bindings, FONT_WEIGHT_TARGET)}
-                  ariaLabel='Variable binding: Font weight'
+                  ariaLabel='Token binding: Font weight'
                 />
               )}
             </div>
@@ -501,14 +501,14 @@ export function TextInputs({
                     }}
                   />
                   {firstId && (
-                    <VariableBindTrigger
+                    <TokenBindTrigger
                       nodeId={firstId}
                       target={TEXT_DECORATION_TARGET}
                       binding={getBindingForTarget(
                         bindings,
                         TEXT_DECORATION_TARGET,
                       )}
-                      ariaLabel='Variable binding: Text decoration'
+                      ariaLabel='Token binding: Text decoration'
                     />
                   )}
                 </div>
@@ -527,11 +527,11 @@ export function TextInputs({
                     }}
                   />
                   {firstId && (
-                    <VariableBindTrigger
+                    <TokenBindTrigger
                       nodeId={firstId}
                       target={TEXT_CASE_TARGET}
                       binding={getBindingForTarget(bindings, TEXT_CASE_TARGET)}
-                      ariaLabel='Variable binding: Text case'
+                      ariaLabel='Token binding: Text case'
                     />
                   )}
                 </div>

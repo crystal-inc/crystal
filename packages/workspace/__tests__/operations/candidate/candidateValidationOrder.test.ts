@@ -15,7 +15,7 @@ describe("candidate validation order", () => {
     kind: "applyTextMark",
     nodeId,
     range: { paragraphId: "p-1", from: 0, to: 0 },
-    mark: { type: "fontFamily", value: "A", variableRef: null },
+    mark: { type: "fontFamily", value: "A", tokenRef: null },
   });
 
   it("rejects an undeclared mutation target before parsing any operation body", async () => {

@@ -1,7 +1,7 @@
 /**
- * Variable-record WRITE path — the write-mirror of `variables/shadow.ts`'s read
+ * Token-record WRITE path — the write-mirror of `tokens/shadow.ts`'s read
  * path. Pure functions that serialize a prepared record / entity into its
- * backing Y.Map (the mirror of `rebuildVariable` / `rebuildModeShadow` /
+ * backing Y.Map (the mirror of `rebuildToken` / `rebuildModeShadow` /
  * `rebuildCollectionShadow`), plus the two per-map reconcilers that diff a POJO
  * map into a Y.Map.
  *
@@ -12,8 +12,8 @@
 import * as Y from 'yjs';
 import { deepClone } from '../utils/clone';
 import { shallowEqual } from '../utils/equality';
-import type { ModeSetConfig, TokenSetStatus, VariableCollection, VariableMode } from './types';
-import type { PreparedPersistedVariableRecord } from './persistedVariable';
+import type { ThemeSetConfig, TokenSetStatus, ThemeGroup, Theme } from './types';
+import type { PreparedPersistedTokenRecord } from './persistedVariable';
 import {
   COLLECTION_MODE_IDS,
   MODE_GROUP,
@@ -27,21 +27,21 @@ import {
   VAR_VALUE,
 } from './keys';
 
-export function buildVariableYMap(variable: PreparedPersistedVariableRecord): Y.Map<unknown> {
+export function buildTokenYMap(token: PreparedPersistedTokenRecord): Y.Map<unknown> {
   const yVar = new Y.Map<unknown>();
-  yVar.set(VAR_PATH, variable.path);
-  yVar.set(VAR_TYPE, variable.type);
-  if (variable.description !== undefined) yVar.set(VAR_DESCRIPTION, variable.description);
-  yVar.set(VAR_VALUE, variable.value);
+  yVar.set(VAR_PATH, token.path);
+  yVar.set(VAR_TYPE, token.type);
+  if (token.description !== undefined) yVar.set(VAR_DESCRIPTION, token.description);
+  yVar.set(VAR_VALUE, token.value);
   return yVar;
 }
 
 /**
- * Patch an existing variable Y.Map in place — only writes fields whose
+ * Patch an existing token Y.Map in place — only writes fields whose
  * incoming value differs from the current one. Preserves CRDT history on
  * unchanged fields and avoids bumping the Y.Map version for no-op edits.
  */
-export function patchVariableFields(yMap: Y.Map<unknown>, v: PreparedPersistedVariableRecord): void {
+export function patchTokenFields(yMap: Y.Map<unknown>, v: PreparedPersistedTokenRecord): void {
   if (yMap.get(VAR_PATH) !== v.path) yMap.set(VAR_PATH, v.path);
   if (yMap.get(VAR_TYPE) !== v.type) yMap.set(VAR_TYPE, v.type);
   if (!shallowEqual(yMap.get(VAR_VALUE), v.value)) {
@@ -54,12 +54,12 @@ export function patchVariableFields(yMap: Y.Map<unknown>, v: PreparedPersistedVa
 }
 
 export function encodeTokenSetStatuses(
-  statuses: readonly ModeSetConfig[],
+  statuses: readonly ThemeSetConfig[],
 ): Array<{ readonly tokenSetId: string; readonly status: TokenSetStatus }> {
   return statuses.map(({ setId, status }) => ({ tokenSetId: setId, status }));
 }
 
-export function buildModeYMap(mode: VariableMode): Y.Map<unknown> {
+export function buildModeYMap(mode: Theme): Y.Map<unknown> {
   const yMode = new Y.Map<unknown>();
   yMode.set(SYS_ID, mode.id);
   yMode.set(SYS_NAME, mode.name);
@@ -69,12 +69,12 @@ export function buildModeYMap(mode: VariableMode): Y.Map<unknown> {
   return yMode;
 }
 
-export function buildCollectionYMap(collection: VariableCollection): Y.Map<unknown> {
+export function buildCollectionYMap(collection: ThemeGroup): Y.Map<unknown> {
   const yCollection = new Y.Map<unknown>();
   yCollection.set(SYS_ID, collection.id);
   yCollection.set(SYS_NAME, collection.name);
   yCollection.set(SYS_VERSION, 1);
-  yCollection.set(COLLECTION_MODE_IDS, [...collection.modeIds]);
+  yCollection.set(COLLECTION_MODE_IDS, [...collection.themeIds]);
   return yCollection;
 }
 

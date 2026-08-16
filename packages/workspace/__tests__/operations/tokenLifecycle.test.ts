@@ -11,7 +11,7 @@ describe('Token lifecycle', () => {
       workspaceId: 'token-lifecycle-empty',
     });
 
-    expect(doc.variableStore.getSets().size).toBe(0);
+    expect(doc.tokenStore.getSets().size).toBe(0);
     expect(doc.undo.undoStackLength).toBe(0);
   });
 
@@ -46,21 +46,21 @@ describe('Token lifecycle', () => {
     if (!command.ok) throw new Error(command.error.message);
     if (!command.value.ok) throw new Error(command.value.error.code);
     const setId = command.value.setId;
-    expect(doc.variableStore.getSet(setId)?.name).toBe('Global');
-    expect(doc.variableStore.getVariableAtPath(setId, 'card.size')).toEqual({
+    expect(doc.tokenStore.getSet(setId)?.name).toBe('Global');
+    expect(doc.tokenStore.getTokenAtPath(setId, 'card.size')).toEqual({
       kind: 'Found',
       setId,
       path: 'card.size',
-      variableId: 'token-card-size',
+      tokenId: 'token-card-size',
     });
     expect(doc.undo.undoStackLength).toBe(1);
 
     await doc.undo.undoAsync();
-    expect(doc.variableStore.getSets().size).toBe(0);
+    expect(doc.tokenStore.getSets().size).toBe(0);
 
     await doc.undo.redoAsync();
-    expect(doc.variableStore.getSetOrder()).toEqual([setId]);
-    expect(doc.variableStore.getVariableAtPath(setId, 'card.size').kind).toBe(
+    expect(doc.tokenStore.getSetOrder()).toEqual([setId]);
+    expect(doc.tokenStore.getTokenAtPath(setId, 'card.size').kind).toBe(
       'Found',
     );
   });
@@ -73,10 +73,10 @@ describe('Token lifecycle', () => {
       ownerId: 'token-lifecycle-test',
     });
     const manualSet = await runner.run('Create Global', (mutation) =>
-      mutation.variables().addSet({
+      mutation.tokens().addSet({
         id: 'manual-global',
         name: 'Global',
-        variables: {},
+        tokens: {},
       }),
     );
     expect(manualSet.ok).toBe(true);
@@ -103,13 +103,13 @@ describe('Token lifecycle', () => {
         createdSet: false,
       },
     });
-    expect(doc.variableStore.getSets().size).toBe(1);
+    expect(doc.tokenStore.getSets().size).toBe(1);
     expect(doc.undo.undoStackLength).toBe(baselineDepth + 1);
 
     await doc.undo.undoAsync();
-    expect(doc.variableStore.getSet('manual-global')?.name).toBe('Global');
+    expect(doc.tokenStore.getSet('manual-global')?.name).toBe('Global');
     expect(
-      doc.variableStore.getVariableAtPath('manual-global', 'color.brand').kind,
+      doc.tokenStore.getTokenAtPath('manual-global', 'color.brand').kind,
     ).toBe('Missing');
   });
 
@@ -146,10 +146,10 @@ describe('Token lifecycle', () => {
       ok: true,
       createdSet: false,
     });
-    const [set] = [...doc.variableStore.getSets().values()];
-    expect(doc.variableStore.getSets().size).toBe(1);
+    const [set] = [...doc.tokenStore.getSets().values()];
+    expect(doc.tokenStore.getSets().size).toBe(1);
     expect(set?.name).toBe('Global');
-    expect(set?.variables.size).toBe(1);
+    expect(set?.tokens.size).toBe(1);
   });
 
   it('fails closed when the selected Set is stale', async () => {
@@ -180,7 +180,7 @@ describe('Token lifecycle', () => {
         error: { code: 'missing-set', setId: 'missing-set' },
       },
     });
-    expect(doc.variableStore.getSets().size).toBe(0);
+    expect(doc.tokenStore.getSets().size).toBe(0);
     expect(doc.undo.undoStackLength).toBe(0);
   });
 });

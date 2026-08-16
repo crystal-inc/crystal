@@ -35,9 +35,9 @@ export function AppearanceInputs({
   );
 
   if (!exists) return null;
-  // Single-selection callers thread variable-binding state via the first id;
+  // Single-selection callers thread token-binding state via the first id;
   // multi-selection legs deliberately bypass binding plumbing (binding fan-out
-  // lives on the variable picker, not the property panel).
+  // lives on the token picker, not the property panel).
   const nodeId = selection.bindingNodeId;
 
   return (

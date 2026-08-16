@@ -1,5 +1,5 @@
 /**
- * The minimal facade context the extracted `VariableStore` ops + observers read
+ * The minimal facade context the extracted `TokenStore` ops + observers read
  * from. The facade owns the state; it hands a single `internals` object (an
  * object literal binding its own fields/methods) to every free function.
  *
@@ -20,20 +20,20 @@
 
 import type * as Y from 'yjs';
 import type {
-  MaterializedVariableSet,
-  VariableCollection,
-  VariableMode,
-  VariableStoreOptions,
+  MaterializedTokenSet,
+  ThemeGroup,
+  Theme,
+  TokenStoreOptions,
 } from './types';
 import type { PersistentOrderedMap } from '../collections/PersistentOrderedMap';
 import type { NameOwnershipIndex } from './NameOwnershipIndex';
-import type { VariableDependencyIndex } from './VariableDependencyIndex';
-import type { VariablePreviewStore } from './preview/VariablePreviewStore';
+import type { TokenDependencyIndex } from './VariableDependencyIndex';
+import type { TokenPreviewStore } from './preview/VariablePreviewStore';
 import type { ResolutionCache } from './ResolutionCache';
-import type { VariableStoreChangeInput } from './storeChanges';
-import type { VariableSetState } from './variableSetState';
+import type { TokenStoreChangeInput } from './storeChanges';
+import type { TokenSetState } from './variableSetState';
 
-export interface VariableStoreInternals {
+export interface TokenStoreInternals {
   // --- Y.Doc backing ---
   readonly ydoc: Y.Doc;
   readonly ySets: Y.Map<Y.Map<unknown>>;
@@ -45,22 +45,22 @@ export interface VariableStoreInternals {
 
   // --- collaborators ---
   readonly ownershipIndex: NameOwnershipIndex;
-  readonly dependencyIndex: VariableDependencyIndex;
-  readonly previewStore: VariablePreviewStore;
+  readonly dependencyIndex: TokenDependencyIndex;
+  readonly previewStore: TokenPreviewStore;
   readonly resolutionCache: ResolutionCache;
-  readonly variableIdGenerator: () => string;
-  readonly onVariableStoreWork: VariableStoreOptions['onVariableStoreWork'];
+  readonly tokenIdGenerator: () => string;
+  readonly onTokenStoreWork: TokenStoreOptions['onTokenStoreWork'];
 
   // --- canonical set-state map (mutated in place) ---
-  readonly setStates: Map<string, VariableSetState>;
+  readonly setStates: Map<string, TokenSetState>;
 
   // --- reassignable shadow maps (get/set — the facade owns the field) ---
-  getSetSnapshots(): PersistentOrderedMap<string, MaterializedVariableSet>;
-  setSetSnapshots(next: PersistentOrderedMap<string, MaterializedVariableSet>): void;
-  getModeShadow(): PersistentOrderedMap<string, VariableMode>;
-  setModeShadow(next: PersistentOrderedMap<string, VariableMode>): void;
-  getCollectionShadow(): PersistentOrderedMap<string, VariableCollection>;
-  setCollectionShadow(next: PersistentOrderedMap<string, VariableCollection>): void;
+  getSetSnapshots(): PersistentOrderedMap<string, MaterializedTokenSet>;
+  setSetSnapshots(next: PersistentOrderedMap<string, MaterializedTokenSet>): void;
+  getModeShadow(): PersistentOrderedMap<string, Theme>;
+  setModeShadow(next: PersistentOrderedMap<string, Theme>): void;
+  getCollectionShadow(): PersistentOrderedMap<string, ThemeGroup>;
+  setCollectionShadow(next: PersistentOrderedMap<string, ThemeGroup>): void;
   getActiveModesShadow(): PersistentOrderedMap<string, string>;
   setActiveModesShadow(next: PersistentOrderedMap<string, string>): void;
   clearSetOrderCache(): void;
@@ -70,6 +70,6 @@ export interface VariableStoreInternals {
   setBaseFontSizeValue(value: number): void;
 
   // --- change-batch machinery (facade OWNS the version/pending state) ---
-  bumpAndNotify(input: VariableStoreChangeInput): void;
+  bumpAndNotify(input: TokenStoreChangeInput): void;
   batchNotifications<T>(fn: () => T): T;
 }

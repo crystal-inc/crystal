@@ -26,7 +26,7 @@ import type { ComponentLayerPath } from './scene/componentIdentity';
 import type { SceneGraphLike } from './scene/SceneGraphLike';
 import type { SceneGraphsByPage } from './scene/SceneGraphLike';
 import { hasComponent } from './nodes/guards';
-import { VariableStore } from './variables/VariableStore';
+import { TokenStore } from './variables/VariableStore';
 
 type CreateTestNodeInit = Partial<
   Omit<NodeComponents, 'transform' | 'appearance'>
@@ -169,13 +169,13 @@ export function createTestComponentIndex(
 }
 
 /**
- * Build a standalone `VariableStore` backed by a throwaway Y.Doc. Suited for
- * unit tests that exercise variable semantics without spinning up a
+ * Build a standalone `TokenStore` backed by a throwaway Y.Doc. Suited for
+ * unit tests that exercise token semantics without spinning up a
  * `WorkspaceDoc`.
  */
-export function createStandaloneVariableStore(): VariableStore {
+export function createStandaloneTokenStore(): TokenStore {
   const ydoc = new Y.Doc();
-  return new VariableStore(
+  return new TokenStore(
     ydoc,
     ydoc.getMap<Y.Map<unknown>>('tokenSets'),
     ydoc.getMap<Y.Map<unknown>>('themes'),

@@ -12,17 +12,17 @@ import {
   type WorkspaceDoc,
 } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { Variable, VariableSet } from '@repo/engine/variables';
+import type { Token, TokenSet } from '@repo/engine/variables';
 import { asPureReference } from '@repo/engine/variables';
 import { textSchema } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
-import { addTestSet, setTestVariable } from '../../../_variableTestUtils';
+import { addTestSet, setTestToken } from '../../../_variableTestUtils';
 import {
-  applyVariable,
-  removeVariable,
-  isVariableApplied,
-  canApplyVariable,
+  applyToken,
+  removeToken,
+  isTokenApplied,
+  canApplyToken,
   clearBindingAt,
 } from '@/features/editor/core/operations/values';
 
@@ -30,9 +30,9 @@ import { createTestNode } from '@repo/engine/testing';
 import { compositePropertySourceTargetForToken } from '@repo/engine/tokens';
 
 /**
- * Integration tests for `applyVariable` and friends. Each test boots a
+ * Integration tests for `applyToken` and friends. Each test boots a
  * fresh in-memory `WorkspaceDoc` (no IDB), attaches the scene store shim,
- * adds nodes + variables, then asserts the actual binding entries written
+ * adds nodes + tokens, then asserts the actual binding entries written
  * AND the resolved values landing on the node properties.
  *
  * These are unit tests in the sense that they don't render React or hit
@@ -62,8 +62,8 @@ async function setup() {
   return { doc, graph: page.sceneGraph };
 }
 
-function makeSet(id: string, variables: Record<string, Variable>): VariableSet {
-  return { id, name: id, variables };
+function makeSet(id: string, tokens: Record<string, Token>): TokenSet {
+  return { id, name: id, tokens };
 }
 
 /**
@@ -95,16 +95,16 @@ async function seedTextRun(
   );
 }
 
-async function addVariable(
+async function addToken(
   doc: WorkspaceDoc,
   setId: string,
-  variable: Variable,
+  token: Token,
 ) {
-  await doc.atomic('seed variable', () => {
-    if (!doc.variableStore.getSet(setId)) {
-      addTestSet(doc.variableStore, makeSet(setId, {}));
+  await doc.atomic('seed token', () => {
+    if (!doc.tokenStore.getSet(setId)) {
+      addTestSet(doc.tokenStore, makeSet(setId, {}));
     }
-    setTestVariable(doc.variableStore, setId, variable.name, variable);
+    setTestToken(doc.tokenStore, setId, token.name, token);
   });
 }
 
@@ -112,12 +112,12 @@ async function applyComposite(
   doc: WorkspaceDoc,
   graph: SceneGraph,
   nodeId: string,
-  variable: { readonly name: string; readonly type: Variable['type'] },
+  token: { readonly name: string; readonly type: Token['type'] },
 ): Promise<boolean> {
   const page = doc
     .getPages()
     .find((candidate) => candidate.sceneGraph === graph);
-  const target = compositePropertySourceTargetForToken(variable.type);
+  const target = compositePropertySourceTargetForToken(token.type);
   if (!page || !target) return false;
   const result = await new WorkspaceActionRunner(doc).run(
     'Apply composite Property source',
@@ -126,13 +126,13 @@ async function applyComposite(
         pageId: page.id,
         sceneTarget: { kind: 'node', nodeId },
         bindingTarget: target,
-        authoredSource: `{${variable.name}}`,
+        authoredSource: `{${token.name}}`,
       }),
   );
   return result.ok && result.value.ok;
 }
 
-describe('applyVariable — atomic color → fill paint', () => {
+describe('applyToken — atomic color → fill paint', () => {
   it('binds the fill paint and writes the resolved RGBA', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect', {
@@ -149,18 +149,18 @@ describe('applyVariable — atomic color → fill paint', () => {
       },
     });
     await doc.atomic('add node', () => graph.addNode(node));
-    await addVariable(doc, 'colors', {
+    await addToken(doc, 'colors', {
       name: 'brand.primary',
       type: 'color',
-      value: { type: 'color', source: '#ff0000ff' } as Variable['value'],
+      value: { type: 'color', source: '#ff0000ff' } as Token['value'],
     });
 
     await doc.atomic('apply', () =>
       expect(
-        applyVariable(
+        applyToken(
           node.id,
           { name: 'brand.primary', type: 'color' },
-          { variableStore: doc.variableStore },
+          { tokenStore: doc.tokenStore },
         ),
       ).toBe(true),
     );
@@ -178,7 +178,7 @@ describe('applyVariable — atomic color → fill paint', () => {
     expect(paint).toEqual({ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } });
   });
 
-  it('isVariableApplied / canApplyVariable behave correctly across the apply → remove cycle', async () => {
+  it('isTokenApplied / canApplyToken behave correctly across the apply → remove cycle', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect', {
       fills: {
@@ -194,29 +194,29 @@ describe('applyVariable — atomic color → fill paint', () => {
       },
     });
     await doc.atomic('add node', () => graph.addNode(node));
-    await addVariable(doc, 'colors', {
+    await addToken(doc, 'colors', {
       name: 'c.x',
       type: 'color',
-      value: { type: 'color', source: '#000000ff' } as Variable['value'],
+      value: { type: 'color', source: '#000000ff' } as Token['value'],
     });
     const ref = { name: 'c.x', type: 'color' } as const;
 
-    expect(canApplyVariable(node.id, ref)).toBe(true);
-    expect(isVariableApplied(node.id, ref)).toBe(false);
+    expect(canApplyToken(node.id, ref)).toBe(true);
+    expect(isTokenApplied(node.id, ref)).toBe(false);
 
     await doc.atomic('apply', () =>
-      applyVariable(node.id, ref, { variableStore: doc.variableStore }),
+      applyToken(node.id, ref, { tokenStore: doc.tokenStore }),
     );
-    expect(isVariableApplied(node.id, ref)).toBe(true);
+    expect(isTokenApplied(node.id, ref)).toBe(true);
 
-    await doc.atomic('remove', () => removeVariable(node.id, ref));
-    expect(isVariableApplied(node.id, ref)).toBe(false);
+    await doc.atomic('remove', () => removeToken(node.id, ref));
+    expect(isTokenApplied(node.id, ref)).toBe(false);
     // Binding component is dropped entirely once the last entry goes.
     expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
   });
 });
 
-describe('applyVariable — typography (composite fanout)', () => {
+describe('applyToken — typography (composite fanout)', () => {
   it('binds 8 text fields and writes the resolved sub-values to each', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('text');
@@ -225,7 +225,7 @@ describe('applyVariable — typography (composite fanout)', () => {
     // Seed a text run so addMark has a non-zero range to stamp.
     await seedTextRun(doc, graph, node.id);
 
-    await addVariable(doc, 'typo', {
+    await addToken(doc, 'typo', {
       name: 'typo.heading',
       type: 'typography',
       value: {
@@ -240,7 +240,7 @@ describe('applyVariable — typography (composite fanout)', () => {
           textCase: 'upper',
           textDecoration: 'none',
         },
-      } as Variable['value'],
+      } as Token['value'],
     });
     const ref = { name: 'typo.heading', type: 'typography' } as const;
 
@@ -293,7 +293,7 @@ describe('applyVariable — typography (composite fanout)', () => {
     expect(marksByType.get('fontWeight')?.value).toBe(700);
     // lineHeight + letterSpacing land as tagged-union shapes the renderer's
     // `resolveLineHeight` / `resolveLetterSpacing` expect (`value.unit` !==
-    // undefined). The unit lands as `'px'` even when the variable source was
+    // undefined). The unit lands as `'px'` even when the token source was
     // `'120%'` or `'auto'` because the resolved-value roundtrip narrows
     // dimensions before writeBack sees them; tracked as
     // TODO(typography-tagged-units).
@@ -307,25 +307,25 @@ describe('applyVariable — typography (composite fanout)', () => {
     });
     // textCase mark uses the engine vocabulary — the renderer's `applyTextCase`
     // switch matches `'upper' | 'lower' | 'title' | 'small-caps'`. CSS-style
-    // values from variables would silently fall through the switch.
+    // values from tokens would silently fall through the switch.
     expect(marksByType.get('textCase')?.value).toBe('upper');
     expect(marksByType.get('textDecoration')?.value).toBe('none');
   });
 
-  it('canApplyVariable returns false on non-text nodes', async () => {
+  it('canApplyToken returns false on non-text nodes', async () => {
     const { doc, graph } = await setup();
     const rect = createTestNode('rect');
     await doc.atomic('add node', () => graph.addNode(rect));
     expect(
-      canApplyVariable(rect.id, { name: 'typo.x', type: 'typography' }),
+      canApplyToken(rect.id, { name: 'typo.x', type: 'typography' }),
     ).toBe(false);
   });
 
-  it('removeVariable unbinds every sub-field', async () => {
+  it('removeToken unbinds every sub-field', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('text');
     await doc.atomic('add node', () => graph.addNode(node));
-    await addVariable(doc, 'typo', {
+    await addToken(doc, 'typo', {
       name: 't.x',
       type: 'typography',
       value: {
@@ -337,20 +337,20 @@ describe('applyVariable — typography (composite fanout)', () => {
           lineHeight: '20',
           letterSpacing: '0',
         },
-      } as Variable['value'],
+      } as Token['value'],
     });
     const ref = { name: 't.x', type: 'typography' } as const;
 
     expect(await applyComposite(doc, graph, node.id, ref)).toBe(true);
-    expect(isVariableApplied(node.id, ref)).toBe(true);
+    expect(isTokenApplied(node.id, ref)).toBe(true);
 
-    await doc.atomic('remove', () => removeVariable(node.id, ref));
-    expect(isVariableApplied(node.id, ref)).toBe(false);
+    await doc.atomic('remove', () => removeToken(node.id, ref));
+    expect(isTokenApplied(node.id, ref)).toBe(false);
     expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
   });
 });
 
-describe('applyVariable — border (composite fanout to first stroke)', () => {
+describe('applyToken — border (composite fanout to first stroke)', () => {
   it('binds stroke paint + width and writes resolved values', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect', {
@@ -369,7 +369,7 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
       },
     });
     await doc.atomic('add node', () => graph.addNode(node));
-    await addVariable(doc, 'borders', {
+    await addToken(doc, 'borders', {
       name: 'border.thick',
       type: 'border',
       value: {
@@ -379,7 +379,7 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
           width: '4',
           style: 'solid',
         },
-      } as Variable['value'],
+      } as Token['value'],
     });
 
     expect(
@@ -405,17 +405,17 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
     ).toBe('border.thick');
   });
 
-  it('canApplyVariable returns false on a node with no strokes', async () => {
+  it('canApplyToken returns false on a node with no strokes', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect');
     await doc.atomic('add node', () => graph.addNode(node));
-    expect(canApplyVariable(node.id, { name: 'b', type: 'border' })).toBe(
+    expect(canApplyToken(node.id, { name: 'b', type: 'border' })).toBe(
       false,
     );
   });
 });
 
-describe('applyVariable — boxShadow (composite fanout to first effect)', () => {
+describe('applyToken — boxShadow (composite fanout to first effect)', () => {
   it('binds 5 effect fields and writes resolved sub-values', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect', {
@@ -434,7 +434,7 @@ describe('applyVariable — boxShadow (composite fanout to first effect)', () =>
       },
     });
     await doc.atomic('add node', () => graph.addNode(node));
-    await addVariable(doc, 'shadows', {
+    await addToken(doc, 'shadows', {
       name: 'sh.lg',
       type: 'boxShadow',
       value: {
@@ -447,7 +447,7 @@ describe('applyVariable — boxShadow (composite fanout to first effect)', () =>
           spread: '1',
           color: '#00000066',
         },
-      } as Variable['value'],
+      } as Token['value'],
     });
 
     expect(
@@ -466,7 +466,7 @@ describe('applyVariable — boxShadow (composite fanout to first effect)', () =>
 });
 
 describe('clearBindingAt — atomic single-target detach', () => {
-  it('drops a single binding without needing variable info', async () => {
+  it('drops a single binding without needing token info', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect', {
       fills: {
@@ -482,16 +482,16 @@ describe('clearBindingAt — atomic single-target detach', () => {
       },
     });
     await doc.atomic('add node', () => graph.addNode(node));
-    await addVariable(doc, 'colors', {
+    await addToken(doc, 'colors', {
       name: 'c.x',
       type: 'color',
-      value: { type: 'color', source: '#000000ff' } as Variable['value'],
+      value: { type: 'color', source: '#000000ff' } as Token['value'],
     });
     await doc.atomic('apply', () =>
-      applyVariable(
+      applyToken(
         node.id,
         { name: 'c.x', type: 'color' },
-        { variableStore: doc.variableStore },
+        { tokenStore: doc.tokenStore },
       ),
     );
     expect(

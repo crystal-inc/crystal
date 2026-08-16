@@ -4,7 +4,7 @@
  * When a property field carries both a `nodeId` and a binding `target`, it's
  * "sourceable": `PropertyInput` delegates the value cell + scrub to
  * `SourceablePropertyInput`, so advanced values (math `25+3`, units `1rem`,
- * `{refs}`) work in EVERY numeric/dimension field. The variable picker pill is
+ * `{refs}`) work in EVERY numeric/dimension field. The token picker pill is
  * still owned by `PropertyInput` (rendered into the shared input row via the
  * `affordance` slot) — never double-rendered against the `=` glyph.
  *
@@ -19,7 +19,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
-import { parseVariableId } from '@repo/engine/variables';
+import { parseTokenId } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
@@ -197,16 +197,16 @@ describe('PropertyInput — sourceable delegation', () => {
     expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('50');
   });
 
-  it('a pure-reference binding still shows the variable pill (owned by PropertyInput), no `=` glyph', async () => {
-    const variableId = parseVariableId('var_base');
+  it('a pure-reference binding still shows the token pill (owned by PropertyInput), no `=` glyph', async () => {
+    const tokenId = parseTokenId('var_base');
     const { doc } = await renderWithDoc(<div />, {
       setup: (doc) => {
-        doc.variableStore.addSet({
+        doc.tokenStore.addSet({
           id: 's',
           name: 'Sizing',
-          variables: {
-            [variableId]: {
-              id: variableId,
+          tokens: {
+            [tokenId]: {
+              id: tokenId,
               setId: 's',
               path: 'base',
               name: 'base',
@@ -275,7 +275,7 @@ describe('PropertyInput — sourceable delegation', () => {
     await user.tab();
 
     await waitFor(() => expect(committed).toBe(12));
-    // No variable pill / Braces trigger surfaces without a target.
+    // No token pill / Braces trigger surfaces without a target.
     expect(screen.queryByText('{base}')).toBeNull();
     void doc;
   });

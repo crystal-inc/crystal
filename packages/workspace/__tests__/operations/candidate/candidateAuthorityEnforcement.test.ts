@@ -700,16 +700,16 @@ describe("applyCandidateOperations authority", () => {
   });
 
   it.each([
-    "createVariableSet",
-    "setVariable",
-    "createVariableCollection",
-    "addVariableMode",
-    "setActiveVariableMode",
+    "createTokenSet",
+    "setToken",
+    "createThemeGroup",
+    "addTheme",
+    "setActiveTheme",
   ] as const)(
-    "rejects patch variable authoring kind %s before its body is parsed",
+    "rejects patch token authoring kind %s before its body is parsed",
     async (kind) => {
       const workspace = await WorkspaceTesting.open({
-        workspaceId: `authority-patch-variable-${kind}-${crypto.randomUUID()}`,
+        workspaceId: `authority-patch-token-${kind}-${crypto.randomUUID()}`,
       });
       try {
         const result = await applyCandidateOperations({

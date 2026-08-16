@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
-import { VariableStore } from '../../src/variables/VariableStore';
-import { parseVariableId } from '../../src/variables/identity';
-import type { Variable, VariableId } from '../../src/variables/types';
+import { TokenStore } from '../../src/variables/VariableStore';
+import { parseTokenId } from '../../src/variables/identity';
+import type { Token, TokenId } from '../../src/variables/types';
 
 const ORIGIN = Symbol('test');
 
@@ -13,7 +13,7 @@ function freshStore() {
   const yCollections = ydoc.getMap<Y.Map<unknown>>('themeGroups');
   const yActiveModes = ydoc.getMap<string>('activeThemes');
   const ySetStatuses = ydoc.getMap<string>('tokenSetStatuses');
-  const store = new VariableStore(
+  const store = new TokenStore(
     ydoc,
     ySets,
     yModes,
@@ -25,42 +25,42 @@ function freshStore() {
   return { ydoc, store, yActiveModes, ySetStatuses };
 }
 
-function putVariable(
-  store: VariableStore,
+function putToken(
+  store: TokenStore,
   setId: string,
   rawId: string,
   path: string,
-  variable: Variable,
-): VariableId {
-  const variableId = parseVariableId(rawId);
-  store.setVariable(setId, variableId, {
-    ...variable,
-    id: variableId,
+  token: Token,
+): TokenId {
+  const tokenId = parseTokenId(rawId);
+  store.setToken(setId, tokenId, {
+    ...token,
+    id: tokenId,
     setId,
     path,
     name: path,
   });
-  return variableId;
+  return tokenId;
 }
 
-describe('VariableStore', () => {
+describe('TokenStore', () => {
   describe('sets CRUD', () => {
     it('addSet → getSet round-trip', () => {
       const { store } = freshStore();
-      store.addSet({ id: 's1', name: 'Base', variables: {} });
+      store.addSet({ id: 's1', name: 'Base', tokens: {} });
       expect(store.getSet('s1')?.name).toBe('Base');
     });
 
     it('updateSet renames', () => {
       const { store } = freshStore();
-      store.addSet({ id: 's1', name: 'Base', variables: {} });
+      store.addSet({ id: 's1', name: 'Base', tokens: {} });
       store.updateSet('s1', { name: 'Renamed' });
       expect(store.getSet('s1')?.name).toBe('Renamed');
     });
 
     it('removeSet drops from shadow and clears its status', () => {
       const { store, ySetStatuses } = freshStore();
-      store.addSet({ id: 's1', name: 'Base', variables: {} });
+      store.addSet({ id: 's1', name: 'Base', tokens: {} });
       store.setTokenSetStatus('s1', 'reference-only');
       expect(ySetStatuses.get('s1')).toBe('reference-only');
       store.removeSet('s1');
@@ -70,138 +70,138 @@ describe('VariableStore', () => {
 
     it('getSetOrder returns fractional-sorted ids', () => {
       const { store } = freshStore();
-      store.addSet({ id: 'a', name: 'A', variables: {} });
-      store.addSet({ id: 'b', name: 'B', variables: {} });
-      store.addSet({ id: 'c', name: 'C', variables: {} });
+      store.addSet({ id: 'a', name: 'A', tokens: {} });
+      store.addSet({ id: 'b', name: 'B', tokens: {} });
+      store.addSet({ id: 'c', name: 'C', tokens: {} });
       expect(store.getSetOrder()).toEqual(['a', 'b', 'c']);
     });
   });
 
-  describe('variables CRUD', () => {
-    it('setVariable → getVariable round-trip', () => {
+  describe('tokens CRUD', () => {
+    it('setToken → getToken round-trip', () => {
       const { store } = freshStore();
-      store.addSet({ id: 's', name: 'S', variables: {} });
-      const variableId = putVariable(store, 's', 'var-primary', 'color.primary', {
+      store.addSet({ id: 's', name: 'S', tokens: {} });
+      const tokenId = putToken(store, 's', 'var-primary', 'color.primary', {
         name: 'color.primary',
         type: 'color',
         value: { type: 'color', source: '#ff0000' },
       });
-      const v = store.getVariable(variableId);
+      const v = store.getToken(tokenId);
       expect(v?.type).toBe('color');
     });
 
-    it('renameVariable moves the entry', () => {
+    it('renameToken moves the entry', () => {
       const { store } = freshStore();
-      store.addSet({ id: 's', name: 'S', variables: {} });
-      const variableId = putVariable(store, 's', 'var-number', 'old.path', {
+      store.addSet({ id: 's', name: 'S', tokens: {} });
+      const tokenId = putToken(store, 's', 'var-number', 'old.path', {
         name: 'old.path',
         type: 'number',
         value: { type: 'number', source: '10' },
       });
-      const r = store.renameVariable(variableId, 'old.path', 'new.path');
+      const r = store.renameToken(tokenId, 'old.path', 'new.path');
       expect(r).toEqual({ ok: true });
-      expect(store.getVariable(variableId)?.path).toBe('new.path');
-      expect(store.getVariable(variableId)?.type).toBe('number');
+      expect(store.getToken(tokenId)?.path).toBe('new.path');
+      expect(store.getToken(tokenId)?.type).toBe('number');
     });
 
-    it('renameVariable rejects a stale expected path', () => {
+    it('renameToken rejects a stale expected path', () => {
       const { store } = freshStore();
-      store.addSet({ id: 's', name: 'S', variables: {} });
+      store.addSet({ id: 's', name: 'S', tokens: {} });
       const v = {
         name: 'x',
         type: 'number' as const,
         value: { type: 'number' as const, source: '1' },
       };
-      const variableId = putVariable(store, 's', 'var-a', 'a', v);
-      const r = store.renameVariable(variableId, 'stale', 'b');
+      const tokenId = putToken(store, 's', 'var-a', 'a', v);
+      const r = store.renameToken(tokenId, 'stale', 'b');
       expect(r).toEqual({ ok: false, reason: 'StaleSource' });
-      expect(store.getVariable(variableId)?.path).toBe('a');
+      expect(store.getToken(tokenId)?.path).toBe('a');
     });
 
     it('batch rename preflights every destination and changes nothing on conflict', () => {
       const { store } = freshStore();
-      store.addSet({ id: 's', name: 'S', variables: {} });
+      store.addSet({ id: 's', name: 'S', tokens: {} });
       const v = {
         name: 'x',
         type: 'number' as const,
         value: { type: 'number' as const, source: '1' },
       };
-      const a = putVariable(store, 's', 'var-a', 'group.a', v);
-      const b = putVariable(store, 's', 'var-b', 'group.b', v);
-      putVariable(store, 's', 'var-conflict', 'next.b', v);
+      const a = putToken(store, 's', 'var-a', 'group.a', v);
+      const b = putToken(store, 's', 'var-b', 'group.b', v);
+      putToken(store, 's', 'var-conflict', 'next.b', v);
 
-      const result = store.renameVariablesBatch('s', [
-        { variableId: a, expectedPath: 'group.a', newPath: 'next.a' },
-        { variableId: b, expectedPath: 'group.b', newPath: 'next.b' },
+      const result = store.renameTokensBatch('s', [
+        { tokenId: a, expectedPath: 'group.a', newPath: 'next.a' },
+        { tokenId: b, expectedPath: 'group.b', newPath: 'next.b' },
       ]);
 
       expect(result.ok).toBe(false);
-      expect(store.getVariable(a)?.path).toBe('group.a');
-      expect(store.getVariable(b)?.path).toBe('group.b');
+      expect(store.getToken(a)?.path).toBe('group.a');
+      expect(store.getToken(b)?.path).toBe('group.b');
     });
 
     it('batch rename permits destinations vacated by the same complete plan', () => {
       const { store } = freshStore();
-      store.addSet({ id: 's', name: 'S', variables: {} });
+      store.addSet({ id: 's', name: 'S', tokens: {} });
       const v = {
         name: 'x',
         type: 'number' as const,
         value: { type: 'number' as const, source: '1' },
       };
-      const a = putVariable(store, 's', 'var-a', 'a', v);
-      const b = putVariable(store, 's', 'var-b', 'b', v);
+      const a = putToken(store, 's', 'var-a', 'a', v);
+      const b = putToken(store, 's', 'var-b', 'b', v);
 
       expect(
-        store.renameVariablesBatch('s', [
-          { variableId: a, expectedPath: 'a', newPath: 'b' },
-          { variableId: b, expectedPath: 'b', newPath: 'a' },
+        store.renameTokensBatch('s', [
+          { tokenId: a, expectedPath: 'a', newPath: 'b' },
+          { tokenId: b, expectedPath: 'b', newPath: 'a' },
         ]),
       ).toEqual({ ok: true });
-      expect(store.getVariable(a)?.path).toBe('b');
-      expect(store.getVariable(b)?.path).toBe('a');
+      expect(store.getToken(a)?.path).toBe('b');
+      expect(store.getToken(b)?.path).toBe('a');
     });
   });
 
   describe('modes + collections', () => {
-    it('addVariableMode + getVariableMode', () => {
+    it('addTheme + getTheme', () => {
       const { store } = freshStore();
-      store.addVariableMode({
+      store.addTheme({
         id: 'm1',
         name: 'Dark',
         groupId: 'Color',
         sets: [],
       });
-      expect(store.getVariableMode('m1')?.name).toBe('Dark');
+      expect(store.getTheme('m1')?.name).toBe('Dark');
     });
 
-    it('addVariableCollection + getVariableCollection', () => {
+    it('addThemeGroup + getThemeGroup', () => {
       const { store } = freshStore();
-      store.addVariableCollection({ id: 'c1', name: 'Color', modeIds: ['m1'] });
-      expect(store.getVariableCollection('c1')?.modeIds).toEqual(['m1']);
+      store.addThemeGroup({ id: 'c1', name: 'Color', themeIds: ['m1'] });
+      expect(store.getThemeGroup('c1')?.themeIds).toEqual(['m1']);
     });
 
-    it('removeVariableCollection also clears its active mode entry', () => {
+    it('removeThemeGroup also clears its active mode entry', () => {
       const { store, yActiveModes } = freshStore();
-      store.addVariableCollection({ id: 'c1', name: 'Color', modeIds: ['m1'] });
-      store.addVariableMode({
+      store.addThemeGroup({ id: 'c1', name: 'Color', themeIds: ['m1'] });
+      store.addTheme({
         id: 'm1',
         name: 'Dark',
         groupId: 'Color',
         sets: [],
       });
-      store.setActiveVariableMode('c1', 'm1');
+      store.setActiveTheme('c1', 'm1');
       expect(yActiveModes.get('c1')).toBe('m1');
-      store.removeVariableCollection('c1');
+      store.removeThemeGroup('c1');
       expect(yActiveModes.get('c1')).toBeUndefined();
     });
   });
 
   describe('active modes + derived statuses', () => {
-    it('setActiveVariableMode writes to Y.Doc and derives statuses without replacing manual fallback', () => {
+    it('setActiveTheme writes to Y.Doc and derives statuses without replacing manual fallback', () => {
       const { store, yActiveModes, ySetStatuses } = freshStore();
-      store.addSet({ id: 'base', name: 'Base', variables: {} });
-      store.addSet({ id: 'dark', name: 'Dark', variables: {} });
-      store.addVariableMode({
+      store.addSet({ id: 'base', name: 'Base', tokens: {} });
+      store.addSet({ id: 'dark', name: 'Dark', tokens: {} });
+      store.addTheme({
         id: 'light-mode',
         name: 'Light',
         groupId: 'Color',
@@ -210,30 +210,30 @@ describe('VariableStore', () => {
           { setId: 'dark', status: 'disabled' },
         ],
       });
-      store.addVariableCollection({
+      store.addThemeGroup({
         id: 'col',
         name: 'Color',
-        modeIds: ['light-mode'],
+        themeIds: ['light-mode'],
       });
-      store.setActiveVariableMode('col', 'light-mode');
+      store.setActiveTheme('col', 'light-mode');
       expect(yActiveModes.get('col')).toBe('light-mode');
       expect(store.getTokenSetStatus('base')).toBe('enabled');
       expect(store.getTokenSetStatus('dark')).toBe('disabled');
       expect(ySetStatuses.size).toBe(0);
     });
 
-    it('clearAllActiveVariableModes restores manual statuses', () => {
+    it('clearAllActiveThemes restores manual statuses', () => {
       const { store, yActiveModes } = freshStore();
-      store.addSet({ id: 'base', name: 'Base', variables: {} });
-      store.addVariableMode({
+      store.addSet({ id: 'base', name: 'Base', tokens: {} });
+      store.addTheme({
         id: 'm',
         name: 'M',
         groupId: 'Color',
         sets: [{ setId: 'base', status: 'enabled' }],
       });
-      store.addVariableCollection({ id: 'c', name: 'Color', modeIds: ['m'] });
-      store.setActiveVariableMode('c', 'm');
-      store.clearAllActiveVariableModes();
+      store.addThemeGroup({ id: 'c', name: 'Color', themeIds: ['m'] });
+      store.setActiveTheme('c', 'm');
+      store.clearAllActiveThemes();
       expect(yActiveModes.size).toBe(0);
       // The implicit manual status for a Set with no row is enabled.
       expect(store.getTokenSetStatus('base')).toBe('enabled');
@@ -241,15 +241,15 @@ describe('VariableStore', () => {
 
     it('setTokenSetStatus (manual override) clears active modes', () => {
       const { store, yActiveModes } = freshStore();
-      store.addSet({ id: 's', name: 'S', variables: {} });
-      store.addVariableMode({
+      store.addSet({ id: 's', name: 'S', tokens: {} });
+      store.addTheme({
         id: 'm',
         name: 'M',
         groupId: 'G',
         sets: [{ setId: 's', status: 'enabled' }],
       });
-      store.addVariableCollection({ id: 'c', name: 'C', modeIds: ['m'] });
-      store.setActiveVariableMode('c', 'm');
+      store.addThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
+      store.setActiveTheme('c', 'm');
       expect(yActiveModes.size).toBe(1);
       store.setTokenSetStatus('s', 'reference-only');
       expect(yActiveModes.size).toBe(0);
@@ -265,18 +265,18 @@ describe('VariableStore', () => {
      */
     it('addSet seeds a status WITHOUT clearing active modes', () => {
       const { store, yActiveModes, ySetStatuses } = freshStore();
-      store.addSet({ id: 's', name: 'S', variables: {} });
-      store.addVariableMode({
+      store.addSet({ id: 's', name: 'S', tokens: {} });
+      store.addTheme({
         id: 'm',
         name: 'M',
         groupId: 'G',
         sets: [{ setId: 's', status: 'enabled' }],
       });
-      store.addVariableCollection({ id: 'c', name: 'C', modeIds: ['m'] });
-      store.setActiveVariableMode('c', 'm');
+      store.addThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
+      store.setActiveTheme('c', 'm');
       expect(yActiveModes.size).toBe(1);
 
-      store.addSet({ id: 'copy', name: 'Copy', variables: {} }, { status: 'reference-only' });
+      store.addSet({ id: 'copy', name: 'Copy', tokens: {} }, { status: 'reference-only' });
 
       expect(yActiveModes.size).toBe(1);
       expect(ySetStatuses.get('copy')).toBeDefined();
@@ -288,7 +288,7 @@ describe('VariableStore', () => {
 
     it('addSet without a status writes no status row at all', () => {
       const { store, ySetStatuses } = freshStore();
-      store.addSet({ id: 's', name: 'S', variables: {} });
+      store.addSet({ id: 's', name: 'S', tokens: {} });
 
       expect(ySetStatuses.get('s')).toBeUndefined();
       expect(store.getManualTokenSetStatus('s')).toBe('enabled');
@@ -303,18 +303,18 @@ describe('VariableStore', () => {
      */
     it('addSet ignores a status option for a Set that already exists', () => {
       const { store, yActiveModes, ySetStatuses } = freshStore();
-      store.addSet({ id: 's', name: 'S', variables: {} });
-      store.addVariableMode({
+      store.addSet({ id: 's', name: 'S', tokens: {} });
+      store.addTheme({
         id: 'm',
         name: 'M',
         groupId: 'G',
         sets: [{ setId: 's', status: 'enabled' }],
       });
-      store.addVariableCollection({ id: 'c', name: 'C', modeIds: ['m'] });
-      store.setActiveVariableMode('c', 'm');
+      store.addThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
+      store.setActiveTheme('c', 'm');
 
       const result = store.addSet(
-        { id: 's', name: 'Renamed', variables: {} },
+        { id: 's', name: 'Renamed', tokens: {} },
         { status: 'disabled' },
       );
 
@@ -328,20 +328,20 @@ describe('VariableStore', () => {
     it('getContextWithOverrides substitutes per-collection mode for status derivation', () => {
       const { store } = freshStore();
       // Two sets: one per mode.
-      store.addSet({ id: 'light-set', name: 'Light', variables: {} });
-      store.addSet({ id: 'dark-set', name: 'Dark', variables: {} });
-      putVariable(store, 'light-set', 'var-light-bg', 'bg', {
+      store.addSet({ id: 'light-set', name: 'Light', tokens: {} });
+      store.addSet({ id: 'dark-set', name: 'Dark', tokens: {} });
+      putToken(store, 'light-set', 'var-light-bg', 'bg', {
         name: 'bg',
         type: 'color',
         value: { type: 'color', source: '#ffffff' },
       });
-      putVariable(store, 'dark-set', 'var-dark-bg', 'bg', {
+      putToken(store, 'dark-set', 'var-dark-bg', 'bg', {
         name: 'bg',
         type: 'color',
         value: { type: 'color', source: '#000000' },
       });
       // Two modes: Light enables light-set, Dark enables dark-set.
-      store.addVariableMode({
+      store.addTheme({
         id: 'light',
         name: 'Light',
         groupId: 'Color',
@@ -350,7 +350,7 @@ describe('VariableStore', () => {
           { setId: 'dark-set', status: 'disabled' },
         ],
       });
-      store.addVariableMode({
+      store.addTheme({
         id: 'dark',
         name: 'Dark',
         groupId: 'Color',
@@ -359,12 +359,12 @@ describe('VariableStore', () => {
           { setId: 'light-set', status: 'disabled' },
         ],
       });
-      store.addVariableCollection({
+      store.addThemeGroup({
         id: 'col',
         name: 'Color',
-        modeIds: ['light', 'dark'],
+        themeIds: ['light', 'dark'],
       });
-      store.setActiveVariableMode('col', 'light');
+      store.setActiveTheme('col', 'light');
 
       // Global: Light is active, light-set 'bg' resolves white.
       expect(store.resolve('bg')).toMatchObject({ kind: 'Resolved', value: { r: 1 } });
@@ -380,8 +380,8 @@ describe('VariableStore', () => {
 
     it('flatContext reflects enabled sets', () => {
       const { store } = freshStore();
-      store.addSet({ id: 's', name: 'S', variables: {} });
-      putVariable(store, 's', 'var-a', 'a', {
+      store.addSet({ id: 's', name: 'S', tokens: {} });
+      putToken(store, 's', 'var-a', 'a', {
         name: 'a',
         type: 'number',
         value: { type: 'number', source: '5' },
@@ -397,7 +397,7 @@ describe('VariableStore', () => {
       const { store } = freshStore();
       const cb = vi.fn();
       store.subscribe(cb);
-      store.addSet({ id: 's', name: 'S', variables: {} });
+      store.addSet({ id: 's', name: 'S', tokens: {} });
       expect(cb).toHaveBeenCalled();
     });
 
@@ -405,15 +405,15 @@ describe('VariableStore', () => {
       const { store } = freshStore();
       const cb = vi.fn();
       store.subscribe(cb);
-      store.addVariableCollection({ id: 'c', name: 'C', modeIds: ['m'] });
-      store.addVariableMode({
+      store.addThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
+      store.addTheme({
         id: 'm',
         name: 'M',
         groupId: 'G',
         sets: [],
       });
       cb.mockClear();
-      store.setActiveVariableMode('c', 'm');
+      store.setActiveTheme('c', 'm');
       expect(cb).toHaveBeenCalled();
     });
   });

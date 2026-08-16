@@ -5,8 +5,8 @@ import { rgbaToCss, cssToRgba, rgbaToHex8, BLACK } from '@repo/paint';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { ReferenceInput } from '@/features/editor/ui/values/ReferenceInput';
 import {
-  VariableInput,
-  VariableSelect,
+  TokenInput,
+  TokenSelect,
 } from '@/features/editor/ui/values/VariableInput';
 import {
   compositeFieldControl,
@@ -94,7 +94,7 @@ function renderControl({
   switch (control.kind) {
     case 'select':
       return (
-        <VariableSelect
+        <TokenSelect
           id={id}
           className={fieldClass}
           value={source}
@@ -109,7 +109,7 @@ function renderControl({
               {option}
             </option>
           ))}
-        </VariableSelect>
+        </TokenSelect>
       );
 
     case 'color':
@@ -130,7 +130,7 @@ function renderControl({
 
     case 'number':
       return (
-        <VariableInput
+        <TokenInput
           id={id}
           className={fieldClass}
           inputMode='decimal'
@@ -141,7 +141,7 @@ function renderControl({
 
     case 'text':
       return (
-        <VariableInput
+        <TokenInput
           id={id}
           className={fieldClass}
           value={source}
@@ -197,7 +197,7 @@ function ColorFieldInput({
         className='w-5 h-5 rounded border border-[var(--panel-separator)] shrink-0'
         style={{ backgroundColor: rgbaToCss(rgba) }}
       />
-      <VariableInput
+      <TokenInput
         id={id}
         className={fieldClass}
         aria-invalid={error !== null || undefined}

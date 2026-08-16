@@ -1,132 +1,132 @@
 /**
- * Read-projection + pure-derive helpers for `VariableStore`. Free functions over
- * `VariableStoreInternals` that answer variable-location / path / conflict
+ * Read-projection + pure-derive helpers for `TokenStore`. Free functions over
+ * `TokenStoreInternals` that answer token-location / path / conflict
  * queries off the ownership index + set-state shadow, read a set's status, and
- * allocate/choose variable identities. No Y.Doc mutation. Consumed by the facade
+ * allocate/choose token identities. No Y.Doc mutation. Consumed by the facade
  * (thin public delegators) AND by the CRUD ops. Moved from the facade unchanged.
  */
 
-import { compareCodeUnits, type VariableNameConflictState } from './conflicts';
+import { compareCodeUnits, type TokenNameConflictState } from './conflicts';
 import type {
-  MaterializedVariable,
+  MaterializedToken,
   TokenSetStatus,
-  VariableId,
-  VariableIdentityPolicy,
-  VariableLocation,
-  VariableLocationResult,
-  VariablePathResult,
+  TokenId,
+  TokenIdentityPolicy,
+  TokenLocation,
+  TokenLocationResult,
+  TokenPathResult,
 } from './types';
-import { VariableDataValidationError } from './validation';
-import { allocateVariableIds } from './identity';
-import { SET_VARIABLES } from './keys';
+import { TokenDataValidationError } from './validation';
+import { allocateTokenIds } from './identity';
+import { SET_TOKENS } from './keys';
 import { isTokenSetStatus } from './preparedEntities';
 import type * as Y from 'yjs';
-import type { VariableStoreInternals } from './variableStoreInternals';
+import type { TokenStoreInternals } from './variableStoreInternals';
 import { deriveActiveThemeSetStatuses } from './themeStatus';
 
-export function getVariableLocation(
-  internals: VariableStoreInternals,
-  variableId: VariableId,
-): VariableLocationResult {
-  const locations = internals.ownershipIndex.getLocations(variableId);
-  if (locations.length === 0) return Object.freeze({ kind: 'Missing', variableId });
+export function getTokenLocation(
+  internals: TokenStoreInternals,
+  tokenId: TokenId,
+): TokenLocationResult {
+  const locations = internals.ownershipIndex.getLocations(tokenId);
+  if (locations.length === 0) return Object.freeze({ kind: 'Missing', tokenId });
   if (locations.length === 1) {
     return Object.freeze({
       kind: 'Found',
-      variableId,
+      tokenId,
       location: locations[0]!,
     });
   }
   return Object.freeze({
-    kind: 'VariableLocationConflict',
-    variableId,
+    kind: 'TokenLocationConflict',
+    tokenId,
     locations,
   });
 }
 
-export function getVariableLocationConflicts(
-  internals: VariableStoreInternals,
-): readonly Extract<VariableLocationResult, { readonly kind: 'VariableLocationConflict' }>[] {
+export function getTokenLocationConflicts(
+  internals: TokenStoreInternals,
+): readonly Extract<TokenLocationResult, { readonly kind: 'TokenLocationConflict' }>[] {
   const conflicts: Extract<
-    VariableLocationResult,
-    { readonly kind: 'VariableLocationConflict' }
+    TokenLocationResult,
+    { readonly kind: 'TokenLocationConflict' }
   >[] = [];
-  for (const variableId of [...internals.ownershipIndex.variableIds()].sort(compareCodeUnits)) {
-    const result = getVariableLocation(internals, variableId);
-    if (result.kind === 'VariableLocationConflict') conflicts.push(result);
+  for (const tokenId of [...internals.ownershipIndex.tokenIds()].sort(compareCodeUnits)) {
+    const result = getTokenLocation(internals, tokenId);
+    if (result.kind === 'TokenLocationConflict') conflicts.push(result);
   }
   return Object.freeze(conflicts);
 }
 
-export function getVariableAtPath(
-  internals: VariableStoreInternals,
+export function getTokenAtPath(
+  internals: TokenStoreInternals,
   setId: string,
   path: string,
-): VariablePathResult {
-  const variableIds = internals.ownershipIndex.getPathOwners(setId, path);
-  if (variableIds.length === 0) return Object.freeze({ kind: 'Missing', setId, path });
-  if (variableIds.length === 1) {
-    const variableId = variableIds[0];
-    if (variableId) return Object.freeze({ kind: 'Found', setId, path, variableId });
+): TokenPathResult {
+  const tokenIds = internals.ownershipIndex.getPathOwners(setId, path);
+  if (tokenIds.length === 0) return Object.freeze({ kind: 'Missing', setId, path });
+  if (tokenIds.length === 1) {
+    const tokenId = tokenIds[0];
+    if (tokenId) return Object.freeze({ kind: 'Found', setId, path, tokenId });
   }
   return Object.freeze({
-    kind: 'VariableNameConflict',
+    kind: 'TokenNameConflict',
     setId,
     path,
-    conflictingIds: variableIds,
+    conflictingIds: tokenIds,
   });
 }
 
-export function getVariableNameConflicts(
-  internals: VariableStoreInternals,
-): readonly Extract<VariablePathResult, { readonly kind: 'VariableNameConflict' }>[] {
-  const conflicts: Extract<VariablePathResult, { readonly kind: 'VariableNameConflict' }>[] = [];
+export function getTokenNameConflicts(
+  internals: TokenStoreInternals,
+): readonly Extract<TokenPathResult, { readonly kind: 'TokenNameConflict' }>[] {
+  const conflicts: Extract<TokenPathResult, { readonly kind: 'TokenNameConflict' }>[] = [];
   for (const setId of [...internals.ownershipIndex.getPathIndex().keys()].sort(compareCodeUnits)) {
     const paths = internals.ownershipIndex.getPathIndex().get(setId);
     if (!paths) continue;
     for (const path of [...paths.keys()].sort(compareCodeUnits)) {
-      const result = getVariableAtPath(internals, setId, path);
-      if (result.kind === 'VariableNameConflict') conflicts.push(result);
+      const result = getTokenAtPath(internals, setId, path);
+      if (result.kind === 'TokenNameConflict') conflicts.push(result);
     }
   }
   return Object.freeze(conflicts);
 }
 
 export function getNameConflicts(
-  internals: VariableStoreInternals,
-): readonly VariableNameConflictState[] {
+  internals: TokenStoreInternals,
+): readonly TokenNameConflictState[] {
   return internals.ownershipIndex.getConflicts();
 }
 
-export function getVariableLocationIndex(
-  internals: VariableStoreInternals,
-): ReadonlyMap<VariableId, readonly VariableLocation[]> {
+export function getTokenLocationIndex(
+  internals: TokenStoreInternals,
+): ReadonlyMap<TokenId, readonly TokenLocation[]> {
   return internals.ownershipIndex.getLocationIndex();
 }
 
-export function getVariablePathIndex(
-  internals: VariableStoreInternals,
-): ReadonlyMap<string, ReadonlyMap<string, readonly VariableId[]>> {
+export function getTokenPathIndex(
+  internals: TokenStoreInternals,
+): ReadonlyMap<string, ReadonlyMap<string, readonly TokenId[]>> {
   return internals.ownershipIndex.getPathIndex();
 }
 
-export function getVariable(
-  internals: VariableStoreInternals,
-  variableId: VariableId,
-): MaterializedVariable | undefined {
-  const location = getVariableLocation(internals, variableId);
+export function getToken(
+  internals: TokenStoreInternals,
+  tokenId: TokenId,
+): MaterializedToken | undefined {
+  const location = getTokenLocation(internals, tokenId);
   if (location.kind !== 'Found') return undefined;
-  return internals.setStates.get(location.location.setId)?.variables.get(variableId);
+  return internals.setStates.get(location.location.setId)?.tokens.get(tokenId);
 }
 
-export function getVariableYMap(
-  internals: VariableStoreInternals,
+export function getTokenYMap(
+  internals: TokenStoreInternals,
   setId: string,
 ): Y.Map<Y.Map<unknown>> | undefined {
-  return internals.ySets.get(setId)?.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
+  return internals.ySets.get(setId)?.get(SET_TOKENS) as Y.Map<Y.Map<unknown>> | undefined;
 }
 
-export function getTokenSetStatus(internals: VariableStoreInternals, id: string): TokenSetStatus {
+export function getTokenSetStatus(internals: TokenStoreInternals, id: string): TokenSetStatus {
   const themed = deriveActiveThemeSetStatuses(
     internals.setStates.keys(),
     internals.getActiveModesShadow().entries(),
@@ -138,13 +138,13 @@ export function getTokenSetStatus(internals: VariableStoreInternals, id: string)
 }
 
 export function getManualTokenSetStatus(
-  internals: VariableStoreInternals,
+  internals: TokenStoreInternals,
   id: string,
 ): TokenSetStatus {
   const status = internals.ySetStatuses.get(id);
   if (status === undefined) return 'enabled';
   if (!isTokenSetStatus(status)) {
-    throw new VariableDataValidationError({
+    throw new TokenDataValidationError({
       reason: 'InvalidRelation',
       field: 'setStatuses.status',
       value: String(status),
@@ -153,21 +153,21 @@ export function getManualTokenSetStatus(
   return status;
 }
 
-export function allocateVariableIdentities(
-  internals: VariableStoreInternals,
+export function allocateTokenIdentities(
+  internals: TokenStoreInternals,
   count: number,
-): readonly VariableId[] {
-  return allocateVariableIds(
+): readonly TokenId[] {
+  return allocateTokenIds(
     count,
-    internals.ownershipIndex.variableIds(),
-    internals.variableIdGenerator,
+    internals.ownershipIndex.tokenIds(),
+    internals.tokenIdGenerator,
   );
 }
 
-export function chooseVariableIdentity(
-  internals: VariableStoreInternals,
-  variableId: VariableId,
-  policy: VariableIdentityPolicy,
-): VariableId {
-  return policy === 'preserve' ? variableId : allocateVariableIdentities(internals, 1)[0]!;
+export function chooseTokenIdentity(
+  internals: TokenStoreInternals,
+  tokenId: TokenId,
+  policy: TokenIdentityPolicy,
+): TokenId {
+  return policy === 'preserve' ? tokenId : allocateTokenIdentities(internals, 1)[0]!;
 }

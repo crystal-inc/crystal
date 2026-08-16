@@ -3,17 +3,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { Variable } from '@repo/engine/variables';
+import type { Token } from '@repo/engine/variables';
 import { asPureReference } from '@repo/engine/variables';
 import { createNode } from '@repo/engine/nodes';
 import { createDefaultStroke } from '@repo/paint';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
-import { applyVariable, removeVariable, isVariableApplied } from '@/features/editor/core/operations/values/apply';
-import { setTestVariable } from '../../../_variableTestUtils';
+import { applyToken, removeToken, isTokenApplied } from '@/features/editor/core/operations/values/apply';
+import { setTestToken } from '../../../_variableTestUtils';
 
 /**
- * Integration test for the FLAGGED edge: binding a `borderWidth` variable to a
+ * Integration test for the FLAGGED edge: binding a `borderWidth` token to a
  * node with ≥2 UNSTAMPED strokes must fan out through the product apply path
  * (`apply.ts` → writeValueSourceEntries + a per-target resolveAndWriteSource
  * loop) and bind EACH stroke DISTINCTLY, writing the resolved width to BOTH.
@@ -43,7 +43,7 @@ async function setup(): Promise<{ doc: WorkspaceDoc; graph: SceneGraph }> {
   return { doc, graph: page.sceneGraph };
 }
 
-describe('applyVariable — borderWidth fan-out over 2 UNSTAMPED strokes', () => {
+describe('applyToken — borderWidth fan-out over 2 UNSTAMPED strokes', () => {
   it('binds each stroke distinctly and writes the resolved width to BOTH', async () => {
     const { doc, graph } = await setup();
     // Two strokes with NO referenceId (fresh strokes, widths 1 and 3).
@@ -54,16 +54,16 @@ describe('applyVariable — borderWidth fan-out over 2 UNSTAMPED strokes', () =>
     await doc.atomic('add node', () => graph.addNode(node));
 
     await doc.atomic('seed var', () => {
-      doc.variableStore.addSet({ id: 'b', name: 'b', variables: {} });
-      setTestVariable(doc.variableStore, 'b', 'border.w', {
+      doc.tokenStore.addSet({ id: 'b', name: 'b', tokens: {} });
+      setTestToken(doc.tokenStore, 'b', 'border.w', {
         name: 'border.w',
         type: 'borderWidth',
-        value: { type: 'borderWidth', source: '5' } as Variable['value'],
+        value: { type: 'borderWidth', source: '5' } as Token['value'],
       });
     });
 
     await doc.atomic('bind', () =>
-      expect(applyVariable(node.id, { name: 'border.w', type: 'borderWidth' }, { variableStore: doc.variableStore })).toBe(
+      expect(applyToken(node.id, { name: 'border.w', type: 'borderWidth' }, { tokenStore: doc.tokenStore })).toBe(
         true,
       ),
     );
@@ -86,10 +86,10 @@ describe('applyVariable — borderWidth fan-out over 2 UNSTAMPED strokes', () =>
     expect(asPureReference(sources[`stroke:${ref1}:width`]?.source ?? '')).toBe('border.w');
 
     // Toggle predicate sees BOTH slots bound → "applied".
-    expect(isVariableApplied(node.id, { name: 'border.w', type: 'borderWidth' })).toBe(true);
+    expect(isTokenApplied(node.id, { name: 'border.w', type: 'borderWidth' })).toBe(true);
   });
 
-  it('removeVariable clears EVERY stroke binding, not just the first', async () => {
+  it('removeToken clears EVERY stroke binding, not just the first', async () => {
     const { doc, graph } = await setup();
     const node = createNode('rect', {
       transform: { width: 100 , x: 0, y: 0, height: 100, rotation: 0 },
@@ -97,21 +97,21 @@ describe('applyVariable — borderWidth fan-out over 2 UNSTAMPED strokes', () =>
     });
     await doc.atomic('add node', () => graph.addNode(node));
     await doc.atomic('seed var', () => {
-      doc.variableStore.addSet({ id: 'b', name: 'b', variables: {} });
-      setTestVariable(doc.variableStore, 'b', 'border.w', {
+      doc.tokenStore.addSet({ id: 'b', name: 'b', tokens: {} });
+      setTestToken(doc.tokenStore, 'b', 'border.w', {
         name: 'border.w',
         type: 'borderWidth',
-        value: { type: 'borderWidth', source: '5' } as Variable['value'],
+        value: { type: 'borderWidth', source: '5' } as Token['value'],
       });
     });
     const ref = { name: 'border.w', type: 'borderWidth' } as const;
 
-    await doc.atomic('bind', () => applyVariable(node.id, ref, { variableStore: doc.variableStore }));
-    expect(isVariableApplied(node.id, ref)).toBe(true);
+    await doc.atomic('bind', () => applyToken(node.id, ref, { tokenStore: doc.tokenStore }));
+    expect(isTokenApplied(node.id, ref)).toBe(true);
 
-    await doc.atomic('unbind', () => removeVariable(node.id, ref));
+    await doc.atomic('unbind', () => removeToken(node.id, ref));
     // Every stroke binding cleared; the component drops entirely.
-    expect(isVariableApplied(node.id, ref)).toBe(false);
+    expect(isTokenApplied(node.id, ref)).toBe(false);
     expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
   });
 });

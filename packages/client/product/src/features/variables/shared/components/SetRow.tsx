@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { GripVertical } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { InlineRenameInput } from './InlineRenameInput';
-import type { SetStatus } from '@/features/editor/core/variables';
+import type { TokenSetStatus } from '@repo/engine/variables';
 
 interface SetRowProps {
   name: string;
@@ -17,16 +17,16 @@ interface SetRowProps {
   /** Optional badge text (e.g., search match count). */
   badge?: string;
   /**
-   * Per-set status from VariableStore. When undefined, no indicator is shown.
+   * Per-set status from TokenStore. When undefined, no indicator is shown.
    * Renders a status icon: Check (enabled), horizontal Minus (source),
    * dimmed empty (disabled).
    */
-  status?: SetStatus;
+  status?: TokenSetStatus;
   /**
    * Click-to-cycle handler for the status indicator. When omitted the
    * indicator is rendered as a static span instead of a button.
    */
-  onStatusChange?: (next: SetStatus) => void;
+  onStatusChange?: (next: TokenSetStatus) => void;
   /** When true, render a hover-revealed grip icon to hint drag handle. */
   draggable?: boolean;
   /**
@@ -55,21 +55,21 @@ interface SetRowProps {
  *              aren't applied directly (e.g. a primitives palette)
  *   Disabled       — set is ignored entirely
  */
-const STATUS_LABEL: Record<SetStatus, string> = {
+const STATUS_LABEL: Record<TokenSetStatus, string> = {
   enabled: 'Enabled',
   'reference-only': 'Reference only',
   disabled: 'Disabled',
 };
 
-const STATUS_TITLE: Record<SetStatus, string> = {
+const STATUS_TITLE: Record<TokenSetStatus, string> = {
   enabled: 'Enabled — tokens in this set are used on the canvas',
   'reference-only': "Reference only — tokens are available for other sets to reference, but aren't applied to the canvas directly",
   disabled: 'Disabled — this set is ignored completely',
 };
 
 interface StatusIndicatorProps {
-  status: SetStatus;
-  onChange?: (next: SetStatus) => void;
+  status: TokenSetStatus;
+  onChange?: (next: TokenSetStatus) => void;
 }
 
 /**

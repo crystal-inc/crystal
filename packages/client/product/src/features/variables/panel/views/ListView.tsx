@@ -1,8 +1,8 @@
 import { Plus } from '@repo/ui-kit/icons';
-import { VariableList } from '../../shared/components/VariableList';
+import { TokenList } from '../../shared/components/VariableList';
 import { DEFAULT_CREATE_TOKEN_TYPE } from '../../shared/domain/tokenTypeGroups';
 import { anchorBesideTrigger } from '@/shared/overlays/modalAnchor';
-import type { UseVariableListActions } from '../../shared/hooks';
+import type { UseTokenListActions } from '../../shared/hooks';
 
 interface ListViewProps {
   activeSetId: string | null;
@@ -10,7 +10,7 @@ interface ListViewProps {
    * The Token list's edit/create state and mutation handlers — the SAME unit
    * the advanced manager drives, so both surfaces mutate through one path.
    */
-  actions: UseVariableListActions;
+  actions: UseTokenListActions;
 }
 
 /**
@@ -48,13 +48,13 @@ export function ListView({ activeSetId, actions }: ListViewProps) {
         </button>
       </div>
 
-      <VariableList
+      <TokenList
         setId={activeSetId}
-        onEditVariable={actions.startEdit}
-        onCreateVariable={(type, at) => actions.startCreate(type, at)}
-        onDeleteVariable={actions.handleDeleteVariable}
-        onDuplicateVariable={actions.handleDuplicateVariable}
-        onMoveVariable={actions.handleMoveVariable}
+        onEditToken={actions.startEdit}
+        onCreateToken={(type, at) => actions.startCreate(type, at)}
+        onDeleteToken={actions.handleDeleteToken}
+        onDuplicateToken={actions.handleDuplicateToken}
+        onMoveToken={actions.handleMoveToken}
         onRenameGroup={actions.handleRenameGroup}
         onDuplicateGroup={actions.handleDuplicateGroup}
         onDeleteGroup={actions.handleDeleteGroup}

@@ -1,16 +1,16 @@
 import {
-  useVariableCollections,
-  useVariableModes,
-  useActiveVariableModes,
-  useVariableActions,
+  useThemeGroups,
+  useThemes,
+  useActiveThemes,
+  useTokenActions,
 } from '@/features/editor/core/variables';
 
 /** Persistent bar above the canvas for quick mode switching. Hidden when no collections exist. */
 export function ModeSwitcher() {
-  const collections = useVariableCollections();
-  const modes = useVariableModes();
-  const activeModes = useActiveVariableModes();
-  const { selectTheme, unselectTheme } = useVariableActions();
+  const collections = useThemeGroups();
+  const modes = useThemes();
+  const activeModes = useActiveThemes();
+  const { selectTheme, unselectTheme } = useTokenActions();
 
   if (collections.size === 0) return null;
 
@@ -18,7 +18,7 @@ export function ModeSwitcher() {
     <div className="pointer-events-auto flex items-center gap-3 px-3 py-1">
       {[...collections.entries()].map(([collectionId, collection]) => {
         const activeModeId = activeModes.get(collectionId);
-        const collectionModes = collection.modeIds
+        const collectionModes = collection.themeIds
           .map((id) => modes.get(id))
           .filter((t): t is NonNullable<typeof t> => t != null);
 

@@ -4,9 +4,9 @@ import { parseSource } from './parseSource';
 import { substituteReferences } from './references';
 import { hardenedParser, EXPRESSION_WHITELIST } from './hardenedParser';
 import { narrowDimension } from '../narrowing';
-import type { VariableType } from '../types';
+import type { TokenType } from '../types';
 import type { ResolutionResult } from '../resolution/types';
-import type { VariableId } from '../types';
+import type { TokenId } from '../types';
 import { findReferences } from './references';
 
 export type EvalLookupResult =
@@ -15,7 +15,7 @@ export type EvalLookupResult =
   | {
       readonly kind: 'Conflict';
       readonly path: string;
-      readonly conflictingIds: readonly VariableId[];
+      readonly conflictingIds: readonly TokenId[];
     }
   | {
       readonly kind: 'Invalid';
@@ -37,7 +37,7 @@ export type EvalContext = {
    * Optional per-pass cache lookup. Returns the literal a reference hop to
    * `path` (requested at `type`) would have produced, or `undefined` to fall
    * back to walking the reference. Supplied by `makeEvalContext` when the
-   * caller threads a `VariableResolutionMemo`.
+   * caller threads a `TokenResolutionMemo`.
    *
    * The literal is the earlier walk's own object, returned verbatim — never a
    * value reconstructed from the resolved result — so a memo hit and a real hop
@@ -45,7 +45,7 @@ export type EvalContext = {
    */
   resolveMemoized?: (
     path: string,
-    type: VariableType,
+    type: TokenType,
   ) => ParsedLiteral | undefined;
 };
 
@@ -53,7 +53,7 @@ export type EvalResult = ResolutionResult<ParsedLiteral>;
 
 export function evalSource(
   ast: ParsedSource,
-  type: VariableType,
+  type: TokenType,
   ctx: EvalContext,
 ): EvalResult {
   // `visited` is a mutable backtracking set: a path is added before descending
@@ -70,7 +70,7 @@ export function evalSource(
 
 function evalSourceInner(
   ast: ParsedSource,
-  type: VariableType,
+  type: TokenType,
   ctx: EvalContext,
   descended: string[],
 ): EvalResult {

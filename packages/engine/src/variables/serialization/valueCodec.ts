@@ -1,8 +1,8 @@
 import { rgbaToHex, rgbaToHex8, hexToRgba } from '@repo/paint';
 import {
-  type VariableType,
-  type CompositeVariableType,
-  type AnyVariableValue,
+  type TokenType,
+  type CompositeTokenType,
+  type TokenValue,
   type TypographyParts,
   type BoxShadowPart,
   type BorderParts,
@@ -15,7 +15,7 @@ import { asPureReference } from '../source/references';
 // --- DTCG/TS ↔ internal type mapping ---
 //
 // Some DTCG dialects use plural type names (`fontSizes`, `lineHeights`, etc.)
-// plus a few legacy aliases (`text`). Our internal `VariableType` uses
+// plus a few legacy aliases (`text`). Our internal `TokenType` uses
 // singular. These two helpers translate both ways so the rest of the
 // serializer operates on the canonical internal names.
 //
@@ -24,15 +24,15 @@ import { asPureReference } from '../source/references';
 // foreign `$type` back is the canonical standard codec's job, not this
 // module's — there is no reverse map here.
 
-/** Our internal VariableType → DTCG/TS $type. */
-const INTERNAL_TO_DTCG: Partial<Record<VariableType, string>> = {
+/** Our internal TokenType → DTCG/TS $type. */
+const INTERNAL_TO_DTCG: Partial<Record<TokenType, string>> = {
   fontSize: 'fontSizes',
   lineHeight: 'lineHeights',
   fontFamily: 'fontFamilies',
   fontWeight: 'fontWeights',
 };
 
-export function internalToDtcgType(internalType: VariableType): string {
+export function internalToDtcgType(internalType: TokenType): string {
   return INTERNAL_TO_DTCG[internalType] ?? internalType;
 }
 
@@ -47,7 +47,7 @@ export function asRecord(v: unknown): Record<string, unknown> {
 // --- Value serialization ---
 
 /**
- * Serialize an AnyVariableValue's source (or parts for composites) into a DTCG-compatible $value.
+ * Serialize an TokenValue's source (or parts for composites) into a DTCG-compatible $value.
  *
  * - Primitive with source `{path}`: emit as `{path}` reference string.
  * - Primitive with raw literal source: emit the raw value (number, boolean, etc.)
@@ -55,7 +55,7 @@ export function asRecord(v: unknown): Record<string, unknown> {
  * - Composite with parts: emit as object (recursively).
  * - Composite with source: emit as reference string.
  */
-export function serializeVariableValue(value: AnyVariableValue, type: VariableType): unknown {
+export function serializeTokenValue(value: TokenValue, type: TokenType): unknown {
   const t = value as Record<string, unknown>;
 
   if (isCompositeType(type)) {
@@ -95,7 +95,7 @@ export function serializeVariableValue(value: AnyVariableValue, type: VariableTy
   return source;
 }
 
-function isNumericType(type: VariableType): boolean {
+function isNumericType(type: TokenType): boolean {
   return (
     type === 'number' ||
     type === 'opacity' ||
@@ -115,7 +115,7 @@ function isNumericType(type: VariableType): boolean {
 /**
  * Serialize composite parts to a plain JSON-compatible object.
  */
-function serializeCompositeParts(parts: unknown, type: CompositeVariableType): unknown {
+function serializeCompositeParts(parts: unknown, type: CompositeTokenType): unknown {
   if (!parts || typeof parts !== 'object') return parts;
 
   if (type === 'boxShadow') {
@@ -193,24 +193,24 @@ function serializeFontWeightSource(src: string): unknown {
   return src; // keyword like "bold"
 }
 
-// --- Value parsing (JSON → AnyVariableValue) ---
+// --- Value parsing (JSON → TokenValue) ---
 
 /**
- * Parse a DTCG $value + type into an AnyVariableValue.
+ * Parse a DTCG $value + type into an TokenValue.
  */
-export function parseVariableValue(value: unknown, type: VariableType): AnyVariableValue {
+export function parseTokenValue(value: unknown, type: TokenType): TokenValue {
   if (isCompositeType(type)) {
-    return parseCompositeVariableValue(value, type);
+    return parseCompositeTokenValue(value, type);
   }
-  return parsePrimitiveVariableValue(value, type);
+  return parsePrimitiveTokenValue(value, type);
 }
 
-function parsePrimitiveVariableValue(value: unknown, type: VariableType): AnyVariableValue {
+function parsePrimitiveTokenValue(value: unknown, type: TokenType): TokenValue {
   const source = valueToSource(value, type);
-  return { type, source } as AnyVariableValue;
+  return { type, source } as TokenValue;
 }
 
-function valueToSource(value: unknown, _type: VariableType): string {
+function valueToSource(value: unknown, _type: TokenType): string {
   if (typeof value === 'string') return value; // reference, expression, or string literal
   if (typeof value === 'number') return String(value);
   if (typeof value === 'boolean') return String(value);
@@ -218,33 +218,33 @@ function valueToSource(value: unknown, _type: VariableType): string {
   return '';
 }
 
-function parseCompositeVariableValue(
+function parseCompositeTokenValue(
   value: unknown,
-  type: CompositeVariableType,
-): AnyVariableValue {
-  // A string value means it's a reference to another composite variable value
+  type: CompositeTokenType,
+): TokenValue {
+  // A string value means it's a reference to another composite token value
   if (typeof value === 'string') {
-    return { type, source: value } as AnyVariableValue;
+    return { type, source: value } as TokenValue;
   }
 
   if (type === 'typography') {
     const obj = asRecord(value);
     const parts = parseTypographyParts(obj);
-    return { type: 'typography', parts } as AnyVariableValue;
+    return { type: 'typography', parts } as TokenValue;
   }
 
   if (type === 'boxShadow') {
     const parts = parseBoxShadowParts(value);
-    return { type: 'boxShadow', parts } as AnyVariableValue;
+    return { type: 'boxShadow', parts } as TokenValue;
   }
 
   if (type === 'border') {
     const obj = asRecord(value);
     const parts = parseBorderParts(obj);
-    return { type: 'border', parts } as AnyVariableValue;
+    return { type: 'border', parts } as TokenValue;
   }
 
-  return { type, source: '' } as AnyVariableValue;
+  return { type, source: '' } as TokenValue;
 }
 
 function parseTypographyParts(obj: Record<string, unknown>): TypographyParts {
@@ -304,9 +304,9 @@ function parseBorderParts(obj: Record<string, unknown>): BorderParts {
 // base (raw / reference / expression), the extension carries the operation,
 // and tooling that doesn't know about modifiers still sees a plausible base.
 //
-// On import: when a `color` variable carries the extension, hydrate it as
-// a `modifier` on the variable value.
-// On export: when the variable has a modifier, write it back under the
+// On import: when a `color` token carries the extension, hydrate it as
+// a `modifier` on the token value.
+// On export: when the token has a modifier, write it back under the
 // extension key.
 
 /**

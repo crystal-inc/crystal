@@ -1,6 +1,6 @@
 import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
-import { defaultTargetsForVariable } from '../../../src/variables/apply';
+import { defaultTargetsForToken } from '../../../src/variables/apply';
 import { writeValueSourceEntries } from '../../../src/variables/binding/valueSourceEntries';
 import { createStandaloneSceneGraph } from '../../../src/testing';
 import { createNode } from '../../../src/nodes/factory';
@@ -18,9 +18,9 @@ const stroke = (width: number): Stroke => ({
 });
 
 /**
- * Regression for the fan-out `itemIndex` mis-target. `defaultTargetsForVariable`
+ * Regression for the fan-out `itemIndex` mis-target. `defaultTargetsForToken`
  * now stamps each collection target with its positional `itemIndex`, so binding
- * a variable that fans out to ≥2 UNSTAMPED collection items stamps each item
+ * a token that fans out to ≥2 UNSTAMPED collection items stamps each item
  * correctly — instead of restamping `items[0]` for every target on the stale
  * in-transaction shadow (which left items[1..N] unbound + a dangling entry).
  *
@@ -37,7 +37,7 @@ describe('borderWidth fan-out over unstamped strokes (itemIndex)', () => {
     graph.addNode(node);
     const id = node.id;
 
-    const targets = defaultTargetsForVariable(graph.getNode(id)!, 'borderWidth');
+    const targets = defaultTargetsForToken(graph.getNode(id)!, 'borderWidth');
     expect(targets).toHaveLength(2);
     expect(targets.map((t) => (t.kind === 'stroke' ? t.itemIndex : undefined))).toEqual([0, 1]);
 

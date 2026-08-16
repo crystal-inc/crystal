@@ -4,8 +4,8 @@ import { serializeTokenStore } from '@repo/engine/tokens';
 import { importTokenStore, type WorkspaceDoc } from '@repo/workspace';
 import { saveFile } from '@/platform/saveFile';
 
-export async function exportVariables(doc: WorkspaceDoc): Promise<void> {
-  const data = serializeTokenStore(doc.variableStore);
+export async function exportTokens(doc: WorkspaceDoc): Promise<void> {
+  const data = serializeTokenStore(doc.tokenStore);
   await saveFile(
     JSON.stringify(data, null, 2),
     'tokens.crystal.json',
@@ -26,7 +26,7 @@ function diagnosticMessage(
   return `${diagnostic.message}${location}`;
 }
 
-export async function importVariables(
+export async function importTokens(
   doc: WorkspaceDoc,
   file: File,
 ): Promise<ImportResult> {

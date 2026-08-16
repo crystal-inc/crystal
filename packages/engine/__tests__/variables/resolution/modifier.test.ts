@@ -2,13 +2,13 @@ import { describe, it, expect } from 'vitest';
 import type { RGBA } from '@repo/paint';
 import {
   applyColorModifierDirect,
-  resolveVariableValue as resolveVariableValueResult,
+  resolveTokenValue as resolveTokenValueResult,
 } from '../../../src/variables/resolution';
-import type { Variable, AnyVariableValue } from '../../../src/variables/types';
+import type { Token, TokenValue } from '../../../src/variables/types';
 import { resolvedValue } from './_resultTestUtils';
 
-const resolveVariableValue = (...args: Parameters<typeof resolveVariableValueResult>) =>
-  resolvedValue(resolveVariableValueResult(...args));
+const resolveTokenValue = (...args: Parameters<typeof resolveTokenValueResult>) =>
+  resolvedValue(resolveTokenValueResult(...args));
 
 const RED: RGBA = { r: 1, g: 0, b: 0, a: 1 };
 const BLUE: RGBA = { r: 0, g: 0, b: 1, a: 1 };
@@ -74,68 +74,68 @@ describe('applyColorModifierDirect', () => {
     expect(distance).toBeGreaterThan(0.01);
   });
 });
-describe('resolveVariableValue — color with modifier', () => {
+describe('resolveTokenValue — color with modifier', () => {
   it('resolves a color token with alpha modifier (literal source)', () => {
-    const token: AnyVariableValue = {
+    const token: TokenValue = {
       type: 'color',
       source: '#ff0000',
       modifier: { type: 'alpha', value: '0.5', space: 'srgb' },
     };
-    const resolved = resolveVariableValue(token, 'color', new Map());
+    const resolved = resolveTokenValue(token, 'color', new Map());
     expect(resolved).toEqual({ r: 1, g: 0, b: 0, a: 0.5 });
   });
 
   it('resolves a color token whose source is a reference', () => {
-    const ctx = new Map<string, Variable>();
+    const ctx = new Map<string, Token>();
     ctx.set('brand.primary', {
       name: 'primary',
       type: 'color',
       value: { type: 'color', source: '#ff0000' },
     });
 
-    const token: AnyVariableValue = {
+    const token: TokenValue = {
       type: 'color',
       source: '{brand.primary}',
       modifier: { type: 'alpha', value: '0.4', space: 'srgb' },
     };
 
-    const resolved = resolveVariableValue(token, 'color', ctx);
+    const resolved = resolveTokenValue(token, 'color', ctx);
     expect(resolved).toEqual({ r: 1, g: 0, b: 0, a: 0.4 });
   });
 
-  it('resolves a token whose modifier value is a variable reference', () => {
-    const ctx = new Map<string, Variable>();
+  it('resolves a token whose modifier value is a token reference', () => {
+    const ctx = new Map<string, Token>();
     ctx.set('alpha.hover', {
       name: 'hover',
       type: 'number',
       value: { type: 'number', source: '0.7' },
     });
 
-    const token: AnyVariableValue = {
+    const token: TokenValue = {
       type: 'color',
       source: '#ff0000',
       modifier: { type: 'alpha', value: '{alpha.hover}', space: 'srgb' },
     };
 
-    const resolved = resolveVariableValue(token, 'color', ctx);
+    const resolved = resolveTokenValue(token, 'color', ctx);
     expect(resolved).toEqual({ r: 1, g: 0, b: 0, a: 0.7 });
   });
 
   it('resolves a mix modifier with reference color', () => {
-    const ctx = new Map<string, Variable>();
+    const ctx = new Map<string, Token>();
     ctx.set('palette.white', {
       name: 'white',
       type: 'color',
       value: { type: 'color', source: '#ffffff' },
     });
 
-    const token: AnyVariableValue = {
+    const token: TokenValue = {
       type: 'color',
       source: '#ff0000',
       modifier: { type: 'mix', value: '0.5', space: 'srgb', color: '{palette.white}' },
     };
 
-    const resolved = resolveVariableValue(token, 'color', ctx) as RGBA;
+    const resolved = resolveTokenValue(token, 'color', ctx) as RGBA;
     // Mixing red with white at 0.5 — red stays at 1, green/blue rise.
     expect(resolved.r).toBeCloseTo(1, 3);
     expect(resolved.g).toBeGreaterThan(0);
@@ -143,30 +143,30 @@ describe('resolveVariableValue — color with modifier', () => {
   });
 
   it('returns undefined when source fails to resolve', () => {
-    const token: AnyVariableValue = {
+    const token: TokenValue = {
       type: 'color',
       source: '{missing}',
       modifier: { type: 'alpha', value: '0.5', space: 'srgb' },
     };
-    expect(resolveVariableValue(token, 'color', new Map())).toBeUndefined();
+    expect(resolveTokenValue(token, 'color', new Map())).toBeUndefined();
   });
 
   it('returns undefined when modifier amount fails to resolve', () => {
-    const token: AnyVariableValue = {
+    const token: TokenValue = {
       type: 'color',
       source: '#ff0000',
       modifier: { type: 'alpha', value: '{missing}', space: 'srgb' },
     };
-    expect(resolveVariableValue(token, 'color', new Map())).toBeUndefined();
+    expect(resolveTokenValue(token, 'color', new Map())).toBeUndefined();
   });
 
   it('returns undefined when mix color fails to resolve', () => {
-    const token: AnyVariableValue = {
+    const token: TokenValue = {
       type: 'color',
       source: '#ff0000',
       modifier: { type: 'mix', value: '0.5', space: 'srgb', color: '{missing}' },
     };
-    expect(resolveVariableValue(token, 'color', new Map())).toBeUndefined();
+    expect(resolveTokenValue(token, 'color', new Map())).toBeUndefined();
   });
 });
 
@@ -180,22 +180,22 @@ describe('modifier amount applies unit conversion (rem/em/% → number)', () => 
     ['100%', 1],
     ['0%',   0],
   ])('alpha source "%s" → final alpha %j', (source, expectedAlpha) => {
-    const token: AnyVariableValue = {
+    const token: TokenValue = {
       type: 'color',
       source: '#ff0000',
       modifier: { type: 'alpha', value: source, space: 'srgb' },
     };
-    const result = resolveVariableValue(token, 'color', new Map()) as RGBA | undefined;
+    const result = resolveTokenValue(token, 'color', new Map()) as RGBA | undefined;
     expect(result?.a).toBeCloseTo(expectedAlpha, 5);
   });
 
   it('lighten "50%" shifts by 0.5 in OKLCH (not 50, which would saturate to white)', () => {
-    const token: AnyVariableValue = {
+    const token: TokenValue = {
       type: 'color',
       source: '#000000',
       modifier: { type: 'lighten', value: '50%', space: 'srgb' },
     };
-    const result = resolveVariableValue(token, 'color', new Map()) as RGBA | undefined;
+    const result = resolveTokenValue(token, 'color', new Map()) as RGBA | undefined;
     // With the bug (amount=50 instead of 0.5), the OKLCH lightness saturates
     // and produces pure white. With the fix, lightness = 0 + 0.5 = mid-gray.
     expect(result).toBeDefined();

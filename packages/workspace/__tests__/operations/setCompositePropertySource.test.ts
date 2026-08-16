@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { setPlainTextOnYFragment } from '@repo/engine/nodes';
-import { parseVariableId } from '@repo/engine/variables';
+import { parseTokenId } from '@repo/engine/variables';
 import { uniformValue } from '@repo/shared';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
@@ -34,8 +34,8 @@ describe('setPropertySource composite lifecycle', () => {
         },
       });
       rect.id = 'card';
-      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-      const tokenId = parseVariableId('shadow-token');
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+      const tokenId = parseTokenId('shadow-token');
       const shadow = (blur: string, secondX: string) => ({
         id: tokenId,
         setId: 'tokens',
@@ -65,7 +65,7 @@ describe('setPropertySource composite lifecycle', () => {
           ],
         },
       });
-      doc.variableStore.setVariable('tokens', tokenId, shadow('3', '4'));
+      doc.tokenStore.setToken('tokens', tokenId, shadow('3', '4'));
       await doc.atomic('Add card', () => graph.addNode(rect));
 
       const applied = await runner.run('Apply shadows', (mutation) =>
@@ -95,7 +95,7 @@ describe('setPropertySource composite lifecycle', () => {
       const getAllConsumers = vi.spyOn(doc.valueSourceIndex, 'getAllConsumers');
 
       const updated = await runner.run('Update shadows', (mutation) => {
-        mutation.variables().setVariable('tokens', tokenId, shadow('9', '12'));
+        mutation.tokens().setToken('tokens', tokenId, shadow('9', '12'));
         return propagateValueSources(doc, mutation, new Set(['shadow.card']));
       });
       expect(updated.ok).toBe(true);
@@ -107,11 +107,11 @@ describe('setPropertySource composite lifecycle', () => {
         ],
       );
       expect(
-        doc.valueSourceIndex.getConsumersForVariable('shadow.card'),
+        doc.valueSourceIndex.getConsumersForToken('shadow.card'),
       ).toHaveLength(13);
 
       const reduced = await runner.run('Reduce shadows', (mutation) => {
-        mutation.variables().setVariable('tokens', tokenId, {
+        mutation.tokens().setToken('tokens', tokenId, {
           ...shadow('9', '12'),
           value: {
             type: 'boxShadow',
@@ -186,9 +186,9 @@ describe('setPropertySource composite lifecycle', () => {
         },
       });
       rect.id = 'card';
-      const tokenId = parseVariableId('border-deleted');
-      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-      doc.variableStore.setVariable('tokens', tokenId, {
+      const tokenId = parseTokenId('border-deleted');
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+      doc.tokenStore.setToken('tokens', tokenId, {
         id: tokenId,
         setId: 'tokens',
         path: 'border.deleted',
@@ -210,7 +210,7 @@ describe('setPropertySource composite lifecycle', () => {
       );
 
       const result = await runner.run('Delete border Token', (mutation) => {
-        mutation.variables().removeVariable(tokenId);
+        mutation.tokens().removeToken(tokenId);
         return propagateValueSources(
           doc,
           mutation,
@@ -273,9 +273,9 @@ describe('setPropertySource composite lifecycle', () => {
         },
       });
       rect.id = 'card';
-      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-      const typographyId = parseVariableId('type-token');
-      doc.variableStore.setVariable('tokens', typographyId, {
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+      const typographyId = parseTokenId('type-token');
+      doc.tokenStore.setToken('tokens', typographyId, {
         id: typographyId,
         setId: 'tokens',
         path: 'type.heading',
@@ -293,8 +293,8 @@ describe('setPropertySource composite lifecycle', () => {
           },
         },
       });
-      const borderId = parseVariableId('border-token');
-      doc.variableStore.setVariable('tokens', borderId, {
+      const borderId = parseTokenId('border-token');
+      doc.tokenStore.setToken('tokens', borderId, {
         id: borderId,
         setId: 'tokens',
         path: 'border.card',
@@ -359,7 +359,7 @@ describe('setPropertySource composite lifecycle', () => {
       const updatedTypography = await runner.run(
         'Remove optional Typography part',
         (mutation) => {
-          mutation.variables().setVariable('tokens', typographyId, {
+          mutation.tokens().setToken('tokens', typographyId, {
             id: typographyId,
             setId: 'tokens',
             path: 'type.heading',
@@ -487,11 +487,11 @@ describe('setPropertySource composite lifecycle', () => {
       };
       const existing = shadowNode('existing', 'existing-shadow');
       const fresh = shadowNode('fresh', 'fresh-shadow');
-      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-      const colorId = parseVariableId('shadow-color');
-      const shadowId = parseVariableId('shadow-base');
-      const aliasId = parseVariableId('shadow-alias');
-      doc.variableStore.setVariable('tokens', colorId, {
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+      const colorId = parseTokenId('shadow-color');
+      const shadowId = parseTokenId('shadow-base');
+      const aliasId = parseTokenId('shadow-alias');
+      doc.tokenStore.setToken('tokens', colorId, {
         id: colorId,
         setId: 'tokens',
         path: 'shadow.color',
@@ -503,7 +503,7 @@ describe('setPropertySource composite lifecycle', () => {
           modifier: { type: 'alpha', value: '0.5', space: 'srgb' },
         },
       });
-      doc.variableStore.setVariable('tokens', shadowId, {
+      doc.tokenStore.setToken('tokens', shadowId, {
         id: shadowId,
         setId: 'tokens',
         path: 'shadow.base',
@@ -521,7 +521,7 @@ describe('setPropertySource composite lifecycle', () => {
           },
         },
       });
-      doc.variableStore.setVariable('tokens', aliasId, {
+      doc.tokenStore.setToken('tokens', aliasId, {
         id: aliasId,
         setId: 'tokens',
         path: 'shadow.alias',
@@ -556,7 +556,7 @@ describe('setPropertySource composite lifecycle', () => {
       ).toBeCloseTo(0.4);
 
       const propagated = await runner.run('Update nested Color', (mutation) => {
-        mutation.variables().setVariable('tokens', colorId, {
+        mutation.tokens().setToken('tokens', colorId, {
           id: colorId,
           setId: 'tokens',
           path: 'shadow.color',
@@ -677,7 +677,7 @@ describe('setPropertySource composite lifecycle', () => {
       expect(cleared.ok && cleared.value.ok).toBe(true);
       expect(graph.getNode(rect.id)!.components.valueSources).toBeUndefined();
       expect(
-        doc.valueSourceIndex.getConsumersForVariable('shadow.orphan'),
+        doc.valueSourceIndex.getConsumersForToken('shadow.orphan'),
       ).toEqual([]);
 
       await doc.undo.undoAsync();

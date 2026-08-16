@@ -49,7 +49,7 @@ describe('buildTextStoredMarks', () => {
 
     expect(byType.get('fontFamily')?.attrs).toEqual({
       value: 'Roboto',
-      variableRef: null,
+      tokenRef: null,
     });
     expect(byType.get('fontWeight')?.attrs.value).toBe(700);
     expect(byType.get('fontSize')?.attrs.value).toBe(18.5);
@@ -68,7 +68,7 @@ describe('buildTextStoredMarks', () => {
       'lineHeight',
       'letterSpacing',
     ]) {
-      expect(byType.get(markName)?.attrs.variableRef).toBeNull();
+      expect(byType.get(markName)?.attrs.tokenRef).toBeNull();
     }
     expect(byType.get('color')?.attrs.value).toBe(
       DEFAULT_TEXT_PRESET.runs.color,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createStandaloneVariableStore } from '@repo/engine/testing';
+import { createStandaloneTokenStore } from '@repo/engine/testing';
 import { ThemeStore } from '@repo/engine/variables';
 import {
   applyPreparedTokenStoreImport,
@@ -11,7 +11,7 @@ import {
   type StandardTokenEntry,
   type StandardTokenTree,
 } from '@repo/engine/tokens';
-import type { VariableId } from '../../src/variables/types';
+import type { TokenId } from '../../src/variables/types';
 
 function isStandardEntry(
   value: StandardTokenTree | StandardTokenEntry,
@@ -55,12 +55,12 @@ function nativeWithToken(type: string, value: unknown) {
 
 describe('canonical TokenStore persistence', () => {
   it('exports only the day-zero Token vocabulary and rejects the legacy Variable schema', () => {
-    const store = createStandaloneVariableStore();
-    const tokenId = 'token-color' as VariableId;
+    const store = createStandaloneTokenStore();
+    const tokenId = 'token-color' as TokenId;
     store.addSet({
       id: 'brand/dark',
       name: 'Brand/Dark',
-      variables: {
+      tokens: {
         [tokenId]: {
           id: tokenId,
           setId: 'brand/dark',
@@ -120,13 +120,13 @@ describe('canonical TokenStore persistence', () => {
   });
 
   it('round-trips canonical ownership, order, statuses, Themes, and authored composite values', () => {
-    const source = createStandaloneVariableStore();
-    source.addSet({ id: 'foundation', name: 'Foundation/Base', variables: {} });
-    source.addSet({ id: 'brand', name: 'Brand/Dark', variables: {} });
+    const source = createStandaloneTokenStore();
+    source.addSet({ id: 'foundation', name: 'Foundation/Base', tokens: {} });
+    source.addSet({ id: 'brand', name: 'Brand/Dark', tokens: {} });
     source.setTokenSetStatus('foundation', 'reference-only');
     source.setTokenSetStatus('brand', 'enabled');
-    source.setVariable('brand', 'token-shadow' as VariableId, {
-      id: 'token-shadow' as VariableId,
+    source.setToken('brand', 'token-shadow' as TokenId, {
+      id: 'token-shadow' as TokenId,
       setId: 'brand',
       path: 'effect.card.shadow',
       name: 'effect.card.shadow',
@@ -168,7 +168,7 @@ describe('canonical TokenStore persistence', () => {
     themes.selectTheme('scheme', 'dark');
 
     const serialized = serializeTokenStore(source);
-    const restored = createStandaloneVariableStore();
+    const restored = createStandaloneTokenStore();
     const prepared = prepareTokenStoreImport(restored, serialized, 'replace');
     expect(prepared.ok).toBe(true);
     if (!prepared.ok) return;
@@ -179,13 +179,13 @@ describe('canonical TokenStore persistence', () => {
   });
 
   it('uses registry standard metadata and requires exact Crystal type metadata for ambiguous types', () => {
-    const source = createStandaloneVariableStore();
+    const source = createStandaloneTokenStore();
     source.addSet({
       id: 'set',
       name: 'Standard',
-      variables: {
+      tokens: {
         number: {
-          id: 'number' as VariableId,
+          id: 'number' as TokenId,
           setId: 'set',
           path: 'metric.value',
           name: 'metric.value',
@@ -215,7 +215,7 @@ describe('canonical TokenStore persistence', () => {
     ).$extensions![CRYSTAL_TOKEN_EXTENSION_KEY]!;
     Reflect.deleteProperty(ambiguousMetadata as object, 'type');
     const rejected = prepareStandardTokenStoreImport(
-      createStandaloneVariableStore(),
+      createStandaloneTokenStore(),
       ambiguous,
       'replace',
     );
@@ -235,7 +235,7 @@ describe('canonical TokenStore persistence', () => {
       { scopes: ['WIDTH_HEIGHT'] },
     );
     const prepared = prepareStandardTokenStoreImport(
-      createStandaloneVariableStore(),
+      createStandaloneTokenStore(),
       withForeignScopes,
       'replace',
     );
@@ -243,13 +243,13 @@ describe('canonical TokenStore persistence', () => {
   });
 
   it('imports the standard $value as source of truth when Crystal exactness metadata is stale', () => {
-    const source = createStandaloneVariableStore();
+    const source = createStandaloneTokenStore();
     source.addSet({
       id: 'set',
       name: 'Standard',
-      variables: {
+      tokens: {
         number: {
-          id: 'number' as VariableId,
+          id: 'number' as TokenId,
           setId: 'set',
           path: 'metric.value',
           name: 'metric.value',
@@ -264,7 +264,7 @@ describe('canonical TokenStore persistence', () => {
       standardEntryAt(edited.tokenSets.set!.tokens, ['metric', 'value']),
       { $value: 99 },
     );
-    const target = createStandaloneVariableStore();
+    const target = createStandaloneTokenStore();
     const prepared = prepareStandardTokenStoreImport(target, edited, 'replace');
     expect(prepared.ok).toBe(true);
     if (!prepared.ok) return;
@@ -281,7 +281,7 @@ describe('canonical TokenStore persistence', () => {
     );
     expect(
       prepareStandardTokenStoreImport(
-        createStandaloneVariableStore(),
+        createStandaloneTokenStore(),
         malformed,
         'replace',
       ),
@@ -297,13 +297,13 @@ describe('canonical TokenStore persistence', () => {
   });
 
   it('rejects Crystal color modifier metadata on a non-Color standard Token', () => {
-    const source = createStandaloneVariableStore();
+    const source = createStandaloneTokenStore();
     source.addSet({
       id: 'set',
       name: 'Standard',
-      variables: {
+      tokens: {
         number: {
-          id: 'number' as VariableId,
+          id: 'number' as TokenId,
           setId: 'set',
           path: 'metric.value',
           name: 'metric.value',
@@ -323,7 +323,7 @@ describe('canonical TokenStore persistence', () => {
 
     expect(
       prepareStandardTokenStoreImport(
-        createStandaloneVariableStore(),
+        createStandaloneTokenStore(),
         standard,
         'replace',
       ),
@@ -348,13 +348,13 @@ describe('canonical TokenStore persistence', () => {
   });
 
   it('rejects malformed standard wire types before the forgiving value parser', () => {
-    const source = createStandaloneVariableStore();
+    const source = createStandaloneTokenStore();
     source.addSet({
       id: 'set',
       name: 'Standard',
-      variables: {
+      tokens: {
         family: {
-          id: 'family' as VariableId,
+          id: 'family' as TokenId,
           setId: 'set',
           path: 'font.family',
           name: 'font.family',
@@ -362,7 +362,7 @@ describe('canonical TokenStore persistence', () => {
           value: { type: 'fontFamily', source: 'Inter' },
         },
         typography: {
-          id: 'typography' as VariableId,
+          id: 'typography' as TokenId,
           setId: 'set',
           path: 'font.typography',
           name: 'font.typography',
@@ -390,7 +390,7 @@ describe('canonical TokenStore persistence', () => {
     );
     expect(
       prepareStandardTokenStoreImport(
-        createStandaloneVariableStore(),
+        createStandaloneTokenStore(),
         malformedAtomic,
         'replace',
       ),
@@ -417,7 +417,7 @@ describe('canonical TokenStore persistence', () => {
     Object.assign(typographyValue, { fontFamily: null });
     expect(
       prepareStandardTokenStoreImport(
-        createStandaloneVariableStore(),
+        createStandaloneTokenStore(),
         malformedComposite,
         'replace',
       ),
@@ -447,7 +447,7 @@ describe('canonical TokenStore persistence', () => {
       extra: 'must-not-survive',
     });
     expect(
-      prepareTokenStoreImport(createStandaloneVariableStore(), native, 'replace'),
+      prepareTokenStoreImport(createStandaloneTokenStore(), native, 'replace'),
     ).toEqual({
       ok: false,
       diagnostics: expect.arrayContaining([
@@ -458,13 +458,13 @@ describe('canonical TokenStore persistence', () => {
       ]),
     });
 
-    const source = createStandaloneVariableStore();
+    const source = createStandaloneTokenStore();
     source.addSet({
       id: 'set',
       name: 'Standard',
-      variables: {
+      tokens: {
         number: {
-          id: 'number' as VariableId,
+          id: 'number' as TokenId,
           setId: 'set',
           path: 'metric.value',
           name: 'metric.value',
@@ -487,7 +487,7 @@ describe('canonical TokenStore persistence', () => {
 
       expect(
         prepareStandardTokenStoreImport(
-          createStandaloneVariableStore(),
+          createStandaloneTokenStore(),
           standard,
           'replace',
         ),
@@ -513,13 +513,13 @@ describe('canonical TokenStore persistence', () => {
   });
 
   it('rejects an explicit non-string Token $type instead of inheriting the group type', () => {
-    const source = createStandaloneVariableStore();
+    const source = createStandaloneTokenStore();
     source.addSet({
       id: 'set',
       name: 'Standard',
-      variables: {
+      tokens: {
         number: {
-          id: 'number' as VariableId,
+          id: 'number' as TokenId,
           setId: 'set',
           path: 'metric.value',
           name: 'metric.value',
@@ -536,7 +536,7 @@ describe('canonical TokenStore persistence', () => {
 
     expect(
       prepareStandardTokenStoreImport(
-        createStandaloneVariableStore(),
+        createStandaloneTokenStore(),
         standard,
         'replace',
       ),
@@ -552,13 +552,13 @@ describe('canonical TokenStore persistence', () => {
   });
 
   it('rejects a malformed Crystal tokenId instead of silently generating a new identity', () => {
-    const source = createStandaloneVariableStore();
+    const source = createStandaloneTokenStore();
     source.addSet({
       id: 'set',
       name: 'Standard',
-      variables: {
+      tokens: {
         token: {
-          id: 'token' as VariableId,
+          id: 'token' as TokenId,
           setId: 'set',
           path: 'metric.value',
           name: 'metric.value',
@@ -577,7 +577,7 @@ describe('canonical TokenStore persistence', () => {
 
       expect(
         prepareStandardTokenStoreImport(
-          createStandaloneVariableStore(),
+          createStandaloneTokenStore(),
           standard,
           'replace',
         ),
@@ -610,9 +610,9 @@ describe('canonical TokenStore persistence', () => {
     });
 
     for (const result of [
-      prepareTokenStoreImport(createStandaloneVariableStore(), hostile, 'replace'),
+      prepareTokenStoreImport(createStandaloneTokenStore(), hostile, 'replace'),
       prepareStandardTokenStoreImport(
-        createStandaloneVariableStore(),
+        createStandaloneTokenStore(),
         hostile,
         'replace',
       ),
@@ -648,7 +648,7 @@ describe('canonical TokenStore persistence', () => {
     ],
     ['malformed reference', 'spacing', { type: 'spacing', source: '{missing' }],
   ])('diagnoses a %s before mutation', (_case, type, value) => {
-    const store = createStandaloneVariableStore();
+    const store = createStandaloneTokenStore();
     const before = serializeTokenStore(store);
     const result = prepareTokenStoreImport(
       store,

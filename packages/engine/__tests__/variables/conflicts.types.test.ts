@@ -1,133 +1,133 @@
 import { expectTypeOf } from 'vitest';
 
 import type {
-  VariableBatchDuplicateFailure,
-  VariableBatchRenameFailure,
-  VariableCollectionWriteResult,
-  VariableCollectionCreateResult,
-  VariableCollectionUpdateResult,
-  VariableConsumerRenameFailure,
-  VariableConsumerApplyInvariantFailure,
-  VariableDataValidationFailure,
-  PersistedVariableDecodeFailure,
-  VariableModeWriteResult,
-  VariableModeCreateResult,
-  VariableModeUpdateResult,
-  MaterializedVariable,
-  VariableCollection,
-  VariableMode,
-  VariableNameConflictState,
-  VariableSetWriteResult,
-  VariableSetCreateResult,
-  VariableSetUpdateResult,
-  VariableSetPreparationFailure,
-  VariableRemoveResult,
-  VariableRenameResult,
-  VariableWriteResult,
+  TokenBatchDuplicateFailure,
+  TokenBatchRenameFailure,
+  ThemeGroupRecordWriteResult,
+  ThemeGroupRecordCreateResult,
+  ThemeGroupRecordUpdateResult,
+  TokenConsumerRenameFailure,
+  TokenConsumerApplyInvariantFailure,
+  TokenDataValidationFailure,
+  PersistedTokenDecodeFailure,
+  ThemeRecordWriteResult,
+  ThemeRecordCreateResult,
+  ThemeRecordUpdateResult,
+  MaterializedToken,
+  ThemeGroup,
+  Theme,
+  TokenNameConflictState,
+  TokenSetWriteResult,
+  TokenSetCreateResult,
+  TokenSetUpdateResult,
+  TokenSetPreparationFailure,
+  TokenRemoveResult,
+  TokenRenameResult,
+  TokenWriteResult,
 } from '../../src/variables';
 
-declare const materializedVariable: MaterializedVariable;
+declare const materializedToken: MaterializedToken;
 // @ts-expect-error canonical snapshots are deeply readonly
-materializedVariable.name = 'changed';
+materializedToken.name = 'changed';
 // @ts-expect-error nested canonical values are deeply readonly
-materializedVariable.value.source = 'changed';
+materializedToken.value.source = 'changed';
 // @ts-expect-error canonical mode snapshots expose readonly fields
-(null as unknown as VariableMode).name = 'changed';
+(null as unknown as Theme).name = 'changed';
 // @ts-expect-error canonical mode snapshots expose readonly nested arrays
-(null as unknown as VariableMode).sets.push({ setId: 'set', status: 'enabled' });
+(null as unknown as Theme).sets.push({ setId: 'set', status: 'enabled' });
 // @ts-expect-error canonical collection snapshots expose readonly nested arrays
-(null as unknown as VariableCollection).modeIds.push('mode');
+(null as unknown as ThemeGroup).themeIds.push('mode');
 
 type Reason<T> = T extends { readonly reason: infer R } ? R : never;
 type Failure<T> = Extract<T, { readonly ok: false }>;
 
-expectTypeOf<VariableNameConflictState['kind']>().toEqualTypeOf<
-  | 'VariableNameConflict'
-  | 'VariableSetNameConflict'
-  | 'VariableCollectionNameConflict'
-  | 'VariableModeNameConflict'
+expectTypeOf<TokenNameConflictState['kind']>().toEqualTypeOf<
+  | 'TokenNameConflict'
+  | 'TokenSetNameConflict'
+  | 'ThemeGroupNameConflict'
+  | 'ThemeNameConflict'
 >();
 
-expectTypeOf<Reason<VariableBatchRenameFailure>>().toEqualTypeOf<
-  | 'VariableNameConflict'
+expectTypeOf<Reason<TokenBatchRenameFailure>>().toEqualTypeOf<
+  | 'TokenNameConflict'
   | 'Missing'
-  | 'VariableLocationConflict'
+  | 'TokenLocationConflict'
   | 'StaleSource'
   | 'DestinationMissing'
-  | 'DuplicateVariable'
+  | 'DuplicateToken'
   | 'InvalidName'
 >();
 
-expectTypeOf<Reason<VariableBatchDuplicateFailure>>().toEqualTypeOf<
-  | 'VariableNameConflict'
+expectTypeOf<Reason<TokenBatchDuplicateFailure>>().toEqualTypeOf<
+  | 'TokenNameConflict'
   | 'Missing'
-  | 'VariableLocationConflict'
+  | 'TokenLocationConflict'
   | 'DestinationMissing'
-  | 'DuplicateVariable'
+  | 'DuplicateToken'
   | 'InvalidName'
 >();
 
-expectTypeOf<Reason<VariableConsumerRenameFailure>>().toEqualTypeOf<
-  | 'VariableNameConflict'
+expectTypeOf<Reason<TokenConsumerRenameFailure>>().toEqualTypeOf<
+  | 'TokenNameConflict'
   | 'Missing'
-  | 'VariableLocationConflict'
+  | 'TokenLocationConflict'
   | 'StaleSource'
   | 'DestinationMissing'
   | 'InvalidName'
 >();
 
-expectTypeOf<Reason<Failure<VariableSetWriteResult>>>().toEqualTypeOf<
-  'VariableNameConflict' | 'VariableSetNameConflict' | 'InvalidName' | 'Missing'
+expectTypeOf<Reason<Failure<TokenSetWriteResult>>>().toEqualTypeOf<
+  'TokenNameConflict' | 'TokenSetNameConflict' | 'InvalidName' | 'Missing'
 >();
-expectTypeOf<Reason<Failure<VariableCollectionWriteResult>>>().toEqualTypeOf<
-  'VariableCollectionNameConflict' | 'InvalidName' | 'Missing'
+expectTypeOf<Reason<Failure<ThemeGroupRecordWriteResult>>>().toEqualTypeOf<
+  'ThemeGroupNameConflict' | 'InvalidName' | 'Missing'
 >();
-expectTypeOf<Reason<Failure<VariableModeWriteResult>>>().toEqualTypeOf<
-  'VariableModeNameConflict' | 'InvalidName' | 'Missing'
+expectTypeOf<Reason<Failure<ThemeRecordWriteResult>>>().toEqualTypeOf<
+  'ThemeNameConflict' | 'InvalidName' | 'Missing'
 >();
 
 // Per-operation contracts remain narrower than their aggregate aliases.
-expectTypeOf<Reason<Failure<VariableSetCreateResult>>>().toEqualTypeOf<
-  'VariableNameConflict' | 'VariableSetNameConflict' | 'InvalidName'
+expectTypeOf<Reason<Failure<TokenSetCreateResult>>>().toEqualTypeOf<
+  'TokenNameConflict' | 'TokenSetNameConflict' | 'InvalidName'
 >();
-expectTypeOf<Reason<Failure<VariableSetUpdateResult>>>().toEqualTypeOf<
-  'VariableSetNameConflict' | 'InvalidName' | 'Missing'
+expectTypeOf<Reason<Failure<TokenSetUpdateResult>>>().toEqualTypeOf<
+  'TokenSetNameConflict' | 'InvalidName' | 'Missing'
 >();
-expectTypeOf<Reason<Failure<VariableCollectionCreateResult>>>().toEqualTypeOf<
-  'VariableCollectionNameConflict' | 'InvalidName'
+expectTypeOf<Reason<Failure<ThemeGroupRecordCreateResult>>>().toEqualTypeOf<
+  'ThemeGroupNameConflict' | 'InvalidName'
 >();
-expectTypeOf<Reason<Failure<VariableCollectionUpdateResult>>>().toEqualTypeOf<
-  'VariableCollectionNameConflict' | 'InvalidName' | 'Missing'
+expectTypeOf<Reason<Failure<ThemeGroupRecordUpdateResult>>>().toEqualTypeOf<
+  'ThemeGroupNameConflict' | 'InvalidName' | 'Missing'
 >();
-expectTypeOf<Reason<Failure<VariableModeCreateResult>>>().toEqualTypeOf<
-  'VariableModeNameConflict' | 'InvalidName'
+expectTypeOf<Reason<Failure<ThemeRecordCreateResult>>>().toEqualTypeOf<
+  'ThemeNameConflict' | 'InvalidName'
 >();
-expectTypeOf<Reason<Failure<VariableModeUpdateResult>>>().toEqualTypeOf<
-  'VariableModeNameConflict' | 'InvalidName' | 'Missing'
+expectTypeOf<Reason<Failure<ThemeRecordUpdateResult>>>().toEqualTypeOf<
+  'ThemeNameConflict' | 'InvalidName' | 'Missing'
 >();
-expectTypeOf<Reason<Failure<VariableWriteResult>>>().toEqualTypeOf<
-  | 'VariableNameConflict'
+expectTypeOf<Reason<Failure<TokenWriteResult>>>().toEqualTypeOf<
+  | 'TokenNameConflict'
   | 'InvalidName'
-  | 'VariableLocationConflict'
+  | 'TokenLocationConflict'
   | 'StaleSource'
   | 'DestinationMissing'
 >();
-expectTypeOf<Reason<Failure<VariableRenameResult>>>().toEqualTypeOf<
-  'VariableNameConflict' | 'InvalidName' | 'Missing' | 'VariableLocationConflict' | 'StaleSource'
+expectTypeOf<Reason<Failure<TokenRenameResult>>>().toEqualTypeOf<
+  'TokenNameConflict' | 'InvalidName' | 'Missing' | 'TokenLocationConflict' | 'StaleSource'
 >();
-expectTypeOf<VariableRemoveResult['kind']>().toEqualTypeOf<
-  'Found' | 'Missing' | 'VariableLocationConflict'
+expectTypeOf<TokenRemoveResult['kind']>().toEqualTypeOf<
+  'Found' | 'Missing' | 'TokenLocationConflict'
 >();
 
-expectTypeOf<VariableConsumerApplyInvariantFailure['stage']>().toEqualTypeOf<
-  'VariableWrite' | 'VariableRename' | 'NodeWrite'
+expectTypeOf<TokenConsumerApplyInvariantFailure['stage']>().toEqualTypeOf<
+  'TokenWrite' | 'TokenRename' | 'NodeWrite'
 >();
-expectTypeOf<VariableDataValidationFailure['reason']>().toEqualTypeOf<
+expectTypeOf<TokenDataValidationFailure['reason']>().toEqualTypeOf<
   'EmptyIdentity' | 'MalformedUtf16' | 'IdentityMismatch' | 'InvalidRelation' | 'DuplicateReference'
 >();
-expectTypeOf<VariableSetPreparationFailure['reason']>().toEqualTypeOf<
-  'VariablePathMissing' | 'IdentityAlreadyLive' | 'PreparedImportVariableInvalid'
+expectTypeOf<TokenSetPreparationFailure['reason']>().toEqualTypeOf<
+  'TokenPathMissing' | 'IdentityAlreadyLive' | 'PreparedImportTokenInvalid'
 >();
 expectTypeOf<
-  PersistedVariableDecodeFailure['reason']
->().toEqualTypeOf<'InvalidPersistedVariable'>();
+  PersistedTokenDecodeFailure['reason']
+>().toEqualTypeOf<'InvalidPersistedToken'>();

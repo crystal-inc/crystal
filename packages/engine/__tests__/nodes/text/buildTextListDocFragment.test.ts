@@ -96,8 +96,8 @@ describe('buildTextListDocFragment', () => {
   it('preserves per-run marks inside list_items (composes with run grouping)', () => {
     const mixed: TextDocParagraph = {
       runs: [
-        { text: 'Hello ', marks: [{ type: 'fontWeight', attrs: { value: 400, variableRef: null } }] },
-        { text: 'world', marks: [{ type: 'fontWeight', attrs: { value: 700, variableRef: null } }] },
+        { text: 'Hello ', marks: [{ type: 'fontWeight', attrs: { value: 400, tokenRef: null } }] },
+        { text: 'world', marks: [{ type: 'fontWeight', attrs: { value: 700, tokenRef: null } }] },
       ],
     };
     const doc = toJson(buildTextListDocFragment([mixed], [{ type: 'unordered', level: 0 }]));

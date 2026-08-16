@@ -518,7 +518,7 @@ function runtimeNodeToSnapshot(
         hangingList: text.hangingList,
         doc: textFragmentToPmJson(text.doc),
       };
-    } else if (key === 'variableModeOverrides') {
+    } else if (key === 'themeOverrides') {
       components.themeOverrides = cloneCanonicalJson(component);
     } else {
       components[key] = cloneCanonicalJson(component);
@@ -556,7 +556,7 @@ export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
           ),
         };
       } else if (key === 'themeOverrides') {
-        components.variableModeOverrides = cloneCanonicalJson(component);
+        components.themeOverrides = cloneCanonicalJson(component);
       } else {
         components[key] = cloneCanonicalJson(component);
       }

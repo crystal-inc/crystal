@@ -1,22 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { parseVariableId, type AnyVariableValue } from '@repo/engine/variables';
+import { parseTokenId, type TokenValue } from '@repo/engine/variables';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { uniformValue } from '@repo/shared';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
-  VariableLiveEditSession,
-  type VariableDependentProjection,
+  TokenLiveEditSession,
+  type TokenDependentProjection,
 } from '@/features/editor/core/workspace/projections/VariableLiveEditProjection';
 
 async function setup() {
   const doc = await WorkspaceTesting.open({
-    workspaceId: `variable-preview-${crypto.randomUUID()}`,
+    workspaceId: `token-preview-${crypto.randomUUID()}`,
   });
-  const id = parseVariableId('var-spacing');
-  doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-  doc.variableStore.setVariable('tokens', id, {
+  const id = parseTokenId('var-spacing');
+  doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+  doc.tokenStore.setToken('tokens', id, {
     id,
     setId: 'tokens',
     path: 'spacing',
@@ -26,42 +26,42 @@ async function setup() {
     description: 'canonical',
   });
   doc.undo.stopCapturing();
-  const dependents: VariableDependentProjection = {
+  const dependents: TokenDependentProjection = {
     preview: vi.fn(),
     commit: vi.fn(),
     release: vi.fn(),
   };
-  const session = new VariableLiveEditSession({ doc, dependents });
+  const session = new TokenLiveEditSession({ doc, dependents });
   return { doc, id, dependents, session };
 }
 
-const numberValue = (source: string): AnyVariableValue => ({
+const numberValue = (source: string): TokenValue => ({
   type: 'number',
   source,
 });
 
-describe('VariableLiveEditSession', () => {
+describe('TokenLiveEditSession', () => {
   it('previews by stable ID without Yjs writes and projects the reverse dependency closure', async () => {
     const { doc, id, dependents, session } = await setup();
     const before = Y.encodeStateVector(doc.ydoc);
     session.begin();
     session.preview({
-      variableId: id,
+      tokenId: id,
       expectedLocation: { setId: 'tokens', path: 'spacing' },
       changes: { value: numberValue('8') },
     });
 
-    expect(doc.variableStore.resolve('spacing')).toMatchObject({
+    expect(doc.tokenStore.resolve('spacing')).toMatchObject({
       kind: 'Resolved',
       value: 8,
     });
-    expect(doc.variableStore.getVariable(id)?.value).toEqual(numberValue('4'));
+    expect(doc.tokenStore.getToken(id)?.value).toEqual(numberValue('4'));
     expect(Y.encodeStateVector(doc.ydoc)).toEqual(before);
     expect(dependents.preview).toHaveBeenCalledWith({
       affectedPaths: ['spacing'],
     });
     session.cancel();
-    expect(doc.variableStore.resolve('spacing')).toMatchObject({
+    expect(doc.tokenStore.resolve('spacing')).toMatchObject({
       kind: 'Resolved',
       value: 4,
     });
@@ -75,20 +75,20 @@ describe('VariableLiveEditSession', () => {
     session.begin();
     for (const source of ['6', '8', '12']) {
       session.preview({
-        variableId: id,
+        tokenId: id,
         expectedLocation: { setId: 'tokens', path: 'spacing' },
         changes: { value: numberValue(source) },
       });
     }
-    doc.variableStore.setVariable('tokens', id, {
-      ...doc.variableStore.getVariable(id)!,
+    doc.tokenStore.setToken('tokens', id, {
+      ...doc.tokenStore.getToken(id)!,
       description: 'remote metadata',
     });
     doc.undo.stopCapturing();
 
-    await session.commit('Edit variable');
+    await session.commit('Edit token');
 
-    expect(doc.variableStore.getVariable(id)).toMatchObject({
+    expect(doc.tokenStore.getToken(id)).toMatchObject({
       description: 'remote metadata',
       value: numberValue('12'),
     });
@@ -102,13 +102,13 @@ describe('VariableLiveEditSession', () => {
     const { doc, id, dependents, session } = await setup();
     session.begin();
     session.preview({
-      variableId: id,
+      tokenId: id,
       expectedLocation: { setId: 'tokens', path: 'spacing' },
       changes: { value: numberValue('8') },
     });
-    doc.variableStore.removeVariable(id);
+    doc.tokenStore.removeToken(id);
 
-    expect(() => session.commit('Edit variable')).toThrow(/target.*changed/i);
+    expect(() => session.commit('Edit token')).toThrow(/target.*changed/i);
     expect(dependents.commit).not.toHaveBeenCalled();
     expect(dependents.release).toHaveBeenCalledTimes(1);
     await doc.destroy();
@@ -116,12 +116,12 @@ describe('VariableLiveEditSession', () => {
 
   it('projects reverse-dependent node values through the owner-scoped local scene and commits once', async () => {
     const doc = await WorkspaceTesting.open({
-      workspaceId: `variable-node-preview-${crypto.randomUUID()}`,
+      workspaceId: `token-node-preview-${crypto.randomUUID()}`,
     });
-    const id = parseVariableId('var-spacing');
-    doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    doc.variableStore.setTokenSetStatus('tokens', 'enabled');
-    doc.variableStore.setVariable('tokens', id, {
+    const id = parseTokenId('var-spacing');
+    doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+    doc.tokenStore.setTokenSetStatus('tokens', 'enabled');
+    doc.tokenStore.setToken('tokens', id, {
       id,
       setId: 'tokens',
       path: 'spacing',
@@ -139,7 +139,7 @@ describe('VariableLiveEditSession', () => {
     };
     page.sceneGraph.addNode(node);
     const localScene = new LocalScene(page.sceneGraph);
-    const session = new VariableLiveEditSession({
+    const session = new TokenLiveEditSession({
       doc,
       localScene,
       pageId: page.id,
@@ -148,7 +148,7 @@ describe('VariableLiveEditSession', () => {
 
     session.begin();
     session.preview({
-      variableId: id,
+      tokenId: id,
       expectedLocation: { setId: 'tokens', path: 'spacing' },
       changes: { value: numberValue('8') },
     });
@@ -161,8 +161,8 @@ describe('VariableLiveEditSession', () => {
     );
     expect(Y.encodeStateVector(doc.ydoc)).toEqual(before);
 
-    await session.commit('Edit variable');
-    expect(doc.variableStore.getVariable(id)?.value).toEqual(numberValue('8'));
+    await session.commit('Edit token');
+    expect(doc.tokenStore.getToken(id)?.value).toEqual(numberValue('8'));
     expect(page.sceneGraph.getNode('rect')?.components.transform.width).toBe(8);
     expect(localScene.isEmpty()).toBe(true);
     await doc.destroy();
@@ -170,12 +170,12 @@ describe('VariableLiveEditSession', () => {
 
   it('propagates the rebased canonical value instead of the session preview during commit', async () => {
     const doc = await WorkspaceTesting.open({
-      workspaceId: `variable-rebased-propagation-${crypto.randomUUID()}`,
+      workspaceId: `token-rebased-propagation-${crypto.randomUUID()}`,
     });
-    const id = parseVariableId('var-spacing');
-    doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    doc.variableStore.setTokenSetStatus('tokens', 'enabled');
-    doc.variableStore.setVariable('tokens', id, {
+    const id = parseTokenId('var-spacing');
+    doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+    doc.tokenStore.setTokenSetStatus('tokens', 'enabled');
+    doc.tokenStore.setToken('tokens', id, {
       id,
       setId: 'tokens',
       path: 'spacing',
@@ -192,23 +192,23 @@ describe('VariableLiveEditSession', () => {
       sources: { 'transform:width': { source: '{spacing}' } },
     };
     page.sceneGraph.addNode(node);
-    const session = new VariableLiveEditSession({ doc });
+    const session = new TokenLiveEditSession({ doc });
 
     session.begin();
     session.preview({
-      variableId: id,
+      tokenId: id,
       expectedLocation: { setId: 'tokens', path: 'spacing' },
       changes: { path: 'gap', name: 'gap' },
     });
-    doc.variableStore.setVariable('tokens', id, {
-      ...doc.variableStore.getVariable(id)!,
+    doc.tokenStore.setToken('tokens', id, {
+      ...doc.tokenStore.getToken(id)!,
       value: numberValue('20'),
     });
     doc.undo.stopCapturing();
 
-    await session.commit('Rename variable');
+    await session.commit('Rename token');
 
-    expect(doc.variableStore.getVariable(id)).toMatchObject({
+    expect(doc.tokenStore.getToken(id)).toMatchObject({
       path: 'gap',
       value: numberValue('20'),
     });
@@ -225,12 +225,12 @@ describe('VariableLiveEditSession', () => {
 
   it('replaces the complete owned node projection on every preview tick', async () => {
     const doc = await WorkspaceTesting.open({
-      workspaceId: `variable-replace-projection-${crypto.randomUUID()}`,
+      workspaceId: `token-replace-projection-${crypto.randomUUID()}`,
     });
-    const id = parseVariableId('var-size');
-    doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    doc.variableStore.setTokenSetStatus('tokens', 'enabled');
-    doc.variableStore.setVariable('tokens', id, {
+    const id = parseTokenId('var-size');
+    doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+    doc.tokenStore.setTokenSetStatus('tokens', 'enabled');
+    doc.tokenStore.setToken('tokens', id, {
       id,
       setId: 'tokens',
       path: 'size',
@@ -252,7 +252,7 @@ describe('VariableLiveEditSession', () => {
     };
     page.sceneGraph.addNode(node);
     const localScene = new LocalScene(page.sceneGraph);
-    const session = new VariableLiveEditSession({
+    const session = new TokenLiveEditSession({
       doc,
       localScene,
       pageId: page.id,
@@ -260,7 +260,7 @@ describe('VariableLiveEditSession', () => {
 
     session.begin();
     session.preview({
-      variableId: id,
+      tokenId: id,
       expectedLocation: { setId: 'tokens', path: 'size' },
       changes: { value: numberValue('6') },
     });
@@ -272,7 +272,7 @@ describe('VariableLiveEditSession', () => {
     });
 
     session.preview({
-      variableId: id,
+      tokenId: id,
       expectedLocation: { setId: 'tokens', path: 'size' },
       changes: { value: numberValue('4') },
     });
@@ -287,15 +287,15 @@ describe('VariableLiveEditSession', () => {
     await doc.destroy();
   });
 
-  it('previews rename consumer remapping without changing canonical variables or node sources', async () => {
+  it('previews rename consumer remapping without changing canonical tokens or node sources', async () => {
     const doc = await WorkspaceTesting.open({
-      workspaceId: `variable-rename-preview-${crypto.randomUUID()}`,
+      workspaceId: `token-rename-preview-${crypto.randomUUID()}`,
     });
-    const spacingId = parseVariableId('var-spacing');
-    const semanticId = parseVariableId('var-semantic');
-    doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    doc.variableStore.setTokenSetStatus('tokens', 'enabled');
-    doc.variableStore.setVariable('tokens', spacingId, {
+    const spacingId = parseTokenId('var-spacing');
+    const semanticId = parseTokenId('var-semantic');
+    doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+    doc.tokenStore.setTokenSetStatus('tokens', 'enabled');
+    doc.tokenStore.setToken('tokens', spacingId, {
       id: spacingId,
       setId: 'tokens',
       path: 'spacing',
@@ -303,7 +303,7 @@ describe('VariableLiveEditSession', () => {
       type: 'number',
       value: numberValue('4'),
     });
-    doc.variableStore.setVariable('tokens', semanticId, {
+    doc.tokenStore.setToken('tokens', semanticId, {
       id: semanticId,
       setId: 'tokens',
       path: 'semantic',
@@ -324,7 +324,7 @@ describe('VariableLiveEditSession', () => {
     };
     page.sceneGraph.addNode(node);
     const localScene = new LocalScene(page.sceneGraph);
-    const session = new VariableLiveEditSession({
+    const session = new TokenLiveEditSession({
       doc,
       localScene,
       pageId: page.id,
@@ -333,13 +333,13 @@ describe('VariableLiveEditSession', () => {
 
     session.begin();
     session.preview({
-      variableId: spacingId,
+      tokenId: spacingId,
       expectedLocation: { setId: 'tokens', path: 'spacing' },
       changes: { path: 'gap', name: 'gap' },
       updateConsumers: true,
     });
 
-    expect(doc.variableStore.resolve('semantic')).toMatchObject({
+    expect(doc.tokenStore.resolve('semantic')).toMatchObject({
       kind: 'Resolved',
       value: 8,
     });
@@ -354,7 +354,7 @@ describe('VariableLiveEditSession', () => {
         },
       },
     });
-    expect(doc.variableStore.getVariable(semanticId)?.value).toEqual(
+    expect(doc.tokenStore.getToken(semanticId)?.value).toEqual(
       numberValue('{spacing} * 2'),
     );
     expect(
@@ -368,14 +368,14 @@ describe('VariableLiveEditSession', () => {
     await doc.destroy();
   });
 
-  it('releases variable and node previews immediately when the canonical target disappears', async () => {
+  it('releases token and node previews immediately when the canonical target disappears', async () => {
     const doc = await WorkspaceTesting.open({
-      workspaceId: `variable-target-invalidation-${crypto.randomUUID()}`,
+      workspaceId: `token-target-invalidation-${crypto.randomUUID()}`,
     });
-    const id = parseVariableId('var-spacing');
-    doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    doc.variableStore.setTokenSetStatus('tokens', 'enabled');
-    doc.variableStore.setVariable('tokens', id, {
+    const id = parseTokenId('var-spacing');
+    doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+    doc.tokenStore.setTokenSetStatus('tokens', 'enabled');
+    doc.tokenStore.setToken('tokens', id, {
       id,
       setId: 'tokens',
       path: 'spacing',
@@ -393,7 +393,7 @@ describe('VariableLiveEditSession', () => {
     };
     page.sceneGraph.addNode(node);
     const localScene = new LocalScene(page.sceneGraph);
-    const session = new VariableLiveEditSession({
+    const session = new TokenLiveEditSession({
       doc,
       localScene,
       pageId: page.id,
@@ -401,7 +401,7 @@ describe('VariableLiveEditSession', () => {
 
     session.begin();
     session.preview({
-      variableId: id,
+      tokenId: id,
       expectedLocation: { setId: 'tokens', path: 'spacing' },
       changes: { value: numberValue('8') },
     });
@@ -409,13 +409,13 @@ describe('VariableLiveEditSession', () => {
       8,
     );
 
-    doc.variableStore.removeVariable(id);
+    doc.tokenStore.removeToken(id);
 
     expect(localScene.isEmpty()).toBe(true);
-    expect(doc.variableStore.getPreviewStore().hasPreviews()).toBe(false);
+    expect(doc.tokenStore.getPreviewStore().hasPreviews()).toBe(false);
     expect(() =>
       session.preview({
-        variableId: id,
+        tokenId: id,
         expectedLocation: { setId: 'tokens', path: 'spacing' },
         changes: { value: numberValue('12') },
       }),
@@ -423,15 +423,15 @@ describe('VariableLiveEditSession', () => {
     await doc.destroy();
   });
 
-  it('does not invalidate itself while committing a rename with variable consumers', async () => {
+  it('does not invalidate itself while committing a rename with token consumers', async () => {
     const doc = await WorkspaceTesting.open({
-      workspaceId: `variable-own-rename-${crypto.randomUUID()}`,
+      workspaceId: `token-own-rename-${crypto.randomUUID()}`,
     });
-    const spacingId = parseVariableId('var-spacing');
-    const semanticId = parseVariableId('var-semantic');
-    doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-    doc.variableStore.setTokenSetStatus('tokens', 'enabled');
-    doc.variableStore.setVariable('tokens', spacingId, {
+    const spacingId = parseTokenId('var-spacing');
+    const semanticId = parseTokenId('var-semantic');
+    doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+    doc.tokenStore.setTokenSetStatus('tokens', 'enabled');
+    doc.tokenStore.setToken('tokens', spacingId, {
       id: spacingId,
       setId: 'tokens',
       path: 'spacing',
@@ -439,7 +439,7 @@ describe('VariableLiveEditSession', () => {
       type: 'number',
       value: numberValue('4'),
     });
-    doc.variableStore.setVariable('tokens', semanticId, {
+    doc.tokenStore.setToken('tokens', semanticId, {
       id: semanticId,
       setId: 'tokens',
       path: 'semantic',
@@ -448,24 +448,24 @@ describe('VariableLiveEditSession', () => {
       value: numberValue('{spacing} * 2'),
     });
     const lifecycle: string[] = [];
-    const dependents: VariableDependentProjection = {
+    const dependents: TokenDependentProjection = {
       preview: () => lifecycle.push('preview'),
       commit: () => lifecycle.push('commit'),
       release: () => lifecycle.push('release'),
     };
-    const session = new VariableLiveEditSession({ doc, dependents });
+    const session = new TokenLiveEditSession({ doc, dependents });
 
     session.begin();
     session.preview({
-      variableId: spacingId,
+      tokenId: spacingId,
       expectedLocation: { setId: 'tokens', path: 'spacing' },
       changes: { path: 'gap', name: 'gap' },
       updateConsumers: true,
     });
-    await session.commit('Rename variable');
+    await session.commit('Rename token');
 
     expect(lifecycle).toEqual(['preview', 'commit', 'release']);
-    expect(doc.variableStore.getVariable(semanticId)?.value).toEqual(
+    expect(doc.tokenStore.getToken(semanticId)?.value).toEqual(
       numberValue('{gap} * 2'),
     );
     await doc.destroy();

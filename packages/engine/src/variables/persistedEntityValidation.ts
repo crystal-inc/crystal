@@ -1,8 +1,8 @@
 import * as Y from 'yjs';
-import { SET_VARIABLES, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from './keys';
+import { SET_TOKENS, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from './keys';
 import {
   assertExactPersistedRecordKeys,
-  VariableDataValidationError,
+  TokenDataValidationError,
 } from './validation';
 
 const TOKEN_SET_RECORD_KEYS = new Set([
@@ -10,15 +10,15 @@ const TOKEN_SET_RECORD_KEYS = new Set([
   SYS_NAME,
   SYS_VERSION,
   SYS_INDEX,
-  SET_VARIABLES,
+  SET_TOKENS,
 ]);
 const REQUIRED_TOKEN_SET_RECORD_KEYS = new Set([
   SYS_ID,
   SYS_NAME,
-  SET_VARIABLES,
+  SET_TOKENS,
 ]);
 
-export function readCanonicalTokenSetVariables(
+export function readCanonicalTokenSetTokens(
   ySet: Y.Map<unknown>,
 ): Y.Map<Y.Map<unknown>> {
   assertExactPersistedRecordKeys(
@@ -27,13 +27,13 @@ export function readCanonicalTokenSetVariables(
     REQUIRED_TOKEN_SET_RECORD_KEYS,
     'tokenSet',
   );
-  const yVariables = ySet.get(SET_VARIABLES);
-  if (!(yVariables instanceof Y.Map)) {
-    throw new VariableDataValidationError({
+  const yTokens = ySet.get(SET_TOKENS);
+  if (!(yTokens instanceof Y.Map)) {
+    throw new TokenDataValidationError({
       reason: 'InvalidRelation',
       field: 'tokenSet.tokens',
-      value: String(yVariables),
+      value: String(yTokens),
     });
   }
-  return yVariables as Y.Map<Y.Map<unknown>>;
+  return yTokens as Y.Map<Y.Map<unknown>>;
 }

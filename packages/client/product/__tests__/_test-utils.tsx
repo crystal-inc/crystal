@@ -4,7 +4,7 @@
  * `renderWithDoc(ui)` opens an in-memory `WorkspaceDoc`, wraps `ui` in
  * `WorkspaceDocProvider`, and returns the standard RTL handles plus a
  * pre-configured `userEvent` instance and the underlying `doc` so tests
- * can read/write the variable store directly when asserting persistence.
+ * can read/write the token store directly when asserting persistence.
  *
  * Tests should query through accessible roles/labels — never `getByTestId`,
  * which is reserved for elements with no semantic alternative.

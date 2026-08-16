@@ -1,18 +1,18 @@
 import * as Y from 'yjs';
 
-import { parseVariableId } from './identity';
+import { parseTokenId } from './identity';
 import { isWellFormedUtf16 } from './validation';
 import { VAR_DESCRIPTION, VAR_PATH, VAR_TYPE, VAR_VALUE } from './keys';
 import type {
-  AnyVariableValue,
+  TokenValue,
   BoxShadowPart,
   ColorModifier,
-  Variable,
-  VariableType,
+  Token,
+  TokenType,
 } from './types';
 import { COMPILED_TOKEN_REGISTRY } from '../tokens/registry';
 
-const VARIABLE_TYPES = COMPILED_TOKEN_REGISTRY.byType;
+const TOKEN_TYPES = COMPILED_TOKEN_REGISTRY.byType;
 const RECORD_FIELDS = new Set([VAR_PATH, VAR_TYPE, VAR_DESCRIPTION, VAR_VALUE]);
 const TYPOGRAPHY_FIELDS = new Set([
   'fontFamily',
@@ -29,54 +29,54 @@ const BORDER_FIELDS = new Set(['color', 'width', 'style']);
 const SHADOW_FIELDS = new Set(['type', 'color', 'x', 'y', 'blur', 'spread', 'blendMode']);
 const COLOR_SPACES = new Set(['srgb', 'hsl', 'lch', 'p3']);
 
-export interface PersistedVariableDecodeBudget {
+export interface PersistedTokenDecodeBudget {
   visitValueNode(depth: number): void;
   addUtf8Bytes(bytes: number): void;
 }
 
-export interface PersistedVariableDecodeOptions {
+export interface PersistedTokenDecodeOptions {
   readonly setId: string;
-  readonly variableId?: string;
-  readonly budget?: PersistedVariableDecodeBudget;
+  readonly tokenId?: string;
+  readonly budget?: PersistedTokenDecodeBudget;
 }
 
-export interface PersistedVariableRecordReader {
+export interface PersistedTokenRecordReader {
   keys(): IterableIterator<string>;
   get(key: string): unknown;
 }
 
-export type PreparedPersistedVariableRecord = Variable & {
-  readonly id: NonNullable<Variable['id']>;
+export type PreparedPersistedTokenRecord = Token & {
+  readonly id: NonNullable<Token['id']>;
   readonly setId: string;
   readonly path: string;
 };
 
-export interface PersistedVariableDecodeFailure {
-  readonly reason: 'InvalidPersistedVariable';
+export interface PersistedTokenDecodeFailure {
+  readonly reason: 'InvalidPersistedToken';
   readonly detail: string;
 }
 
-export class PersistedVariableDecodeError extends Error {
-  readonly code = 'InvalidPersistedVariable' as const;
+export class PersistedTokenDecodeError extends Error {
+  readonly code = 'InvalidPersistedToken' as const;
   readonly reason: string;
-  readonly failure: PersistedVariableDecodeFailure;
+  readonly failure: PersistedTokenDecodeFailure;
 
   constructor(reason: string) {
-    const failure = Object.freeze({ reason: 'InvalidPersistedVariable' as const, detail: reason });
-    super(`Invalid persisted variable: ${reason}`, { cause: failure });
-    this.name = 'PersistedVariableDecodeError';
+    const failure = Object.freeze({ reason: 'InvalidPersistedToken' as const, detail: reason });
+    super(`Invalid persisted token: ${reason}`, { cause: failure });
+    this.name = 'PersistedTokenDecodeError';
     this.reason = reason;
     this.failure = failure;
   }
 }
 
-export function decodePersistedVariableRecord(
-  record: PersistedVariableRecordReader,
-  options: PersistedVariableDecodeOptions,
-): Variable {
+export function decodePersistedTokenRecord(
+  record: PersistedTokenRecordReader,
+  options: PersistedTokenDecodeOptions,
+): Token {
   requireString(options.setId, 'set id', true);
   accountString(options.setId, options.budget);
-  const id = options.variableId === undefined ? undefined : parseId(options.variableId);
+  const id = options.tokenId === undefined ? undefined : parseId(options.tokenId);
   if (id !== undefined) accountString(id, options.budget);
 
   for (const key of record.keys()) {
@@ -89,22 +89,22 @@ export function decodePersistedVariableRecord(
   accountString(path, options.budget);
 
   const rawType = record.get(VAR_TYPE);
-  if (typeof rawType !== 'string' || !VARIABLE_TYPES.has(rawType as VariableType)) {
-    fail('unknown variable type');
+  if (typeof rawType !== 'string' || !TOKEN_TYPES.has(rawType as TokenType)) {
+    fail('unknown token type');
   }
-  const type = rawType as VariableType;
+  const type = rawType as TokenType;
   accountString(type, options.budget);
 
   const value = clonePersistedValue(record.get(VAR_VALUE), options.budget);
-  validateVariableValueShape(type, value);
+  validateTokenValueShape(type, value);
 
-  const variable: Variable = {
+  const token: Token = {
     ...(id === undefined ? {} : { id }),
     setId: options.setId,
     path,
     name: path,
     type,
-    value: value as AnyVariableValue,
+    value: value as TokenValue,
   };
 
   const description = record.get(VAR_DESCRIPTION);
@@ -113,43 +113,43 @@ export function decodePersistedVariableRecord(
     accountString(description, options.budget);
   }
   return {
-    ...variable,
+    ...token,
     ...(description === undefined ? {} : { description }),
   };
 }
 
 /**
- * Canonical fail-before-write materialization for every variable mutation.
+ * Canonical fail-before-write materialization for every token mutation.
  * The decoder owns validation and iterative deep cloning; writers consume
  * only its fresh plain-data result.
  */
-export function preparePersistedVariableRecord(
-  variable: Variable & {
-    readonly id: NonNullable<Variable['id']>;
+export function preparePersistedTokenRecord(
+  token: Token & {
+    readonly id: NonNullable<Token['id']>;
     readonly path: string;
   },
   setId: string,
-): PreparedPersistedVariableRecord {
+): PreparedPersistedTokenRecord {
   const record = new Map<string, unknown>();
-  record.set(VAR_PATH, variable.path);
-  record.set(VAR_TYPE, variable.type);
-  record.set(VAR_VALUE, variable.value);
-  if (variable.description !== undefined) record.set(VAR_DESCRIPTION, variable.description);
-  return decodePersistedVariableRecord(record, {
+  record.set(VAR_PATH, token.path);
+  record.set(VAR_TYPE, token.type);
+  record.set(VAR_VALUE, token.value);
+  if (token.description !== undefined) record.set(VAR_DESCRIPTION, token.description);
+  return decodePersistedTokenRecord(record, {
     setId,
-    variableId: variable.id,
-  }) as PreparedPersistedVariableRecord;
+    tokenId: token.id,
+  }) as PreparedPersistedTokenRecord;
 }
 
 function parseId(value: string) {
   try {
-    return parseVariableId(value);
+    return parseTokenId(value);
   } catch {
-    return fail('invalid variable id');
+    return fail('invalid token id');
   }
 }
 
-function validateVariableValueShape(type: VariableType, value: unknown): void {
+function validateTokenValueShape(type: TokenType, value: unknown): void {
   const object = requirePlainObject(value, 'value');
   requireExactString(object, 'type', type);
   if (type === 'typography' || type === 'border' || type === 'boxShadow') {
@@ -159,7 +159,7 @@ function validateVariableValueShape(type: VariableType, value: unknown): void {
   }
 }
 
-function validatePrimitiveValue(type: VariableType, value: Record<string, unknown>): void {
+function validatePrimitiveValue(type: TokenType, value: Record<string, unknown>): void {
   requireExactKeys(
     value,
     type === 'color' ? new Set(['type', 'source', 'modifier']) : new Set(['type', 'source']),
@@ -227,7 +227,7 @@ function validateBoxShadowPart(value: unknown): asserts value is BoxShadowPart {
 
 function clonePersistedValue(
   source: unknown,
-  budget: PersistedVariableDecodeBudget | undefined,
+  budget: PersistedTokenDecodeBudget | undefined,
 ): unknown {
   if (isScalar(source)) return cloneScalar(source, budget, 1);
   assertContainer(source, budget, 1);
@@ -313,7 +313,7 @@ function ownDataEntries(value: object): Array<[string, unknown]> {
 
 function assertContainer(
   value: unknown,
-  budget: PersistedVariableDecodeBudget | undefined,
+  budget: PersistedTokenDecodeBudget | undefined,
   depth: number,
 ): asserts value is object {
   if (value instanceof Y.AbstractType) fail('attached Yjs value');
@@ -331,7 +331,7 @@ function isScalar(value: unknown): value is null | string | number | boolean {
 
 function cloneScalar(
   value: null | string | number | boolean,
-  budget: PersistedVariableDecodeBudget | undefined,
+  budget: PersistedTokenDecodeBudget | undefined,
   depth: number,
 ): null | string | number | boolean {
   budget?.visitValueNode(depth);
@@ -364,11 +364,11 @@ function assertWellFormed(value: string, label: string): void {
   if (!isWellFormedUtf16(value)) fail(`malformed ${label}`);
 }
 
-function accountString(value: string, budget: PersistedVariableDecodeBudget | undefined): void {
+function accountString(value: string, budget: PersistedTokenDecodeBudget | undefined): void {
   assertWellFormed(value, 'string');
   budget?.addUtf8Bytes(new TextEncoder().encode(value).byteLength);
 }
 
 function fail(reason: string): never {
-  throw new PersistedVariableDecodeError(reason);
+  throw new PersistedTokenDecodeError(reason);
 }

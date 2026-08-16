@@ -1,5 +1,5 @@
 /**
- * Variable source-string regex patterns — single source of truth.
+ * Token source-string regex patterns — single source of truth.
  * Used by the parser, serializer, usage walker, and UI display layer.
  */
 

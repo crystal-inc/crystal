@@ -1,7 +1,7 @@
 /**
  * "Advanced" disclosure for the color picker popover — surfaces the structured
  * color modifier (darken / lighten / alpha / mix) on ANY solid color, both
- * variable-bound AND plain hex.
+ * token-bound AND plain hex.
  *
  * A `Settings2` toggle (mirroring the property-panel Text section) reveals the
  * modifier UI:

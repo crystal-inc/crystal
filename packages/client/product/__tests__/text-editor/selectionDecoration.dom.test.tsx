@@ -205,7 +205,7 @@ describe('selectionDecorationPlugin — caret', () => {
 
     const large = textSchema.marks.fontSize.create({
       value: 48,
-      variableRef: null,
+      tokenRef: null,
     });
     const marked = textSchema.nodes.doc!.create(null, [
       textSchema.nodes.paragraph!.create(null, [textSchema.text('hello', [large])]),
@@ -285,11 +285,11 @@ describe('selectionDecorationPlugin — caret', () => {
   it('caret on empty paragraph uses storedMarks for color / fontSize', () => {
     const fontSizeMark = textSchema.marks.fontSize.create({
       value: 24,
-      variableRef: null,
+      tokenRef: null,
     });
     const colorMark = textSchema.marks.color.create({
       value: '#ff0000',
-      variableRef: null,
+      tokenRef: null,
     });
     const { view, cleanup } = makeStubView({
       selection: { from: 1, to: 1, empty: true },

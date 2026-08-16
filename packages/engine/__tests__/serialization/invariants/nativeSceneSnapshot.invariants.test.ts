@@ -713,7 +713,7 @@ describe('Native scene serialization properties', () => {
     );
   });
 
-  it('rejects invalid variable source grammar and unresolved generated references', () => {
+  it('rejects invalid token source grammar and unresolved generated references', () => {
     const invalidSourceArb = fc.oneof(
       fc.constantFrom('', 'not-a-number', '{unclosed', '100%-10'),
       idArb.map((path) => `{missing.${path}}`),
@@ -742,7 +742,7 @@ describe('Native scene serialization properties', () => {
             themeGroups: [],
             activeThemes: [],
           }),
-        ).toThrow(/source|reference|variable|parse/i);
+        ).toThrow(/source|reference|token|parse/i);
       }),
       { numRuns: 100 },
     );

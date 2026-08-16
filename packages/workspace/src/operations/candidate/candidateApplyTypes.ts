@@ -3,7 +3,7 @@ import type {
   NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
 import type { PreparedPropertySource } from '@repo/engine/tokens';
-import type { ParsedLiteral, Variable } from '@repo/engine/variables';
+import type { ParsedLiteral, Token } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspacePage } from '../../doc/WorkspacePage';
 import type { WorkspaceActionRunner } from '../../mutations';
@@ -96,8 +96,8 @@ export type PreparedCandidateBinding =
       readonly source: PreparedPropertySource;
     }
   | {
-      readonly kind: 'scalar-variable';
-      readonly variable: Variable;
+      readonly kind: 'scalar-token';
+      readonly token: Token;
       readonly literal: ParsedLiteral;
     };
 

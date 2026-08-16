@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, Plus } from '@repo/ui-kit/icons';
 
-interface VariableGroupHeaderProps {
+interface TokenGroupHeaderProps {
   label: string;
   count: number;
   collapsed: boolean;
@@ -10,13 +10,13 @@ interface VariableGroupHeaderProps {
   onAdd: (e: React.MouseEvent) => void;
 }
 
-export function VariableGroupHeader({
+export function TokenGroupHeader({
   label,
   count,
   collapsed,
   onToggle,
   onAdd,
-}: VariableGroupHeaderProps) {
+}: TokenGroupHeaderProps) {
   const Chevron = collapsed ? ChevronRight : ChevronDown;
 
   return (

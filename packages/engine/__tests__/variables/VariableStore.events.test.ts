@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
-  parseVariableId,
-  VariableStore,
-  type VariableStoreChange,
+  parseTokenId,
+  TokenStore,
+  type TokenStoreChange,
 } from '../../src/variables';
 
-const ORIGIN = Symbol('variable-event-test');
+const ORIGIN = Symbol('token-event-test');
 
 function freshStore() {
   const ydoc = new Y.Doc();
-  const store = new VariableStore(
+  const store = new TokenStore(
     ydoc,
     ydoc.getMap('tokenSets'),
     ydoc.getMap('themes'),
@@ -23,15 +23,15 @@ function freshStore() {
 }
 
 function setNumber(
-  store: VariableStore,
+  store: TokenStore,
   rawId: string,
   path: string,
   source: string,
 ): void {
-  const variableId = parseVariableId(rawId);
+  const tokenId = parseTokenId(rawId);
   expect(
-    store.setVariable('set', variableId, {
-      id: variableId,
+    store.setToken('set', tokenId, {
+      id: tokenId,
       setId: 'set',
       path,
       name: path,
@@ -41,24 +41,24 @@ function setNumber(
   ).toEqual({ ok: true });
 }
 
-describe('VariableStore change events', () => {
-  it('reports one precise variable change and its reverse-transitive affected paths', () => {
+describe('TokenStore change events', () => {
+  it('reports one precise token change and its reverse-transitive affected paths', () => {
     const { store } = freshStore();
-    store.addSet({ id: 'set', name: 'Set', variables: {} });
+    store.addSet({ id: 'set', name: 'Set', tokens: {} });
     setNumber(store, 'primitive-id', 'primitive', '4');
     setNumber(store, 'semantic-id', 'semantic', '{primitive} * 2');
     setNumber(store, 'component-id', 'component', '{semantic} + 1');
-    const listener = vi.fn<(change: VariableStoreChange) => void>();
+    const listener = vi.fn<(change: TokenStoreChange) => void>();
     store.subscribe(listener);
 
     setNumber(store, 'primitive-id', 'primitive', '8');
 
     expect(listener).toHaveBeenCalledTimes(1);
     const change = listener.mock.calls[0]![0];
-    expect(change.variableChanges).toEqual([
+    expect(change.tokenChanges).toEqual([
       {
         kind: 'changed',
-        variableId: parseVariableId('primitive-id'),
+        tokenId: parseTokenId('primitive-id'),
         previousSetId: 'set',
         previousPath: 'primitive',
         setId: 'set',
@@ -70,15 +70,15 @@ describe('VariableStore change events', () => {
     expect(change.resolutionContextChanged).toBe(false);
     expect(change.origins).toEqual([ORIGIN]);
     expect(Object.isFrozen(change)).toBe(true);
-    expect(Object.isFrozen(change.variableChanges)).toBe(true);
+    expect(Object.isFrozen(change.tokenChanges)).toBe(true);
     expect(Object.isFrozen(change.affectedPaths)).toBe(true);
   });
 
   it('reports an active Theme context change without overwriting manual Set statuses', () => {
     const { store } = freshStore();
-    store.addSet({ id: 'light-set', name: 'Light', variables: {} });
-    store.addSet({ id: 'dark-set', name: 'Dark', variables: {} });
-    store.addVariableMode({
+    store.addSet({ id: 'light-set', name: 'Light', tokens: {} });
+    store.addSet({ id: 'dark-set', name: 'Dark', tokens: {} });
+    store.addTheme({
       id: 'light-mode',
       name: 'Light',
       groupId: 'Theme',
@@ -87,7 +87,7 @@ describe('VariableStore change events', () => {
         { setId: 'dark-set', status: 'disabled' },
       ],
     });
-    store.addVariableMode({
+    store.addTheme({
       id: 'dark-mode',
       name: 'Dark',
       groupId: 'Theme',
@@ -96,16 +96,16 @@ describe('VariableStore change events', () => {
         { setId: 'dark-set', status: 'enabled' },
       ],
     });
-    store.addVariableCollection({
+    store.addThemeGroup({
       id: 'theme',
       name: 'Theme',
-      modeIds: ['light-mode', 'dark-mode'],
+      themeIds: ['light-mode', 'dark-mode'],
     });
-    store.setActiveVariableMode('theme', 'light-mode');
-    const changes: VariableStoreChange[] = [];
+    store.setActiveTheme('theme', 'light-mode');
+    const changes: TokenStoreChange[] = [];
     store.subscribe((change) => changes.push(change));
 
-    store.setActiveVariableMode('theme', 'dark-mode');
+    store.setActiveTheme('theme', 'dark-mode');
 
     expect(changes.flatMap((change) => change.activeModeChanges)).toEqual([
       {
@@ -116,12 +116,12 @@ describe('VariableStore change events', () => {
     ]);
     expect(changes.flatMap((change) => change.changedSetStatusIds)).toEqual([]);
     expect(changes.every((change) => change.resolutionContextChanged)).toBe(true);
-    expect(changes.flatMap((change) => change.variableChanges)).toEqual([]);
+    expect(changes.flatMap((change) => change.tokenChanges)).toEqual([]);
   });
 
   it('coalesces a full import into one deterministic summary event', () => {
     const { store } = freshStore();
-    const listener = vi.fn<(change: VariableStoreChange) => void>();
+    const listener = vi.fn<(change: TokenStoreChange) => void>();
     store.subscribe(listener);
 
     store.applyImportPlan({
@@ -130,9 +130,9 @@ describe('VariableStore change events', () => {
         {
           id: 'set',
           name: 'Set',
-          variables: {
+          tokens: {
             imported: {
-              id: parseVariableId('imported'),
+              id: parseTokenId('imported'),
               setId: 'set',
               path: 'imported',
               name: 'imported',

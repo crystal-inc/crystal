@@ -1,28 +1,21 @@
 import { deepFreeze } from '@repo/shared';
-import type { VariableStore } from './VariableStore';
-import type { TokenSetStatus } from './types';
+import type { TokenStore } from './VariableStore';
+import type {
+  Theme,
+  ThemeGroup,
+  ThemeGroupId,
+  ThemeId,
+  TokenSetStatus,
+} from './types';
+
+export type {
+  Theme,
+  ThemeGroup,
+  ThemeGroupId,
+  ThemeId,
+  ThemeSetConfig,
+} from './types';
 import { validateName } from './validation';
-
-export type ThemeId = string;
-export type ThemeGroupId = string;
-
-export interface ThemeSetConfig {
-  readonly setId: string;
-  readonly status: TokenSetStatus;
-}
-
-export interface Theme {
-  readonly id: ThemeId;
-  readonly name: string;
-  readonly groupId: ThemeGroupId;
-  readonly sets: readonly ThemeSetConfig[];
-}
-
-export interface ThemeGroup {
-  readonly id: ThemeGroupId;
-  readonly name: string;
-  readonly themeIds: readonly ThemeId[];
-}
 
 export type ThemeStoreFailureReason =
   | 'DuplicateTheme'
@@ -57,36 +50,23 @@ export type ThemeMutationResult = { readonly ok: true } | ThemeStoreFailure;
 
 /**
  * Canonical Theme API over the existing mode/collection storage boundary.
- * No Theme state is duplicated: every read maps the current VariableStore
+ * No Theme state is duplicated: every read maps the current TokenStore
  * shadows and every write lands in those same Yjs-backed records.
  */
 export class ThemeStore {
-  private readonly variables: VariableStore;
+  private readonly tokens: TokenStore;
 
-  constructor(variables: VariableStore) {
-    this.variables = variables;
+  constructor(tokens: TokenStore) {
+    this.tokens = tokens;
   }
 
+  /**
+   * The stored record IS the Theme, so these reads hand back the Store's own
+   * immutable shadow rather than a copy of it — which also keeps the
+   * runtime-readonly guarantee a copy would have dropped.
+   */
   getThemes(): ReadonlyMap<ThemeId, Theme> {
-    const groupByTheme = this.groupByTheme();
-    const themes = new Map<ThemeId, Theme>();
-    for (const mode of this.variables.getVariableModes().values()) {
-      const groupId = groupByTheme.get(mode.id);
-      if (!groupId) continue;
-      themes.set(
-        mode.id,
-        deepFreeze({
-          id: mode.id,
-          name: mode.name,
-          groupId,
-          sets: mode.sets.map(({ setId, status }) => ({
-            setId,
-            status,
-          })),
-        }),
-      );
-    }
-    return themes;
+    return this.tokens.getThemes();
   }
 
   getTheme(id: ThemeId): Theme | undefined {
@@ -94,16 +74,7 @@ export class ThemeStore {
   }
 
   getGroups(): ReadonlyMap<ThemeGroupId, ThemeGroup> {
-    return new Map(
-      [...this.variables.getVariableCollections()].map(([id, collection]) => [
-        id,
-        deepFreeze({
-          id,
-          name: collection.name,
-          themeIds: [...collection.modeIds],
-        }),
-      ]),
-    );
+    return this.tokens.getThemeGroups();
   }
 
   getGroup(id: ThemeGroupId): ThemeGroup | undefined {
@@ -111,21 +82,23 @@ export class ThemeStore {
   }
 
   getActiveThemes(): ReadonlyMap<ThemeGroupId, ThemeId> {
-    return new Map(this.variables.getActiveVariableModes());
+    // A plain Map, unlike the two above: this one is a handful of entries and
+    // every caller compares it against one.
+    return new Map(this.tokens.getActiveThemes());
   }
 
   getEffectiveSetStatuses(): ReadonlyMap<string, TokenSetStatus> {
     return new Map(
-      this.variables
+      this.tokens
         .getSetOrder()
-        .map((setId) => [setId, this.variables.getTokenSetStatus(setId)] as const),
+        .map((setId) => [setId, this.tokens.getTokenSetStatus(setId)] as const),
     );
   }
 
   createGroup(group: Omit<ThemeGroup, 'themeIds'>): ThemeGroupCreateResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    if (this.variables.getVariableCollection(group.id)) {
+    if (this.tokens.getThemeGroup(group.id)) {
       return failure('DuplicateThemeGroup', [group.id]);
     }
     const validName = validateName(group.name);
@@ -136,10 +109,10 @@ export class ThemeStore {
     if (conflictingIds.length > 0) {
       return failure('ThemeGroupNameConflict', conflictingIds);
     }
-    const created = this.variables.addVariableCollection({
+    const created = this.tokens.addThemeGroup({
       id: group.id,
       name: group.name,
-      modeIds: [],
+      themeIds: [],
     });
     return created.ok
       ? deepFreeze({ ok: true, groupId: group.id })
@@ -149,7 +122,7 @@ export class ThemeStore {
   renameGroup(groupId: ThemeGroupId, name: string): ThemeMutationResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    const group = this.variables.getVariableCollection(groupId);
+    const group = this.tokens.getThemeGroup(groupId);
     if (!group) return failure('MissingThemeGroup', [groupId]);
     const validName = validateName(name);
     if (!validName.ok) return invalidName(validName.reason);
@@ -162,29 +135,29 @@ export class ThemeStore {
     // Membership is by ID, so renaming a Group rewrites nothing else. It used
     // to have to rewrite every member Theme's copy of the Group's NAME, and a
     // Theme that missed the sweep silently left its Group.
-    const updated = this.variables.updateVariableCollection(groupId, { name });
+    const updated = this.tokens.updateThemeGroup(groupId, { name });
     return updated.ok ? success() : mapLegacyFailure(updated);
   }
 
   createTheme(theme: Theme): ThemeCreateResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    if (this.variables.getVariableMode(theme.id)) {
+    if (this.tokens.getTheme(theme.id)) {
       return failure('DuplicateTheme', [theme.id]);
     }
-    const group = this.variables.getVariableCollection(theme.groupId);
+    const group = this.tokens.getThemeGroup(theme.groupId);
     if (!group) return failure('MissingThemeGroup', [theme.groupId]);
     const preflight = this.preflightTheme(theme, undefined);
     if (preflight) return preflight;
-    const created = this.variables.addVariableMode({
+    const created = this.tokens.addTheme({
       id: theme.id,
       name: theme.name,
       groupId: theme.groupId,
       sets: theme.sets.map(({ setId, status }) => ({ setId, status })),
     });
     if (!created.ok) return mapLegacyFailure(created);
-    const updated = this.variables.updateVariableCollection(theme.groupId, {
-      modeIds: [...group.modeIds, theme.id],
+    const updated = this.tokens.updateThemeGroup(theme.groupId, {
+      themeIds: [...group.themeIds, theme.id],
     });
     return updated.ok
       ? deepFreeze({ ok: true, themeId: theme.id })
@@ -202,7 +175,7 @@ export class ThemeStore {
     const next = { ...current, ...partial };
     const preflight = this.preflightTheme(next, themeId);
     if (preflight) return preflight;
-    const updated = this.variables.updateVariableMode(themeId, {
+    const updated = this.tokens.updateTheme(themeId, {
       ...(partial.name === undefined ? {} : { name: partial.name }),
       ...(partial.sets === undefined
         ? {}
@@ -214,61 +187,61 @@ export class ThemeStore {
   selectTheme(groupId: ThemeGroupId, themeId: ThemeId): ThemeMutationResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    const group = this.variables.getVariableCollection(groupId);
+    const group = this.tokens.getThemeGroup(groupId);
     if (!group) return failure('MissingThemeGroup', [groupId]);
-    if (!this.variables.getVariableMode(themeId)) {
+    if (!this.tokens.getTheme(themeId)) {
       return failure('MissingTheme', [themeId]);
     }
-    if (!group.modeIds.includes(themeId)) {
+    if (!group.themeIds.includes(themeId)) {
       return failure('ThemeGroupMismatch', [groupId, themeId]);
     }
-    this.variables.setActiveVariableMode(groupId, themeId);
+    this.tokens.setActiveTheme(groupId, themeId);
     return success();
   }
 
   unselectTheme(groupId: ThemeGroupId): ThemeMutationResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    if (!this.variables.getVariableCollection(groupId)) {
+    if (!this.tokens.getThemeGroup(groupId)) {
       return failure('MissingThemeGroup', [groupId]);
     }
-    this.variables.clearActiveVariableMode(groupId);
+    this.tokens.clearActiveTheme(groupId);
     return success();
   }
 
   deleteTheme(themeId: ThemeId): ThemeMutationResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    if (!this.variables.getVariableMode(themeId)) {
+    if (!this.tokens.getTheme(themeId)) {
       return failure('MissingTheme', [themeId]);
     }
-    for (const [groupId, activeThemeId] of this.variables.getActiveVariableModes()) {
-      if (activeThemeId === themeId) this.variables.clearActiveVariableMode(groupId);
+    for (const [groupId, activeThemeId] of this.tokens.getActiveThemes()) {
+      if (activeThemeId === themeId) this.tokens.clearActiveTheme(groupId);
     }
-    for (const group of this.variables.getVariableCollections().values()) {
-      if (!group.modeIds.includes(themeId)) continue;
-      this.variables.updateVariableCollection(group.id, {
-        modeIds: group.modeIds.filter((id) => id !== themeId),
+    for (const group of this.tokens.getThemeGroups().values()) {
+      if (!group.themeIds.includes(themeId)) continue;
+      this.tokens.updateThemeGroup(group.id, {
+        themeIds: group.themeIds.filter((id) => id !== themeId),
       });
     }
-    this.variables.removeVariableMode(themeId);
+    this.tokens.removeTheme(themeId);
     return success();
   }
 
   deleteGroup(groupId: ThemeGroupId): ThemeMutationResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    const group = this.variables.getVariableCollection(groupId);
+    const group = this.tokens.getThemeGroup(groupId);
     if (!group) return failure('MissingThemeGroup', [groupId]);
-    for (const themeId of group.modeIds) this.variables.removeVariableMode(themeId);
-    this.variables.removeVariableCollection(groupId);
+    for (const themeId of group.themeIds) this.tokens.removeTheme(themeId);
+    this.tokens.removeThemeGroup(groupId);
     return success();
   }
 
   private preflightTheme(theme: Theme, exceptId: ThemeId | undefined): ThemeStoreFailure | null {
     const validName = validateName(theme.name);
     if (!validName.ok) return invalidName(validName.reason);
-    if (!this.variables.getVariableCollection(theme.groupId)) {
+    if (!this.tokens.getThemeGroup(theme.groupId)) {
       return failure('MissingThemeGroup', [theme.groupId]);
     }
     const conflicts = [...this.getThemes().values()]
@@ -286,30 +259,20 @@ export class ThemeStore {
         return failure('DuplicateSetConfig', [configured.setId]);
       }
       seen.add(configured.setId);
-      if (!this.variables.getSet(configured.setId)) {
+      if (!this.tokens.getSet(configured.setId)) {
         return failure('MissingSet', [configured.setId]);
       }
     }
     return null;
   }
 
-  private groupByTheme(): ReadonlyMap<ThemeId, ThemeGroupId> {
-    const groups = new Map<ThemeId, ThemeGroupId>();
-    for (const group of this.variables.getVariableCollections().values()) {
-      for (const themeId of group.modeIds) {
-        if (!groups.has(themeId)) groups.set(themeId, group.id);
-      }
-    }
-    return groups;
-  }
-
   private integrityFailure(): ThemeStoreFailure | null {
-    const modes = this.variables.getVariableModes();
-    const groups = this.variables.getVariableCollections();
+    const modes = this.tokens.getThemes();
+    const groups = this.tokens.getThemeGroups();
     const owners = new Map<ThemeId, ThemeGroupId>();
     for (const group of groups.values()) {
       const inGroup = new Set<ThemeId>();
-      for (const themeId of group.modeIds) {
+      for (const themeId of group.themeIds) {
         if (inGroup.has(themeId)) {
           return failure('DuplicateThemeMembership', [themeId, group.id, group.id]);
         }
@@ -324,10 +287,17 @@ export class ThemeStore {
         owners.set(themeId, group.id);
       }
     }
-    for (const themeId of modes.keys()) {
-      if (!owners.has(themeId)) return failure('OrphanTheme', [themeId]);
+    for (const [themeId, theme] of modes) {
+      const owner = owners.get(themeId);
+      if (owner === undefined) return failure('OrphanTheme', [themeId]);
+      // The Theme's own `groupId` is the membership fact; the Group's ordered
+      // list must agree with it. Two sides that can disagree is what deriving
+      // membership from the list alone quietly permitted.
+      if (owner !== theme.groupId) {
+        return failure('DuplicateThemeMembership', [themeId, theme.groupId, owner]);
+      }
     }
-    for (const [groupId, themeId] of this.variables.getActiveVariableModes()) {
+    for (const [groupId, themeId] of this.tokens.getActiveThemes()) {
       if (!groups.has(groupId) || owners.get(themeId) !== groupId) {
         return failure('InvalidActiveTheme', [groupId, themeId]);
       }
@@ -352,9 +322,9 @@ function mapLegacyFailure(
   result: { readonly ok: false; readonly reason: string; readonly conflictingIds?: readonly string[]; readonly validationError?: string },
 ): ThemeStoreFailure {
   switch (result.reason) {
-    case 'VariableCollectionNameConflict':
+    case 'ThemeGroupNameConflict':
       return failure('ThemeGroupNameConflict', result.conflictingIds);
-    case 'VariableModeNameConflict':
+    case 'ThemeNameConflict':
       return failure('ThemeNameConflict', result.conflictingIds);
     case 'InvalidName':
       return invalidName(result.validationError ?? 'Invalid name');

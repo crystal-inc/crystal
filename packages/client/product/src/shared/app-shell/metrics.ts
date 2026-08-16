@@ -31,7 +31,7 @@ export const HISTORY_PANEL_DEFAULT_WIDTH = 240;
 export const PROPERTIES_PANEL_DEFAULT_WIDTH = 264;
 
 /** A work space docked beside the canvas. Wider than a panel because it holds a
- *  full surface (variables: sets sidebar + list), narrower than half a window so
+ *  full surface (tokens: sets sidebar + list), narrower than half a window so
  *  the canvas it sits next to stays usable. */
 export const WORK_SPACE_DEFAULT_WIDTH = 420;
 export const WORK_SPACE_MIN_WIDTH = 320;

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { generateId } from '@repo/shared';
-import { useVariableActions } from '@/features/editor/core/variables';
+import { useTokenActions } from '@/features/editor/core/variables';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 import { CreateSetDialog } from '../components/CreateSetDialog';
 
@@ -28,13 +28,13 @@ interface UseCreateTokenSet {
 export function useCreateTokenSet(
   onCreated: (setId: string) => void,
 ): UseCreateTokenSet {
-  const { addVariableSet } = useVariableActions();
+  const { addTokenSet } = useTokenActions();
   const [isCreating, setIsCreating] = useState(false);
 
   const handleCreate = async (name: string) => {
     const id = generateId();
     const created = await runNotifiedAction('create Token Set', () =>
-      addVariableSet({ id, name, variables: {} }),
+      addTokenSet({ id, name, tokens: {} }),
     );
     if (!created) return false;
     onCreated(id);

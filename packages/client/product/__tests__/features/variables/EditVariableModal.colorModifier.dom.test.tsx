@@ -1,40 +1,40 @@
 /**
- * Integration test — drives the full Edit Variable modal for a color
- * variable that already has a modifier, types into the modifier's Amount
- * field, asserts the new source string lands in the WorkspaceDoc's variable
+ * Integration test — drives the full Edit Token modal for a color
+ * token that already has a modifier, types into the modifier's Amount
+ * field, asserts the new source string lands in the WorkspaceDoc's token
  * store. References go through verbatim so the engine resolves them at read
  * time; out-of-range numbers and garbage are rejected by the parser.
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import { screen, cleanup } from '@testing-library/react';
-import { parseVariableId, type ColorModifier } from '@repo/engine/variables';
-import { EditVariableModal } from '@/features/variables/shared/components/EditVariableModal';
+import { parseTokenId, type ColorModifier } from '@repo/engine/variables';
+import { EditTokenModal } from '@/features/variables/shared/components/EditVariableModal';
 import { renderWithDoc } from '../../_test-utils';
-import { addTestSet, getTestVariable } from '../../_variableTestUtils';
+import { addTestSet, getTestToken } from '../../_variableTestUtils';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 const SET_ID = 'colors';
 const VAR_PATH = 'brand';
-const VAR_ID = parseVariableId('var-brand-modifier');
+const VAR_ID = parseTokenId('var-brand-modifier');
 
 const SEED_MODIFIER: ColorModifier = { type: 'alpha', value: '0.5', space: 'srgb' };
 
 function openModalWithModifier() {
   return renderWithDoc(
-    <EditVariableModal
+    <EditTokenModal
       setId={SET_ID}
       editSetId={SET_ID}
-      editVariableId={VAR_ID}
+      editTokenId={VAR_ID}
       editPath={VAR_PATH}
       defaultType="color"
       onClose={() => {}}
     />,
     {
       setup: (doc) => {
-        addTestSet(doc.variableStore, {
+        addTestSet(doc.tokenStore, {
           id: SET_ID,
           name: 'Colors',
-          variables: {
+          tokens: {
             [VAR_PATH]: {
               id: VAR_ID,
               name: VAR_PATH,
@@ -49,11 +49,11 @@ function openModalWithModifier() {
 }
 
 function readModifier(doc: WorkspaceDoc) {
-  const variable = getTestVariable(doc.variableStore, SET_ID, VAR_PATH);
-  return variable?.value.type === 'color' ? variable.value.modifier : undefined;
+  const token = getTestToken(doc.tokenStore, SET_ID, VAR_PATH);
+  return token?.value.type === 'color' ? token.value.modifier : undefined;
 }
 
-describe('EditVariableModal — color modifier Amount field', () => {
+describe('EditTokenModal — color modifier Amount field', () => {
   afterEach(() => cleanup());
 
   it('typing a number in 0–1 persists it as the modifier source string', async () => {
@@ -70,7 +70,7 @@ describe('EditVariableModal — color modifier Amount field', () => {
     expect(readModifier(doc)).toEqual({ ...SEED_MODIFIER, value: '0.8' });
   });
 
-  it('typing a {variable} reference persists the source string verbatim', async () => {
+  it('typing a {token} reference persists the source string verbatim', async () => {
     const { user, doc } = await openModalWithModifier();
 
     const amount = screen.getByLabelText('Amount') as HTMLInputElement;

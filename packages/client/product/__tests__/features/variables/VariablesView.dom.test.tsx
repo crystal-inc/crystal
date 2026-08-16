@@ -8,16 +8,16 @@
  * and the beside-panel edit popup's re-target behaviour.
  *
  * Trophy-style: a real `WorkspaceDoc` via `renderWithDoc`, driven the way a user
- * would, asserting the variable store rather than callback spies.
+ * would, asserting the token store rather than callback spies.
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { screen, cleanup, act } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
-import type { Variable } from '@repo/engine/variables';
+import type { Token } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { VariablesView } from '@/features/variables/panel';
+import { TokensView } from '@/features/variables/panel';
 import { renderWithDoc } from '../../_test-utils';
-import { getTestVariable, setTestVariable } from '../../_variableTestUtils';
+import { getTestToken, setTestToken } from '../../_variableTestUtils';
 
 /**
  * The active Set the view picks is the FIRST Set in cascade order. Fresh
@@ -26,26 +26,26 @@ import { getTestVariable, setTestVariable } from '../../_variableTestUtils';
 let activeSetId = '';
 
 function seedSet(doc: WorkspaceDoc) {
-  activeSetId = 'variables-view-set';
-  doc.variableStore.addSet({ id: activeSetId, name: 'Core', variables: {} });
-  setTestVariable(doc.variableStore, activeSetId, 'color.brand', {
+  activeSetId = 'tokens-view-set';
+  doc.tokenStore.addSet({ id: activeSetId, name: 'Core', tokens: {} });
+  setTestToken(doc.tokenStore, activeSetId, 'color.brand', {
     name: 'color.brand',
     type: 'color',
     value: { type: 'color', source: '#ff0000ff' },
-  } satisfies Variable);
+  } satisfies Token);
 }
 
 function renderView() {
   const onClose = vi.fn();
   const onOpenAdvanced = vi.fn();
   return renderWithDoc(
-    <VariablesView onClose={onClose} onOpenAdvanced={onOpenAdvanced} />,
+    <TokensView onClose={onClose} onOpenAdvanced={onOpenAdvanced} />,
     { setup: seedSet },
   ).then((handle) => ({ ...handle, onClose, onOpenAdvanced }));
 }
 
 /**
- * Open the EDIT popup for the seeded `brand` Token. `VariableList` surfaces
+ * Open the EDIT popup for the seeded `brand` Token. `TokenList` surfaces
  * edit through the row's right-click context menu "Edit…" item (a left-click
  * applies the Token to the current canvas selection, not opens edit).
  */
@@ -73,7 +73,7 @@ describe('Tokens panel — chrome + beside-panel edit popup', () => {
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
   });
 
-  it('"New token" opens the EditVariableModal popup (portaled dialog titled "New Token")', async () => {
+  it('"New token" opens the EditTokenModal popup (portaled dialog titled "New Token")', async () => {
     const { user } = await renderView();
 
     await user.click(screen.getByRole('button', { name: /New token/i }));
@@ -99,11 +99,11 @@ describe('Tokens panel — chrome + beside-panel edit popup', () => {
     await openEditForBrand(user);
     await user.type(screen.getByLabelText('Description'), 'stale local draft');
 
-    const variableId = getTestVariable(doc.variableStore, activeSetId, 'color.brand')?.id;
-    if (!variableId) throw new Error('Seeded Token is missing its ID');
+    const tokenId = getTestToken(doc.tokenStore, activeSetId, 'color.brand')?.id;
+    if (!tokenId) throw new Error('Seeded Token is missing its ID');
     act(() => {
-      const moved = doc.variableStore.moveVariable({
-        variableId,
+      const moved = doc.tokenStore.moveToken({
+        tokenId,
         expectedSource: { setId: activeSetId, path: 'color.brand' },
         destination: { setId: activeSetId, path: 'color.renamed' },
       });

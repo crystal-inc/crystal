@@ -2,20 +2,20 @@ import { describe, expect, it } from 'vitest';
 import {
   resolveFromContext,
   resolveTokenSource,
-  type VariableResolutionMemo,
+  type TokenResolutionMemo,
 } from '../../../src/variables/resolution/references';
 import { makeEvalContext } from '../../../src/variables/resolution/context';
-import type { AnyVariableValue, Variable, VariableType } from '../../../src/variables/types';
+import type { TokenValue, Token, TokenType } from '../../../src/variables/types';
 
-const num = (name: string, source: string): Variable => ({
+const num = (name: string, source: string): Token => ({
   name,
   type: 'number',
   value: { type: 'number', source },
 });
 
 /** Build a context holding one literal plus `depth` aliases chained onto it. */
-function chainedContext(depth: number): Map<string, Variable> {
-  const context = new Map<string, Variable>();
+function chainedContext(depth: number): Map<string, Token> {
+  const context = new Map<string, Token>();
   context.set('base', num('base', '1'));
   for (let i = 0; i < depth; i += 1) {
     const target = i === 0 ? 'base' : `alias${i - 1}`;
@@ -42,7 +42,7 @@ describe('resolveFromContext — deep alias chains', () => {
   }, 30_000);
 
   it('still reports a cycle, with the cycle path', () => {
-    const context = new Map<string, Variable>([
+    const context = new Map<string, Token>([
       ['a', num('a', '{b}')],
       ['b', num('b', '{a}')],
     ]);
@@ -58,7 +58,7 @@ describe('resolveFromContext — deep alias chains', () => {
   it('does not leak state between sibling branches', () => {
     // `shared` is referenced by two independent aliases. If the visited set is not
     // properly unwound after the first branch, the second wrongly reports a cycle.
-    const context = new Map<string, Variable>([
+    const context = new Map<string, Token>([
       ['shared', num('shared', '2')],
       ['left', num('left', '{shared}')],
       ['right', num('right', '{shared}')],
@@ -71,11 +71,11 @@ describe('resolveFromContext — deep alias chains', () => {
   });
 
   it('keeps a memo scoped to the context it was built for', () => {
-    const light = new Map<string, Variable>([
+    const light = new Map<string, Token>([
       ['token', num('token', '1')],
       ['alias', num('alias', '{token}')],
     ]);
-    const dark = new Map<string, Variable>([
+    const dark = new Map<string, Token>([
       ['token', num('token', '2')],
       ['alias', num('alias', '{token}')],
     ]);
@@ -93,8 +93,8 @@ describe('resolveFromContext — deep alias chains', () => {
 
 describe('resolveFromContext — memo equivalence', () => {
   /** Resolve `alias` twice: once cold, once with `base` already memoized. */
-  function bothWays(base: Variable, alias: Variable) {
-    const context = new Map<string, Variable>([
+  function bothWays(base: Token, alias: Token) {
+    const context = new Map<string, Token>([
       ['base', base],
       ['alias', alias],
     ]);
@@ -106,15 +106,15 @@ describe('resolveFromContext — memo equivalence', () => {
     };
   }
 
-  const literal = (type: VariableType, source: string): Variable => ({
+  const literal = (type: TokenType, source: string): Token => ({
     name: type,
     type,
-    value: { type, source } as AnyVariableValue,
+    value: { type, source } as TokenValue,
   });
-  const alias = (type: VariableType): Variable => ({
+  const alias = (type: TokenType): Token => ({
     name: `alias-${type}`,
     type,
-    value: { type, source: '{base}' } as AnyVariableValue,
+    value: { type, source: '{base}' } as TokenValue,
   });
 
   it.each([
@@ -142,17 +142,17 @@ describe('resolveFromContext — memo equivalence', () => {
     expect(warm).toEqual(cold);
   });
 
-  it('agrees when the referenced variable carries a colour modifier', () => {
-    // Following a reference never applies the referenced variable's own
+  it('agrees when the referenced token carries a colour modifier', () => {
+    // Following a reference never applies the referenced token's own
     // modifier, but `resolveFromContext` does — the memo must not replay it.
-    const base: Variable = {
+    const base: Token = {
       name: 'base',
       type: 'color',
       value: {
         type: 'color',
         source: '#336699',
         modifier: { type: 'lighten', space: 'srgb', value: '0.5' },
-      } as AnyVariableValue,
+      } as TokenValue,
     };
     const { cold, warm } = bothWays(base, alias('color'));
     expect(cold.kind).toBe('Resolved');
@@ -160,7 +160,7 @@ describe('resolveFromContext — memo equivalence', () => {
   });
 
   it('agrees for an expression referencing a memoized path', () => {
-    const context = new Map<string, Variable>([
+    const context = new Map<string, Token>([
       ['base', literal('number', '8')],
       ['sum', literal('number', '{base} * 2 + {base}')],
     ]);
@@ -173,10 +173,10 @@ describe('resolveFromContext — memo equivalence', () => {
 });
 
 describe('resolveFromContext — memo replay is structurally identical', () => {
-  const declared = (type: VariableType, source: string): Variable => ({
+  const declared = (type: TokenType, source: string): Token => ({
     name: 'base',
     type,
-    value: { type, source } as AnyVariableValue,
+    value: { type, source } as TokenValue,
   });
 
   /**
@@ -184,14 +184,14 @@ describe('resolveFromContext — memo replay is structurally identical', () => {
    * `base` already memoized. This is the shape `evalSource` / `resolveTokenSource`
    * hand to their callers — the memo must not change it.
    */
-  function hopLiterals(base: Variable, requestedType: VariableType) {
-    const context = new Map<string, Variable>([['base', base]]);
+  function hopLiterals(base: Token, requestedType: TokenType) {
+    const context = new Map<string, Token>([['base', base]]);
     const cold = resolveTokenSource(
       '{base}',
       requestedType,
       makeEvalContext(context, new Set<string>()),
     );
-    const memo: VariableResolutionMemo = new Map();
+    const memo: TokenResolutionMemo = new Map();
     resolveFromContext('base', context, undefined, memo);
     const warm = resolveTokenSource(
       '{base}',
@@ -237,14 +237,14 @@ describe('resolveFromContext — memo replay is structurally identical', () => {
     // its literal still holds the unmodified one. Caching both would break the
     // entry's "result is this literal resolved" invariant, so the entry is
     // stored without a literal and the hop falls back to the real walk.
-    const modified: Variable = {
+    const modified: Token = {
       name: 'base',
       type: 'color',
       value: {
         type: 'color',
         source: '#336699',
         modifier: { type: 'lighten', space: 'srgb', value: '0.5' },
-      } as AnyVariableValue,
+      } as TokenValue,
     };
     const { cold, warm, memo } = hopLiterals(modified, 'color');
     expect(memo.get('base')?.result.kind).toBe('Resolved');
@@ -266,20 +266,20 @@ describe('resolveFromContext — memo replay is structurally identical', () => {
 });
 
 describe('resolveFromContext — memo through composite values', () => {
-  const dim = (source: string): Variable => ({
+  const dim = (source: string): Token => ({
     name: 'dim',
     type: 'dimension',
     value: { type: 'dimension', source },
   });
 
-  const typography = (parts: Record<string, string>): Variable => ({
+  const typography = (parts: Record<string, string>): Token => ({
     name: 'typo',
     type: 'typography',
-    value: { type: 'typography', parts } as AnyVariableValue,
+    value: { type: 'typography', parts } as TokenValue,
   });
 
   it('agrees for a composite whose parts reference a memoized path', () => {
-    const context = new Map<string, Variable>([
+    const context = new Map<string, Token>([
       ['space', dim('2rem')],
       [
         'typo',
@@ -292,7 +292,7 @@ describe('resolveFromContext — memo through composite values', () => {
         }),
       ],
     ]);
-    const memo: VariableResolutionMemo = new Map();
+    const memo: TokenResolutionMemo = new Map();
     resolveFromContext('space', context, undefined, memo);
 
     const cold = resolveFromContext('typo', context);
@@ -304,7 +304,7 @@ describe('resolveFromContext — memo through composite values', () => {
   });
 
   it('agrees for a composite-as-reference chain', () => {
-    const context = new Map<string, Variable>([
+    const context = new Map<string, Token>([
       ['space', dim('1.5rem')],
       [
         'base',
@@ -322,11 +322,11 @@ describe('resolveFromContext — memo through composite values', () => {
         {
           name: 'alias',
           type: 'typography',
-          value: { type: 'typography', source: '{base}' } as AnyVariableValue,
+          value: { type: 'typography', source: '{base}' } as TokenValue,
         },
       ],
     ]);
-    const memo: VariableResolutionMemo = new Map();
+    const memo: TokenResolutionMemo = new Map();
     resolveFromContext('space', context, undefined, memo);
     resolveFromContext('base', context, undefined, memo);
 
@@ -336,7 +336,7 @@ describe('resolveFromContext — memo through composite values', () => {
   });
 
   it('caches a composite without a replay literal', () => {
-    const context = new Map<string, Variable>([
+    const context = new Map<string, Token>([
       [
         'typo',
         typography({
@@ -349,7 +349,7 @@ describe('resolveFromContext — memo through composite values', () => {
       ],
       ['alias', { name: 'alias', type: 'string', value: { type: 'string', source: '{typo}' } }],
     ]);
-    const memo: VariableResolutionMemo = new Map();
+    const memo: TokenResolutionMemo = new Map();
     resolveFromContext('typo', context, undefined, memo);
     expect(memo.get('typo')?.result.kind).toBe('Resolved');
     expect(memo.get('typo')?.replay).toBeUndefined();

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Plus } from '@repo/ui-kit/icons';
-import { useVariableSets } from '@/features/editor/core/variables';
+import { useTokenSets } from '@/features/editor/core/variables';
 import { TokenSetList } from '../../shared/components/TokenSetList';
 import { useCreateTokenSet } from '../../shared/hooks';
 
@@ -17,7 +17,7 @@ export function SetsSidebar({
   onActiveSetChange,
   searchMatches,
 }: SetsSidebarProps) {
-  const sets = useVariableSets();
+  const sets = useTokenSets();
   const createSet = useCreateTokenSet(onActiveSetChange);
 
   // The list — cascade order, folder tree, drag reorder, selection, rename and

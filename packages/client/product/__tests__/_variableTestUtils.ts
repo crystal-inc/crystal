@@ -1,53 +1,53 @@
 import {
-  createVariableId,
-  type Variable,
-  type VariableId,
-  type VariableSet,
-  type VariableStore,
+  createTokenId,
+  type Token,
+  type TokenId,
+  type TokenSet,
+  type TokenStore,
 } from '@repo/engine/variables';
 
-export function setTestVariable(
-  store: VariableStore,
+export function setTestToken(
+  store: TokenStore,
   setId: string,
   path: string,
-  variable: Variable,
-): VariableId {
-  const located = store.getVariableAtPath(setId, path);
-  if (located.kind === 'VariableNameConflict') throw new Error(located.kind);
-  const variableId =
-    variable.id ?? (located.kind === 'Found' ? located.variableId : createVariableId());
-  const result = store.setVariable(setId, variableId, {
-    ...variable,
-    id: variableId,
+  token: Token,
+): TokenId {
+  const located = store.getTokenAtPath(setId, path);
+  if (located.kind === 'TokenNameConflict') throw new Error(located.kind);
+  const tokenId =
+    token.id ?? (located.kind === 'Found' ? located.tokenId : createTokenId());
+  const result = store.setToken(setId, tokenId, {
+    ...token,
+    id: tokenId,
     setId,
     path,
     name: path,
   });
   if (!result.ok) throw new Error(result.reason);
-  return variableId;
+  return tokenId;
 }
 
-export function getTestVariable(
-  store: VariableStore,
+export function getTestToken(
+  store: TokenStore,
   setId: string,
   path: string,
-): Variable | undefined {
-  const located = store.getVariableAtPath(setId, path);
-  return located.kind === 'Found' ? store.getVariable(located.variableId) : undefined;
+): Token | undefined {
+  const located = store.getTokenAtPath(setId, path);
+  return located.kind === 'Found' ? store.getToken(located.tokenId) : undefined;
 }
 
-export function addTestSet(store: VariableStore, set: VariableSet): void {
-  const variables: Record<string, Variable> = {};
-  for (const [inputPath, variable] of Object.entries(set.variables)) {
-    const path = variable.path ?? inputPath;
-    const variableId = variable.id ?? createVariableId();
-    variables[variableId] = {
-      ...variable,
-      id: variableId,
+export function addTestSet(store: TokenStore, set: TokenSet): void {
+  const tokens: Record<string, Token> = {};
+  for (const [inputPath, token] of Object.entries(set.tokens)) {
+    const path = token.path ?? inputPath;
+    const tokenId = token.id ?? createTokenId();
+    tokens[tokenId] = {
+      ...token,
+      id: tokenId,
       setId: set.id,
       path,
       name: path,
     };
   }
-  store.addSet({ ...set, variables });
+  store.addSet({ ...set, tokens });
 }

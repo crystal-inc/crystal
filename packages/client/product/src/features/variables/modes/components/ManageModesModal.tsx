@@ -1,8 +1,8 @@
 import { useState, useMemo } from 'react';
 import { X, Plus } from '@repo/ui-kit/icons';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import type { ModeSetConfig, VariableCollection } from '@repo/engine/variables';
-import { useVariableSets } from '@/features/editor/core/variables';
+import type { ThemeSetConfig, ThemeGroup } from '@repo/engine/variables';
+import { useTokenSets } from '@/features/editor/core/variables';
 import { useModeManagement } from '../hooks/useModeManagement';
 import { ModeEditForm } from './ModeEditForm';
 import { CollectionSection } from './CollectionSection';
@@ -15,7 +15,7 @@ interface ManageModesModalProps {
 
 export function ManageModesModal({ open, onClose }: ManageModesModalProps) {
   const { modes, collections, existingCollectionNames, saveMode, deleteMode } = useModeManagement();
-  const sets = useVariableSets();
+  const sets = useTokenSets();
 
   const [editingModeId, setEditingModeId] = useState<string | null>(null);
   const [creatingInCollection, setCreatingInCollection] = useState<string | null>(null);
@@ -30,7 +30,7 @@ export function ManageModesModal({ open, onClose }: ManageModesModalProps) {
     });
   }
 
-  function handleSaveMode(name: string, collectionName: string, selectedSets: ModeSetConfig[]) {
+  function handleSaveMode(name: string, collectionName: string, selectedSets: ThemeSetConfig[]) {
     saveMode(editingModeId, name, collectionName, selectedSets);
     setEditingModeId(null);
     setCreatingInCollection(null);
@@ -46,10 +46,10 @@ export function ManageModesModal({ open, onClose }: ManageModesModalProps) {
 
   const editingCoverage = useMemo(() => {
     // Find the collection for the mode being edited or created
-    let targetCollection: VariableCollection | undefined;
+    let targetCollection: ThemeGroup | undefined;
     if (editingModeId) {
       for (const collection of collections.values()) {
-        if (collection.modeIds.includes(editingModeId)) {
+        if (collection.themeIds.includes(editingModeId)) {
           targetCollection = collection;
           break;
         }

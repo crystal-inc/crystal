@@ -1,39 +1,39 @@
 import { compareCodeUnits } from './conflicts';
-import type { MaterializedVariable } from './types';
+import type { MaterializedToken } from './types';
 import { collectReferencedPaths } from './usage';
 
-/** Reverse variable-reference graph with a deterministic, cycle-safe closure. */
-export class VariableDependencyIndex {
+/** Reverse token-reference graph with a deterministic, cycle-safe closure. */
+export class TokenDependencyIndex {
   private readonly dependents = new Map<string, Map<string, number>>();
   private readonly entries = new Map<
     string,
     { readonly path: string; readonly references: readonly string[] }
   >();
 
-  rebuild(variables: Iterable<MaterializedVariable>): void {
+  rebuild(tokens: Iterable<MaterializedToken>): void {
     this.dependents.clear();
     this.entries.clear();
-    for (const variable of variables) this.upsert(variable);
+    for (const token of tokens) this.upsert(token);
   }
 
-  upsert(variable: MaterializedVariable): void {
-    this.remove(variable);
+  upsert(token: MaterializedToken): void {
+    this.remove(token);
     const references = Object.freeze([
-      ...new Set(collectReferencedPaths(variable.value)),
+      ...new Set(collectReferencedPaths(token.value)),
     ]);
-    this.entries.set(entryKey(variable), { path: variable.path, references });
+    this.entries.set(entryKey(token), { path: token.path, references });
     for (const referencedPath of references) {
       let paths = this.dependents.get(referencedPath);
       if (!paths) {
         paths = new Map();
         this.dependents.set(referencedPath, paths);
       }
-      paths.set(variable.path, (paths.get(variable.path) ?? 0) + 1);
+      paths.set(token.path, (paths.get(token.path) ?? 0) + 1);
     }
   }
 
-  remove(variable: MaterializedVariable): void {
-    const key = entryKey(variable);
+  remove(token: MaterializedToken): void {
+    const key = entryKey(token);
     const previous = this.entries.get(key);
     if (!previous) return;
     this.entries.delete(key);
@@ -69,6 +69,6 @@ export class VariableDependencyIndex {
   }
 }
 
-function entryKey(variable: MaterializedVariable): string {
-  return `${variable.setId.length}:${variable.setId}${variable.id.length}:${variable.id}`;
+function entryKey(token: MaterializedToken): string {
+  return `${token.setId.length}:${token.setId}${token.id.length}:${token.id}`;
 }

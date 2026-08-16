@@ -5,7 +5,7 @@ import {
   componentLayerId,
   getInstancePropertyOverride,
 } from '@repo/engine/scene';
-import { parseVariableId } from '@repo/engine/variables';
+import { parseTokenId } from '@repo/engine/variables';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';
@@ -58,10 +58,10 @@ async function instanceFixture(workspaceId: string) {
     graph.addNode(instance);
     graph.addNode(sibling);
   });
-  doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-  const tokenId = parseVariableId('card-size');
+  doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+  const tokenId = parseTokenId('card-size');
   const setToken = (source: string) =>
-    doc.variableStore.setVariable('tokens', tokenId, {
+    doc.tokenStore.setToken('tokens', tokenId, {
       id: tokenId,
       setId: 'tokens',
       path: 'card.size',
@@ -131,9 +131,9 @@ describe('instance Property source ownership', () => {
     const { doc, page, graph, layerId, child, instance, sibling } = fixture;
     try {
       const runner = new WorkspaceActionRunner(doc);
-      const opacityId = parseVariableId('card-opacity');
+      const opacityId = parseTokenId('card-opacity');
       const setOpacity = (source: string) =>
-        doc.variableStore.setVariable('tokens', opacityId, {
+        doc.tokenStore.setToken('tokens', opacityId, {
           id: opacityId,
           setId: 'tokens',
           path: 'card.opacity',
@@ -186,9 +186,9 @@ describe('instance Property source ownership', () => {
     const { doc, page, graph, layerId, child, instance, sibling } = fixture;
     try {
       const runner = new WorkspaceActionRunner(doc);
-      const opacityId = parseVariableId('invalid-instance-opacity');
+      const opacityId = parseTokenId('invalid-instance-opacity');
       const setOpacity = (source: string) =>
-        doc.variableStore.setVariable('tokens', opacityId, {
+        doc.tokenStore.setToken('tokens', opacityId, {
           id: opacityId,
           setId: 'tokens',
           path: 'instance.opacity',
@@ -307,7 +307,7 @@ describe('instance Property source ownership', () => {
       const duplicateInstance = createTestNode('frame', {
         instance: { componentSetId: 'set', variantId: 'variant' },
         instanceOverrides: { properties: [] },
-        variableModeOverrides: { overrides: { scheme: 'dark' } },
+        themeOverrides: { overrides: { scheme: 'dark' } },
       });
       duplicateInstance.id = instance.id;
       await doc.atomic('Seed duplicate ID family', () => {
@@ -316,10 +316,10 @@ describe('instance Property source ownership', () => {
         duplicateGraph.addNode(child, variant.id);
         duplicateGraph.addNode(duplicateInstance);
       });
-      doc.variableStore.addSet({ id: 'dark-tokens', name: 'Dark', variables: {} });
-      const opacityId = parseVariableId('duplicate-opacity');
+      doc.tokenStore.addSet({ id: 'dark-tokens', name: 'Dark', tokens: {} });
+      const opacityId = parseTokenId('duplicate-opacity');
       const setOpacity = (source: string) =>
-        doc.variableStore.setVariable('dark-tokens', opacityId, {
+        doc.tokenStore.setToken('dark-tokens', opacityId, {
           id: opacityId,
           setId: 'dark-tokens',
           path: 'duplicate.opacity',
@@ -327,8 +327,8 @@ describe('instance Property source ownership', () => {
           type: 'opacity',
           value: { type: 'opacity', source },
         });
-      const lightOpacityId = parseVariableId('duplicate-light-opacity');
-      doc.variableStore.setVariable('tokens', lightOpacityId, {
+      const lightOpacityId = parseTokenId('duplicate-light-opacity');
+      doc.tokenStore.setToken('tokens', lightOpacityId, {
         id: lightOpacityId,
         setId: 'tokens',
         path: 'duplicate.opacity',
@@ -455,10 +455,10 @@ describe('instance Property source ownership', () => {
         graph.addNode(instance);
         graph.addNode(sibling);
       });
-      doc.variableStore.addSet({ id: 'type', name: 'Type', variables: {} });
-      const tokenId = parseVariableId('label-typography');
+      doc.tokenStore.addSet({ id: 'type', name: 'Type', tokens: {} });
+      const tokenId = parseTokenId('label-typography');
       const setTypography = (fontSize: string) =>
-        doc.variableStore.setVariable('type', tokenId, {
+        doc.tokenStore.setToken('type', tokenId, {
           id: tokenId,
           setId: 'type',
           path: 'type.label',
@@ -538,7 +538,7 @@ describe('instance Property source ownership', () => {
       const missing = await runner.run(
         'Delete label typography',
         (mutation) => {
-          mutation.variables().removeVariable(tokenId);
+          mutation.tokens().removeToken(tokenId);
           return propagateValueSources(doc, mutation, new Set(['type.label']));
         },
       );

@@ -182,7 +182,7 @@ export function clearCollectionValueSourceEntries(
  *     item. The index pins the stamp to the exact item being edited.
  *  2. Otherwise pick the first item that has no `referenceId` and stamp it —
  *     the correct behavior when there is a single unstamped item, or when the
- *     caller can't supply an index (variable binding via the picker).
+ *     caller can't supply an index (token binding via the picker).
  *
  * Either way the item and the caller's key then share identity — the contract
  * `writeResolvedValue`'s `findCollectionItemIndex` lookup relies on. No-op if

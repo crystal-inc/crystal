@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { parseVariableId } from '@repo/engine/variables';
+import { parseTokenId } from '@repo/engine/variables';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';
@@ -19,10 +19,10 @@ describe('Property source diagnostics', () => {
       const card = createTestNode('rect');
       card.id = 'card';
       await doc.atomic('Add card', () => page.sceneGraph.addNode(card));
-      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
-      const tokenId = parseVariableId('card-size');
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+      const tokenId = parseTokenId('card-size');
       const setSize = (source: string) =>
-        doc.variableStore.setVariable('tokens', tokenId, {
+        doc.tokenStore.setToken('tokens', tokenId, {
           id: tokenId,
           setId: 'tokens',
           path: 'card.size',
@@ -105,7 +105,7 @@ describe('Property source diagnostics', () => {
       const page = doc.getPages()[0]!;
       const graph = page.sceneGraph;
       const runner = new WorkspaceActionRunner(doc);
-      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
       const cases = [
         {
           code: 'missing-reference',
@@ -165,14 +165,14 @@ describe('Property source diagnostics', () => {
         },
       ] as const;
       const validPath = 'valid.size';
-      const validId = parseVariableId('valid-size');
+      const validId = parseTokenId('valid-size');
       const setToken = (
-        id: ReturnType<typeof parseVariableId>,
+        id: ReturnType<typeof parseTokenId>,
         path: string,
         type: 'sizing' | 'number' | 'opacity' | 'color',
         source: string,
       ) =>
-        doc.variableStore.setVariable('tokens', id, {
+        doc.tokenStore.setToken('tokens', id, {
           id,
           setId: 'tokens',
           path,
@@ -181,7 +181,7 @@ describe('Property source diagnostics', () => {
           value: { type, source } as never,
         });
       const ids = new Map(
-        cases.map((entry) => [entry.path, parseVariableId(entry.path)]),
+        cases.map((entry) => [entry.path, parseTokenId(entry.path)]),
       );
       for (const entry of cases) {
         setToken(ids.get(entry.path)!, entry.path, entry.type, entry.valid);
@@ -214,9 +214,9 @@ describe('Property source diagnostics', () => {
       const propagated = await runner.run(
         'Propagate mixed valid and invalid consumers',
         (mutation) => {
-          mutation.variables().removeVariable(ids.get('invalid.missing')!);
+          mutation.tokens().removeToken(ids.get('invalid.missing')!);
           setToken(
-            parseVariableId('cycle-peer'),
+            parseTokenId('cycle-peer'),
             'invalid.cycle.peer',
             'sizing',
             '{invalid.cycle}',
@@ -318,9 +318,9 @@ describe('Property source diagnostics', () => {
       const card = createTestNode('rect');
       card.id = 'state-card';
       await doc.atomic('Add state card', () => page.sceneGraph.addNode(card));
-      const tokenId = parseVariableId('state-size');
-      doc.variableStore.addSet({ id: 'state', name: 'State', variables: {} });
-      doc.variableStore.setVariable('state', tokenId, {
+      const tokenId = parseTokenId('state-size');
+      doc.tokenStore.addSet({ id: 'state', name: 'State', tokens: {} });
+      doc.tokenStore.setToken('state', tokenId, {
         id: tokenId,
         setId: 'state',
         path: 'state.size',
@@ -342,32 +342,32 @@ describe('Property source diagnostics', () => {
       );
 
       await runner.run('Change base font', (mutation) => {
-        mutation.variables().setBaseFontSize(20);
+        mutation.tokens().setBaseFontSize(20);
         return propagateAllValueSources(doc, mutation);
       });
       expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(
         40,
       );
 
-      doc.variableStore.addVariableMode({
+      doc.tokenStore.addTheme({
         id: 'reference-theme',
         name: 'Reference',
-        groupId: 'Theme',
+        groupId: 'theme',
         sets: [{ setId: 'state', status: 'reference-only' }],
       });
-      doc.variableStore.addVariableMode({
+      doc.tokenStore.addTheme({
         id: 'enabled-theme',
         name: 'Enabled',
-        groupId: 'Theme',
+        groupId: 'theme',
         sets: [{ setId: 'state', status: 'enabled' }],
       });
-      doc.variableStore.addVariableCollection({
+      doc.tokenStore.addThemeGroup({
         id: 'theme',
         name: 'Theme',
-        modeIds: ['reference-theme', 'enabled-theme'],
+        themeIds: ['reference-theme', 'enabled-theme'],
       });
       const invalid = await runner.run('Select reference Theme', (mutation) => {
-        mutation.variables().setActiveVariableMode('theme', 'reference-theme');
+        mutation.tokens().setActiveTheme('theme', 'reference-theme');
         return propagateAllValueSources(doc, mutation);
       });
       expect(invalid.ok && invalid.value).toMatchObject([
@@ -382,7 +382,7 @@ describe('Property source diagnostics', () => {
       });
 
       const recovered = await runner.run('Select enabled Theme', (mutation) => {
-        mutation.variables().setActiveVariableMode('theme', 'enabled-theme');
+        mutation.tokens().setActiveTheme('theme', 'enabled-theme');
         return propagateAllValueSources(doc, mutation);
       });
       expect(recovered.ok && recovered.value).toMatchObject([{ ok: true }]);

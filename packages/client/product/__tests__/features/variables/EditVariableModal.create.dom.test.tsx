@@ -1,6 +1,6 @@
 /**
  * Integration test — drives the CONCRETE-type picker in the create flow of the
- * shared EditVariableModal. The chooser only appears when CREATING (no
+ * shared EditTokenModal. The chooser only appears when CREATING (no
  * editPath); edit mode keeps the type fixed. It offers the engine registry's
  * catalog, in registry order, with no general/amateur bucket, no
  * specialization step and no scope selection — so the stored `type` is exactly
@@ -10,9 +10,9 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { screen, cleanup, within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import { TOKEN_DOMAIN } from '@repo/engine/tokens';
-import { EditVariableModal } from '@/features/variables/shared/components/EditVariableModal';
+import { EditTokenModal } from '@/features/variables/shared/components/EditVariableModal';
 import { renderWithDoc } from '../../_test-utils';
-import { getTestVariable } from '../../_variableTestUtils';
+import { getTestToken } from '../../_variableTestUtils';
 
 type UserEvent = ReturnType<typeof userEvent.setup>;
 
@@ -20,10 +20,10 @@ const SET_ID = 'create-set';
 
 function openCreateModal() {
   return renderWithDoc(
-    <EditVariableModal setId={SET_ID} editSetId={null} editVariableId={null} editPath={null} defaultType={null} onClose={() => {}} />,
+    <EditTokenModal setId={SET_ID} editSetId={null} editTokenId={null} editPath={null} defaultType={null} onClose={() => {}} />,
     {
       setup: (doc) => {
-        doc.variableStore.addSet({ id: SET_ID, name: 'Tokens', variables: {} });
+        doc.tokenStore.addSet({ id: SET_ID, name: 'Tokens', tokens: {} });
       },
     },
   );
@@ -41,7 +41,7 @@ async function typeName(user: UserEvent, name: string) {
   await user.keyboard(name);
 }
 
-describe('EditVariableModal — create-flow type picker', () => {
+describe('EditTokenModal — create-flow type picker', () => {
   afterEach(() => cleanup());
 
   it('offers every registry type, in registry order, and nothing else', async () => {
@@ -62,7 +62,7 @@ describe('EditVariableModal — create-flow type picker', () => {
     await typeName(user, 'gap');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(getTestVariable(doc.variableStore, SET_ID, 'gap')?.type).toBe('spacing');
+    expect(getTestToken(doc.tokenStore, SET_ID, 'gap')?.type).toBe('spacing');
   });
 
   it('stores a composite type directly — there is no grouping to specialize', async () => {
@@ -75,7 +75,7 @@ describe('EditVariableModal — create-flow type picker', () => {
     ).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(getTestVariable(doc.variableStore, SET_ID, 'heading')?.type).toBe(
+    expect(getTestToken(doc.tokenStore, SET_ID, 'heading')?.type).toBe(
       'typography',
     );
   });
@@ -95,7 +95,7 @@ describe('EditVariableModal — create-flow type picker', () => {
     // so Save must still persist the typed value — not the default.
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(getTestVariable(doc.variableStore, SET_ID, 'gap')?.value).toMatchObject({
+    expect(getTestToken(doc.tokenStore, SET_ID, 'gap')?.value).toMatchObject({
       source: '16',
     });
   });
@@ -113,7 +113,7 @@ describe('EditVariableModal — create-flow type picker', () => {
     // never persist an unresolvable empty source.
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(getTestVariable(doc.variableStore, SET_ID, 'gap')?.value).toMatchObject({
+    expect(getTestToken(doc.tokenStore, SET_ID, 'gap')?.value).toMatchObject({
       source: '0',
     });
   });
@@ -144,7 +144,7 @@ describe('EditVariableModal — create-flow type picker', () => {
     await typeName(user, 'brand');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const created = getTestVariable(doc.variableStore, SET_ID, 'brand');
+    const created = getTestToken(doc.tokenStore, SET_ID, 'brand');
     expect(created).toBeDefined();
     expect(Object.hasOwn(created as object, 'scopes')).toBe(false);
   });

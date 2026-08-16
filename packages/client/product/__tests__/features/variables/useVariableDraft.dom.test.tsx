@@ -1,6 +1,6 @@
 /**
- * Unit/DOM test for the `useVariableDraft` hook — the create/edit form logic
- * extracted out of `EditVariableModal`. Covers concrete registry-type
+ * Unit/DOM test for the `useTokenDraft` hook — the create/edit form logic
+ * extracted out of `EditTokenModal`. Covers concrete registry-type
  * selection, value reset on type switch, `save` persistence, and re-targeting
  * at mount. The modal's own DOM test suites remain the integration safety net
  * for the rendered UI; this exercises the hook in isolation.
@@ -11,15 +11,15 @@ import React, { type ReactNode } from 'react';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
-import { createVariableId, parseVariableId, type Variable, type VariableId, type VariableType } from '@repo/engine/variables';
+import { createTokenId, parseTokenId, type Token, type TokenId, type TokenType } from '@repo/engine/variables';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { useVariableDraft } from '@/features/variables/shared/hooks/useVariableDraft';
+import { useTokenDraft } from '@/features/variables/shared/hooks/useVariableDraft';
 import {
-  useVariableActions,
-  VariableEditPreconditionError,
+  useTokenActions,
+  TokenEditPreconditionError,
 } from '@/features/editor/core/variables';
-import { getTestVariable, setTestVariable } from '../../_variableTestUtils';
+import { getTestToken, setTestToken } from '../../_variableTestUtils';
 
 const SET_ID = 'draft-set';
 
@@ -29,7 +29,7 @@ async function setup(seed?: (doc: WorkspaceDoc) => void): Promise<{
 }> {
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   setCurrentDoc(doc);
-  doc.variableStore.addSet({ id: SET_ID, name: 'Tokens', variables: {} });
+  doc.tokenStore.addSet({ id: SET_ID, name: 'Tokens', tokens: {} });
   seed?.(doc);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
@@ -39,18 +39,18 @@ async function setup(seed?: (doc: WorkspaceDoc) => void): Promise<{
 
 function renderDraft(
   wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element,
-  init: { editVariableId: VariableId | null; editPath: string | null; defaultType: VariableType | null },
+  init: { editTokenId: TokenId | null; editPath: string | null; defaultType: TokenType | null },
 ) {
-  return renderHook(() => useVariableDraft(SET_ID, {
-    editSetId: init.editVariableId === null ? null : SET_ID,
+  return renderHook(() => useTokenDraft(SET_ID, {
+    editSetId: init.editTokenId === null ? null : SET_ID,
     ...init,
   }), { wrapper });
 }
 
-describe('useVariableDraft', () => {
+describe('useTokenDraft', () => {
   it('starts on the seeded type and switches to any concrete registry type', async () => {
     const { wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: null });
+    const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: null });
 
     // No seed → the first registry type.
     expect(result.current.type).toBe('color');
@@ -64,7 +64,7 @@ describe('useVariableDraft', () => {
 
   it('reaches a composite type directly — there is no grouping to gate on', async () => {
     const { wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: null });
+    const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: null });
 
     act(() => {
       result.current.setType('typography');
@@ -79,7 +79,7 @@ describe('useVariableDraft', () => {
 
   it('setType resets the value to the new type’s registry default', async () => {
     const { wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: null });
+    const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: null });
 
     act(() => {
       result.current.setType('typography');
@@ -94,7 +94,7 @@ describe('useVariableDraft', () => {
 
   it('save (create) writes the Token to the store', async () => {
     const { doc, wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: null });
+    const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: null });
 
     act(() => {
       result.current.setType('spacing');
@@ -109,16 +109,16 @@ describe('useVariableDraft', () => {
     });
 
     expect(outcome.conflict).toBeUndefined();
-    const stored = getTestVariable(doc.variableStore, SET_ID, 'gap');
+    const stored = getTestToken(doc.tokenStore, SET_ID, 'gap');
     expect(stored?.type).toBe('spacing');
     expect(Object.hasOwn(stored as object, 'scopes')).toBe(false);
   });
 
   it('awaits a failed create, keeps the draft, and exposes a visible save error', async () => {
     const { doc, wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: 'string' });
+    const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: 'string' });
     act(() => result.current.setName('message'));
-    doc.variableStore.removeSet(SET_ID);
+    doc.tokenStore.removeSet(SET_ID);
 
     let outcome: {
       conflict?: boolean;
@@ -140,18 +140,18 @@ describe('useVariableDraft', () => {
 
   it('fails closed when a same-path owner appears before the Product create action', async () => {
     const { doc, wrapper } = await setup((workspace) => {
-      setTestVariable(workspace.variableStore, SET_ID, 'message', {
+      setTestToken(workspace.tokenStore, SET_ID, 'message', {
         name: 'message',
         type: 'string',
         value: { type: 'string', source: 'existing owner' },
       });
     });
-    const { result } = renderHook(() => useVariableActions(), { wrapper });
+    const { result } = renderHook(() => useTokenActions(), { wrapper });
     const baselineUndoDepth = doc.undo.undoStackLength;
 
-    let outcome: Awaited<ReturnType<typeof result.current.setVariable>> | undefined;
+    let outcome: Awaited<ReturnType<typeof result.current.setToken>> | undefined;
     await act(async () => {
-      outcome = await result.current.setVariable(SET_ID, 'message', {
+      outcome = await result.current.setToken(SET_ID, 'message', {
         name: 'message',
         type: 'string',
         value: { type: 'string', source: 'late create' },
@@ -162,10 +162,10 @@ describe('useVariableDraft', () => {
       ok: false,
       error: {
         code: 'create-token-failed',
-        cause: { reason: 'VariableNameConflict' },
+        cause: { reason: 'TokenNameConflict' },
       },
     });
-    expect(getTestVariable(doc.variableStore, SET_ID, 'message')?.value).toEqual({
+    expect(getTestToken(doc.tokenStore, SET_ID, 'message')?.value).toEqual({
       type: 'string',
       source: 'existing owner',
     });
@@ -176,19 +176,19 @@ describe('useVariableDraft', () => {
   // its target — reset-with-key), so seeding is verified by MOUNTING with each
   // init, which is exactly the path a remount takes.
   it('seeds edit mode from an existing target at mount', async () => {
-    const brandId = parseVariableId('var-brand-draft');
+    const brandId = parseTokenId('var-brand-draft');
     const seed = (doc: WorkspaceDoc) => {
-      setTestVariable(doc.variableStore, SET_ID, 'brand', {
+      setTestToken(doc.tokenStore, SET_ID, 'brand', {
         id: brandId,
         name: 'brand',
         type: 'color',
         value: { type: 'color', source: '#ff0000ff' },
         description: 'Brand color',
-      } satisfies Variable);
+      } satisfies Token);
     };
     const { wrapper } = await setup(seed);
 
-    const { result } = renderDraft(wrapper, { editVariableId: brandId, editPath: 'brand', defaultType: null });
+    const { result } = renderDraft(wrapper, { editTokenId: brandId, editPath: 'brand', defaultType: null });
 
     expect(result.current.isEditMode).toBe(true);
     expect(result.current.name).toBe('brand');
@@ -197,10 +197,10 @@ describe('useVariableDraft', () => {
   });
 
   it('previews edit values in memory and releases the owner when the draft unmounts', async () => {
-    const brandId = parseVariableId('var-live-draft');
+    const brandId = parseTokenId('var-live-draft');
     const { doc, wrapper } = await setup((workspace) => {
-      workspace.variableStore.setTokenSetStatus(SET_ID, 'enabled');
-      setTestVariable(workspace.variableStore, SET_ID, 'brand', {
+      workspace.tokenStore.setTokenSetStatus(SET_ID, 'enabled');
+      setTestToken(workspace.tokenStore, SET_ID, 'brand', {
         id: brandId,
         name: 'brand',
         type: 'color',
@@ -209,7 +209,7 @@ describe('useVariableDraft', () => {
     });
     const before = Y.encodeStateVector(doc.ydoc);
     const draft = renderDraft(wrapper, {
-      editVariableId: brandId,
+      editTokenId: brandId,
       editPath: 'brand',
       defaultType: null,
     });
@@ -218,18 +218,18 @@ describe('useVariableDraft', () => {
       draft.result.current.setValue({ type: 'color', source: '#00ff00ff' });
     });
 
-    expect(doc.variableStore.resolve('brand')).toMatchObject({
+    expect(doc.tokenStore.resolve('brand')).toMatchObject({
       kind: 'Resolved',
       value: { r: 0, g: 1, b: 0, a: 1 },
     });
-    expect(doc.variableStore.getVariable(brandId)?.value).toEqual({
+    expect(doc.tokenStore.getToken(brandId)?.value).toEqual({
       type: 'color',
       source: '#ff0000ff',
     });
     expect(Y.encodeStateVector(doc.ydoc)).toEqual(before);
 
     draft.unmount();
-    expect(doc.variableStore.resolve('brand')).toMatchObject({
+    expect(doc.tokenStore.resolve('brand')).toMatchObject({
       kind: 'Resolved',
       value: { r: 1, g: 0, b: 0, a: 1 },
     });
@@ -238,7 +238,7 @@ describe('useVariableDraft', () => {
   it('seeds create mode from a default type at mount', async () => {
     const { wrapper } = await setup();
 
-    const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: 'spacing' });
+    const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: 'spacing' });
 
     expect(result.current.isEditMode).toBe(false);
     expect(result.current.name).toBe('');
@@ -246,36 +246,36 @@ describe('useVariableDraft', () => {
   });
 
   it('the atomic edit precondition never mutates a replacement at the same path', async () => {
-    const originalId = parseVariableId('var-precondition-original');
+    const originalId = parseTokenId('var-precondition-original');
     const { doc, wrapper } = await setup((workspace) => {
-      setTestVariable(workspace.variableStore, SET_ID, 'brand', {
+      setTestToken(workspace.tokenStore, SET_ID, 'brand', {
         id: originalId,
         name: 'brand',
         type: 'color',
         value: { type: 'color', source: '#ff0000ff' },
       });
     });
-    const { result } = renderHook(() => useVariableActions(), { wrapper });
+    const { result } = renderHook(() => useTokenActions(), { wrapper });
     const set = doc.ydoc.getMap<Y.Map<unknown>>('sets').get(SET_ID)!;
-    const variables = set.get('variables') as Y.Map<Y.Map<unknown>>;
-    const replacementId = createVariableId();
+    const tokens = set.get('tokens') as Y.Map<Y.Map<unknown>>;
+    const replacementId = createTokenId();
     doc.ydoc.transact(() => {
-      variables.delete(originalId);
+      tokens.delete(originalId);
       const replacement = new Y.Map<unknown>();
       replacement.set('path', 'brand');
       replacement.set('type', 'string');
       replacement.set('value', { type: 'string', source: 'remote' });
-      variables.set(replacementId, replacement);
+      tokens.set(replacementId, replacement);
     }, 'remote');
     const before = Y.encodeStateAsUpdate(doc.ydoc);
 
     try {
-      await result.current.updateVariableAtomic({
-        variableId: originalId,
+      await result.current.updateTokenAtomic({
+        tokenId: originalId,
         setId: SET_ID,
         expectedPath: 'brand',
         newPath: 'brand',
-        variable: {
+        token: {
           name: 'brand',
           type: 'color',
           value: { type: 'color', source: '#00ff00ff' },
@@ -284,10 +284,10 @@ describe('useVariableDraft', () => {
       throw new Error('expected stale edit rejection');
     } catch (error) {
       expect(error).toBeInstanceOf(AtomicError);
-      expect((error as AtomicError).cause).toBeInstanceOf(VariableEditPreconditionError);
+      expect((error as AtomicError).cause).toBeInstanceOf(TokenEditPreconditionError);
     }
     expect([...Y.encodeStateAsUpdate(doc.ydoc)]).toEqual([...before]);
-    expect(doc.variableStore.getVariable(replacementId)?.value).toEqual({
+    expect(doc.tokenStore.getToken(replacementId)?.value).toEqual({
       type: 'string', source: 'remote',
     });
   });

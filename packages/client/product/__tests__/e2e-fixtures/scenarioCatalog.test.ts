@@ -1,7 +1,7 @@
 import {
   createTestComponentIndex,
   createStandaloneSceneGraph,
-  createStandaloneVariableStore,
+  createStandaloneTokenStore,
 } from '@repo/engine/testing';
 import { createNode, textFragmentToPmJson } from '@repo/engine/nodes';
 import {
@@ -227,13 +227,13 @@ describe('scenarioCatalog', () => {
   it('builds the empty scenario deterministically without product nodes', () => {
     for (let build = 0; build < 2; build += 1) {
       const graph = createStandaloneSceneGraph();
-      const variables = createStandaloneVariableStore();
+      const tokens = createStandaloneTokenStore();
       INITIAL_E2E_SCENARIO.build({
         pages: new Map([['main', graph]]),
-        variables,
+        tokens,
       });
       expect([...graph.getAllNodes().values()]).toEqual([]);
-      expect([...variables.getSets().values()].map((set) => set.name)).toEqual([
+      expect([...tokens.getSets().values()].map((set) => set.name)).toEqual([
         'global',
       ]);
     }
@@ -246,7 +246,7 @@ describe('scenarioCatalog', () => {
       const main = createStandaloneSceneGraph();
       scenario.build({
         pages: new Map([['main', main]]),
-        variables: createStandaloneVariableStore(),
+        tokens: createStandaloneTokenStore(),
       });
 
       const nodesByName = new Map(
@@ -415,7 +415,7 @@ describe('scenarioCatalog', () => {
     const forward = createStandaloneSceneGraph();
     scenario.build({
       pages: new Map([['main', forward]]),
-      variables: createStandaloneVariableStore(),
+      tokens: createStandaloneTokenStore(),
     });
     const reversed = recreateInReverseCreationOrder(forward);
 
@@ -557,14 +557,14 @@ describe('scenarioCatalog', () => {
     const scenario = E2E_SCENARIOS['text-properties'];
     const main = createStandaloneSceneGraph();
     const secondary = createStandaloneSceneGraph();
-    const variables = createStandaloneVariableStore();
+    const tokens = createStandaloneTokenStore();
 
     scenario.build({
       pages: new Map([
         ['main', main],
         ['secondary', secondary],
       ]),
-      variables,
+      tokens,
     });
 
     const approvedNames = [
@@ -579,10 +579,10 @@ describe('scenarioCatalog', () => {
       'T-HIDDEN',
       'T-LOCKED',
       'T-IN-INSTANCE',
-      'T-VARIABLE',
-      'T-DIFFERENT-VARIABLES-SAME50',
-      'T-VARIABLE-AND-LITERAL50',
-      'T-UNRESOLVABLE-VARIABLE',
+      'T-TOKEN',
+      'T-DIFFERENT-TOKENS-SAME50',
+      'T-TOKEN-AND-LITERAL50',
+      'T-UNRESOLVABLE-TOKEN',
       'T-TYPOGRAPHY',
       'T-EXCLUDED-PROPERTIES',
       'NON-TEXT-RECT',
@@ -608,25 +608,25 @@ describe('scenarioCatalog', () => {
               marks: expect.arrayContaining([
                 {
                   type: 'fontFamily',
-                  attrs: { value: 'Inter', variableRef: null },
+                  attrs: { value: 'Inter', tokenRef: null },
                 },
                 {
                   type: 'fontWeight',
-                  attrs: { value: 400, variableRef: null },
+                  attrs: { value: 400, tokenRef: null },
                 },
                 {
                   type: 'fontSize',
-                  attrs: { value: 16, variableRef: null },
+                  attrs: { value: 16, tokenRef: null },
                 },
                 {
                   type: 'lineHeight',
-                  attrs: { value: { unit: 'auto' }, variableRef: null },
+                  attrs: { value: { unit: 'auto' }, tokenRef: null },
                 },
                 {
                   type: 'letterSpacing',
                   attrs: {
                     value: { unit: 'percent', value: 0 },
-                    variableRef: null,
+                    tokenRef: null,
                   },
                 },
               ]),
@@ -647,24 +647,24 @@ describe('scenarioCatalog', () => {
               marks: expect.arrayContaining([
                 {
                   type: 'fontWeight',
-                  attrs: { value: 700, variableRef: null },
+                  attrs: { value: 700, tokenRef: null },
                 },
                 {
                   type: 'fontSize',
-                  attrs: { value: 30, variableRef: null },
+                  attrs: { value: 30, tokenRef: null },
                 },
                 {
                   type: 'lineHeight',
                   attrs: {
                     value: { unit: 'px', value: 24 },
-                    variableRef: null,
+                    tokenRef: null,
                   },
                 },
                 {
                   type: 'letterSpacing',
                   attrs: {
                     value: { unit: 'percent', value: 5 },
-                    variableRef: null,
+                    tokenRef: null,
                   },
                 },
               ]),
@@ -687,8 +687,8 @@ describe('scenarioCatalog', () => {
     ).toMatchObject({ x: 0, y: 0, width: 220, height: 100 });
 
     expect(
-      [...variables.getSets().values()].flatMap((set) =>
-        [...set.variables.values()].map((variable) => variable.path),
+      [...tokens.getSets().values()].flatMap((set) =>
+        [...set.tokens.values()].map((token) => token.path),
       ),
     ).toEqual(
       expect.arrayContaining([
@@ -715,7 +715,7 @@ describe('scenarioCatalog', () => {
         ['main', main],
         ['secondary', secondary],
       ]),
-      variables: createStandaloneVariableStore(),
+      tokens: createStandaloneTokenStore(),
     });
 
     for (const node of main.getAllNodes().values()) {

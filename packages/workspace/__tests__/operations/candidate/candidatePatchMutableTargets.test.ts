@@ -11,7 +11,7 @@ import {
   hashCandidateSourceMapProjection,
   snapshotCandidateSourceMap,
 } from "../../../src/operations/candidate/candidateSourceMap";
-import { EMPTY_CONTEXT, variableSetFromPaths } from "./_fixtures";
+import { EMPTY_CONTEXT, tokenSetFromPaths } from "./_fixtures";
 
 const EMPTY_SOURCE_MAP_HASH = hashCandidateSourceMapProjection(
   snapshotCandidateSourceMap(new Map()),
@@ -43,7 +43,7 @@ describe("candidate-patch graph-backed mutable targets", () => {
       const page = workspace.getPages()[0]!;
       const rect = createNode("rect");
       rect.id = "themed-rect";
-      rect.components.variableModeOverrides = {
+      rect.components.themeOverrides = {
         overrides: { scheme: "dark" },
       };
       page.sceneGraph.addNode(rect, null);
@@ -53,8 +53,8 @@ describe("candidate-patch graph-backed mutable targets", () => {
         type: "sizing" as const,
         value: { type: "sizing" as const, source: "144px" },
       };
-      workspace.variableStore.addSet(
-        variableSetFromPaths("dimensions", "Dimensions", {
+      workspace.tokenStore.addSet(
+        tokenSetFromPaths("dimensions", "Dimensions", {
           "layout.width": width,
         }),
       );
@@ -72,7 +72,7 @@ describe("candidate-patch graph-backed mutable targets", () => {
         sets: [{ setId: "dimensions", status: "enabled" }],
       });
       workspace.themeStore.selectTheme("scheme", "light");
-      expect(workspace.variableStore.getEnabledPaths()).not.toContain(
+      expect(workspace.tokenStore.getEnabledPaths()).not.toContain(
         "layout.width",
       );
 
@@ -119,7 +119,7 @@ describe("candidate-patch graph-backed mutable targets", () => {
         authority: patchAuthority(["themed-rect"]),
         operations: [
           {
-            kind: "applyVariable",
+            kind: "applyToken",
             nodeId: "themed-rect",
             binding: {
               setId: "dimensions",
@@ -338,7 +338,7 @@ describe("candidate-patch graph-backed mutable targets", () => {
     }
   });
 
-  it("keeps node-level applyVariable available on a mutable graph-backed node", async () => {
+  it("keeps node-level applyToken available on a mutable graph-backed node", async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: `patch-binding-${crypto.randomUUID()}`,
     });
@@ -355,8 +355,8 @@ describe("candidate-patch graph-backed mutable targets", () => {
         type: "color" as const,
         value: { type: "color" as const, source: "#ff0000" },
       };
-      workspace.variableStore.addSet(
-        variableSetFromPaths("frozen-vars", "Frozen", { brand }),
+      workspace.tokenStore.addSet(
+        tokenSetFromPaths("frozen-vars", "Frozen", { brand }),
       );
       const resources = createCandidateImmutableResourceContext({
         snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
@@ -384,7 +384,7 @@ describe("candidate-patch graph-backed mutable targets", () => {
         authority: patchAuthority(["base-rect"]),
         operations: [
           {
-            kind: "applyVariable",
+            kind: "applyToken",
             nodeId: "base-rect",
             binding: {
               setId: "frozen-vars",

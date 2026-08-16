@@ -5,10 +5,10 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
 import { clearBindingAt as opClearBindingAt } from './apply';
 
 /**
- * Internal logic for clearVariableBinding — pure work, no atomic boundary.
- * Use `clearVariableBinding` (without underscore) from external callers.
+ * Internal logic for clearTokenBinding — pure work, no atomic boundary.
+ * Use `clearTokenBinding` (without underscore) from external callers.
  */
-async function _clearVariableBinding(input: ClearBindingInput): Promise<OperationResult> {
+async function _clearTokenBinding(input: ClearBindingInput): Promise<OperationResult> {
   try {
     const target = narrowBindingTarget(input.target);
     if (!target) {
@@ -22,14 +22,14 @@ async function _clearVariableBinding(input: ClearBindingInput): Promise<Operatio
 }
 
 /**
- * Canonical clearVariableBinding — typed surface input, OperationResult envelope.
+ * Canonical clearTokenBinding — typed surface input, OperationResult envelope.
  * Drops the binding at the specified target without requiring knowledge of which
- * variable was bound (used by auto-detach-on-edit flows and the AI bridge).
+ * token was bound (used by auto-detach-on-edit flows and the AI bridge).
  */
-export async function clearVariableBinding(input: ClearBindingInput): Promise<OperationResult> {
+export async function clearTokenBinding(input: ClearBindingInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return runWorkspaceAction(doc, 'Unbind variable', () => _clearVariableBinding(input));
+  return runWorkspaceAction(doc, 'Unbind token', () => _clearTokenBinding(input));
 }

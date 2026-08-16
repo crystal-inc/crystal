@@ -1,19 +1,19 @@
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import {
-  useVariableActions,
-  useVariableSets,
+  useTokenActions,
+  useTokenSets,
 } from '@/features/editor/core/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { EditVariableModal } from '../../shared/components/EditVariableModal';
-import { VariableList } from '../../shared/components/VariableList';
-import { useUsageIndex, useVariableListActions } from '../../shared/hooks';
+import { EditTokenModal } from '../../shared/components/EditVariableModal';
+import { TokenList } from '../../shared/components/VariableList';
+import { useUsageIndex, useTokenListActions } from '../../shared/hooks';
 import { BulkRemapModal } from './BulkRemapModal';
 import { JsonView } from './JsonView';
 import { SetsSidebar } from './SetsSidebar';
-import { VariablesListToolbar } from './VariablesListToolbar';
+import { TokensListToolbar } from './VariablesListToolbar';
 import {
-  VariablesWorkbenchHeader,
-  type VariablesWorkbenchTab,
+  TokensWorkbenchHeader,
+  type TokensWorkbenchTab,
 } from './VariablesWorkbenchHeader';
 
 /** The one opaque surface the docked workbench paints on. */
@@ -30,19 +30,19 @@ const WORKBENCH_BACKGROUND = 'var(--app-surface-bg)';
  * `'dialog'` configuration reading as supported — a second, partially
  * independent implementation of the surface that is supposed to be singular.
  */
-export function VariablesWorkbench() {
+export function TokensWorkbench() {
   const doc = useWorkspaceDoc();
   const [activeSetId, setActiveSetId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState<VariablesWorkbenchTab>('list');
+  const [activeTab, setActiveTab] = useState<TokensWorkbenchTab>('list');
   const [unusedFilter, setUnusedFilter] = useState(false);
   const [showEmptyGroups, setShowEmptyGroups] = useState(true);
   const [showBulkRemap, setShowBulkRemap] = useState(false);
 
-  const sets = useVariableSets();
-  const actions = useVariableListActions(activeSetId);
+  const sets = useTokenSets();
+  const actions = useTokenListActions(activeSetId);
   const { confirm } = actions;
-  const { removeVariable } = useVariableActions();
+  const { removeToken } = useTokenActions();
   const usageIndex = useUsageIndex();
   const activeSet = activeSetId ? sets.get(activeSetId) : undefined;
 
@@ -50,8 +50,8 @@ export function VariablesWorkbench() {
     if (!activeSet) return 0;
 
     let count = 0;
-    for (const variable of activeSet.variables.values()) {
-      const path = variable.path ?? variable.name;
+    for (const token of activeSet.tokens.values()) {
+      const path = token.path ?? token.name;
       if ((usageIndex.get(path)?.total ?? 0) === 0) count++;
     }
     return count;
@@ -64,8 +64,8 @@ export function VariablesWorkbench() {
 
     const matches = new Map<string, number>();
     for (const [id, set] of sets) {
-      const matchCount = [...set.variables.values()].filter((variable) =>
-        (variable.path ?? variable.name)
+      const matchCount = [...set.tokens.values()].filter((token) =>
+        (token.path ?? token.name)
           .toLowerCase()
           .includes(normalizedQuery),
       ).length;
@@ -79,8 +79,8 @@ export function VariablesWorkbench() {
   const handleDeleteAllUnused = useCallback(async () => {
     if (!activeSetId || !activeSet || unusedCount === 0) return;
 
-    const unusedPaths = [...activeSet.variables.values()]
-      .map((variable) => variable.path ?? variable.name)
+    const unusedPaths = [...activeSet.tokens.values()]
+      .map((token) => token.path ?? token.name)
       .filter((path) => (usageIndex.get(path)?.total ?? 0) === 0);
     if (unusedPaths.length === 0) return;
 
@@ -92,12 +92,12 @@ export function VariablesWorkbench() {
     });
     if (!confirmed) return;
 
-    for (const path of unusedPaths) removeVariable(activeSetId, path);
+    for (const path of unusedPaths) removeToken(activeSetId, path);
   }, [
     activeSet,
     activeSetId,
     confirm,
-    removeVariable,
+    removeToken,
     unusedCount,
     usageIndex,
   ]);
@@ -105,16 +105,16 @@ export function VariablesWorkbench() {
   const showEditModal =
     actions.creatingType !== null ||
     (actions.editingPath !== null &&
-      actions.editingVariableId !== null &&
+      actions.editingTokenId !== null &&
       actions.editingSetId !== null);
   const modalSetId =
-    actions.editingVariableId !== null ? actions.editingSetId : activeSetId;
+    actions.editingTokenId !== null ? actions.editingSetId : activeSetId;
   return (
     <div
       className='flex min-h-0 flex-1 flex-col'
       style={{ background: WORKBENCH_BACKGROUND }}
     >
-      <VariablesWorkbenchHeader
+      <TokensWorkbenchHeader
         doc={doc}
         activeSetId={activeSetId}
         activeTab={activeTab}
@@ -136,7 +136,7 @@ export function VariablesWorkbench() {
         >
           {activeTab === 'list' ? (
             <>
-              <VariablesListToolbar
+              <TokensListToolbar
                 unusedCount={unusedCount}
                 unusedFilter={unusedFilter}
                 showEmptyGroups={showEmptyGroups}
@@ -145,15 +145,15 @@ export function VariablesWorkbench() {
                 onDeleteAllUnused={() => void handleDeleteAllUnused()}
                 onShowEmptyGroupsChange={setShowEmptyGroups}
               />
-              <VariableList
+              <TokenList
                 setId={activeSetId}
-                onEditVariable={actions.startEdit}
-                onCreateVariable={actions.startCreate}
-                onDeleteVariable={actions.handleDeleteVariable}
+                onEditToken={actions.startEdit}
+                onCreateToken={actions.startCreate}
+                onDeleteToken={actions.handleDeleteToken}
                 // §10.4: both surfaces operate on the SAME Token commands, so
                 // duplicate and move-between-Sets are offered here too.
-                onDuplicateVariable={actions.handleDuplicateVariable}
-                onMoveVariable={actions.handleMoveVariable}
+                onDuplicateToken={actions.handleDuplicateToken}
+                onMoveToken={actions.handleMoveToken}
                 onRenameGroup={actions.handleRenameGroup}
                 onDuplicateGroup={actions.handleDuplicateGroup}
                 onDeleteGroup={actions.handleDeleteGroup}
@@ -169,20 +169,20 @@ export function VariablesWorkbench() {
       </div>
 
       {showEditModal ? (
-        <EditVariableModal
+        <EditTokenModal
           key={JSON.stringify(
-            actions.editingVariableId !== null
+            actions.editingTokenId !== null
               ? [
                   'edit',
                   actions.editingSetId,
-                  actions.editingVariableId,
+                  actions.editingTokenId,
                   actions.editingPath,
                 ]
               : ['new', actions.creatingType],
           )}
           setId={modalSetId}
           editSetId={actions.editingSetId}
-          editVariableId={actions.editingVariableId}
+          editTokenId={actions.editingTokenId}
           editPath={actions.editingPath}
           defaultType={actions.creatingType}
           onClose={actions.handleCloseEdit}

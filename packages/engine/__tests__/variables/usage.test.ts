@@ -1,17 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import { collectReferencedPaths, computeUsageIndex } from '../../src/variables/usage';
-import { createStandaloneSceneGraph, createStandaloneVariableStore } from '../../src/testing';
+import { createStandaloneSceneGraph, createStandaloneTokenStore } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
-import { parseVariableId } from '../../src/variables/identity';
-import type { AnyVariableValue, Variable } from '../../src/variables/types';
+import { parseTokenId } from '../../src/variables/identity';
+import type { TokenValue, Token } from '../../src/variables/types';
 
-function canonicalVariables(
+function canonicalTokens(
   setId: string,
-  variablesByPath: Record<string, Variable>,
-): Record<string, Variable> {
-  return Object.fromEntries(Object.entries(variablesByPath).map(([path, variable], index) => {
-    const id = parseVariableId(`var-${setId}-${index}`);
-    return [id, { ...variable, id, setId, path, name: path }];
+  tokensByPath: Record<string, Token>,
+): Record<string, Token> {
+  return Object.fromEntries(Object.entries(tokensByPath).map(([path, token], index) => {
+    const id = parseTokenId(`var-${setId}-${index}`);
+    return [id, { ...token, id, setId, path, name: path }];
   }));
 }
 
@@ -26,7 +26,7 @@ describe('collectReferencedPaths', () => {
     expect(collectReferencedPaths({ type: 'number', source: '$foo + $bar.baz' })).toEqual(['foo', 'bar.baz']);
   });
   it('modifier token walks source + modifier.value + modifier.color', () => {
-    const token: AnyVariableValue = {
+    const token: TokenValue = {
       type: 'color',
       source: '{colors.base}',
       modifier: { type: 'mix', value: '0.5', space: 'srgb', color: '{colors.overlay}' },
@@ -34,7 +34,7 @@ describe('collectReferencedPaths', () => {
     expect(collectReferencedPaths(token)).toEqual(['colors.base', 'colors.overlay']);
   });
   it('composite token with parts walks each part source string', () => {
-    const token: AnyVariableValue = {
+    const token: TokenValue = {
       type: 'typography',
       parts: {
         fontFamily: '{font.sans}',
@@ -50,11 +50,11 @@ describe('collectReferencedPaths', () => {
 
 describe('computeUsageIndex', () => {
   function makeStore() {
-    const s = createStandaloneVariableStore();
+    const s = createStandaloneTokenStore();
     s.addSet({
       id: 's1',
       name: 'primitives',
-      variables: canonicalVariables('s1', {
+      tokens: canonicalTokens('s1', {
         'base.gap': { name: 'base.gap', type: 'spacing', value: { type: 'spacing', source: '8' } },
         'semantic.gap': { name: 'semantic.gap', type: 'spacing', value: { type: 'spacing', source: '{base.gap}' } },
         'semantic.double': { name: 'semantic.double', type: 'spacing', value: { type: 'spacing', source: '{base.gap} * 2' } },
@@ -63,11 +63,11 @@ describe('computeUsageIndex', () => {
     return s;
   }
 
-  it('counts variable-to-variable references', () => {
+  it('counts token-to-token references', () => {
     const idx = computeUsageIndex(makeStore());
     expect(idx.get('base.gap')!.total).toBe(2);
-    expect(idx.get('base.gap')!.byCategory.variableRefCount).toBe(1);
-    expect(idx.get('base.gap')!.byCategory.variableExpressionCount).toBe(1);
+    expect(idx.get('base.gap')!.byCategory.tokenRefCount).toBe(1);
+    expect(idx.get('base.gap')!.byCategory.tokenExpressionCount).toBe(1);
   });
 
   it('counts node bindings (single graph)', () => {
@@ -86,17 +86,17 @@ describe('computeUsageIndex', () => {
     expect(idx.get('base.gap')!.nodes[0]?.node?.nodeId).toBe(rect.id);
   });
 
-  it('returns empty info for unreferenced variables', () => {
+  it('returns empty info for unreferenced tokens', () => {
     const idx = computeUsageIndex(makeStore());
     expect(idx.get('semantic.gap')?.total ?? 0).toBe(0);  // no one refs semantic.gap
   });
 
   it('self-reference is ignored (would be a cycle)', () => {
-    const s = createStandaloneVariableStore();
+    const s = createStandaloneTokenStore();
     s.addSet({
       id: 's',
       name: 't',
-      variables: canonicalVariables('s', {
+      tokens: canonicalTokens('s', {
         'a': { name: 'a', type: 'number', value: { type: 'number', source: '{a} + 1' } },
       }),
     });

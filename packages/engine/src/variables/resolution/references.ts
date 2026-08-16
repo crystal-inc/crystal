@@ -1,6 +1,6 @@
 import type {
-  VariableType,
-  AnyVariableValue,
+  TokenType,
+  TokenValue,
   ResolvedValue,
   ColorModifier,
 } from '../types';
@@ -10,23 +10,23 @@ import { evalSource, type EvalContext } from '../source/evalSource';
 import type { ParsedLiteral } from '../source/literalParsers';
 import { isRGBA } from '@repo/paint';
 import { deepFreeze } from '@repo/shared';
-import { resolveCompositeVariableValue } from './composite';
+import { resolveCompositeTokenValue } from './composite';
 import { applyColorModifier } from './modifier';
 import { makeEvalContext } from './context';
 import { narrowDimension } from '../narrowing';
-import { asVariableResolutionContext } from './context';
+import { asTokenResolutionContext } from './context';
 import { asPureReference } from '../source/references';
 import {
   freezeResolutionResult,
   type ResolutionResult,
-  type VariableResolutionContextInput,
+  type TokenResolutionContextInput,
 } from './types';
 
 /**
  * Result of resolving a token — either a concrete ParsedLiteral (for
  * primitive tokens) or a composite resolved value.
  */
-type VariableValueResolveResult = ResolutionResult<ParsedLiteral>;
+type TokenValueResolveResult = ResolutionResult<ParsedLiteral>;
 
 /**
  * One memo entry: the resolution result, plus — when the resolved value came
@@ -43,7 +43,7 @@ type VariableValueResolveResult = ResolutionResult<ParsedLiteral>;
  * pass and `'px'` on a warm one, non-deterministically with resolution order.
  *
  * `replay.type` is the type the literal was parsed under — the referenced
- * variable's DECLARED type. A reference hop re-parses the source under the
+ * token's DECLARED type. A reference hop re-parses the source under the
  * REQUESTING type, so a replay is only sound when the two agree.
  *
  * Entry invariant: `replay` is present exactly when `result` IS that literal
@@ -53,23 +53,23 @@ type VariableValueResolveResult = ResolutionResult<ParsedLiteral>;
  * different values would be a trap for any later reader. Both are therefore
  * stored without a `replay` and fall back to the real walk.
  */
-export type VariableResolutionMemoEntry = {
+export type TokenResolutionMemoEntry = {
   readonly result: ResolutionResult<ResolvedValue>;
   readonly replay?: {
     readonly literal: ParsedLiteral;
-    readonly type: VariableType;
+    readonly type: TokenType;
   };
 };
 
 /**
- * Per-pass cache of successful resolutions, keyed by variable path.
+ * Per-pass cache of successful resolutions, keyed by token path.
  *
  * MUST be created by the caller and used for exactly one pass over exactly one
- * `VariableResolutionContextInput` — a memo shared across contexts would hand
+ * `TokenResolutionContextInput` — a memo shared across contexts would hand
  * back another context's answers. Never module-scoped, never a default
  * parameter that survives between calls.
  */
-export type VariableResolutionMemo = Map<string, VariableResolutionMemoEntry>;
+export type TokenResolutionMemo = Map<string, TokenResolutionMemoEntry>;
 
 /**
  * Resolve a primitive token's source string to a concrete ParsedLiteral.
@@ -79,9 +79,9 @@ export type VariableResolutionMemo = Map<string, VariableResolutionMemoEntry>;
  */
 export function resolveTokenSource(
   source: string,
-  type: VariableType,
+  type: TokenType,
   ctx: EvalContext,
-): VariableValueResolveResult {
+): TokenValueResolveResult {
   const ast = parseSource(source, type);
   const result = evalSource(ast, type, ctx);
   return result;
@@ -94,8 +94,8 @@ export function resolveTokenSource(
  */
 export function resolvePrimitiveSourceLiteral(
   source: string,
-  type: VariableType,
-  context: VariableResolutionContextInput,
+  type: TokenType,
+  context: TokenResolutionContextInput,
   baseFontSize = 16,
 ): ParsedLiteral | null {
   const result = resolvePrimitiveSourceLiteralResult(
@@ -114,8 +114,8 @@ export function resolvePrimitiveSourceLiteral(
  */
 export function resolvePrimitiveSourceLiteralResult(
   source: string,
-  type: VariableType,
-  context: VariableResolutionContextInput,
+  type: TokenType,
+  context: TokenResolutionContextInput,
   baseFontSize = 16,
 ): ResolutionResult<ParsedLiteral> {
   const pureReference = asPureReference(source);
@@ -138,7 +138,7 @@ export function resolvePrimitiveSourceLiteralResult(
   );
 }
 
-function isModifierAwareAtomicType(type: VariableType): boolean {
+function isModifierAwareAtomicType(type: TokenType): boolean {
   return (
     type === 'color' ||
     type === 'boolean' ||
@@ -150,10 +150,10 @@ function isModifierAwareAtomicType(type: VariableType): boolean {
 }
 
 /**
- * Resolve a variable path from a flat context map.
+ * Resolve a token path from a flat context map.
  *
  * Handles cycle detection via a `visited` set. For composite tokens with
- * `parts`, delegates to `resolveCompositeVariableValue`. For composite tokens with
+ * `parts`, delegates to `resolveCompositeTokenValue`. For composite tokens with
  * a `source`, resolves the source first then delegates.
  *
  * Returns one closed tag for success, missing data, conflicts, cycles, or invalid input.
@@ -166,9 +166,9 @@ function isModifierAwareAtomicType(type: VariableType): boolean {
  */
 export function resolveFromContext(
   path: string,
-  context: VariableResolutionContextInput,
+  context: TokenResolutionContextInput,
   visited?: Set<string>,
-  memo?: VariableResolutionMemo,
+  memo?: TokenResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
   const cached = memo?.get(path);
   if (cached) return cached.result;
@@ -185,12 +185,12 @@ export function resolveFromContext(
   }
   branch.add(path);
   try {
-    const lookup = asVariableResolutionContext(context).lookup(path);
+    const lookup = asTokenResolutionContext(context).lookup(path);
     if (lookup.kind !== 'Found') return freezeResolutionResult(lookup);
 
-    const { result: resolved, literal } = resolveVariableValueInternal(
-      lookup.variable.value,
-      lookup.variable.type,
+    const { result: resolved, literal } = resolveTokenValueInternal(
+      lookup.token.value,
+      lookup.token.type,
       context,
       branch,
       memo,
@@ -212,7 +212,7 @@ export function resolveFromContext(
               result,
               replay: {
                 literal: deepFreeze(literal),
-                type: lookup.variable.type,
+                type: lookup.token.type,
               },
             },
       );
@@ -224,52 +224,52 @@ export function resolveFromContext(
 }
 
 /**
- * Resolve an AnyVariableValue against a flat variable context.
+ * Resolve an TokenValue against a flat token context.
  *
- * For composite tokens: dispatch to resolveCompositeVariableValue.
+ * For composite tokens: dispatch to resolveCompositeTokenValue.
  * For primitive tokens: use parseSource + evalSource, then apply modifier if present.
  *
  * @param visited BORROWED, not copied — see `resolveFromContext`. Mutated
  *   while descending and restored on every exit path.
  */
-export function resolveVariableValue(
-  value: AnyVariableValue,
-  type: VariableType,
-  context: VariableResolutionContextInput,
+export function resolveTokenValue(
+  value: TokenValue,
+  type: TokenType,
+  context: TokenResolutionContextInput,
   visited?: Set<string>,
-  memo?: VariableResolutionMemo,
+  memo?: TokenResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
-  return resolveVariableValueInternal(value, type, context, visited, memo)
+  return resolveTokenValueInternal(value, type, context, visited, memo)
     .result;
 }
 
 /**
- * `resolveVariableValue` plus the intermediate `ParsedLiteral`, which
+ * `resolveTokenValue` plus the intermediate `ParsedLiteral`, which
  * `resolveFromContext` stores in the memo so a replay can return it verbatim.
  *
  * `literal` is present only when the resolved value IS that literal converted
  * by `literalToResolvedValue` — the primitive path with no colour modifier
  * applied. Composites and modifier-applied colours report `undefined`, keeping
- * the memo entry self-consistent (see `VariableResolutionMemoEntry`).
+ * the memo entry self-consistent (see `TokenResolutionMemoEntry`).
  */
-function resolveVariableValueInternal(
-  value: AnyVariableValue,
-  type: VariableType,
-  context: VariableResolutionContextInput,
+function resolveTokenValueInternal(
+  value: TokenValue,
+  type: TokenType,
+  context: TokenResolutionContextInput,
   visited?: Set<string>,
-  memo?: VariableResolutionMemo,
+  memo?: TokenResolutionMemo,
 ): { result: ResolutionResult<ResolvedValue>; literal?: ParsedLiteral } {
   const branch = visited ?? new Set<string>();
 
   if (isCompositeType(type)) {
     return {
-      result: resolveCompositeVariableValue(value, type, context, branch, memo),
+      result: resolveCompositeTokenValue(value, type, context, branch, memo),
     };
   }
 
   // Primitive value
   const primitiveToken = value as {
-    type: VariableType;
+    type: TokenType;
     source: string;
     modifier?: unknown;
   };

@@ -1,6 +1,6 @@
 import { fc, it } from '@fast-check/vitest';
 import { expect } from 'vitest';
-import { createStandaloneVariableStore } from '@repo/engine/testing';
+import { createStandaloneTokenStore } from '@repo/engine/testing';
 import {
   applyPreparedTokenStoreImport,
   prepareStandardTokenStoreImport,
@@ -10,7 +10,7 @@ import {
   type TokenValue,
 } from '@repo/engine/tokens';
 import { TOKEN_REGISTRY_DEFINITIONS } from '../../../src/tokens/registry';
-import type { VariableId } from '../../../src/variables/types';
+import type { TokenId } from '../../../src/variables/types';
 
 function numericSource(seed: number, units: readonly string[]): string {
   const unit = units[Math.abs(seed) % units.length] ?? 'unitless';
@@ -122,12 +122,12 @@ it.prop([
 ])(
   'native and standard codecs exactly round-trip every one of the 24 registry Token types',
   (seeds) => {
-    const source = createStandaloneVariableStore();
-    source.addSet({ id: 'catalog', name: 'Catalog/All', variables: {} });
+    const source = createStandaloneTokenStore();
+    source.addSet({ id: 'catalog', name: 'Catalog/All', tokens: {} });
     TOKEN_REGISTRY_DEFINITIONS.forEach((definition, index) => {
-      const tokenId = `token-${definition.type}` as VariableId;
+      const tokenId = `token-${definition.type}` as TokenId;
       expect(
-        source.setVariable('catalog', tokenId, {
+        source.setToken('catalog', tokenId, {
           id: tokenId,
           setId: 'catalog',
           path: `catalog.${definition.type}`,
@@ -142,14 +142,14 @@ it.prop([
       TOKEN_REGISTRY_DEFINITIONS.map(({ type }) => type).sort(),
     );
 
-    const nativeTarget = createStandaloneVariableStore();
+    const nativeTarget = createStandaloneTokenStore();
     const nativePrepared = prepareTokenStoreImport(nativeTarget, native, 'replace');
     expect(nativePrepared.ok).toBe(true);
     if (!nativePrepared.ok) return;
     expect(applyPreparedTokenStoreImport(nativeTarget, nativePrepared.value)).toEqual({ ok: true });
     expect(serializeTokenStore(nativeTarget)).toEqual(native);
 
-    const standardTarget = createStandaloneVariableStore();
+    const standardTarget = createStandaloneTokenStore();
     const standardPrepared = prepareStandardTokenStoreImport(
       standardTarget,
       serializeTokenStoreToStandard(source),

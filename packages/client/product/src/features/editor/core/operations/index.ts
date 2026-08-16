@@ -34,8 +34,8 @@ import {
   deleteComponentProperty,
 } from './component-nodes/componentPropertyDefs';
 import { setComponentPropertyRef } from './component-nodes/setComponentPropertyRef';
-import { applyVariable } from './values/applyVariable';
-import { clearVariableBinding } from './values/clearVariableBinding';
+import { applyToken } from './values/applyVariable';
+import { clearTokenBinding } from './values/clearVariableBinding';
 import { convertNodeType } from './convertNodeType';
 import { removeNode } from './removeNode';
 import { reorderChildren } from './reorderChildren';
@@ -60,13 +60,13 @@ import { applyListKind } from './text/applyListKind';
 import { wrapVariantInComponentSet } from './component-nodes/wrapVariantInComponentSetOp';
 import { setTextContent } from './text/setTextContent';
 import {
-  createVariableSet,
-  setVariable,
-  removeVariable,
-  renameVariable,
-  createVariableCollection,
-  addVariableMode,
-  setActiveVariableMode,
+  createTokenSet,
+  setToken,
+  removeToken,
+  renameToken,
+  createThemeGroup,
+  addTheme,
+  setActiveTheme,
 } from './values/authoring';
 
 async function dispatch(op: Operation): Promise<OperationResult> {
@@ -113,10 +113,10 @@ async function dispatch(op: Operation): Promise<OperationResult> {
       return deleteComponentProperty(op.input);
     case 'setComponentPropertyRef':
       return setComponentPropertyRef(op.input);
-    case 'applyVariable':
-      return applyVariable(op.input);
-    case 'clearVariableBinding':
-      return clearVariableBinding(op.input);
+    case 'applyToken':
+      return applyToken(op.input);
+    case 'clearTokenBinding':
+      return clearTokenBinding(op.input);
     case 'convertNodeType':
       return convertNodeType(op.input);
     case 'removeNode':
@@ -155,20 +155,20 @@ async function dispatch(op: Operation): Promise<OperationResult> {
       return applyListKind(op.input);
     case 'wrapVariantInComponentSet':
       return wrapVariantInComponentSet(op.input);
-    case 'createVariableSet':
-      return createVariableSet(op.input);
-    case 'setVariable':
-      return setVariable(op.input);
-    case 'removeVariable':
-      return removeVariable(op.input);
-    case 'renameVariable':
-      return renameVariable(op.input);
-    case 'createVariableCollection':
-      return createVariableCollection(op.input);
-    case 'addVariableMode':
-      return addVariableMode(op.input);
-    case 'setActiveVariableMode':
-      return setActiveVariableMode(op.input);
+    case 'createTokenSet':
+      return createTokenSet(op.input);
+    case 'setToken':
+      return setToken(op.input);
+    case 'removeToken':
+      return removeToken(op.input);
+    case 'renameToken':
+      return renameToken(op.input);
+    case 'createThemeGroup':
+      return createThemeGroup(op.input);
+    case 'addTheme':
+      return addTheme(op.input);
+    case 'setActiveTheme':
+      return setActiveTheme(op.input);
     default: {
       void (op as never);
       return {
@@ -204,8 +204,8 @@ export {
   editComponentProperty,
   deleteComponentProperty,
   setComponentPropertyRef,
-  applyVariable,
-  clearVariableBinding,
+  applyToken,
+  clearTokenBinding,
   convertNodeType,
   removeNode,
   reorderChildren,
@@ -227,12 +227,12 @@ export {
   applyListKind,
   wrapVariantInComponentSet,
   setTextContent,
-  createVariableSet,
-  setVariable,
-  removeVariable,
-  renameVariable,
-  createVariableCollection,
-  addVariableMode,
-  setActiveVariableMode,
+  createTokenSet,
+  setToken,
+  removeToken,
+  renameToken,
+  createThemeGroup,
+  addTheme,
+  setActiveTheme,
   dispatch,
 };

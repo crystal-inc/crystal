@@ -1,10 +1,10 @@
 import { generateId } from '@repo/shared';
 import {
-  createVariableId,
-  type Variable,
-  type VariableId,
-  type VariableSetCreateResult,
-  type VariableWriteResult,
+  createTokenId,
+  type Token,
+  type TokenId,
+  type TokenSetCreateResult,
+  type TokenWriteResult,
 } from '@repo/engine/variables';
 import type { WorkspaceMutationContext } from '../../mutations';
 
@@ -12,9 +12,9 @@ const GLOBAL_SET_NAME = 'Global';
 
 export interface CreateTokenInput {
   readonly selectedSetId: string | null;
-  readonly tokenId?: VariableId | string;
+  readonly tokenId?: TokenId | string;
   readonly path: string;
-  readonly token: Variable;
+  readonly token: Token;
 }
 
 export type CreateTokenFailure =
@@ -30,14 +30,14 @@ export type CreateTokenFailure =
       readonly ok: false;
       readonly error: {
         readonly code: 'create-set-failed';
-        readonly cause: Exclude<VariableSetCreateResult, { readonly ok: true }>;
+        readonly cause: Exclude<TokenSetCreateResult, { readonly ok: true }>;
       };
     }
   | {
       readonly ok: false;
       readonly error: {
         readonly code: 'create-token-failed';
-        readonly cause: Exclude<VariableWriteResult, { readonly ok: true }>;
+        readonly cause: Exclude<TokenWriteResult, { readonly ok: true }>;
       };
     };
 
@@ -45,7 +45,7 @@ export type CreateTokenResult =
   | {
       readonly ok: true;
       readonly setId: string;
-      readonly tokenId: VariableId;
+      readonly tokenId: TokenId;
       readonly createdSet: boolean;
     }
   | CreateTokenFailure;
@@ -59,8 +59,8 @@ export function createToken(
   mutation: WorkspaceMutationContext,
   input: CreateTokenInput,
 ): CreateTokenResult {
-  const store = mutation.variables();
-  const tokenId = (input.tokenId ?? createVariableId()) as VariableId;
+  const store = mutation.tokens();
+  const tokenId = (input.tokenId ?? createTokenId()) as TokenId;
   const record = {
     ...input.token,
     id: tokenId,
@@ -99,7 +99,7 @@ export function createToken(
   const created = store.addSet({
     id: setId,
     name: GLOBAL_SET_NAME,
-    variables: {
+    tokens: {
       [tokenId]: { ...record, setId },
     },
   });
@@ -113,12 +113,12 @@ export function createToken(
 }
 
 function writeToken(
-  store: ReturnType<WorkspaceMutationContext['variables']>,
+  store: ReturnType<WorkspaceMutationContext['tokens']>,
   setId: string,
-  tokenId: VariableId,
-  token: Variable & { readonly path: string },
+  tokenId: TokenId,
+  token: Token & { readonly path: string },
 ): CreateTokenResult {
-  const written = store.setVariable(setId, tokenId, {
+  const written = store.setToken(setId, tokenId, {
     ...token,
     setId,
   });

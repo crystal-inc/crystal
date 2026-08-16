@@ -24,7 +24,7 @@ function Harness({
 
   return (
     <Panel.Provider {...value}>
-      <AppShell.WorkSpace aria-label='Variables' variant={variant}>
+      <AppShell.WorkSpace aria-label='Tokens' variant={variant}>
         {children}
       </AppShell.WorkSpace>
     </Panel.Provider>
@@ -40,14 +40,14 @@ describe('<AppShell.WorkSpace>', () => {
   it('renders nothing while collapsed', () => {
     render(<Harness open={false}>Body</Harness>);
 
-    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
     expect(screen.queryByText('Body')).toBeNull();
   });
 
   it('takes the controller width and exposes a resize handle when open', () => {
     render(<Harness open>Body</Harness>);
 
-    const space = screen.getByRole('region', { name: 'Variables' });
+    const space = screen.getByRole('region', { name: 'Tokens' });
 
     expect(space.style.width).toBe(`${WORK_SPACE_DEFAULT_WIDTH}px`);
     expect(screen.getByText('Body')).toBeTruthy();
@@ -59,7 +59,7 @@ describe('<AppShell.WorkSpace>', () => {
   it('takes input, unlike the canvas surface it sits beside', () => {
     render(<Harness open>Body</Harness>);
 
-    const space = screen.getByRole('region', { name: 'Variables' });
+    const space = screen.getByRole('region', { name: 'Tokens' });
 
     expect(space.classList.contains('pointer-events-auto')).toBe(true);
   });
@@ -67,7 +67,7 @@ describe('<AppShell.WorkSpace>', () => {
   it('uses a subtle border without an inset shadow', () => {
     render(<Harness open>Body</Harness>);
 
-    const space = screen.getByRole('region', { name: 'Variables' });
+    const space = screen.getByRole('region', { name: 'Tokens' });
     const surface = screen.getByText('Body');
     const border = space.querySelector<HTMLElement>(
       '[data-app-shell-work-space-border]',
@@ -88,7 +88,7 @@ describe('<AppShell.WorkSpace>', () => {
       </Harness>,
     );
 
-    const space = screen.getByRole('region', { name: 'Variables' });
+    const space = screen.getByRole('region', { name: 'Tokens' });
     const surface = screen.getByText('Chat body');
 
     expect(surface.style.top).toBe('0px');

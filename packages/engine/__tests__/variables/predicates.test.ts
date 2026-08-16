@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { hasSource, hasParts, isMultiShadow } from '../../src/variables/predicates';
-import type { AnyVariableValue, BoxShadowPart } from '../../src/variables/types';
+import type { TokenValue, BoxShadowPart } from '../../src/variables/types';
 
 describe('hasSource', () => {
   it('is true for a primitive value', () => {
-    const v: AnyVariableValue = { type: 'dimension', source: '16px' };
+    const v: TokenValue = { type: 'dimension', source: '16px' };
     expect(hasSource(v)).toBe(true);
   });
 
   it('is true for a composite expressed as whole-reference', () => {
-    const v: AnyVariableValue = { type: 'typography', source: '{type.body}' };
+    const v: TokenValue = { type: 'typography', source: '{type.body}' };
     expect(hasSource(v)).toBe(true);
   });
 
   it('is false for a composite expressed as parts', () => {
-    const v: AnyVariableValue = {
+    const v: TokenValue = {
       type: 'typography',
       parts: { fontFamily: 'Inter', fontSize: '16px' },
     };
@@ -24,7 +24,7 @@ describe('hasSource', () => {
 
 describe('hasParts', () => {
   it('is true for a composite expressed as parts', () => {
-    const v: AnyVariableValue = {
+    const v: TokenValue = {
       type: 'border',
       parts: { color: '#000', width: '1px', style: 'solid' },
     };
@@ -32,12 +32,12 @@ describe('hasParts', () => {
   });
 
   it('is false for a composite expressed as source', () => {
-    const v: AnyVariableValue = { type: 'border', source: '{borders.thin}' };
+    const v: TokenValue = { type: 'border', source: '{borders.thin}' };
     expect(hasParts(v)).toBe(false);
   });
 
   it('is false for a primitive', () => {
-    const v: AnyVariableValue = { type: 'color', source: '#ff0000' };
+    const v: TokenValue = { type: 'color', source: '#ff0000' };
     expect(hasParts(v)).toBe(false);
   });
 });

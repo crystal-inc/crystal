@@ -21,7 +21,7 @@ import type {
 } from '@repo/engine/nodes';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import type { CollectionItem, CollectionKey } from '@repo/engine/scene';
-import type { Variable, VariableId, VariableSet, VariableMode, VariableCollection } from '@repo/engine/variables';
+import type { Token, TokenId, TokenSet, Theme, ThemeGroup } from '@repo/engine/variables';
 
 /**
  * Standard envelope returned from every operation invocation. Pairs the
@@ -175,10 +175,10 @@ export interface CreateInstanceInput {
   variantId?: NodeId;
 }
 
-export interface ApplyVariableInput {
+export interface ApplyTokenInput {
   nodeId: NodeId;
-  variablePath: string;
-  variableSetId: string;
+  tokenPath: string;
+  tokenSetId: string;
   target?: { kind: 'transform' | 'fill' | 'stroke' | 'cornerRadius' | string; field?: string };
 }
 
@@ -237,7 +237,7 @@ export interface ApplyTextMarkInput {
   readonly nodeIds: readonly NodeId[];
   readonly markName: string;
   readonly value: unknown;
-  readonly variableRef?: string | null;
+  readonly tokenRef?: string | null;
   readonly range?: { from: number; to: number };
 }
 
@@ -319,37 +319,37 @@ export interface SetComponentPropertyRefInput {
   defId: string | null;
 }
 
-// ── Variable authoring inputs (mutate the VariableStore, not the scene) ──
-export interface CreateVariableSetInput {
-  set: VariableSet;
+// ── Token authoring inputs (mutate the TokenStore, not the scene) ──
+export interface CreateTokenSetInput {
+  set: TokenSet;
 }
 
-export interface SetVariableInput {
+export interface SetTokenInput {
   setId: string;
-  variableId: VariableId;
+  tokenId: TokenId;
   path: string;
-  variable: Variable;
+  token: Token;
 }
 
-export interface RemoveVariableInput {
-  variableId: VariableId;
+export interface RemoveTokenInput {
+  tokenId: TokenId;
 }
 
-export interface RenameVariableInput {
-  variableId: VariableId;
+export interface RenameTokenInput {
+  tokenId: TokenId;
   oldPath: string;
   newPath: string;
 }
 
-export interface CreateVariableCollectionInput {
-  collection: VariableCollection;
+export interface CreateThemeGroupInput {
+  collection: ThemeGroup;
 }
 
-export interface AddVariableModeInput {
-  mode: VariableMode;
+export interface AddThemeInput {
+  mode: Theme;
 }
 
-export interface SetActiveVariableModeInput {
+export interface SetActiveThemeInput {
   collectionId: string;
   modeId: string;
 }
@@ -372,8 +372,8 @@ export type Operation =
   | { kind: 'addVariant'; input: { setId: NodeId } }
   | { kind: 'createInstance'; input: CreateInstanceInput }
   | { kind: 'detachInstance'; input: { instanceId: NodeId } }
-  | { kind: 'applyVariable'; input: ApplyVariableInput }
-  | { kind: 'clearVariableBinding'; input: ClearBindingInput }
+  | { kind: 'applyToken'; input: ApplyTokenInput }
+  | { kind: 'clearTokenBinding'; input: ClearBindingInput }
   | { kind: 'convertNodeType'; input: ConvertNodeTypeInput }
   | { kind: 'removeNode'; input: RemoveNodeInput }
   | { kind: 'reorderChildren'; input: ReorderChildrenInput }
@@ -398,10 +398,10 @@ export type Operation =
   | { kind: 'editComponentProperty'; input: EditComponentPropertyInput }
   | { kind: 'deleteComponentProperty'; input: DeleteComponentPropertyInput }
   | { kind: 'setComponentPropertyRef'; input: SetComponentPropertyRefInput }
-  | { kind: 'createVariableSet'; input: CreateVariableSetInput }
-  | { kind: 'setVariable'; input: SetVariableInput }
-  | { kind: 'removeVariable'; input: RemoveVariableInput }
-  | { kind: 'renameVariable'; input: RenameVariableInput }
-  | { kind: 'createVariableCollection'; input: CreateVariableCollectionInput }
-  | { kind: 'addVariableMode'; input: AddVariableModeInput }
-  | { kind: 'setActiveVariableMode'; input: SetActiveVariableModeInput };
+  | { kind: 'createTokenSet'; input: CreateTokenSetInput }
+  | { kind: 'setToken'; input: SetTokenInput }
+  | { kind: 'removeToken'; input: RemoveTokenInput }
+  | { kind: 'renameToken'; input: RenameTokenInput }
+  | { kind: 'createThemeGroup'; input: CreateThemeGroupInput }
+  | { kind: 'addTheme'; input: AddThemeInput }
+  | { kind: 'setActiveTheme'; input: SetActiveThemeInput };
