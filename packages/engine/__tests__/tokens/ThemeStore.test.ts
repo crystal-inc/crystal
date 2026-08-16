@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  ThemeStore,
-} from '@repo/engine/tokens';
-import {
-  applyPreparedTokenStoreImport,
-  prepareTokenStoreImport,
-  serializeTokenStore,
-} from '@repo/engine/tokens';
+import { ThemeStore, applyPreparedTokenStoreImport, prepareTokenStoreImport, serializeTokenStore, TokenStore } from '@repo/engine/tokens';
 import { createStandaloneTokenStore } from '@repo/engine/testing';
-import { TokenStore } from '@repo/engine/tokens';
 import * as Y from 'yjs';
 
 describe('ThemeStore', () => {
@@ -233,5 +225,49 @@ describe('ThemeStore', () => {
       .setStatuses.get('set')).toBe('disabled');
     expect(tokens.getResolutionSnapshot({ themeProjection: projection('enabled') })
       .setStatuses.get('set')).toBe('enabled');
+  });
+
+  /**
+   * A Theme whose Group is gone is not a Theme any more. It cannot be reached
+   * by any UI path, and surfacing it resolves its Group name to `undefined`,
+   * which turns the next save into a throw. The read filters it out; the
+   * mutation lane still fails closed on it, which is what makes it repairable.
+   */
+  it('hides a Theme whose Theme Group no longer exists', () => {
+    const tokens = createStandaloneTokenStore();
+    const themes = new ThemeStore(tokens);
+    tokens.addThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['dark'] });
+    tokens.addTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+    expect(themes.getThemes().size).toBe(1);
+
+    // Remove the Group beneath it, the way a corrupt or partially-merged
+    // document can.
+    tokens.removeThemeGroup('scheme');
+
+    expect(themes.getThemes().size).toBe(0);
+    expect(themes.getTheme('dark')).toBeUndefined();
+    // The record is still there — this is a read filter, not a delete.
+    expect(tokens.getThemes().has('dark')).toBe(true);
+  });
+
+  /**
+   * Membership has two sides. A low-level `groupId` write that left the old
+   * Group still listing the Theme used to violate the integrity invariant that
+   * gates EVERY mutation here — including the deletes that would repair it.
+   */
+  it('keeps both sides of membership together when a Theme changes Group', () => {
+    const tokens = createStandaloneTokenStore();
+    const themes = new ThemeStore(tokens);
+    tokens.addThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['dark'] });
+    tokens.addThemeGroup({ id: 'density', name: 'Density', themeIds: [] });
+    tokens.addTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+
+    expect(tokens.updateTheme('dark', { groupId: 'density' }).ok).toBe(true);
+
+    expect(tokens.getThemeGroup('scheme')?.themeIds).toEqual([]);
+    expect(tokens.getThemeGroup('density')?.themeIds).toEqual(['dark']);
+    expect(themes.getTheme('dark')?.groupId).toBe('density');
+    // The store is still mutable — the invariant holds, so nothing is wedged.
+    expect(themes.deleteTheme('dark')).toEqual({ ok: true });
   });
 });

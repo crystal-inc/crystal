@@ -1,19 +1,11 @@
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
-import {
-  asPureReference,
-  bindingTargetKey,
-  formatNumberLiteral,
-  type BindingTarget,
-  type TokenType,
-  expectedTypeForTarget,
-} from '@repo/engine/tokens';
+import { asPureReference, bindingTargetKey, formatNumberLiteral, type BindingTarget, type TokenType, expectedTypeForTarget, isPropertySourceTarget } from '@repo/engine/tokens';
 import type {
   ClearBindingIntent,
   SetBindingSourceIntent,
 } from '@repo/engine/operations';
 import type { SceneTarget } from '@repo/engine/scene';
-import { isPropertySourceTarget } from '@repo/engine/tokens';
 import {
   resolveNumericValueSource,
   setNumericPropertySource,

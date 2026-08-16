@@ -1,22 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  canBindToken,
-  type BindingTarget,
-  type Token,
-} from '@repo/engine/tokens';
-import {
-  TOKEN_DOMAIN,
-  isPropertySourceTarget,
-  preparePropertySource,
-  propertyContractForBindingTarget,
-  type PreparePropertySourceInput,
-  type TokenPropertyTarget,
-  type TokenType,
-  type TokenValue,
-} from '@repo/engine/tokens';
+import { canBindToken, type BindingTarget, type Token, TOKEN_DOMAIN, isPropertySourceTarget, preparePropertySource, propertyContractForBindingTarget, type PreparePropertySourceInput, type TokenPropertyTarget, type TokenType, type TokenValue, resolveFromContext, type ColorModifier } from '@repo/engine/tokens';
 import { createTestNode } from '@repo/engine/testing';
-import { resolveFromContext, type ColorModifier } from '@repo/engine/tokens';
-
 const WIDTH_INPUT = {
   sceneTarget: { kind: 'node', nodeId: 'card' },
   bindingTarget: { kind: 'transform', field: 'width' },

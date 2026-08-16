@@ -20,7 +20,7 @@ export type EditCapability =
   | 'component-swap'
   | 'lock'
   | 'export'
-  | 'token-mode'
+  | 'theme'
   | 'vector-geometry'
   | 'structure';
 

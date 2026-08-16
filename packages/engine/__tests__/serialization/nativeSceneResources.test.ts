@@ -74,7 +74,7 @@ describe('NativeSceneResourceBundleV2', () => {
       tokenSetStatuses: { 'set-a': 'enabled' },
     });
     expect(JSON.stringify(value)).not.toMatch(
-      /variableSets|variableModes|variableCollections|activeVariableModes|variables|modeIds|collectionId|modeId|scopes/,
+      /variableSets|variableModes|variableCollections|activeVariableModes|variables|selectedSets|themeGroupName|modeIds|collectionId|modeId|scopes/,
     );
 
     const incompleteV2 = structuredClone(value);

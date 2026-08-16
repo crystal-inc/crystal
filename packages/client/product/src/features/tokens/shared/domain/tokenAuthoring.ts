@@ -1,10 +1,4 @@
-import {
-  TOKEN_DOMAIN,
-  type TokenCompositeField,
-  type TokenType,
-  type TokenTypeSummary,
-} from '@repo/engine/tokens';
-import { getDefaultTokenValue } from '@repo/engine/tokens';
+import { TOKEN_DOMAIN, type TokenCompositeField, type TokenType, type TokenTypeSummary, getDefaultTokenValue } from '@repo/engine/tokens';
 import { humanizeKey } from '@/shared/utils/humanizeKey';
 
 /**

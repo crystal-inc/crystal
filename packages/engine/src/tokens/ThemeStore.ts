@@ -61,12 +61,29 @@ export class ThemeStore {
   }
 
   /**
-   * The stored record IS the Theme, so these reads hand back the Store's own
-   * immutable shadow rather than a copy of it — which also keeps the
-   * runtime-readonly guarantee a copy would have dropped.
+   * Themes whose owning Group exists. The stored record IS the Theme, so the
+   * happy path hands back the Store's own immutable shadow rather than a copy
+   * — which also keeps the runtime-readonly guarantee a copy would drop. An
+   * ORPHAN is filtered out rather than surfaced: a Theme naming a deleted
+   * Group has no place in the model, and letting one reach the UI resolves its
+   * Group name to `undefined` and turns a save into a throw.
    */
   getThemes(): ReadonlyMap<ThemeId, Theme> {
-    return this.tokens.getThemes();
+    const themes = this.tokens.getThemes();
+    const groups = this.tokens.getThemeGroups();
+    let orphan = false;
+    for (const theme of themes.values()) {
+      if (!groups.has(theme.groupId)) {
+        orphan = true;
+        break;
+      }
+    }
+    if (!orphan) return themes;
+    // Corrupt-document path only: a filtered copy, so it is a plain Map rather
+    // than the Store's runtime-readonly shadow.
+    return new Map(
+      [...themes].filter(([, theme]) => groups.has(theme.groupId)),
+    );
   }
 
   getTheme(id: ThemeId): Theme | undefined {

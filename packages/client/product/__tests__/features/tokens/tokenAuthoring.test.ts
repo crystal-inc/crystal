@@ -6,14 +6,12 @@
  * rather than generated.
  */
 import { describe, expect, it } from 'vitest';
-import { TOKEN_DOMAIN } from '@repo/engine/tokens';
+import { TOKEN_DOMAIN, type TokenType } from '@repo/engine/tokens';
 import {
   compositeFieldLabel,
   compositeFieldsOf,
   tokenTypeSummary,
 } from '@/features/tokens/shared/domain/tokenAuthoring';
-import type { TokenType } from '@repo/engine/tokens';
-
 describe('tokenTypeSummary', () => {
   it('refuses a type the registry never declared', () => {
     expect(() => tokenTypeSummary('notAType' as TokenType)).toThrow(

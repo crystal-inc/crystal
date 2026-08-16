@@ -22,19 +22,7 @@
  * context + the base font size (read BEFORE entering the pure `_op`).
  */
 
-import {
-  parseSource,
-  expectedTypeForTarget,
-  bindingTargetKey,
-  writeValueSourceEntries,
-  clearValueSourceEntries,
-  resolveAndWriteSource,
-  resolveNumericBindingSource,
-  type BindingTarget,
-  type ResolvedNumericBindingSource,
-  type Token,
-  type TokenType,
-} from '@repo/engine/tokens';
+import { parseSource, expectedTypeForTarget, bindingTargetKey, writeValueSourceEntries, clearValueSourceEntries, resolveAndWriteSource, resolveNumericBindingSource, type BindingTarget, type ResolvedNumericBindingSource, type Token, type TokenType, isPropertySourceTarget, type PreparedPropertySource, type PropertySourceSceneTarget } from '@repo/engine/tokens';
 import {
   discardUnchangedMaterialization,
   materializeInheritedTargetCollection,
@@ -42,11 +30,6 @@ import {
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { OperationResult } from '@repo/workspace/operations';
 import { setPropertySource as setWorkspacePropertySource } from '@repo/workspace';
-import {
-  isPropertySourceTarget,
-  type PreparedPropertySource,
-  type PropertySourceSceneTarget,
-} from '@repo/engine/tokens';
 import { requireGraph } from '../../stores/scene';
 import { useActivePageStore } from '../../stores/activePage';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';

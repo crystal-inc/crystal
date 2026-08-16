@@ -83,6 +83,36 @@ export function addTheme(
   return freezeResult({ ok: true, modeId: preparedMode.id });
 }
 
+/**
+ * Move a Theme's entry from one Group's ordered membership list to another,
+ * inside the caller's transaction. Both sides of membership change together
+ * or neither does.
+ */
+function moveThemeBetweenGroups(
+  internals: TokenStoreInternals,
+  themeId: string,
+  fromGroupId: string,
+  toGroupId: string,
+): void {
+  const from = internals.yCollections.get(fromGroupId);
+  if (from) {
+    const current = from.get(COLLECTION_MODE_IDS);
+    if (Array.isArray(current)) {
+      from.set(
+        COLLECTION_MODE_IDS,
+        current.filter((candidate) => candidate !== themeId),
+      );
+    }
+  }
+  const to = internals.yCollections.get(toGroupId);
+  if (to) {
+    const current = to.get(COLLECTION_MODE_IDS);
+    const next = Array.isArray(current) ? [...current] : [];
+    if (!next.includes(themeId)) next.push(themeId);
+    to.set(COLLECTION_MODE_IDS, next);
+  }
+}
+
 export function updateTheme(
   internals: TokenStoreInternals,
   id: string,
@@ -105,7 +135,14 @@ export function updateTheme(
     const yMap = internals.yModes.get(id);
     if (!yMap) return;
     if (partial.name !== undefined) yMap.set(SYS_NAME, partial.name);
-    if (partial.groupId !== undefined) yMap.set(MODE_GROUP, partial.groupId);
+    if (partial.groupId !== undefined && partial.groupId !== current.groupId) {
+      // Membership has two sides and they must move together. Writing only
+      // the Theme's `groupId` leaves the old Group still listing it, which
+      // fails the integrity check that gates EVERY ThemeStore mutation —
+      // including the deletes that would otherwise repair it.
+      moveThemeBetweenGroups(internals, id, current.groupId, partial.groupId);
+      yMap.set(MODE_GROUP, partial.groupId);
+    }
     if (partial.sets !== undefined) {
       yMap.set(
         MODE_SELECTED_SETS,

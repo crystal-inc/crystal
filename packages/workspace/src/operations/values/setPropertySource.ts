@@ -1,11 +1,4 @@
-import {
-  preparePropertySource,
-  type PropertySourceResult,
-  type PropertySourceSceneTarget,
-  type PropertySourceTarget,
-  type PropertySourceTokenSnapshot,
-} from '@repo/engine/tokens';
-import type { ColorModifier } from '@repo/engine/tokens';
+import { preparePropertySource, type PropertySourceResult, type PropertySourceSceneTarget, type PropertySourceTarget, type PropertySourceTokenSnapshot, type ColorModifier } from '@repo/engine/tokens';
 import { resolveSceneTarget } from '@repo/engine/scene';
 import type { ValueSource } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';

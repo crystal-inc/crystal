@@ -60,18 +60,14 @@ export function createTokenReads(doc: WorkspaceDoc) {
     },
 
     async getModes(): Promise<ModeView[]> {
-      const modes = store().getThemes();
-      const result: ModeView[] = [];
-      for (const [, mode] of modes) {
-        // Modes belong to collections; find their collection id
-        for (const [collectionId, collection] of store().getThemeGroups()) {
-          if (collection.themeIds.includes(mode.id)) {
-            result.push({ id: mode.id, collectionId, name: mode.name });
-            break;
-          }
-        }
-      }
-      return result;
+      // A Theme names the Group that owns it. Deriving that by scanning every
+      // Group's `themeIds` would silently DROP a Theme whose two sides
+      // disagree — which is the one state `groupId` exists to make visible.
+      return [...store().getThemes().values()].map((theme) => ({
+        id: theme.id,
+        collectionId: theme.groupId,
+        name: theme.name,
+      }));
     },
 
     async getActiveModes(): Promise<Record<string, string>> {

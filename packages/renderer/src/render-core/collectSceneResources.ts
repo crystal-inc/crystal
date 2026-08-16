@@ -29,8 +29,8 @@ import {
 export type SceneResourceReferenceV1 =
   | { readonly kind: 'node'; readonly id: string }
   | { readonly kind: 'token'; readonly id: string }
-  | { readonly kind: 'token-mode'; readonly id: string }
-  | { readonly kind: 'token-collection'; readonly id: string };
+  | { readonly kind: 'theme'; readonly id: string }
+  | { readonly kind: 'theme-group'; readonly id: string };
 
 export type SceneResourceCollectionDiagnosticV1 = {
   readonly kind: 'missing-resource';
@@ -39,8 +39,8 @@ export type SceneResourceCollectionDiagnosticV1 = {
     | 'image'
     | 'token'
     | 'token-set'
-    | 'token-mode'
-    | 'token-collection';
+    | 'theme'
+    | 'theme-group';
   readonly resourceId: string;
   readonly referencedBy: SceneResourceReferenceV1;
 };
@@ -58,7 +58,7 @@ type SceneResourceTraversalPolicyV1 =
   | 'font-token'
   | 'component-reference'
   | 'token'
-  | 'token-mode';
+  | 'theme';
 
 export const NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1 = Object.freeze({
   transform: 'none',
@@ -88,7 +88,7 @@ export const NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1 = Object.freeze({
   componentPropertyRefs: 'component-reference',
   componentProperties: 'component-reference',
   valueSources: 'token',
-  themeOverrides: 'token-mode',
+  themeOverrides: 'theme',
 } satisfies Readonly<
   Record<keyof NativeSceneNodeComponentsSnapshot, SceneResourceTraversalPolicyV1>
 >);
@@ -556,7 +556,7 @@ function collectSceneResourcesWithOwnership(
           addDiagnostic(
             diagnostics,
             diagnosticIdentities,
-            'token-collection',
+            'theme-group',
             themeGroupId,
             { kind: 'node', id: nodeId },
           );
@@ -565,7 +565,7 @@ function collectSceneResourcesWithOwnership(
           addDiagnostic(
             diagnostics,
             diagnosticIdentities,
-            'token-mode',
+            'theme',
             themeId,
             { kind: 'node', id: nodeId },
           );
@@ -655,7 +655,7 @@ function collectSceneResourcesWithOwnership(
           diagnosticIdentities,
           'token-set',
           tokenSetId,
-          { kind: 'token-mode', id: mode.id },
+          { kind: 'theme', id: mode.id },
         );
       }
     }
@@ -671,9 +671,9 @@ function collectSceneResourcesWithOwnership(
         addDiagnostic(
           diagnostics,
           diagnosticIdentities,
-          'token-mode',
+          'theme',
           themeId,
-          { kind: 'token-collection', id: collection.id },
+          { kind: 'theme-group', id: collection.id },
         );
       }
     }
