@@ -70,7 +70,10 @@ function response(): GenerateDevDesignResult {
         },
       },
     ],
-    snapshot: { schemaVersion: 1, nodes: [], rootIds: [] },
+    // The NATIVE SCENE SNAPSHOT version is 3; the resource bundle's is 1. Passing 1 here made
+    // `createCandidateImmutableResourceContext` reject the snapshot, which is the same defect the
+    // server's own EMPTY_SNAPSHOT carried until it was fixed.
+    snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
     resources: createNativeSceneResourceBundle({
       schemaVersion: 1,
       fonts: [
