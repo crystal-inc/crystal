@@ -81,8 +81,7 @@ src/
 │   ├── resolution/            — resolveVariableValue, resolveFromContext, expressions, modifiers, composites, units (rem/em → px), context
 │   ├── source/                — source-as-string AST (parseSource, literalParsers, evalSource, refPatterns + references, hardenedParser, compositePartTypes)
 │   ├── binding/               — BindingTarget + canBindVariable + writeResolvedValue + textFields (TEXT_FIELD_SCHEMA single source of truth) + collection
-│   ├── serialization/         — valueCodec (per-value DTCG ↔ internal) + storeCodec (full store + flattenDTCG / unflattenToJSON) + COLOR_MODIFY_EXTENSION_KEY
-│   ├── dtcg-import/           — specializeDTCGDimension (DTCG ecosystem compat)
+│   ├── serialization/         — valueCodec (per-value DTCG ↔ internal) + dtcgProjection (read-only DTCG JSON view of one Set) + COLOR_MODIFY_EXTENSION_KEY
 │   ├── rename.ts              — rewriteRefsInVariableValue / rewriteExpression + RemapReport
 │   ├── apply.ts               — defaultTargetsForVariable / compatibleTargetsForVariable (single source of truth for left-click apply fan-out)
 │   ├── usage.ts, validation.ts, narrowing.ts
@@ -92,6 +91,9 @@ src/
 │   ├── registryCompiler.ts    — registry invariants and authored-value validation
 │   ├── propertyContracts.ts   — canonical Property target resolution kinds
 │   ├── preparePropertySource.ts — pure direct atomic Property-source preparation into canonical edit intents
+│   ├── tokenStoreCodec.ts     — canonical native whole-store import/export
+│   ├── standardTokenStoreCodec.ts — DTCG-compatible whole-store import/export
+│   ├── typeCompatibility.ts   — when a reference of one Token type satisfies another
 │   ├── types.ts               — Token API, schema, draft, and result contracts
 │   └── index.ts               — public subpath surface
 ├── selection/             — one affine per selection scope, per gesture frame
@@ -298,7 +300,7 @@ The interpreter that walks a typed `Operation` and applies it to a `LocalScene` 
 
 ## VariableStore
 
-CRDT-backed Token store adapter in `variables/VariableStore.ts`. Mirrors the `SceneGraph` approach — five canonical top-level Y.Maps (`tokenSets`, `themes`, `themeGroups`, `activeThemes`, `tokenSetStatuses`) with per-record shallow Y.Maps. Legacy runtime method names remain internal adapters only; persisted keys use the Token/Theme vocabulary.
+CRDT-backed Token store adapter in `variables/VariableStore.ts`. Mirrors the `SceneGraph` approach — five canonical top-level Y.Maps (`tokenSets`, `themes`, `themeGroups`, `activeThemes`, `tokenSetStatuses`) with per-record shallow Y.Maps. Persisted keys use the Token/Theme vocabulary, and so does the status API: `TokenSetStatus` (`'enabled' | 'reference-only' | 'disabled'`) is the ONE spelling in memory, in the Y.Doc and on the wire, so no encode/decode pair sits between them.
 
 ```ts
 // Tests:
@@ -309,7 +311,10 @@ const store = createStandaloneVariableStore();
 store.addSet(set) / updateSet(id, partial) / removeSet(id);
 store.getSet(id) / getSets() / getSetOrder();
 store.reorderSets(exactPermutation); // structured result; invalid plans write nothing
-store.getTokenSetStatus(id) / setTokenSetStatus(id, status);
+store.getTokenSetStatus(id); // effective: the active Theme's union, else the fallback
+store.getManualTokenSetStatus(id); // the persisted manual fallback alone
+store.setTokenSetStatus(id, status); // assert a manual override — CLEARS active Themes
+store.addSet(set, { status }); // seed a NEW Set's fallback — clears nothing
 
 // Variables inside a set
 store.setVariable(setId, variableId, record);
@@ -347,20 +352,35 @@ Three paths, all land in `variables/resolution/`:
 2. `variableStore.getContextWithOverrides(overrides)` — a node with a `variableModeOverrides` component resolves in a different scope. Not cached.
 3. `resolveVariableValue(value, type, context)` — the pure, total resolver. It returns exactly one immutable `Resolved | Missing | Conflict | Cycle | Invalid` result, dispatches through `parseSource()`, applies `narrowDimension` for unit conversion (`rem/em` → `× baseFontSize`, `%` → `÷ 100`, `px`/unitless → as-is), then applies `modifier` (color ops) for `'color'` types. Composite types fan out to `resolveCompositeVariableValue`, preserving the same tagged failures while recursively resolving each part.
 
-### DTCG import
+### DTCG import/export
 
-`variables/dtcg-import/` specializes the DTCG-generic `dimension` type into our concrete subtypes (`fontSize`, `borderRadius`, `sizing`, …) using DTCG scope tags (`FONT_SIZE`, `BORDER_RADIUS`, `WIDTH_HEIGHT`, …). Called from `deserializeIntoVariableStore` — DTCG dimension tokens arrive tagged, internal storage always uses the specific types.
+Whole-store import and export run through `tokens/tokenStoreCodec.ts` (native)
+and `tokens/standardTokenStoreCodec.ts` (DTCG-compatible). Both are total and
+structured: malformed or hostile data returns diagnostics and writes nothing.
 
-Color modifiers ride on a vendor extension at `$extensions[COLOR_MODIFY_EXTENSION_KEY].modify` (key currently `'designer'`; consolidated in one constant in `serialization/valueCodec.ts`). Migration: `composition` tokens auto-detect to typography / border / boxShadow on import; `shadow` rewrites to `boxShadow`; tokens we don't carry (`transition`, `gradient`, `duration`, `cubicBezier`) get reported in the `ImportReport.skipped` list with a reason.
+There is no migration and no legacy reader. A document from before the Token
+model fails structurally rather than being converted, and **scopes are neither
+persisted nor emitted** — the record type has no field for them, and a
+persisted `scopes` key is rejected by `preparePersistedVariableRecord`. A
+foreign `$extensions.scopes` written by other DTCG tooling is ignored on import
+rather than rejected.
+
+Color modifiers ride on a vendor extension at
+`$extensions[COLOR_MODIFY_EXTENSION_KEY].modify` (key currently `'designer'`;
+consolidated in one constant in `serialization/valueCodec.ts`).
 
 ### Serialization
 
-`variables/serialization/`:
+`variables/serialization/` holds only what a Token VALUE needs, plus one
+display projection:
 
-- `serializeVariableStore(store)` → `SerializedVariableStore` (DTCG-flavoured JSON).
-- `deserializeIntoVariableStore(store, data)` — mutating: caller provides the destination store. The production caller (`apps/web/.../importExport.ts`) wraps this in `await doc.atomic('Import variables', …)` so the whole import is one undo entry. Returns an `ImportReport` of skipped + migrated entries.
-- `valueCodec.ts` — per-value codec (`serializeVariableValue` / `parseVariableValue` / `dtcgToInternalType` / `internalToDtcgType` / `COLOR_MODIFY_EXTENSION_KEY`).
-- `storeCodec.ts` — `flattenDTCG`, `unflattenToJSON`, store-level helpers.
+- `valueCodec.ts` — per-value codec (`serializeVariableValue` /
+  `parseVariableValue` / `dtcgToInternalType` / `internalToDtcgType` /
+  `COLOR_MODIFY_EXTENSION_KEY`), shared with the canonical standard codec.
+- `dtcgProjection.ts` — `tokensToDtcgJson`, which projects one Set's
+  path-keyed Tokens onto the nested DTCG tree a surface can display. It is a
+  WRITER with no parse counterpart, deliberately, so it cannot grow back into
+  a second import lane.
 
 ### Variable binding writes
 
