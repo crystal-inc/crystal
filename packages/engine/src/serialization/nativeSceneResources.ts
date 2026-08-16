@@ -85,9 +85,7 @@ export interface NativeSceneImageResourceV1 {
 export interface NativeSceneTokenSetResourceV2 {
   readonly id: string;
   readonly name: string;
-  readonly tokens: Readonly<
-    Record<string, NativeSceneReadonly<Omit<Variable, 'scopes'>>>
-  >;
+  readonly tokens: Readonly<Record<string, NativeSceneReadonly<Variable>>>;
   readonly contentHash: string;
 }
 

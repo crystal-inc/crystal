@@ -161,10 +161,14 @@ describe('advanced Token manager — the shared registry catalog', () => {
   });
 
   /**
-   * There is one basic and one advanced surface, and one vocabulary. The
+   * The route a designer takes to Tokens speaks one vocabulary end to end: the
    * editor shell's nav entry, the workspace region it opens, the basic panel
-   * and this manager all say Token now; nothing in the product says Variable
-   * to a designer.
+   * and this manager all say Token.
+   *
+   * Not yet every string in the product — the binding controls on the
+   * properties panel and the picker's own search box still say "variable", and
+   * they belong to the Properties surface rather than to either Tokens
+   * surface. This case asserts what it can see: within the rendered manager.
    */
   it('speaks the Token vocabulary, like the basic panel', async () => {
     await renderManager();

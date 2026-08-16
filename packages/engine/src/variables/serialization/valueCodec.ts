@@ -20,18 +20,9 @@ import { asPureReference } from '../source/references';
 // serializer operates on the canonical internal names.
 //
 // W3C DTCG calls the shadow type `shadow` while some DTCG dialects use
-// `boxShadow` — we accept either on import and emit `boxShadow` for
-// ecosystem compatibility.
-
-/** DTCG/TS $type → our internal VariableType. */
-const DTCG_TO_INTERNAL: Record<string, VariableType> = {
-  fontSizes: 'fontSize',
-  lineHeights: 'lineHeight',
-  fontFamilies: 'fontFamily',
-  fontWeights: 'fontWeight',
-  text: 'string',
-  shadow: 'boxShadow',
-};
+// `boxShadow`; we emit `boxShadow` for ecosystem compatibility. Reading a
+// foreign `$type` back is the canonical standard codec's job, not this
+// module's — there is no reverse map here.
 
 /** Our internal VariableType → DTCG/TS $type. */
 const INTERNAL_TO_DTCG: Partial<Record<VariableType, string>> = {
@@ -40,16 +31,6 @@ const INTERNAL_TO_DTCG: Partial<Record<VariableType, string>> = {
   fontFamily: 'fontFamilies',
   fontWeight: 'fontWeights',
 };
-
-/**
- * Variable value types we don't carry. Surfaced through `ImportReport.skipped` so the
- * UI can show the user exactly what was dropped from a DTCG import.
- */
-export const SKIPPED_DTCG_TYPES = new Set(['duration', 'cubicBezier', 'transition', 'gradient']);
-
-export function dtcgToInternalType(dtcgType: string): VariableType {
-  return DTCG_TO_INTERNAL[dtcgType] ?? (dtcgType as VariableType);
-}
 
 export function internalToDtcgType(internalType: VariableType): string {
   return INTERNAL_TO_DTCG[internalType] ?? internalType;
@@ -328,9 +309,6 @@ function parseBorderParts(obj: Record<string, unknown>): BorderParts {
 // On export: when the variable has a modifier, write it back under the
 // extension key.
 
-const VALID_COLOR_OPERATION_TYPES = new Set(['lighten', 'darken', 'alpha', 'mix']);
-const VALID_COLOR_SPACES = new Set<ColorSpace>(['srgb', 'hsl', 'lch', 'p3']);
-
 /**
  * Wire-format key for the color modify extension under DTCG `$extensions`.
  *
@@ -346,53 +324,6 @@ interface ColorModifyExtension {
   value: unknown; // amount — number, "0.2", "{ref}", or "{ref} + 1"
   space?: ColorSpace;
   color?: unknown; // mixWith (only for type: "mix")
-}
-
-export function extractModify(extensions: unknown): ColorModifyExtension | undefined {
-  if (typeof extensions !== 'object' || extensions === null) return undefined;
-  const bag = extensions as Record<string, unknown>;
-  const studio = bag[COLOR_MODIFY_EXTENSION_KEY];
-  if (typeof studio !== 'object' || studio === null) return undefined;
-  const modify = (studio as Record<string, unknown>).modify;
-  if (typeof modify !== 'object' || modify === null) return undefined;
-
-  const m = modify as Record<string, unknown>;
-  if (typeof m.type !== 'string' || !VALID_COLOR_OPERATION_TYPES.has(m.type)) return undefined;
-  if (m.value === undefined) return undefined;
-
-  const space =
-    typeof m.space === 'string' && VALID_COLOR_SPACES.has(m.space as ColorSpace)
-      ? (m.space as ColorSpace)
-      : 'srgb';
-
-  return {
-    type: m.type as ColorModifyExtension['type'],
-    value: m.value,
-    space,
-    color: m.color,
-  };
-}
-
-export function modifyToColorModifier(modify: ColorModifyExtension): ColorModifier | undefined {
-  const valueStr = modifyValueToSource(modify.value);
-  const space = modify.space ?? 'srgb';
-  switch (modify.type) {
-    case 'lighten':
-    case 'darken':
-    case 'alpha':
-      return { type: modify.type, value: valueStr, space };
-    case 'mix': {
-      if (modify.color === undefined) return undefined;
-      const colorStr = typeof modify.color === 'string' ? modify.color : String(modify.color);
-      return { type: 'mix', value: valueStr, space, color: colorStr };
-    }
-  }
-}
-
-function modifyValueToSource(raw: unknown): string {
-  if (typeof raw === 'string') return raw;
-  if (typeof raw === 'number') return String(raw);
-  return '0';
 }
 
 export function colorModifierToModify(mod: ColorModifier): ColorModifyExtension {
@@ -414,88 +345,4 @@ export function colorModifierToModify(mod: ColorModifier): ColorModifyExtension 
     base.color = mod.color;
   }
   return base;
-}
-
-// --- DTCG entry ---
-
-interface DTCGEntry {
-  $type: string;
-  $value: unknown;
-  $description?: string;
-  $extensions?: Record<string, unknown>;
-}
-
-export function isDTCGEntry(
-  obj: Record<string, unknown>,
-): obj is Record<string, unknown> & DTCGEntry {
-  return '$value' in obj && '$type' in obj && typeof obj.$type === 'string';
-}
-
-// --- Composition migration ---
-
-const TYPOGRAPHY_KEYS = new Set([
-  'fontFamily',
-  'fontSize',
-  'fontWeight',
-  'lineHeight',
-  'letterSpacing',
-  'paragraphSpacing',
-  'textCase',
-  'textDecoration',
-]);
-const BORDER_KEYS = new Set(['color', 'width', 'style']);
-const BOX_SHADOW_KEYS = new Set(['x', 'y', 'blur', 'spread', 'color', 'type']);
-
-const TYPOGRAPHY_REQUIRED = [
-  'fontFamily',
-  'fontSize',
-  'fontWeight',
-  'lineHeight',
-  'letterSpacing',
-] as const;
-const BORDER_REQUIRED = ['color', 'width'] as const;
-const BOX_SHADOW_REQUIRED = ['x', 'y', 'blur', 'spread', 'color'] as const;
-
-interface CompositionMigration {
-  type: CompositeVariableType | null;
-  reason?: string;
-}
-
-export function detectCompositionMigration(value: unknown): CompositionMigration {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return { type: null };
-  }
-  const keys = Object.keys(value as Record<string, unknown>);
-  if (keys.length === 0) return { type: null };
-
-  const allIn = (allowed: ReadonlySet<string>): boolean => keys.every((k) => allowed.has(k));
-  const hasAll = (required: readonly string[]): boolean => required.every((k) => keys.includes(k));
-  const missing = (required: readonly string[]): string[] =>
-    required.filter((k) => !keys.includes(k));
-
-  if (allIn(BOX_SHADOW_KEYS)) {
-    if (hasAll(BOX_SHADOW_REQUIRED)) return { type: 'boxShadow' };
-    return {
-      type: null,
-      reason: `Composition has shadow-shaped keys but is missing required field(s): ${missing(BOX_SHADOW_REQUIRED).join(', ')}.`,
-    };
-  }
-
-  if (allIn(BORDER_KEYS)) {
-    if (hasAll(BORDER_REQUIRED)) return { type: 'border' };
-    return {
-      type: null,
-      reason: `Composition has border-shaped keys but is missing required field(s): ${missing(BORDER_REQUIRED).join(', ')}.`,
-    };
-  }
-
-  if (allIn(TYPOGRAPHY_KEYS)) {
-    if (hasAll(TYPOGRAPHY_REQUIRED)) return { type: 'typography' };
-    return {
-      type: null,
-      reason: `Composition has typography-shaped keys but is missing required field(s): ${missing(TYPOGRAPHY_REQUIRED).join(', ')}.`,
-    };
-  }
-
-  return { type: null };
 }

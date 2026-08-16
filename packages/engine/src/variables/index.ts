@@ -79,7 +79,6 @@ export {
   tokensToDtcgJson,
   serializeVariableValue,
   parseVariableValue,
-  dtcgToInternalType,
   internalToDtcgType,
   TokenPathProjectionConflictError,
   type TokenPathProjectionConflictKind,

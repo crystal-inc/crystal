@@ -44,23 +44,19 @@ export function useModeManagement() {
         requireThemeSuccess(createThemeGroup(mutation, { id: groupId, name: collectionName }));
         group = themes.getGroup(groupId)!;
       }
-      const sets = selectedSets.map(({ setId, status }) => ({
-        setId,
-        status,
-      }));
       if (!modeId) {
         requireThemeSuccess(createTheme(mutation, {
           id: generateId(),
           name,
           groupId: group.id,
-          sets,
+          sets: selectedSets,
         }));
         return;
       }
       const current = themes.getTheme(modeId);
       if (!current) throw new Error(`Theme not found: ${modeId}`);
       if (current.groupId === group.id) {
-        requireThemeSuccess(editTheme(doc, mutation, modeId, { name, sets }));
+        requireThemeSuccess(editTheme(doc, mutation, modeId, { name, sets: selectedSets }));
         return;
       }
       requireThemeSuccess(deleteTheme(doc, mutation, modeId));
@@ -68,7 +64,7 @@ export function useModeManagement() {
         id: modeId,
         name,
         groupId: group.id,
-        sets,
+        sets: selectedSets,
       }));
     });
   }
