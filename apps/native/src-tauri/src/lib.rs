@@ -311,6 +311,7 @@ pub fn run() {
             acp_agent::acp_agent_spawn,
             acp_agent::acp_agent_write,
             acp_agent::acp_agent_kill,
+            acp_agent::acp_agent_working_dir,
             plugin_artifact_store::plugin_artifact_store_list,
             plugin_artifact_store::plugin_artifact_store_read,
             plugin_artifact_store::plugin_artifact_store_activate,

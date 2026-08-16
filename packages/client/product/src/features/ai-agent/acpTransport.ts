@@ -52,6 +52,8 @@ export function acpAvailable(): boolean {
 export function createACPChatTransport(args: {
   agentDef: ACPAgentDef;
   mcp: ACPMcpConfig;
+  /** ABSOLUTE working directory; ACP's `session/new` rejects a relative one. */
+  cwd: string;
 }): ACPChatTransport | undefined {
   const host = getClientHost().agentProcess;
   if (!host || !host.supported.includes(args.agentDef.id)) return undefined;
@@ -120,6 +122,7 @@ export function createACPChatTransport(args: {
   return new ACPChatTransport({
     agentDef: args.agentDef,
     mcp: args.mcp,
+    cwd: args.cwd,
     systemPrompt: ACP_SYSTEM_PROMPT,
     spawn,
     onPermissionRequest: (params) => permissionQueue.request(params),

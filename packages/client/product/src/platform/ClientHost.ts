@@ -66,6 +66,13 @@ export interface AgentProcessHost {
   /** Agent ids this host knows how to start (e.g. `'claude-code'`). */
   readonly supported: readonly string[];
   spawn(agentId: string): Promise<AgentProcessHandleV1>;
+  /**
+   * The ABSOLUTE directory the agent should run in.
+   *
+   * ACP requires one and the product has no filesystem to resolve it from, so
+   * the shell — which does — answers.
+   */
+  workingDirectory(): Promise<string>;
 }
 
 export interface NativeRenderCoreHost extends RenderCoreHost {

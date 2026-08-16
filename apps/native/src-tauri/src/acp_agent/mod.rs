@@ -26,7 +26,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// One agent the app knows how to start: its argv, and how to say it is missing.
 struct SupportedAgent {
@@ -196,6 +196,29 @@ pub fn acp_agent_spawn(
     });
 
     Ok(())
+}
+
+/// The absolute directory the agent runs in.
+///
+/// ACP's `session/new` requires an ABSOLUTE `cwd`, and the webview has no
+/// filesystem to resolve one from — so the shell answers.
+///
+/// It is the app's own data directory rather than the user's home or the open
+/// document's folder: this agent drives the scene through our MCP tools, and a
+/// coding agent pointed at a real project would also bring its file tools to
+/// bear on it. Somewhere it owns is the conservative default; widening it later
+/// is a deliberate decision, not an accident of where the app happened to start.
+#[tauri::command]
+pub fn acp_agent_working_dir(app: AppHandle) -> Result<String, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data dir: {error}"))?
+        .join("acp");
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    dir.into_os_string()
+        .into_string()
+        .map_err(|_| "app data dir is not valid UTF-8".to_string())
 }
 
 /// Write one chunk to the agent's stdin.
