@@ -163,18 +163,18 @@ describe('editor work space', () => {
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Forward' })).toBeNull();
     expect(
-      screen.queryByRole('button', { name: 'Close Variables' }),
+      screen.queryByRole('button', { name: 'Close Tokens' }),
     ).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
 
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Forward' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Close Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
 
-    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
     expect(
-      screen.queryByRole('button', { name: 'Close Variables' }),
+      screen.queryByRole('button', { name: 'Close Tokens' }),
     ).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
@@ -225,11 +225,11 @@ describe('editor work space', () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
 
-    const space = screen.getByRole('region', { name: 'Variables' });
+    const space = screen.getByRole('region', { name: 'Tokens' });
     const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
     const canvasFrame = document.querySelector<HTMLElement>(
       '[data-work-surface-frame]',
@@ -252,10 +252,10 @@ describe('editor work space', () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
 
-    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
 
   it('opens a new task as AI chat in the existing work-space slot', async () => {
@@ -270,7 +270,7 @@ describe('editor work space', () => {
     );
     expect(chat.parentElement).toBe(canvasFrame?.parentElement);
     expect(chat.querySelector('[data-app-shell-work-space-border]')).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
     const workSpaceTitlebar = document.querySelector<HTMLElement>(
       '[data-editor-work-space-titlebar]',
     );
@@ -319,8 +319,8 @@ describe('editor work space', () => {
       'Keep this message{Enter}',
     );
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
-    const variables = screen.getByRole('region', { name: 'Variables' });
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    const variables = screen.getByRole('region', { name: 'Tokens' });
     expect(
       variables.querySelector('[data-app-shell-work-space-border]'),
     ).toBeTruthy();
@@ -329,6 +329,6 @@ describe('editor work space', () => {
     await user.click(screen.getByRole('button', { name: 'Untitled task' }));
     expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
     expect(screen.getByText('Keep this message')).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
 });

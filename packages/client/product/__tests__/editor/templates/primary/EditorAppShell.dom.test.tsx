@@ -241,11 +241,11 @@ describe('primary editor AppShell composition', () => {
 
     expect(useNavigation).toHaveBeenCalledOnce();
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
-    expect(screen.getByRole('region', { name: 'Variables' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'Close Variables' }));
-    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
 
   it('keeps the canvas outside shell Main while shell controls remain interactive', async () => {
@@ -282,9 +282,9 @@ describe('primary editor AppShell composition', () => {
     });
     expect(surface?.contains(workspaceActions)).toBe(true);
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(
-      screen.getByRole('button', { name: 'Close Variables' }),
+      screen.getByRole('button', { name: 'Close Tokens' }),
     ).toBeTruthy();
   });
 
@@ -390,8 +390,8 @@ describe('primary editor AppShell composition', () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
-    const workSpace = screen.getByRole('region', { name: 'Variables' });
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    const workSpace = screen.getByRole('region', { name: 'Tokens' });
     const handles = within(workSpace).getAllByRole('separator', {
       name: 'Resize panel',
     });
@@ -404,10 +404,10 @@ describe('primary editor AppShell composition', () => {
     await user.keyboard('{End}');
     expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('900');
 
-    await user.click(screen.getByRole('button', { name: 'Close Variables' }));
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(
-      within(screen.getByRole('region', { name: 'Variables' }))
+      within(screen.getByRole('region', { name: 'Tokens' }))
         .getByRole('separator', { name: 'Resize panel' })
         .getAttribute('aria-valuenow'),
     ).toBe('900');
@@ -416,8 +416,8 @@ describe('primary editor AppShell composition', () => {
   it('keeps pointer resizing interactive inside the transparent editor shell', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Variables' }));
-    const workSpace = screen.getByRole('region', { name: 'Variables' });
+    fireEvent.click(screen.getByRole('button', { name: 'Tokens' }));
+    const workSpace = screen.getByRole('region', { name: 'Tokens' });
     const resizeHandle = within(workSpace).getAllByRole('separator', {
       name: 'Resize panel',
     })[0];
@@ -461,8 +461,8 @@ describe('primary editor AppShell composition', () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
-    await user.click(screen.getByRole('button', { name: 'Close Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
     await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
 
     expect(

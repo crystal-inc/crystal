@@ -28,7 +28,7 @@ function Harness() {
         New task
       </button>
       <button type='button' onClick={value.showVariables}>
-        Variables
+        Tokens
       </button>
       <button type='button' onClick={value.ensureVariables}>
         Ensure variables
@@ -87,7 +87,7 @@ describe('useWorkSpaceValue', () => {
     );
     expect(screen.getByLabelText('Panel open').textContent).toBe('true');
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(screen.getByLabelText('Panel open').textContent).toBe('false');
   });
 });

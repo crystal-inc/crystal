@@ -187,7 +187,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
     activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
-  const closeWorkSpaceLabel = activeTask ? 'Close AI chat' : 'Close Variables';
+  const closeWorkSpaceLabel = activeTask ? 'Close AI chat' : 'Close Tokens';
 
   return (
     <Editor.Provider>
@@ -289,7 +289,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                     <div className='flex min-h-0 min-w-0 flex-1'>
                       <Panel.Provider {...workSpacePanel}>
                         <AppShell.WorkSpace
-                          aria-label={activeTask ? 'AI chat' : 'Variables'}
+                          aria-label={activeTask ? 'AI chat' : 'Tokens'}
                           variant={activeTask ? 'flush' : 'framed'}
                         >
                           {activeTask ? (
