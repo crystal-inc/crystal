@@ -5,6 +5,7 @@ import { focusBounds } from '@/features/editor/core/operations/interactive/focus
 import { focusNodes } from '@/features/editor/core/operations/interactive/focusNodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { editorPreviewFontSource } from '@/features/workspace-preview/generation/previewFontSource';
 import { applyDraftCandidate } from './applyDraftCandidate';
 import { createDraftGateway } from './draftGateway';
 import type { LiveDraftDependenciesV1 } from './liveDraftRun';
@@ -35,6 +36,10 @@ function buildLiveDraftDependencies(): LiveDraftDependenciesV1 {
         page: resolveDraftPage(doc),
         candidate,
         placement,
+        // The editor's own residency path, which is where the real Inter bytes are. The candidate
+        // bundle's font bytes are an authority handle rather than a face, so the applier swaps in
+        // the resident one for each tuple — see `resolveBundleFonts`.
+        fonts: editorPreviewFontSource,
       }),
     select: (rootIds) =>
       useSelectionStore.getState().setSelection(nodeSceneTargets(rootIds)),

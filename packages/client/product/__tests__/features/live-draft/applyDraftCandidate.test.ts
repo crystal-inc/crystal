@@ -7,7 +7,10 @@ import {
 import type { Variable, VariableId } from '@repo/engine/variables';
 import { identityKeyedVariableSet, type WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { applyDraftCandidate } from '@/features/live-draft/applyDraftCandidate';
+import {
+  applyDraftCandidate,
+  type DraftFontSourceV1,
+} from '@/features/live-draft/applyDraftCandidate';
 import type { DraftSlotPlacementV1 } from '@/features/live-draft/draftSlots';
 import type { LiveDraftCandidateV1 } from '@/features/live-draft/liveDraftRun';
 
@@ -42,6 +45,8 @@ const CANDIDATE_ROOT_X = 10;
 
 /** Opens with the TrueType signature `0x00010000`, which is all the applier's check reads. */
 const REAL_FONT_BYTES = [0x00, 0x01, 0x00, 0x00, 0x11, 0x22];
+/** A second, DIFFERENT real face, so a substitution cannot pass by resolving every tuple alike. */
+const REAL_FONT_BYTES_BOLD_ITALIC = [0x4f, 0x54, 0x54, 0x4f, 0x33, 0x44];
 
 /**
  * What the backend's layout adapter actually emits for every Inter face
@@ -114,6 +119,40 @@ function candidate(
   };
 }
 
+/**
+ * A stand-in for the editor's font residency. Keyed by tuple, so a case can say exactly which faces
+ * exist — and `ensureCalls` pins that the applier awaits residency BEFORE it looks anything up, the
+ * one ordering that decides whether a face the editor has not needed yet is found.
+ */
+interface StubFontSource extends DraftFontSourceV1 {
+  ensureCalls: number;
+}
+
+function fontSource(
+  faces: Readonly<Record<string, readonly number[]>> = {},
+): StubFontSource {
+  const source: StubFontSource = {
+    ensureCalls: 0,
+    ensureResident: async () => {
+      source.ensureCalls += 1;
+    },
+    findAll: (family, weight, italic) => {
+      // Read on every call rather than snapshotted, so `ensureResident` can add a face and a test
+      // can tell an unawaited lookup from an awaited one.
+      const bytes = faces[`${family}:${weight}:${italic}`];
+      return bytes === undefined ? [] : [{ bytes: new Uint8Array(bytes) }];
+    },
+  };
+  return source;
+}
+
+/**
+ * The default for cases that are not about fonts: no resident face anywhere. Every such case
+ * carries either no bundle fonts or real ones, so the substitution path is never entered and this
+ * source is never read.
+ */
+const fonts = fontSource();
+
 async function openDoc(): Promise<WorkspaceDoc> {
   return WorkspaceTesting.open({
     workspaceId: `live-draft-${crypto.randomUUID()}`,
@@ -175,6 +214,7 @@ describe('applyDraftCandidate', () => {
         page,
         candidate: candidate(),
         placement: placementAt(900),
+        fonts,
       });
 
       expect(doc.undo.undoStackLength).toBe(1);
@@ -201,6 +241,7 @@ describe('applyDraftCandidate', () => {
         page,
         candidate: candidate(),
         placement: placementAt(900),
+        fonts,
       });
 
       expect(rootIds).toEqual(['draft:root']);
@@ -228,6 +269,7 @@ describe('applyDraftCandidate', () => {
         page,
         candidate: candidate(),
         placement: placementAt(1_500),
+        fonts,
       });
 
       // 220 is the existing root's right edge, 300 what the dev harness's gap rule would give,
@@ -262,6 +304,7 @@ describe('applyDraftCandidate', () => {
           ],
         }),
         placement: placementAt(700),
+        fonts,
       });
 
       const transform = page.sceneGraph.getNode('draft:root')?.components
@@ -294,6 +337,7 @@ describe('applyDraftCandidate', () => {
           ],
         }),
         placement: placementAt(700),
+        fonts,
       });
 
       expect(rootIds).toEqual(['draft:root', 'draft:second']);
@@ -335,6 +379,7 @@ describe('applyDraftCandidate', () => {
             ],
           }),
           placement: placementAt(700),
+        fonts,
         }),
       ).rejects.toThrow(/no readable transform.*draft:instance/);
 
@@ -376,6 +421,7 @@ describe('applyDraftCandidate', () => {
           ],
         }),
         placement: placementAt(700),
+        fonts,
       });
 
       expect(rootIds).toEqual(['draft:root', 'draft:instance']);
@@ -405,6 +451,7 @@ describe('applyDraftCandidate', () => {
           page,
           candidate: candidate({ rootIds: ['draft:root', 'draft:ghost'] }),
           placement: placementAt(700),
+        fonts,
         }),
       ).rejects.toThrow(/does not create at the top level.*draft:ghost/);
 
@@ -451,6 +498,7 @@ describe('applyDraftCandidate', () => {
         page,
         candidate: candidate({ resources: bundle }),
         placement: placementAt(0),
+        fonts,
       });
 
       expect(doc.getFont('draft-inter-400-normal')).toEqual({
@@ -469,7 +517,121 @@ describe('applyDraftCandidate', () => {
     }
   });
 
-  it('refuses a bundle whose font bytes are not a font, registering nothing', async () => {
+  it('substitutes the resident face for a bundle font that is not a font', async () => {
+    const doc = await openDoc();
+    try {
+      const page = doc.getPages()[0]!;
+      const source = fontSource({
+        'Inter:400:false': REAL_FONT_BYTES,
+        'Inter:700:true': REAL_FONT_BYTES_BOLD_ITALIC,
+        // A resident face under a tuple whose bundle entry is ALREADY real, and deliberately
+        // different from it.
+        'Courier:400:false': REAL_FONT_BYTES_BOLD_ITALIC,
+      });
+      const bundle = createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [
+          {
+            id: 'frontier-dev-inter-400-normal',
+            family: 'Inter',
+            weight: 400,
+            style: 'normal',
+            bytes: AUTHORITY_HANDLE_BYTES,
+          },
+          {
+            id: 'frontier-dev-inter-700-italic',
+            family: 'Inter',
+            weight: 700,
+            style: 'italic',
+            bytes: [70, 48, 7, 1],
+          },
+          {
+            id: 'draft-courier-400-normal',
+            family: 'Courier',
+            weight: 400,
+            style: 'normal',
+            bytes: REAL_FONT_BYTES,
+          },
+        ],
+        images: [],
+        variableSets: [],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+      });
+
+      await expect(
+        applyDraftCandidate({
+          doc,
+          page,
+          candidate: candidate({ resources: bundle }),
+          placement: placementAt(0),
+          fonts: source,
+        }),
+      ).resolves.toEqual(['draft:root']);
+
+      // What lands under each tuple is the REAL face — the same one `collectPreviewResources` would
+      // have resolved from residency — not the four-byte authority handle the server sent.
+      expect(doc.getFont('frontier-dev-inter-400-normal')?.bytes).toEqual(
+        new Uint8Array(REAL_FONT_BYTES),
+      );
+      expect(doc.getFont('frontier-dev-inter-700-italic')?.bytes).toEqual(
+        new Uint8Array(REAL_FONT_BYTES_BOLD_ITALIC),
+      );
+      // Per FONT, not per bundle: a face that is already real keeps its own bytes even while a
+      // sibling in the same bundle is being repaired.
+      expect(doc.getFont('draft-courier-400-normal')?.bytes).toEqual(
+        new Uint8Array(REAL_FONT_BYTES),
+      );
+      expect(source.ensureCalls).toBe(1);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('does not touch a bundle whose fonts are already real', async () => {
+    const doc = await openDoc();
+    try {
+      const page = doc.getPages()[0]!;
+      const source = fontSource({ 'Inter:400:false': REAL_FONT_BYTES_BOLD_ITALIC });
+      const bundle = createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [
+          {
+            id: 'draft-inter-400-normal',
+            family: 'Inter',
+            weight: 400,
+            style: 'normal',
+            bytes: REAL_FONT_BYTES,
+          },
+        ],
+        images: [],
+        variableSets: [],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+      });
+
+      await applyDraftCandidate({
+        doc,
+        page,
+        candidate: candidate({ resources: bundle }),
+        placement: placementAt(0),
+        fonts: source,
+      });
+
+      // Substitution is a repair, not a policy: bytes that ARE a font are the bundle's own business,
+      // and residency is not even awaited for them.
+      expect(doc.getFont('draft-inter-400-normal')?.bytes).toEqual(
+        new Uint8Array(REAL_FONT_BYTES),
+      );
+      expect(source.ensureCalls).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('refuses when no resident face exists for a bundle font that is not a font', async () => {
     const doc = await openDoc();
     try {
       const page = doc.getPages()[0]!;
@@ -500,14 +662,19 @@ describe('applyDraftCandidate', () => {
         activeVariableModes: [],
       });
 
+      // `fonts` is the empty source: nothing resident to substitute, so the fallback fires. This is
+      // the last line of defence and it has to stay — registering the handle is the whole wound.
       await expect(
         applyDraftCandidate({
           doc,
           page,
           candidate: candidate({ resources: bundle }),
           placement: placementAt(0),
+          fonts,
         }),
-      ).rejects.toThrow(/bytes are not a font.*frontier-dev-inter-400-normal/);
+      ).rejects.toThrow(
+        /no resident face was found.*frontier-dev-inter-400-normal/,
+      );
 
       // The registries are content-addressed and outside undo scope, so anything written before the
       // refusal would survive every Cmd+Z the user has. Nothing is written.
@@ -552,6 +719,7 @@ describe('applyDraftCandidate', () => {
             rootIds: ['draft:root', 'draft:ghost'],
           }),
           placement: placementAt(0),
+        fonts,
         }),
       ).rejects.toThrow(/does not create at the top level/);
 
@@ -574,6 +742,7 @@ describe('applyDraftCandidate', () => {
             operations: [insertRoot('draft:root'), insertRoot('draft:root')],
           }),
           placement: placementAt(0),
+        fonts,
         }),
       ).rejects.toThrow('Duplicate node id "draft:root"');
 
@@ -616,6 +785,7 @@ describe('applyDraftCandidate', () => {
           page,
           candidate: candidate({ resources: bundle }),
           placement: placementAt(0),
+        fonts,
         }),
       ).resolves.toEqual(['draft:root']);
     } finally {
@@ -655,6 +825,7 @@ describe('applyDraftCandidate', () => {
           ],
         }),
         placement: placementAt(0),
+        fonts,
       });
 
       expect(
