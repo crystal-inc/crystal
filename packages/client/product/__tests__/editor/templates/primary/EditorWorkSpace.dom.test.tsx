@@ -130,6 +130,11 @@ vi.mock('@/features/variables/space', () => ({
   VariablesSpace: () => <div>Variables surface</div>,
 }));
 
+// Same reason for the BASIC panel, which is what the aside shows by default.
+vi.mock('@/features/variables/panel', () => ({
+  VariablesView: () => <div>Tokens panel</div>,
+}));
+
 afterEach(() => {
   cleanup();
   localStorage.clear();
