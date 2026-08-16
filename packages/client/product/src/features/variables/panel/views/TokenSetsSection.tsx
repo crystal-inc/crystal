@@ -2,7 +2,6 @@ import { Section } from '@repo/ui-kit/layout/Section';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { useSetOrder } from '@/features/editor/core/variables';
 import { TokenSetList } from '../../shared/components/TokenSetList';
-import { TokenSetRowMenu } from '../../shared/components/TokenSetRowMenu';
 import { useCreateTokenSet } from '../../shared/hooks';
 
 interface TokenSetsSectionProps {
@@ -38,11 +37,7 @@ export function TokenSetsSection({
         onActiveSetDeleted={(remaining) => {
           if (remaining[0]) onSelectSet(remaining[0]);
         }}
-        renderRowMenu={(context, nameButton) => (
-          <TokenSetRowMenu context={context} onDuplicated={onSelectSet}>
-            {nameButton}
-          </TokenSetRowMenu>
-        )}
+        onDuplicated={onSelectSet}
       />
 
       {setOrder.length === 0 && (
