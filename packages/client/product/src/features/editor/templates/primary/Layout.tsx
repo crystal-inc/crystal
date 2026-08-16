@@ -44,10 +44,10 @@ import {
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
 import { ModeSwitcher } from '@/features/variables/mode-switcher/components/ModeSwitcher';
-import { VariablesSpace } from '@/features/variables/space';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
+import { WorkSpaceTokens } from './WorkSpaceTokens';
 import { TopBarPages } from './TopBarPages';
 import { TopBarPlay } from './TopBarPlay';
 import { TopBarResources } from './TopBarResources';
@@ -301,7 +301,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                               }
                             />
                           ) : (
-                            <VariablesSpace />
+                            <WorkSpaceTokens />
                           )}
                         </AppShell.WorkSpace>
                       </Panel.Provider>
