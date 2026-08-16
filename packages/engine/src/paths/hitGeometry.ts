@@ -230,6 +230,15 @@ function tallyCubicCrossings(
   }
 }
 
+/**
+ * One monotone piece of a cubic, against the ray.
+ *
+ * The piece is `[tStart, tEnd]` of the whole cubic rather than a cubic of its
+ * own, so the parameter list carries both — the piece's bounds and the curve
+ * they index into. Subdividing to hand this function four control points would
+ * mean building two throwaway cubics per turning point on every pointer move,
+ * and the whole reason the curve is split is to avoid that kind of work.
+ */
 function tallyMonotoneCrossing(
   tally: CrossingTally,
   point: Point,
@@ -301,6 +310,12 @@ function quadraticRootsInUnitInterval(
  * — tight where the stroke is hairline, cheap where it is thick — rather than
  * to a fixed distance that would be far too coarse at one end and far too
  * expensive at the other.
+ *
+ * The band is a ROUND join: it reaches `outset` from the outline in every
+ * direction, so the spike a MITRE join paints past a sharp corner is not part
+ * of it. The shortfall is confined to the corner itself and never exceeds the
+ * stroke's own width, so what it costs is a few square units of grab area on an
+ * acute vertex — not a region anyone aims at.
  */
 function withinStrokeBand(
   subPaths: readonly SubPath[],
