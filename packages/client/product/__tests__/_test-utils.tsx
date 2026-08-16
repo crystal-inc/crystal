@@ -33,6 +33,17 @@ interface RenderWithDocResult {
 interface RenderWithDocOptions extends Omit<RenderOptions, 'wrapper'> {
   /** Hook to mutate the doc before the UI renders (seed sets, modes, …). */
   setup?: (doc: WorkspaceDoc) => void | Promise<void>;
+  /**
+   * Options for this render's `userEvent` instance.
+   *
+   * Reach for `{ delay: null }` in a TYPING-HEAVY suite: `userEvent` awaits a
+   * macrotask between keystrokes by default, which a test filling a dozen
+   * fields pays for once per character. Dropping the wait keeps the full key
+   * sequence — the reason we use `userEvent` at all — and only stops the test
+   * yielding between them, which is what pushes such a file past the dom
+   * project's 5s default under parallel load.
+   */
+  userEventOptions?: Parameters<typeof userEvent.setup>[0];
 }
 
 export async function renderWithDoc(ui: ReactElement, options?: RenderWithDocOptions): Promise<RenderWithDocResult> {
@@ -55,8 +66,9 @@ export async function renderWithDoc(ui: ReactElement, options?: RenderWithDocOpt
 
   const renderOptions: RenderWithDocOptions = { ...options };
   delete renderOptions.setup;
+  delete renderOptions.userEventOptions;
   const utils = render(ui, { wrapper: Wrapper, ...renderOptions });
-  const user = userEvent.setup();
+  const user = userEvent.setup(options?.userEventOptions);
 
   return { doc, user, ...utils };
 }
