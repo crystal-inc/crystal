@@ -394,6 +394,35 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.hoveredId).toBe(child.id);
   });
 
+  it('previews the parent, not the child, when the child IS the parent box', async () => {
+    // Hover promises what a click delivers. For a coinciding pair the click
+    // takes the parent, so the hover has to say the parent — otherwise the
+    // outline is drawn in the component accent of the wrong node, and the
+    // container's name never lights up for the element about to be selected.
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    graph.addNode(frame);
+    const full = createNode('rect', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    graph.addNode(full, frame.id);
+
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    handler.onPointerMove(move(100, 100), canvas);
+    expect(h.selection.hoveredId).toBe(frame.id);
+
+    // And it keeps agreeing once the click has landed.
+    handler.onPointerDown(down(100, 100), canvas);
+    await handler.onPointerUp(up(100, 100), canvas);
+    expect(h.selection.selectedIds).toEqual(new Set([frame.id]));
+    expect(h.selection.hoveredId).toBe(frame.id);
+  });
+
   it('does the same for a Shift-click, which settles on its own path', async () => {
     const graph = createStandaloneSceneGraph();
     const group = createNode('group', {
