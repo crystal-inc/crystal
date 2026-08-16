@@ -1,6 +1,8 @@
 import {
   buildTextDocFragment,
   createNode,
+  DEFAULT_FONT_FAMILY,
+  DEFAULT_FONT_WEIGHT,
   type BaseNode,
 } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
@@ -51,9 +53,21 @@ const LABEL_FONT_SIZE = 16;
 /**
  * The label's box is fixed and truncating rather than content-sized: an auto-growing label would
  * make a slot's geometry depend on its intent's length through the back door.
+ *
+ * These two are the MECHANISM behind the uniform-height rule, not decoration. `autoResize: 'fixed'`
+ * is what keeps the renderer's text intrinsic sizing off this node, and a non-null `maxLines` is
+ * what caps the visible line count — with the frame's default `clipContent: true`, an auto-height
+ * label would turn intent length into visible content height even though `SLOT_HEIGHT` never moved.
+ * `LABEL_MAX_LINES` is exported so the test can pin the cap without restating the number.
  */
 const LABEL_HEIGHT = 44;
-const LABEL_MAX_LINES = 2;
+export const LABEL_MAX_LINES = 2;
+
+/**
+ * The label is named for what it IS, not for the section it names — a slot's frame already carries
+ * the intent, and two identically-named nodes per slot read as a duplicate in any layers view.
+ */
+const LABEL_NODE_NAME = 'Section intent';
 
 const SLOT_SURFACE = { r: 0.925, g: 0.933, b: 0.945, a: 1 } as const;
 const SLOT_OUTLINE = { r: 0.78, g: 0.8, b: 0.83, a: 1 } as const;
@@ -91,7 +105,7 @@ function labelDoc(intent: string) {
               marks: [
                 {
                   type: 'fontFamily',
-                  attrs: { value: 'Inter', variableRef: null },
+                  attrs: { value: DEFAULT_FONT_FAMILY, variableRef: null },
                 },
                 {
                   type: 'fontSize',
@@ -99,7 +113,7 @@ function labelDoc(intent: string) {
                 },
                 {
                   type: 'fontWeight',
-                  attrs: { value: 400, variableRef: null },
+                  attrs: { value: DEFAULT_FONT_WEIGHT, variableRef: null },
                 },
                 {
                   type: 'color',
@@ -119,6 +133,11 @@ function labelDoc(intent: string) {
  * Pure — no `LocalScene`, no `SceneGraph`, no React. The result is a flat, PARENTS-FIRST list
  * (frame, its label, next frame, …) with each slot frame's `parentId` left `null`; the caller
  * decides what these nodes are parented to when it projects them.
+ *
+ * Pure but NOT cheap, and not value-idempotent: every label allocates a `Y.Doc` (two, in fact — the
+ * text type's own defaults build one that the `text` override then discards), and two calls with
+ * equal arguments return equal-VALUED but non-identical fragments. Call it when the plan or a
+ * section's state changes, never per frame.
  */
 export function buildSlotNodes(
   slots: readonly DraftSlotSpecV1[],
@@ -184,7 +203,7 @@ export function buildSlotNodes(
         },
       }),
       id: slotLabelId(slot.sectionId),
-      name: frame.name,
+      name: LABEL_NODE_NAME,
       parentId: frame.id,
     };
 
