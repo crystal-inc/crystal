@@ -2,6 +2,7 @@ import { nodeWorldAffine, mapAffinePoint, invertAffine } from '../geometry';
 import type { Affine2D } from '../geometry';
 import { createNode } from '../nodes/factory';
 import { cloneNode } from '../nodes/clone';
+import { canAcceptChildInGraph } from '../nodes/typeConfig/accessors';
 import type { PathVertex, SubPath } from '../nodes/types';
 import {
   booleanExclude,
@@ -100,6 +101,18 @@ export function combineNodesAsPath(
     ...(paintSource.fills && { fills: paintSource.fills }),
     ...(paintSource.strokes && { strokes: paintSource.strokes }),
   });
+
+  // The graph writes whatever parent link it is handed, so the placement is
+  // checked here. Inheriting the first operand's parent is not proof the RESULT
+  // belongs there: a `path` is a different type from what was selected, and that
+  // parent may be a read-only instance. Root (`null`) restricts nothing.
+  //
+  // Checked before any mutation, so a rejected combine leaves the operands
+  // exactly as they were rather than consuming them for nothing.
+  const parent = parentId != null ? graph.getNode(parentId) : null;
+  if (parent != null && !canAcceptChildInGraph(graph, parent, result)) {
+    return null;
+  }
 
   graph.batchUpdate(() => {
     graph.addNode(result, parentId);

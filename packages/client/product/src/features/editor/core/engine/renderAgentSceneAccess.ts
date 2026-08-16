@@ -16,9 +16,9 @@
  * drives that store; `useBootstrapWorkspace` re-points the scene shim on the
  * change, so node methods (which read the active graph) follow the new page.
  *
- * `commit(label, fn)` routes through the active `WorkspaceDoc.atomic` (read at
- * call time from `currentDoc.ts`) so each mutating tool lands as one labeled
- * undo step — identical to `stateProvider.commit`.
+ * `commit(label, fn)` routes through `runWorkspaceAction` — the product's single
+ * labeled-mutation boundary — so each mutating tool lands as one labeled undo
+ * step.
  */
 
 import {
@@ -30,6 +30,7 @@ import {
   type SceneAccessPage,
   type SceneAccessViewport,
   type CommitFn,
+  type BooleanOperation,
 } from '@repo/ai/agent/render-agent';
 import { hasComponent } from '@repo/engine/nodes';
 import {
@@ -56,15 +57,22 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { getCurrentDoc } from './currentDoc';
 
-/** Flat (Figma) boolean op → the engine's spelling. */
-const ENGINE_COMBINE_OPERATION: Record<string, PathCombineOperation> = {
-  UNION: 'union',
-  SUBTRACT: 'subtract',
-  INTERSECT: 'intersect',
-  EXCLUDE: 'exclude',
-};
+/**
+ * Flat (Figma) boolean op → the engine's spelling.
+ *
+ * Keyed by the flat union rather than `string`, so a new operation on either
+ * side fails to compile here instead of silently collapsing to a union.
+ */
+const ENGINE_COMBINE_OPERATION: Record<BooleanOperation, PathCombineOperation> =
+  {
+    UNION: 'union',
+    SUBTRACT: 'subtract',
+    INTERSECT: 'intersect',
+    EXCLUDE: 'exclude',
+  };
 
 /**
  * Translate the host's pan-offset + scale viewport into the facade's world
@@ -238,7 +246,7 @@ export function createRenderAgentSceneAccess(): SceneAccess {
     unwrapContainer: (containerId) => unwrapContainer(requireGraph(), containerId),
     flattenNodes: (ids) => flattenNodes(requireGraph(), ids),
     booleanCombineNodes: (operation, ids) =>
-      combineNodesAsPath(requireGraph(), ids, ENGINE_COMBINE_OPERATION[operation] ?? 'union'),
+      combineNodesAsPath(requireGraph(), ids, ENGINE_COMBINE_OPERATION[operation]),
     cloneTree: (id) => duplicateNodes(requireGraph(), [id])[0] ?? null,
 
     // --- component system ops (essential createComponent / createInstance writes,
@@ -385,13 +393,19 @@ function buildVariableValue(type: string, source: string): AnyVariableValue {
 }
 
 /**
- * Labeled write-batch callback the render-agent runs mutating tools inside.
- * Routes through the active `WorkspaceDoc.atomic` so each mutating tool call is
- * one labeled undo step. Falls back to running `fn` directly if the doc hasn't
- * mounted yet (guards init races; shouldn't happen during a live agent run).
+ * Labeled write-batch callback the render-agent runs mutating tools inside, so
+ * each mutating tool call is one labeled undo step.
+ *
+ * Routed through `runWorkspaceAction` — the product's single labeled-mutation
+ * boundary — rather than opening `doc.atomic` here. The runner is the only
+ * public labeled-action boundary in this codebase, and an architecture
+ * invariant in `@repo/workspace` enforces that.
+ *
+ * Falls back to running `fn` directly when no doc is mounted (an init race that
+ * should not occur during a live agent run).
  */
 export const renderAgentCommit: CommitFn = async (label, fn) => {
   const doc = getCurrentDoc();
-  if (doc) await doc.atomic(label, fn);
+  if (doc) await runWorkspaceAction(doc, label, () => fn());
   else await fn();
 };

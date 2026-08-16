@@ -48,7 +48,7 @@ export function createNode<Type extends NodeType>(
   init: CreateNodeInit,
   options: CreateNodeOptions<NoInfer<Type>> = {},
 ): BaseNode {
-  const parsedTransform = parseTransformGeometry(init?.transform, 'complete');
+  const parsedTransform = parseTransformGeometry(init.transform, 'complete');
   if (!parsedTransform.ok) throw new Error(parsedTransform.error.message);
   const completeTransform = parsedTransform.value;
   const normalizedTransform = normalizeTransformForWrite(
