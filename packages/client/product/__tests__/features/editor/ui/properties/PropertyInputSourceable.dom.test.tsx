@@ -19,7 +19,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
-import { parseTokenId } from '@repo/engine/variables';
+import { parseTokenId } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';

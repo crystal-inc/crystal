@@ -1,7 +1,7 @@
 import { Sun, Moon, Type } from '@repo/ui-kit/icons';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { useTheme } from '@/features/editor/core/hooks';
-import { useBaseFontSize } from '@/features/editor/core/variables';
+import { useBaseFontSize } from '@/features/editor/core/tokens';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { CanvasAccessibilityPreference } from './CanvasAccessibilityPreference';

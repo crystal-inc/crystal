@@ -9,7 +9,7 @@ import type {
 } from '@repo/paint';
 import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
 import type { ExportResourceLimits } from '../export/ExportPlan';
-import type { ColorModifier } from '../variables/types';
+import type { ColorModifier } from '../tokens/types';
 import type { CornerValue } from '@repo/shared';
 import type { RadialShapeComponent } from './radialShape';
 import type {

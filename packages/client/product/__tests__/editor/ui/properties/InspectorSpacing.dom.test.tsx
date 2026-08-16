@@ -11,7 +11,7 @@ import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/Prop
 import { EffectsInputs } from '@/features/editor/ui/properties/sections/EffectsInputs';
 import { ModeOverrideSection } from '@/features/editor/ui/properties/sections/ModeOverrideSection';
 
-vi.mock('@/features/variables/shared/hooks', () => ({
+vi.mock('@/features/tokens/shared/hooks', () => ({
   useModeOverrides: () => ({
     overrides: {},
     collections: new Map([

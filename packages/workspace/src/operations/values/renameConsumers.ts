@@ -31,7 +31,7 @@ import {
   type TokenConsumerRenameFailure,
   type TokenId,
   type TokenWriteRecord,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 
 export interface TokenConsumersBatchRenameInput {
   readonly setId: string;

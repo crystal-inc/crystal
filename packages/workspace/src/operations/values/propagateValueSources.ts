@@ -32,7 +32,7 @@ import {
   asPureReference,
   type TokenPreviewOwner,
   type TokenStore,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import {
   consumerAddressKey,

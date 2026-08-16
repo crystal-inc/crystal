@@ -13,13 +13,13 @@ import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { setValueSource } from '@/features/editor/core/operations/values';
-import { useTokenPicker } from '@/features/editor/core/values/hooks/useVariablePicker';
-import { useApplyToken } from '@/features/variables/shared/hooks/useApplyVariable';
+import { useTokenPicker } from '@/features/editor/core/values/hooks/useTokenPicker';
+import { useApplyToken } from '@/features/tokens/shared/hooks/useApplyToken';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
-import { addTestSet } from '../../../_variableTestUtils';
+import { addTestSet } from '../../../_tokenTestUtils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { useTokenActions } from '@/features/editor/core/variables/useVariables';
+import { useTokenActions } from '@/features/editor/core/tokens/useTokens';
 
 type LegacyThemeAction = Extract<
   keyof ReturnType<typeof useTokenActions>,

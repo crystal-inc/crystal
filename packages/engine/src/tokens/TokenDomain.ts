@@ -6,9 +6,9 @@ import {
   tokenValueSourceExpectations,
   type TokenRegistryDefinition,
 } from './registryCompiler';
-import { resolveTokenValue } from '../variables/resolution';
-import type { Token } from '../variables/types';
-import { findReferences } from '../variables/source/references';
+import { resolveTokenValue } from './resolution';
+import type { Token } from './types';
+import { findReferences } from './source/references';
 import { subsumesTokenType } from './typeCompatibility';
 import { TOKEN_PROPERTY_CONTRACTS } from './propertyContracts';
 import type {
@@ -18,13 +18,13 @@ import type {
   TokenDraft,
   TokenInput,
   TokenPropertyTarget,
-  TokenResolutionContext,
+  TokenPreparationContext,
   TokenResult,
   TokenType,
   TokenTypeSummary,
   TokenValue,
   TokenValueFor,
-} from './types';
+} from './registryTypes';
 
 function cloneValue<Type extends TokenType>(
   value: TokenValueFor<Type>,
@@ -118,7 +118,7 @@ function createTokenDraft<Type extends TokenType>(
 
 function prepareToken<Type extends TokenType>(
   input: TokenInput<Type>,
-  context: TokenResolutionContext,
+  context: TokenPreparationContext,
 ): TokenResult<PreparedToken<Type>> {
   if (input.value === null) {
     return {

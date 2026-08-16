@@ -42,7 +42,7 @@ import {
   type BindingTarget,
   type ColorModifier,
   type Token,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import type { OperationResult } from '@repo/workspace/operations';
 import { requireGraph } from '../../stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';

@@ -1,5 +1,5 @@
-import { TokensView } from '@/features/variables/panel';
-import { TokensSpace } from '@/features/variables/space';
+import { TokensView } from '@/features/tokens/panel';
+import { TokensSpace } from '@/features/tokens/space';
 import { useWorkSpace } from './WorkSpaceContext';
 
 /**

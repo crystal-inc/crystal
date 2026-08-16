@@ -1,0 +1,455 @@
+/**
+ * Resolver-cache collaborator for `TokenStore`. Sole owner of the three
+ * lazily-rebuilt resolution caches — `flatContext`, `enabledPaths`, and the
+ * per-owner resolution-snapshot cache — reading canonical token data plus
+ * the preview projection through an injected `ResolutionSource`. The facade
+ * invalidates (or incrementally refreshes) these caches at each observer tick;
+ * the flat caches rebuild lazily on the next read.
+ *
+ * The snapshot-cache key is `storeVersion:projectionContext:scope:effectiveModes`
+ * — lazily rebuilt on a `storeVersion` bump (canonical edit) or a projection
+ * revision change, so a cached snapshot is returned by reference identity until
+ * one of those inputs moves.
+ */
+
+import { deepFreeze } from '@repo/shared';
+import { compareCodeUnits } from './conflicts';
+import type {
+  MaterializedToken,
+  ResolvedValue,
+  TokenSetStatus,
+  Token,
+  TokenId,
+  ThemeGroup,
+  TokenLocationResult,
+  Theme,
+  TokenPathResult,
+} from './types';
+import { resolveFromContext } from './resolution';
+import type {
+  ResolutionResult,
+  TokenResolutionContext,
+  TokenResolutionLookup,
+} from './resolution';
+import {
+  emptyPersistentOrderedMap,
+  PersistentOrderedMap,
+  PersistentOrderedSet,
+} from '../collections/PersistentOrderedMap';
+import {
+  TokenPreviewStore,
+  type TokenPreviewOwner,
+} from './preview/TokenPreviewStore';
+import { deriveActiveThemeSetStatuses } from './themeStatus';
+
+export interface TokenResolutionSnapshotOptions {
+  readonly modeOverrides?: Readonly<Record<string, string>>;
+  readonly excludePreviewOwner?: TokenPreviewOwner;
+  readonly themeProjection?: {
+    readonly modes: ReadonlyMap<string, Theme>;
+    readonly collections: ReadonlyMap<string, ThemeGroup>;
+    readonly activeModes: ReadonlyMap<string, string>;
+    readonly additionalSetIds: readonly string[];
+  };
+}
+
+export interface TokenResolutionSnapshot {
+  readonly flatContext: ReadonlyMap<string, Token>;
+  readonly enabledPaths: ReadonlySet<string>;
+  readonly setStatuses: ReadonlyMap<string, TokenSetStatus>;
+  readonly revision: {
+    readonly storeVersion: number;
+    readonly projectionRevision: number;
+    readonly scope: 'global' | 'scoped';
+    readonly effectiveModes: string;
+  };
+}
+
+/** The subset of a set's shadow the resolver reads: id + canonical tokens. */
+export interface ResolutionSetState {
+  readonly id: string;
+  readonly tokens: PersistentOrderedMap<TokenId, MaterializedToken>;
+}
+
+/**
+ * The store's token-data accessors the resolver reads from. Kept narrow so
+ * the cache owns ONLY the derived resolution state and never the canonical
+ * Y.Doc-backed slices.
+ */
+export interface ResolutionSource {
+  getStoreVersion(): number;
+  getSetOrder(): readonly string[];
+  getTokenSetStatus(setId: string): TokenSetStatus;
+  getSetState(setId: string): ResolutionSetState | undefined;
+  setIds(): Iterable<string>;
+  getTokenLocation(tokenId: TokenId): TokenLocationResult;
+  getTokenAtPath(setId: string, path: string): TokenPathResult;
+  getActiveModes(): ReadonlyMap<string, string>;
+  forEachActiveMode(cb: (modeId: string, collectionId: string) => void): void;
+  getMode(modeId: string): Theme | undefined;
+  getCollection(collectionId: string): ThemeGroup | undefined;
+}
+
+export class ResolutionCache {
+  private flatContext: PersistentOrderedMap<string, Token> | null = null;
+  private enabledPaths: PersistentOrderedSet<string> | null = null;
+  private readonly resolutionSnapshots = new Map<
+    TokenPreviewOwner | null,
+    Map<string, TokenResolutionSnapshot>
+  >();
+
+  private readonly source: ResolutionSource;
+  private readonly previewStore: TokenPreviewStore;
+
+  constructor(source: ResolutionSource, previewStore: TokenPreviewStore) {
+    this.source = source;
+    this.previewStore = previewStore;
+  }
+
+  getFlatContext(): ReadonlyMap<string, Token> {
+    if (!this.flatContext) this.rebuildCaches();
+    return this.flatContext!;
+  }
+
+  getEnabledPaths(): ReadonlySet<string> {
+    if (!this.enabledPaths) this.rebuildCaches();
+    return this.enabledPaths!;
+  }
+
+  resolve(path: string): ResolutionResult<ResolvedValue> {
+    return resolveFromContext(path, this.getResolutionContext());
+  }
+
+  getResolutionContext(): TokenResolutionContext {
+    return Object.freeze({
+      lookup: (path: string): TokenResolutionLookup => this.lookupActivePath(path),
+    });
+  }
+
+  getResolutionSnapshot(
+    options: TokenResolutionSnapshotOptions = {},
+  ): TokenResolutionSnapshot {
+    const scope = options.modeOverrides || options.themeProjection ? 'scoped' : 'global';
+    const effectiveModeMap = new Map(this.source.getActiveModes());
+    if (options.themeProjection) {
+      for (const [collectionId, modeId] of options.themeProjection.activeModes) {
+        effectiveModeMap.set(collectionId, modeId);
+      }
+    }
+    if (options.modeOverrides) {
+      for (const [collectionId, modeId] of Object.entries(
+        options.modeOverrides,
+      )) {
+        effectiveModeMap.set(collectionId, modeId);
+      }
+    }
+    const effectiveModes = normalizedModeKey(
+      Object.fromEntries(effectiveModeMap),
+    );
+    const projectionRevision = this.previewStore.getContextRevision(
+      options.excludePreviewOwner,
+    );
+    const projectionContext = this.previewStore.getContextKey(
+      options.excludePreviewOwner,
+    );
+    const key = `${this.source.getStoreVersion()}:${projectionContext}:${scope}:${effectiveModes}`;
+    const ownerKey = options.excludePreviewOwner ?? null;
+    let ownerSnapshots = this.resolutionSnapshots.get(ownerKey);
+    const cached = options.themeProjection ? undefined : ownerSnapshots?.get(key);
+    if (cached) return cached;
+
+    const values = options.themeProjection
+      ? this.getContextForEffectiveModes(
+          effectiveModeMap,
+          (themeId) => options.themeProjection!.modes.get(themeId) ?? this.source.getMode(themeId),
+          (groupId) =>
+            options.themeProjection!.collections.get(groupId) ?? this.source.getCollection(groupId),
+          options.excludePreviewOwner,
+          options.themeProjection.additionalSetIds,
+        )
+      : options.modeOverrides
+      ? this.getContextWithOverrides(
+          { ...options.modeOverrides },
+          options.excludePreviewOwner,
+        )
+      : options.excludePreviewOwner
+        ? this.buildResolutionValues(
+            (setId) => this.source.getTokenSetStatus(setId),
+            options.excludePreviewOwner,
+          )
+        : {
+            flatContext: this.getFlatContext(),
+            enabledPaths: this.getEnabledPaths(),
+            setStatuses: this.buildSetStatuses((setId) => this.source.getTokenSetStatus(setId)),
+          };
+    const snapshot = Object.freeze({
+      ...values,
+      revision: Object.freeze({
+        storeVersion: this.source.getStoreVersion(),
+        projectionRevision,
+        scope,
+        effectiveModes,
+      }),
+    });
+    if (!options.themeProjection) {
+      if (!ownerSnapshots) {
+        ownerSnapshots = new Map();
+        this.resolutionSnapshots.set(ownerKey, ownerSnapshots);
+      }
+      ownerSnapshots.set(key, snapshot);
+    }
+    return snapshot;
+  }
+
+  /**
+   * Per-node context for tokens resolution where the caller provides a map
+   * of `collectionId → modeId` overrides that take precedence over the global
+   * active modes. Used by propagation when a node (or an ancestor frame) has
+   * a `themeOverrides` component scoping that subtree to specific modes.
+   *
+   * Not cached — call sites are expected to be per-node and infrequent; a
+   * worker-level cache on `overrides` signature would be premature here.
+   */
+  getContextWithOverrides(
+    overrides: Record<string, string>,
+    excludePreviewOwner?: TokenPreviewOwner,
+  ): {
+    flatContext: ReadonlyMap<string, Token>;
+    enabledPaths: ReadonlySet<string>;
+    setStatuses: ReadonlyMap<string, TokenSetStatus>;
+  } {
+    // 1. Compute effective active modes: global overlaid with per-node overrides.
+    const effectiveModes = new Map<string, string>();
+    this.source.forEachActiveMode((modeId, collectionId) => {
+      effectiveModes.set(collectionId, modeId);
+    });
+    for (const [collectionId, modeId] of Object.entries(overrides)) {
+      effectiveModes.set(collectionId, modeId);
+    }
+
+    // 2. Derive per-set status from effectiveModes (mirrors
+    //    active-Theme derivation, but without touching the Y.Doc).
+    return this.getContextForEffectiveModes(
+      effectiveModes,
+      (themeId) => this.source.getMode(themeId),
+      (groupId) => this.source.getCollection(groupId),
+      excludePreviewOwner,
+    );
+  }
+
+  private getContextForEffectiveModes(
+    effectiveModes: ReadonlyMap<string, string>,
+    getTheme: (themeId: string) => Theme | undefined,
+    getGroup: (groupId: string) => ThemeGroup | undefined,
+    excludePreviewOwner?: TokenPreviewOwner,
+    additionalSetIds: readonly string[] = [],
+  ) {
+    const setIds = [...this.source.setIds(), ...additionalSetIds];
+    const effectiveStatuses = deriveActiveThemeSetStatuses(
+      setIds,
+      effectiveModes.entries(),
+      getTheme,
+      getGroup,
+    );
+    return this.buildResolutionValues(
+      (setId) => effectiveStatuses?.get(setId) ?? this.source.getTokenSetStatus(setId),
+      excludePreviewOwner,
+      additionalSetIds,
+    );
+  }
+
+  /** Drop the flat caches + every snapshot (any canonical / mode / status edit). */
+  invalidate(): void {
+    this.flatContext = null;
+    this.enabledPaths = null;
+    this.resolutionSnapshots.clear();
+  }
+
+  /**
+   * Preview-scoped invalidation: drop the flat caches, and — when exactly one
+   * owner changed — keep only the snapshots that EXCLUDE that owner (they can't
+   * have seen its change); otherwise clear all snapshots.
+   */
+  invalidatePreviews(affectedOwners: readonly TokenPreviewOwner[]): void {
+    this.flatContext = null;
+    this.enabledPaths = null;
+    if (affectedOwners.length !== 1) {
+      this.resolutionSnapshots.clear();
+      return;
+    }
+    const unchangedOwner = affectedOwners[0]!;
+    for (const owner of this.resolutionSnapshots.keys()) {
+      if (owner !== unchangedOwner) this.resolutionSnapshots.delete(owner);
+    }
+  }
+
+  refreshCachedPaths(paths: ReadonlySet<string>): number {
+    if (this.previewStore.hasPreviews()) {
+      this.invalidate();
+      return 0;
+    }
+    if (!this.flatContext || !this.enabledPaths) return 0;
+    let tokensVisited = 0;
+    for (const path of paths) {
+      this.flatContext = this.flatContext.without(path);
+      this.enabledPaths = this.enabledPaths.without(path);
+      for (const setId of this.source.getSetOrder()) {
+        const status = this.source.getTokenSetStatus(setId);
+        if (status === 'disabled') continue;
+        tokensVisited += 1;
+        const located = this.source.getTokenAtPath(setId, path);
+        if (located.kind !== 'Found') continue;
+        const canonical = this.source
+          .getSetState(setId)
+          ?.tokens.get(located.tokenId);
+        const token = canonical
+          ? this.previewStore.getEffective(canonical)
+          : undefined;
+        if (!token || !this.isTokenResolvable(token)) continue;
+        this.flatContext = this.flatContext.withEntry(path, token);
+        this.enabledPaths =
+          status === 'enabled'
+            ? this.enabledPaths.withValue(path)
+            : this.enabledPaths.without(path);
+      }
+    }
+    return tokensVisited;
+  }
+
+  private rebuildCaches(): {
+    flatContext: ReadonlyMap<string, Token>;
+    enabledPaths: ReadonlySet<string>;
+  } {
+    const values = this.buildResolutionValues((setId) =>
+      this.source.getTokenSetStatus(setId),
+    );
+    this.flatContext = values.flatContext as PersistentOrderedMap<
+      string,
+      Token
+    >;
+    this.enabledPaths = values.enabledPaths as PersistentOrderedSet<string>;
+    return {
+      flatContext: this.flatContext,
+      enabledPaths: this.enabledPaths,
+    };
+  }
+
+  private lookupActivePath(path: string): TokenResolutionLookup {
+    let result: TokenResolutionLookup = { kind: 'Missing', path };
+    for (const setId of this.source.getSetOrder()) {
+      if (this.source.getTokenSetStatus(setId) === 'disabled') continue;
+      const candidates = this.getEffectiveTokensAtPath(setId, path);
+      if (candidates.length > 1) {
+        result = {
+          kind: 'Conflict',
+          path,
+          conflictingIds: Object.freeze(
+            candidates.map((token) => token.id),
+          ),
+        };
+        continue;
+      }
+      const token = candidates[0];
+      if (token) result = { kind: 'Found', token };
+    }
+    return result;
+  }
+
+  private isTokenResolvable(token: Token): boolean {
+    if (token.id === undefined || token.setId === undefined || token.path === undefined) {
+      return false;
+    }
+    const location = this.source.getTokenLocation(token.id);
+    if (location.kind !== 'Found') return false;
+    const path = this.source.getTokenAtPath(token.setId, token.path);
+    return path.kind === 'Found' && path.tokenId === token.id;
+  }
+
+  private buildResolutionValues(
+    statusForSet: (setId: string) => TokenSetStatus,
+    excludePreviewOwner?: TokenPreviewOwner,
+    additionalSetIds: readonly string[] = [],
+  ): {
+    flatContext: ReadonlyMap<string, Token>;
+    enabledPaths: ReadonlySet<string>;
+    setStatuses: ReadonlyMap<string, TokenSetStatus>;
+  } {
+    let context = emptyPersistentOrderedMap<string, Token>();
+    let enabled = PersistentOrderedSet.empty<string>();
+    let setStatuses = emptyPersistentOrderedMap<string, TokenSetStatus>();
+    for (const setId of this.source.getSetOrder()) {
+      const status = statusForSet(setId);
+      setStatuses = setStatuses.withEntry(setId, status);
+      if (status === 'disabled') continue;
+      const set = this.source.getSetState(setId);
+      if (!set) continue;
+      for (const [path, tokens] of this.getEffectiveTokensByPath(
+        set,
+        excludePreviewOwner,
+      )) {
+        if (tokens.length !== 1) {
+          context = context.without(path);
+          enabled = enabled.without(path);
+          continue;
+        }
+        context = context.withEntry(path, tokens[0]!);
+        enabled =
+          status === 'enabled'
+            ? enabled.withValue(path)
+            : enabled.without(path);
+      }
+    }
+    for (const setId of additionalSetIds) {
+      if (!setStatuses.has(setId)) {
+        setStatuses = setStatuses.withEntry(setId, statusForSet(setId));
+      }
+    }
+    return deepFreeze({ flatContext: context, enabledPaths: enabled, setStatuses });
+  }
+
+  private buildSetStatuses(statusForSet: (setId: string) => TokenSetStatus) {
+    let statuses = emptyPersistentOrderedMap<string, TokenSetStatus>();
+    for (const setId of this.source.getSetOrder()) {
+      statuses = statuses.withEntry(setId, statusForSet(setId));
+    }
+    return statuses;
+  }
+
+  private getEffectiveTokensByPath(
+    set: ResolutionSetState,
+    excludePreviewOwner?: TokenPreviewOwner,
+  ): Map<string, MaterializedToken[]> {
+    const paths = new Map<string, MaterializedToken[]>();
+    for (const canonical of set.tokens.values()) {
+      if (this.source.getTokenLocation(canonical.id).kind !== 'Found') continue;
+      const token = this.previewStore.getEffective(
+        canonical,
+        excludePreviewOwner,
+      );
+      if (token.setId !== set.id) continue;
+      const bucket = paths.get(token.path);
+      if (bucket) bucket.push(token);
+      else paths.set(token.path, [token]);
+    }
+    return paths;
+  }
+
+  private getEffectiveTokensAtPath(
+    setId: string,
+    path: string,
+  ): MaterializedToken[] {
+    const set = this.source.getSetState(setId);
+    if (!set) return [];
+    return this.getEffectiveTokensByPath(set).get(path) ?? [];
+  }
+}
+
+function normalizedModeKey(modes: Readonly<Record<string, string>>): string {
+  return Object.entries(modes)
+    .sort(([left], [right]) => compareCodeUnits(left, right))
+    .map(
+      ([collectionId, modeId]) =>
+        `${collectionId.length}:${collectionId}${modeId.length}:${modeId}`,
+    )
+    .join('|');
+}

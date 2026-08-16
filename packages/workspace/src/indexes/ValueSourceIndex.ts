@@ -11,7 +11,7 @@ import {
   propertyTargetToBindingTarget,
   valueSourceReferences,
   type BindingTarget,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import type { BaseNode, ValueSource } from '@repo/engine/nodes';
 import type { PropertySourceDiagnostics } from './PropertySourceDiagnostics';
 

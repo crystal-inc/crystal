@@ -1,5 +1,5 @@
 import { BLEND_MODES } from '@repo/paint';
-import type { BindingTarget } from '../variables/binding/targets';
+import type { BindingTarget } from './binding/targets';
 
 export type TokenResolvedKind =
   | 'color'

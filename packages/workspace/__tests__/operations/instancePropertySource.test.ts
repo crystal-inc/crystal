@@ -5,7 +5,7 @@ import {
   componentLayerId,
   getInstancePropertyOverride,
 } from '@repo/engine/scene';
-import { parseTokenId } from '@repo/engine/variables';
+import { parseTokenId } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';

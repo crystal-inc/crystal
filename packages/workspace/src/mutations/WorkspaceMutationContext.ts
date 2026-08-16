@@ -1,5 +1,5 @@
 import type { SceneGraphLike, SceneGraphsByPage } from '@repo/engine/scene';
-import type { ThemeStore, TokenStore } from '@repo/engine/variables';
+import type { ThemeStore, TokenStore } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 

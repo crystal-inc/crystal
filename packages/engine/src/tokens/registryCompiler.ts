@@ -1,12 +1,12 @@
-import { parseSource } from '../variables/source/parseSource';
-import { evaluateExpression } from '../variables/resolution/expression';
+import { parseSource } from './source/parseSource';
+import { evaluateExpression } from './resolution/expression';
 import {
   EXPRESSION_WHITELIST,
   hardenedParser,
-} from '../variables/source/hardenedParser';
-import { substituteReferences } from '../variables/source/references';
-import { validateTokenValue } from '../variables/validation';
-import type { TokenType } from '../variables/types';
+} from './source/hardenedParser';
+import { substituteReferences } from './source/references';
+import { validateTokenValue } from './validation';
+import type { TokenType } from './types';
 import {
   TOKEN_PROPERTY_CONTRACTS,
   type CompositePropertySourceDefinition,
@@ -19,7 +19,7 @@ import type {
   TokenValue,
   TokenValueFor,
   TokenValueSchema,
-} from './types';
+} from './registryTypes';
 
 type UntrustedTokenValueSchema =
   | Exclude<TokenValueSchema, { readonly kind: 'composite' }>
@@ -53,7 +53,7 @@ export type TokenRegistryDefinitionFor<Type extends TokenType> = Omit<
   readonly type: Type;
   readonly defaultValue?: TokenValueFor<Type>;
   readonly value: TokenValueSchema;
-  readonly appliesTo: readonly import('./types').TokenPropertyTarget[];
+  readonly appliesTo: readonly import('./registryTypes').TokenPropertyTarget[];
 };
 
 export interface CompiledTokenRegistry {

@@ -5,7 +5,7 @@ import {
   type TokenValue,
   type TokenType,
   type TokenResolutionContextInput,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import { formatResolved, hasRefOrExpression } from './format';
 
 export interface ResolveResult {

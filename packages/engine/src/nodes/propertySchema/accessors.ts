@@ -14,7 +14,7 @@ import type { SerializedPropertyValue } from '../../scene/componentIdentity';
 import {
   bindingTargetKey,
   propertyTargetToBindingTarget,
-} from '../../variables/binding/targets';
+} from '../../tokens/binding/targets';
 import type {
   CollectionItemFieldTarget,
   ComponentFieldTarget,

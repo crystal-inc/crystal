@@ -1,6 +1,6 @@
 import type { BaseNode } from '../nodes/types';
-import type { BindingTarget } from '../variables/binding/targets';
-import type { TokenType } from '../variables/types';
+import type { BindingTarget } from './binding/targets';
+import type { TokenType } from './types';
 import { TOKEN_DOMAIN } from './TokenDomain';
 import {
   propertyContractForSourceTarget,

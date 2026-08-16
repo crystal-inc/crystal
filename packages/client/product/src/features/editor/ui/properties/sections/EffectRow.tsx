@@ -10,7 +10,7 @@ import {
   Maximize2,
 } from '@repo/ui-kit/icons';
 import { BLACK, type Effect } from '@repo/paint';
-import type { BindingTarget } from '@repo/engine/variables';
+import type { BindingTarget } from '@repo/engine/tokens';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import { Properties } from '../index';
 import { PropertyInput, ColorInput } from '../inputs';

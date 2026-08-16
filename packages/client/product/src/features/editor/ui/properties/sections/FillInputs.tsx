@@ -8,7 +8,7 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
-import type { BindingTarget } from '@repo/engine/variables';
+import type { BindingTarget } from '@repo/engine/tokens';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 // The fill "+" seeds when collapsing a mixed selection — matches `useFill`'s

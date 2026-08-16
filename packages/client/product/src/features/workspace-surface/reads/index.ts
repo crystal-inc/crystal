@@ -1,7 +1,7 @@
 import type { WorkspaceReads } from '@repo/workspace/surface';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { createSceneReads } from './scene';
-import { createTokenReads } from './variables';
+import { createTokenReads } from './tokens';
 import { createSelectionReads } from './selection';
 import { createViewportReads } from './viewport';
 import { createToolReads } from './tool';

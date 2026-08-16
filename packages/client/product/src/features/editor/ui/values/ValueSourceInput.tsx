@@ -6,9 +6,9 @@ import {
   useEnabledTokenPaths,
   useParticipatingTokenSets,
   useTokenVersion,
-} from '@/features/editor/core/variables';
+} from '@/features/editor/core/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import type { TokenType } from '@repo/engine/variables';
+import type { TokenType } from '@repo/engine/tokens';
 import { filterTokens } from '@/features/editor/core/values/autocomplete/filterTokens';
 import { resolveRawTextToDisplay } from '@/features/editor/core/values/resolve/resolveSourceForDisplay';
 import { extractPartialRef } from '@/features/editor/core/values/autocomplete/extractPartialRef';

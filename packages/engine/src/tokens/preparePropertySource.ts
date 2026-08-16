@@ -20,31 +20,31 @@ import {
   bindingTargetToPropertyTarget,
   parseBindingTargetKey,
   type BindingTarget,
-} from '../variables/binding/targets';
-import { expectedTypeForTarget } from '../variables/binding/scoping';
-import { valueSourceReferences } from '../variables/binding/valueSourceEntries';
+} from './binding/targets';
+import { expectedTypeForTarget } from './binding/scoping';
+import { valueSourceReferences } from './binding/valueSourceEntries';
 import {
   narrowBoolean,
   narrowNumber,
   narrowString,
-} from '../variables/narrowing';
-import { makeEvalContext } from '../variables/resolution/context';
-import { applyColorModifier } from '../variables/resolution/modifier';
+} from './narrowing';
+import { makeEvalContext } from './resolution/context';
+import { applyColorModifier } from './resolution/modifier';
 import {
   resolvePrimitiveSourceLiteralResult,
   resolveTokenValue,
-} from '../variables/resolution/references';
-import type { ResolutionResult } from '../variables/resolution/types';
+} from './resolution/references';
+import type { ResolutionResult } from './resolution/types';
 import {
   asPureReference,
   findReferences,
-} from '../variables/source/references';
+} from './source/references';
 import {
   parseSource,
   type ParsedSource,
-} from '../variables/source/parseSource';
-import type { ParsedLiteral } from '../variables/source/literalParsers';
-import type { ColorModifier, Token, TokenType } from '../variables/types';
+} from './source/parseSource';
+import type { ParsedLiteral } from './source/literalParsers';
+import type { ColorModifier, Token, TokenType } from './types';
 import { TOKEN_DOMAIN } from './TokenDomain';
 import {
   propertyContractForSourceTarget,
@@ -57,7 +57,7 @@ import type {
   TokenCompositeValueSchema,
   TokenPropertyTarget,
   TokenValue,
-} from './types';
+} from './registryTypes';
 
 export type PropertySourceSceneTarget = SceneTarget;
 

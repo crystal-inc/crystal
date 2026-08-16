@@ -18,7 +18,7 @@ import {
   DEFAULT_FONT_WEIGHT,
   DEFAULT_ITALIC,
 } from '@repo/engine/nodes';
-import { findReferences, forEachSource } from '@repo/engine/variables';
+import { findReferences, forEachSource } from '@repo/engine/tokens';
 import {
   createFrozenSceneResourceSource,
   type FrozenSceneFontResourceV1,

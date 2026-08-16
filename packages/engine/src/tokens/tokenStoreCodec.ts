@@ -1,6 +1,6 @@
 import { deepFreeze } from '@repo/shared';
-import { ThemeStore } from '../variables/ThemeStore';
-import type { TokenStore } from '../variables/VariableStore';
+import { ThemeStore } from './ThemeStore';
+import type { TokenStore } from './TokenStore';
 import type {
   MaterializedToken,
   TokenSetStatus,
@@ -10,16 +10,16 @@ import type {
   TokenImportPlan,
   Theme,
   TokenSet,
-} from '../variables/types';
+} from './types';
 import {
   isWellFormedUtf16,
   validateName,
   validateSetName,
   validateTokenPath,
-} from '../variables/validation';
+} from './validation';
 import { COMPILED_TOKEN_REGISTRY } from './registry';
 import { isValidTokenValue } from './registryCompiler';
-import type { TokenType, TokenValue } from './types';
+import type { TokenType, TokenValue } from './registryTypes';
 
 export type TokenStoreImportMode = 'append' | 'replace';
 

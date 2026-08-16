@@ -119,19 +119,19 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
   TopBarWorkspace: () => <div data-testid='topbar-workspace'>Workspace</div>,
 }));
 
-vi.mock('@/features/variables/mode-switcher/components/ModeSwitcher', () => ({
+vi.mock('@/features/tokens/mode-switcher/components/ModeSwitcher', () => ({
   ModeSwitcher: () => null,
 }));
 
 // This suite tests the work row's structure and switching behavior. The deep
 // Tokens surface reads a `WorkspaceDoc` off the provider this file stubs
 // out, so only that content is mocked; the real chat surface stays integrated.
-vi.mock('@/features/variables/space', () => ({
+vi.mock('@/features/tokens/space', () => ({
   TokensSpace: () => <div>Tokens surface</div>,
 }));
 
 // Same reason for the BASIC panel, which is what the aside shows by default.
-vi.mock('@/features/variables/panel', () => ({
+vi.mock('@/features/tokens/panel', () => ({
   TokensView: () => <div>Tokens panel</div>,
 }));
 

@@ -21,7 +21,7 @@ import type {
 } from '@repo/engine/nodes';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import type { CollectionItem, CollectionKey } from '@repo/engine/scene';
-import type { Token, TokenId, TokenSet, Theme, ThemeGroup } from '@repo/engine/variables';
+import type { Token, TokenId, TokenSet, Theme, ThemeGroup } from '@repo/engine/tokens';
 
 /**
  * Standard envelope returned from every operation invocation. Pairs the

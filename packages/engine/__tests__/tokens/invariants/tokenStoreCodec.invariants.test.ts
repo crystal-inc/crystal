@@ -10,7 +10,7 @@ import {
   type TokenValue,
 } from '@repo/engine/tokens';
 import { TOKEN_REGISTRY_DEFINITIONS } from '../../../src/tokens/registry';
-import type { TokenId } from '../../../src/variables/types';
+import type { TokenId } from '../../../src/tokens/types';
 
 function numericSource(seed: number, units: readonly string[]): string {
   const unit = units[Math.abs(seed) % units.length] ?? 'unitless';

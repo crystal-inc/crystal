@@ -1,12 +1,12 @@
 import { fc, it } from '@fast-check/vitest';
 import { describe, expect } from 'vitest';
 import * as Y from 'yjs';
-import { TokenStore } from '../../../src/variables/VariableStore';
+import { TokenStore } from '../../../src/tokens/TokenStore';
 import type {
   TokenSetStatus,
   Token,
   TokenId,
-} from '../../../src/variables/types';
+} from '../../../src/tokens/types';
 
 function freshStore() {
   const ydoc = new Y.Doc();

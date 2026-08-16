@@ -37,7 +37,7 @@ import type {
   BindingTarget,
   Token,
   Theme,
-} from "@repo/engine/variables";
+} from "@repo/engine/tokens";
 import type { PropertySourceTarget } from "@repo/engine/tokens";
 import type { PlaceCandidateRootOperation } from "./candidatePlacementContracts";
 type Fill = CollectionItem<"fills">;

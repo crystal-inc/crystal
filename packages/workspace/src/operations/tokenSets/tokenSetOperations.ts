@@ -4,7 +4,7 @@ import type {
   TokenSetStatus,
   Token,
   TokenSetCreateResult,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import { generateId } from '@repo/shared';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../../mutations';

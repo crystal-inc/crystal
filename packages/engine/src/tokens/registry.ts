@@ -1,5 +1,5 @@
 import { BLEND_MODES } from '@repo/paint';
-import type { TokenPropertyTarget, TokenType } from './types';
+import type { TokenPropertyTarget, TokenType } from './registryTypes';
 import {
   compileTokenTypeRegistry,
   type TokenRegistryDefinitionFor,

@@ -10,7 +10,7 @@ import type {
   NodeComponents,
 } from '@repo/engine/nodes';
 import { hasComponent, parseNodeTransformGeometry } from '@repo/engine/nodes';
-import { createTokenId } from '@repo/engine/variables';
+import { createTokenId } from '@repo/engine/tokens';
 import {
   generateId,
   isUniformValue,

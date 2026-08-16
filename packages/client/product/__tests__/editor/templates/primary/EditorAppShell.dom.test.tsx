@@ -85,11 +85,11 @@ vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
   PrimaryPropertiesPanel: () => <div>Inspector content</div>,
 }));
 
-vi.mock('@/features/variables/space', () => ({
+vi.mock('@/features/tokens/space', () => ({
   TokensSpace: () => <div>Tokens content</div>,
 }));
 
-vi.mock('@/features/variables/panel', () => ({
+vi.mock('@/features/tokens/panel', () => ({
   TokensView: () => <div>Tokens panel</div>,
 }));
 
@@ -105,7 +105,7 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
   TopBarWorkspace: () => null,
 }));
 
-vi.mock('@/features/variables/mode-switcher/components/ModeSwitcher', () => ({
+vi.mock('@/features/tokens/mode-switcher/components/ModeSwitcher', () => ({
   ModeSwitcher: () => null,
 }));
 

@@ -5,7 +5,7 @@ import {
   containsReference,
   hasParts,
   hasSource,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 
 /** Convert an TokenValue to its source text representation for editing. */
 export function tokenValueToSourceText(value: TokenValue): string {

@@ -1,5 +1,5 @@
 import type { ValueSource } from '@repo/engine/nodes';
-import { bindingTargetKey, type BindingTarget } from '@repo/engine/variables';
+import { bindingTargetKey, type BindingTarget } from '@repo/engine/tokens';
 
 /**
  * Get the value-source entry for a specific target on a node. A binding to a

@@ -6,13 +6,13 @@ import { createNode } from '@repo/engine/nodes';
 import type {
   ColorModifier,
   PrimitiveTokenValue,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { PageSection } from '@/features/editor/ui/properties/sections/PageSection';
 import { LayoutGridSection } from '@/features/editor/ui/properties/sections/LayoutGridSection';
 import { ColorModifierEditor } from '@/features/editor/ui/values/color/ColorModifierEditor';
-import { ColorValueInput } from '@/features/variables/shared/components/value-inputs/ColorValueInput';
+import { ColorValueInput } from '@/features/tokens/shared/components/value-inputs/ColorValueInput';
 import { renderWithDoc } from '../../../_test-utils';
 
 afterEach(() => cleanup());

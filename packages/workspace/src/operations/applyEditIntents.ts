@@ -14,7 +14,7 @@ import type { NodeComponents, PropertyTarget } from '@repo/engine/nodes';
 import {
   clearValueSourceEntries,
   writeValueSourceEntries,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../mutations';
 

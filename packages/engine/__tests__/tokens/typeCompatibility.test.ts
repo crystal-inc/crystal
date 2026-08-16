@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { subsumesTokenType } from '../../src/tokens/typeCompatibility';
-import { DIMENSION_SUBTYPES } from '../../src/variables/helpers';
+import { DIMENSION_SUBTYPES } from '../../src/tokens/helpers';
 
 /**
  * The whole reason this relation exists is the `number` umbrella: a slot that

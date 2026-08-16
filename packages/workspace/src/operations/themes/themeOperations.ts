@@ -5,7 +5,7 @@ import type {
   ThemeId,
   ThemeMutationResult,
   ThemeStoreFailure,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import type { SceneTarget } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../../mutations';

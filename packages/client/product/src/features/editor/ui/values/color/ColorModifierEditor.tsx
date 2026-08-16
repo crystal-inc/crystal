@@ -10,12 +10,12 @@ import {
   containsReference,
   type ColorModifier,
   type ColorSpace,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { ColorSwatch } from '@repo/ui-kit/color';
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { TokenInput } from '@/features/editor/ui/values/VariableInput';
+import { TokenInput } from '@/features/editor/ui/values/TokenInput';
 import { TOKEN_PICKER_COLOR_PICKER_STACKING } from '@/shared/overlays/stacking';
 import {
   EditorColorPickerPopover,

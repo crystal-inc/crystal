@@ -5,12 +5,12 @@ import {
   asPureReference,
   bindingTargetKey,
   type BindingTarget,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useTokenPicker } from '@/features/editor/core/values/hooks';
-import { TokenBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
+import { TokenBindingPill } from '@/features/editor/ui/values/binding/TokenBindingPill';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
-import { TokenPicker } from '@/features/variables/picker/components/VariablePicker';
+import { TokenPicker } from '@/features/tokens/picker/components/TokenPicker';
 import type { NumberEditBinding } from './NumberEditBinding';
 import type { SceneTarget } from '@repo/engine/scene';
 

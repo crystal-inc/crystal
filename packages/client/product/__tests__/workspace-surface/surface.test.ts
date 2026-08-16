@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it } from 'vitest';
-import { parseTokenId } from '@repo/engine/variables';
+import { parseTokenId } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { createWorkspaceSurface } from '@/features/workspace-surface';

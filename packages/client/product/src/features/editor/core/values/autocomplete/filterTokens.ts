@@ -3,7 +3,7 @@ import type {
   TokenType,
   MaterializedTokenSet,
   Token,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import {
   propertyTargetForBindingTarget,
   TOKEN_DOMAIN,

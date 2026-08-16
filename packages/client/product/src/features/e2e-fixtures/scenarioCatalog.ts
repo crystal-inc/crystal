@@ -20,7 +20,7 @@ import {
   parseTokenId,
   type Token,
   type TokenStore,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 
 export const E2E_WORKSPACE = {
   id: 'e2e-workspace',

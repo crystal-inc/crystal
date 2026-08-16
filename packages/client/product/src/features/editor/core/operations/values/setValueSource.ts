@@ -34,7 +34,7 @@ import {
   type ResolvedNumericBindingSource,
   type Token,
   type TokenType,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import {
   discardUnchangedMaterialization,
   materializeInheritedTargetCollection,

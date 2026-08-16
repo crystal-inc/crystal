@@ -1,0 +1,60 @@
+import { fc, it } from '@fast-check/vitest';
+import { describe, expect } from 'vitest';
+import {
+  TOKEN_DOMAIN,
+  propertyTargetForBindingTarget,
+} from '@repo/engine/tokens';
+import { canBindToken } from '../../../../src/tokens/binding/scoping';
+import type { Token, TokenType } from '../../../../src/tokens/types';
+import type { BindingTarget } from '../../../../src/tokens/binding/targets';
+
+function makeVar(type: TokenType): Token {
+  return { name: 't', type, value: {} as Token['value'] };
+}
+
+const TARGETS: readonly BindingTarget[] = [
+  { kind: 'transform', field: 'width' },
+  { kind: 'transform', field: 'height' },
+  { kind: 'transform', field: 'x' },
+  { kind: 'transform', field: 'y' },
+  { kind: 'transform', field: 'rotation' },
+  { kind: 'cornerRadius', field: 'all' },
+  { kind: 'stroke', strokeKey: 's1', field: 'width' },
+  { kind: 'text', field: 'fontSize' },
+  { kind: 'text', field: 'lineHeight' },
+  { kind: 'text', field: 'letterSpacing' },
+  { kind: 'text', field: 'paragraphSpacing' },
+  { kind: 'text', field: 'paragraphIndent' },
+  { kind: 'effect', effectKey: 'e1', field: 'radius' },
+  { kind: 'appearance', field: 'opacity' },
+  { kind: 'appearance-visibility' },
+  { kind: 'fill', fillKey: 'f1', field: 'paint' },
+  { kind: 'text', field: 'content' },
+];
+
+const arbTarget = fc.constantFrom(...TARGETS);
+const arbType = fc.constantFrom(...TOKEN_DOMAIN.types.map(({ type }) => type));
+
+describe('registry-derived binding invariants', () => {
+  it.prop([arbType, arbTarget])(
+    'canBindToken agrees with the sole appliesTo catalog for every generated pair',
+    (type, target) => {
+      const property = propertyTargetForBindingTarget(target);
+      const advertised =
+        TOKEN_DOMAIN.forProperty(property)?.types.includes(type) ?? false;
+      expect(canBindToken(makeVar(type), target)).toBe(advertised);
+    },
+  );
+
+  it.prop([
+    fc.constantFrom('number', 'dimension'),
+    fc.constantFrom('width', 'height'),
+  ])(
+    'Number and Dimension both preserve canonical Width/Height compatibility',
+    (type, field) => {
+      expect(canBindToken(makeVar(type), { kind: 'transform', field })).toBe(
+        true,
+      );
+    },
+  );
+});

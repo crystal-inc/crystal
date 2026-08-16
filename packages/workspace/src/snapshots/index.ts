@@ -6,4 +6,4 @@ export {
   identityKeyedTokenSet,
   resourceShapeFromTokenSet,
   resourceTokensFromSet,
-} from "./variableSetResourceShape";
+} from "./tokenSetResourceShape";

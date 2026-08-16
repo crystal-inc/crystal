@@ -47,7 +47,7 @@ import type {
   NodeFieldTarget,
   TextFieldTarget,
 } from './types';
-import type { TextField } from '../../variables/binding/textFields';
+import type { TextField } from '../../tokens/binding/textFields';
 
 function property(
   capabilities: readonly EditCapability[],

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { BindingTarget } from '@repo/engine/variables';
+import type { BindingTarget } from '@repo/engine/tokens';
 import type { NumberEditBinding } from '@/features/editor/ui/properties/inputs/NumberEditBinding';
 import type { TextEditScope } from '@/features/editor/core/text/editScope';
 import { applyMarkAtScope, StoredMarkLiveEditSession } from '@/features/editor/core/text/applyTextEdit';

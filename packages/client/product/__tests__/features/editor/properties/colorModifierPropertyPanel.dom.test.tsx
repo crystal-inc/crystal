@@ -28,7 +28,7 @@ import {
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { rgbaToHex, type RGBA, type SolidPaint } from '@repo/paint';
-import { parseTokenId, type ColorModifier } from '@repo/engine/variables';
+import { parseTokenId, type ColorModifier } from '@repo/engine/tokens';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';

@@ -34,8 +34,8 @@ import {
   deleteComponentProperty,
 } from './component-nodes/componentPropertyDefs';
 import { setComponentPropertyRef } from './component-nodes/setComponentPropertyRef';
-import { applyToken } from './values/applyVariable';
-import { clearTokenBinding } from './values/clearVariableBinding';
+import { applyToken } from './values/applyToken';
+import { clearTokenBinding } from './values/clearTokenBinding';
 import { convertNodeType } from './convertNodeType';
 import { removeNode } from './removeNode';
 import { reorderChildren } from './reorderChildren';

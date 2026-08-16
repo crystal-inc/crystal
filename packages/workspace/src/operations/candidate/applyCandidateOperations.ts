@@ -19,7 +19,7 @@ import {
   resolveTokenValue,
   resolvedValueToParsedLiteral,
   type Token,
-} from "@repo/engine/variables";
+} from "@repo/engine/tokens";
 import { AtomicError } from "../../atomic";
 import {
   isCanonicalWorkspaceActionRunnerFor,
