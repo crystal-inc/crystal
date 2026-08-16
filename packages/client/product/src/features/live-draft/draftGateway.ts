@@ -13,6 +13,19 @@ import {
 const FAILED: DraftViewEventV1 = Object.freeze({ kind: 'failed' });
 
 /**
+ * Did this event fail to parse because its `kind` is one we do not have, rather than because a kind
+ * we DO have arrived misshapen?
+ *
+ * Verified against this repo's zod (3.25.76): a discriminated union reports an unrecognised
+ * discriminant as `invalid_union_discriminator` and never descends into a member, whereas a matched
+ * member's own failures come back as `invalid_type` / `custom` with a `path`. So the distinction is
+ * already in the error and does not need a second parse to recover.
+ */
+function unknownEventKind(error: z.ZodError): boolean {
+  return error.issues[0]?.code === 'invalid_union_discriminator';
+}
+
+/**
  * Rebuild the event the product carries from the event that arrived.
  *
  * Written out member by member rather than passing the parsed value along, so that every field the
@@ -57,8 +70,14 @@ async function* streamDraft(
     const stream = await transport.generate(prompt, signal);
     iterator = stream[Symbol.asyncIterator]();
   } catch {
-    // A stream that never opened — a 403, a dead server — is the same fact as one that died: no
-    // draft. The reason is the operator's to read in the server log, not the user's to act on.
+    // The abort case comes FIRST, because it is the likeliest one here: oRPC awaits the fetch before
+    // it hands back an iterator, so a user who cancels between pressing generate and the first SSE
+    // event — a long window on a generation this slow — rejects `transport.generate` rather than
+    // interrupting the loop below. An already-aborted signal (React's StrictMode remount) lands here
+    // too. Neither is a failed draft, and saying so would be the surface inventing a problem.
+    if (signal.aborted) return;
+    // Everything else — a 403, a dead server — is the same fact as a stream that died: no draft. The
+    // reason is the operator's to read in the server log, not the user's to act on.
     yield FAILED;
     return;
   }
@@ -69,9 +88,15 @@ async function* streamDraft(
       if (next.done === true) return;
       const parsed = DraftViewEventSchema.safeParse(next.value);
       if (!parsed.success) {
-        // An event this client cannot read is one it cannot act on, and continuing would leave the
-        // surface waiting for a candidate it would not recognise if it arrived. Skipping instead
-        // would make exactly that failure silent.
+        // Two different facts, and zod tells them apart for free. A kind this client has never heard
+        // of is an ADDITIVE server change: client and server ship independently — the server lives in
+        // a private repo on its own deploy, and a web session outlives both — so ending the stream
+        // here would let a new event kind regress every already-loaded client. Skip it.
+        //
+        // Anything else is a kind we DO know whose shape has moved, and that must never go silent:
+        // continuing would leave the surface waiting for a candidate it would no longer recognise if
+        // it arrived.
+        if (unknownEventKind(parsed.error)) continue;
         yield FAILED;
         return;
       }
@@ -84,8 +109,14 @@ async function* streamDraft(
     yield FAILED;
   } finally {
     // Reached on abort, on an early return, and when the consumer abandons the generator at a
-    // `yield` — so the underlying stream is closed rather than left open behind nobody.
-    await iterator.return?.(undefined);
+    // `yield` — so the underlying stream is closed rather than left open behind nobody. A close path
+    // that throws is swallowed: it would otherwise surface at the consumer's `break`, masking the
+    // outcome this generator had already decided on.
+    try {
+      await iterator.return?.(undefined);
+    } catch {
+      /* the stream is being discarded; how badly it closes changes nothing */
+    }
   }
 }
 
