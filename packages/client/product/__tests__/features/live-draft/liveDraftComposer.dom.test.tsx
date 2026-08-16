@@ -192,6 +192,32 @@ describe('live draft composer', () => {
     ).not.toBeNull();
   });
 
+  it('states that planning is running before the plan arrives', async () => {
+    const scripted = scriptedGateway();
+    const user = userEvent.setup();
+    render(<LiveDraftComposer dependencies={dependencies(scripted.gateway)} />);
+
+    await describeAndSubmit(user, 'a bakery site');
+
+    // This window is bounded only by the planner's 120s deadline. Before this status existed the
+    // surface said nothing at all for its whole length, and a screen-reader user got even less —
+    // the only live region on the surface lives inside the section list, which does not exist yet.
+    const status = await screen.findByRole('status');
+    expect(status.textContent).toBe('Planning your design…');
+    expect(screen.queryByRole('list', { name: 'Planned sections' })).toBeNull();
+
+    await act(async () => {
+      scripted.emit(PLANNED);
+    });
+
+    // It is replaced by the plan, not stacked on top of it: the sections ARE the status once they
+    // exist, and two statements about one run would be one too many.
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(
+      screen.getByRole('list', { name: 'Planned sections' }),
+    ).not.toBeNull();
+  });
+
   it('announces a section finishing through a polite live region', async () => {
     const scripted = scriptedGateway();
     const user = userEvent.setup();

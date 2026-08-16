@@ -226,7 +226,14 @@ export function createLiveDraftRun(
         candidate,
         placement: placementFor(session),
       });
-    } catch {
+    } catch (error) {
+      // The applier refuses a candidate for reasons only it can name — an unplaceable instance
+      // root, a bundle carrying bytes that are not a font, a diagnostic from the executor. The user
+      // is told the draft could not be produced, which is all they can act on; the reason has to
+      // reach the console or it exists nowhere.
+      if (!session.controller.signal.aborted) {
+        console.warn('Draft candidate could not be applied', error);
+      }
       fail(session);
       return;
     }
@@ -287,9 +294,14 @@ export function createLiveDraftRun(
             return;
         }
       }
-    } catch {
+    } catch (error) {
       // The gateway's contract is to end a broken stream with `failed`; a throw that escapes it is
-      // still a run that produced nothing, and is reported as one.
+      // still a run that produced nothing, and is reported as one — but it is also a contract
+      // violation nobody would otherwise hear about. A cancelled run is not one of these: `cancel`
+      // aborts the signal and the generator's own teardown can surface as a throw here.
+      if (!session.controller.signal.aborted) {
+        console.warn('Live draft stream threw past its gateway', error);
+      }
     }
     // The stream ended without a candidate and without saying why. Nothing was produced, so the
     // only honest report is that the draft failed.

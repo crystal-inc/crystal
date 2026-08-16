@@ -373,6 +373,29 @@ describe('useLiveDraft run', () => {
     expect(harness.focus).not.toHaveBeenCalled();
   });
 
+  it('logs the reason the applier rejected, which the user is never told', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const reason = new Error('candidate carries font resources that are not a font');
+    const harness = await createHarness({
+      applyCandidate: vi.fn(async () => {
+        throw reason;
+      }),
+    });
+
+    harness.run.start('a pricing page');
+    harness.channel.push(planned(['s1', 'Hero']));
+    await settle();
+    harness.channel.push(CANDIDATE);
+    await settle();
+
+    // The surface says only "that draft could not be produced", which is all a user can act on.
+    // The applier's reason names WHICH refusal fired, and the console is the one place it exists.
+    expect(warn).toHaveBeenCalledWith(
+      'Draft candidate could not be applied',
+      reason,
+    );
+  });
+
   it('reports a failure when the stream ends without a candidate', async () => {
     const harness = await createHarness();
 
