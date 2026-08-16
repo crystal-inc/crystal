@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from 'react';
+import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
+import { TOOLBAR_SURFACE_RADIUS } from '@/features/editor/ui/toolbar/metrics';
 import type { DraftSlotSpecV1 } from './draftSlots';
 import { liveDraftDependencies } from './liveDraftDependencies';
 import type { LiveDraftDependenciesV1, LiveDraftStateV1 } from './liveDraftRun';
@@ -44,6 +46,12 @@ function PlannedSections({
   return (
     <ul
       aria-label='Planned sections'
+      // This list IS the feature's progress display, and its updates are in-place: a section
+      // completing flips one trailing word inside a list already in the DOM. Without a live region
+      // a screen-reader user gets the plan, then silence, then an outcome — the honest progress in
+      // between would be visible only to sighted users. `polite` because a section completing is
+      // never urgent enough to interrupt.
+      aria-live='polite'
       className='m-0 flex list-none flex-col gap-1 p-0'
     >
       {slots.map((slot) => (
@@ -51,7 +59,12 @@ function PlannedSections({
           className='flex items-baseline justify-between gap-3 text-label'
           key={slot.sectionId}
         >
-          <span className='min-w-0 truncate text-foreground'>
+          {/* Truncated, so the full intent has to stay reachable — an SR user hears all of it and
+              a sighted user would otherwise be the only one who cannot read it. */}
+          <span
+            className='min-w-0 truncate text-foreground'
+            title={slot.intent}
+          >
             {slot.intent}
           </span>
           <span className='shrink-0 text-foreground-muted'>
@@ -67,8 +80,10 @@ function PlannedSections({
 
 function Outcome({ state }: Readonly<{ state: LiveDraftStateV1 }>) {
   if (state.kind === 'failed') {
+    // Coloured, unlike the success line. On a surface whose whole premise is not overstating what
+    // happened, a failure that reads exactly like a success is the same kind of small lie.
     return (
-      <p className='text-label text-foreground-muted' role='alert'>
+      <p className='text-label text-danger' role='alert'>
         That draft could not be produced. Nothing was added to your canvas.
       </p>
     );
@@ -102,47 +117,59 @@ export function LiveDraftComposer({
   };
 
   return (
-    <form
-      aria-label='Draft a design'
-      className='flex w-[min(520px,calc(100vw-32px))] flex-col gap-2 rounded-2xl bg-editor-surface p-2 [box-shadow:var(--editor-surface-shadow)]'
-      onSubmit={handleSubmit}
+    /*
+     * The opaque editor-chrome card, the same primitive and radius the toolbar's own prompt input
+     * uses (`ui/ai/AiChatInput.tsx`). Its fill and shadow come from `--floating-*`, which the app
+     * actually defines — an earlier version of this file styled the surface with
+     * `bg-editor-surface` and `--editor-surface-shadow`, neither of which exists anywhere in the
+     * repo, so it rendered as a transparent, shadowless box over the canvas.
+     */
+    <FloatingContainer
+      className='w-[min(520px,calc(100vw-32px))] p-2'
+      radius={TOOLBAR_SURFACE_RADIUS}
     >
-      <div className='flex items-center gap-2'>
-        <label className='flex min-w-0 flex-1 items-center'>
-          <span className='sr-only'>Describe a design</span>
-          <input
-            autoComplete='off'
-            className='h-9 min-w-0 flex-1 rounded-xl border border-border bg-bg px-3 text-label text-foreground outline-none placeholder:text-foreground-muted focus-visible:ring-2 focus-visible:ring-primary/30'
-            onChange={(event) => setDescription(event.currentTarget.value)}
-            placeholder='Describe a design'
-            type='text'
-            value={description}
-          />
-        </label>
-        <button
-          className='h-9 shrink-0 rounded-xl bg-primary px-4 text-label font-medium text-primary-foreground transition-[background-color,transform,opacity] hover:bg-primary/90 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50'
-          disabled={described.length === 0 || drafting}
-          type='submit'
-        >
-          Start draft
-        </button>
-        {drafting ? (
+      <form
+        aria-label='Draft a design'
+        className='flex flex-col gap-2'
+        onSubmit={handleSubmit}
+      >
+        <div className='flex items-center gap-2'>
+          <label className='flex min-w-0 flex-1 items-center'>
+            <span className='sr-only'>Describe a design</span>
+            <input
+              autoComplete='off'
+              className='h-9 min-w-0 flex-1 rounded-xl border border-border bg-bg px-3 text-label text-foreground outline-none placeholder:text-foreground-muted focus-visible:ring-2 focus-visible:ring-primary/30'
+              onChange={(event) => setDescription(event.currentTarget.value)}
+              placeholder='Describe a design'
+              type='text'
+              value={description}
+            />
+          </label>
           <button
-            className='h-9 shrink-0 rounded-xl border border-border px-3 text-label text-foreground transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50'
-            /* Disabled while the candidate is landing: the write is already under way and the run
-               refuses the cancel, so an enabled control would do nothing and say otherwise. */
-            disabled={state.committing}
-            onClick={cancel}
-            type='button'
+            className='h-9 shrink-0 rounded-xl bg-primary px-4 text-label font-medium text-primary-foreground transition-[background-color,transform,opacity] hover:bg-primary/90 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50'
+            disabled={described.length === 0 || drafting}
+            type='submit'
           >
-            Cancel draft
+            Start draft
           </button>
+          {drafting ? (
+            <button
+              className='h-9 shrink-0 rounded-xl border border-border px-3 text-label text-foreground transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50'
+              /* Disabled while the candidate is landing: the write is already under way and the run
+               refuses the cancel, so an enabled control would do nothing and say otherwise. */
+              disabled={state.committing}
+              onClick={cancel}
+              type='button'
+            >
+              Cancel draft
+            </button>
+          ) : null}
+        </div>
+        {drafting && state.slots.length > 0 ? (
+          <PlannedSections slots={state.slots} />
         ) : null}
-      </div>
-      {drafting && state.slots.length > 0 ? (
-        <PlannedSections slots={state.slots} />
-      ) : null}
-      <Outcome state={state} />
-    </form>
+        <Outcome state={state} />
+      </form>
+    </FloatingContainer>
   );
 }

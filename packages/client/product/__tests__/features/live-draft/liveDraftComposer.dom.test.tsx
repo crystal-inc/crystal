@@ -177,6 +177,51 @@ describe('live draft composer', () => {
     ]);
   });
 
+  it('sits on the shared opaque editor-chrome card', () => {
+    const scripted = scriptedGateway();
+    render(<LiveDraftComposer dependencies={dependencies(scripted.gateway)} />);
+
+    // Not a colour assertion — a claim that the surface comes from the app's chrome primitive
+    // rather than from class names of its own. The first version of this component styled itself
+    // with `bg-editor-surface` and `--editor-surface-shadow`, neither of which is defined anywhere
+    // in the repo, so it rendered transparent and shadowless over the canvas.
+    expect(
+      screen
+        .getByRole('form', { name: 'Draft a design' })
+        .closest('[data-floating-container]'),
+    ).not.toBeNull();
+  });
+
+  it('announces a section finishing through a polite live region', async () => {
+    const scripted = scriptedGateway();
+    const user = userEvent.setup();
+    render(<LiveDraftComposer dependencies={dependencies(scripted.gateway)} />);
+
+    await describeAndSubmit(user, 'a bakery site');
+    await act(async () => {
+      scripted.emit(PLANNED);
+    });
+
+    const live = screen.getByRole('list', { name: 'Planned sections' });
+    expect(live.getAttribute('aria-live')).toBe('polite');
+    // The visible intent is truncated, so a sighted user needs the full text on hover to read what
+    // a screen reader already announces in full.
+    expect(
+      within(live).getByTitle('A hero with the bakery name').textContent,
+    ).toBe('A hero with the bakery name');
+    const announced = live.textContent;
+
+    await act(async () => {
+      scripted.emit({ kind: 'section-complete', sectionId: 's1' });
+    });
+
+    // The SAME node, still mounted, with different content — which is what a live region announces.
+    // A list rebuilt from scratch, or one without the attribute, says nothing at all.
+    expect(screen.getByRole('list', { name: 'Planned sections' })).toBe(live);
+    expect(live.textContent).not.toBe(announced);
+    expect(live.textContent).toContain('Finished');
+  });
+
   it('disables submit while a draft is running', async () => {
     const scripted = scriptedGateway();
     const user = userEvent.setup();
@@ -251,9 +296,13 @@ describe('live draft composer', () => {
       scripted.emit({ kind: 'failed' });
     });
 
-    expect(screen.getByRole('alert').textContent).toBe(
+    const failure = screen.getByRole('alert');
+    expect(failure.textContent).toBe(
       'That draft could not be produced. Nothing was added to your canvas.',
     );
+    // A class assertion on purpose: in jsdom the only observable of "a failure does not read like a
+    // success" is the token, and the two lines were previously styled identically.
+    expect(failure.className).toContain('text-danger');
     expect(screen.queryByRole('list', { name: 'Planned sections' })).toBeNull();
     expect(submitButton().disabled).toBe(false);
   });
