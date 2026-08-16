@@ -4,7 +4,7 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useNodeValueSources } from './useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
-import type { BindingTarget } from '@repo/engine/variables';
+import type { BindingTarget } from '@repo/engine/tokens';
 
 /**
  * Hook that returns a detach function for auto-detaching token bindings

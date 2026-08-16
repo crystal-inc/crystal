@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { resolveInstanceCollectionItems, type SceneGraph } from '@repo/engine/scene';
-import type { Token, TokenSet } from '@repo/engine/variables';
+import type { Token, TokenSet } from '@repo/engine/tokens';
 import {
   createInstanceNode,
   createNode,
@@ -15,7 +15,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import {
   setValueSource,
 } from '@/features/editor/core/operations/values';
-import { addTestSet, setTestToken } from '../../../_variableTestUtils';
+import { addTestSet, setTestToken } from '../../../_tokenTestUtils';
 
 /**
  * Integration tests for `setValueSource`. Each test boots

@@ -13,8 +13,8 @@ import {
   findReferences,
   type TokenSetStatus,
   type Token,
-} from '@repo/engine/variables';
-import { identityKeyedTokenSet } from './variableSetResourceShape';
+} from '@repo/engine/tokens';
+import { identityKeyedTokenSet } from './tokenSetResourceShape';
 
 export interface NativeSnapshotWorkspace {
   readonly workspace: WorkspaceDoc;

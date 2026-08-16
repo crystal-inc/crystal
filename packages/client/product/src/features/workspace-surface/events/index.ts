@@ -2,7 +2,7 @@ import type { WorkspaceEvents } from '@repo/workspace/surface';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { PresenceProvider } from '@repo/renderer';
 import { createSceneEvents } from './scene';
-import { createTokenEvents } from './variables';
+import { createTokenEvents } from './tokens';
 import { createSelectionEvents } from './selection';
 import { createViewportEvents } from './viewport';
 import { createToolEvents } from './tool';

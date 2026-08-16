@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { parseTokenId } from '@repo/engine/variables';
+import { parseTokenId } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';

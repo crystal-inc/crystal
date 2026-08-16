@@ -38,7 +38,7 @@ import {
   type BindingTarget,
   type TokenStore,
   type TokenType,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import {
   compositePropertySourceTargetForToken,
   nodeAcceptsCompositePropertySource,

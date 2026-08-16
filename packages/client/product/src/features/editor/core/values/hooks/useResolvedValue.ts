@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
-import type { TokenValue } from '@repo/engine/variables';
+import type { TokenValue } from '@repo/engine/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useTokenVersion } from '@/features/editor/core/variables';
+import { useTokenVersion } from '@/features/editor/core/tokens';
 import { resolveToDisplay, type ResolveResult } from '@/features/editor/core/values/resolve/resolveSourceForDisplay';
 
 /**

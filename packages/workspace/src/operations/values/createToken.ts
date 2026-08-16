@@ -5,7 +5,7 @@ import {
   type TokenId,
   type TokenSetCreateResult,
   type TokenWriteResult,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import type { WorkspaceMutationContext } from '../../mutations';
 
 const GLOBAL_SET_NAME = 'Global';

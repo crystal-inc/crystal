@@ -6,7 +6,7 @@ import {
   parseTokenId,
   type OwnedTokenPreviewStore,
   type TokenStore,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import { WorkspaceTesting } from '../../src/testing';
 import {
   WorkspaceActionRunner,

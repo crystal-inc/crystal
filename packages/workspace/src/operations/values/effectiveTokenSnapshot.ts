@@ -2,7 +2,7 @@ import type { SceneGraphLike, SceneTarget } from '@repo/engine/scene';
 import type {
   TokenPreviewOwner,
   TokenResolutionSnapshot,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import type { PropertySourceTokenSnapshot, TokenValue } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 

@@ -7,7 +7,7 @@
  */
 import * as Y from 'yjs';
 import { describe, expect, it } from 'vitest';
-import { parseTokenId, type Token } from '@repo/engine/variables';
+import { parseTokenId, type Token } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import {

@@ -162,12 +162,12 @@ describe('mutation boundary architecture invariant', () => {
     // implementation (+ each package's own public barrel). No UI, renderer,
     // plugin, or import call site touches it.
     const importsRawTransact = (code: string): boolean =>
-      /import\s*(type\s*)?\{[^}]*\btransact\b[^}]*\}\s*from\s*['"](@repo\/engine\/scene|@repo\/engine\/variables|\.\.?(\/[^'"]*)?\/(crdt\/)?transact)['"]/.test(
+      /import\s*(type\s*)?\{[^}]*\btransact\b[^}]*\}\s*from\s*['"](@repo\/engine\/scene|@repo\/engine\/tokens|\.\.?(\/[^'"]*)?\/(crdt\/)?transact)['"]/.test(
         code,
       );
     const found = violators((e) => importsRawTransact(e.code), [
       'packages/engine/src/scene/',
-      'packages/engine/src/variables/',
+      'packages/engine/src/tokens/',
       'packages/engine/src/crdt/',
       'packages/engine/src/index.ts',
       'packages/workspace/src/doc/',

@@ -5,8 +5,8 @@ import type {
   Token,
   TokenId,
   TokenSet,
-} from "@repo/engine/variables";
-import { identityKeyedTokenSet } from "../../../src/snapshots/variableSetResourceShape";
+} from "@repo/engine/tokens";
+import { identityKeyedTokenSet } from "../../../src/snapshots/tokenSetResourceShape";
 import type { CandidateOperation } from "../../../src/operations/candidate/candidateOperation";
 import { createCandidateImmutableResourceContext } from "../../../src/operations/candidate/applyCandidateOperations";
 

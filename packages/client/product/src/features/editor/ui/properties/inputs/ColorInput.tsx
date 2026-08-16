@@ -12,16 +12,16 @@ import {
   asPureReference,
   makeEvalContext,
   type BindingTarget,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import { useTokenPicker } from '@/features/editor/core/values/hooks';
 import type { BindingEditIntent } from '@repo/engine/operations';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { setColorBase } from '@/features/editor/core/operations/values';
-import { TokenBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
+import { TokenBindingPill } from '@/features/editor/ui/values/binding/TokenBindingPill';
 import { ColorAdvancedSection } from '@/features/editor/ui/values/color/ColorAdvancedSection';
 import { EditorColorPickerPopover } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
-import { TokenPicker } from '@/features/variables/picker/components/VariablePicker';
+import { TokenPicker } from '@/features/tokens/picker/components/TokenPicker';
 import { imagePaintPreviewSrc } from '@/features/editor/core/images/imagePaintPreview';
 
 const DEFAULT_COLOR_INPUT_PICKER: ColorPickerCapabilities = {

@@ -14,7 +14,7 @@ import { propagateValueSources } from '../../src/operations/values/propagateValu
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { textSchema, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
-import { parseTokenId, type Token } from '@repo/engine/variables';
+import { parseTokenId, type Token } from '@repo/engine/tokens';
 
 function setToken(
   doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>,

@@ -12,7 +12,7 @@ import {
   createSetPropertyIntent,
   type SetPropertyIntent,
 } from '../../src/operations/editIntents';
-import type { TextField } from '../../src/variables/binding/textFields';
+import type { TextField } from '../../src/tokens/binding/textFields';
 import type { TextFieldValues } from '../../src/nodes/propertySchema/types';
 
 type ComponentConfigKey<Config> =

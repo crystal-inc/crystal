@@ -47,7 +47,7 @@ import { sceneTargetKey } from '../scene/targets';
 import {
   bindingTargetKey,
   bindingTargetToPropertyTarget,
-} from '../variables/binding/targets';
+} from '../tokens/binding/targets';
 
 export interface EditIntentPlanningContext extends Omit<
   ResolveSceneTargetInput,

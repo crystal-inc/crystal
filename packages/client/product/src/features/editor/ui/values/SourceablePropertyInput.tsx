@@ -7,7 +7,7 @@ import {
   type BindingTarget,
   type TokenType,
   expectedTypeForTarget,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import type {
   ClearBindingIntent,
   SetBindingSourceIntent,

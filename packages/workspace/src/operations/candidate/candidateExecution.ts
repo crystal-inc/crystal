@@ -8,7 +8,7 @@ import {
   canBindToken,
   writeResolvedValue,
   writeValueSourceEntry,
-} from "@repo/engine/variables";
+} from "@repo/engine/tokens";
 import { WorkspaceDoc } from "../../doc/WorkspaceDoc";
 import type { WorkspacePage } from "../../doc/WorkspacePage";
 import { applyEditIntentsToGraph } from "../applyEditIntents";

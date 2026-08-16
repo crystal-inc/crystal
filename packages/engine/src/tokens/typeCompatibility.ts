@@ -13,7 +13,7 @@
  * here. The catalog every surface shows is `TOKEN_DOMAIN.types`.
  */
 
-import { DIMENSION_SUBTYPES } from '../variables/helpers';
+import { DIMENSION_SUBTYPES } from './helpers';
 
 const UMBRELLA_SUBTYPES: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
   number: new Set<string>([...DIMENSION_SUBTYPES, 'opacity']),

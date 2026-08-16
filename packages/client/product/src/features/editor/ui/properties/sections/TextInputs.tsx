@@ -35,14 +35,14 @@ import {
   applyListKindAtScope,
 } from '@/features/editor/core/text/applyTextEdit';
 import type { ListKind } from '@repo/engine/nodes';
-import type { BindingTarget } from '@repo/engine/variables';
+import type { BindingTarget } from '@repo/engine/tokens';
 import { LineHeightInput } from './text/LineHeightInput';
 import { LetterSpacingInput } from './text/LetterSpacingInput';
 import { useTextMarkNumberEditBinding } from '@/features/editor/core/workspace/useTextMarkNumberEditBinding';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PROPERTY_TARGET } from '../propertyTargets';
-import { TokenBindTrigger } from '@/features/editor/ui/values/binding/VariableBindTrigger';
+import { TokenBindTrigger } from '@/features/editor/ui/values/binding/TokenBindTrigger';
 
 interface ToggleOption<T extends string> {
   value: T;

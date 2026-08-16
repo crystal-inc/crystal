@@ -6,8 +6,8 @@ import {
 import { NODE_PROPERTY_SCHEMA } from '../../src/nodes/propertySchema/schema';
 import type { BaseNode } from '../../src/nodes/types';
 import type { ComponentLayerId } from '../../src/scene/targets';
-import { bindingTargetToPropertyTarget } from '../../src/variables/binding/targets';
-import { resolveBindingEditDecision } from '../../src/variables/binding/scoping';
+import { bindingTargetToPropertyTarget } from '../../src/tokens/binding/targets';
+import { resolveBindingEditDecision } from '../../src/tokens/binding/scoping';
 
 const layerId = (value: string): ComponentLayerId => value as ComponentLayerId;
 

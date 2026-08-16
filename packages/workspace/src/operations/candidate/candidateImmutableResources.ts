@@ -9,9 +9,9 @@ import {
   type NativeSceneResourceBundleV2,
   type NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
-import { canBindToken, type Token } from '@repo/engine/variables';
+import { canBindToken, type Token } from '@repo/engine/tokens';
 import { validateNativeSnapshotResourceClosure } from '../../snapshots/createWorkspaceFromNativeSnapshot';
-import { resourceShapeFromTokenSet } from '../../snapshots/variableSetResourceShape';
+import { resourceShapeFromTokenSet } from '../../snapshots/tokenSetResourceShape';
 import {
   CandidateSemanticError,
   type ApplyCandidateOperationsInput,

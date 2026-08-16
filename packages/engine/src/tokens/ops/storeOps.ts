@@ -1,0 +1,145 @@
+/**
+ * Store-wide ops for `TokenStore`. `commitImportPlan` applies a
+ * fully-preflighted import graph in ONE non-branching Yjs transaction (append
+ * mode) or atomically replaces every token domain (replace mode);
+ * `setBaseFontSize` updates the resolver's base font size. Both back facade
+ * delegators. Moved from the facade unchanged; facade state routes through
+ * `internals`.
+ */
+
+import * as Y from 'yjs';
+import {
+  assertMatchingIdentityString,
+  assertOptionalMatchingIdentityString,
+  assertValidIdentityString,
+} from '../validation';
+import type { TokenId, TokenImportPlan } from '../types';
+import { TokenSetPreparationError } from '../types';
+import { indexAfter } from '../../crdt/FractionalIndex';
+import { SET_TOKENS, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from '../keys';
+import {
+  buildCollectionYMap,
+  buildModeYMap,
+  buildTokenYMap,
+  syncStringMap,
+  writeSetStatuses,
+} from '../setState';
+import { preparePersistedTokenRecord } from '../persistedToken';
+import { prepareThemeGroup, prepareTheme } from '../preparedEntities';
+import { transact } from '../../crdt/transact';
+import type { TokenStoreInternals } from '../tokenStoreInternals';
+import { lastSetIndex } from './setOps';
+
+export function setBaseFontSize(internals: TokenStoreInternals, v: number): void {
+  if (!Number.isFinite(v) || v <= 0) return;
+  if (internals.getBaseFontSizeValue() === v) return;
+  internals.setBaseFontSizeValue(v);
+  internals.resolutionCache.invalidate();
+  internals.bumpAndNotify({
+    baseFontSizeChanged: true,
+    resolutionContextChanged: true,
+    origins: [internals.origin],
+  });
+}
+
+export function commitImportPlan(
+  internals: TokenStoreInternals,
+  plan: TokenImportPlan,
+  replaceExisting: boolean,
+): void {
+  const preparedModes = plan.modes.map((mode) => prepareTheme(mode));
+  const preparedCollections = plan.collections.map((collection) =>
+    prepareThemeGroup(collection),
+  );
+  for (const set of plan.sets) {
+    assertValidIdentityString(set.id, 'sets.id');
+    for (const [rawTokenId, token] of Object.entries(set.tokens)) {
+      assertValidIdentityString(rawTokenId, 'token.recordId');
+      assertMatchingIdentityString(token.id, rawTokenId, 'token.id');
+      assertOptionalMatchingIdentityString(token.setId, set.id, 'token.setId');
+    }
+  }
+  for (const [collectionId, modeId] of plan.activeModes) {
+    assertValidIdentityString(collectionId, 'activeModes.collection');
+    assertValidIdentityString(modeId, 'activeModes.mode');
+  }
+  for (const setId of plan.setStatuses.keys()) {
+    assertValidIdentityString(setId, 'setStatuses.setId');
+  }
+  const setRecords: Array<readonly [string, Y.Map<unknown>]> = [];
+  let previousSetIndex = replaceExisting ? null : lastSetIndex(internals.ySets);
+  for (const set of plan.sets) {
+    if (!replaceExisting && internals.ySets.has(set.id)) continue;
+    const ySet = new Y.Map<unknown>();
+    ySet.set(SYS_ID, set.id);
+    ySet.set(SYS_NAME, set.name);
+    ySet.set(SYS_VERSION, 1);
+    const nextIndex = indexAfter(previousSetIndex);
+    previousSetIndex = nextIndex;
+    ySet.set(SYS_INDEX, nextIndex);
+    const yTokens = new Y.Map<Y.Map<unknown>>();
+    for (const [rawTokenId, token] of Object.entries(set.tokens)) {
+      const tokenId = rawTokenId as TokenId;
+      if (token.path === undefined) {
+        throw new TokenSetPreparationError({
+          reason: 'PreparedImportTokenInvalid',
+          setId: set.id,
+          tokenId: rawTokenId,
+        });
+      }
+      const prepared = preparePersistedTokenRecord(
+        {
+          ...token,
+          id: tokenId,
+          path: token.path,
+        },
+        set.id,
+      );
+      yTokens.set(tokenId, buildTokenYMap(prepared));
+    }
+    ySet.set(SET_TOKENS, yTokens);
+    setRecords.push([set.id, ySet]);
+  }
+
+  const modeRecords: Array<readonly [string, Y.Map<unknown>]> = [];
+  for (const mode of preparedModes) {
+    if (!replaceExisting && internals.yModes.has(mode.id)) continue;
+    modeRecords.push([mode.id, buildModeYMap(mode)]);
+  }
+
+  const collectionRecords: Array<readonly [string, Y.Map<unknown>]> = [];
+  for (const collection of preparedCollections) {
+    if (!replaceExisting && internals.yCollections.has(collection.id)) continue;
+    collectionRecords.push([collection.id, buildCollectionYMap(collection)]);
+  }
+
+  const baseFontSizeChanged = internals.getBaseFontSizeValue() !== plan.baseFontSize;
+
+  internals.batchNotifications(() => {
+    transact(internals.ydoc, internals.origin, () => {
+      internals.setBaseFontSizeValue(plan.baseFontSize);
+      if (replaceExisting) {
+        internals.ySets.clear();
+        internals.yModes.clear();
+        internals.yCollections.clear();
+        internals.yActiveModes.clear();
+        internals.ySetStatuses.clear();
+      }
+      for (const [id, ySet] of setRecords) internals.ySets.set(id, ySet);
+      for (const [id, yMode] of modeRecords) internals.yModes.set(id, yMode);
+      for (const [id, yCollection] of collectionRecords)
+        internals.yCollections.set(id, yCollection);
+      syncStringMap(internals.yActiveModes, plan.activeModes);
+      writeSetStatuses(internals.ySetStatuses, plan.setStatuses);
+    });
+
+    if (baseFontSizeChanged) {
+      internals.resolutionCache.invalidate();
+      internals.bumpAndNotify({
+        baseFontSizeChanged: true,
+        resolutionContextChanged: true,
+        origins: [internals.origin],
+      });
+    }
+  });
+}

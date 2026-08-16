@@ -15,7 +15,7 @@ import type {
   OwnedLocalScene,
   SceneGraphLike,
 } from '@repo/engine/scene';
-import { bindingTargetKey, type BindingTarget } from '@repo/engine/variables';
+import { bindingTargetKey, type BindingTarget } from '@repo/engine/tokens';
 import { LiveEditSession, type LiveEditProjection } from '@repo/renderer';
 import type { SceneGraph, WorkspaceDoc, WorkspaceMutationContext } from '@repo/workspace';
 import { runWorkspaceAction } from '../workspaceActions';

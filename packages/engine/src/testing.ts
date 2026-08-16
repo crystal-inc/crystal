@@ -26,7 +26,7 @@ import type { ComponentLayerPath } from './scene/componentIdentity';
 import type { SceneGraphLike } from './scene/SceneGraphLike';
 import type { SceneGraphsByPage } from './scene/SceneGraphLike';
 import { hasComponent } from './nodes/guards';
-import { TokenStore } from './variables/VariableStore';
+import { TokenStore } from './tokens/TokenStore';
 
 type CreateTestNodeInit = Partial<
   Omit<NodeComponents, 'transform' | 'appearance'>

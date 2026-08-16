@@ -21,7 +21,7 @@ import type {
   TokenRenameResult,
   TokenSetCreateResult,
   TokenWriteResult,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 

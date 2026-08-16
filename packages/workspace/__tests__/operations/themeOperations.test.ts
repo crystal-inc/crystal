@@ -1,5 +1,5 @@
 import { createTestNode } from '@repo/engine/testing';
-import { parseTokenId } from '@repo/engine/variables';
+import { parseTokenId } from '@repo/engine/tokens';
 import * as Y from 'yjs';
 import { describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '../../src/testing';

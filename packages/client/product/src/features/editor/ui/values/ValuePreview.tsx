@@ -6,7 +6,7 @@ import {
   containsReference,
   hasParts,
   hasSource,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import { useResolvedValue } from '@/features/editor/core/values/hooks';
 
 interface ValuePreviewProps {

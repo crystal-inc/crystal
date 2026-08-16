@@ -1,6 +1,6 @@
-import { useModeOverrides } from '@/features/variables/shared/hooks';
+import { useModeOverrides } from '@/features/tokens/shared/hooks';
 import { Properties } from '../index';
-import type { Theme } from '@repo/engine/variables';
+import type { Theme } from '@repo/engine/tokens';
 
 interface ModeOverrideSectionProps {
   nodeId: string;

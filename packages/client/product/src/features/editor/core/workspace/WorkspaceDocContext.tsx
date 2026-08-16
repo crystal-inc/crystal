@@ -10,7 +10,7 @@
  */
 
 import { createContext, use, type ReactNode } from 'react';
-import type { TokenStore } from '@repo/engine/variables';
+import type { TokenStore } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 const WorkspaceDocCtx = createContext<WorkspaceDoc | null>(null);

@@ -43,7 +43,7 @@ import {
   RequireWorkspacePreviewRuntime,
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
-import { ModeSwitcher } from '@/features/variables/mode-switcher/components/ModeSwitcher';
+import { ModeSwitcher } from '@/features/tokens/mode-switcher/components/ModeSwitcher';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';

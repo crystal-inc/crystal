@@ -63,7 +63,7 @@ import type {
   SetActiveThemeInput,
 } from '../operations';
 import type { UserId } from '@repo/workspace';
-import type { TokenId } from '@repo/engine/variables';
+import type { TokenId } from '@repo/engine/tokens';
 
 // ── Subscriptions ───────────────────────────────────────────────
 export interface SubscriptionOptions { signal?: AbortSignal }

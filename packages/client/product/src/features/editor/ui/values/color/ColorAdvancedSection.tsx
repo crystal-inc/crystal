@@ -23,7 +23,7 @@ import { useState } from 'react';
 import { Settings2 } from '@repo/ui-kit/icons';
 import { WHITE, rgbaToHex8, type Paint } from '@repo/paint';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import type { BindingTarget, ColorModifier } from '@repo/engine/variables';
+import type { BindingTarget, ColorModifier } from '@repo/engine/tokens';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { setColorModifier } from '@/features/editor/core/operations/values';

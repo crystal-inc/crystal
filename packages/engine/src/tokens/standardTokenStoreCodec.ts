@@ -1,10 +1,10 @@
 import { canonicalJsonStringify, deepFreeze } from '@repo/shared';
-import type { TokenStore } from '../variables/VariableStore';
-import type { ColorModifier } from '../variables/types';
+import type { TokenStore } from './TokenStore';
+import type { ColorModifier } from './types';
 import {
   parseTokenValue,
   serializeTokenValue,
-} from '../variables/serialization/valueCodec';
+} from './serialization/valueCodec';
 import { COMPILED_TOKEN_REGISTRY } from './registry';
 import {
   isValidTokenValue,
@@ -24,7 +24,7 @@ import {
   type TokenStoreDiagnostic,
   type TokenStoreImportMode,
 } from './tokenStoreCodec';
-import type { TokenType, TokenValue } from './types';
+import type { TokenType, TokenValue } from './registryTypes';
 
 export const CRYSTAL_TOKEN_EXTENSION_KEY = 'org.crystal.tokens';
 

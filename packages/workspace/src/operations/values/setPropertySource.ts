@@ -5,7 +5,7 @@ import {
   type PropertySourceTarget,
   type PropertySourceTokenSnapshot,
 } from '@repo/engine/tokens';
-import type { ColorModifier } from '@repo/engine/variables';
+import type { ColorModifier } from '@repo/engine/tokens';
 import { resolveSceneTarget } from '@repo/engine/scene';
 import type { ValueSource } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';

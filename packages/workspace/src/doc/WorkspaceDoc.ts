@@ -24,7 +24,7 @@ import {
   type WorkspacePersistenceProvider,
 } from '../persistence/types';
 import { Undo } from '../undo/Undo';
-import { ThemeStore, TokenStore } from '@repo/engine/variables';
+import { ThemeStore, TokenStore } from '@repo/engine/tokens';
 import {
   EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
   WorkspacePage,

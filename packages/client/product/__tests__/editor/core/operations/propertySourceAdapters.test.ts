@@ -5,7 +5,7 @@ import {
   compatibleTargetsForToken,
   type Token,
   type TokenType,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import { preparePropertySource, TOKEN_DOMAIN } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { propagateValueSources, WorkspaceActionRunner } from '@repo/workspace';
@@ -19,7 +19,7 @@ import {
   addTestSet,
   getTestToken,
   setTestToken,
-} from '../../../_variableTestUtils';
+} from '../../../_tokenTestUtils';
 import { compatibleTokenTypesForTarget } from '@/features/editor/core/values/autocomplete/filterTokens';
 
 const cleanup: Array<() => void> = [];

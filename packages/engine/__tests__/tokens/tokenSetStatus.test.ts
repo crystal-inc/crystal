@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { TokenStore } from '../../src/variables/VariableStore';
+import { TokenStore } from '../../src/tokens/TokenStore';
 
 function openStore() {
   const ydoc = new Y.Doc();

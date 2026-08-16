@@ -4,7 +4,7 @@ import {
   effectiveSolidOpacity,
   normalizeSolidOpacity,
 } from '@repo/ui-kit/color';
-import type { BindingTarget } from '@repo/engine/variables';
+import type { BindingTarget } from '@repo/engine/tokens';
 import { PropertyInput, ColorInput } from './index';
 import { Properties } from '../index';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';

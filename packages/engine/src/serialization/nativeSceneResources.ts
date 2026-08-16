@@ -1,10 +1,10 @@
-import type { Token } from '../variables/types';
-import { collectReferencedPaths } from '../variables/usage';
+import type { Token } from '../tokens/types';
+import { collectReferencedPaths } from '../tokens/usage';
 import {
   isResolved,
   resolveFromContext,
   type TokenResolutionMemo,
-} from '../variables/resolution';
+} from '../tokens/resolution';
 import {
   assertCanonicalJsonValue,
   canonicalJsonStringify,
@@ -12,7 +12,7 @@ import {
   hashCanonicalJsonValue,
 } from '@repo/shared';
 import type { NativeSceneReadonly } from './nativeSceneSnapshotTypes';
-import { validateToken } from './nativeSceneVariableValidation';
+import { validateToken } from './nativeSceneTokenValidation';
 import { assertNativeSceneLimit } from './nativeSceneLimitValidation';
 
 export const NATIVE_SCENE_RESOURCE_LIMITS = Object.freeze({

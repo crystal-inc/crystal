@@ -6,8 +6,8 @@ import {
   type LineHeightValue,
   type ValueSource,
 } from '@repo/engine/nodes';
-import type { BindingTarget } from '@repo/engine/variables';
-import { TokenBindTrigger } from '@/features/editor/ui/values/binding/VariableBindTrigger';
+import type { BindingTarget } from '@repo/engine/tokens';
+import { TokenBindTrigger } from '@/features/editor/ui/values/binding/TokenBindTrigger';
 import type { TextFieldValue } from '../../hooks/useText';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 

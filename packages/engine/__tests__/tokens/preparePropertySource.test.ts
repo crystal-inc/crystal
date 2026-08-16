@@ -3,7 +3,7 @@ import {
   canBindToken,
   type BindingTarget,
   type Token,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import {
   TOKEN_DOMAIN,
   isPropertySourceTarget,
@@ -15,7 +15,7 @@ import {
   type TokenValue,
 } from '@repo/engine/tokens';
 import { createTestNode } from '@repo/engine/testing';
-import { resolveFromContext, type ColorModifier } from '@repo/engine/variables';
+import { resolveFromContext, type ColorModifier } from '@repo/engine/tokens';
 
 const WIDTH_INPUT = {
   sceneTarget: { kind: 'node', nodeId: 'card' },

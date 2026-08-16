@@ -1,8 +1,8 @@
 import { useState, useRef, useMemo } from 'react';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
-import { useParticipatingTokenSets } from '@/features/editor/core/variables';
+import { useParticipatingTokenSets } from '@/features/editor/core/tokens';
 import { Braces } from '@repo/ui-kit/icons';
-import type { TokenType } from '@repo/engine/variables';
+import type { TokenType } from '@repo/engine/tokens';
 import { MAX_AUTOCOMPLETE_SUGGESTIONS } from './ValueSourceInput';
 import { filterTokens } from '@/features/editor/core/values/autocomplete/filterTokens';
 
