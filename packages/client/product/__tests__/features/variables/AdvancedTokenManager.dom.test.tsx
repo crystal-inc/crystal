@@ -11,6 +11,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { TOKEN_DOMAIN, type TokenCompositeField } from '@repo/engine/tokens';
 import { createNode, setPlainTextOnYFragment } from '@repo/engine/nodes';
+import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
+import type { SceneGraph } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { VariablesSpace } from '@/features/variables/space';
@@ -48,6 +50,23 @@ function fieldControl(scope: HTMLElement, field: TokenCompositeField) {
   return within(scope).getByLabelText(
     (text) => text.replace(/\s+/g, '').toLowerCase() === field.key.toLowerCase(),
   );
+}
+
+/**
+ * Address the OPEN dialog's composite fields by registry key.
+ *
+ * Resolves the Value group once, so a test that touches several fields does not
+ * re-query it per field — and fails loudly if the registry no longer declares
+ * the key a test names, rather than quietly finding nothing.
+ */
+async function compositeFields(type: 'typography' | 'boxShadow' | 'border') {
+  const fields = registryFields(type);
+  const group = await valueGroup();
+  return (key: string) => {
+    const field = fields.find((candidate) => candidate.key === key);
+    if (!field) throw new Error(`registry lost the ${key} ${type} field`);
+    return fieldControl(group, field);
+  };
 }
 
 function seedOneSet(doc: WorkspaceDoc) {
@@ -352,12 +371,12 @@ describe('advanced Token manager — composite value editors', () => {
     await user.click(
       screen.getByRole('button', { name: 'Add Typography token' }),
     );
-    const value = await valueGroup();
+    const field = await compositeFields('typography');
 
     const fields = registryFields('typography');
-    expect(fields.map((field) => field.key)).toContain('paragraphIndent');
-    for (const field of fields) {
-      expect(fieldControl(value, field)).toBeTruthy();
+    expect(fields.map((entry) => entry.key)).toContain('paragraphIndent');
+    for (const entry of fields) {
+      expect(field(entry.key)).toBeTruthy();
     }
   });
 
@@ -371,12 +390,12 @@ describe('advanced Token manager — composite value editors', () => {
     await user.click(
       screen.getByRole('button', { name: 'Add Box shadow token' }),
     );
-    const value = await valueGroup();
+    const field = await compositeFields('boxShadow');
 
     const fields = registryFields('boxShadow');
-    expect(fields.map((field) => field.key)).toContain('blendMode');
-    for (const field of fields) {
-      expect(fieldControl(value, field)).toBeTruthy();
+    expect(fields.map((entry) => entry.key)).toContain('blendMode');
+    for (const entry of fields) {
+      expect(field(entry.key)).toBeTruthy();
     }
   });
 
@@ -423,13 +442,7 @@ describe('advanced Token manager — composite value editors', () => {
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('type.heading');
 
-    const fields = registryFields('typography');
-    const value = await valueGroup();
-    const byKey = (key: string) => {
-      const field = fields.find((entry) => entry.key === key);
-      if (!field) throw new Error(`registry lost the ${key} typography field`);
-      return fieldControl(value, field);
-    };
+    const byKey = await compositeFields('typography');
 
     // Units have to survive: line height authored in rem, letter spacing in %.
     await user.clear(byKey('lineHeight'));
@@ -465,12 +478,7 @@ describe('advanced Token manager — composite value editors', () => {
     await user.pointer({ keys: '[MouseRight]', target: row });
     await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
     const editDialog = await screen.findByRole('dialog');
-    const editValue = await valueGroup();
-    const editField = (key: string) => {
-      const field = fields.find((entry) => entry.key === key);
-      if (!field) throw new Error(`registry lost the ${key} typography field`);
-      return fieldControl(editValue, field);
-    };
+    const editField = await compositeFields('typography');
     await user.clear(editField('fontSize'));
     await user.type(editField('fontSize'), '32');
     await user.click(within(editDialog).getByRole('button', { name: 'Save' }));
@@ -516,12 +524,9 @@ describe('advanced Token manager — composite value editors', () => {
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('type.display');
     const fields = registryFields('typography');
-    const value = await valueGroup();
-    const field = (key: string) => {
-      const entry = fields.find((candidate) => candidate.key === key);
-      if (!entry) throw new Error(`registry lost the ${key} typography field`);
-      return fieldControl(value, entry);
-    };
+    const field = await compositeFields('typography');
+    await user.clear(field('lineHeight'));
+    await user.type(field('lineHeight'), '120%');
     await user.clear(field('paragraphSpacing'));
     await user.type(field('paragraphSpacing'), '8');
     await user.clear(field('paragraphIndent'));
@@ -547,18 +552,20 @@ describe('advanced Token manager — composite value editors', () => {
       fields.map((entry) => `text:${entry.key}`).sort(),
     );
     expect(sources()).toHaveLength(9);
+    // §9: "Typography preserves line-height and letter-spacing UNITS." The
+    // percent survives materialization as a tagged unit rather than collapsing
+    // to a bare number the painter would read as pixels.
+    expect(readTextMark(page.sceneGraph, text.id, 'lineHeight')).toEqual({
+      unit: 'percent',
+      value: 120,
+    });
 
     // UPDATE the Token; the bound layer follows, still complete.
     const row = await screen.findByRole('button', { name: /^display/ });
     await user.pointer({ keys: '[MouseRight]', target: row });
     await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
     const editDialog = await screen.findByRole('dialog');
-    const editValue = await valueGroup();
-    const editField = (key: string) => {
-      const entry = fields.find((candidate) => candidate.key === key);
-      if (!entry) throw new Error(`registry lost the ${key} typography field`);
-      return fieldControl(editValue, entry);
-    };
+    const editField = await compositeFields('typography');
     await user.clear(editField('paragraphIndent'));
     await user.type(editField('paragraphIndent'), '24');
     await user.click(within(editDialog).getByRole('button', { name: 'Save' }));
@@ -574,6 +581,22 @@ describe('advanced Token manager — composite value editors', () => {
     );
   });
 });
+
+/** One materialized text mark on a node's first run. */
+function readTextMark(
+  graph: SceneGraph,
+  nodeId: string,
+  markType: string,
+): unknown {
+  const node = graph.getNode(nodeId);
+  if (!node?.components.text) throw new Error('node carries no text');
+  const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
+  const run = json.content?.[0]?.content?.[0];
+  return run?.marks?.find(
+    (mark: { type: string; attrs?: Record<string, unknown> }) =>
+      mark.type === markType,
+  )?.attrs?.value;
+}
 
 /** The persisted composite parts of `path` in the seeded Set. */
 function readParts(
