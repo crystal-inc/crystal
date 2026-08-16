@@ -29,11 +29,25 @@ import { z } from 'zod';
  * than a restatement — but the gateway rebuilds each event explicitly anyway, so the drop is visible
  * in code and not a property of a zod default.
  *
- * The three candidate payloads are `z.unknown()` because this boundary does not read them. Their
- * shapes are validated where they are used — `parseCandidateOperations` and the resource bundle
- * decoder in `@repo/workspace` — and a second opinion here could only be wrong in a way that
- * rejects a candidate the applier would have accepted.
+ * The three candidate payloads are checked for PRESENCE and nothing else, and those are two separate
+ * decisions:
+ *
+ * Their SHAPES are not second-guessed here because the applier owns them — `parseCandidateOperations`
+ * and the resource-bundle decoder in `@repo/workspace` validate them where they are used, and a
+ * second opinion at this boundary could only be wrong in a way that rejects a candidate the applier
+ * would have accepted.
+ *
+ * Their PRESENCE is this boundary's job, and requiring it does not violate the subset rule: the
+ * server guarantees all three on every `candidate`, exactly as it guarantees `candidateId` and
+ * `rootIds`, so there is no principled line that requires those two and not these three. `z.unknown()`
+ * cannot express it — verified against this repo's zod (3.25.76), an object key holding `z.unknown()`
+ * parses when the key is absent — hence `z.custom`. The test is `!== undefined` rather than
+ * `!= null`, because `null` is a legitimate payload and rejecting it would be this schema inventing
+ * a requirement about content it does not read.
  */
+const requiredOpaquePayload = () =>
+  z.custom<unknown>((value) => value !== undefined, { message: 'Required' });
+
 export const DraftViewEventSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('planned'),
@@ -47,9 +61,9 @@ export const DraftViewEventSchema = z.discriminatedUnion('kind', [
     kind: z.literal('candidate'),
     candidateId: z.string(),
     rootIds: z.array(z.string()),
-    operations: z.unknown(),
-    snapshot: z.unknown(),
-    resources: z.unknown(),
+    operations: requiredOpaquePayload(),
+    snapshot: requiredOpaquePayload(),
+    resources: requiredOpaquePayload(),
   }),
   z.object({
     kind: z.literal('failed'),
