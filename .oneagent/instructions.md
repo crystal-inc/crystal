@@ -4,15 +4,18 @@ Design tool — monorepo with pnpm workspaces + Turborepo.
 
 ## Architecture
 
-Three-layer architecture with dependency inversion:
+Four layers with dependency inversion:
 
 ```
-apps/web          — React UI + Zustand stores (orchestrator)
-    └── @repo/renderer  — render-core host, interactions, and chrome projection
-            └── @repo/engine          — pure TypeScript domain model (zero deps)
+apps/web · apps/native  — composition roots: install a ClientHost, render ProductApp
+    └── @repo/product         — the editor: React UI + Zustand stores (orchestrator)
+            └── @repo/renderer      — render-core host, interactions, chrome projection
+                    └── @repo/engine      — pure TypeScript domain model (zero deps)
 ```
 
-`@repo/engine` has zero framework dependencies. `@repo/renderer` never imports Zustand — all state flows through the `CanvasStateProvider` interface. `apps/web` provides the adapter bridging its stores to this interface.
+`@repo/engine` has zero framework dependencies. `@repo/renderer` never imports Zustand — all state flows through the `CanvasStateProvider` interface, and `@repo/product` provides the adapter bridging its stores to it.
+
+**The applications are endpoints, not the UI.** `apps/web` and `apps/native` are a handful of files each; they own browser- or Tauri-specific navigation, file saving, renderer transport and viewport policy, and nothing else. Essentially all product code — features, stores, hooks, compounds, templates — lives in `@repo/product` and is shared by both. When a change sounds like "the editor does X", it belongs in `@repo/product`; reach for an app only when the behaviour genuinely differs per platform, and then through `ClientHost` or a `.web` / `.tauri` suffixed module.
 
 ## Private submodules
 
@@ -68,8 +71,9 @@ Each package has a dedicated architecture rule (auto-generated from READMEs via 
 - `@repo/renderer architecture` (`packages-renderer-architecture.md`) — render-core host lifecycle, delta serialization, chrome projection, interactions, and readback channels
 - `@repo/paint architecture` (`packages-paint-architecture.md`) — pure TypeScript color types, style definitions (Fill, Stroke, Effect), color space conversions (RGBA, HSVA, OKLCH, hex, packed RGB), and shared paint models
 - `@repo/ui-kit architecture` (`packages-ui-kit-architecture.md`) — shared React component library, glass morphism containers, ScrubInput, color picker system (solid + gradients), framework-agnostic drag-and-drop, CSS variable theming
-- `web architecture` (`apps-web-architecture.md`) — Three-layer compound component architecture (hooks → compounds → templates), Zustand stores wrapped by core hooks, CanvasStateProvider bridge, swappable layout templates
-- `native architecture` (`apps-native-architecture.md`) — Tauri v2 shell (macOS + iOS) compositing the web editor over a native Metal `RenderHost` behind a transparent webview
+- `@repo/product architecture` (`packages-client-product-architecture.md`) — the editor product itself: features, Zustand stores wrapped by core hooks, the three-layer compound architecture (hooks → compounds → templates), the `CanvasStateProvider` bridge, and the `ClientHost` platform seam
+- `web architecture` (`apps-web-architecture.md`) — the browser composition root: installs the browser `ClientHost` and renders `ProductApp`
+- `native architecture` (`apps-native-architecture.md`) — Tauri v2 shell (macOS + iOS) compositing the shared editor over a native Metal `RenderHost` behind a transparent webview
 
 `apps/server` and `packages/ai` have NO rule here by design (see Agent config sync above) — their READMEs live in private submodules and are read in place.
 
