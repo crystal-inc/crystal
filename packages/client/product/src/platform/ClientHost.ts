@@ -42,6 +42,32 @@ export interface ToolbarGlassHost {
   clear(): Promise<void>;
 }
 
+/** A live agent subprocess, seen from the product side as a byte pipe. */
+export interface AgentProcessHandleV1 {
+  /** Write one chunk to the agent's stdin. */
+  write(bytes: Uint8Array): void;
+  /** Each stdout chunk, in order. */
+  onData(listener: (bytes: Uint8Array) => void): void;
+  /** The agent exited. `unexpected` is false when `kill` caused it. */
+  onClose(listener: (info: { unexpected: boolean }) => void): void;
+  kill(): void;
+}
+
+/**
+ * Spawning an external coding-agent CLI, for the ACP chat path.
+ *
+ * The product names an AGENT, never a command line: the host owns the mapping,
+ * so a compromised page cannot turn this into arbitrary local execution.
+ *
+ * PRESENT ONLY where the shell can start a process — the browser build omits it,
+ * and the ACP provider is offered only when it is present.
+ */
+export interface AgentProcessHost {
+  /** Agent ids this host knows how to start (e.g. `'claude-code'`). */
+  readonly supported: readonly string[];
+  spawn(agentId: string): Promise<AgentProcessHandleV1>;
+}
+
 export interface NativeRenderCoreHost extends RenderCoreHost {
   /**
    * Show or hide the native canvas layer — lifecycle, not geometry.
@@ -91,4 +117,6 @@ export interface ClientHost {
   configureViewport(document: Document): () => void;
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
+  /** Present only when the shell can spawn an external agent CLI. */
+  agentProcess?: AgentProcessHost;
 }

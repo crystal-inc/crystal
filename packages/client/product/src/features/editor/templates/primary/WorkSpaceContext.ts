@@ -1,5 +1,18 @@
-import { createContext, use, useCallback, useMemo, useState } from 'react';
+import { createContext, use, useCallback, useMemo, useRef, useState } from 'react';
 import { generateId } from '@repo/shared';
+import {
+  createAcpChatSession,
+  type AcpChatSession,
+} from '@/features/ai-agent/acpChatSession';
+
+/** The agent every chat task talks to. One provider today; a picker later. */
+const CHAT_PROVIDER_ID = 'acp:claude-code';
+
+const UNAVAILABLE_MESSAGE: Record<string, string> = {
+  'no-agent-host':
+    'AI chat runs an agent CLI on your machine, which the desktop app can do and the browser cannot. Open Glaze in the desktop app to use it.',
+  'unknown-provider': 'That chat provider is not available in this build.',
+};
 
 export interface AiChatMessage {
   readonly id: string;
@@ -122,15 +135,12 @@ export function useWorkSpaceValue({
     [tasks, view],
   );
 
-  const sendMessage = useCallback(
-    (taskId: string, content: string) => {
-      const nextContent = content.trim();
-      if (!nextContent || !tasks.some((task) => task.id === taskId)) return;
-      const message: AiChatMessage = {
-        id: `message-${generateId()}`,
-        role: 'user',
-        content: nextContent,
-      };
+  // One agent session per task, so switching tasks does not lose the agent's
+  // own conversation history.
+  const sessions = useRef(new Map<string, AcpChatSession>());
+
+  const appendMessage = useCallback(
+    (taskId: string, message: AiChatMessage) => {
       setTasks((current) =>
         current.map((task) =>
           task.id === taskId
@@ -139,7 +149,69 @@ export function useWorkSpaceValue({
         ),
       );
     },
-    [tasks],
+    [],
+  );
+
+  /** Grow the LAST message of a task — the assistant reply as it streams. */
+  const appendToLastMessage = useCallback((taskId: string, delta: string) => {
+    setTasks((current) =>
+      current.map((task) => {
+        if (task.id !== taskId) return task;
+        const last = task.messages[task.messages.length - 1];
+        if (!last || last.role !== 'assistant') return task;
+        return {
+          ...task,
+          messages: [
+            ...task.messages.slice(0, -1),
+            { ...last, content: last.content + delta },
+          ],
+        };
+      }),
+    );
+  }, []);
+
+  const sendMessage = useCallback(
+    (taskId: string, content: string) => {
+      const nextContent = content.trim();
+      if (!nextContent || !tasks.some((task) => task.id === taskId)) return;
+      appendMessage(taskId, {
+        id: `message-${generateId()}`,
+        role: 'user',
+        content: nextContent,
+      });
+
+      let session = sessions.current.get(taskId);
+      if (!session) {
+        const created = createAcpChatSession(CHAT_PROVIDER_ID);
+        if (typeof created === 'string') {
+          // Not an error the user caused, so it reads as a reply rather than a
+          // failure toast.
+          appendMessage(taskId, {
+            id: `message-${generateId()}`,
+            role: 'assistant',
+            content: UNAVAILABLE_MESSAGE[created] ?? 'AI chat is unavailable.',
+          });
+          return;
+        }
+        session = created;
+        sessions.current.set(taskId, session);
+      }
+
+      appendMessage(taskId, {
+        id: `message-${generateId()}`,
+        role: 'assistant',
+        content: '',
+      });
+      void session
+        .send(nextContent, (delta) => appendToLastMessage(taskId, delta))
+        .catch((error: unknown) => {
+          appendToLastMessage(
+            taskId,
+            `\n\n${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+    },
+    [tasks, appendMessage, appendToLastMessage],
   );
 
   return useMemo(
