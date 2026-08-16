@@ -317,6 +317,47 @@ describe('hitTest — the shape, not the box around it', () => {
     expect(hitTest(g, { x: 170, y: 12 }, worldBox(g))).toBe(behind.id);
   });
 
+  it('a click through an even-odd path’s hole reaches what is behind it', () => {
+    const ring = (points: readonly (readonly [number, number])[]) => ({
+      closed: true,
+      vertices: points.map(([x, y]) => ({
+        x: x!,
+        y: y!,
+        handleIn: null,
+        handleOut: null,
+        vertexType: 'straight' as const,
+      })),
+    });
+    const scene = (fillRule: 'nonzero' | 'evenodd') => {
+      const g = createStandaloneSceneGraph();
+      const behind = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      g.addNode(behind);
+      const holed = createNode('path', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        path: {
+          fillRule,
+          subPaths: [
+            ring([[0, 0], [100, 0], [100, 100], [0, 100]]),
+            ring([[30, 30], [70, 30], [70, 70], [30, 70]]),
+          ],
+        },
+      });
+      g.addNode(holed);
+      return { g, behind, holed };
+    };
+
+    // The SAME point on the SAME geometry: through the hole under even-odd, and
+    // on the path under nonzero, where the co-wound inner ring is not a hole.
+    const even = scene('evenodd');
+    expect(hitTest(even.g, { x: 50, y: 50 }, worldBox(even.g))).toBe(even.behind.id);
+    const non = scene('nonzero');
+    expect(hitTest(non.g, { x: 50, y: 50 }, worldBox(non.g))).toBe(non.holed.id);
+    // Between the rings the path takes the click either way.
+    expect(hitTest(even.g, { x: 10, y: 50 }, worldBox(even.g))).toBe(even.holed.id);
+  });
+
   it('a text block still selects from anywhere in its box', () => {
     const g = createStandaloneSceneGraph();
     const text = createNode('text', {
