@@ -104,6 +104,8 @@ The O(scene) collectors cache their output and invalidate only for relevant dirt
 
 `SnapGuideStore` owns transient guide state. Interaction hit testing and chrome encoding share pure geometry from `rendering/helpers/`, keeping what the user can target aligned with what render-core displays.
 
+Which element the pointer is on is the engine's answer, not the renderer's: both `hitTestGrab` (through `hitTest`) and `hitTestInstanceTree` resolve a body hit with `nodeShapeHit`, so a logical layer inside a component instance is targeted by the same contour rule as an ordinary node. The renderer owns only what surrounds that answer — the screen-space pick padding, the spatial-index candidate pre-filter, the slice outline tolerance, and the drill from a raw hit to a click target.
+
 ## Live edits and presence
 
 Gestures write preview state to presence and `LocalScene`; committed graph writes happen through explicit interaction commit paths. `PresenceModifierBridge` converts collaborative overrides, ghosts, hides, reparents, and reorders into render-core modifier data. `mergeLocalScene` exposes the same effective scene to the delta serializer.

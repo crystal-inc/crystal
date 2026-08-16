@@ -3,6 +3,7 @@ import { createStandaloneSceneGraph } from '../../src/testing';
 import { hitTest } from '../../src/scene/traversal';
 import { createNode } from '../../src/nodes/factory';
 import { setIdGenerator } from '@repo/shared';
+import { getNodeVisualBounds } from '../../src/geometry/bounds';
 import type { Bounds } from '../../src/geometry/types';
 
 let counter = 0;
@@ -215,6 +216,138 @@ describe('hitTest — candidateIds filtering', () => {
     g.addNode(rect);
 
     expect(hitTest(g, { x: 50, y: 50 }, bounds(g), 0, undefined, new Set())).toBeNull();
+  });
+
+  it('never asks a non-candidate for its contour', () => {
+    const g = createStandaloneSceneGraph();
+    const path = createNode('path', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      path: {
+        fillRule: 'nonzero',
+        subPaths: [
+          {
+            closed: true,
+            vertices: [[0, 0], [100, 0], [100, 100], [0, 100]].map(([x, y]) => ({
+              x: x!,
+              y: y!,
+              handleIn: null,
+              handleOut: null,
+              vertexType: 'straight' as const,
+            })),
+          },
+        ],
+      },
+    });
+    g.addNode(path);
+
+    // A graph that counts every read of the node's contour. `hitTest` reaches
+    // the graph through these three verbs and no others.
+    let contourReads = 0;
+    const watched = {
+      getRootIds: () => g.getRootIds(),
+      getChildIds: (parentId: string | null) => g.getChildIds(parentId),
+      getNode: (nodeId: string) => {
+        const node = g.getNode(nodeId);
+        if (node === undefined || nodeId !== path.id) return node;
+        return {
+          ...node,
+          components: {
+            ...node.components,
+            get path() {
+              contourReads++;
+              return node.components.path;
+            },
+          },
+        };
+      },
+    } as unknown as ReturnType<typeof createStandaloneSceneGraph>;
+
+    // (50,50) is squarely on the path — but it is not a candidate, so nothing
+    // about its shape is ever computed.
+    expect(hitTest(watched, { x: 50, y: 50 }, bounds(g), 0, undefined, new Set())).toBeNull();
+    expect(contourReads).toBe(0);
+
+    // Named as a candidate, the same point resolves — through the contour.
+    expect(
+      hitTest(watched, { x: 50, y: 50 }, bounds(g), 0, undefined, new Set([path.id])),
+    ).toBe(path.id);
+    expect(contourReads).toBeGreaterThan(0);
+  });
+});
+
+describe('hitTest — the shape, not the box around it', () => {
+  function worldBox(g: ReturnType<typeof createStandaloneSceneGraph>) {
+    return (id: string): Bounds => getNodeVisualBounds(g, id);
+  }
+
+  it('a click beside a rotated rectangle reaches what is behind it', () => {
+    const g = createStandaloneSceneGraph();
+    const behind = createNode('rect', {
+      transform: { x: -100, y: -100, width: 400, height: 400, rotation: 0 },
+    });
+    g.addNode(behind);
+    const turned = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 45 },
+    });
+    g.addNode(turned);
+
+    // The turned square's own centre is on it.
+    expect(hitTest(g, { x: 50, y: 50 }, worldBox(g))).toBe(turned.id);
+    // Its turned corner reaches past the unturned box, and is on it too.
+    expect(hitTest(g, { x: 50, y: -15 }, worldBox(g))).toBe(turned.id);
+    // The corner of its bounding box is empty: the click lands on what is behind.
+    expect(hitTest(g, { x: 5, y: 5 }, worldBox(g))).toBe(behind.id);
+    expect(hitTest(g, { x: 95, y: 95 }, worldBox(g))).toBe(behind.id);
+  });
+
+  it('a click in the notch between a star’s arms reaches what is behind it', () => {
+    const g = createStandaloneSceneGraph();
+    const behind = createNode('rect', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    g.addNode(behind);
+    const star = createNode('star', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    g.addNode(star);
+
+    expect(hitTest(g, { x: 100, y: 100 }, worldBox(g))).toBe(star.id);
+    // Beside the topmost arm, well inside the star's box, the star is not there.
+    expect(hitTest(g, { x: 30, y: 12 }, worldBox(g))).toBe(behind.id);
+    expect(hitTest(g, { x: 170, y: 12 }, worldBox(g))).toBe(behind.id);
+  });
+
+  it('a text block still selects from anywhere in its box', () => {
+    const g = createStandaloneSceneGraph();
+    const text = createNode('text', {
+      transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+    });
+    g.addNode(text);
+
+    // Nothing is drawn at (99, 39) — it is between the letters and the corner —
+    // and it still selects the block.
+    expect(hitTest(g, { x: 99, y: 39 }, worldBox(g))).toBe(text.id);
+    expect(hitTest(g, { x: 50, y: 20 }, worldBox(g))).toBe(text.id);
+    expect(hitTest(g, { x: 101, y: 20 }, worldBox(g))).toBeNull();
+  });
+
+  it('keeps the caller’s widened box as a grab affordance OUTSIDE the shape', () => {
+    const g = createStandaloneSceneGraph();
+    const turned = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 45 },
+    });
+    g.addNode(turned);
+
+    const widened = (id: string): Bounds => {
+      const b = getNodeVisualBounds(g, id);
+      return { x: b.x - 60, y: b.y - 60, width: b.width + 120, height: b.height + 120 };
+    };
+    // Clear of the turned square's own reach (which stops at y ≈ -20.7), and
+    // still granted, because the caller widened the box that far and the pick
+    // padding is not this change's to remove.
+    expect(hitTest(g, { x: 50, y: -50 }, widened)).toBe(turned.id);
+    // But INSIDE the shape's own reach the shape decides, however wide the box.
+    expect(hitTest(g, { x: 5, y: 5 }, widened)).toBeNull();
   });
 });
 

@@ -57,6 +57,57 @@ describe('hitTestGrab — GRAB_HIT_PADDING widens the hit region', () => {
   });
 });
 
+describe('hitTestGrab — an element is grabbed where it is drawn', () => {
+  function turned(rotation: number, width: number, height: number) {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('rect', { transform: { x: 0, y: 0, width, height, rotation } }),
+      id: 'a',
+    });
+    const spatialIndex = new SpatialIndex();
+    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+    return { graph, spatialIndex };
+  }
+
+  it('grabs a turned element far outside the box it would occupy unturned', () => {
+    // A 400×20 bar turned 45°: its own far end sits ~64 units below the box the
+    // bar occupies unturned — many times the pick padding — and the pointer is
+    // squarely ON the bar there.
+    const { graph, spatialIndex } = turned(45, 400, 20);
+    expect(hitTestGrab(graph, { x: 133, y: -64 }, vp1, spatialIndex, none)).toBe('a');
+  });
+
+  it('still grabs a hairline from the padding beside it', () => {
+    // A line is one unit tall and carries a 1-unit centred stroke, so the shape
+    // it draws is half a unit either side of it. The pick padding is what makes
+    // it grabbable at all, and it must survive this change.
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('line', { transform: { x: 0, y: 50, width: 200, height: 1, rotation: 0 } }),
+      id: 'a',
+    });
+    const spatialIndex = new SpatialIndex();
+    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+
+    expect(hitTestGrab(graph, { x: 100, y: 50.5 }, vp1, spatialIndex, none)).toBe('a');
+    expect(
+      hitTestGrab(graph, { x: 100, y: 51 + (GRAB_HIT_PADDING - 1) }, vp1, spatialIndex, none),
+    ).toBe('a');
+    expect(
+      hitTestGrab(graph, { x: 100, y: 51 + (GRAB_HIT_PADDING + 2) }, vp1, spatialIndex, none),
+    ).toBeNull();
+  });
+
+  it('grabs nothing in the empty corner of a turned element’s bounding box', () => {
+    const { graph, spatialIndex } = turned(45, 100, 100);
+    // Dead centre of the turned square.
+    expect(hitTestGrab(graph, { x: 50, y: 50 }, vp1, spatialIndex, none)).toBe('a');
+    // Inside its bounding box, well clear of the square itself and of the pad.
+    expect(hitTestGrab(graph, { x: 5, y: 5 }, vp1, spatialIndex, none)).toBeNull();
+    expect(hitTestGrab(graph, { x: 95, y: 95 }, vp1, spatialIndex, none)).toBeNull();
+  });
+});
+
 describe('hitTestGrab — the NEAREST element wins where two paddings overlap', () => {
   // A on the left (right edge x=100), B on the right (left edge x=106): a 6-unit
   // gap, narrower than 2×GRAB_HIT_PADDING, so both haloes cover the middle. B is

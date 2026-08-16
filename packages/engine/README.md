@@ -62,6 +62,8 @@ src/
 │   ├── keys.ts                — Y.Map key constants (sys:*, transform:*, fills, …)
 │   ├── componentHelpers.ts    — resolveChildrenIds, deepCloneSubtree, …
 │   ├── hierarchy.ts           — findFrameAtPoint, findDropTargetContainer, resolveDropPoint
+│   ├── shapeHit.ts            — nodeShapeHit: a world point against the shape a
+│   │                              node DRAWS (contour + stroke band), not its box
 │   └── traversal.ts           — hitTest
 ├── variables/             — VariableStore + types + resolver + serialization
 │   ├── VariableStore.ts       — CRDT-backed variable store
@@ -560,7 +562,9 @@ getNodeStrokeOutset(node); // max world-units strokes extend outside transform b
 //   inside→0, center→width/2, outside→width
 getEffectPadding(node); // max world-units visible effects extend outside box
 //   per effect: radius + spread + max(|offset.x|, |offset.y|)
-getNodeVisualBounds(graph, id); // world bounds expanded by stroke outset; use for hit-test / selection
+getNodeVisualBounds(graph, id); // world bounds expanded by stroke outset; selection
+//   and grab affordance. NOT the hit region — `nodeShapeHit` answers that.
+boundsContainPoint(bounds, point); // point in an axis-aligned box, edges included
 getNodeWorldCorners(graph, id); // committed local corners mapped by the full world affine
 getNodeRotatedVisualBounds(graph, id); // full-affine world AABB + stroke outset + effect padding
 computeCombinedBounds(graph, ids); // AABB of a selection
@@ -934,13 +938,50 @@ than a measurement.
 
 ## Traversal (`@repo/engine/scene`)
 
+A hit is answered by the SHAPE, not by the box around it. `nodeShapeHit(node,
+worldAffine, worldPoint)` in `scene/shapeHit.ts` is the one place that answers
+it, and both the concrete graph (`hitTest`) and the logical layers inside a
+component instance (the renderer's `hitTestInstanceTree`) go through it, so
+"where is this element?" has one answer wherever it is asked.
+
+The region a node claims is its contour's INTERIOR under its fill rule, plus the
+band its visible strokes paint OUTSIDE that contour:
+
+- the contour comes from `nodeToSubPaths` and nowhere else, so corner radii,
+  smoothing, a star's arms, an ellipse and an authored path are all the same
+  question;
+- it is tested through the node's full world affine, so rotation, skew and
+  mirroring are exact rather than approximated by an axis-aligned box;
+- a compound path's inner ring is a HOLE and a click passes through it — under
+  `evenodd` whichever way it is wound, under `nonzero` when it is wound back;
+- an open subpath is CLOSED for the interior test (it is filled as if it were)
+  but its implied closing edge carries no stroke, because none is drawn there;
+- PAINT IS NOT CONSULTED. A rectangle with no fill, or a fully transparent one,
+  is exactly as clickable as an opaque one;
+- EFFECTS ARE NOT PART OF IT. `getNodeStrokeOutset` widens the region;
+  `getEffectPadding` deliberately does not, so a shadow or a blur never makes an
+  element bigger to point at.
+
+`nodeShapeHit` returns `null` for a node that draws no contour of its own, and
+the caller keeps the box rule it always had: TEXT selects from anywhere in its
+box including the gaps between letters, a GROUP is reached through its children,
+a SLICE keeps its outline-only rule, and an INSTANCE is answered by the layers
+resolved inside it rather than by its own frame.
+
 ```ts
 hitTest(graph, worldPoint, getWorldBounds, sliceOutlineTolerance?, fullHitIds?, candidateIds?)
-  // depth-first; respects isInertContainer. When candidateIds is supplied, the
-  // per-node bounds-containment work is skipped for non-candidates (sub-linear
-  // hit-test — feed the spatial index's hit at the point). Recursion is UNCHANGED:
-  // children of a non-candidate frame are still visited (a child can lie outside
-  // its parent's AABB). Behavior is identical when omitted.
+  // depth-first; respects isInertContainer. When candidateIds is supplied, ALL
+  // per-node work — the bounds read AND the contour solve — is skipped for
+  // non-candidates (sub-linear hit-test — feed the spatial index's hit at the
+  // point). Recursion is UNCHANGED: children of a non-candidate frame are still
+  // visited (a child can lie outside its parent's AABB).
+  //
+  // `getWorldBounds` is the caller's GRAB AFFORDANCE and may be widened (the
+  // renderer's screen-space pick padding does exactly that). Where a node draws
+  // a contour the shape has already answered for everywhere the shape reaches,
+  // so a widened box only still grants a hit OUTSIDE that reach; where a node
+  // draws none, the box is the whole rule. Turning that outer ring into a real
+  // distance to the contour is a separate change.
 findFrameAtPoint(graph, worldX, worldY)
 findDropTargetContainer(graph, bounds, excludeIds, threshold)  // any acceptsChildren node (frame or section)
 resolveComponentHitTarget(graph, nodeId)      // bubble up hits to the nearest variant
@@ -1015,6 +1056,15 @@ Auto-layout on a frame: stacked direction, padding, gap, alignment. `resolveAuto
 ## Paths (`@repo/engine/paths`)
 
 Bezier paths with boolean operations (union, difference, intersect, exclude), curve smoothing, and conversions between point arrays and SVG-like representations. Used by pen/pencil tools and any shape whose geometry needs direct bezier editing.
+
+`subPathsContainPoint(subPaths, point, fillRule, outset?)` in `hitGeometry.ts` is
+the point-in-contour primitive `nodeShapeHit` is built on — pure subpath maths,
+no node and no graph. The interior is SOLVED rather than sampled: each cubic is
+split at its y-extrema and the resulting monotone pieces are bisected, so the
+boundary is resolved to floating-point precision and no chord cuts a corner.
+Only the stroke band flattens, and to a tolerance derived from `outset` itself,
+so its error stays a fixed small fraction of the reach being measured instead of
+a fixed distance on the canvas.
 
 ## Snapping (`@repo/engine/snapping`)
 
