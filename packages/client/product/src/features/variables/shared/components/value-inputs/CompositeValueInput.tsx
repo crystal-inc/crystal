@@ -21,7 +21,7 @@ interface CompositeValueInputProps {
  * Which fields exist, which control authors each of them and whether the value
  * carries one entry or a list all come from `TokenTypeSummary.value`, so
  * Typography, Border and Box Shadow are one editor rather than three
- * hand-maintained field lists that can each drift from §9 separately. Nothing
+ * hand-maintained field lists that can each lose a declared part separately. Nothing
  * here knows the name of a composite type.
  */
 export function CompositeValueInput({
@@ -123,7 +123,7 @@ function EntryFields({
           {...(labelWidth ? { labelWidth } : {})}
           onChange={(source) => {
             const next = { ...entry };
-            // §9: a part the author left empty is ABSENT, not empty — an
+            // A part the author left empty is ABSENT, not empty — an
             // optional field cleared to nothing must not persist a phantom.
             if (source === '' && !field.required) delete next[field.key];
             else next[field.key] = source;

@@ -1,5 +1,6 @@
 /**
- * The ADVANCED Token manager — the docked workbench §10.5 keeps.
+ * `VariablesSpace` — the docked workbench that IS the advanced Token manager,
+ * and the product's one advanced Tokens surface.
  *
  * Its contract is not "a second panel": it is the SAME registry catalog, the
  * SAME Store commands and the SAME value editors as the basic panel, wearing
@@ -131,8 +132,7 @@ function renderManager(setup: (doc: WorkspaceDoc) => void = seedOneSet) {
 
 describe('advanced Token manager — the shared registry catalog', () => {
   /**
-   * §10.5: the advanced manager "consumes the same registry … as the basic
-   * panel". Both surfaces derive their groups from `TOKEN_DOMAIN.types`, so
+   * The advanced manager consumes the same REGISTRY as the basic panel. Both surfaces derive their groups from `TOKEN_DOMAIN.types`, so
    * neither can hand-maintain a second list or a second order without this
    * failing — and an exact equality also proves no general/amateur bucket
    * ("Combination", "Option", …) survives on this surface.
@@ -161,7 +161,7 @@ describe('advanced Token manager — the shared registry catalog', () => {
   });
 
   /**
-   * §10.5 leaves ONE basic and ONE advanced surface. CRY-102 moved the basic
+   * There is one basic and one advanced surface. CRY-102 moved the basic
    * panel's copy to the Token vocabulary and deliberately left the manager's to
    * this ticket, so until now the nav read "Variables", the panel it opened read
    * "Tokens", and the advanced surface read "Variables" again — one product
@@ -180,7 +180,7 @@ describe('advanced Token manager — the shared registry catalog', () => {
 
 describe('advanced Token manager — Token Set commands', () => {
   /**
-   * §10.4: "Both surfaces operate on the same TokenStore commands." Set
+   * Both surfaces operate on the same Store commands. Set
    * duplicate had no command, so this surface cloned the record inline and
    * kept every Token's LIVE identity — which the Store rejects, so duplicating
    * any non-empty Set produced a toast and nothing else.
@@ -217,9 +217,8 @@ describe('advanced Token manager — Token Set commands', () => {
 
 describe('advanced Token manager — Set status, Themes and apply', () => {
   /**
-   * §10.2: "The same status semantics and actions are available in the basic
-   * panel and advanced manager", and "manually changing any Set status clears
-   * active Themes". The status control here reads and writes canonical Theme
+   * The same status semantics and actions are available on both surfaces, and
+   * manually changing any Set status clears the active Themes. The status control here reads and writes canonical Theme
    * resolution — no local status state, no second precedence rule.
    */
   it('clears the active Theme when a Set status is changed by hand', async () => {
@@ -238,7 +237,7 @@ describe('advanced Token manager — Set status, Themes and apply', () => {
   });
 
   /**
-   * §10.2: a status change "propagates affected bindings" — which is the half
+   * A status change also PROPAGATES affected bindings — which is the half
    * only the canonical Workspace command performs. Two Sets define the same
    * path; disabling the later one has to hand the path back to the earlier one
    * AND re-materialize every layer bound to it, in the same action.
@@ -303,7 +302,7 @@ describe('advanced Token manager — Set status, Themes and apply', () => {
   });
 
   /**
-   * §10.3: selecting a Theme replaces only the active Theme in its group and
+   * Selecting a Theme replaces only the active Theme in its group and
    * updates the effective Set statuses. The manager's own header drives it.
    */
   it('selects a Theme from its header, through the canonical command', async () => {
@@ -323,7 +322,7 @@ describe('advanced Token manager — Set status, Themes and apply', () => {
   });
 
   /**
-   * §10.4/§7: applying a Token from a row writes a canonical Property source
+   * Applying a Token from a row writes a canonical Property source
    * and the materialized value — the same command the basic panel drives.
    */
   it('applies a Token to the canvas selection from a Token row', async () => {
@@ -364,8 +363,9 @@ describe('advanced Token manager — Set status, Themes and apply', () => {
 
 describe('advanced Token manager — composite value editors', () => {
   /**
-   * §9: "Typography preserves line-height and letter-spacing units and includes
-   * every supported optional part, INCLUDING PARAGRAPH INDENT."
+   * A composite Token keeps every part it declares: Typography preserves its
+   * line-height and letter-spacing units and includes every supported optional
+   * part, PARAGRAPH INDENT among them.
    *
    * The registry declares nine typography fields; the editor is composed from
    * that schema, so all nine are authorable. A hand-maintained field list drops
@@ -387,8 +387,8 @@ describe('advanced Token manager — composite value editors', () => {
   });
 
   /**
-   * §9: "Box Shadow applies shadow type, color, x, y, blur, spread, OPTIONAL
-   * BLEND MODE, and all entries of a multi-shadow value."
+   * Box Shadow applies shadow type, colour, x, y, blur, spread, its OPTIONAL
+   * BLEND MODE, and all entries of a multi-shadow value.
    */
   it('offers every box shadow field the registry declares', async () => {
     const { user } = await renderManager();
@@ -406,7 +406,7 @@ describe('advanced Token manager — composite value editors', () => {
   });
 
   /**
-   * §9: "Missing optional parts do not create phantom bindings." An untouched
+   * Missing optional parts must create no phantom bindings. An untouched
    * optional field — including an enumerated one whose control necessarily
    * shows some option — must not be persisted.
    */
@@ -465,7 +465,7 @@ describe('advanced Token manager — composite value editors', () => {
   });
 
   /**
-   * §9: Box Shadow applies "all entries of a MULTI-SHADOW value". The registry
+   * Box Shadow applies all entries of a MULTI-SHADOW value. The registry
    * declares its cardinality as `one-or-many`, so the editor grows and shrinks
    * the list rather than the type name deciding it.
    */
@@ -505,7 +505,7 @@ describe('advanced Token manager — composite value editors', () => {
   });
 
   /**
-   * The composite SMOKE §10.5/§9 asks for: author a COMPLETE Typography Token
+   * The composite smoke this ticket asks for: author a COMPLETE Typography Token
    * on the advanced surface, then UPDATE it, and prove neither write loses a
    * part — optional parts and units included.
    */
@@ -576,11 +576,11 @@ describe('advanced Token manager — composite value editors', () => {
     });
   });
   /**
-   * The composite SMOKE §10.5 asks for, on the surface it names: APPLY a
+   * The composite smoke, on the surface the ticket names: APPLY a
    * complete Typography Token to a layer, then UPDATE the Token, and prove
    * every declared part survives both writes.
    *
-   * §9 fans Typography out to nine Property legs. Before the value editor was
+   * Typography fans out to nine Property legs. Before the value editor was
    * composed from the registry only five of them were authorable, so a
    * "complete" apply was not expressible from this surface at all.
    */
@@ -629,7 +629,7 @@ describe('advanced Token manager — composite value editors', () => {
       fields.map((entry) => `text:${entry.key}`).sort(),
     );
     expect(sources()).toHaveLength(9);
-    // §9: "Typography preserves line-height and letter-spacing UNITS." The
+    // Typography preserves line-height and letter-spacing UNITS: the
     // percent survives materialization as a tagged unit rather than collapsing
     // to a bare number the painter would read as pixels.
     expect(readTextMark(page.sceneGraph, text.id, 'lineHeight')).toEqual({

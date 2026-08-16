@@ -10,7 +10,7 @@
  * consumer routes the point through Floating UI, whose offset/flip/shift/size
  * middleware clamps it, and more cleverly than a hard clamp could. A hard
  * viewport clamp lived here for the one modal that positioned itself at the raw
- * point — the floating Token manager — and was removed with it (§10.5).
+ * point — the floating Token manager — and was removed with it.
  */
 
 /** Min gap kept between a trigger-anchored modal and the viewport edge, and the

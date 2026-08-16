@@ -1,11 +1,11 @@
 /**
- * §10.5 leaves ONE advanced surface. The workbench used to be hosted two ways —
+ * There is ONE advanced surface. The workbench used to be hosted two ways —
  * docked, and inside a floating draggable Dialog — and carried a `variant` seam
  * plus a `toolbarEnd` slot so each host could supply its own chrome.
  *
  * Deleting the floating host does not by itself delete that seam, and a
- * callerless `'dialog'` branch is exactly the "partially independent
- * implementation" §10.5 removes: it reads as a supported configuration. This
+ * callerless `'dialog'` branch is a second, partially independent
+ * implementation of a surface meant to be singular: it reads as supported. This
  * pins that the workbench has one shape, at compile time — which is the only
  * place the claim is expressible.
  */

@@ -1,6 +1,6 @@
 /**
- * Integration tests for the dot-folder row context menu in the ADVANCED Token
- * manager — right-click on a folder row exposes Rename / Duplicate / Delete.
+ * Integration tests for the dot-folder row context menu in `VariablesSpace`,
+ * the advanced Token manager — right-click on a folder row exposes Rename / Duplicate / Delete.
  * Rename swaps the folder label for an inline editable input (mirrors
  * `SetRow.tsx`'s in-place rename UX).
  */
@@ -186,7 +186,7 @@ describe('advanced Token manager — Token row context menu', () => {
     const deleteItem = await screen.findByRole('menuitem', { name: /Delete Token/ });
     expect(deleteItem).toBeTruthy();
 
-    // Spec §10.4/§10.5: both surfaces drive the SAME Token commands.
+    // Both surfaces drive the SAME Token commands.
     expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toBeTruthy();
     // Move-between-Sets needs somewhere to go; this document has one Set, so
     // the submenu is correctly absent rather than empty.

@@ -139,8 +139,8 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
 }
 
 /** Inner component — only mounts after the doc is ready. The advanced Token
- *  manager is the DOCKED workbench rendered inside the workspace panel below
- *  (§10.5), so nothing floating is mounted here. */
+ *  manager is the DOCKED workbench rendered inside the workspace panel below,
+ *  so nothing floating is mounted here. */
 function PrimaryEditor({ back, forward }: NavigationActions) {
   return (
     <PrimaryNavProvider>

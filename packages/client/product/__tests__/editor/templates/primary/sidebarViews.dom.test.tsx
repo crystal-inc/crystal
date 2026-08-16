@@ -2,7 +2,7 @@
  * The left panel's view registry — specifically, where the Tokens panel's
  * "Open in manager" control leads.
  *
- * §10.5 keeps ONE advanced surface: the docked workbench. The pop-out used to
+ * There is ONE advanced surface: the docked workbench. The pop-out used to
  * open a second, floating copy of the same workbench, so the product carried
  * two partially independent routes to it. These cases pin that the pop-out now
  * opens the docked one and that no floating manager remains.
