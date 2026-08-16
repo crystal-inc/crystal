@@ -1,8 +1,8 @@
-import type { SetStatus, VariableCollection, VariableMode } from './types';
+import type { TokenSetStatus, VariableCollection, VariableMode } from './types';
 
-const STATUS_PRIORITY: Readonly<Record<SetStatus, number>> = {
+const STATUS_PRIORITY: Readonly<Record<TokenSetStatus, number>> = {
   disabled: 0,
-  source: 1,
+  'reference-only': 1,
   enabled: 2,
 };
 
@@ -15,11 +15,11 @@ export function deriveActiveThemeSetStatuses(
   activeThemes: Iterable<readonly [string, string]>,
   getTheme: (themeId: string) => VariableMode | undefined,
   getGroup: (groupId: string) => VariableCollection | undefined,
-): ReadonlyMap<string, SetStatus> | null {
+): ReadonlyMap<string, TokenSetStatus> | null {
   const activeThemeEntries = [...activeThemes];
   if (activeThemeEntries.length === 0) return null;
 
-  const statuses = new Map<string, SetStatus>();
+  const statuses = new Map<string, TokenSetStatus>();
   for (const setId of setIds) statuses.set(setId, 'disabled');
   for (const [groupId, themeId] of activeThemeEntries) {
     const group = getGroup(groupId);

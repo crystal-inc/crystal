@@ -37,7 +37,7 @@ function createStore(previews: VariablePreviewStore) {
     { previewStore: previews },
   );
   store.addSet({ id: 'set', name: 'Tokens', variables: {} });
-  store.setSetStatus('set', 'enabled');
+  store.setTokenSetStatus('set', 'enabled');
   return { doc, store };
 }
 
@@ -163,7 +163,7 @@ describe('VariablePreviewStore', () => {
     const b = variableId('b');
     store.setVariable('set', base, numberVariable(base, 'a', '1'));
     store.addSet({ id: 'override', name: 'Override', variables: {} });
-    store.setSetStatus('override', 'enabled');
+    store.setTokenSetStatus('override', 'enabled');
     store.setVariable('override', a, {
       ...numberVariable(a, 'a', '2'),
       setId: 'override',

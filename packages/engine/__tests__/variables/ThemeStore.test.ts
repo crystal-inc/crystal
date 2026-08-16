@@ -209,7 +209,7 @@ describe('ThemeStore', () => {
 
     activeModes.set('density', 'dark');
 
-    expect(variables.getSetStatus('set')).toBe('disabled');
+    expect(variables.getTokenSetStatus('set')).toBe('disabled');
     expect(variables.getResolutionSnapshot().enabledPaths.size).toBe(0);
   });
 

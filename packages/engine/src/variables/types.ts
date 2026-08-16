@@ -598,7 +598,7 @@ export type VariableIdentityPolicy = 'preserve' | 'remap';
 
 export interface ModeSetConfig {
   readonly setId: string;
-  readonly status: 'enabled' | 'source' | 'disabled';
+  readonly status: TokenSetStatus;
 }
 
 export interface VariableMode {
@@ -616,9 +616,12 @@ export interface VariableCollection {
 
 // --- Set status ---
 
-export type SetStatus = 'enabled' | 'source' | 'disabled';
-
-/** Canonical public Token Set vocabulary; `source` remains storage-only. */
+/**
+ * A Token Set's participation in resolution. `reference-only` means the Set's
+ * Tokens can be referenced by other Tokens but are not offered to Properties.
+ * One vocabulary — the persisted spelling and the runtime spelling are the
+ * same string, so no encode/decode pair sits between them.
+ */
 export type TokenSetStatus = 'enabled' | 'reference-only' | 'disabled';
 
 // --- Runtime helpers (moved to helpers.ts) ---
@@ -637,6 +640,6 @@ export interface VariableImportPlan {
   readonly modes: readonly VariableMode[];
   readonly collections: readonly VariableCollection[];
   readonly activeModes: ReadonlyMap<string, string>;
-  readonly setStatuses: ReadonlyMap<string, SetStatus>;
+  readonly setStatuses: ReadonlyMap<string, TokenSetStatus>;
   readonly baseFontSize: number;
 }

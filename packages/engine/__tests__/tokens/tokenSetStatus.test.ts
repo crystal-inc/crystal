@@ -10,6 +10,6 @@ describe('Token Set status', () => {
     store.setTokenSetStatus('primitives', 'reference-only');
 
     expect(store.getTokenSetStatus('primitives')).toBe('reference-only');
-    expect(store.getSetStatus('primitives')).toBe('source');
+    expect(store.getTokenSetStatus('primitives')).toBe('reference-only');
   });
 });

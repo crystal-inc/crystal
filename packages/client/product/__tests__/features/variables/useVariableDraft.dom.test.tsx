@@ -199,7 +199,7 @@ describe('useVariableDraft', () => {
   it('previews edit values in memory and releases the owner when the draft unmounts', async () => {
     const brandId = parseVariableId('var-live-draft');
     const { doc, wrapper } = await setup((workspace) => {
-      workspace.variableStore.setSetStatus(SET_ID, 'enabled');
+      workspace.variableStore.setTokenSetStatus(SET_ID, 'enabled');
       setTestVariable(workspace.variableStore, SET_ID, 'brand', {
         id: brandId,
         name: 'brand',

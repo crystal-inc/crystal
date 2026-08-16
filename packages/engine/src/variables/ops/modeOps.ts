@@ -25,16 +25,6 @@ import { transact } from '../../crdt/transact';
 import type { NameOwnershipIndex } from '../NameOwnershipIndex';
 import type { VariableStoreInternals } from '../variableStoreInternals';
 
-/**
- * Compatibility no-op retained until the legacy mode API is removed in CRY-105.
- * Effective Theme capability union is derived at the resolution boundary.
- */
-export function applySetStatusesFromActiveModes(internals: VariableStoreInternals): void {
-  // Effective Theme statuses are derived at read time. The persisted map is
-  // the manual fallback and must survive selecting/unselecting Themes.
-  void internals;
-}
-
 export function findCollectionNameConflict(
   ownershipIndex: NameOwnershipIndex,
   name: string,

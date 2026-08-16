@@ -1,11 +1,11 @@
-import type { ModeSetConfig } from '@repo/engine/variables';
+import type { TokenSetStatus } from '@repo/engine/variables';
 
-/** Cycle order for mode set status toggles. */
-export const STATUS_CYCLE: ModeSetConfig['status'][] = ['enabled', 'source', 'disabled'];
+/** Cycle order for Token Set status toggles. */
+export const STATUS_CYCLE: TokenSetStatus[] = ['enabled', 'reference-only', 'disabled'];
 
-/** Icon glyphs for each mode set status. */
-export const STATUS_ICON: Record<ModeSetConfig['status'], string> = {
+/** Icon glyphs for each Token Set status. */
+export const STATUS_ICON: Record<TokenSetStatus, string> = {
   enabled: '\u2611',
-  source: '\u25CB',
+  'reference-only': '\u25CB',
   disabled: '\u2610',
 };

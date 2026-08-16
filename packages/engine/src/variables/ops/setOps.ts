@@ -15,7 +15,7 @@ import {
   validateSetName,
   validateVariablePath,
 } from '../validation';
-import type { SetStatus, Variable, VariableId, VariableSet } from '../types';
+import type { TokenSetStatus, Variable, VariableId, VariableSet } from '../types';
 import { VariableSetPreparationError } from '../types';
 import type {
   NameConflictFailure,
@@ -39,7 +39,6 @@ import {
 } from '../keys';
 import {
   buildVariableYMap,
-  encodePersistedSetStatus,
   encodeTokenSetStatuses,
   writeSetStatuses,
 } from '../setState';
@@ -47,11 +46,11 @@ import {
   preparePersistedVariableRecord,
   type PreparedPersistedVariableRecord,
 } from '../persistedVariable';
-import { isSetStatus } from '../preparedEntities';
+import { isTokenSetStatus } from '../preparedEntities';
 import { transact } from '../../crdt/transact';
 import type { NameOwnershipIndex } from '../NameOwnershipIndex';
 import type { VariableStoreInternals } from '../variableStoreInternals';
-import { getSetStatus, getVariableLocation } from '../queries';
+import { getTokenSetStatus, getVariableLocation } from '../queries';
 
 export function lastSetIndex(ySets: Y.Map<Y.Map<unknown>>): string | null {
   const entries = sortedEntriesBySysIndex(ySets);
@@ -79,14 +78,14 @@ export interface AddSetOptions {
   /**
    * The new Set's manual status fallback, seeded as part of creating it.
    *
-   * Deliberately only available AT CREATION. `setSetStatus` clears every active
+   * Deliberately only available AT CREATION. `setSetStatus``setTokenSetStatus` clears every active
    * Theme, because asserting a manual status is exactly the act of saying the
    * document no longer derives statuses from a Theme — so a general
    * "set the status without clearing" would be a way to bypass that rule on an
    * existing Set. A Set being CREATED has no status to override and is in no
    * Theme, so seeding its fallback asserts nothing and clears nothing.
    */
-  readonly status?: SetStatus;
+  readonly status?: TokenSetStatus;
 }
 
 export function addSet(
@@ -153,10 +152,7 @@ export function addSet(
   transact(internals.ydoc, internals.origin, () => {
     internals.ySets.set(set.id, yMap);
     if (options.status !== undefined) {
-      internals.ySetStatuses.set(
-        set.id,
-        encodePersistedSetStatus(options.status),
-      );
+      internals.ySetStatuses.set(set.id, options.status);
     }
   });
   return freezeResult({ ok: true, setId: set.id });
@@ -240,13 +236,13 @@ export function reorderSets(
   return freezeResult({ ok: true });
 }
 
-export function setSetStatus(
+export function setTokenSetStatus(
   internals: VariableStoreInternals,
   id: string,
-  status: SetStatus,
+  status: TokenSetStatus,
 ): void {
   assertValidIdentityString(id, 'setStatuses.setId');
-  if (!isSetStatus(status)) {
+  if (!isTokenSetStatus(status)) {
     throw new VariableDataValidationError({
       reason: 'InvalidRelation',
       field: 'setStatuses.status',
@@ -258,9 +254,9 @@ export function setSetStatus(
   // mode selections (since we no longer derive statuses from a mode), and
   // write statuses back with the override applied.
   transact(internals.ydoc, internals.origin, () => {
-    const statuses = new Map<string, SetStatus>();
+    const statuses = new Map<string, TokenSetStatus>();
     for (const sid of internals.setStates.keys()) {
-      statuses.set(sid, getSetStatus(internals, sid));
+      statuses.set(sid, getTokenSetStatus(internals, sid));
     }
     statuses.set(id, status);
     internals.yActiveModes.clear();

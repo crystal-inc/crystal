@@ -150,10 +150,10 @@ describe("createWorkspaceFromNativeSnapshot", () => {
       "brand",
       "base",
     ]);
-    expect(hydrated.workspace.variableStore.getManualSetStatus("base")).toBe(
-      "source",
+    expect(hydrated.workspace.variableStore.getManualTokenSetStatus("base")).toBe(
+      "reference-only",
     );
-    expect(hydrated.workspace.variableStore.getManualSetStatus("brand")).toBe(
+    expect(hydrated.workspace.variableStore.getManualTokenSetStatus("brand")).toBe(
       "disabled",
     );
     await hydrated.dispose();

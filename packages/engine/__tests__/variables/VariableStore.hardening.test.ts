@@ -12,7 +12,7 @@ import {
   VAR_TYPE,
   VAR_VALUE,
 } from '../../src/variables/keys';
-import { type ModeSetConfig, type VariableId } from '../../src/variables/types';
+import { type ModeSetConfig, type TokenSetStatus, type VariableId } from '../../src/variables/types';
 import { assertWellFormedUtf16, VariableDataValidationError } from '../../src/variables/validation';
 
 interface VariableStoreOptions {
@@ -143,7 +143,7 @@ describe('VariableStore canonical preparation', () => {
     const { store } = freshStore();
     const statuses = (store as any).ySetStatuses as Y.Map<string>;
     statuses.set('set', 'invalid');
-    expect(() => store.getSetStatus('set')).toThrow(
+    expect(() => store.getTokenSetStatus('set')).toThrow(
       expect.objectContaining({
         name: 'VariableDataValidationError',
         code: 'VariableDataValidationFailed',
@@ -368,7 +368,7 @@ describe('VariableStore canonical preparation', () => {
 
   it('add mode clones selectedSets without freezing caller-owned input', () => {
     const { yModes, store } = freshStore();
-    const selected: { setId: string; status: 'enabled' | 'source' | 'disabled' } = {
+    const selected: { setId: string; status: TokenSetStatus } = {
       setId: 'set',
       status: 'enabled',
     };
@@ -381,7 +381,7 @@ describe('VariableStore canonical preparation', () => {
 
     store.addVariableMode(mode);
     selected.status = 'disabled';
-    mode.selectedSets.push({ setId: 'other', status: 'source' });
+    mode.selectedSets.push({ setId: 'other', status: 'reference-only' });
 
     expect(Object.isFrozen(mode)).toBe(false);
     expect(Object.isFrozen(mode.selectedSets)).toBe(false);
@@ -402,9 +402,9 @@ describe('VariableStore canonical preparation', () => {
       group: 'Group',
       selectedSets: [],
     });
-    const selected: { setId: string; status: 'enabled' | 'source' | 'disabled' } = {
+    const selected: { setId: string; status: TokenSetStatus } = {
       setId: 'set',
-      status: 'source',
+      status: 'reference-only',
     };
     const selectedSets = [selected];
 
@@ -415,7 +415,7 @@ describe('VariableStore canonical preparation', () => {
     expect(Object.isFrozen(selectedSets)).toBe(false);
     expect(Object.isFrozen(selected)).toBe(false);
     expect(store.getVariableMode('mode')?.selectedSets).toEqual([
-      { setId: 'set', status: 'source' },
+      { setId: 'set', status: 'reference-only' },
     ]);
     expect(yModes.get('mode')?.get('tokenSetStatuses')).toEqual([
       { tokenSetId: 'set', status: 'reference-only' },
@@ -465,7 +465,7 @@ describe('VariableStore canonical preparation', () => {
       store.updateVariableMode('existing', {
         selectedSets: [
           { setId: 'set', status: 'enabled' },
-          { setId: 'set', status: 'source' },
+          { setId: 'set', status: 'reference-only' },
         ],
       }),
     ).toThrow(expect.objectContaining({ code: 'VariableDataValidationFailed' }));
@@ -536,7 +536,7 @@ describe('VariableStore canonical preparation', () => {
     store.addSet({ id: 'set', name: 'Set', variables: {} });
     const before = stateOf(ydoc);
 
-    expect(() => store.setSetStatus('set', 'invalid' as never)).toThrow(
+    expect(() => store.setTokenSetStatus('set', 'invalid' as never)).toThrow(
       expect.objectContaining({ code: 'VariableDataValidationFailed' }),
     );
     expect(stateOf(ydoc)).toEqual(before);

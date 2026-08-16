@@ -9,7 +9,7 @@
 import { compareCodeUnits, type VariableNameConflictState } from './conflicts';
 import type {
   MaterializedVariable,
-  SetStatus,
+  TokenSetStatus,
   VariableId,
   VariableIdentityPolicy,
   VariableLocation,
@@ -19,7 +19,7 @@ import type {
 import { VariableDataValidationError } from './validation';
 import { allocateVariableIds } from './identity';
 import { SET_VARIABLES } from './keys';
-import { decodePersistedSetStatus } from './setState';
+import { isTokenSetStatus } from './preparedEntities';
 import type * as Y from 'yjs';
 import type { VariableStoreInternals } from './variableStoreInternals';
 import { deriveActiveThemeSetStatuses } from './themeStatus';
@@ -126,7 +126,7 @@ export function getVariableYMap(
   return internals.ySets.get(setId)?.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
 }
 
-export function getSetStatus(internals: VariableStoreInternals, id: string): SetStatus {
+export function getTokenSetStatus(internals: VariableStoreInternals, id: string): TokenSetStatus {
   const themed = deriveActiveThemeSetStatuses(
     internals.setStates.keys(),
     internals.getActiveModesShadow().entries(),
@@ -134,18 +134,20 @@ export function getSetStatus(internals: VariableStoreInternals, id: string): Set
     (groupId) => internals.getCollectionShadow().get(groupId),
   );
   if (themed) return themed.get(id) ?? 'disabled';
-  return getManualSetStatus(internals, id);
+  return getManualTokenSetStatus(internals, id);
 }
 
-export function getManualSetStatus(internals: VariableStoreInternals, id: string): SetStatus {
-  const rawStatus = internals.ySetStatuses.get(id);
-  if (rawStatus === undefined) return 'enabled';
-  const status = decodePersistedSetStatus(rawStatus);
-  if (status === undefined) {
+export function getManualTokenSetStatus(
+  internals: VariableStoreInternals,
+  id: string,
+): TokenSetStatus {
+  const status = internals.ySetStatuses.get(id);
+  if (status === undefined) return 'enabled';
+  if (!isTokenSetStatus(status)) {
     throw new VariableDataValidationError({
       reason: 'InvalidRelation',
       field: 'setStatuses.status',
-      value: String(rawStatus),
+      value: String(status),
     });
   }
   return status;

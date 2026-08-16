@@ -85,6 +85,11 @@ export async function createWorkspaceFromNativeSnapshot(
           string,
           Variable
         >;
+        // The status is seeded as part of CREATING the Set. Asserting it
+        // afterwards would go through the manual-override write, which clears
+        // every active Theme — correct for a designer changing a status by
+        // hand, wrong for hydration, and correct here today only because this
+        // loop happens to run before the active Themes are selected.
         const result = workspace.variableStore.addSet(
           identityKeyedTokenSet(
             set.id,
@@ -94,16 +99,13 @@ export async function createWorkspaceFromNativeSnapshot(
               Object.keys(variablesByPath).length,
             ),
           ),
+          { status: resources.tokenSetStatuses[set.id]! },
         );
         if (!result.ok) {
           throw new Error(
             `Native snapshot Token Set "${set.id}" was rejected: ${result.reason}`,
           );
         }
-        workspace.variableStore.setTokenSetStatus(
-          set.id,
-          resources.tokenSetStatuses[set.id]!,
-        );
       }
       for (const mode of resources.themes) {
         workspace.variableStore.addVariableMode({
@@ -112,7 +114,7 @@ export async function createWorkspaceFromNativeSnapshot(
           group: mode.themeGroupName,
           selectedSets: mode.tokenSetStatuses.map(({ tokenSetId, status }) => ({
             setId: tokenSetId,
-            status: status === 'reference-only' ? 'source' : status,
+            status,
           })),
         });
       }

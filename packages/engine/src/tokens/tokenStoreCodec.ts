@@ -3,7 +3,6 @@ import { ThemeStore, type Theme, type ThemeGroup } from '../variables/ThemeStore
 import type { VariableStore } from '../variables/VariableStore';
 import type {
   MaterializedVariable,
-  SetStatus,
   TokenSetStatus,
   Variable,
   VariableCollection,
@@ -190,7 +189,7 @@ export function serializeTokenStore(store: VariableStore): SerializedTokenStoreV
         .getSetOrder()
         .map(
           (setId) =>
-            [setId, fromStorageStatus(store.getManualSetStatus(setId))] as const,
+            [setId, store.getManualTokenSetStatus(setId)] as const,
         ),
     ),
     ...(baseFontSize === 16 ? {} : { metadata: { baseFontSize } }),
@@ -294,14 +293,6 @@ function readStatus(
   if (value === 'enabled' || value === 'reference-only' || value === 'disabled') return value;
   diagnostic(diagnostics, 'invalid-status', path, `Invalid Token Set status '${String(value)}'`);
   return null;
-}
-
-function toStorageStatus(status: TokenSetStatus): SetStatus {
-  return status === 'reference-only' ? 'source' : status;
-}
-
-function fromStorageStatus(status: SetStatus): TokenSetStatus {
-  return status === 'source' ? 'reference-only' : status;
 }
 
 function existingTokenIds(store: VariableStore): Set<string> {
@@ -496,13 +487,13 @@ function parseTokenStore(
     }
   }
 
-  const tokenSetStatuses = new Map<string, SetStatus>();
+  const tokenSetStatuses = new Map<string, TokenSetStatus>();
   for (const [setId, rawStatus] of Object.entries(statusRecords)) {
     const status = readStatus(rawStatus, ['tokenSetStatuses', setId], diagnostics);
     if (!tokenSetsById.has(setId)) {
       diagnostic(diagnostics, 'dangling-relation', ['tokenSetStatuses', setId], `Unknown Set '${setId}'`);
     }
-    if (status) tokenSetStatuses.set(setId, toStorageStatus(status));
+    if (status) tokenSetStatuses.set(setId, status);
   }
   for (const setId of tokenSetsById.keys()) {
     if (!Object.prototype.hasOwnProperty.call(statusRecords, setId)) {
@@ -575,7 +566,7 @@ function parseTokenStore(
       diagnostic(diagnostics, 'duplicate-ownership', path, `Theme '${id}' ownership does not match its Group`);
     }
     const configs = readRecord(theme.tokenSetStatuses, [...path, 'tokenSetStatuses'], diagnostics);
-    const selectedSets: Array<{ setId: string; status: SetStatus }> = [];
+    const selectedSets: Array<{ setId: string; status: TokenSetStatus }> = [];
     if (configs) {
       for (const [setId, rawStatus] of Object.entries(configs)) {
         const status = readStatus(rawStatus, [...path, 'tokenSetStatuses', setId], diagnostics);
@@ -587,7 +578,7 @@ function parseTokenStore(
             `Unknown Set '${setId}'`,
           );
         }
-        if (status) selectedSets.push({ setId, status: toStorageStatus(status) });
+        if (status) selectedSets.push({ setId, status });
       }
     }
     if (!themeOwner.has(recordId)) {
@@ -649,9 +640,9 @@ function parseTokenStore(
     ...tokenSetsById.get(setId)!,
     variables: tokensBySet.get(setId) ?? Object.create(null),
   }));
-  const plannedStatuses = new Map<string, SetStatus>();
+  const plannedStatuses = new Map<string, TokenSetStatus>();
   if (mode === 'append') {
-    for (const setId of store.getSetOrder()) plannedStatuses.set(setId, store.getManualSetStatus(setId));
+    for (const setId of store.getSetOrder()) plannedStatuses.set(setId, store.getManualTokenSetStatus(setId));
   }
   for (const [setId, status] of tokenSetStatuses) plannedStatuses.set(setId, status);
   return {

@@ -46,7 +46,7 @@ export function useModeManagement() {
       }
       const sets = selectedSets.map(({ setId, status }) => ({
         setId,
-        status: status === 'source' ? 'reference-only' as const : status,
+        status,
       }));
       if (!modeId) {
         requireThemeSuccess(createTheme(mutation, {

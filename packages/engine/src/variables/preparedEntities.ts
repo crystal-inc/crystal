@@ -1,11 +1,11 @@
-import type { ModeSetConfig, VariableCollection, VariableMode } from './types';
+import type { ModeSetConfig, TokenSetStatus, VariableCollection, VariableMode } from './types';
 import { deepFreeze } from '@repo/shared';
 import { assertValidIdentityString, VariableDataValidationError } from './validation';
 
-const MODE_SET_STATUSES = new Set<ModeSetConfig['status']>(['enabled', 'source', 'disabled']);
+const TOKEN_SET_STATUSES = new Set<TokenSetStatus>(['enabled', 'reference-only', 'disabled']);
 
-export function isSetStatus(value: unknown): value is ModeSetConfig['status'] {
-  return typeof value === 'string' && MODE_SET_STATUSES.has(value as ModeSetConfig['status']);
+export function isTokenSetStatus(value: unknown): value is TokenSetStatus {
+  return typeof value === 'string' && TOKEN_SET_STATUSES.has(value as TokenSetStatus);
 }
 
 /**
@@ -35,7 +35,7 @@ export function prepareVariableMode(mode: VariableMode): VariableMode {
       });
     }
     assertValidIdentityString(selected.setId, `mode.selectedSets[${index}].setId`);
-    if (!isSetStatus(selected.status)) {
+    if (!isTokenSetStatus(selected.status)) {
       throw new VariableDataValidationError({
         reason: 'InvalidRelation',
         field: `mode.selectedSets[${index}].status`,

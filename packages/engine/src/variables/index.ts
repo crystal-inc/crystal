@@ -124,7 +124,7 @@ export {
   type ValidationResult,
 } from './validation';
 export {
-  isSetStatus,
+  isTokenSetStatus,
   prepareVariableCollection,
   prepareVariableMode,
 } from './preparedEntities';

@@ -1,5 +1,5 @@
 /**
- * The basic Tokens left panel: Team → Themes → Token Sets → Tokens grouped by
+ * The basic Tokens left panel: Themes → Token Sets → Tokens grouped by
  * concrete registry type.
  *
  * Trophy-style — a real `WorkspaceDoc` plus a ready workspace catalog, driven
@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import { TOKEN_DOMAIN } from '@repo/engine/tokens';
+import type { TokenSetStatus } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderTokensPanel } from './_tokensPanelHarness';
 import { setTestVariable } from '../../_variableTestUtils';
@@ -350,7 +351,7 @@ describe('Tokens panel — effective Set status union', () => {
   afterEach(() => cleanup());
 
   /** Seed one Set plus two Theme Groups that grant it `a` and `b`. */
-  function seedUnion(a: 'enabled' | 'source' | 'disabled', b: 'enabled' | 'source' | 'disabled') {
+  function seedUnion(a: TokenSetStatus, b: TokenSetStatus) {
     return (doc: WorkspaceDoc) => {
       doc.variableStore.addSet({ id: 'core', name: 'core', variables: {} });
       doc.variableStore.addVariableCollection({
@@ -394,7 +395,7 @@ describe('Tokens panel — effective Set status union', () => {
   });
 
   it('prefers Reference only over disabled', async () => {
-    const { user } = await renderTokensPanel({ setup: seedUnion('source', 'disabled') });
+    const { user } = await renderTokensPanel({ setup: seedUnion('reference-only', 'disabled') });
 
     await activateBoth(user);
 
@@ -404,7 +405,7 @@ describe('Tokens panel — effective Set status union', () => {
   });
 
   it('is independent of which Group granted the stronger status', async () => {
-    const { user } = await renderTokensPanel({ setup: seedUnion('enabled', 'source') });
+    const { user } = await renderTokensPanel({ setup: seedUnion('enabled', 'reference-only') });
 
     await activateBoth(user);
 

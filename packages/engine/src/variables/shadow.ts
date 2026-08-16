@@ -25,7 +25,7 @@ import {
   SYS_VERSION,
 } from './keys';
 import { decodePersistedVariableRecord } from './persistedVariable';
-import { decodePersistedSetStatus } from './setState';
+import { isTokenSetStatus } from './preparedEntities';
 import { prepareVariableCollection, prepareVariableMode } from './preparedEntities';
 import {
   assertMatchingIdentityString,
@@ -125,8 +125,8 @@ export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): V
         value: 'unsupported fields',
       });
     }
-    const status = decodePersistedSetStatus(record.status);
-    if (typeof record.tokenSetId !== 'string' || status === undefined) {
+    const status = record.status;
+    if (typeof record.tokenSetId !== 'string' || !isTokenSetStatus(status)) {
       throw new VariableDataValidationError({
         reason: 'InvalidRelation',
         field: `theme.tokenSetStatuses[${index}]`,

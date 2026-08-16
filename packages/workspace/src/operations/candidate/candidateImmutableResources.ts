@@ -171,8 +171,8 @@ export function validateImmutableContext(
     );
   }
   for (const setId of resources.tokenSetOrder) {
-    const liveStatus = store.getManualSetStatus(setId);
-    const persistedLiveStatus = liveStatus === 'source' ? 'reference-only' : liveStatus;
+    const liveStatus = store.getManualTokenSetStatus(setId);
+    const persistedLiveStatus = liveStatus;
     if (persistedLiveStatus !== resources.tokenSetStatuses[setId]) {
       throw new CandidateSemanticError(
         'frozen-definition',
@@ -225,7 +225,7 @@ export function validateImmutableContext(
         themeGroupName: actual.group,
         tokenSetStatuses: actual.selectedSets.map(({ setId, status }) => ({
           tokenSetId: setId,
-          status: status === 'source' ? 'reference-only' : status,
+          status,
         })),
       })) !==
         mode.contentHash

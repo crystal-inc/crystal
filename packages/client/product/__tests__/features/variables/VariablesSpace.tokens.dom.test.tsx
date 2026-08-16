@@ -317,8 +317,8 @@ describe('advanced Token manager — Set status, Themes and apply', () => {
       ),
     );
     // The Theme's own Set selection is what the document now reads.
-    expect(doc.variableStore.getSetStatus('core')).toBe('disabled');
-    expect(doc.variableStore.getSetStatus('brand')).toBe('enabled');
+    expect(doc.variableStore.getTokenSetStatus('core')).toBe('disabled');
+    expect(doc.variableStore.getTokenSetStatus('brand')).toBe('enabled');
   });
 
   /**
