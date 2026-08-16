@@ -212,8 +212,8 @@ class TokenDependentNodeProjection implements TokenDependentProjection {
       const overrides = node.components.themeOverrides?.overrides;
       if (overrides) {
         merged ??= {};
-        for (const [collectionId, modeId] of Object.entries(overrides)) {
-          if (!(collectionId in merged)) merged[collectionId] = modeId;
+        for (const [themeGroupId, themeId] of Object.entries(overrides)) {
+          if (!(themeGroupId in merged)) merged[themeGroupId] = themeId;
         }
       }
       currentId = node.parentId;

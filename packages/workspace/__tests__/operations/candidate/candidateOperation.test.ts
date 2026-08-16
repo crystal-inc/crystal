@@ -101,7 +101,7 @@ function validOperations(): CandidateOperation[] {
     },
     {
       kind: "addTheme",
-      collectionId: "collection-1",
+      themeGroupId: "collection-1",
       mode: {
         id: "mode-1",
         name: "Light",
@@ -111,8 +111,8 @@ function validOperations(): CandidateOperation[] {
     },
     {
       kind: "setActiveTheme",
-      collectionId: "collection-1",
-      modeId: "mode-1",
+      themeGroupId: "collection-1",
+      themeId: "mode-1",
     },
     {
       kind: "placeCandidateRoot",
@@ -653,7 +653,7 @@ describe("CandidateOperation parser", () => {
       parseCandidateOperations([
         {
           kind: "addTheme",
-          collectionId: "collection-1",
+          themeGroupId: "collection-1",
           mode: {
             id: "mode-1",
             name: "Light",

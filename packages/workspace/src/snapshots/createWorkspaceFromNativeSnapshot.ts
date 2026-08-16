@@ -239,18 +239,18 @@ export function validateNativeSnapshotResourceClosure(
       for (const path of references) requireToken(path, node.id);
     }
 
-    for (const [collectionId, modeId] of Object.entries(
+    for (const [themeGroupId, themeId] of Object.entries(
       node.components.themeOverrides?.overrides ?? {},
     )) {
-      const collection = collectionsById.get(collectionId);
+      const collection = collectionsById.get(themeGroupId);
       if (!collection) {
         throw new Error(
-          `Node "${node.id}" references missing Theme Group "${collectionId}"`,
+          `Node "${node.id}" references missing Theme Group "${themeGroupId}"`,
         );
       }
-      if (!modesById.has(modeId) || !collection.themeIds.includes(modeId)) {
+      if (!modesById.has(themeId) || !collection.themeIds.includes(themeId)) {
         throw new Error(
-          `Node "${node.id}" references missing Theme "${modeId}"`,
+          `Node "${node.id}" references missing Theme "${themeId}"`,
         );
       }
     }

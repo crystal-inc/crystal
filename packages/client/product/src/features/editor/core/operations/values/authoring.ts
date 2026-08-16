@@ -296,7 +296,7 @@ async function _setActiveTheme(
   input: SetActiveThemeInput,
 ): Promise<TokenAuthoringResult> {
   try {
-    store.setActiveTheme(input.collectionId, input.modeId);
+    store.setActiveTheme(input.themeGroupId, input.themeId);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: { code: 'set-active-mode-failed', message: e instanceof Error ? e.message : String(e) } };

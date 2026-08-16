@@ -107,11 +107,11 @@ describe('TokenStore change events', () => {
 
     store.setActiveTheme('theme', 'dark-mode');
 
-    expect(changes.flatMap((change) => change.activeModeChanges)).toEqual([
+    expect(changes.flatMap((change) => change.activeThemeChanges)).toEqual([
       {
-        collectionId: 'theme',
-        previousModeId: 'light-mode',
-        modeId: 'dark-mode',
+        themeGroupId: 'theme',
+        previousThemeId: 'light-mode',
+        themeId: 'dark-mode',
       },
     ]);
     expect(changes.flatMap((change) => change.changedSetStatusIds)).toEqual([]);

@@ -77,7 +77,7 @@ interface ControlledDeleteRequest extends IDBOpenDBRequest {
   block: () => void;
 }
 
-let deleteModes: DeleteMode[] = [];
+let deleteThemes: DeleteMode[] = [];
 let deleteRequests: ControlledDeleteRequest[] = [];
 
 function createDeleteRequest(mode: DeleteMode): ControlledDeleteRequest {
@@ -143,7 +143,7 @@ describe('E2EWorkspaceLauncher failure lifecycle', () => {
     vi.resetModules();
     ({ E2EWorkspaceLauncher } =
       await import('@/features/e2e-fixtures/E2EWorkspaceLauncher'));
-    deleteModes = [];
+    deleteThemes = [];
     deleteRequests = [];
     for (const mock of Object.values(mocks)) mock.mockReset();
     mocks.getCurrentTeam.mockResolvedValue({
@@ -153,7 +153,7 @@ describe('E2EWorkspaceLauncher failure lifecycle', () => {
     mocks.listWorkspaces.mockResolvedValue([]);
     mocks.createWorkspace.mockResolvedValue({});
     vi.spyOn(indexedDB, 'deleteDatabase').mockImplementation(() => {
-      const request = createDeleteRequest(deleteModes.shift() ?? 'success');
+      const request = createDeleteRequest(deleteThemes.shift() ?? 'success');
       deleteRequests.push(request);
       return request;
     });
@@ -168,7 +168,7 @@ describe('E2EWorkspaceLauncher failure lifecycle', () => {
   it('single-flights repeated activation through one reset, seed, catalog registration, and navigation', async () => {
     const scenarioDoc = makeDoc();
     mocks.openWorkspaceDoc.mockResolvedValueOnce(scenarioDoc);
-    deleteModes.push('manual');
+    deleteThemes.push('manual');
     const button = renderLauncher();
 
     act(() => {
@@ -214,7 +214,7 @@ describe('E2EWorkspaceLauncher failure lifecycle', () => {
     mocks.openWorkspaceDoc
       .mockResolvedValueOnce(makeDoc())
       .mockResolvedValueOnce(makeDoc());
-    deleteModes.push('manual');
+    deleteThemes.push('manual');
     renderLauncher().click();
     await waitFor(() => expect(deleteRequests).toHaveLength(1));
 
@@ -231,7 +231,7 @@ describe('E2EWorkspaceLauncher failure lifecycle', () => {
 
   it('does not let a remount inherit navigation from an unmounted owner', async () => {
     mocks.openWorkspaceDoc.mockImplementation(async () => makeDoc());
-    deleteModes.push('manual', 'manual');
+    deleteThemes.push('manual', 'manual');
     const firstMount = render(<E2EWorkspaceLauncher />);
     screen.getByRole('button', { name: 'Open E2E workspace' }).click();
     await waitFor(() => expect(deleteRequests).toHaveLength(1));

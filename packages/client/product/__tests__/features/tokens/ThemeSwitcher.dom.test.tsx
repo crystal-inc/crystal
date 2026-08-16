@@ -1,14 +1,14 @@
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ModeSwitcher } from '@/features/tokens/mode-switcher/components/ModeSwitcher';
+import { ThemeSwitcher } from '@/features/tokens/theme-switcher/components/ThemeSwitcher';
 import { renderWithDoc } from '../../_test-utils';
 
-describe('ModeSwitcher', () => {
+describe('ThemeSwitcher', () => {
   afterEach(cleanup);
 
   it('restores pointer interaction inside the transparent editor top bar and changes mode', async () => {
-    const { doc } = await renderWithDoc(<ModeSwitcher />, {
+    const { doc } = await renderWithDoc(<ThemeSwitcher />, {
       setup: (workspace) => {
         workspace.tokenStore.addTheme({
           id: 'mode-light',

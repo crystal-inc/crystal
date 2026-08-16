@@ -1,25 +1,25 @@
 import { ChevronDown, ChevronRight, Plus, Trash2 } from '@repo/ui-kit/icons';
 import type { Theme, ThemeGroup } from '@repo/engine/tokens';
 
-interface CollectionSectionProps {
-  collection: ThemeGroup;
-  modes: ReadonlyMap<string, Theme>;
+interface ThemeGroupSectionProps {
+  group: ThemeGroup;
+  themes: ReadonlyMap<string, Theme>;
   collapsed: boolean;
   onToggle: () => void;
-  onAddMode: () => void;
-  onEditMode: (modeId: string) => void;
-  onDeleteMode: (modeId: string) => void;
+  onAddTheme: () => void;
+  onEditTheme: (themeId: string) => void;
+  onDeleteTheme: (themeId: string) => void;
 }
 
-export function CollectionSection({
-  collection,
-  modes,
+export function ThemeGroupSection({
+  group,
+  themes,
   collapsed,
   onToggle,
-  onAddMode,
-  onEditMode,
-  onDeleteMode,
-}: CollectionSectionProps) {
+  onAddTheme,
+  onEditTheme,
+  onDeleteTheme,
+}: ThemeGroupSectionProps) {
   return (
     <div className="mb-2">
       <div className="flex items-center justify-between h-7">
@@ -29,39 +29,39 @@ export function CollectionSection({
           onClick={onToggle}
         >
           {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-          {collection.name}
+          {group.name}
         </button>
         <button
           type="button"
           className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
-          onClick={onAddMode}
+          onClick={onAddTheme}
           title="Add Theme to this Theme Group"
         >
           <Plus size={12} />
         </button>
       </div>
       {!collapsed &&
-        collection.themeIds.map((modeId) => {
-          const mode = modes.get(modeId);
-          if (!mode) return null;
+        group.themeIds.map((themeId) => {
+          const theme = themes.get(themeId);
+          if (!theme) return null;
           return (
             <div
-              key={modeId}
+              key={themeId}
               className="flex items-center justify-between h-7 pl-5 pr-1 rounded hover:bg-[var(--surface-hover)] group"
             >
-              <span className="text-label text-[var(--foreground)]">{mode.name}</span>
+              <span className="text-label text-[var(--foreground)]">{theme.name}</span>
               <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                 <button
                   type="button"
                   className="px-2 h-5 rounded text-caption text-[var(--foreground-muted)] hover:bg-[var(--panel-input-bg)] transition-colors"
-                  onClick={() => onEditMode(modeId)}
+                  onClick={() => onEditTheme(themeId)}
                 >
                   Edit
                 </button>
                 <button
                   type="button"
                   className="p-0.5 rounded text-[var(--foreground-muted)] hover:text-red-400 transition-colors"
-                  onClick={() => onDeleteMode(modeId)}
+                  onClick={() => onDeleteTheme(themeId)}
                 >
                   <Trash2 size={12} />
                 </button>

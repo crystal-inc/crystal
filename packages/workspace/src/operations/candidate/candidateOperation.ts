@@ -298,13 +298,13 @@ export type CandidateOperation =
     }
   | {
       readonly kind: "addTheme";
-      readonly collectionId: string;
+      readonly themeGroupId: string;
       readonly mode: CandidateThemeInput;
     }
   | {
       readonly kind: "setActiveTheme";
-      readonly collectionId: string;
-      readonly modeId: string;
+      readonly themeGroupId: string;
+      readonly themeId: string;
     };
 
 export const CANDIDATE_OPERATION_KINDS = Object.freeze([
@@ -691,18 +691,18 @@ function parseOperation(input: unknown, index: number): CandidateOperation {
         collection: parseNamedId(value.collection, `${label}.collection`),
       };
     case "addTheme":
-      exact(value, ["kind", "collectionId", "mode"], label);
+      exact(value, ["kind", "themeGroupId", "mode"], label);
       return {
         kind: value.kind,
-        collectionId: declaredId(value.collectionId, `${label}.collectionId`),
+        themeGroupId: declaredId(value.themeGroupId, `${label}.themeGroupId`),
         mode: parseTheme(value.mode, `${label}.mode`),
       };
     case "setActiveTheme":
-      exact(value, ["kind", "collectionId", "modeId"], label);
+      exact(value, ["kind", "themeGroupId", "themeId"], label);
       return {
         kind: value.kind,
-        collectionId: declaredId(value.collectionId, `${label}.collectionId`),
-        modeId: declaredId(value.modeId, `${label}.modeId`),
+        themeGroupId: declaredId(value.themeGroupId, `${label}.themeGroupId`),
+        themeId: declaredId(value.themeId, `${label}.themeId`),
       };
     default:
       throw new Error(`${label} has unknown operation kind`);

@@ -7,24 +7,24 @@ import { useScenePageId } from '@/features/editor/core/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
-interface ModeOverridesResult {
+interface ThemeOverridesResult {
   overrides: Record<string, string>;
-  collections: ReadonlyMap<string, ThemeGroup>;
-  modes: ReadonlyMap<string, Theme>;
-  setOverride: (collectionId: string, modeId: string | null) => void;
+  themeGroups: ReadonlyMap<string, ThemeGroup>;
+  themes: ReadonlyMap<string, Theme>;
+  setOverride: (groupId: string, themeId: string | null) => void;
 }
 
 /**
- * Returns the per-node mode overrides for a node, along with
- * available collections/modes and a setter.
+ * Returns the per-node theme overrides for a node, along with
+ * available themeGroups/themes and a setter.
  * Subscribes per-node via `useSceneNode` for surgical re-renders.
  */
-export function useModeOverrides(nodeId: string): ModeOverridesResult {
+export function useThemeOverrides(nodeId: string): ThemeOverridesResult {
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
   const node = useSceneNode(nodeId);
-  const collections = useThemeGroups();
-  const modes = useThemes();
+  const themeGroups = useThemeGroups();
+  const themes = useThemes();
 
   const overrides = useMemo(
     () => node?.components.themeOverrides?.overrides ?? {},
@@ -44,5 +44,5 @@ export function useModeOverrides(nodeId: string): ModeOverridesResult {
     });
   }, [doc, nodeId, pageId]);
 
-  return { overrides, collections, modes, setOverride };
+  return { overrides, themeGroups, themes, setOverride };
 }

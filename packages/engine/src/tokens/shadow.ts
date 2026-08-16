@@ -17,9 +17,9 @@ import type {
 } from './types';
 import { persistentOrderedMapFrom } from '../collections/PersistentOrderedMap';
 import {
-  COLLECTION_MODE_IDS,
-  MODE_GROUP,
-  MODE_SELECTED_SETS,
+  THEME_GROUP_THEME_IDS,
+  THEME_GROUP_ID,
+  THEME_SET_STATUSES,
   SYS_ID,
   SYS_NAME,
   SYS_VERSION,
@@ -41,14 +41,14 @@ const MODE_RECORD_KEYS = new Set([
   SYS_ID,
   SYS_NAME,
   SYS_VERSION,
-  MODE_GROUP,
-  MODE_SELECTED_SETS,
+  THEME_GROUP_ID,
+  THEME_SET_STATUSES,
 ]);
 const COLLECTION_RECORD_KEYS = new Set([
   SYS_ID,
   SYS_NAME,
   SYS_VERSION,
-  COLLECTION_MODE_IDS,
+  THEME_GROUP_THEME_IDS,
 ]);
 
 export function rebuildSetShadow(
@@ -83,21 +83,21 @@ function rebuildToken(
   ) as MaterializedToken;
 }
 
-export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): Theme {
+export function rebuildThemeShadow(yMode: Y.Map<unknown>, expectedId?: string): Theme {
   assertExactPersistedRecordKeys(
     yMode,
     MODE_RECORD_KEYS,
-    new Set([SYS_ID, SYS_NAME, MODE_GROUP, MODE_SELECTED_SETS]),
+    new Set([SYS_ID, SYS_NAME, THEME_GROUP_ID, THEME_SET_STATUSES]),
     'theme',
   );
   const id = yMode.get(SYS_ID);
   if (expectedId === undefined) assertValidIdentityString(id, 'modes.id');
   else assertMatchingIdentityString(id, expectedId, 'modes.id');
   const name = yMode.get(SYS_NAME);
-  const groupId = yMode.get(MODE_GROUP);
+  const groupId = yMode.get(THEME_GROUP_ID);
   assertValidEntityName(name, 'modes.name');
   assertValidIdentityString(groupId, 'modes.groupId');
-  const rawStatuses = yMode.get(MODE_SELECTED_SETS);
+  const rawStatuses = yMode.get(THEME_SET_STATUSES);
   if (rawStatuses !== undefined && !Array.isArray(rawStatuses)) {
     throw new TokenDataValidationError({
       reason: 'InvalidRelation',
@@ -143,14 +143,14 @@ export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): T
   });
 }
 
-export function rebuildCollectionShadow(
+export function rebuildThemeGroupShadow(
   yColl: Y.Map<unknown>,
   expectedId?: string,
 ): ThemeGroup {
   assertExactPersistedRecordKeys(
     yColl,
     COLLECTION_RECORD_KEYS,
-    new Set([SYS_ID, SYS_NAME, COLLECTION_MODE_IDS]),
+    new Set([SYS_ID, SYS_NAME, THEME_GROUP_THEME_IDS]),
     'themeGroup',
   );
   const id = yColl.get(SYS_ID);
@@ -158,7 +158,7 @@ export function rebuildCollectionShadow(
   else assertMatchingIdentityString(id, expectedId, 'collections.id');
   const name = yColl.get(SYS_NAME);
   assertValidEntityName(name, 'collections.name');
-  const themeIds = yColl.get(COLLECTION_MODE_IDS);
+  const themeIds = yColl.get(THEME_GROUP_THEME_IDS);
   if (!Array.isArray(themeIds)) {
     throw new TokenDataValidationError({
       reason: 'InvalidRelation',

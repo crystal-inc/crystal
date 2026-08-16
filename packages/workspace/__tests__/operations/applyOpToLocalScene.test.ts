@@ -1731,7 +1731,7 @@ describe('applyOpToLocalScene', () => {
       { kind: 'addTheme', input: { mode: {} } },
       {
         kind: 'setActiveTheme',
-        input: { collectionId: 'c', modeId: 'm' },
+        input: { themeGroupId: 'c', themeId: 'm' },
       },
     ] as const;
 

@@ -7,10 +7,10 @@
  */
 
 import type * as Y from 'yjs';
-import { rebuildCollectionShadow, rebuildModeShadow } from '../shadow';
+import { rebuildThemeGroupShadow, rebuildThemeShadow } from '../shadow';
 import type {
-  CollectionOwnershipChange,
-  ModeOwnershipChange,
+  ThemeGroupOwnershipChange,
+  ThemeOwnershipChange,
 } from '../NameOwnershipIndex';
 import type { MutableActiveModeChange } from '../storeChanges';
 import type { TokenStoreInternals } from '../tokenStoreInternals';
@@ -34,90 +34,90 @@ export function onModesChanged(
   internals: TokenStoreInternals,
   events: Y.YEvent<Y.AbstractType<unknown>>[],
 ): void {
-  const changedIds = changedTopLevelIds(events, internals.yModes);
-  const changes: ModeOwnershipChange[] = [];
+  const changedIds = changedTopLevelIds(events, internals.yThemes);
+  const changes: ThemeOwnershipChange[] = [];
   for (const id of changedIds) {
-    const previous = internals.getModeShadow().get(id);
-    const yMode = internals.yModes.get(id);
-    const mode = yMode ? rebuildModeShadow(yMode, id) : undefined;
-    if (mode) internals.setModeShadow(internals.getModeShadow().withEntry(id, mode));
-    else internals.setModeShadow(internals.getModeShadow().without(id));
+    const previous = internals.getThemeShadow().get(id);
+    const yTheme = internals.yThemes.get(id);
+    const theme = yTheme ? rebuildThemeShadow(yTheme, id) : undefined;
+    if (theme) internals.setThemeShadow(internals.getThemeShadow().withEntry(id, theme));
+    else internals.setThemeShadow(internals.getThemeShadow().without(id));
     changes.push({
       id,
       ...(previous ? { previous } : {}),
-      ...(mode ? { mode } : {}),
+      ...(theme ? { theme } : {}),
     });
   }
-  internals.ownershipIndex.applyModeChanges(changes);
+  internals.ownershipIndex.applyThemeChanges(changes);
   internals.resolutionCache.invalidate();
   internals.bumpAndNotify({
-    changedModeIds: changedIds,
+    changedThemeIds: changedIds,
     resolutionContextChanged: true,
     origins: events.map((event) => event.transaction.origin),
   });
 }
 
-export function onCollectionsChanged(
+export function onThemeGroupsChanged(
   internals: TokenStoreInternals,
   events: Y.YEvent<Y.AbstractType<unknown>>[],
 ): void {
-  const changedIds = changedTopLevelIds(events, internals.yCollections);
-  const changes: CollectionOwnershipChange[] = [];
+  const changedIds = changedTopLevelIds(events, internals.yThemeGroups);
+  const changes: ThemeGroupOwnershipChange[] = [];
   for (const id of changedIds) {
-    const previous = internals.getCollectionShadow().get(id);
-    const yCollection = internals.yCollections.get(id);
-    const collection = yCollection ? rebuildCollectionShadow(yCollection, id) : undefined;
-    if (collection)
-      internals.setCollectionShadow(internals.getCollectionShadow().withEntry(id, collection));
-    else internals.setCollectionShadow(internals.getCollectionShadow().without(id));
+    const previous = internals.getThemeGroupShadow().get(id);
+    const yGroup = internals.yThemeGroups.get(id);
+    const themeGroup = yGroup ? rebuildThemeGroupShadow(yGroup, id) : undefined;
+    if (themeGroup)
+      internals.setThemeGroupShadow(internals.getThemeGroupShadow().withEntry(id, themeGroup));
+    else internals.setThemeGroupShadow(internals.getThemeGroupShadow().without(id));
     changes.push({
       id,
       ...(previous ? { previous } : {}),
-      ...(collection ? { collection } : {}),
+      ...(themeGroup ? { themeGroup } : {}),
     });
   }
-  internals.ownershipIndex.applyCollectionChanges(changes);
+  internals.ownershipIndex.applyThemeGroupChanges(changes);
   // Collections don't alter cascade — no cache invalidation (§5.1).
   internals.bumpAndNotify({
-    changedCollectionIds: changedIds,
+    changedThemeGroupIds: changedIds,
     resolutionContextChanged: true,
     origins: events.map((event) => event.transaction.origin),
   });
 }
 
-export function onActiveModesChanged(
+export function onActiveThemesChanged(
   internals: TokenStoreInternals,
   event: Y.YMapEvent<string>,
 ): void {
-  const activeModeChanges: MutableActiveModeChange[] = [];
-  for (const [collectionId, change] of event.changes.keys) {
+  const activeThemeChanges: MutableActiveModeChange[] = [];
+  for (const [themeGroupId, change] of event.changes.keys) {
     if (change.action === 'delete') {
-      activeModeChanges.push({
-        collectionId,
+      activeThemeChanges.push({
+        themeGroupId,
         hadPrevious: change.oldValue !== undefined,
-        ...(change.oldValue === undefined ? {} : { previousModeId: change.oldValue }),
+        ...(change.oldValue === undefined ? {} : { previousThemeId: change.oldValue }),
         hasCurrent: false,
       });
-      internals.setActiveModesShadow(internals.getActiveModesShadow().without(collectionId));
+      internals.setActiveModesShadow(internals.getActiveThemesShadow().without(themeGroupId));
       continue;
     }
-    const modeId = internals.yActiveModes.get(collectionId);
-    if (modeId !== undefined) {
-      activeModeChanges.push({
-        collectionId,
+    const themeId = internals.yActiveThemes.get(themeGroupId);
+    if (themeId !== undefined) {
+      activeThemeChanges.push({
+        themeGroupId,
         hadPrevious: change.oldValue !== undefined,
-        ...(change.oldValue === undefined ? {} : { previousModeId: change.oldValue }),
+        ...(change.oldValue === undefined ? {} : { previousThemeId: change.oldValue }),
         hasCurrent: true,
-        modeId,
+        themeId,
       });
       internals.setActiveModesShadow(
-        internals.getActiveModesShadow().withEntry(collectionId, modeId),
+        internals.getActiveThemesShadow().withEntry(themeGroupId, themeId),
       );
     }
   }
   internals.resolutionCache.invalidate();
   internals.bumpAndNotify({
-    activeModeChanges,
+    activeThemeChanges,
     resolutionContextChanged: true,
     origins: [event.transaction.origin],
   });

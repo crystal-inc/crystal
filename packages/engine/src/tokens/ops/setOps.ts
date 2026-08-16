@@ -30,7 +30,7 @@ import {
 } from '../tokenStoreHelpers';
 import { indexAfter, sortedEntriesBySysIndex } from '../../crdt/FractionalIndex';
 import {
-  MODE_SELECTED_SETS,
+  THEME_SET_STATUSES,
   SET_TOKENS,
   SYS_ID,
   SYS_INDEX,
@@ -192,12 +192,12 @@ export function updateSet(
 export function removeSet(internals: TokenStoreInternals, id: string): void {
   assertValidIdentityString(id, 'sets.id');
   transact(internals.ydoc, internals.origin, () => {
-    for (const [themeId, theme] of internals.getModeShadow()) {
+    for (const [themeId, theme] of internals.getThemeShadow()) {
       if (!theme.sets.some(({ setId }) => setId === id)) continue;
-      internals.yModes
+      internals.yThemes
         .get(themeId)
         ?.set(
-          MODE_SELECTED_SETS,
+          THEME_SET_STATUSES,
           encodeTokenSetStatuses(
             theme.sets.filter(({ setId }) => setId !== id),
           ),
@@ -266,7 +266,7 @@ export function setTokenSetStatus(
       statuses.set(sid, getTokenSetStatus(internals, sid));
     }
     statuses.set(id, status);
-    internals.yActiveModes.clear();
+    internals.yActiveThemes.clear();
     writeSetStatuses(internals.ySetStatuses, statuses);
   });
 }

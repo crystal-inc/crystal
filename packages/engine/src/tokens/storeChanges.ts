@@ -23,10 +23,10 @@ export interface TokenRecordChange {
   readonly path?: string;
 }
 
-export interface TokenActiveModeChange {
-  readonly collectionId: string;
-  readonly previousModeId?: string;
-  readonly modeId?: string;
+export interface ActiveThemeChange {
+  readonly themeGroupId: string;
+  readonly previousThemeId?: string;
+  readonly themeId?: string;
 }
 
 export interface TokenStoreChange {
@@ -36,9 +36,9 @@ export interface TokenStoreChange {
   readonly changedPaths: readonly string[];
   readonly affectedPaths: readonly string[];
   readonly changedSetIds: readonly string[];
-  readonly changedModeIds: readonly string[];
-  readonly changedCollectionIds: readonly string[];
-  readonly activeModeChanges: readonly TokenActiveModeChange[];
+  readonly changedThemeIds: readonly string[];
+  readonly changedThemeGroupIds: readonly string[];
+  readonly activeThemeChanges: readonly ActiveThemeChange[];
   readonly changedSetStatusIds: readonly string[];
   readonly previewTokenIds: readonly TokenId[];
   readonly previewOwners: readonly TokenPreviewOwner[];
@@ -58,11 +58,11 @@ export interface MutableTokenRecordChange {
 }
 
 export interface MutableActiveModeChange {
-  readonly collectionId: string;
+  readonly themeGroupId: string;
   readonly hadPrevious: boolean;
-  readonly previousModeId?: string;
+  readonly previousThemeId?: string;
   hasCurrent: boolean;
-  modeId?: string;
+  themeId?: string;
 }
 
 export interface MutableTokenStoreChange {
@@ -70,9 +70,9 @@ export interface MutableTokenStoreChange {
   readonly tokenChanges: Map<TokenId, MutableTokenRecordChange>;
   readonly changedPaths: Set<string>;
   readonly changedSetIds: Set<string>;
-  readonly changedModeIds: Set<string>;
-  readonly changedCollectionIds: Set<string>;
-  readonly activeModeChanges: Map<string, MutableActiveModeChange>;
+  readonly changedThemeIds: Set<string>;
+  readonly changedThemeGroupIds: Set<string>;
+  readonly activeThemeChanges: Map<string, MutableActiveModeChange>;
   readonly changedSetStatusIds: Set<string>;
   readonly previewTokenIds: Set<TokenId>;
   readonly previewOwners: Set<TokenPreviewOwner>;
@@ -90,9 +90,9 @@ export type TokenStoreChangeInput = Partial<
   readonly tokenChanges?: Iterable<MutableTokenRecordChange>;
   readonly changedPaths?: Iterable<string>;
   readonly changedSetIds?: Iterable<string>;
-  readonly changedModeIds?: Iterable<string>;
-  readonly changedCollectionIds?: Iterable<string>;
-  readonly activeModeChanges?: Iterable<MutableActiveModeChange>;
+  readonly changedThemeIds?: Iterable<string>;
+  readonly changedThemeGroupIds?: Iterable<string>;
+  readonly activeThemeChanges?: Iterable<MutableActiveModeChange>;
   readonly changedSetStatusIds?: Iterable<string>;
   readonly previewTokenIds?: Iterable<TokenId>;
   readonly previewOwners?: Iterable<TokenPreviewOwner>;
@@ -107,9 +107,9 @@ export function createMutableTokenStoreChange(): MutableTokenStoreChange {
     tokenChanges: new Map(),
     changedPaths: new Set(),
     changedSetIds: new Set(),
-    changedModeIds: new Set(),
-    changedCollectionIds: new Set(),
-    activeModeChanges: new Map(),
+    changedThemeIds: new Set(),
+    changedThemeGroupIds: new Set(),
+    activeThemeChanges: new Map(),
     changedSetStatusIds: new Set(),
     previewTokenIds: new Set(),
     previewOwners: new Set(),
@@ -135,17 +135,17 @@ export function mergeTokenStoreChange(
   }
   for (const path of input.changedPaths ?? []) target.changedPaths.add(path);
   for (const setId of input.changedSetIds ?? []) target.changedSetIds.add(setId);
-  for (const modeId of input.changedModeIds ?? []) target.changedModeIds.add(modeId);
-  for (const collectionId of input.changedCollectionIds ?? [])
-    target.changedCollectionIds.add(collectionId);
-  for (const change of input.activeModeChanges ?? []) {
-    const existing = target.activeModeChanges.get(change.collectionId);
+  for (const themeId of input.changedThemeIds ?? []) target.changedThemeIds.add(themeId);
+  for (const themeGroupId of input.changedThemeGroupIds ?? [])
+    target.changedThemeGroupIds.add(themeGroupId);
+  for (const change of input.activeThemeChanges ?? []) {
+    const existing = target.activeThemeChanges.get(change.themeGroupId);
     if (!existing) {
-      target.activeModeChanges.set(change.collectionId, { ...change });
+      target.activeThemeChanges.set(change.themeGroupId, { ...change });
       continue;
     }
     existing.hasCurrent = change.hasCurrent;
-    existing.modeId = change.modeId;
+    existing.themeId = change.themeId;
   }
   for (const setId of input.changedSetStatusIds ?? [])
     target.changedSetStatusIds.add(setId);
@@ -186,17 +186,17 @@ export function materializeTokenStoreChange(
       ];
     });
   const changedPaths = Object.freeze([...source.changedPaths].sort(compareCodeUnits));
-  const activeModeChanges = [...source.activeModeChanges.values()]
-    .sort((left, right) => compareCodeUnits(left.collectionId, right.collectionId))
-    .flatMap((change): TokenActiveModeChange[] => {
+  const activeThemeChanges = [...source.activeThemeChanges.values()]
+    .sort((left, right) => compareCodeUnits(left.themeGroupId, right.themeGroupId))
+    .flatMap((change): ActiveThemeChange[] => {
       if (!change.hadPrevious && !change.hasCurrent) return [];
       return [
         Object.freeze({
-          collectionId: change.collectionId,
-          ...(change.previousModeId === undefined
+          themeGroupId: change.themeGroupId,
+          ...(change.previousThemeId === undefined
             ? {}
-            : { previousModeId: change.previousModeId }),
-          ...(change.modeId === undefined ? {} : { modeId: change.modeId }),
+            : { previousThemeId: change.previousThemeId }),
+          ...(change.themeId === undefined ? {} : { themeId: change.themeId }),
         }),
       ];
     });
@@ -207,11 +207,11 @@ export function materializeTokenStoreChange(
     changedPaths,
     affectedPaths: Object.freeze([...affectedPathsFor(changedPaths)]),
     changedSetIds: Object.freeze([...source.changedSetIds].sort(compareCodeUnits)),
-    changedModeIds: Object.freeze([...source.changedModeIds].sort(compareCodeUnits)),
-    changedCollectionIds: Object.freeze(
-      [...source.changedCollectionIds].sort(compareCodeUnits),
+    changedThemeIds: Object.freeze([...source.changedThemeIds].sort(compareCodeUnits)),
+    changedThemeGroupIds: Object.freeze(
+      [...source.changedThemeGroupIds].sort(compareCodeUnits),
     ),
-    activeModeChanges: Object.freeze(activeModeChanges),
+    activeThemeChanges: Object.freeze(activeThemeChanges),
     changedSetStatusIds: Object.freeze(
       [...source.changedSetStatusIds].sort(compareCodeUnits),
     ),

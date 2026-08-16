@@ -9,20 +9,20 @@ const ORIGIN = Symbol('test');
 function freshStore() {
   const ydoc = new Y.Doc();
   const ySets = ydoc.getMap<Y.Map<unknown>>('tokenSets');
-  const yModes = ydoc.getMap<Y.Map<unknown>>('themes');
-  const yCollections = ydoc.getMap<Y.Map<unknown>>('themeGroups');
-  const yActiveModes = ydoc.getMap<string>('activeThemes');
+  const yThemes = ydoc.getMap<Y.Map<unknown>>('themes');
+  const yThemeGroups = ydoc.getMap<Y.Map<unknown>>('themeGroups');
+  const yActiveThemes = ydoc.getMap<string>('activeThemes');
   const ySetStatuses = ydoc.getMap<string>('tokenSetStatuses');
   const store = new TokenStore(
     ydoc,
     ySets,
-    yModes,
-    yCollections,
-    yActiveModes,
+    yThemes,
+    yThemeGroups,
+    yActiveThemes,
     ySetStatuses,
     ORIGIN,
   );
-  return { ydoc, store, yActiveModes, ySetStatuses };
+  return { ydoc, store, yActiveThemes, ySetStatuses };
 }
 
 function putToken(
@@ -181,7 +181,7 @@ describe('TokenStore', () => {
     });
 
     it('removeThemeGroup also clears its active mode entry', () => {
-      const { store, yActiveModes } = freshStore();
+      const { store, yActiveThemes } = freshStore();
       store.addThemeGroup({ id: 'c1', name: 'Color', themeIds: ['m1'] });
       store.addTheme({
         id: 'm1',
@@ -190,15 +190,15 @@ describe('TokenStore', () => {
         sets: [],
       });
       store.setActiveTheme('c1', 'm1');
-      expect(yActiveModes.get('c1')).toBe('m1');
+      expect(yActiveThemes.get('c1')).toBe('m1');
       store.removeThemeGroup('c1');
-      expect(yActiveModes.get('c1')).toBeUndefined();
+      expect(yActiveThemes.get('c1')).toBeUndefined();
     });
   });
 
   describe('active modes + derived statuses', () => {
     it('setActiveTheme writes to Y.Doc and derives statuses without replacing manual fallback', () => {
-      const { store, yActiveModes, ySetStatuses } = freshStore();
+      const { store, yActiveThemes, ySetStatuses } = freshStore();
       store.addSet({ id: 'base', name: 'Base', tokens: {} });
       store.addSet({ id: 'dark', name: 'Dark', tokens: {} });
       store.addTheme({
@@ -216,14 +216,14 @@ describe('TokenStore', () => {
         themeIds: ['light-mode'],
       });
       store.setActiveTheme('col', 'light-mode');
-      expect(yActiveModes.get('col')).toBe('light-mode');
+      expect(yActiveThemes.get('col')).toBe('light-mode');
       expect(store.getTokenSetStatus('base')).toBe('enabled');
       expect(store.getTokenSetStatus('dark')).toBe('disabled');
       expect(ySetStatuses.size).toBe(0);
     });
 
     it('clearAllActiveThemes restores manual statuses', () => {
-      const { store, yActiveModes } = freshStore();
+      const { store, yActiveThemes } = freshStore();
       store.addSet({ id: 'base', name: 'Base', tokens: {} });
       store.addTheme({
         id: 'm',
@@ -234,13 +234,13 @@ describe('TokenStore', () => {
       store.addThemeGroup({ id: 'c', name: 'Color', themeIds: ['m'] });
       store.setActiveTheme('c', 'm');
       store.clearAllActiveThemes();
-      expect(yActiveModes.size).toBe(0);
+      expect(yActiveThemes.size).toBe(0);
       // The implicit manual status for a Set with no row is enabled.
       expect(store.getTokenSetStatus('base')).toBe('enabled');
     });
 
     it('setTokenSetStatus (manual override) clears active modes', () => {
-      const { store, yActiveModes } = freshStore();
+      const { store, yActiveThemes } = freshStore();
       store.addSet({ id: 's', name: 'S', tokens: {} });
       store.addTheme({
         id: 'm',
@@ -250,9 +250,9 @@ describe('TokenStore', () => {
       });
       store.addThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
       store.setActiveTheme('c', 'm');
-      expect(yActiveModes.size).toBe(1);
+      expect(yActiveThemes.size).toBe(1);
       store.setTokenSetStatus('s', 'reference-only');
-      expect(yActiveModes.size).toBe(0);
+      expect(yActiveThemes.size).toBe(0);
       expect(store.getTokenSetStatus('s')).toBe('reference-only');
     });
 
@@ -264,7 +264,7 @@ describe('TokenStore', () => {
      * which is what lets a Set be duplicated without wiping the user's Themes.
      */
     it('addSet seeds a status WITHOUT clearing active modes', () => {
-      const { store, yActiveModes, ySetStatuses } = freshStore();
+      const { store, yActiveThemes, ySetStatuses } = freshStore();
       store.addSet({ id: 's', name: 'S', tokens: {} });
       store.addTheme({
         id: 'm',
@@ -274,11 +274,11 @@ describe('TokenStore', () => {
       });
       store.addThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
       store.setActiveTheme('c', 'm');
-      expect(yActiveModes.size).toBe(1);
+      expect(yActiveThemes.size).toBe(1);
 
       store.addSet({ id: 'copy', name: 'Copy', tokens: {} }, { status: 'reference-only' });
 
-      expect(yActiveModes.size).toBe(1);
+      expect(yActiveThemes.size).toBe(1);
       expect(ySetStatuses.get('copy')).toBeDefined();
       expect(store.getManualTokenSetStatus('copy')).toBe('reference-only');
       // The active mode still decides the EFFECTIVE status, and it never
@@ -302,7 +302,7 @@ describe('TokenStore', () => {
      * is what clears the active Themes.
      */
     it('addSet ignores a status option for a Set that already exists', () => {
-      const { store, yActiveModes, ySetStatuses } = freshStore();
+      const { store, yActiveThemes, ySetStatuses } = freshStore();
       store.addSet({ id: 's', name: 'S', tokens: {} });
       store.addTheme({
         id: 'm',
@@ -322,7 +322,7 @@ describe('TokenStore', () => {
       expect(ySetStatuses.get('s')).toBeUndefined();
       expect(store.getManualTokenSetStatus('s')).toBe('enabled');
       expect(store.getSet('s')?.name).toBe('S');
-      expect(yActiveModes.size).toBe(1);
+      expect(yActiveThemes.size).toBe(1);
     });
 
     it('getContextWithOverrides substitutes per-collection mode for status derivation', () => {

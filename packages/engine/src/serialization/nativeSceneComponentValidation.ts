@@ -1048,9 +1048,9 @@ function validateComponentPayload(
       return;
     case 'themeOverrides':
       assertPlainObject(value.overrides, `${label}.overrides`);
-      for (const [collectionId, modeId] of Object.entries(value.overrides)) {
-        assertNonEmptyString(collectionId, `${label}.overrides key`);
-        assertNonEmptyString(modeId, `${label}.overrides.${collectionId}`);
+      for (const [themeGroupId, themeId] of Object.entries(value.overrides)) {
+        assertNonEmptyString(themeGroupId, `${label}.overrides key`);
+        assertNonEmptyString(themeId, `${label}.overrides.${themeGroupId}`);
       }
       return;
   }

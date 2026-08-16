@@ -42,11 +42,11 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
             { kind: 'insertNode', node: candidateNode('copy', 'text') },
             { kind: 'setTextContent', nodeId: 'copy', document: { paragraphs: [{ id: 'p-1', text: 'Before' }] } },
             { kind: 'createThemeGroup', collection: { id: 'group', name: 'Group' } },
-            { kind: 'addTheme', collectionId: 'group', mode: {
+            { kind: 'addTheme', themeGroupId: 'group', mode: {
               id: 'theme', name: 'Theme', groupId: 'group',
               sets: [{ setId: 'existing', status: themeStatus }],
             } },
-            { kind: 'setActiveTheme', collectionId: 'group', modeId: 'theme' },
+            { kind: 'setActiveTheme', themeGroupId: 'group', themeId: 'theme' },
             { kind: 'applyToken', nodeId: 'copy', binding: {
               setId: 'existing', path: 'copy', target: { kind: 'text', field: 'content' },
             } },
@@ -78,11 +78,11 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
             name: 'copy', type: 'string', value: { type: 'string', source: 'After' },
           } } },
           { kind: 'createThemeGroup', collection: { id: 'group', name: 'Group' } },
-          { kind: 'addTheme', collectionId: 'group', mode: {
+          { kind: 'addTheme', themeGroupId: 'group', mode: {
             id: 'theme', name: 'Theme', groupId: 'group',
             sets: [{ setId: 'set', status: 'disabled' }],
           } },
-          { kind: 'setActiveTheme', collectionId: 'group', modeId: 'theme' },
+          { kind: 'setActiveTheme', themeGroupId: 'group', themeId: 'theme' },
           { kind: 'applyToken', nodeId: 'copy', binding: {
             setId: 'set', path: 'copy', target: { kind: 'text', field: 'content' },
           } },
@@ -118,14 +118,14 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
             name: 'copy', type: 'string', value: { type: 'string', source: '{base}' },
           } } },
           { kind: 'createThemeGroup', collection: { id: 'group', name: 'Group' } },
-          { kind: 'addTheme', collectionId: 'group', mode: {
+          { kind: 'addTheme', themeGroupId: 'group', mode: {
             id: 'theme', name: 'Theme', groupId: 'group',
             sets: [
               { setId: 'base', status: 'disabled' },
               { setId: 'consumer', status: 'enabled' },
             ],
           } },
-          { kind: 'setActiveTheme', collectionId: 'group', modeId: 'theme' },
+          { kind: 'setActiveTheme', themeGroupId: 'group', themeId: 'theme' },
           { kind: 'applyToken', nodeId: 'copy', binding: {
             setId: 'consumer', path: 'copy', target: { kind: 'text', field: 'content' },
           } },
@@ -156,19 +156,19 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
             name: 'copy', type: 'string', value: { type: 'string', source: 'After' },
           } } },
           { kind: 'createThemeGroup', collection: { id: 'group', name: 'Group' } },
-          { kind: 'addTheme', collectionId: 'group', mode: {
+          { kind: 'addTheme', themeGroupId: 'group', mode: {
             id: 'enabled', name: 'Enabled', groupId: 'group',
             sets: [{ setId: 'set', status: 'enabled' }],
           } },
-          { kind: 'addTheme', collectionId: 'group', mode: {
+          { kind: 'addTheme', themeGroupId: 'group', mode: {
             id: 'disabled', name: 'Disabled', groupId: 'group',
             sets: [{ setId: 'set', status: 'disabled' }],
           } },
-          { kind: 'setActiveTheme', collectionId: 'group', modeId: 'enabled' },
+          { kind: 'setActiveTheme', themeGroupId: 'group', themeId: 'enabled' },
           { kind: 'applyToken', nodeId: 'copy', binding: {
             setId: 'set', path: 'copy', target: { kind: 'text', field: 'content' },
           } },
-          { kind: 'setActiveTheme', collectionId: 'group', modeId: 'disabled' },
+          { kind: 'setActiveTheme', themeGroupId: 'group', themeId: 'disabled' },
         ],
       });
 

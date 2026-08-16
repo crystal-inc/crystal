@@ -2,7 +2,7 @@ import * as Y from 'yjs';
 
 import { parseTokenId } from './identity';
 import { isWellFormedUtf16 } from './validation';
-import { VAR_DESCRIPTION, VAR_PATH, VAR_TYPE, VAR_VALUE } from './keys';
+import { TOKEN_DESCRIPTION, TOKEN_PATH, TOKEN_TYPE, TOKEN_VALUE } from './keys';
 import type {
   TokenValue,
   BoxShadowPart,
@@ -13,7 +13,7 @@ import type {
 import { COMPILED_TOKEN_REGISTRY } from './registry';
 
 const TOKEN_TYPES = COMPILED_TOKEN_REGISTRY.byType;
-const RECORD_FIELDS = new Set([VAR_PATH, VAR_TYPE, VAR_DESCRIPTION, VAR_VALUE]);
+const RECORD_FIELDS = new Set([TOKEN_PATH, TOKEN_TYPE, TOKEN_DESCRIPTION, TOKEN_VALUE]);
 const TYPOGRAPHY_FIELDS = new Set([
   'fontFamily',
   'fontSize',
@@ -84,18 +84,18 @@ export function decodePersistedTokenRecord(
     accountString(key, options.budget);
   }
 
-  const path = record.get(VAR_PATH);
+  const path = record.get(TOKEN_PATH);
   requireString(path, 'path', true);
   accountString(path, options.budget);
 
-  const rawType = record.get(VAR_TYPE);
+  const rawType = record.get(TOKEN_TYPE);
   if (typeof rawType !== 'string' || !TOKEN_TYPES.has(rawType as TokenType)) {
     fail('unknown token type');
   }
   const type = rawType as TokenType;
   accountString(type, options.budget);
 
-  const value = clonePersistedValue(record.get(VAR_VALUE), options.budget);
+  const value = clonePersistedValue(record.get(TOKEN_VALUE), options.budget);
   validateTokenValueShape(type, value);
 
   const token: Token = {
@@ -107,7 +107,7 @@ export function decodePersistedTokenRecord(
     value: value as TokenValue,
   };
 
-  const description = record.get(VAR_DESCRIPTION);
+  const description = record.get(TOKEN_DESCRIPTION);
   if (description !== undefined) {
     requireString(description, 'description', true);
     accountString(description, options.budget);
@@ -131,10 +131,10 @@ export function preparePersistedTokenRecord(
   setId: string,
 ): PreparedPersistedTokenRecord {
   const record = new Map<string, unknown>();
-  record.set(VAR_PATH, token.path);
-  record.set(VAR_TYPE, token.type);
-  record.set(VAR_VALUE, token.value);
-  if (token.description !== undefined) record.set(VAR_DESCRIPTION, token.description);
+  record.set(TOKEN_PATH, token.path);
+  record.set(TOKEN_TYPE, token.type);
+  record.set(TOKEN_VALUE, token.value);
+  if (token.description !== undefined) record.set(TOKEN_DESCRIPTION, token.description);
   return decodePersistedTokenRecord(record, {
     setId,
     tokenId: token.id,

@@ -7,7 +7,7 @@ export interface TokenStoreOptions {
   readonly tokenIdGenerator?: () => string;
   /** Optional instrumentation for domain-bounded ownership rebuilds. */
   readonly onOwnershipIndexRebuild?: (
-    domain: 'sets' | 'modes' | 'collections',
+    domain: 'sets' | 'themes' | 'themeGroups',
     stats: { readonly tokensVisited: number },
   ) => void;
   /** Per-observer instrumentation proving work is bounded by changed records/buckets. */
@@ -592,7 +592,7 @@ export class TokenBatchDuplicateError extends Error {
 
 export type TokenIdentityPolicy = 'preserve' | 'remap';
 
-// --- Modes ---
+// --- Themes ---
 
 export interface ThemeSetConfig {
   readonly setId: string;

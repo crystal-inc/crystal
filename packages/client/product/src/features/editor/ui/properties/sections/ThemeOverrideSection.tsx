@@ -1,23 +1,23 @@
-import { useModeOverrides } from '@/features/tokens/shared/hooks';
+import { useThemeOverrides } from '@/features/tokens/shared/hooks';
 import { Properties } from '../index';
 import type { Theme } from '@repo/engine/tokens';
 
-interface ModeOverrideSectionProps {
+interface ThemeOverrideSectionProps {
   nodeId: string;
 }
 
-export function ModeOverrideSection({ nodeId }: ModeOverrideSectionProps) {
-  const { overrides, collections, modes, setOverride } =
-    useModeOverrides(nodeId);
+export function ThemeOverrideSection({ nodeId }: ThemeOverrideSectionProps) {
+  const { overrides, themeGroups, themes, setOverride } =
+    useThemeOverrides(nodeId);
 
-  if (collections.size === 0) return null;
+  if (themeGroups.size === 0) return null;
 
   return (
-    <Properties.Section label='Mode Overrides'>
+    <Properties.Section label='Theme Overrides'>
       <Properties.Stack>
-        {[...collections.values()].map((collection) => {
+        {[...themeGroups.values()].map((collection) => {
           const collectionModes = collection.themeIds
-            .map((id) => modes.get(id))
+            .map((id) => themes.get(id))
             .filter((t): t is Theme => t !== undefined);
 
           return (
@@ -34,9 +34,9 @@ export function ModeOverrideSection({ nodeId }: ModeOverrideSectionProps) {
                   className='flex-1 text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded px-1.5 py-1 border border-[var(--panel-separator)] outline-none'
                 >
                   <option value=''>Inherit</option>
-                  {collectionModes.map((mode) => (
-                    <option key={mode.id} value={mode.id}>
-                      {mode.name}
+                  {collectionModes.map((theme) => (
+                    <option key={theme.id} value={theme.id}>
+                      {theme.name}
                     </option>
                   ))}
                 </select>

@@ -8,7 +8,7 @@
  * version counters, and the ResolutionCache invalidation cadence never leave the
  * facade — this interface exposes the entry points, not the state behind them.
  *
- * CONTRACT for op authors: the raw `ySets`/`yModes`/`yCollections`/… handles
+ * CONTRACT for op authors: the raw `ySets`/`yThemes`/`yThemeGroups`/… handles
  * below are exposed for direct CRDT mutation, but a write to any of them is only
  * half an operation. Every mutation that changes canonical state MUST be paired
  * with a `bumpAndNotify(...)` (directly, or inside a `batchNotifications(...)`
@@ -37,9 +37,9 @@ export interface TokenStoreInternals {
   // --- Y.Doc backing ---
   readonly ydoc: Y.Doc;
   readonly ySets: Y.Map<Y.Map<unknown>>;
-  readonly yModes: Y.Map<Y.Map<unknown>>;
-  readonly yCollections: Y.Map<Y.Map<unknown>>;
-  readonly yActiveModes: Y.Map<string>;
+  readonly yThemes: Y.Map<Y.Map<unknown>>;
+  readonly yThemeGroups: Y.Map<Y.Map<unknown>>;
+  readonly yActiveThemes: Y.Map<string>;
   readonly ySetStatuses: Y.Map<string>;
   readonly origin: unknown;
 
@@ -57,11 +57,11 @@ export interface TokenStoreInternals {
   // --- reassignable shadow maps (get/set — the facade owns the field) ---
   getSetSnapshots(): PersistentOrderedMap<string, MaterializedTokenSet>;
   setSetSnapshots(next: PersistentOrderedMap<string, MaterializedTokenSet>): void;
-  getModeShadow(): PersistentOrderedMap<string, Theme>;
-  setModeShadow(next: PersistentOrderedMap<string, Theme>): void;
-  getCollectionShadow(): PersistentOrderedMap<string, ThemeGroup>;
-  setCollectionShadow(next: PersistentOrderedMap<string, ThemeGroup>): void;
-  getActiveModesShadow(): PersistentOrderedMap<string, string>;
+  getThemeShadow(): PersistentOrderedMap<string, Theme>;
+  setThemeShadow(next: PersistentOrderedMap<string, Theme>): void;
+  getThemeGroupShadow(): PersistentOrderedMap<string, ThemeGroup>;
+  setThemeGroupShadow(next: PersistentOrderedMap<string, ThemeGroup>): void;
+  getActiveThemesShadow(): PersistentOrderedMap<string, string>;
   setActiveModesShadow(next: PersistentOrderedMap<string, string>): void;
   clearSetOrderCache(): void;
 

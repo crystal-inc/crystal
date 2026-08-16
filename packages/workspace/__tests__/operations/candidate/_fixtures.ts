@@ -154,7 +154,7 @@ export function candidateOperationExamples(): CandidateOperation[] {
     },
     {
       kind: "addTheme",
-      collectionId: "collection-1",
+      themeGroupId: "collection-1",
       mode: {
         id: "mode-1",
         name: "Light",
@@ -164,8 +164,8 @@ export function candidateOperationExamples(): CandidateOperation[] {
     },
     {
       kind: "setActiveTheme",
-      collectionId: "collection-1",
-      modeId: "mode-1",
+      themeGroupId: "collection-1",
+      themeId: "mode-1",
     },
     {
       kind: "placeCandidateRoot",

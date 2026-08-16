@@ -240,7 +240,7 @@ describe('applyCandidateOperations', () => {
         },
         {
           kind: 'addTheme',
-          collectionId: 'candidate-collection',
+          themeGroupId: 'candidate-collection',
           mode: {
             id: 'candidate-mode',
             name: 'Default',
@@ -250,8 +250,8 @@ describe('applyCandidateOperations', () => {
         },
         {
           kind: 'setActiveTheme',
-          collectionId: 'candidate-collection',
-          modeId: 'candidate-mode',
+          themeGroupId: 'candidate-collection',
+          themeId: 'candidate-mode',
         },
         {
           kind: 'createInstance',

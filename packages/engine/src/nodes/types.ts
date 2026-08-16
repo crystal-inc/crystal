@@ -409,7 +409,7 @@ export interface ValueSourcesComponent {
 }
 
 export interface ThemeOverridesComponent {
-  overrides: Record<string, string>; // collectionId → modeId
+  overrides: Record<string, string>; // themeGroupId → themeId
 }
 
 // --- Node component bag ---

@@ -85,9 +85,9 @@ export interface ResolutionSource {
   getTokenLocation(tokenId: TokenId): TokenLocationResult;
   getTokenAtPath(setId: string, path: string): TokenPathResult;
   getActiveModes(): ReadonlyMap<string, string>;
-  forEachActiveMode(cb: (modeId: string, collectionId: string) => void): void;
-  getMode(modeId: string): Theme | undefined;
-  getCollection(collectionId: string): ThemeGroup | undefined;
+  forEachActiveMode(cb: (themeId: string, themeGroupId: string) => void): void;
+  getMode(themeId: string): Theme | undefined;
+  getCollection(themeGroupId: string): ThemeGroup | undefined;
 }
 
 export class ResolutionCache {
@@ -132,15 +132,15 @@ export class ResolutionCache {
     const scope = options.modeOverrides || options.themeProjection ? 'scoped' : 'global';
     const effectiveModeMap = new Map(this.source.getActiveModes());
     if (options.themeProjection) {
-      for (const [collectionId, modeId] of options.themeProjection.activeModes) {
-        effectiveModeMap.set(collectionId, modeId);
+      for (const [themeGroupId, themeId] of options.themeProjection.activeModes) {
+        effectiveModeMap.set(themeGroupId, themeId);
       }
     }
     if (options.modeOverrides) {
-      for (const [collectionId, modeId] of Object.entries(
+      for (const [themeGroupId, themeId] of Object.entries(
         options.modeOverrides,
       )) {
-        effectiveModeMap.set(collectionId, modeId);
+        effectiveModeMap.set(themeGroupId, themeId);
       }
     }
     const effectiveModes = normalizedModeKey(
@@ -203,7 +203,7 @@ export class ResolutionCache {
 
   /**
    * Per-node context for tokens resolution where the caller provides a map
-   * of `collectionId → modeId` overrides that take precedence over the global
+   * of `themeGroupId → themeId` overrides that take precedence over the global
    * active modes. Used by propagation when a node (or an ancestor frame) has
    * a `themeOverrides` component scoping that subtree to specific modes.
    *
@@ -220,11 +220,11 @@ export class ResolutionCache {
   } {
     // 1. Compute effective active modes: global overlaid with per-node overrides.
     const effectiveModes = new Map<string, string>();
-    this.source.forEachActiveMode((modeId, collectionId) => {
-      effectiveModes.set(collectionId, modeId);
+    this.source.forEachActiveMode((themeId, themeGroupId) => {
+      effectiveModes.set(themeGroupId, themeId);
     });
-    for (const [collectionId, modeId] of Object.entries(overrides)) {
-      effectiveModes.set(collectionId, modeId);
+    for (const [themeGroupId, themeId] of Object.entries(overrides)) {
+      effectiveModes.set(themeGroupId, themeId);
     }
 
     // 2. Derive per-set status from effectiveModes (mirrors
@@ -448,8 +448,8 @@ function normalizedModeKey(modes: Readonly<Record<string, string>>): string {
   return Object.entries(modes)
     .sort(([left], [right]) => compareCodeUnits(left, right))
     .map(
-      ([collectionId, modeId]) =>
-        `${collectionId.length}:${collectionId}${modeId.length}:${modeId}`,
+      ([themeGroupId, themeId]) =>
+        `${themeGroupId.length}:${themeGroupId}${themeId.length}:${themeId}`,
     )
     .join('|');
 }

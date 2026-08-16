@@ -119,8 +119,8 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
   TopBarWorkspace: () => <div data-testid='topbar-workspace'>Workspace</div>,
 }));
 
-vi.mock('@/features/tokens/mode-switcher/components/ModeSwitcher', () => ({
-  ModeSwitcher: () => null,
+vi.mock('@/features/tokens/theme-switcher/components/ThemeSwitcher', () => ({
+  ThemeSwitcher: () => null,
 }));
 
 // This suite tests the work row's structure and switching behavior. The deep

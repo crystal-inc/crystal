@@ -105,8 +105,8 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
   TopBarWorkspace: () => null,
 }));
 
-vi.mock('@/features/tokens/mode-switcher/components/ModeSwitcher', () => ({
-  ModeSwitcher: () => null,
+vi.mock('@/features/tokens/theme-switcher/components/ThemeSwitcher', () => ({
+  ThemeSwitcher: () => null,
 }));
 
 afterEach(() => {

@@ -5,43 +5,43 @@ import {
   useTokenActions,
 } from '@/features/editor/core/tokens';
 
-/** Persistent bar above the canvas for quick mode switching. Hidden when no collections exist. */
-export function ModeSwitcher() {
-  const collections = useThemeGroups();
-  const modes = useThemes();
-  const activeModes = useActiveThemes();
+/** Persistent bar above the canvas for quick theme switching. Hidden when no themeGroups exist. */
+export function ThemeSwitcher() {
+  const themeGroups = useThemeGroups();
+  const themes = useThemes();
+  const activeThemes = useActiveThemes();
   const { selectTheme, unselectTheme } = useTokenActions();
 
-  if (collections.size === 0) return null;
+  if (themeGroups.size === 0) return null;
 
   return (
     <div className="pointer-events-auto flex items-center gap-3 px-3 py-1">
-      {[...collections.entries()].map(([collectionId, collection]) => {
-        const activeModeId = activeModes.get(collectionId);
-        const collectionModes = collection.themeIds
-          .map((id) => modes.get(id))
+      {[...themeGroups.entries()].map(([groupId, group]) => {
+        const activeModeId = activeThemes.get(groupId);
+        const collectionModes = group.themeIds
+          .map((id) => themes.get(id))
           .filter((t): t is NonNullable<typeof t> => t != null);
 
         if (collectionModes.length === 0) return null;
 
         return (
-          <div key={collectionId} className="flex items-center gap-1.5">
-            <span className="text-caption text-[var(--foreground-muted)]">{collection.name}:</span>
+          <div key={groupId} className="flex items-center gap-1.5">
+            <span className="text-caption text-[var(--foreground-muted)]">{group.name}:</span>
             <select
               value={activeModeId ?? ''}
               onChange={(e) => {
                 const v = e.target.value;
                 if (v === '') {
-                  unselectTheme(collectionId);
+                  unselectTheme(groupId);
                 } else {
-                  selectTheme(collectionId, v);
+                  selectTheme(groupId, v);
                 }
               }}
               className="h-5 px-1 rounded text-caption bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
             >
               <option value="">None</option>
-              {collectionModes.map((mode) => (
-                <option key={mode.id} value={mode.id}>{mode.name}</option>
+              {collectionModes.map((theme) => (
+                <option key={theme.id} value={theme.id}>{theme.name}</option>
               ))}
             </select>
           </div>

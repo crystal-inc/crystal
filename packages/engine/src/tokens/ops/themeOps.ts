@@ -18,20 +18,20 @@ import type {
 } from '../conflicts';
 import { freezeResult, invalidNameFailure } from '../tokenStoreHelpers';
 import { prepareThemeGroup, prepareTheme } from '../preparedEntities';
-import { buildCollectionYMap, buildModeYMap, encodeTokenSetStatuses } from '../setState';
+import { buildThemeGroupYMap, buildThemeYMap, encodeTokenSetStatuses } from '../setState';
 import { deepClone } from '../../utils/clone';
-import { COLLECTION_MODE_IDS, MODE_GROUP, MODE_SELECTED_SETS, SYS_NAME } from '../keys';
+import { THEME_GROUP_THEME_IDS, THEME_GROUP_ID, THEME_SET_STATUSES, SYS_NAME } from '../keys';
 import { transact } from '../../crdt/transact';
 import type { NameOwnershipIndex } from '../NameOwnershipIndex';
 import type { TokenStoreInternals } from '../tokenStoreInternals';
 
-export function findCollectionNameConflict(
+export function findThemeGroupNameConflict(
   ownershipIndex: NameOwnershipIndex,
   name: string,
   exceptId: string,
 ): NameConflictFailure<'ThemeGroupNameConflict'> | undefined {
   const conflictingIds = ownershipIndex
-    .getCollectionNameOwners(name)
+    .getThemeGroupNameOwners(name)
     .filter((id) => id !== exceptId);
   return conflictingIds.length > 0
     ? freezeResult({
@@ -42,14 +42,14 @@ export function findCollectionNameConflict(
     : undefined;
 }
 
-export function findModeNameConflict(
+export function findThemeNameConflict(
   ownershipIndex: NameOwnershipIndex,
   group: string,
   name: string,
   exceptId: string,
 ): NameConflictFailure<'ThemeNameConflict'> | undefined {
   const conflictingIds = ownershipIndex
-    .getModeNameOwners(group, name)
+    .getThemeNameOwners(group, name)
     .filter((id) => id !== exceptId);
   return conflictingIds.length > 0
     ? freezeResult({
@@ -65,12 +65,12 @@ export function addTheme(
   mode: Theme,
 ): ThemeRecordCreateResult {
   const preparedMode = prepareTheme(mode);
-  if (internals.yModes.has(preparedMode.id))
-    return freezeResult({ ok: true, modeId: preparedMode.id });
+  if (internals.yThemes.has(preparedMode.id))
+    return freezeResult({ ok: true, themeId: preparedMode.id });
   const validName = invalidNameFailure(validateName(preparedMode.name));
   if (validName) return validName;
   assertValidIdentityString(preparedMode.groupId, 'modes.groupId');
-  const conflict = findModeNameConflict(
+  const conflict = findThemeNameConflict(
     internals.ownershipIndex,
     preparedMode.groupId,
     preparedMode.name,
@@ -78,9 +78,9 @@ export function addTheme(
   );
   if (conflict) return conflict;
   transact(internals.ydoc, internals.origin, () => {
-    internals.yModes.set(preparedMode.id, buildModeYMap(preparedMode));
+    internals.yThemes.set(preparedMode.id, buildThemeYMap(preparedMode));
   });
-  return freezeResult({ ok: true, modeId: preparedMode.id });
+  return freezeResult({ ok: true, themeId: preparedMode.id });
 }
 
 /**
@@ -94,22 +94,22 @@ function moveThemeBetweenGroups(
   fromGroupId: string,
   toGroupId: string,
 ): void {
-  const from = internals.yCollections.get(fromGroupId);
+  const from = internals.yThemeGroups.get(fromGroupId);
   if (from) {
-    const current = from.get(COLLECTION_MODE_IDS);
+    const current = from.get(THEME_GROUP_THEME_IDS);
     if (Array.isArray(current)) {
       from.set(
-        COLLECTION_MODE_IDS,
+        THEME_GROUP_THEME_IDS,
         current.filter((candidate) => candidate !== themeId),
       );
     }
   }
-  const to = internals.yCollections.get(toGroupId);
+  const to = internals.yThemeGroups.get(toGroupId);
   if (to) {
-    const current = to.get(COLLECTION_MODE_IDS);
+    const current = to.get(THEME_GROUP_THEME_IDS);
     const next = Array.isArray(current) ? [...current] : [];
     if (!next.includes(themeId)) next.push(themeId);
-    to.set(COLLECTION_MODE_IDS, next);
+    to.set(THEME_GROUP_THEME_IDS, next);
   }
 }
 
@@ -119,7 +119,7 @@ export function updateTheme(
   partial: Partial<Omit<Theme, 'id'>>,
 ): ThemeRecordUpdateResult {
   assertValidIdentityString(id, 'modes.id');
-  const current = internals.getModeShadow().get(id);
+  const current = internals.getThemeShadow().get(id);
   if (!current) return freezeResult({ ok: false, reason: 'Missing' });
   const preparedMode = prepareTheme({ ...current, ...partial, id });
   const nextName = preparedMode.name;
@@ -128,11 +128,11 @@ export function updateTheme(
     const validName = invalidNameFailure(validateName(nextName));
     if (validName) return validName;
     assertValidIdentityString(nextGroupId, 'modes.groupId');
-    const conflict = findModeNameConflict(internals.ownershipIndex, nextGroupId, nextName, id);
+    const conflict = findThemeNameConflict(internals.ownershipIndex, nextGroupId, nextName, id);
     if (conflict) return conflict;
   }
   transact(internals.ydoc, internals.origin, () => {
-    const yMap = internals.yModes.get(id);
+    const yMap = internals.yThemes.get(id);
     if (!yMap) return;
     if (partial.name !== undefined) yMap.set(SYS_NAME, partial.name);
     if (partial.groupId !== undefined && partial.groupId !== current.groupId) {
@@ -141,22 +141,22 @@ export function updateTheme(
       // fails the integrity check that gates EVERY ThemeStore mutation —
       // including the deletes that would otherwise repair it.
       moveThemeBetweenGroups(internals, id, current.groupId, partial.groupId);
-      yMap.set(MODE_GROUP, partial.groupId);
+      yMap.set(THEME_GROUP_ID, partial.groupId);
     }
     if (partial.sets !== undefined) {
       yMap.set(
-        MODE_SELECTED_SETS,
+        THEME_SET_STATUSES,
         deepClone(encodeTokenSetStatuses(preparedMode.sets)),
       );
     }
   });
-  return freezeResult({ ok: true, modeId: id });
+  return freezeResult({ ok: true, themeId: id });
 }
 
 export function removeTheme(internals: TokenStoreInternals, id: string): void {
   assertValidIdentityString(id, 'modes.id');
   transact(internals.ydoc, internals.origin, () => {
-    internals.yModes.delete(id);
+    internals.yThemes.delete(id);
   });
 }
 
@@ -165,21 +165,21 @@ export function addThemeGroup(
   collection: ThemeGroup,
 ): ThemeGroupRecordCreateResult {
   const preparedCollection = prepareThemeGroup(collection);
-  if (internals.yCollections.has(preparedCollection.id)) {
-    return freezeResult({ ok: true, collectionId: preparedCollection.id });
+  if (internals.yThemeGroups.has(preparedCollection.id)) {
+    return freezeResult({ ok: true, themeGroupId: preparedCollection.id });
   }
   const validName = invalidNameFailure(validateName(preparedCollection.name));
   if (validName) return validName;
-  const conflict = findCollectionNameConflict(
+  const conflict = findThemeGroupNameConflict(
     internals.ownershipIndex,
     preparedCollection.name,
     preparedCollection.id,
   );
   if (conflict) return conflict;
   transact(internals.ydoc, internals.origin, () => {
-    internals.yCollections.set(preparedCollection.id, buildCollectionYMap(preparedCollection));
+    internals.yThemeGroups.set(preparedCollection.id, buildThemeGroupYMap(preparedCollection));
   });
-  return freezeResult({ ok: true, collectionId: preparedCollection.id });
+  return freezeResult({ ok: true, themeGroupId: preparedCollection.id });
 }
 
 export function updateThemeGroup(
@@ -188,7 +188,7 @@ export function updateThemeGroup(
   partial: Partial<Omit<ThemeGroup, 'id'>>,
 ): ThemeGroupRecordUpdateResult {
   assertValidIdentityString(id, 'collections.id');
-  const current = internals.getCollectionShadow().get(id);
+  const current = internals.getThemeGroupShadow().get(id);
   if (!current) return freezeResult({ ok: false, reason: 'Missing' });
   const preparedCollection = prepareThemeGroup({
     ...current,
@@ -199,65 +199,65 @@ export function updateThemeGroup(
     const validName = invalidNameFailure(validateName(partial.name));
     if (validName) return validName;
     if (partial.name !== current.name) {
-      const conflict = findCollectionNameConflict(internals.ownershipIndex, partial.name, id);
+      const conflict = findThemeGroupNameConflict(internals.ownershipIndex, partial.name, id);
       if (conflict) return conflict;
     }
   }
   transact(internals.ydoc, internals.origin, () => {
-    const yMap = internals.yCollections.get(id);
+    const yMap = internals.yThemeGroups.get(id);
     if (!yMap) return;
     if (partial.name !== undefined) yMap.set(SYS_NAME, partial.name);
     if (partial.themeIds !== undefined) {
-      yMap.set(COLLECTION_MODE_IDS, [...preparedCollection.themeIds]);
+      yMap.set(THEME_GROUP_THEME_IDS, [...preparedCollection.themeIds]);
     }
   });
-  return freezeResult({ ok: true, collectionId: id });
+  return freezeResult({ ok: true, themeGroupId: id });
 }
 
 export function removeThemeGroup(internals: TokenStoreInternals, id: string): void {
   assertValidIdentityString(id, 'collections.id');
   transact(internals.ydoc, internals.origin, () => {
-    internals.yCollections.delete(id);
-    internals.yActiveModes.delete(id);
+    internals.yThemeGroups.delete(id);
+    internals.yActiveThemes.delete(id);
   });
 }
 
 export function setActiveTheme(
   internals: TokenStoreInternals,
-  collectionId: string,
-  modeId: string,
+  themeGroupId: string,
+  themeId: string,
 ): void {
-  assertValidIdentityString(collectionId, 'activeModes.collection');
-  assertValidIdentityString(modeId, 'activeModes.mode');
-  const collection = internals.getCollectionShadow().get(collectionId);
+  assertValidIdentityString(themeGroupId, 'activeModes.collection');
+  assertValidIdentityString(themeId, 'activeModes.mode');
+  const collection = internals.getThemeGroupShadow().get(themeGroupId);
   if (
     !collection ||
-    !internals.getModeShadow().has(modeId) ||
-    !collection.themeIds.includes(modeId)
+    !internals.getThemeShadow().has(themeId) ||
+    !collection.themeIds.includes(themeId)
   ) {
     throw new TokenDataValidationError({
       reason: 'InvalidRelation',
       field: 'activeModes',
-      value: `${collectionId}/${modeId}`,
+      value: `${themeGroupId}/${themeId}`,
     });
   }
   transact(internals.ydoc, internals.origin, () => {
-    internals.yActiveModes.set(collectionId, modeId);
+    internals.yActiveThemes.set(themeGroupId, themeId);
   });
 }
 
 export function clearActiveTheme(
   internals: TokenStoreInternals,
-  collectionId: string,
+  themeGroupId: string,
 ): void {
-  assertValidIdentityString(collectionId, 'activeModes.collection');
+  assertValidIdentityString(themeGroupId, 'activeModes.collection');
   transact(internals.ydoc, internals.origin, () => {
-    internals.yActiveModes.delete(collectionId);
+    internals.yActiveThemes.delete(themeGroupId);
   });
 }
 
 export function clearAllActiveThemes(internals: TokenStoreInternals): void {
   transact(internals.ydoc, internals.origin, () => {
-    internals.yActiveModes.clear();
+    internals.yActiveThemes.clear();
   });
 }

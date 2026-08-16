@@ -223,8 +223,8 @@ export function executePlan(
         break;
       case "setActiveTheme":
         workspace.tokenStore.setActiveTheme(
-          operation.collectionId,
-          operation.modeId,
+          operation.themeGroupId,
+          operation.themeId,
         );
         break;
       case "placeCandidateRoot": {
@@ -332,10 +332,10 @@ function cloneCandidateTarget(
     );
   }
   for (const [
-    collectionId,
-    modeId,
+    themeGroupId,
+    themeId,
   ] of sourceWorkspace.tokenStore.getActiveThemes()) {
-    targetWorkspace.tokenStore.setActiveTheme(collectionId, modeId);
+    targetWorkspace.tokenStore.setActiveTheme(themeGroupId, themeId);
   }
   targetWorkspace.tokenStore.setBaseFontSize(
     sourceWorkspace.tokenStore.getBaseFontSize(),

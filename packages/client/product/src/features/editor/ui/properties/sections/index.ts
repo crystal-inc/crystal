@@ -16,7 +16,7 @@ export { PageSection } from './PageSection';
 export { PreferencesSection } from './PreferencesSection';
 export { default as PathEditSection } from './PathEditSection';
 export { ComponentSection } from './ComponentSection';
-export { ModeOverrideSection } from './ModeOverrideSection';
+export { ThemeOverrideSection } from './ThemeOverrideSection';
 export { AutoLayoutModeSelector, AutoLayoutDetails } from './AutoLayoutSection';
 export { LayoutChildInputs } from './LayoutChildInputs';
 export { AlignDistributeSection } from './AlignDistributeSection';

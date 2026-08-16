@@ -260,13 +260,13 @@ export class WorkspaceDoc {
   private get ySets(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().sets;
   }
-  private get yModes(): Y.Map<Y.Map<unknown>> {
+  private get yThemes(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().modes;
   }
-  private get yCollections(): Y.Map<Y.Map<unknown>> {
+  private get yThemeGroups(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().collections;
   }
-  private get yActiveModes(): Y.Map<string> {
+  private get yActiveThemes(): Y.Map<string> {
     return this.requireRoots().activeModes;
   }
   private get ySetStatuses(): Y.Map<string> {
@@ -1137,9 +1137,9 @@ export class WorkspaceDoc {
     const scope: Y.AbstractType<any>[] = [
       ...this._pages.yNodesList(),
       this.ySets,
-      this.yModes,
-      this.yCollections,
-      this.yActiveModes,
+      this.yThemes,
+      this.yThemeGroups,
+      this.yActiveThemes,
       this.ySetStatuses,
       this.yMeta,
       this.yEditingSessions,
@@ -1154,9 +1154,9 @@ export class WorkspaceDoc {
     this._tokenStore = new TokenStore(
       this.ydoc,
       this.ySets,
-      this.yModes,
-      this.yCollections,
-      this.yActiveModes,
+      this.yThemes,
+      this.yThemeGroups,
+      this.yActiveThemes,
       this.ySetStatuses,
       this,
     );

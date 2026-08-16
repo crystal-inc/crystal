@@ -3,7 +3,7 @@
  * set-local batch rename (validate-then-apply, plus its preflight), and the
  * single-rename preflight. Consumer rewriting (other tokens' refs + node
  * bindings) is a caller-coordinated concern that lives elsewhere; these ops only
- * move the `VAR_PATH` key. Free functions over `TokenStoreInternals`; the
+ * move the `TOKEN_PATH` key. Free functions over `TokenStoreInternals`; the
  * facade keeps thin public delegators. Moved from the facade unchanged.
  */
 
@@ -20,7 +20,7 @@ import {
   invalidNameFailure,
   tokenNameConflictFailure,
 } from '../tokenStoreHelpers';
-import { SET_TOKENS, VAR_PATH } from '../keys';
+import { SET_TOKENS, TOKEN_PATH } from '../keys';
 import { transact } from '../../crdt/transact';
 import type * as Y from 'yjs';
 import type { TokenStoreInternals } from '../tokenStoreInternals';
@@ -47,7 +47,7 @@ export function renameToken(
     const ySet = internals.ySets.get(location.location.setId);
     const yVars = ySet?.get(SET_TOKENS) as Y.Map<Y.Map<unknown>> | undefined;
     if (!yVars) return;
-    yVars.get(tokenId)?.set(VAR_PATH, newPath);
+    yVars.get(tokenId)?.set(TOKEN_PATH, newPath);
   });
   return freezeResult({ ok: true });
 }
@@ -148,7 +148,7 @@ function renameTokensBatchInternal(
 
   if (apply) {
     transact(internals.ydoc, internals.origin, () => {
-      for (const { record, newPath } of records) record.set(VAR_PATH, newPath);
+      for (const { record, newPath } of records) record.set(TOKEN_PATH, newPath);
     });
   }
   return freezeResult({ ok: true });
