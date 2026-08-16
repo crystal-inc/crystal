@@ -1,3 +1,5 @@
+import type { BaseNode } from '@repo/engine/nodes';
+import type { Bounds } from '@repo/engine/geometry';
 import type {
   LocalSceneView,
   OverlayOwner,
@@ -34,10 +36,20 @@ export type LiveDraftCandidateV1 = Extract<
  *
  * There is no `percent`, no stage, and no estimate: a slot states a planned goal and whether that
  * section completed, and those are the only two facts the stream actually carries.
+ *
+ * `committing` is the one thing `drafting` says beyond the slots, and it is here rather than in a
+ * fifth state because it changes what ONE affordance can do, not what phase the run is in — every
+ * consumer asking "is a draft running" would otherwise have to learn two answers. Without it the
+ * surface renders an enabled Cancel during exactly the window in which `cancel()` refuses, which is
+ * an affordance lying about itself.
  */
 export type LiveDraftStateV1 =
   | Readonly<{ kind: 'idle' }>
-  | Readonly<{ kind: 'drafting'; slots: readonly DraftSlotSpecV1[] }>
+  | Readonly<{
+      kind: 'drafting';
+      slots: readonly DraftSlotSpecV1[];
+      committing: boolean;
+    }>
   | Readonly<{ kind: 'kept'; rootIds: readonly string[] }>
   | Readonly<{ kind: 'failed' }>;
 
@@ -50,14 +62,26 @@ export interface LiveDraftDependenciesV1 {
    */
   readonly getLocalScene: () => LocalSceneView | null;
   readonly getDoc: () => WorkspaceDoc | null;
-  /** Where the slot column sits in world space. Never derived from the plan. */
+  /**
+   * Where the slot column goes. Read exactly ONCE per run and frozen on the session, because the
+   * same value has to reach both the projection and the committed candidate — computed twice, the
+   * design would land where the placeholders were not, and the preview would have been a lie about
+   * location. `slotPlacement.ts` holds the rule the composer wires in.
+   */
   readonly getSlotPlacement: () => DraftSlotPlacementV1;
   readonly applyCandidate: (input: {
     readonly doc: WorkspaceDoc;
     readonly candidate: LiveDraftCandidateV1;
+    readonly placement: DraftSlotPlacementV1;
   }) => Promise<readonly string[]>;
   readonly select: (rootIds: readonly string[]) => void;
   readonly focus: (rootIds: readonly string[]) => void;
+  /**
+   * Bring a world-space rectangle into view. Separate from `focus` because slots are GHOSTS: they
+   * exist only on the overlay, and the product's `focusNodes` resolves its bounds through the
+   * committed graph, where a ghost id finds nothing and the call silently does nothing.
+   */
+  readonly focusBounds: (bounds: Bounds) => void;
 }
 
 export interface LiveDraftRunV1 {
@@ -85,6 +109,23 @@ interface Session {
    * accepting the cancel would leave the surface saying `idle` about a document that changed.
    */
   committing: boolean;
+  placement: DraftSlotPlacementV1 | null;
+}
+
+/** The union of the projected slot frames, which are the only top-level nodes `buildSlotNodes` emits. */
+function slotColumnBounds(nodes: readonly BaseNode[]): Bounds | null {
+  const boxes = nodes
+    .filter((node) => node.parentId === null)
+    .map((node) => node.components.transform);
+  if (boxes.length === 0) return null;
+  const left = Math.min(...boxes.map((box) => box.x));
+  const top = Math.min(...boxes.map((box) => box.y));
+  return {
+    x: left,
+    y: top,
+    width: Math.max(...boxes.map((box) => box.x + box.width)) - left,
+    height: Math.max(...boxes.map((box) => box.y + box.height)) - top,
+  };
 }
 
 export function createLiveDraftRun(
@@ -93,7 +134,6 @@ export function createLiveDraftRun(
   let state: LiveDraftStateV1 = IDLE;
   const listeners = new Set<() => void>();
   let active: Session | null = null;
-  let disposed = false;
 
   let owned: OwnedLocalScene | null = null;
   let ownedScene: LocalSceneView | null = null;
@@ -104,6 +144,19 @@ export function createLiveDraftRun(
     for (const listener of [...listeners]) listener();
   };
 
+  const publishDrafting = (
+    session: Session,
+    slots: readonly DraftSlotSpecV1[],
+  ): void => {
+    setState(
+      Object.freeze({
+        kind: 'drafting' as const,
+        slots,
+        committing: session.committing,
+      }),
+    );
+  };
+
   const clearProjection = (): void => {
     owned?.clear();
     owned = null;
@@ -111,26 +164,36 @@ export function createLiveDraftRun(
     projectedIds = [];
   };
 
-  const project = (slots: readonly DraftSlotSpecV1[]): void => {
+  const placementFor = (session: Session): DraftSlotPlacementV1 =>
+    (session.placement ??= dependencies.getSlotPlacement());
+
+  const project = (
+    session: Session,
+    slots: readonly DraftSlotSpecV1[],
+  ): readonly BaseNode[] => {
     const scene = dependencies.getLocalScene();
-    if (scene === null) return;
-    // A rebound engine invalidates every outstanding capability, so re-acquire whenever the overlay
-    // instance is not the one this projection was built against.
-    if (owned === null || ownedScene !== scene) {
-      clearProjection();
-      owned = scene.forOwner(LIVE_DRAFT_OVERLAY_OWNER);
-      ownedScene = scene;
-    }
-    const capability = owned;
+    if (scene === null) return [];
+    // A different overlay instance means the old one still holds this projection; release it there
+    // before building a new one.
+    if (ownedScene !== null && ownedScene !== scene) clearProjection();
+    // Re-acquired unconditionally, and NOT guarded by an instance comparison. `LocalScene.rebind`
+    // clears every owner token on the SAME instance — which is what a page switch does, through
+    // `RenderCoreGraphBinding.ensureGraph` — so an identity check is false in exactly the case the
+    // guard would exist for, and the held capability's `assertActive` would throw. `forOwner` reuses
+    // a live token and mints a fresh one after a release, so calling it every time is idempotent.
+    const capability = scene.forOwner(LIVE_DRAFT_OVERLAY_OWNER);
+    owned = capability;
+    ownedScene = scene;
     // `buildSlotNodes` allocates per label, so it is called here — once per plan or state change —
     // and never on a render or a frame.
-    const nodes = buildSlotNodes(slots, dependencies.getSlotPlacement());
+    const nodes = buildSlotNodes(slots, placementFor(session));
     const stale = projectedIds;
     capability.batch(() => {
       for (const id of stale) capability.remove(id);
       for (const node of nodes) capability.addGhost(node, node.parentId);
     });
     projectedIds = nodes.map((node) => node.id);
+    return nodes;
   };
 
   const fail = (session: Session): void => {
@@ -142,25 +205,32 @@ export function createLiveDraftRun(
 
   const keep = async (
     session: Session,
+    slots: readonly DraftSlotSpecV1[],
     candidate: LiveDraftCandidateV1,
   ): Promise<void> => {
-    session.committing = true;
     const doc = dependencies.getDoc();
     // The projection comes off FIRST. Applying underneath live slots would show the design and its
     // placeholders at the same time, and a clear that ran afterwards would leave the canvas holding
     // both for the length of the write.
     clearProjection();
+    session.committing = true;
+    publishDrafting(session, slots);
     if (doc === null) {
       fail(session);
       return;
     }
     let rootIds: readonly string[];
     try {
-      rootIds = await dependencies.applyCandidate({ doc, candidate });
+      rootIds = await dependencies.applyCandidate({
+        doc,
+        candidate,
+        placement: placementFor(session),
+      });
     } catch {
       fail(session);
       return;
     }
+    // Only a `dispose` can have replaced the session by now — `cancel` is refused while committing.
     if (active !== session) return;
     active = null;
     setState(Object.freeze({ kind: 'kept' as const, rootIds }));
@@ -187,8 +257,12 @@ export function createLiveDraftRun(
               intent: section.intent,
               complete: false,
             }));
-            project(slots);
-            setState(Object.freeze({ kind: 'drafting' as const, slots }));
+            const nodes = project(session, slots);
+            publishDrafting(session, slots);
+            // The column sits clear of everything already on the page, so a panned user would
+            // otherwise watch a draft they cannot see.
+            const bounds = slotColumnBounds(nodes);
+            if (bounds !== null) dependencies.focusBounds(bounds);
             break;
           }
           case 'section-complete': {
@@ -201,12 +275,12 @@ export function createLiveDraftRun(
             // projection for it would allocate a document per label for no reason.
             if (next.every((slot, index) => slot === slots[index])) break;
             slots = next;
-            project(slots);
-            setState(Object.freeze({ kind: 'drafting' as const, slots }));
+            project(session, slots);
+            publishDrafting(session, slots);
             break;
           }
           case 'candidate':
-            await keep(session, event);
+            await keep(session, slots, event);
             return;
           case 'failed':
             fail(session);
@@ -229,16 +303,16 @@ export function createLiveDraftRun(
       return () => listeners.delete(listener);
     },
     start: (prompt) => {
-      if (disposed) return;
       // Refused, not queued: a second run would project a second plan over the first, and the user
       // asked for one draft.
       if (active !== null) return;
       const session: Session = {
         controller: new AbortController(),
         committing: false,
+        placement: null,
       };
       active = session;
-      setState(Object.freeze({ kind: 'drafting' as const, slots: [] }));
+      publishDrafting(session, []);
       void consume(session, prompt);
     },
     cancel: () => {
@@ -249,12 +323,22 @@ export function createLiveDraftRun(
       clearProjection();
       setState(IDLE);
     },
+    /**
+     * Release everything the run holds and leave it STARTABLE.
+     *
+     * There is deliberately no disposed latch. React 19 StrictMode runs mount → cleanup → mount
+     * while `useState` preserves the same run, so a latch set in the cleanup would leave `start()`
+     * inert for the lifetime of the surface — silently, and only in development, which is the worst
+     * possible place to find it. Deferring teardown instead (the `createRefCountedPool` shape) buys
+     * nothing here: an `AbortController` and an overlay capability are both cheap to re-acquire, so
+     * there is no expensive resource whose rebuild the defer would be avoiding.
+     */
     dispose: () => {
-      disposed = true;
       active?.controller.abort();
       active = null;
       clearProjection();
       listeners.clear();
+      state = IDLE;
     },
   };
 }
