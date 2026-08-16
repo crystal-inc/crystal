@@ -7,7 +7,7 @@ applyTo: "packages/engine/**"
 
 # @repo/engine
 
-Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `VariableStore`, the canonical Token type registry, geometry, selection scopes, paths, layout, snapping, and value resolution. The consuming layers (`@repo/workspace`, `@repo/renderer`, `apps/web`) compose these pieces — nothing domain-specific lives above this package.
+Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `TokenStore`, the canonical Token type registry, geometry, selection scopes, paths, layout, snapping, and value resolution. The consuming layers (`@repo/workspace`, `@repo/renderer`, `apps/web`) compose these pieces — nothing domain-specific lives above this package.
 
 **Dependencies:** `@repo/paint`, `@repo/shared`, `yjs`, `jittered-fractional-indexing`, `expr-eval`, `polyclip-ts`, `rbush`.
 
@@ -26,10 +26,10 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 @repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
 @repo/engine/snapping    — snap targets + snap computation
 @repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, resolveAutoLayout)
-@repo/engine/tokens      — canonical TokenDomain facade + exhaustive Token type registry
-@repo/engine/variables   — VariableStore + types + resolver + binding + DTCG import
+@repo/engine/tokens      — TokenStore + Token type registry + Property contracts +
+                            types + resolver + binding + import/export
 @repo/engine/serialization — canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
-@repo/engine/testing     — factories for standalone scene graph / variable store (tests only)
+@repo/engine/testing     — factories for standalone scene graph / token store (tests only)
 ```
 
 No top-level barrel — always import from a subpath.
@@ -38,7 +38,7 @@ No top-level barrel — always import from a subpath.
 
 ```
 src/
-├── crdt/                  — Yjs plumbing shared by scene + variables (internal)
+├── crdt/                  — Yjs plumbing shared by scene + tokens (internal)
 │   ├── transact.ts        — transact() helper + LocalOrigin types
 │   ├── FractionalIndex.ts — jittered-fractional-indexing wrapper
 │   └── observerDispatch.ts — safeCall/safeEmit helpers for observer fan-out
@@ -71,31 +71,31 @@ src/
 │   ├── componentHelpers.ts    — resolveChildrenIds, deepCloneSubtree, …
 │   ├── hierarchy.ts           — findFrameAtPoint, findDropTargetContainer, resolveDropPoint
 │   └── traversal.ts           — hitTest
-├── variables/             — VariableStore + types + resolver + serialization
-│   ├── VariableStore.ts       — CRDT-backed variable store
-│   ├── keys.ts, shadow.ts     — Yjs key constants + POJO rebuild
-│   ├── types.ts               — Variable, AnyVariableValue, PrimitiveVariableValue<T>, CompositeVariableValue<T>, ColorModifier, VariableMode, …
-│   ├── helpers.ts             — getDefaultVariableValue, isCompositeType, DIMENSION_SUBTYPES (runtime helpers split from types.ts)
-│   ├── predicates.ts          — hasSource / hasParts / isMultiShadow type guards
-│   ├── walk.ts                — forEachSource / mapSources tree traversal over variable values
-│   ├── resolution/            — resolveVariableValue, resolveFromContext, expressions, modifiers, composites, units (rem/em → px), context
-│   ├── source/                — source-as-string AST (parseSource, literalParsers, evalSource, refPatterns + references, hardenedParser, compositePartTypes)
-│   ├── binding/               — BindingTarget + canBindVariable + writeResolvedValue + textFields (TEXT_FIELD_SCHEMA single source of truth) + collection
-│   ├── serialization/         — valueCodec (per-value DTCG ↔ internal) + dtcgProjection (read-only DTCG JSON view of one Set) + COLOR_MODIFY_EXTENSION_KEY
-│   ├── rename.ts              — rewriteRefsInVariableValue / rewriteExpression + RemapReport
-│   ├── apply.ts               — defaultTargetsForVariable / compatibleTargetsForVariable (single source of truth for left-click apply fan-out)
-│   ├── usage.ts, validation.ts, narrowing.ts
-├── tokens/                — canonical TokenDomain facade + exhaustive type registry
+├── tokens/                — the whole Token domain: registry + store
 │   ├── TokenDomain.ts         — public create / prepare / types / forProperty facade
 │   ├── registry.ts            — stable 24-type catalog and declarative definitions
 │   ├── registryCompiler.ts    — registry invariants and authored-value validation
+│   ├── registryTypes.ts       — what the REGISTRY adds: authoring/value schemas, drafts, results
+│   ├── typeCompatibility.ts   — when a reference of one Token type satisfies another
 │   ├── propertyContracts.ts   — canonical Property target resolution kinds
 │   ├── preparePropertySource.ts — pure direct atomic Property-source preparation into canonical edit intents
 │   ├── tokenStoreCodec.ts     — canonical native whole-store import/export
 │   ├── standardTokenStoreCodec.ts — DTCG-compatible whole-store import/export
-│   ├── typeCompatibility.ts   — when a reference of one Token type satisfies another
-│   ├── types.ts               — Token API, schema, draft, and result contracts
-│   └── index.ts               — public subpath surface
+│   ├── TokenStore.ts          — CRDT-backed Token store
+│   ├── ThemeStore.ts          — the Theme / Theme Group policy API over it
+│   ├── keys.ts, shadow.ts     — Yjs key constants + POJO rebuild
+│   ├── types.ts               — Token, TokenValue, PrimitiveTokenValue<T>, CompositeTokenValue<T>, ColorModifier, Theme, ThemeGroup, …
+│   ├── helpers.ts             — getDefaultTokenValue, isCompositeType, DIMENSION_SUBTYPES (runtime helpers split from types.ts)
+│   ├── predicates.ts          — hasSource / hasParts / isMultiShadow type guards
+│   ├── walk.ts                — forEachSource / mapSources tree traversal over token values
+│   ├── resolution/            — resolveTokenValue, resolveFromContext, expressions, modifiers, composites, units (rem/em → px), context
+│   ├── source/                — source-as-string AST (parseSource, literalParsers, evalSource, refPatterns + references, hardenedParser, compositePartTypes)
+│   ├── binding/               — BindingTarget + canBindToken + writeResolvedValue + textFields (TEXT_FIELD_SCHEMA single source of truth) + collection
+│   ├── serialization/         — valueCodec (per-value DTCG ↔ internal) + dtcgProjection (read-only DTCG JSON view of one Set) + COLOR_MODIFY_EXTENSION_KEY
+│   ├── rename.ts              — rewriteRefsInTokenValue / rewriteExpression + RemapReport
+│   ├── apply.ts               — defaultTargetsForToken / compatibleTargetsForToken (single source of truth for left-click apply fan-out)
+│   ├── usage.ts, validation.ts, narrowing.ts
+│   └── index.ts               — the one public subpath surface
 ├── selection/             — one affine per selection scope, per gesture frame
 │   ├── types.ts               — Scope, ScopeMember, CarriedMember, ScopePlacement, ScopeSelectionBox
 │   ├── measured.ts            — SELECTION_ROTATION_SNAP_DEGREES (15), SELECTION_ORIENTATION_EPSILON_DEG (1e-9)
@@ -123,12 +123,12 @@ src/
 │   ├── nativeSceneSnapshot.ts      — encode / parse / decode NativeSceneSnapshotV4 (+ canonicalize + hash)
 │   ├── nativeSceneSnapshotTypes.ts — closed pure-data counterpart of NodeComponents + the locked limits
 │   ├── nativeSceneResources.ts     — NativeSceneResourceBundleV2 (fonts, images, Token Sets/Themes/Theme Groups)
-│   └── nativeScene*Validation.ts   — total validators: components, text, variables, references, limits
+│   └── nativeScene*Validation.ts   — total validators: components, text, tokens, references, limits
 │                                     (canonicalization / hashing: `canonicalJsonStringify` +
 │                                      `hashCanonicalJsonValue` from `@repo/shared`)
 ├── geometry/, layout/, paths/, snapping/
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
-├── testing.ts             — createTestNode, createStandaloneSceneGraph, createStandaloneVariableStore
+├── testing.ts             — createTestNode, createStandaloneSceneGraph, createStandaloneTokenStore
 └── index.ts               — barrel (re-exports the subpath exports)
 ```
 
@@ -168,9 +168,9 @@ interface NodeComponents {
   componentSet?: ComponentSetComponent; // marks a set
   instance?: InstanceComponent; // read-only instance of a component
 
-  // variables
+  // tokens
   valueSources?: ValueSourcesComponent; // { source, subField?, modifier? } per target — a binding is a source that is a pure reference
-  variableModeOverrides?: VariableModeOverridesComponent;
+  themeOverrides?: ThemeOverridesComponent;
 
   // auto-layout
   layoutChild?: LayoutChildComponent; // per-child overrides when the parent has layout
@@ -298,25 +298,14 @@ Plus:
 
 The interpreter that walks a typed `Operation` and applies it to a `LocalScene` lives in `@repo/workspace/operations/applyOpToLocalScene` (not here — it consumes the `Operation` spec which is workspace-owned).
 
-## VariableStore
+## TokenStore
 
-CRDT-backed Token store adapter in `variables/VariableStore.ts`. Mirrors the `SceneGraph` approach — five canonical top-level Y.Maps (`tokenSets`, `themes`, `themeGroups`, `activeThemes`, `tokenSetStatuses`) with per-record shallow Y.Maps. Persisted keys use the Token/Theme vocabulary, and so does the status API: `TokenSetStatus` (`'enabled' | 'reference-only' | 'disabled'`) is the ONE spelling in memory, in the Y.Doc and on the wire, so no encode/decode pair sits between them.
-
-**Known residue.** The class, its records and its Theme surface still carry the
-older Variable/Mode/Collection names — `VariableStore`, `Variable`,
-`VariableSet`, `addVariableMode`, `addVariableCollection`,
-`setActiveVariableMode` — while `ThemeStore` publishes the canonical Theme API
-over them. `Theme` and `VariableMode` are not the same shape (a Theme's
-`groupId` is derived from Theme Group membership, while the stored record
-carries the group's NAME), so collapsing them is a model merge rather than a
-rename, and the rename also reaches a consumer outside this repository. Both
-are open work, not a supported dual vocabulary: read through `ThemeStore` for
-anything Theme-shaped.
+CRDT-backed Token store adapter in `tokens/TokenStore.ts`. Mirrors the `SceneGraph` approach — five canonical top-level Y.Maps (`tokenSets`, `themes`, `themeGroups`, `activeThemes`, `tokenSetStatuses`) with per-record shallow Y.Maps. Persisted keys use the Token/Theme vocabulary, and so does the status API: `TokenSetStatus` (`'enabled' | 'reference-only' | 'disabled'`) is the ONE spelling in memory, in the Y.Doc and on the wire, so no encode/decode pair sits between them.
 
 ```ts
 // Tests:
-import { createStandaloneVariableStore } from '@repo/engine/testing';
-const store = createStandaloneVariableStore();
+import { createStandaloneTokenStore } from '@repo/engine/testing';
+const store = createStandaloneTokenStore();
 
 // Sets CRUD
 store.addSet(set) / updateSet(id, partial) / removeSet(id);
@@ -327,19 +316,19 @@ store.getManualTokenSetStatus(id); // the persisted manual fallback alone
 store.setTokenSetStatus(id, status); // assert a manual override — CLEARS active Themes
 store.addSet(set, { status }); // seed a NEW Set's fallback — clears nothing
 
-// Variables inside a set
-store.setVariable(setId, variableId, record);
-store.removeVariable(variableId);
-store.getVariable(variableId);
-store.getVariableAtPath(setId, path);
-store.renameVariable(variableId, expectedPath, newPath); // structured result
+// Tokens inside a set
+store.setToken(setId, tokenId, record);
+store.removeToken(tokenId);
+store.getToken(tokenId);
+store.getTokenAtPath(setId, path);
+store.renameToken(tokenId, expectedPath, newPath); // structured result
 
 // Modes + collections + active modes
-store.addVariableMode(m) / updateVariableMode(id, p) / removeVariableMode(id);
-store.addVariableCollection(c) /
-  updateVariableCollection(id, p) /
-  removeVariableCollection(id);
-store.setActiveVariableMode(collectionId, modeId);
+store.addTheme(m) / updateTheme(id, p) / removeTheme(id);
+store.addThemeGroup(c) /
+  updateThemeGroup(id, p) /
+  removeThemeGroup(id);
+store.setActiveTheme(collectionId, modeId);
 
 // Resolution
 store.getFlatContext(); // cached — global context
@@ -347,21 +336,21 @@ store.getContextWithOverrides({ [collectionId]: modeId }); // per-node scope
 store.resolve(path); // convenience
 ```
 
-Renaming a variable across consumers (other variables' refs + Property sources) isn't on the store. Workspace owns the atomic orchestration through `renameVariableWithConsumers` / `renameVariablesWithConsumersBatch`, using the engine's pure reference-rewrite helpers and `RemapReport`.
+Renaming a token across consumers (other tokens' refs + Property sources) isn't on the store. Workspace owns the atomic orchestration through `renameTokenWithConsumers` / `renameTokensWithConsumersBatch`, using the engine's pure reference-rewrite helpers and `RemapReport`.
 
-### Variable values: source-as-string AST
+### Token values: source-as-string AST
 
-Every primitive variable value is `{ type, source: string, modifier? }` — a single string holds the literal, the reference, or the arithmetic expression. `parseSource(source, type)` from `variables/source/` returns a `ParsedSource` discriminant (`'literal' | 'reference' | 'expression'`) plus the parsed payload. Source strings mirror the DTCG ecosystem so round-tripping is lossless: `"16"`, `"16px"`, `"1rem"`, `"50%"`, `"{spacing.base}"`, `"$spacing.base"`, `"{spacing.base} * 2"`, `"rgba({brand}, 0.5)"`. Both `{path}` and `$path` reference syntaxes are accepted everywhere — see `source/refPatterns.ts` (single source of truth for the regex) and `source/references.ts` (`findReferences`, `containsReference`, `asPureReference`, `replaceReference`, `substituteReferences`). Composite values store either `{ source: "{path}" }` (whole-token reference) or `{ parts: { fontFamily, fontSize, … } }` with each part as its own source string resolved independently.
+Every primitive token value is `{ type, source: string, modifier? }` — a single string holds the literal, the reference, or the arithmetic expression. `parseSource(source, type)` from `tokens/source/` returns a `ParsedSource` discriminant (`'literal' | 'reference' | 'expression'`) plus the parsed payload. Source strings mirror the DTCG ecosystem so round-tripping is lossless: `"16"`, `"16px"`, `"1rem"`, `"50%"`, `"{spacing.base}"`, `"$spacing.base"`, `"{spacing.base} * 2"`, `"rgba({brand}, 0.5)"`. Both `{path}` and `$path` reference syntaxes are accepted everywhere — see `source/refPatterns.ts` (single source of truth for the regex) and `source/references.ts` (`findReferences`, `containsReference`, `asPureReference`, `replaceReference`, `substituteReferences`). Composite values store either `{ source: "{path}" }` (whole-token reference) or `{ parts: { fontFamily, fontSize, … } }` with each part as its own source string resolved independently.
 
 `source/hardenedParser.ts` is the shared `expr-eval` instance with a whitelist of operators/functions — never `new Parser()` directly.
 
-### Variable resolution
+### Token resolution
 
-Three paths, all land in `variables/resolution/`:
+Three paths, all land in `tokens/resolution/`:
 
-1. `variableStore.getFlatContext()` — path → Variable map, built from active modes across non-disabled sets. Cached; invalidated on each observer tick.
-2. `variableStore.getContextWithOverrides(overrides)` — a node with a `variableModeOverrides` component resolves in a different scope. Not cached.
-3. `resolveVariableValue(value, type, context)` — the pure, total resolver. It returns exactly one immutable `Resolved | Missing | Conflict | Cycle | Invalid` result, dispatches through `parseSource()`, applies `narrowDimension` for unit conversion (`rem/em` → `× baseFontSize`, `%` → `÷ 100`, `px`/unitless → as-is), then applies `modifier` (color ops) for `'color'` types. Composite types fan out to `resolveCompositeVariableValue`, preserving the same tagged failures while recursively resolving each part.
+1. `tokenStore.getFlatContext()` — path → Token map, built from active modes across non-disabled sets. Cached; invalidated on each observer tick.
+2. `tokenStore.getContextWithOverrides(overrides)` — a node with a `themeOverrides` component resolves in a different scope. Not cached.
+3. `resolveTokenValue(value, type, context)` — the pure, total resolver. It returns exactly one immutable `Resolved | Missing | Conflict | Cycle | Invalid` result, dispatches through `parseSource()`, applies `narrowDimension` for unit conversion (`rem/em` → `× baseFontSize`, `%` → `÷ 100`, `px`/unitless → as-is), then applies `modifier` (color ops) for `'color'` types. Composite types fan out to `resolveCompositeTokenValue`, preserving the same tagged failures while recursively resolving each part.
 
 ### DTCG import/export
 
@@ -372,7 +361,7 @@ structured: malformed or hostile data returns diagnostics and writes nothing.
 There is no migration and no legacy reader. A document from before the Token
 model fails structurally rather than being converted, and **scopes are neither
 persisted nor emitted** — the record type has no field for them, and a
-persisted `scopes` key is rejected by `preparePersistedVariableRecord`. A
+persisted `scopes` key is rejected by `preparePersistedTokenRecord`. A
 foreign `$extensions.scopes` written by other DTCG tooling is ignored on import
 rather than rejected.
 
@@ -382,28 +371,28 @@ consolidated in one constant in `serialization/valueCodec.ts`).
 
 ### Serialization
 
-`variables/serialization/` holds only what a Token VALUE needs, plus one
+`tokens/serialization/` holds only what a Token VALUE needs, plus one
 display projection:
 
-- `valueCodec.ts` — per-value codec (`serializeVariableValue` /
-  `parseVariableValue` / `dtcgToInternalType` / `internalToDtcgType` /
+- `valueCodec.ts` — per-value codec (`serializeTokenValue` /
+  `parseTokenValue` / `dtcgToInternalType` / `internalToDtcgType` /
   `COLOR_MODIFY_EXTENSION_KEY`), shared with the canonical standard codec.
 - `dtcgProjection.ts` — `tokensToDtcgJson`, which projects one Set's
   path-keyed Tokens onto the nested DTCG tree a surface can display. It is a
   WRITER with no parse counterpart, deliberately, so it cannot grow back into
   a second import lane.
 
-### Variable binding writes
+### Token binding writes
 
-Direct executable Property sources use `tokens/preparePropertySource.ts` as the canonical target-aware policy and materialization boundary. It resolves the authored source, validates Property compatibility and live collection/effect shape, and emits edit intents; Workspace plans and applies those intents atomically. `variables/binding/writeBack.ts` remains the scalar writer for legacy/composite and inherited-instance paths that do not yet have direct Property-source ownership. Its `writeResolvedValue(graph, nodeId, target, literal, baseFontSize?, variablePath?)` dispatches on `target.kind`:
+Direct executable Property sources use `tokens/preparePropertySource.ts` as the canonical target-aware policy and materialization boundary. It resolves the authored source, validates Property compatibility and live collection/effect shape, and emits edit intents; Workspace plans and applies those intents atomically. `tokens/binding/writeBack.ts` remains the scalar writer for legacy/composite and inherited-instance paths that do not yet have direct Property-source ownership. Its `writeResolvedValue(graph, nodeId, target, literal, baseFontSize?, tokenPath?)` dispatches on `target.kind`:
 
 - `transform` / `appearance` / `cornerRadius` / `cornerSmoothing` — `graph.updateComponent` with the narrowed scalar (`narrowNumber` / `narrowBoolean`).
 - `fill` / `stroke` / `effect` — `graph.findCollectionItemIndex` + `updateCollectionItem` so the write lands on the right item even mid-transaction (CRDT lookup, not POJO shadow).
 - `text` — dispatches further on `TEXT_FIELD_SCHEMA[target.field].storage` (`mark` / `paragraph-attr` / `container` / `content`).
 
-**Tagged-unit text fields.** `lineHeight` and `letterSpacing` marks store `{ unit, value? }` tagged unions (`LineHeightValue = { unit: 'auto' } | { unit: 'px', value } | { unit: 'percent', value }`, same shape for `LetterSpacingValue`). The text-mark write path checks `TEXT_FIELD_SCHEMA[field].units` — if present, the literal goes through `narrowToTaggedDimension(literal, baseFontSize, units)` which builds the union from the literal's unit tag and the field's supported units; otherwise the scalar narrowing path runs (`narrowNumber`, string/boolean pass-through). The schema is the single source of truth — letterSpacing's `units: ['px', 'percent']` means a bound variable can never produce `{ unit: 'auto' }` for it, even when the source string is the literal `'auto'`.
+**Tagged-unit text fields.** `lineHeight` and `letterSpacing` marks store `{ unit, value? }` tagged unions (`LineHeightValue = { unit: 'auto' } | { unit: 'px', value } | { unit: 'percent', value }`, same shape for `LetterSpacingValue`). The text-mark write path checks `TEXT_FIELD_SCHEMA[field].units` — if present, the literal goes through `narrowToTaggedDimension(literal, baseFontSize, units)` which builds the union from the literal's unit tag and the field's supported units; otherwise the scalar narrowing path runs (`narrowNumber`, string/boolean pass-through). The schema is the single source of truth — letterSpacing's `units: ['px', 'percent']` means a bound token can never produce `{ unit: 'auto' }` for it, even when the source string is the literal `'auto'`.
 
-Known value-fidelity gap: the apply path (`apps/web/.../variables/apply.ts`) roundtrips through `resolveFromContext → resolvedValueToParsedLiteral`, and `literalToResolvedValue` runs `narrowDimension` which collapses `'120%'` to a `1.2` px-normalized number BEFORE writeBack sees the literal. The mark therefore lands with the correct SHAPE (renderer reads `value.unit` and doesn't fall through to NaN math) but the unit tag is always `'px'` and the value is the px-normalized number. Full fidelity requires bypassing the roundtrip for tagged-unit fields — see the TODO on `ResolvedTypographyValue.lineHeight` in `variables/types.ts` for the fix sketch.
+Known value-fidelity gap: the apply path (`apps/web/.../tokens/apply.ts`) roundtrips through `resolveFromContext → resolvedValueToParsedLiteral`, and `literalToResolvedValue` runs `narrowDimension` which collapses `'120%'` to a `1.2` px-normalized number BEFORE writeBack sees the literal. The mark therefore lands with the correct SHAPE (renderer reads `value.unit` and doesn't fall through to NaN math) but the unit tag is always `'px'` and the value is the px-normalized number. Full fidelity requires bypassing the roundtrip for tagged-unit fields — see the TODO on `ResolvedTypographyValue.lineHeight` in `tokens/types.ts` for the fix sketch.
 
 ## Per-type behavior (`nodes/typeConfig/`)
 
@@ -963,7 +952,7 @@ computeSnap(movingBounds, targets, threshold, modifiers);
 
 ProseMirror schema + headless commands shared by every editing surface — the in-canvas PM keymap, the property-panel buttons, and any future scripted call. Editing surfaces converge on these primitives so behavior stays in lockstep across keyboard shortcuts and panel UI.
 
-**Schema (`schema.ts`).** Block nodes — `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks — `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `color`, `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Every mark carries `{ value, variableRef }` so any run can bind to a variable.
+**Schema (`schema.ts`).** Block nodes — `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks — `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `color`, `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Every mark carries `{ value, tokenRef }` so any run can bind to a token.
 
 **Commands (`commands.ts`).** PM `Command`s that drive selection-scoped toggles + paragraph alignment:
 
@@ -999,7 +988,7 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 ## House rules
 
 - **Always import from a subpath.** No top-level barrel.
-- **`SceneGraph` and `VariableStore` are the stateful classes.** Everything else is a function that takes them (or a `SceneGraphLike`) as an argument.
+- **`SceneGraph` and `TokenStore` are the stateful classes.** Everything else is a function that takes them (or a `SceneGraphLike`) as an argument.
 - **`hasComponent` narrows types** instead of inheritance. No class-per-shape. `guards.ts` carries this one generic runtime check; everything else moves to `typeConfig/`.
 - **Never branch on `node.type` in callers.** Read through `getHitTestConfig`/`getParentingConfig`/`getParentingConfigByType`/`getGeometryConfig`/`getAutoLayoutConfig`/`getCreationDefinitionByType`/`getEditingConfig`/`getComponentSystemConfig`/`getDisplayConfig`. If the answer isn't exposed, add a field to `NodeTypeDefinition` and a focused accessor.
 - **`deepCloneSubtree` returns clones with `parentId` links only** — the scene graph derives each parent's child list from those links. Callers pass the clones through `addNode(clone, clone.parentId)` and the `byParent` index is populated by the graph itself.

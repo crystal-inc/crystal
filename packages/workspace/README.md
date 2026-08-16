@@ -1,12 +1,12 @@
 # @repo/workspace
 
-Orchestration layer around `@repo/engine`. Composes the domain model into concrete workspace documents and the product workspace catalog: Y.Docs with pages, variables, undo history, IndexedDB persistence, and cross-page indexes.
+Orchestration layer around `@repo/engine`. Composes the domain model into concrete workspace documents and the product workspace catalog: Y.Docs with pages, Tokens, undo history, IndexedDB persistence, and cross-page indexes.
 
-**Dependencies:** `@repo/engine` (SceneGraph, VariableStore, CRDT plumbing), `@repo/shared` (ref-counted pool), `yjs`, `y-indexeddb`.
+**Dependencies:** `@repo/engine` (SceneGraph, TokenStore, CRDT plumbing), `@repo/shared` (ref-counted pool), `yjs`, `y-indexeddb`.
 
 ## What lives here vs. in engine
 
-- **Engine** owns the Yjs-backed `SceneGraph` and `VariableStore`, the observer pipeline, the `transact()` helper, and the node/variable/geometry/layout types.
+- **Engine** owns the Yjs-backed `SceneGraph` and `TokenStore`, the observer pipeline, the `transact()` helper, and the node/Token/geometry/layout types.
 - **Workspace** stitches those classes onto a concrete Y.Doc, adds IndexedDB persistence + StrictMode safety, wires labeled undo, keeps cross-page indexes in sync via hooks, and publishes a cross-workspace listing.
 
 Put differently: engine is a set of reusable document-model primitives. Workspace is a specific product-shaped document built from them.
@@ -53,13 +53,13 @@ src/
 │
 ├── snapshots/                — canonical native scene data ⇄ a workspace
 │   ├── createWorkspaceFromNativeSnapshot.ts — validated hydration into an ephemeral document
-│   └── variableSetResourceShape.ts — portable path-keyed ⇄ canonical identity-keyed mapping
+│   └── tokenSetResourceShape.ts — portable path-keyed ⇄ canonical identity-keyed mapping
 │
 ├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
 └── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
 ```
 
-The CRDT primitives (`SceneGraph`, `VariableStore`, `transact`, `FractionalIndex`, observer helpers, `NodeLifecycleHooks`) live in `@repo/engine` and are used directly.
+The CRDT primitives (`SceneGraph`, `TokenStore`, `transact`, `FractionalIndex`, observer helpers, `NodeLifecycleHooks`) live in `@repo/engine` and are used directly.
 
 ## Public API
 
@@ -88,7 +88,7 @@ Barrel exports from `./src/index.ts`:
 | `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)`                                                    | labeled undo and atomic writes                                                            |
 | `Persistence`                                                                                            | IndexedDB persistence                                                                     |
 | `createLocalWorkspaceCatalog`, `WorkspaceCatalog`                                                        | product workspace metadata and visits                                                     |
-| `createWorkspaceFromNativeSnapshot`, `identityKeyedVariableSet`, `resourceShapeFromSet`                  | native snapshot hydration and variable-set resource mapping                               |
+| `createWorkspaceFromNativeSnapshot`, `identityKeyedTokenSet`, `resourceShapeFromSet`                  | native snapshot hydration and Token Set resource mapping                               |
 | `createToken`, `setPropertySource`, `propagateValueSources`, `propagateAllValueSources`                  | lazy first-Token creation, atomic Property-source apply/detach, and indexed re-evaluation |
 | candidate-operation parsers, applicators, placement binders, commit contracts, and producers             | validated generator-to-workspace contract                                                 |
 | `createPostInsertEditCaptureSession`, `parsePostInsertEditBatch`, `POST_INSERT_EDIT_BATCH_CONTRACT_HASH` | consented, bounded post-insert edit summaries                                             |
@@ -112,7 +112,7 @@ It is distinct from `placementBinding.placementOperationHash` (the placement
 suffix only), from the artifact's source/snapshot references, and from the
 placement-binding hash.
 
-`SceneGraph`, `VariableStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/variables` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
+`SceneGraph`, `TokenStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/tokens` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
 
 ### Post-insert edit observation
 
@@ -127,7 +127,7 @@ selection/viewport, and outside-subtree writes are excluded.
 Serialized batches contain closed category/source/node counts, elapsed counts,
 and hashes of a projection limited to node identity/type/parent relation,
 component-key presence, finite geometry, and text-length buckets. Raw text,
-names, paint/material/resource/variable/plugin values, snapshots, node payloads,
+names, paint/material/resource/Token/plugin values, snapshots, node payloads,
 prompts, presentation order, and pick labels are never serialized or hashed.
 Delivery runs after the editor transaction and cannot roll back or block it;
 failed bounded batches remain retryable, while close, abort, destroy, root
@@ -168,7 +168,7 @@ The per-client `editingSessions` slot is what gives entering/exiting text-editin
 
 Each page gets its own `SceneGraph` instance scoped to `page.nodes`. The Token store reads the five canonical top-level Y.Maps (`tokenSets` / `themes` / `themeGroups` / `activeThemes` / `tokenSetStatuses`). Older root names are unsupported schema, not compatibility aliases.
 
-Node layout inside `yNodes.get(nodeId)` is documented in `@repo/engine/scene/keys.ts` — `sys:*` for identity + ordering, per-component prefixes (`transform:`, `appearance:`, `text:`, …) for scalars, bare keys (`fills`, `strokes`, `effects`, `points`, `path`, `bindings`, `variableModeOverrides`) for nested Y types.
+Node layout inside `yNodes.get(nodeId)` is documented in `@repo/engine/scene/keys.ts` — `sys:*` for identity + ordering, per-component prefixes (`transform:`, `appearance:`, `text:`, …) for scalars, bare keys (`fills`, `strokes`, `effects`, `points`, `path`, `bindings`, `themeOverrides`) for nested Y types.
 
 ## Writes
 
