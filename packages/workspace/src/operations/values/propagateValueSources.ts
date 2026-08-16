@@ -20,19 +20,7 @@
 
 import { resolveSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
 import type { ValueSource } from '@repo/engine/nodes';
-import {
-  compositePropertySourceTargetForBinding,
-  compositePropertySourceTargetForToken,
-  isPropertySourceTarget,
-  preparePropertySource,
-  type PropertySourceResult,
-} from '@repo/engine/tokens';
-import {
-  resolveAndWriteSource,
-  asPureReference,
-  type TokenPreviewOwner,
-  type TokenStore,
-} from '@repo/engine/tokens';
+import { compositePropertySourceTargetForBinding, compositePropertySourceTargetForToken, isPropertySourceTarget, preparePropertySource, type PropertySourceResult, resolveAndWriteSource, asPureReference, type TokenPreviewOwner, type TokenStore } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import {
   consumerAddressKey,

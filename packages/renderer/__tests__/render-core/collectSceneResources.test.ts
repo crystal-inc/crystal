@@ -1379,24 +1379,26 @@ describe('collectSceneResources', () => {
       'collection-secondary:mode-secondary',
       'collection-theme:mode-light',
     ]);
+    // Sorted by `resourceKind` then `referencedBy`, so the canonical spellings
+    // order 'theme' < 'theme-group' < 'token'.
     expect(result.diagnostics).toEqual([
       {
         kind: 'missing-resource',
-        resourceKind: 'token',
-        resourceId: 'missing.transitive',
-        referencedBy: { kind: 'token', id: 'disabled.start' },
+        resourceKind: 'theme',
+        resourceId: 'missing-mode',
+        referencedBy: { kind: 'node', id: 'override-node' },
       },
       {
         kind: 'missing-resource',
-        resourceKind: 'token-collection',
+        resourceKind: 'theme-group',
         resourceId: 'missing-collection',
         referencedBy: { kind: 'node', id: 'override-node' },
       },
       {
         kind: 'missing-resource',
-        resourceKind: 'token-mode',
-        resourceId: 'missing-mode',
-        referencedBy: { kind: 'node', id: 'override-node' },
+        resourceKind: 'token',
+        resourceId: 'missing.transitive',
+        referencedBy: { kind: 'token', id: 'disabled.start' },
       },
     ]);
   });
@@ -1426,19 +1428,19 @@ describe('collectSceneResources', () => {
     expect(result.diagnostics).toEqual([
       {
         kind: 'missing-resource',
-        resourceKind: 'token-mode',
+        resourceKind: 'theme',
         resourceId: 'missing-mode',
         referencedBy: {
-          kind: 'token-collection',
+          kind: 'theme-group',
           id: 'collection-broken',
         },
       },
       {
         kind: 'missing-resource',
-        resourceKind: 'token-mode',
+        resourceKind: 'theme',
         resourceId: 'mode-broken',
         referencedBy: {
-          kind: 'token-collection',
+          kind: 'theme-group',
           id: 'collection-broken',
         },
       },
@@ -1446,7 +1448,7 @@ describe('collectSceneResources', () => {
         kind: 'missing-resource',
         resourceKind: 'token-set',
         resourceId: 'missing-set',
-        referencedBy: { kind: 'token-mode', id: 'mode-broken' },
+        referencedBy: { kind: 'theme', id: 'mode-broken' },
       },
     ]);
   });
@@ -1466,7 +1468,7 @@ describe('collectSceneResources', () => {
     expect(result.diagnostics).toEqual([
       {
         kind: 'missing-resource',
-        resourceKind: 'token-mode',
+        resourceKind: 'theme',
         resourceId: 'mode-b',
         referencedBy: { kind: 'node', id: 'override-membership-root' },
       },
@@ -1504,7 +1506,7 @@ describe('collectSceneResources', () => {
       componentPropertyRefs: 'component-reference',
       componentProperties: 'component-reference',
       valueSources: 'token',
-      themeOverrides: 'token-mode',
+      themeOverrides: 'theme',
     });
     expect(Object.isFrozen(NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1)).toBe(
       true,

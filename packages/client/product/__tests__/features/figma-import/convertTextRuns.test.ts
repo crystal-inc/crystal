@@ -136,7 +136,7 @@ describe('buildStyledParagraphs — fallback + never-silent', () => {
     expect(push).toHaveBeenCalledWith('Mixed text', expect.stringContaining('length'));
   });
 
-  it('warns once when a run carries font variations (token-font axes) it cannot model', () => {
+  it('warns once when a run carries font variations (variable-font axes) it cannot model', () => {
     const push = vi.fn();
     const node = makeNode({
       characters: 'ab',

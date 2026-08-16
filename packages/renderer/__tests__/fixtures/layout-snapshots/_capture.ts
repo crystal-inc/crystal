@@ -15,7 +15,7 @@
  * this corpus is to make accidental drift loud.
  *
  * The fixtures cover the deterministic TypeScript layout projection used to
- * feed render-core. RTL / CJK / emoji / token-font scenarios belong in the
+ * feed render-core. RTL / CJK / emoji / variable-font scenarios belong in the
  * browser visual-regression corpus, where shaping and rasterization run through
  * the production renderer.
  */

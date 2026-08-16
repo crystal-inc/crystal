@@ -142,11 +142,11 @@ const referencedByArb = fc.oneof(
     id: fc.string({ minLength: 1, maxLength: 8 }),
   }),
   fc.record({
-    kind: fc.constant('token-mode' as const),
+    kind: fc.constant('theme' as const),
     id: fc.string({ minLength: 1, maxLength: 8 }),
   }),
   fc.record({
-    kind: fc.constant('token-collection' as const),
+    kind: fc.constant('theme-group' as const),
     id: fc.string({ minLength: 1, maxLength: 8 }),
   }),
 );
@@ -161,8 +161,8 @@ export const collectionDiagnosticsArb: fc.Arbitrary<
       'image' as const,
       'token' as const,
       'token-set' as const,
-      'token-mode' as const,
-      'token-collection' as const,
+      'theme' as const,
+      'theme-group' as const,
     ),
     resourceId: fc.string({ minLength: 1, maxLength: 8 }),
     referencedBy: referencedByArb,

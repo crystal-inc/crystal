@@ -1,12 +1,11 @@
 import { useCallback, useState, type MouseEvent } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import type { BindingTarget, TokenType } from '@repo/engine/tokens';
+import { type BindingTarget, type TokenType, isPropertySourceTarget } from '@repo/engine/tokens';
 import {
   applyToken,
   clearBindingAt,
   setNumericPropertySource,
 } from '@/features/editor/core/operations/values';
-import { isPropertySourceTarget } from '@repo/engine/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useScenePageId } from '@/features/editor/core/hooks';

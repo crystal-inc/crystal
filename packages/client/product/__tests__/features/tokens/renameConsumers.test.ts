@@ -7,8 +7,7 @@ import {
   type WorkspaceDoc,
   type WorkspaceMutationContext,
 } from '@repo/workspace';
-import { asPureReference } from '@repo/engine/tokens';
-import type { Token, TokenSet } from '@repo/engine/tokens';
+import { asPureReference, type Token, type TokenSet } from '@repo/engine/tokens';
 import { addTestSet, getTestToken } from '../../_tokenTestUtils';
 
 function makeSet(id: string, tokens: Record<string, Token>): TokenSet {

@@ -1,7 +1,5 @@
 import { fc } from '@fast-check/vitest';
-import { TOKEN_DOMAIN, type TokenType } from '@repo/engine/tokens';
-import { getDefaultTokenValue, type Token } from '@repo/engine/tokens';
-
+import { TOKEN_DOMAIN, type TokenType, getDefaultTokenValue, type Token } from '@repo/engine/tokens';
 /** Every concrete Token type the engine registry declares, in registry order. */
 export const REGISTRY_TOKEN_TYPES: readonly TokenType[] = TOKEN_DOMAIN.types.map(
   (summary) => summary.type,

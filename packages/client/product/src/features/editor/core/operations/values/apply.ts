@@ -27,22 +27,7 @@
 
 import { requireGraph } from '../../stores/scene';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
-import {
-  bindingTargetKey,
-  defaultTargetsForToken,
-  asPureReference,
-  resolveAndWriteSource,
-  writeValueSourceEntries,
-  clearValueSourceEntry,
-  clearValueSourceEntries,
-  type BindingTarget,
-  type TokenStore,
-  type TokenType,
-} from '@repo/engine/tokens';
-import {
-  compositePropertySourceTargetForToken,
-  nodeAcceptsCompositePropertySource,
-} from '@repo/engine/tokens';
+import { bindingTargetKey, defaultTargetsForToken, asPureReference, resolveAndWriteSource, writeValueSourceEntries, clearValueSourceEntry, clearValueSourceEntries, type BindingTarget, type TokenStore, type TokenType, compositePropertySourceTargetForToken, nodeAcceptsCompositePropertySource } from '@repo/engine/tokens';
 import { materializeInheritedTargetCollection } from './instanceCollectionOverride';
 
 export interface ApplyOptions {

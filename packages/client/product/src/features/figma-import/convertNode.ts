@@ -60,7 +60,7 @@ import {
   RADIAL_MIN_POINT_COUNT,
 } from '@repo/engine/geometry';
 
-// figma tokens not yet imported
+// figma variables not yet imported
 
 export interface ConvertResult {
   nodes: BaseNode[];

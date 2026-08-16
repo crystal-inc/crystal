@@ -6,11 +6,7 @@ import {
   setPropertySource,
   type WorkspaceMutationContext,
 } from '@repo/workspace';
-import {
-  compositePropertySourceTargetForToken,
-  nodeAcceptsCompositePropertySource,
-} from '@repo/engine/tokens';
-import { narrowBindingTarget } from '@repo/engine/tokens';
+import { compositePropertySourceTargetForToken, nodeAcceptsCompositePropertySource, narrowBindingTarget } from '@repo/engine/tokens';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { requireGraph } from '@/features/editor/core/stores/scene';

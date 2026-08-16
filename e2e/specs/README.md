@@ -103,14 +103,14 @@ you selected, the last thing you typed, a variable, a paste, another session.
 | `TXT-DEF-022 — captures horizontal right and vertical top independently`     | the same for the opposite pair                              |
 | `TXT-DEF-023 — canonicalizes font size <input> to <expected>`                | equivalent font-size spellings settle to one canonical form |
 
-### Variables
+### Tokens
 
 | test                                                                                 | what it checks                                                                                                       |
 | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| `TXT-DEF-025 — resolves one uniform variable source and creates raw properties`      | text bound to a variable creates from the variable's resolved value                                                  |
+| `TXT-DEF-025 — resolves one uniform token source and creates raw properties`      | text bound to a Token creates from the Token's resolved value                                                  |
 | `TXT-DEF-026 — treats a fixture as mixed provenance even when resolved values match` | two runs whose numbers agree but whose sources differ are still mixed, so creation does not adopt a value nobody set |
-| `TXT-DEF-027 — an unresolvable variable preserves the previous complete snapshot`    | a broken binding falls back to the last good snapshot rather than the baseline                                       |
-| `TXT-DEF-028 — resolves a typography variable to the seven raw creation fields`      | a composite typography token expands into every field it defines                                                     |
+| `TXT-DEF-027 — an unresolvable token preserves the previous complete snapshot`    | a broken binding falls back to the last good snapshot rather than the baseline                                       |
+| `TXT-DEF-028 — resolves a typography token to the seven raw creation fields`      | a composite typography token expands into every field it defines                                                     |
 | `TXT-DEF-029 — properties outside the seven-field snapshot do not propagate`         | fields the snapshot does not cover are left alone                                                                    |
 
 ### Context and history

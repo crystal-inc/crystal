@@ -1,5 +1,4 @@
-import { TOKEN_DOMAIN, type TokenType } from '@repo/engine/tokens';
-import type { Token } from '@repo/engine/tokens';
+import { TOKEN_DOMAIN, type TokenType, type Token } from '@repo/engine/tokens';
 import { findTokenTypeSummary } from './tokenAuthoring';
 
 /** One concrete Token type as the Tokens surfaces name it. */

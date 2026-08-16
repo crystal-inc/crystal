@@ -9,8 +9,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
-import { TOKEN_DOMAIN } from '@repo/engine/tokens';
-import type { TokenSetStatus } from '@repo/engine/tokens';
+import { TOKEN_DOMAIN, type TokenSetStatus } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderTokensPanel } from './_tokensPanelHarness';
 import { setTestToken } from '../../_tokenTestUtils';

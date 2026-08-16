@@ -1,17 +1,6 @@
 import { useCallback } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import {
-  asPureReference,
-  defaultTargetsForToken,
-  type BindingTarget,
-  type TokenType,
-} from '@repo/engine/tokens';
-import {
-  compositePropertySourceTargetForToken,
-  isPropertySourceTarget,
-  nodeAcceptsCompositePropertySource,
-  type PropertySourceTarget,
-} from '@repo/engine/tokens';
+import { asPureReference, defaultTargetsForToken, type BindingTarget, type TokenType, compositePropertySourceTargetForToken, isPropertySourceTarget, nodeAcceptsCompositePropertySource, type PropertySourceTarget } from '@repo/engine/tokens';
 import { setPropertySource } from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
 import {

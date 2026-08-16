@@ -1,6 +1,5 @@
 import { useId, type ReactElement } from 'react';
-import type { TokenCompositeField } from '@repo/engine/tokens';
-import { asPureReference } from '@repo/engine/tokens';
+import { type TokenCompositeField, asPureReference } from '@repo/engine/tokens';
 import { rgbaToCss, cssToRgba, rgbaToHex8, BLACK } from '@repo/paint';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { ReferenceInput } from '@/features/editor/ui/values/ReferenceInput';

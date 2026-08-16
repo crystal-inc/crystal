@@ -109,16 +109,16 @@ describe('useTokenSets', () => {
   it('returns frozen selector fallbacks and runtime-readonly entity maps', async () => {
     await renderWithDoc(<SelectorHarness />, {
       setup: (workspace) => {
-        workspace.tokenStore.addTheme({
-          id: 'mode',
-          name: 'Mode',
-          groupId: 'Group',
-          sets: [],
-        });
         workspace.tokenStore.addThemeGroup({
           id: 'collection',
           name: 'Collection',
           themeIds: ['mode'],
+        });
+        workspace.tokenStore.addTheme({
+          id: 'mode',
+          name: 'Mode',
+          groupId: 'collection',
+          sets: [],
         });
       },
     });

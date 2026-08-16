@@ -33,12 +33,7 @@ import {
 } from "@repo/engine/scene";
 import { CORNER_KEYS, SIDE_KEYS } from "@repo/shared";
 import type { LayoutChildConfig } from "@repo/engine/layout";
-import type {
-  BindingTarget,
-  Token,
-  Theme,
-} from "@repo/engine/tokens";
-import type { PropertySourceTarget } from "@repo/engine/tokens";
+import { type BindingTarget, type Token, type Theme, type PropertySourceTarget } from "@repo/engine/tokens";
 import type { PlaceCandidateRootOperation } from "./candidatePlacementContracts";
 type Fill = CollectionItem<"fills">;
 type Stroke = CollectionItem<"strokes">;

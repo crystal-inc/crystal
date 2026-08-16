@@ -1,8 +1,8 @@
 /**
  * Y.Map keys for the canonical `tokenSets`, `themes`, and `themeGroups` roots.
  *
- * Runtime TokenStore terminology is adapted at this persistence boundary;
- * no legacy Token / Mode / Collection key is written or accepted.
+ * These ARE the canonical names — no legacy Variable / Mode / Collection key
+ * is written or accepted, and nothing is adapted on the way through.
  */
 
 export const SYS_ID = 'sys:id';

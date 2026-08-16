@@ -193,13 +193,13 @@ it('maps every collection diagnostic class with deterministic deduplication and 
     },
     {
       kind: 'missing-resource',
-      resourceKind: 'token-mode',
+      resourceKind: 'theme',
       resourceId: 'mode-b',
-      referencedBy: { kind: 'token-mode', id: 'mode-source' },
+      referencedBy: { kind: 'theme', id: 'mode-source' },
     },
     {
       kind: 'missing-resource',
-      resourceKind: 'token-collection',
+      resourceKind: 'theme-group',
       resourceId: 'collection-b',
       referencedBy: { kind: 'node', id: 'node-a' },
     },
@@ -221,12 +221,12 @@ it('maps every collection diagnostic class with deterministic deduplication and 
     diagnostics: [
       {
         kind: 'lossy-rendering',
-        feature: 'missing-resource:token-collection:collection-b',
+        feature: 'missing-resource:theme-group:collection-b',
         nodeId: 'node-a',
       },
       {
         kind: 'lossy-rendering',
-        feature: 'missing-resource:token-mode:mode-b',
+        feature: 'missing-resource:theme:mode-b',
         nodeId: null,
       },
       {

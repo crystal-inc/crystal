@@ -68,7 +68,7 @@ function mergeRunStyle(base: NodeChange, override: FigmaTextStyleOverride): Text
  * Never-silent (routes through the lossy-report `push`):
  *  - `characterStyleIDs.length !== characters.length` → fall back to base-only
  *    runs + a `mixed-text` warning (a corrupt array can't be trusted).
- *  - a per-run `fontVariations` (token-font axes) glaze doesn't model → warn.
+ *  - a per-run `fontVariations` (variable-font axes) glaze doesn't model → warn.
  *  - a substituted font on any run → surfaced once per family by `buildRunMarks`.
  */
 export function buildStyledParagraphs(node: NodeChange, push?: PushWarning): TextDocParagraph[] {
@@ -103,10 +103,10 @@ export function buildStyledParagraphs(node: NodeChange, push?: PushWarning): Tex
     return asPlainParagraphs();
   }
 
-  // Never-silent: token-font axis overrides per run aren't modeled (glyph
+  // Never-silent: variable-font axis overrides per run aren't modeled (glyph
   // marks carry weight/style, not arbitrary axes).
   if (overrideTable.some((o) => Array.isArray(o.fontVariations) && o.fontVariations.length > 0)) {
-    push?.('Mixed text', 'per-run font variations (token-font axes) are not preserved');
+    push?.('Mixed text', 'per-run font variations (variable-font axes) are not preserved');
   }
 
   const overrideByStyleID = new Map<number, FigmaTextStyleOverride>();

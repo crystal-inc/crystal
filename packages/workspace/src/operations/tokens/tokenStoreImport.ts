@@ -1,12 +1,4 @@
-import {
-  applyPreparedTokenStoreImport,
-  prepareStandardTokenStoreImport,
-  prepareTokenStoreImport,
-  type PreparedTokenStoreImport,
-  type TokenStoreDiagnostic,
-  type TokenStoreImportMode,
-} from '@repo/engine/tokens';
-import type { PropertySourceResult } from '@repo/engine/tokens';
+import { applyPreparedTokenStoreImport, prepareStandardTokenStoreImport, prepareTokenStoreImport, type PreparedTokenStoreImport, type TokenStoreDiagnostic, type TokenStoreImportMode, type PropertySourceResult } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import { WorkspaceActionRunner } from '../../mutations/WorkspaceActionRunner';
 import { propagateAllValueSources } from '../values/propagateValueSources';

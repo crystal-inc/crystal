@@ -1,14 +1,4 @@
-import type {
-  BindingTarget,
-  TokenType,
-  MaterializedTokenSet,
-  Token,
-} from '@repo/engine/tokens';
-import {
-  propertyTargetForBindingTarget,
-  TOKEN_DOMAIN,
-} from '@repo/engine/tokens';
-
+import { type BindingTarget, type TokenType, type MaterializedTokenSet, type Token, propertyTargetForBindingTarget, TOKEN_DOMAIN } from '@repo/engine/tokens';
 export interface TokenMatch {
   path: string;
   setName: string;

@@ -12,8 +12,7 @@ import {
   type WorkspaceDoc,
 } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { Token, TokenSet } from '@repo/engine/tokens';
-import { asPureReference } from '@repo/engine/tokens';
+import { type Token, type TokenSet, asPureReference, compositePropertySourceTargetForToken } from '@repo/engine/tokens';
 import { textSchema } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
@@ -27,8 +26,6 @@ import {
 } from '@/features/editor/core/operations/values';
 
 import { createTestNode } from '@repo/engine/testing';
-import { compositePropertySourceTargetForToken } from '@repo/engine/tokens';
-
 /**
  * Integration tests for `applyToken` and friends. Each test boots a
  * fresh in-memory `WorkspaceDoc` (no IDB), attaches the scene store shim,
