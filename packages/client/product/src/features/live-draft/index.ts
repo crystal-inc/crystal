@@ -1,4 +1,6 @@
 export { applyDraftCandidate } from './applyDraftCandidate';
+export { LiveDraftComposer } from './LiveDraftComposer';
+export { liveDraftDependencies } from './liveDraftDependencies';
 export { createDraftGateway } from './draftGateway';
 export {
   buildSlotNodes,

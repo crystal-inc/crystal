@@ -65,6 +65,7 @@ import {
   PageTabWorkSurfaceBridge,
 } from './page-tabs/PageTabWorkSurfaceBridge';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
+import { LiveDraftComposer } from '@/features/live-draft';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -330,7 +331,18 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                             bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
                           }}
                         >
-                          <div className='pointer-events-auto'>
+                          {/*
+                            The live-draft composer stacks directly above the toolbar, inside the
+                            same centred column: a draft is a canvas action, and its slots land on
+                            the canvas the moment the plan arrives, so the user is already looking
+                            here. Stacking INSIDE the toolbar's own wrapper rather than beside it
+                            keeps the toolbar's bottom-edge anchoring the one thing that positions
+                            the pair — the toolbar's height changes when its menus open, so an
+                            independently-anchored composer would need a hardcoded offset that is
+                            wrong the moment it does.
+                          */}
+                          <div className='pointer-events-auto flex flex-col items-center gap-2'>
+                            <LiveDraftComposer />
                             <PrimaryToolbar
                               key={activePageId ?? 'no-active-page'}
                               forceAiOpen={showEmptyCanvasIntro}
