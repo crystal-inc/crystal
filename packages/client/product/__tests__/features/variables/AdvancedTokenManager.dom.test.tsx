@@ -120,7 +120,13 @@ function seedThemedSets(doc: WorkspaceDoc) {
 }
 
 function renderManager(setup: (doc: WorkspaceDoc) => void = seedOneSet) {
-  return renderWithDoc(<VariablesSpace />, { setup });
+  // The composite cases fill a dozen registry fields between them, and every
+  // keystroke re-renders the draft — so the per-key wait, not the assertions,
+  // is what makes this file the slowest in the suite.
+  return renderWithDoc(<VariablesSpace />, {
+    setup,
+    userEventOptions: { delay: null },
+  });
 }
 
 describe('advanced Token manager — the shared registry catalog', () => {
