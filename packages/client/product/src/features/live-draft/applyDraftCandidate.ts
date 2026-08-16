@@ -1,4 +1,9 @@
 import {
+  createNativeSceneResourceBundle,
+  decodeNativeSceneResourceBundle,
+  type NativeSceneResourceBundleV1,
+} from '@repo/engine/serialization';
+import {
   applyCandidateOperations,
   createCandidateImmutableResourceContext,
   parseCandidateOperations,
@@ -140,39 +145,103 @@ function looksLikeFont(bytes: readonly number[]): boolean {
 }
 
 /**
- * Refuse a candidate whose bundle carries bytes that cannot be a font.
+ * Where real font bytes come from when the bundle's are not real.
  *
- * This is not defensive typing — it is a live wound. The backend's layout adapter emits Inter faces
- * whose bytes are a FOUR-BYTE authority handle (`[70, 48, weight/100, italic]`, and its own comment
- * says "not a font: the projector never reads them"). `doc.addFont` would put those under the Inter
- * tuple, and `workspace-preview/generation/collectPreviewResources.ts` prefers an embedded document
- * face over the resident one BY TUPLE — so ONE kept draft would make every later preview bake
- * resolve Inter to garbage, for the whole page rather than the drafted part. A document that also
- * holds a real embedded Inter loses preview generation outright, because `embeddedFontsByTuple`
- * throws on two byte arrays for one tuple. And because resource registries are content-addressed
- * and sit OUTSIDE `UndoManager` scope, `Cmd+Z` takes the nodes back and leaves the poison.
- *
- * REFUSE rather than skip, and the applier is what settles it: `validateImmutableContext` requires
- * every font in the bundle to be present on the document with byte-identical content, so a skipped
- * face fails the batch anyway — as `Immutable font "…" is missing or changed`, which points at the
- * document instead of at the bundle that is actually wrong. Same outcome, worse sentence, and a
- * write already made. Refusing here is the same answer said honestly, before anything is written.
+ * Declared here rather than imported from `workspace-preview`: this is the port THIS feature
+ * depends on, and it needs two of that source's operations and none of its subset metadata.
+ * `editorPreviewFontSource` satisfies it structurally, so the composition root hands it over
+ * without either feature importing the other — and the applier stays drivable in a test with no
+ * renderer, no font loader and no editor.
  */
-function assertInstallableFonts(
-  context: CandidateImmutableResourceContext,
-): void {
-  const unusable = context.resources.fonts.filter(
-    (font) => !looksLikeFont(font.bytes),
-  );
-  if (unusable.length === 0) return;
-  const ids = unusable.map((font) => font.id).join(', ');
-  console.warn(
-    'Draft candidate carried font resources that are not fonts; refusing rather than registering them',
-    ids,
-  );
-  throw new Error(
-    `Draft candidate carries font resources whose bytes are not a font: ${ids}`,
-  );
+export interface DraftFontSourceV1 {
+  ensureResident(page: Pick<WorkspacePage, 'sceneGraph'>): Promise<void>;
+  findAll(
+    family: string,
+    weight: number,
+    italic: boolean,
+  ): readonly { readonly bytes: Uint8Array }[];
+}
+
+/**
+ * Give every bundle font real bytes, or refuse the candidate.
+ *
+ * THE PROBLEM. The backend's layout adapter emits Inter faces whose bytes are a FOUR-BYTE authority
+ * handle (`[70, 48, weight/100, italic]`; its own comment says "not a font: the projector never
+ * reads them"). Registered as-is, `collectPreviewResources` — which prefers an embedded document
+ * face over the resident one BY TUPLE — would resolve Inter to garbage in every later preview bake,
+ * for the whole page rather than the drafted part, and a document that also holds a real embedded
+ * Inter would lose preview generation outright (`embeddedFontsByTuple` throws on two byte arrays
+ * for one tuple). Resource registries are content-addressed and sit OUTSIDE `UndoManager` scope, so
+ * `Cmd+Z` takes the nodes back and leaves the bytes.
+ *
+ * THE FIX IS A SUBSTITUTION, NOT A REJECTION, and three facts make it sound:
+ *
+ *  - nothing in the apply path READS a bundle font's bytes. `validateImmutableContext` only checks
+ *    that the document holds the same bytes the bundle carries, and the snapshot's closure check
+ *    matches on `(family, weight, style)`. The tuple has to exist; the bytes only have to be real.
+ *  - both hashes are derived CLIENT-SIDE from whatever bundle object is handed to
+ *    `createCandidateImmutableResourceContext`, so substituting first is self-consistent. No server
+ *    hash is pinned to these bytes.
+ *  - what lands under `(Inter, 400, false)` is then the very face `collectPreviewResources` would
+ *    have resolved for that tuple anyway. The wound was garbage BEATING the resident face; this
+ *    puts the resident face there.
+ *
+ * Fonts are not sent over the wire instead, and that is a measurement rather than a preference:
+ * embedding real faces in the bundle cost ~10 MB and pushed one generation past 70 seconds, because
+ * the bundle is cloned and content-hashed at every pipeline stage.
+ *
+ * The refusal remains as the FALLBACK — a tuple with no resident face has no real bytes available
+ * anywhere, and registering the handle would be the original wound. It throws rather than skipping
+ * because `validateImmutableContext` requires every bundle font to be present on the document
+ * byte-for-byte: a skipped face fails the batch anyway, as `Immutable font "…" is missing or
+ * changed`, which points at the document instead of at the bundle that is actually wrong.
+ */
+async function resolveBundleFonts(
+  bundle: NativeSceneResourceBundleV1,
+  page: Pick<WorkspacePage, 'sceneGraph'>,
+  fonts: DraftFontSourceV1,
+): Promise<NativeSceneResourceBundleV1> {
+  const suspect = bundle.fonts.filter((font) => !looksLikeFont(font.bytes));
+  if (suspect.length === 0) return bundle;
+  // Best effort, and awaited before any lookup: a face the editor has not needed yet is not
+  // registered yet, and `findAll` would report the tuple as absent while the bytes were one
+  // `await` away.
+  await fonts.ensureResident(page);
+
+  const unusable: string[] = [];
+  const resolved = bundle.fonts.map((font) => {
+    if (looksLikeFont(font.bytes)) return font;
+    // The first face is the canonical, unsubsetted one — `findAll` sorts the entry with no subset
+    // tag ahead of the subsets.
+    const resident = fonts.findAll(
+      font.family,
+      font.weight,
+      font.style === 'italic',
+    )[0];
+    if (resident === undefined) {
+      unusable.push(font.id);
+      return font;
+    }
+    return { ...font, bytes: Array.from(resident.bytes) };
+  });
+  if (unusable.length > 0) {
+    throw new Error(
+      `Draft candidate carries font resources whose bytes are not a font, and no resident face was found for them: ${unusable.join(', ')}`,
+    );
+  }
+  // Rebuilt rather than patched: each entry's `contentHash` covers its bytes, and
+  // `createNativeSceneResourceBundle` strips and recomputes every hash from the payload it is
+  // given, so the substituted bundle is internally consistent before either bundle-level hash is
+  // taken over it.
+  return createNativeSceneResourceBundle({
+    schemaVersion: 1,
+    fonts: resolved,
+    images: bundle.images,
+    variableSets: bundle.variableSets,
+    variableModes: bundle.variableModes,
+    variableCollections: bundle.variableCollections,
+    activeVariableModes: bundle.activeVariableModes,
+  });
 }
 
 /**
@@ -228,16 +297,21 @@ export async function applyDraftCandidate(input: {
   readonly page: WorkspacePage;
   readonly candidate: LiveDraftCandidateV1;
   readonly placement: DraftSlotPlacementV1;
+  readonly fonts: DraftFontSourceV1;
 }): Promise<readonly string[]> {
   const operations = parseCandidateOperations(input.candidate.operations);
+  // EVERY refusal happens before the first write, and the substitution with them. The registries
+  // are content-addressed and outside undo scope, so a resource registered ahead of a throw is one
+  // the user can neither see nor take back.
+  const bundle = await resolveBundleFonts(
+    decodeNativeSceneResourceBundle(input.candidate.resources),
+    input.page,
+    input.fonts,
+  );
   const resources = createCandidateImmutableResourceContext({
     snapshot: input.candidate.snapshot,
-    resources: input.candidate.resources,
+    resources: bundle,
   });
-  // EVERY synchronous refusal happens before the first write. The registries are content-addressed
-  // and outside undo scope, so a resource registered ahead of a throw is one the user can neither
-  // see nor take back.
-  assertInstallableFonts(resources);
   const placed = shiftRootsTo(
     operations,
     input.candidate.rootIds,
