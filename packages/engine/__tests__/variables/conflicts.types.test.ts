@@ -9,7 +9,6 @@ import type {
   VariableConsumerRenameFailure,
   VariableConsumerApplyInvariantFailure,
   VariableDataValidationFailure,
-  VariableImportValidationFailure,
   PersistedVariableDecodeFailure,
   VariableModeWriteResult,
   VariableModeCreateResult,
@@ -128,9 +127,6 @@ expectTypeOf<VariableDataValidationFailure['reason']>().toEqualTypeOf<
 >();
 expectTypeOf<VariableSetPreparationFailure['reason']>().toEqualTypeOf<
   'VariablePathMissing' | 'IdentityAlreadyLive' | 'PreparedImportVariableInvalid'
->();
-expectTypeOf<VariableImportValidationFailure['kind']>().toEqualTypeOf<
-  'InvalidName' | 'NameConflict'
 >();
 expectTypeOf<
   PersistedVariableDecodeFailure['reason']

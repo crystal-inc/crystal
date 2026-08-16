@@ -13,9 +13,6 @@ import {
   VAR_VALUE,
 } from '../../src/variables/keys';
 import { type ModeSetConfig, type VariableId } from '../../src/variables/types';
-import { deserializeDtcgIntoVariableStore } from '../../src/variables/serialization';
-import { VariableImportReferenceError } from '../../src/variables/serialization/storeCodec';
-import { isVariableScope, VARIABLE_SCOPE_VALUES } from '../../src/variables/scopes';
 import { assertWellFormedUtf16, VariableDataValidationError } from '../../src/variables/validation';
 
 interface VariableStoreOptions {
@@ -188,15 +185,6 @@ describe('VariableStore canonical preparation', () => {
     },
   );
 
-  it('does not expose a runtime-mutable canonical scope lookup', () => {
-    const exposed = VARIABLE_SCOPE_VALUES as unknown as {
-      add?: (value: string) => unknown;
-      push?: (value: string) => unknown;
-    };
-    expect(() => (exposed.add ?? exposed.push)!.call(exposed, 'NOT_A_SCOPE')).toThrow();
-    expect(isVariableScope('NOT_A_SCOPE')).toBe(false);
-  });
-
   it('returns frozen InvalidName results for non-string public add and update names', () => {
     const { ydoc, store } = freshStore();
     store.addSet({ id: 'set', name: 'Set', variables: {} });
@@ -322,134 +310,6 @@ describe('VariableStore canonical preparation', () => {
   });
 
   it.each([
-    [
-      'collection.modeIds',
-      {
-        sets: {},
-        modes: {},
-        collections: {
-          collection: {
-            id: 'collection',
-            name: 'Collection',
-            modeIds: ['\uD800'],
-          },
-        },
-        activeModes: {},
-        setStatuses: {},
-      },
-    ],
-    [
-      'mode.selectedSets',
-      {
-        sets: {},
-        collections: {},
-        activeModes: {},
-        setStatuses: {},
-        modes: {
-          mode: {
-            id: 'mode',
-            name: 'Mode',
-            group: 'Group',
-            selectedSets: [{ setId: '\uD800', status: 'enabled' }],
-          },
-        },
-      },
-    ],
-    [
-      'activeModes.collection',
-      {
-        sets: {},
-        modes: {},
-        collections: {},
-        activeModes: { ['\uD800']: 'mode' },
-        setStatuses: {},
-      },
-    ],
-    [
-      'activeModes.mode',
-      {
-        sets: {},
-        modes: {},
-        collections: {},
-        activeModes: { collection: '\uD800' },
-        setStatuses: {},
-      },
-    ],
-    [
-      'setStatuses',
-      {
-        sets: {},
-        modes: {},
-        collections: {},
-        activeModes: {},
-        setStatuses: { ['\uD800']: 'enabled' },
-      },
-    ],
-  ])('rejects malformed import relation %s before any write', (_relation, data) => {
-    const { ydoc, store } = freshStore();
-    const before = stateOf(ydoc);
-    const listener = vi.fn();
-    store.subscribe(listener);
-
-    expect(() => deserializeDtcgIntoVariableStore(store, data as never)).toThrow(
-      expect.objectContaining({
-        code: 'VariableDataValidationFailed',
-      }),
-    );
-    expect(stateOf(ydoc)).toEqual(before);
-    expect(listener).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    [
-      'mode',
-      {
-        sets: {},
-        collections: {},
-        activeModes: {},
-        setStatuses: {},
-        modes: {
-          record: {
-            id: 'different',
-            name: 'Mode',
-            group: 'Group',
-            selectedSets: [],
-          },
-        },
-      },
-    ],
-    [
-      'collection',
-      {
-        sets: {},
-        modes: {},
-        activeModes: {},
-        setStatuses: {},
-        collections: {
-          record: { id: 'different', name: 'Collection', modeIds: [] },
-        },
-      },
-    ],
-  ])(
-    'rejects mismatched import %s record and embedded identities before any write',
-    (_kind, data) => {
-      const { ydoc, store } = freshStore();
-      const before = stateOf(ydoc);
-      const listener = vi.fn();
-      store.subscribe(listener);
-
-      expect(() => deserializeDtcgIntoVariableStore(store, data as never)).toThrow(
-        expect.objectContaining({
-          code: 'VariableDataValidationFailed',
-          failure: expect.objectContaining({ reason: 'IdentityMismatch' }),
-        }),
-      );
-      expect(stateOf(ydoc)).toEqual(before);
-      expect(listener).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each([
     ['variable.id', { id: 'other' }],
     ['variable.setId', { setId: 'other-set' }],
   ])('rejects mismatched %s instead of overwriting the supplied identity', (_field, identity) => {
@@ -562,41 +422,6 @@ describe('VariableStore canonical preparation', () => {
     ]);
   });
 
-  it('import mode clones selectedSets without freezing the serialized input', () => {
-    const { yModes, store } = freshStore();
-    const selected: { setId: string; status: 'enabled' | 'source' | 'disabled' } = {
-      setId: 'set',
-      status: 'enabled',
-    };
-    const data = {
-      sets: { set: { name: 'Set', variables: {} } },
-      collections: {},
-      modes: {
-        mode: {
-          id: 'mode',
-          name: 'Mode',
-          group: 'Group',
-          selectedSets: [selected],
-        },
-      },
-      activeModes: {},
-      setStatuses: {},
-    };
-
-    deserializeDtcgIntoVariableStore(store, data);
-    selected.status = 'disabled';
-    data.modes.mode.selectedSets.push({ setId: 'set', status: 'source' });
-
-    expect(Object.isFrozen(data)).toBe(false);
-    expect(Object.isFrozen(selected)).toBe(false);
-    expect(store.getVariableMode('mode')?.selectedSets).toEqual([
-      { setId: 'set', status: 'enabled' },
-    ]);
-    expect(yModes.get('mode')?.get('tokenSetStatuses')).toEqual([
-      { tokenSetId: 'set', status: 'enabled' },
-    ]);
-  });
-
   it.each([
     ['invalid status', [{ setId: 'set', status: 'invalid' }]],
     [
@@ -646,29 +471,6 @@ describe('VariableStore canonical preparation', () => {
     ).toThrow(expect.objectContaining({ code: 'VariableDataValidationFailed' }));
     expect(stateOf(ydoc)).toEqual(before);
     expect(listener).not.toHaveBeenCalled();
-  });
-
-  it('rejects invalid imported selectedSets before any write', () => {
-    const { ydoc, store } = freshStore();
-    const before = stateOf(ydoc);
-
-    expect(() =>
-      deserializeDtcgIntoVariableStore(store, {
-        sets: { set: { name: 'Set', variables: {} } },
-        collections: {},
-        activeModes: {},
-        setStatuses: {},
-        modes: {
-          mode: {
-            id: 'mode',
-            name: 'Mode',
-            group: 'Group',
-            selectedSets: [{ setId: 'set', status: 'invalid' }],
-          },
-        },
-      } as never),
-    ).toThrow(expect.objectContaining({ code: 'VariableDataValidationFailed' }));
-    expect(stateOf(ydoc)).toEqual(before);
   });
 
   it('rejects duplicate collection relationships through add and update preparation', () => {
@@ -740,10 +542,13 @@ describe('VariableStore canonical preparation', () => {
     expect(stateOf(ydoc)).toEqual(before);
   });
 
+  // Scopes are not part of the Token model. The type no longer admits the
+  // field, so this covers the dynamic boundary: a record smuggling one in is
+  // written without it rather than carrying it into persistence.
   it.each([
-    ['unknown', 'number', ['NOT_A_SCOPE']],
-    ['inapplicable', 'number', ['ALL_FILLS']],
-  ])('does not persist removed %s variable scopes', (_case, type, scopes) => {
+    ['unknown', ['NOT_A_SCOPE']],
+    ['inapplicable', ['ALL_FILLS']],
+  ])('drops a smuggled %s scopes field instead of persisting it', (_case, scopes) => {
     const { ySets, store } = freshStore();
     const listener = vi.fn();
     store.subscribe(listener);
@@ -755,14 +560,15 @@ describe('VariableStore canonical preparation', () => {
         variables: {
           variable: {
             ...numberVariable('variable', 'set', 'value'),
-            type: type as 'number',
-            scopes: scopes as never,
-          },
+            scopes,
+          } as never,
         },
       }),
     ).toEqual({ ok: true, setId: 'set' });
 
-    expect(store.getVariable('variable' as VariableId)?.scopes).toBeUndefined();
+    const stored = store.getVariable('variable' as VariableId);
+    expect(stored).toBeDefined();
+    expect(Object.hasOwn(stored as object, 'scopes')).toBe(false);
     const raw = (ySets.get('set')?.get('tokens') as Y.Map<Y.Map<unknown>>).get(
       'variable',
     );
@@ -888,59 +694,6 @@ describe('VariableStore canonical preparation', () => {
     expect(stateOf(ydoc)).toEqual(before);
   });
 
-  it('throws a typed frozen import validation error for invalid names', () => {
-    const { ydoc, store } = freshStore();
-    const before = stateOf(ydoc);
-
-    let caught: unknown;
-    try {
-      deserializeDtcgIntoVariableStore(store, {
-        sets: { set: { name: '   ', variables: {} } },
-        modes: {},
-        collections: {},
-        activeModes: {},
-        setStatuses: {},
-      });
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toMatchObject({
-      code: 'VariableImportValidationFailed',
-      failure: { kind: 'InvalidName' },
-    });
-    const typed = caught as Error & { failure: object };
-    expect(typed.cause).toBe(typed.failure);
-    expect(Object.isFrozen(typed.failure)).toBe(true);
-    expect(stateOf(ydoc)).toEqual(before);
-  });
-
-  it('preflights every deserialized set before the first store write', () => {
-    const { ydoc, store } = freshStore();
-    const before = stateOf(ydoc);
-
-    expect(() =>
-      deserializeDtcgIntoVariableStore(store, {
-        sets: {
-          good: {
-            name: 'Good',
-            variables: { ok: { $type: 'number', $value: 1 } },
-          },
-          bad: {
-            name: 'Bad',
-            variables: { nope: { $type: 'string', $value: '\uD800' } },
-          },
-        },
-        collections: {},
-        modes: {},
-        activeModes: {},
-        setStatuses: {},
-      }),
-    ).toThrow(PersistedVariableDecodeError);
-
-    expect(stateOf(ydoc)).toEqual(before);
-    expect(store.getSets().size).toBe(0);
-  });
-
   it('decodes a corrupt duplicate source before persisting a copy', () => {
     const { ydoc, ySets, store } = freshStore();
     store.addSet({
@@ -1022,316 +775,6 @@ describe('VariableStore canonical preparation', () => {
   });
 });
 
-describe('VariableStore import graph preflight', () => {
-  it.each([
-    [
-      'sets',
-      {
-        sets: null,
-        collections: {},
-        modes: {},
-        activeModes: {},
-        setStatuses: {},
-      },
-    ],
-    [
-      'collections',
-      {
-        sets: {},
-        collections: null,
-        modes: {},
-        activeModes: {},
-        setStatuses: {},
-      },
-    ],
-    [
-      'modes',
-      {
-        sets: {},
-        collections: {},
-        modes: null,
-        activeModes: {},
-        setStatuses: {},
-      },
-    ],
-    [
-      'mode record',
-      {
-        sets: {},
-        collections: {},
-        modes: { mode: null },
-        activeModes: {},
-        setStatuses: {},
-      },
-    ],
-    [
-      'set statuses',
-      {
-        sets: {},
-        collections: {},
-        modes: {},
-        activeModes: {},
-        setStatuses: null,
-      },
-    ],
-  ])('rejects malformed import %s containers through a typed boundary', (_label, data) => {
-    const { ydoc, store } = freshStore();
-    const before = stateOf(ydoc);
-    let caught: unknown;
-    try {
-      deserializeDtcgIntoVariableStore(store, data as never);
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toMatchObject({
-      name: 'VariableDataValidationError',
-      code: 'VariableDataValidationFailed',
-      failure: { reason: 'InvalidRelation' },
-    });
-    const typed = caught as Error & { failure: object };
-    expect(typed.cause).toBe(typed.failure);
-    expect(Object.isFrozen(typed.failure)).toBe(true);
-    expect(stateOf(ydoc)).toEqual(before);
-  });
-
-  it.each([
-    {
-      label: 'non-string set name',
-      data: {
-        sets: { set: { name: 42, variables: {} } },
-        collections: {},
-        modes: {},
-        activeModes: {},
-        setStatuses: {},
-      },
-    },
-    {
-      label: 'invalid variable path',
-      data: {
-        sets: {
-          set: {
-            name: 'Set',
-            variables: { '   ': { $type: 'number', $value: 1 } },
-          },
-        },
-        collections: {},
-        modes: {},
-        activeModes: {},
-        setStatuses: {},
-      },
-    },
-  ])('rejects an import $label through the frozen validation boundary', ({ data }) => {
-    const { ydoc, store } = freshStore();
-    const before = stateOf(ydoc);
-    let caught: unknown;
-    try {
-      deserializeDtcgIntoVariableStore(store, data as never);
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toMatchObject({
-      name: 'VariableImportValidationError',
-      code: 'VariableImportValidationFailed',
-      failure: { kind: 'InvalidName' },
-    });
-    const typed = caught as Error & { failure: object };
-    expect(typed.cause).toBe(typed.failure);
-    expect(Object.isFrozen(typed.failure)).toBe(true);
-    expect(Object.isFrozen(data)).toBe(false);
-    expect(stateOf(ydoc)).toEqual(before);
-  });
-
-  it.each([
-    {
-      label: 'collection.modeIds',
-      data: {
-        sets: {},
-        collections: {
-          collection: { id: 'collection', name: 'Collection', modeIds: null },
-        },
-        modes: {},
-        activeModes: {},
-        setStatuses: {},
-      },
-      field: 'collection.modeIds',
-    },
-    {
-      label: 'mode.selectedSets',
-      data: {
-        sets: {},
-        collections: {},
-        modes: {
-          mode: {
-            id: 'mode',
-            name: 'Mode',
-            group: 'Group',
-            selectedSets: null,
-          },
-        },
-        activeModes: {},
-        setStatuses: {},
-      },
-      field: 'mode.selectedSets',
-    },
-  ])(
-    'rejects nullable $label through a frozen typed boundary before any write',
-    ({ data, field }) => {
-      const { ydoc, store } = freshStore();
-      const before = stateOf(ydoc);
-
-      let caught: unknown;
-      try {
-        deserializeDtcgIntoVariableStore(store, data as never);
-      } catch (error) {
-        caught = error;
-      }
-
-      expect(caught).toMatchObject({
-        name: 'VariableDataValidationError',
-        code: 'VariableDataValidationFailed',
-        failure: { reason: 'InvalidRelation', field },
-      });
-      const typed = caught as Error & { failure: object };
-      expect(typed.cause).toBe(typed.failure);
-      expect(Object.isFrozen(typed.failure)).toBe(true);
-      expect(stateOf(ydoc)).toEqual(before);
-    },
-  );
-
-  it.each([
-    {
-      label: 'collection mode',
-      data: {
-        sets: {},
-        collections: {
-          collection: {
-            id: 'collection',
-            name: 'Collection',
-            modeIds: ['missing'],
-          },
-        },
-        modes: {},
-        activeModes: {},
-        setStatuses: {},
-      },
-      relation: 'collection.modeIds',
-    },
-    {
-      label: 'mode selected set',
-      data: {
-        sets: {},
-        collections: {},
-        modes: {
-          mode: {
-            id: 'mode',
-            name: 'Mode',
-            group: 'Group',
-            selectedSets: [{ setId: 'missing', status: 'enabled' }],
-          },
-        },
-        activeModes: {},
-        setStatuses: {},
-      },
-      relation: 'mode.selectedSets',
-    },
-    {
-      label: 'set status',
-      data: {
-        sets: { set: { name: 'Set', variables: {} } },
-        collections: {},
-        modes: {},
-        activeModes: {},
-        setStatuses: { set: 'invalid' },
-      },
-      relation: 'setStatuses',
-    },
-    {
-      label: 'active mode membership',
-      data: {
-        sets: {},
-        collections: {
-          collection: { id: 'collection', name: 'Collection', modeIds: [] },
-        },
-        modes: {
-          mode: { id: 'mode', name: 'Mode', group: 'Group', selectedSets: [] },
-        },
-        activeModes: { collection: 'mode' },
-        setStatuses: {},
-      },
-      relation: 'activeModes.membership',
-    },
-  ])('rejects an invalid $label before any write', ({ data, relation }) => {
-    const { ydoc, store } = freshStore();
-    const before = stateOf(ydoc);
-
-    expect(() => deserializeDtcgIntoVariableStore(store, data as never)).toThrow(
-      expect.objectContaining({
-        code: 'VariableImportReferenceFailed',
-        relation,
-      }),
-    );
-
-    expect(stateOf(ydoc)).toEqual(before);
-    expect(store.getSets().size).toBe(0);
-    expect(store.getVariableModes().size).toBe(0);
-    expect(store.getVariableCollections().size).toBe(0);
-  });
-
-  it('applies a validated complete graph in one transaction and one rebuild per domain', () => {
-    const rebuild = vi.fn();
-    const { ydoc, store } = freshStore({ onOwnershipIndexRebuild: rebuild });
-    const transactions = vi.fn();
-    ydoc.on('afterTransaction', transactions);
-    rebuild.mockClear();
-
-    deserializeDtcgIntoVariableStore(store, {
-      sets: {
-        set: {
-          name: 'Set',
-          variables: { size: { $type: 'number', $value: 12 } },
-        },
-      },
-      collections: {
-        collection: { id: 'collection', name: 'Collection', modeIds: ['mode'] },
-      },
-      modes: {
-        mode: {
-          id: 'mode',
-          name: 'Mode',
-          group: 'Group',
-          selectedSets: [{ setId: 'set', status: 'source' }],
-        },
-      },
-      activeModes: { collection: 'mode' },
-      setStatuses: { set: 'source' },
-      metadata: { baseFontSize: 18 },
-    });
-
-    expect(transactions).toHaveBeenCalledTimes(1);
-    expect(rebuild.mock.calls.map(([domain]) => domain).sort()).toEqual([
-      'collections',
-      'modes',
-      'sets',
-    ]);
-    expect(store.getSetStatus('set')).toBe('source');
-    expect(store.getActiveVariableModes().get('collection')).toBe('mode');
-    expect(store.getBaseFontSize()).toBe(18);
-  });
-
-  it('freezes import-reference error context and exposes it as the cause', () => {
-    const error = new VariableImportReferenceError('MissingReference', 'collection.modeIds', {
-      collectionId: 'collection',
-      modeId: 'missing',
-    });
-    expect(error.cause).toBe(error.failure);
-    expect(Object.isFrozen(error.failure)).toBe(true);
-    expect(Object.isFrozen(error.failure.context)).toBe(true);
-    expect(() => {
-      (error.failure.context as any).modeId = 'changed';
-    }).toThrow();
-  });
-});
-
 describe('VariableStore collision-safe identity allocation', () => {
   it('retries live and same-plan collisions without overwriting', () => {
     const generated = ['live', 'planned', 'planned', 'second'];
@@ -1391,26 +834,6 @@ describe('VariableStore collision-safe identity allocation', () => {
     expect(stateOf(ydoc)).toEqual(before);
   });
 
-  it('imports __proto__ as a safe own variable identity', () => {
-    const { store } = freshStore({ variableIdGenerator: () => '__proto__' });
-
-    deserializeDtcgIntoVariableStore(store, {
-      sets: {
-        safe: {
-          name: 'Safe',
-          variables: { token: { $type: 'number', $value: 1 } },
-        },
-      },
-      collections: {},
-      modes: {},
-      activeModes: {},
-      setStatuses: {},
-    });
-
-    const variables = store.getSet('safe')!.variables;
-    expect(variables.has('__proto__' as VariableId)).toBe(true);
-    expect(variables.get('__proto__' as VariableId)?.path).toBe('token');
-  });
 });
 
 describe('VariableStore immutable ownership views', () => {

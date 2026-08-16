@@ -246,7 +246,6 @@ export interface Variable {
   readonly value: AnyVariableValue;
   readonly type: VariableType;
   readonly description?: string;
-  readonly scopes?: readonly VariableScope[];
 }
 
 /** Canonical input accepted by a variable-record write. */
@@ -622,51 +621,6 @@ export type SetStatus = 'enabled' | 'source' | 'disabled';
 /** Canonical public Token Set vocabulary; `source` remains storage-only. */
 export type TokenSetStatus = 'enabled' | 'reference-only' | 'disabled';
 
-// --- Scoping ---
-//
-// Scopes restrict where a variable shows up in the canvas-side picker.
-// The strings are also what `.tokens.json` files carry inside
-// `$extensions.scopes` — same vocabulary across import / export.
-//
-// `ALL_FILLS` and `ALL_STROKES` are aggregate aliases that subsume the
-// individual fill / stroke scopes; `ALL_SCOPES` means "every applicable
-// slot"; `NONE` collapses to an empty scope list (= unrestricted) on
-// export.
-
-/** Numeric scopes — apply to FLOAT-resolved variables (dimension family, opacity, fontWeight). */
-export type DimensionScope =
-  | 'CORNER_RADIUS'
-  | 'WIDTH_HEIGHT'
-  | 'GAP'
-  | 'OPACITY'
-  | 'STROKE_FLOAT'
-  | 'EFFECT_FLOAT'
-  | 'FONT_WEIGHT'
-  | 'FONT_SIZE'
-  | 'LINE_HEIGHT'
-  | 'LETTER_SPACING'
-  | 'PARAGRAPH_SPACING'
-  | 'PARAGRAPH_INDENT';
-
-/** Color scopes — apply to COLOR-resolved variables. */
-export type ColorScope =
-  | 'ALL_FILLS'
-  | 'FRAME_FILL'
-  | 'SHAPE_FILL'
-  | 'TEXT_FILL'
-  | 'ALL_STROKES'
-  | 'STROKE_COLOR'
-  | 'EFFECT_COLOR';
-
-/** String scopes — apply to STRING-resolved variables. */
-export type StringScope = 'TEXT_CONTENT' | 'FONT_FAMILY' | 'FONT_STYLE';
-
-/** Generic scopes — apply across resolved-types. */
-export type GeneralScope = 'ALL_SCOPES' | 'NONE';
-
-/** Every scope string a variable can carry. */
-export type VariableScope = DimensionScope | ColorScope | StringScope | GeneralScope;
-
 // --- Runtime helpers (moved to helpers.ts) ---
 export {
   getDefaultVariableValue,
@@ -676,75 +630,6 @@ export {
   isDimensionSubtype,
   type DimensionSubtype,
 } from './helpers';
-
-// --- Import report (DTCG import) ---
-//
-// Some legacy / unsupported token types surface when importing DTCG files.
-// The importer skips them or migrates them to the closest current type, and
-// reports back so the UI can surface what was dropped or changed.
-// See `flattenDTCG` / `deserializeIntoVariableStore`.
-
-export interface ImportSkippedEntry {
-  /** Dotted token path inside the source set. */
-  path: string;
-  /** The original `$type` string from the source file. */
-  type: string;
-  /** Human-readable reason — surfaced verbatim in the import dialog. */
-  reason: string;
-}
-
-export interface ImportMigratedEntry {
-  path: string;
-  /** Original `$type` from the source file. */
-  fromType: string;
-  /** What we converted it to — always a currently-supported VariableType. */
-  toType: VariableType;
-  /** Optional human-readable note (e.g. which composition fields matched). */
-  note?: string;
-}
-
-export interface ImportReport {
-  skipped: ImportSkippedEntry[];
-  migrated: ImportMigratedEntry[];
-}
-
-// --- Serialized format (for workspace persistence) ---
-
-export interface SerializedVariableStore {
-  readonly kind: 'glaze-variable-store';
-  readonly schemaVersion: 1;
-  readonly sets: Readonly<
-    Record<
-      string,
-      {
-        readonly name: string;
-        readonly variables: Readonly<Record<string, MaterializedVariable>>;
-      }
-    >
-  >;
-  readonly modes: Readonly<Record<string, VariableMode>>;
-  readonly collections: Readonly<Record<string, VariableCollection>>;
-  readonly activeModes: Readonly<Record<string, string>>; // collectionId → modeId
-  /** Explicit per-set state. */
-  readonly setStatuses: Readonly<Record<string, SetStatus>>;
-  /** DTCG metadata carried through export/import. */
-  readonly metadata?: {
-    /** Base font size (px) for rem-unit resolution. Defaults to 16. */
-    readonly baseFontSize?: number;
-  };
-}
-
-/** Standard DTCG projection. IDs are intentionally allocated at this external boundary. */
-export interface DtcgVariableStoreInput {
-  readonly sets: Readonly<Record<string, { readonly name: string; readonly variables: object }>>;
-  readonly modes: Readonly<Record<string, VariableMode>>;
-  readonly collections: Readonly<Record<string, VariableCollection>>;
-  readonly activeModes: Readonly<Record<string, string>>;
-  readonly setStatuses: Readonly<Record<string, SetStatus>>;
-  readonly metadata?: {
-    readonly baseFontSize?: number;
-  };
-}
 
 /** Fully validated graph passed to the store's non-branching import apply lane. */
 export interface VariableImportPlan {

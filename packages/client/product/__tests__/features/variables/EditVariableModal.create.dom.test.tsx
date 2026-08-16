@@ -144,6 +144,8 @@ describe('EditVariableModal — create-flow type picker', () => {
     await typeName(user, 'brand');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(getTestVariable(doc.variableStore, SET_ID, 'brand')?.scopes).toBeUndefined();
+    const created = getTestVariable(doc.variableStore, SET_ID, 'brand');
+    expect(created).toBeDefined();
+    expect(Object.hasOwn(created as object, 'scopes')).toBe(false);
   });
 });

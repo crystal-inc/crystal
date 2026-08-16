@@ -9,7 +9,7 @@ import {
 import { resolveVariableValue } from '../variables/resolution';
 import type { Variable } from '../variables/types';
 import { findReferences } from '../variables/source/references';
-import { isGeneralAncestorOf } from '../variables/typeHierarchy';
+import { subsumesTokenType } from './typeCompatibility';
 import { TOKEN_PROPERTY_CONTRACTS } from './propertyContracts';
 import type {
   PreparedToken,
@@ -64,7 +64,7 @@ function referencesAreValid(
       const compatibleType =
         referencedValue !== undefined &&
         (referencedValue.type === expectedType ||
-          isGeneralAncestorOf(expectedType, referencedValue.type));
+          subsumesTokenType(expectedType, referencedValue.type));
       if (
         !referencedValue ||
         !referencedDefinition ||

@@ -6,24 +6,7 @@ export {
   COLOR_MODIFY_EXTENSION_KEY,
 } from './valueCodec';
 export {
-  flattenDTCG,
-  unflattenToJSON,
-  serializeVariableStore,
-  serializeVariableStoreToDtcg,
-  deserializeIntoVariableStore,
-  deserializeDtcgIntoVariableStore,
-  replaceVariableStoreFromSerialized,
-  replaceVariableStoreFromDtcg,
-  type FlattenResult,
-  type FlattenDTCGOptions,
-  VariableImportConflictError,
-  type VariableImportConflictKind,
-  VariableImportReferenceError,
-  VariableImportValidationError,
-  type VariableImportValidationFailure,
-  type VariableImportReferenceFailure,
-  type VariableImportReferenceKind,
-  type VariableImportReferenceRelation,
-  VariableExportConflictError,
-  type VariableExportConflictKind,
-} from './storeCodec';
+  tokensToDtcgJson,
+  TokenPathProjectionConflictError,
+  type TokenPathProjectionConflictKind,
+} from './dtcgProjection';

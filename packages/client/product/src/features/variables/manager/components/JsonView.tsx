@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Copy } from '@repo/ui-kit/icons';
-import { unflattenToJSON } from '@repo/engine/variables';
+import { tokensToDtcgJson } from '@repo/engine/variables';
 import { useVariableSet } from '@/features/editor/core/variables';
 
 interface JsonViewProps {
@@ -12,7 +12,7 @@ export function JsonView({ setId }: JsonViewProps) {
 
   const json = useMemo(() => {
     if (!set) return '';
-    return JSON.stringify(unflattenToJSON(Object.fromEntries(set.variables)), null, 2);
+    return JSON.stringify(tokensToDtcgJson(Object.fromEntries(set.variables)), null, 2);
   }, [set]);
 
   if (!setId || !set) {

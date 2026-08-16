@@ -1,7 +1,6 @@
 /** Canonical Token store file import/export boundary. */
 
 import { serializeTokenStore } from '@repo/engine/tokens';
-import type { ImportReport } from '@repo/engine/variables';
 import { importTokenStore, type WorkspaceDoc } from '@repo/workspace';
 import { saveFile } from '@/platform/saveFile';
 
@@ -15,7 +14,7 @@ export async function exportVariables(doc: WorkspaceDoc): Promise<void> {
 }
 
 export type ImportResult =
-  | { readonly ok: true; readonly report: ImportReport }
+  | { readonly ok: true }
   | { readonly ok: false; readonly error: string };
 
 function diagnosticMessage(
@@ -67,5 +66,5 @@ export async function importVariables(
       error: imported.diagnostics.map(diagnosticMessage).join('\n'),
     };
   }
-  return { ok: true, report: { skipped: [], migrated: [] } };
+  return { ok: true };
 }

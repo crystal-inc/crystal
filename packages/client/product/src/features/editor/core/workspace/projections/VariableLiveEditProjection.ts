@@ -38,7 +38,7 @@ import { runWorkspaceAction } from '../workspaceActions';
 
 type EditableVariableFields = Pick<
   MaterializedVariable,
-  'path' | 'name' | 'value' | 'description' | 'scopes'
+  'path' | 'name' | 'value' | 'description'
 >;
 
 export interface VariableLiveEditIntent {

@@ -1,5 +1,4 @@
 import { useRef, type ChangeEvent } from 'react';
-import type { ImportReport } from '@repo/engine/variables';
 import { Braces, Download, Replace, Upload } from '@repo/ui-kit/icons';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { ModeSelector } from '../../modes/components/ModeSelector';
@@ -21,7 +20,6 @@ interface VariablesWorkbenchHeaderProps {
   surfaceBackground: string;
   onActiveTabChange: (tab: VariablesWorkbenchTab) => void;
   onBulkRemap: () => void;
-  onImportReport: (report: ImportReport) => void;
 }
 
 export function VariablesWorkbenchHeader({
@@ -31,7 +29,6 @@ export function VariablesWorkbenchHeader({
   surfaceBackground,
   onActiveTabChange,
   onBulkRemap,
-  onImportReport,
 }: VariablesWorkbenchHeaderProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -41,13 +38,7 @@ export function VariablesWorkbenchHeader({
     if (!file) return;
 
     const result = await importVariables(doc, file);
-    if (!result.ok) {
-      alert(result.error);
-      return;
-    }
-    if (result.report.skipped.length > 0 || result.report.migrated.length > 0) {
-      onImportReport(result.report);
-    }
+    if (!result.ok) alert(result.error);
   };
 
   return (

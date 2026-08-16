@@ -3,7 +3,6 @@ import * as Y from 'yjs';
 import {
   decodePersistedVariableRecord,
   PersistedVariableDecodeError,
-  isScopeApplicableToType,
   type AnyVariableValue,
   type VariableType,
 } from '../../src/variables';
@@ -33,13 +32,6 @@ const PRIMITIVE_TYPES: readonly VariableType[] = [
   'other',
 ];
 
-const ALL_VARIABLE_TYPES: readonly VariableType[] = [
-  ...PRIMITIVE_TYPES,
-  'typography',
-  'boxShadow',
-  'border',
-];
-
 function record(type: VariableType, value: unknown, attach = true): Y.Map<unknown> {
   const result = new Y.Map<unknown>();
   result.set('path', 'token.path');
@@ -61,15 +53,6 @@ function decode(type: VariableType, value: unknown) {
 }
 
 describe('persisted variable decoder', () => {
-  it('implements the declared semantic scope contract', () => {
-    expect(isScopeApplicableToType('PARAGRAPH_INDENT', 'paragraphIndent')).toBe(true);
-    expect(isScopeApplicableToType('ALL_STROKES', 'color')).toBe(true);
-    for (const type of ALL_VARIABLE_TYPES) {
-      expect(isScopeApplicableToType('NONE', type), `${type} NONE`).toBe(true);
-      expect(isScopeApplicableToType('ALL_SCOPES', type), `${type} ALL_SCOPES`).toBe(true);
-    }
-  });
-
   it('rejects the removed legacy scopes field', () => {
     const yRecord = record('number', { type: 'number', source: '1' });
     yRecord.set('scopes', ['GAP']);
