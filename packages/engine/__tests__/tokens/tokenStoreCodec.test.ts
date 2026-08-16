@@ -68,7 +68,6 @@ describe('canonical TokenStore persistence', () => {
           name: 'color.brand.primary',
           type: 'color',
           value: { type: 'color', source: '#123456ff' },
-          scopes: ['ALL_FILLS'],
         },
       },
     });
@@ -192,7 +191,6 @@ describe('canonical TokenStore persistence', () => {
           name: 'metric.value',
           type: 'number',
           value: { type: 'number', source: '12' },
-          scopes: ['WIDTH_HEIGHT'],
         },
       },
     });
@@ -257,7 +255,6 @@ describe('canonical TokenStore persistence', () => {
           name: 'metric.value',
           type: 'number',
           value: { type: 'number', source: '12' },
-          scopes: [],
         },
       },
     });
@@ -312,7 +309,6 @@ describe('canonical TokenStore persistence', () => {
           name: 'metric.value',
           type: 'number',
           value: { type: 'number', source: '12' },
-          scopes: [],
         },
       },
     });
@@ -364,7 +360,6 @@ describe('canonical TokenStore persistence', () => {
           name: 'font.family',
           type: 'fontFamily',
           value: { type: 'fontFamily', source: 'Inter' },
-          scopes: [],
         },
         typography: {
           id: 'typography' as VariableId,
@@ -382,7 +377,6 @@ describe('canonical TokenStore persistence', () => {
               letterSpacing: '0',
             },
           },
-          scopes: [],
         },
       },
     });
@@ -476,7 +470,6 @@ describe('canonical TokenStore persistence', () => {
           name: 'metric.value',
           type: 'number',
           value: { type: 'number', source: '12' },
-          scopes: [],
         },
       },
     });
@@ -532,7 +525,6 @@ describe('canonical TokenStore persistence', () => {
           name: 'metric.value',
           type: 'number',
           value: { type: 'number', source: '12' },
-          scopes: [],
         },
       },
     });
@@ -572,7 +564,6 @@ describe('canonical TokenStore persistence', () => {
           name: 'metric.value',
           type: 'number',
           value: { type: 'number', source: '12' },
-          scopes: [],
         },
       },
     });

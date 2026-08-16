@@ -15,11 +15,10 @@ import {
   type VariableMode,
 } from '../../src/variables';
 import {
-  VariableExportConflictError,
-  deserializeIntoVariableStore,
-  serializeVariableStore,
-  serializeVariableStoreToDtcg,
-} from '../../src/variables/serialization';
+  applyPreparedTokenStoreImport,
+  prepareTokenStoreImport,
+  serializeTokenStore,
+} from '@repo/engine/tokens';
 import { NameOwnershipIndex } from '../../src/variables/NameOwnershipIndex';
 
 const NUMBER_VARIABLE: Variable = {
@@ -278,10 +277,6 @@ describe('remote variable identity conflicts', () => {
     expect(left.store.getFlatContext().has('right.path')).toBe(false);
     expect(leftWork).toHaveBeenLastCalledWith(expect.objectContaining({ flatVariablesVisited: 4 }));
 
-    expect(() => serializeVariableStore(left.store)).toThrow(
-      new VariableExportConflictError('VariableLocationConflict'),
-    );
-
     const rightVariables = right.ydoc
       .getMap<Y.Map<unknown>>('tokenSets')
       .get('right-set')!
@@ -497,9 +492,6 @@ describe('offline conflict convergence', () => {
     expect(left.store.getSetStatus('set-a')).toBe('source');
     expect(left.store.getSetStatus('set-z')).toBe('enabled');
     expect(left.store.getFlatContext().get('shared')?.id).toBe(variableId('var-z'));
-    expect(() => serializeVariableStoreToDtcg(left.store)).toThrow(
-      expect.objectContaining({ kind: 'VariableSetNameConflict' }),
-    );
   });
 
   it('converges offline set, collection, and mode duplicates in either merge order', () => {
@@ -557,7 +549,11 @@ describe('offline conflict convergence', () => {
     expect(left.store.getVariableModes().size).toBe(2);
   });
 
-  it('fails ambiguous DTCG projection with a typed conflict while ID reads stay available', () => {
+  // A CRDT merge can leave two Tokens on one path; the local store keeps both
+  // readable by identity and reports the conflict. The canonical store codec
+  // refuses to import that document rather than silently dropping one of them
+  // — 'duplicate path' is one of the stable diagnostic categories.
+  it('keeps both IDs readable on a duplicate path and refuses the import structurally', () => {
     const baseline = openStore();
     baseline.store.addSet({ id: 'set', name: 'Tokens', variables: {} });
     const left = fork(baseline.ydoc);
@@ -568,19 +564,7 @@ describe('offline conflict convergence', () => {
 
     expect(left.store.getVariable(a)?.id).toBe(a);
     expect(left.store.getVariable(z)?.id).toBe(z);
-    expect(() => serializeVariableStoreToDtcg(left.store)).toThrow(VariableExportConflictError);
-    expect(() => serializeVariableStoreToDtcg(left.store)).toThrow(
-      expect.objectContaining({ kind: 'VariableNameConflict' }),
-    );
-    expect(() => serializeVariableStoreToDtcg(right.store)).toThrow(
-      expect.objectContaining({ kind: 'VariableNameConflict' }),
-    );
-
-    const restored = openStore();
-    expect(() =>
-      deserializeIntoVariableStore(restored.store, serializeVariableStore(left.store)),
-    ).not.toThrow();
-    expect(restored.store.getNameConflicts()).toEqual([
+    expect(left.store.getNameConflicts()).toEqual([
       {
         kind: 'VariableNameConflict',
         setId: 'set',
@@ -588,6 +572,25 @@ describe('offline conflict convergence', () => {
         conflictingIds: ['var-a', 'var-z'],
       },
     ]);
+
+    const restored = openStore();
+    const before = Y.encodeStateAsUpdate(restored.ydoc);
+    const prepared = prepareTokenStoreImport(
+      restored.store,
+      serializeTokenStore(left.store),
+      'replace',
+    );
+    expect(prepared).toEqual({
+      ok: false,
+      diagnostics: [
+        {
+          code: 'duplicate-path',
+          path: ['tokens', 'var-z', 'path'],
+          message: "Token path 'same.path' is duplicated in Set 'set'",
+        },
+      ],
+    });
+    expect(Y.encodeStateAsUpdate(restored.ydoc)).toEqual(before);
   });
 
   it('exports and restores duplicate set, collection, and mode names losslessly in both merge orders', () => {
@@ -622,12 +625,15 @@ describe('offline conflict convergence', () => {
       right.store.updateVariableCollection('collection-a', { modeIds: ['mode-a'] });
       mergeBoth(left.ydoc, right.ydoc, reverse);
 
-      const leftExport = serializeVariableStore(left.store);
-      const rightExport = serializeVariableStore(right.store);
+      const leftExport = serializeTokenStore(left.store);
+      const rightExport = serializeTokenStore(right.store);
       expect(JSON.stringify(leftExport)).toBe(JSON.stringify(rightExport));
 
       const restored = openStore();
-      deserializeIntoVariableStore(restored.store, leftExport);
+      const prepared = prepareTokenStoreImport(restored.store, leftExport, 'replace');
+      expect(prepared.ok).toBe(true);
+      if (!prepared.ok) return;
+      applyPreparedTokenStoreImport(restored.store, prepared.value);
       expect(restored.store.getNameConflicts()).toEqual(left.store.getNameConflicts());
       expect([...restored.store.getSets()].map(([id, set]) => [id, set.name]).sort()).toEqual([
         ['set-a', 'Tokens'],

@@ -69,7 +69,6 @@ describe('WorkspaceDoc', () => {
         path: 'color.brand',
         name: 'color.brand',
         type: 'color',
-        scopes: ['ALL_FILLS'],
         value: { type: 'color', source: '#336699ff' },
       });
       doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });

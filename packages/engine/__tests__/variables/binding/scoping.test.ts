@@ -3,15 +3,14 @@ import {
   canBindVariable,
   expectedTypeForTarget,
 } from '../../../src/variables/binding/scoping';
-import type { Variable, VariableScope } from '../../../src/variables/types';
+import type { Variable } from '../../../src/variables/types';
 import type { BindingTarget } from '../../../src/variables/binding/targets';
 
-function makeVar(type: string, scopes?: VariableScope[]): Variable {
+function makeVar(type: string): Variable {
   return {
     name: 'test',
     type: type as any,
     value: { kind: 'raw', value: 0 } as any,
-    scopes,
   };
 }
 
@@ -189,17 +188,16 @@ describe('canBindVariable', () => {
     ).toBe(false);
   });
 
-  // Color bindings are type-matched regardless of scopes
-  it('color variable can bind to any color target regardless of scopes', () => {
+  it('a color Token binds to every color target', () => {
     expect(
-      canBindVariable(makeVar('color', ['STROKE_COLOR']), {
+      canBindVariable(makeVar('color'), {
         kind: 'stroke',
         strokeKey: 's1',
         field: 'paint',
       }),
     ).toBe(true);
     expect(
-      canBindVariable(makeVar('color', ['STROKE_COLOR']), {
+      canBindVariable(makeVar('color'), {
         kind: 'fill',
         fillKey: 'f1',
         field: 'paint',

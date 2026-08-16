@@ -111,7 +111,7 @@ describe('useVariableDraft', () => {
     expect(outcome.conflict).toBeUndefined();
     const stored = getTestVariable(doc.variableStore, SET_ID, 'gap');
     expect(stored?.type).toBe('spacing');
-    expect(stored?.scopes).toBeUndefined();
+    expect(Object.hasOwn(stored as object, 'scopes')).toBe(false);
   });
 
   it('awaits a failed create, keeps the draft, and exposes a visible save error', async () => {

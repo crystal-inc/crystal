@@ -76,26 +76,14 @@ export {
 } from './rename';
 export * from './binding';
 export {
-  flattenDTCG,
-  unflattenToJSON,
+  tokensToDtcgJson,
   serializeVariableValue,
   parseVariableValue,
   dtcgToInternalType,
   internalToDtcgType,
-  type FlattenResult,
-  type FlattenDTCGOptions,
-  VariableImportConflictError,
-  type VariableImportConflictKind,
-  VariableImportReferenceError,
-  VariableImportValidationError,
-  type VariableImportValidationFailure,
-  type VariableImportReferenceFailure,
-  type VariableImportReferenceKind,
-  type VariableImportReferenceRelation,
-  VariableExportConflictError,
-  type VariableExportConflictKind,
+  TokenPathProjectionConflictError,
+  type TokenPathProjectionConflictKind,
 } from './serialization';
-export { specializeDTCGDimension } from './dtcg-import';
 export {
   decodePersistedVariableRecord,
   preparePersistedVariableRecord,
@@ -136,15 +124,6 @@ export {
   type ValidationResult,
 } from './validation';
 export {
-  VARIABLE_SCOPES_BY_TYPE,
-  VARIABLE_SCOPE_VALUES,
-  isScopeApplicableToType,
-  isVariableScope,
-  isCanonicalVariableScopeSelection,
-  toggleVariableScopeSelection,
-  variableScopesForExport,
-} from './scopes';
-export {
   isSetStatus,
   prepareVariableCollection,
   prepareVariableMode,
@@ -159,11 +138,3 @@ export {
 } from './apply';
 export { hasSource, hasParts, isMultiShadow } from './predicates';
 export { forEachSource, mapSources } from './walk';
-export {
-  GENERAL_TYPE_CHILDREN,
-  GENERAL_TYPE_OPTIONS,
-  isGeneralAncestorOf,
-  type GeneralTypeKind,
-  type GeneralTypeChild,
-  type GeneralTypeOption,
-} from './typeHierarchy';

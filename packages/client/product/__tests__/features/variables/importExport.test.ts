@@ -57,7 +57,7 @@ describe('variable import replacement preflight', () => {
 
     const result = await importVariables(doc, file);
 
-    expect(result).toEqual({ ok: true, report: { skipped: [], migrated: [] } });
+    expect(result).toEqual({ ok: true });
     expect(doc.variableStore.getSetOrder()).toEqual(['imported']);
     expect(doc.undo.undoStackLength).toBe(beforeUndo + 1);
     await doc.destroy();

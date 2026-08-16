@@ -33,7 +33,6 @@ export function resourceTokensFromSet(
       id: _id,
       setId: _setId,
       path,
-      scopes: _scopes,
       ...portable
     } = variable;
     tokens[path] = portable;

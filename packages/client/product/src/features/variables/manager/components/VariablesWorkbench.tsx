@@ -1,5 +1,4 @@
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
-import type { ImportReport } from '@repo/engine/variables';
 import {
   useVariableActions,
   useVariableSets,
@@ -9,7 +8,6 @@ import { EditVariableModal } from '../../shared/components/EditVariableModal';
 import { VariableList } from '../../shared/components/VariableList';
 import { useUsageIndex, useVariableListActions } from '../../shared/hooks';
 import { BulkRemapModal } from './BulkRemapModal';
-import { ImportReportDialog } from './ImportReportDialog';
 import { JsonView } from './JsonView';
 import { SetsSidebar } from './SetsSidebar';
 import { VariablesListToolbar } from './VariablesListToolbar';
@@ -40,7 +38,6 @@ export function VariablesWorkbench() {
   const [unusedFilter, setUnusedFilter] = useState(false);
   const [showEmptyGroups, setShowEmptyGroups] = useState(true);
   const [showBulkRemap, setShowBulkRemap] = useState(false);
-  const [importReport, setImportReport] = useState<ImportReport | null>(null);
 
   const sets = useVariableSets();
   const actions = useVariableListActions(activeSetId);
@@ -124,7 +121,6 @@ export function VariablesWorkbench() {
         surfaceBackground={WORKBENCH_BACKGROUND}
         onActiveTabChange={setActiveTab}
         onBulkRemap={() => setShowBulkRemap(true)}
-        onImportReport={setImportReport}
       />
 
       <div className='flex min-h-0 flex-1 gap-2 p-2'>
@@ -202,12 +198,6 @@ export function VariablesWorkbench() {
           onClose={() => setShowBulkRemap(false)}
         />
       ) : null}
-
-      <ImportReportDialog
-        open={importReport !== null}
-        report={importReport}
-        onClose={() => setImportReport(null)}
-      />
 
       {actions.confirmDialog}
     </div>
