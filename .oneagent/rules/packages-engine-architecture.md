@@ -616,10 +616,10 @@ which answers a DROP-TARGET question from axis-aligned bounds and a ratio.
 ### The corner kernel (`@repo/engine/geometry`)
 
 `cornerKernel.ts` is the ONE construction of a rounded or smoothed corner in the
-product. A rectangle and a polygon dragged to the same corner smoothing get the
-same corner out of it, because there is nowhere else for either of them to get
-one — the rectangle places its points at the box corners, the radial shape
-places them on an ellipse, and both then hand their ring to this.
+MODEL. A rectangle and a polygon dragged to the same corner smoothing get the
+same corner out of it, because there is nowhere else in the model for either of
+them to get one — the rectangle places its points at the box corners, the radial
+shape places them on an ellipse, and both then hand their ring to this.
 
 ```ts
 roundedCornerVertices({ previous, corner, next, radius, smoothing, budget });
@@ -660,9 +660,22 @@ lookups, so it can be transcribed rather than reinterpreted. Its Rust twin lives
 in `render-core`'s `render/geometry/radial.rs` and is pinned against it by the
 shared corpus in `__tests__/geometry/radialShapeParity.test.ts`.
 
-Do not confuse it with `borderGeometry.ts`, which builds a rectangle's per-side
-STROKE ring from elliptical corner radii and signed insets — a different job,
-with no smoothing in it.
+**Two neighbours it is not, and one of them still disagrees with it.**
+
+`borderGeometry.ts` builds a rectangle's per-side STROKE ring from elliptical
+corner radii and signed insets. Different job, no smoothing in it — and it
+clamps each radius to half the working rect rather than to a proportional
+share, so a rect's stroke ring and its own contour part company at radii past
+half an edge.
+
+`render-core`'s `render/geometry/squircle.rs` is what actually PAINTS a
+rectangle's corner, and it is still the right-angle-only construction with the
+older clamp (half the box, radius drawn unreduced). So for a rectangle the model
+and the pixels agree at ordinary radii and diverge at large or asymmetric ones,
+where the contour is now reduced and the paint is not. Unifying that half —
+and re-approving the golden images it moves — is deliberately a separate step;
+until it lands, read this kernel as authoritative for hit testing, chrome and
+export, and `squircle.rs` as authoritative for what is on screen.
 
 ### SpatialIndex (`@repo/engine/geometry`)
 

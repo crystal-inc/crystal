@@ -278,8 +278,9 @@ fn rounded_corner_vertices(
         ]);
     }
 
-    let bridge_along = effective_radius * (tilt / 2.0).tan() * (-tangent_along);
-    let bridge_across = effective_radius * (tilt / 2.0).tan() * tangent_across;
+    // The bridge's ACROSS component is `across_arc_end` again, not a second
+    // quantity: `tan(tilt/2)*sin(tilt)` and `1 - cos(tilt)` are the same number.
+    let bridge_along = effective_radius * (tilt / 2.0).tan() * -tangent_along;
     // A floating-point floor: the transition length is positive for every
     // corner this construction accepts.
     let transition = ((reach - along_arc_end - bridge_along) * 2.0 / 3.0).max(0.0);
@@ -291,8 +292,8 @@ fn rounded_corner_vertices(
 
     let onset_handle = (-e_in.0 * transition, -e_in.1 * transition);
     let outset_handle = (-e_out.0 * transition, -e_out.1 * transition);
-    let arc_start_in = combine(bridge_along, -bridge_across);
-    let arc_end_out = combine(-bridge_across, bridge_along);
+    let arc_start_in = combine(bridge_along, -across_arc_end);
+    let arc_end_out = combine(-across_arc_end, bridge_along);
     let arc_start_out = combine(tangent_along * kappa, tangent_across * kappa);
     let arc_end_in = combine(tangent_across * kappa, tangent_along * kappa);
 

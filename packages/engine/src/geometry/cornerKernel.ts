@@ -245,10 +245,11 @@ export function roundedCornerVertices(spec: CornerSpec): PathVertex[] | null {
   }
 
   // The transition from the straight edge to the arc onset, split so its first
-  // two controls stay ON the edge: `a = 2b`, and `a + b + c` closes the gap
-  // between where the corner starts and where the arc does.
-  const bridgeAlong = radius * Math.tan(tilt / 2) * (-tangentAlong);
-  const bridgeAcross = radius * Math.tan(tilt / 2) * tangentAcross;
+  // two controls stay ON the edge: `a = 2b`, and `a + b + bridgeAlong` closes
+  // the gap between where the corner starts and where the arc does. The
+  // bridge's ACROSS component is `acrossArcEnd` again, not a second quantity:
+  // `tan(tilt/2)·sin(tilt)` and `1 − cos(tilt)` are the same number.
+  const bridgeAlong = radius * Math.tan(tilt / 2) * -tangentAlong;
   // A floating-point floor: the transition length is positive for every corner
   // this construction accepts, and clamping only absorbs the last few ulps.
   const transition = Math.max(0, ((reach - alongArcEnd - bridgeAlong) * 2) / 3);
@@ -260,8 +261,8 @@ export function roundedCornerVertices(spec: CornerSpec): PathVertex[] | null {
 
   const onsetHandle = { x: -eIn.x * transition, y: -eIn.y * transition };
   const outsetHandle = { x: -eOut.x * transition, y: -eOut.y * transition };
-  const arcStartIn = combine(bridgeAlong, -bridgeAcross);
-  const arcEndOut = combine(-bridgeAcross, bridgeAlong);
+  const arcStartIn = combine(bridgeAlong, -acrossArcEnd);
+  const arcEndOut = combine(-acrossArcEnd, bridgeAlong);
   const arcStartOut = combine(tangentAlong * kappa, tangentAcross * kappa);
   const arcEndIn = combine(tangentAcross * kappa, tangentAlong * kappa);
 
