@@ -124,6 +124,7 @@ vi.mock(
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
   useViewportStore.getState().resetViewport();
   inspectorVisibility.current = true;
@@ -220,6 +221,36 @@ describe('primary editor AppShell composition', () => {
     expect(centeringWrapper?.style.bottom).toBe(
       'calc(12px + var(--safe-bottom))',
     );
+  });
+
+  it('stacks the live-draft composer above the toolbar without claiming the canvas between them', () => {
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+    const toolbar = screen.getByText('Editor toolbar');
+    const column = toolbar.parentElement;
+    const composer = screen.getByRole('form', { name: 'Draft a design' });
+
+    expect(column?.contains(composer)).toBe(true);
+    // The composer comes first in the column, so it sits above the toolbar.
+    expect(
+      composer.compareDocumentPosition(toolbar) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // The column sizes to its widest child, so as one interactive box it would swallow canvas
+    // clicks in the gap band and either side of the narrower toolbar. Each child claims its own.
+    expect(column?.classList.contains('pointer-events-none')).toBe(true);
+    expect(column?.classList.contains('pointer-events-auto')).toBe(false);
+    expect(column?.classList.contains('[&>*]:pointer-events-auto')).toBe(true);
+  });
+
+  it('leaves the live-draft composer out of a production build', () => {
+    // The draft route answers 403 outside development, so a shipped control that cannot work is a
+    // claim the surface has no business making.
+    vi.stubEnv('DEV', false);
+
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(screen.queryByRole('form', { name: 'Draft a design' })).toBeNull();
+    expect(screen.getByText('Editor toolbar')).toBeTruthy();
   });
 
   it('left-aligns the pages after the workspace and uses the 12px trailing-edge rhythm', () => {
