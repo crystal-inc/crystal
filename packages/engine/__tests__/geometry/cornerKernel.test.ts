@@ -287,6 +287,93 @@ describe('roundedCornerVertices — smoothing', () => {
     expect(vertices[1]!.y).toBeCloseTo(-vertices[2]!.x, 6);
   });
 
+  it('lays the same construction into any interior angle, not just a right one', () => {
+    // The defining properties of a smoothed corner, restated from its geometry
+    // rather than from the implementation's arithmetic. A right-angle-only
+    // construction — an arc measure of 90°·(1 − cs) and a √2 that is really
+    // 2·sin(α/2) — satisfies all of them at 90° and none of them elsewhere.
+    for (const interiorDegrees of [23, 47, 60, 90, 118, 151]) {
+      for (const smoothing of [0.2, 0.5, 0.85]) {
+        const label = `${interiorDegrees}° @ ${smoothing}`;
+        const alpha = (interiorDegrees * Math.PI) / 180;
+        const half = alpha / 2;
+        const eIn = P(-Math.sin(half), Math.cos(half));
+        const eOut = P(Math.sin(half), Math.cos(half));
+        const radius = 9;
+        const vertices = roundedCornerVertices({
+          previous: P(eIn.x * 1e5, eIn.y * 1e5),
+          corner: P(0, 0),
+          next: P(eOut.x * 1e5, eOut.y * 1e5),
+          radius,
+          smoothing,
+          budget: 1e5,
+        })!;
+        expect(vertices, label).toHaveLength(4);
+        const [onset, arcStart, arcEnd, outset] = vertices as [
+          PathVertex,
+          PathVertex,
+          PathVertex,
+          PathVertex,
+        ];
+
+        // The corner reaches (1 + smoothing) setbacks along each edge.
+        const reach = (1 + smoothing) * (radius / Math.tan(half));
+        expect(Math.hypot(onset.x, onset.y), `${label} onset reach`).toBeCloseTo(reach, 6);
+        expect(Math.hypot(outset.x, outset.y), `${label} outset reach`).toBeCloseTo(reach, 6);
+
+        // Zero curvature: the control next to each straight edge is ON it.
+        const onsetControl = P(onset.x + onset.handleOut!.x, onset.y + onset.handleOut!.y);
+        expect(
+          onsetControl.x * eIn.y - onsetControl.y * eIn.x,
+          `${label} onset control off its edge`,
+        ).toBeCloseTo(0, 6);
+        const outsetControl = P(outset.x + outset.handleIn!.x, outset.y + outset.handleIn!.y);
+        expect(
+          outsetControl.x * eOut.y - outsetControl.y * eOut.x,
+          `${label} outset control off its edge`,
+        ).toBeCloseTo(0, 6);
+
+        // The arc's ends lie on the circle of radius r inscribed tangent to
+        // both edges — centred on the bisector at r / sin(α/2).
+        const centre = P(0, radius / Math.sin(half));
+        const spoke = (v: PathVertex): Point => ({ x: v.x - centre.x, y: v.y - centre.y });
+        const startSpoke = spoke(arcStart);
+        const endSpoke = spoke(arcEnd);
+        expect(Math.hypot(startSpoke.x, startSpoke.y), `${label} arc start radius`).toBeCloseTo(radius, 6);
+        expect(Math.hypot(endSpoke.x, endSpoke.y), `${label} arc end radius`).toBeCloseTo(radius, 6);
+
+        // Its handles are tangent to that circle (perpendicular to the spoke).
+        expect(
+          startSpoke.x * arcStart.handleOut!.x + startSpoke.y * arcStart.handleOut!.y,
+          `${label} arc start tangent`,
+        ).toBeCloseTo(0, 6);
+        expect(
+          endSpoke.x * arcEnd.handleIn!.x + endSpoke.y * arcEnd.handleIn!.y,
+          `${label} arc end tangent`,
+        ).toBeCloseTo(0, 6);
+
+        // What is left of the turn is exactly θ·(1 − smoothing) — the corner's
+        // OWN turn, which is the whole point of the generalization.
+        const sweep = Math.acos(
+          Math.max(
+            -1,
+            Math.min(
+              1,
+              (startSpoke.x * endSpoke.x + startSpoke.y * endSpoke.y) / (radius * radius),
+            ),
+          ),
+        );
+        expect(sweep, `${label} arc sweep`).toBeCloseTo((Math.PI - alpha) * (1 - smoothing), 6);
+
+        // And the whole corner is symmetric about the bisector (the +y axis).
+        expect(onset.x, `${label} symmetry`).toBeCloseTo(-outset.x, 6);
+        expect(onset.y, `${label} symmetry`).toBeCloseTo(outset.y, 6);
+        expect(arcStart.x, `${label} arc symmetry`).toBeCloseTo(-arcEnd.x, 6);
+        expect(arcStart.y, `${label} arc symmetry`).toBeCloseTo(arcEnd.y, 6);
+      }
+    }
+  });
+
   it('zero smoothing is the plain arc, and is the boundary approached from above', () => {
     const arc = roundedCornerVertices({
       previous: P(0, -100),
