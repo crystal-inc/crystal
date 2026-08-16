@@ -1,6 +1,6 @@
 # @repo/render-core
 
-The Rust/Skia rasterization engine for the Glaze canvas. It consumes a binary, read-only scene mirror and renders the same drawing model through WASM/WebGL in browsers and Metal in the native Apple host.
+The Rust/Skia rasterization engine for the Crystal canvas. It consumes a binary, read-only scene mirror and renders the same drawing model through WASM/WebGL in browsers and Metal in the native Apple host.
 
 `@repo/renderer` owns TypeScript interactions, projections, scheduling inputs, and protocol serialization. Render-core owns scene decoding, tile scheduling, rasterization, readbacks, and platform surfaces. It does not import or mutate the workspace document.
 
