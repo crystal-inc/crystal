@@ -294,6 +294,37 @@ describe('VariableStore', () => {
       expect(store.getManualTokenSetStatus('s')).toBe('enabled');
     });
 
+    /**
+     * The option is CREATION-only, and that is enforced structurally rather
+     * than stated: `addSet` returns before the status write when the Set is
+     * already live. Without this, the option would be a second way to assert a
+     * manual status — the one thing it must never become, because that write
+     * is what clears the active Themes.
+     */
+    it('addSet ignores a status option for a Set that already exists', () => {
+      const { store, yActiveModes, ySetStatuses } = freshStore();
+      store.addSet({ id: 's', name: 'S', variables: {} });
+      store.addVariableMode({
+        id: 'm',
+        name: 'M',
+        group: 'G',
+        selectedSets: [{ setId: 's', status: 'enabled' }],
+      });
+      store.addVariableCollection({ id: 'c', name: 'C', modeIds: ['m'] });
+      store.setActiveVariableMode('c', 'm');
+
+      const result = store.addSet(
+        { id: 's', name: 'Renamed', variables: {} },
+        { status: 'disabled' },
+      );
+
+      expect(result).toEqual({ ok: true, setId: 's' });
+      expect(ySetStatuses.get('s')).toBeUndefined();
+      expect(store.getManualTokenSetStatus('s')).toBe('enabled');
+      expect(store.getSet('s')?.name).toBe('S');
+      expect(yActiveModes.size).toBe(1);
+    });
+
     it('getContextWithOverrides substitutes per-collection mode for status derivation', () => {
       const { store } = freshStore();
       // Two sets: one per mode.

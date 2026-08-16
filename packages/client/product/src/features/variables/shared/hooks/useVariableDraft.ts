@@ -26,7 +26,7 @@ import { DEFAULT_CREATE_TOKEN_TYPE } from '../domain/tokenTypeGroups';
 import { useUsageCount } from './useUsageCount';
 
 /** Engine validators for the typed name + value, in display order. */
-export function computeValidationError(
+function computeValidationError(
   isEmpty: boolean,
   name: string,
   type: VariableType,

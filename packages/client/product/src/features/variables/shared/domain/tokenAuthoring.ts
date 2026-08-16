@@ -5,6 +5,7 @@ import {
   type TokenTypeSummary,
 } from '@repo/engine/tokens';
 import { getDefaultVariableValue } from '@repo/engine/variables';
+import { humanizeKey } from '@/shared/utils/humanizeKey';
 
 /**
  * How the Tokens surfaces read the registry's NEUTRAL AUTHORING SCHEMA.
@@ -155,14 +156,7 @@ export function defaultCompositeFieldSource(
     : '';
 }
 
-/**
- * A composite field's label, derived from its registry key.
- *
- * Derived rather than mapped: a field the registry adds is labelled without a
- * second list to keep in step. `fontFamily` → "Font family", `x` → "X",
- * `blendMode` → "Blend mode".
- */
+/** A composite field's label, derived from its registry key. */
 export function compositeFieldLabel(key: string): string {
-  const spaced = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+  return humanizeKey(key);
 }

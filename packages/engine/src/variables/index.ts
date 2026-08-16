@@ -123,6 +123,7 @@ export {
   validateVariablePath,
   type ValidationResult,
 } from './validation';
+export type { AddSetOptions } from './ops/setOps';
 export {
   isTokenSetStatus,
   prepareVariableCollection,

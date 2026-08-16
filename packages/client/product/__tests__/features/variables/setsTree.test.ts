@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSetsTree, buildSetSelectTree } from '@/features/variables/shared/setsTree';
+import { buildSetsTree } from '@/features/variables/shared/setsTree';
 
 describe('buildSetsTree', () => {
   it('flat sets stay at root level', () => {
@@ -77,80 +77,5 @@ describe('buildSetsTree', () => {
 
   it('empty input returns empty array', () => {
     expect(buildSetsTree([])).toEqual([]);
-  });
-});
-
-describe('buildSetSelectTree', () => {
-  it('flat sets stay as root leaves', () => {
-    expect(
-      buildSetSelectTree([
-        { id: 'a', name: 'global' },
-        { id: 'b', name: 'spacing' },
-      ]),
-    ).toEqual([
-      { value: 'a', label: 'global' },
-      { value: 'b', label: 'spacing' },
-    ]);
-  });
-
-  it('a slashed set nests under a group; remainder is the leaf label', () => {
-    expect(
-      buildSetSelectTree([
-        { id: 'a', name: 'global' },
-        { id: 'b', name: 'primitives/dupa' },
-      ]),
-    ).toEqual([
-      { value: 'a', label: 'global' },
-      { label: 'primitives', options: [{ value: 'b', label: 'dupa' }] },
-    ]);
-  });
-
-  it('siblings share one group; several prefixes yield several groups', () => {
-    expect(
-      buildSetSelectTree([
-        { id: 'a', name: 'primitives/one' },
-        { id: 'b', name: 'primitives/two' },
-        { id: 'c', name: 'semantic/three' },
-      ]),
-    ).toEqual([
-      {
-        label: 'primitives',
-        options: [
-          { value: 'a', label: 'one' },
-          { value: 'b', label: 'two' },
-        ],
-      },
-      { label: 'semantic', options: [{ value: 'c', label: 'three' }] },
-    ]);
-  });
-
-  it('deep path nests all the way: abc/def/ghi/jkl → abc > def > ghi > leaf jkl', () => {
-    expect(buildSetSelectTree([{ id: 'z', name: 'abc/def/ghi/jkl' }])).toEqual([
-      {
-        label: 'abc',
-        options: [
-          {
-            label: 'def',
-            options: [{ label: 'ghi', options: [{ value: 'z', label: 'jkl' }] }],
-          },
-        ],
-      },
-    ]);
-  });
-
-  it('a set literally named like a folder becomes a sibling leaf of that group', () => {
-    expect(
-      buildSetSelectTree([
-        { id: 'a', name: 'colors' },
-        { id: 'b', name: 'colors/light' },
-      ]),
-    ).toEqual([
-      { value: 'a', label: 'colors' },
-      { label: 'colors', options: [{ value: 'b', label: 'light' }] },
-    ]);
-  });
-
-  it('empty input returns empty array', () => {
-    expect(buildSetSelectTree([])).toEqual([]);
   });
 });
