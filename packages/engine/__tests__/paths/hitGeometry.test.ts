@@ -57,7 +57,6 @@ describe('subPathsContainPoint — a straight-edged contour', () => {
       width: 200,
       height: 200,
     })!;
-    expect(star).not.toBeNull();
     const middle = centroid(star);
     // A star alternates outer, inner, outer, … from the top vertex.
     const arm = star.vertices[0]!;
@@ -81,7 +80,6 @@ describe('subPathsContainPoint — a straight-edged contour', () => {
       width: 100,
       height: 100,
     })!;
-    expect(triangle).not.toBeNull();
     const middle = centroid(triangle);
     const edgeMidpoint = {
       x: (triangle.vertices[1]!.x + triangle.vertices[2]!.x) / 2,

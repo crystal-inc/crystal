@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { nodeShapeHit } from '../../src/scene/shapeHit';
 import { createNode } from '../../src/nodes/factory';
 import { nodeLocalAffine } from '../../src/geometry/affine';
-import { uniformValue } from '@repo/shared';
+import { perSideValue, uniformValue } from '@repo/shared';
 import type { BaseNode } from '../../src/nodes/types';
 
 function hitAt(node: BaseNode, x: number, y: number) {
@@ -129,6 +129,67 @@ describe('nodeShapeHit — stroke widens it, effects do not', () => {
 
     const inside = withStroke('inside', 10);
     expect(hitAt(inside, 101, 50)?.hit).toBe(false);
+  });
+
+  function topBorderOnly(rotation: number): BaseNode {
+    const rect = createNode('rect', { transform: { ...SQUARE, rotation } });
+    return {
+      ...rect,
+      components: {
+        ...rect.components,
+        strokes: {
+          strokes: [
+            {
+              paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+              weight: perSideValue({ top: 20, right: 0, bottom: 0, left: 0 }),
+              opacity: 1,
+              position: 'outside',
+              visible: true,
+            },
+          ],
+        },
+      },
+    };
+  }
+
+  it('keeps a per-side stroke’s reach asymmetric once the element is turned', () => {
+    // Turned 45°, "above the top edge" is a direction in the element's own
+    // frame, not on the canvas — and the element's world bounding box now
+    // contains plenty of room the border does not reach.
+    const turned = topBorderOnly(45);
+    const affine = nodeLocalAffine(turned);
+    const at = (lx: number, ly: number) => ({
+      x: affine.a * lx + affine.c * ly + affine.tx,
+      y: affine.b * lx + affine.d * ly + affine.ty,
+    });
+    const above = at(50, -10);
+    const below = at(50, 110);
+
+    expect(nodeShapeHit(turned, affine, above)?.hit).toBe(true);
+    expect(nodeShapeHit(turned, affine, below)?.hit).toBe(false);
+    // Both probes are inside the extent, so the extent alone cannot be what
+    // separates them.
+    const { extent } = nodeShapeHit(turned, affine, above)!;
+    for (const probe of [above, below]) {
+      expect(probe.x).toBeGreaterThanOrEqual(extent.x);
+      expect(probe.x).toBeLessThanOrEqual(extent.x + extent.width);
+      expect(probe.y).toBeGreaterThanOrEqual(extent.y);
+      expect(probe.y).toBeLessThanOrEqual(extent.y + extent.height);
+    }
+  });
+
+  it('keeps a per-side stroke’s reach asymmetric', () => {
+    const topOnly = topBorderOnly(0);
+    // Drawn above, so clickable above.
+    expect(hitAt(topOnly, 50, -15)?.hit).toBe(true);
+    expect(hitAt(topOnly, 50, -25)?.hit).toBe(false);
+    // Drawn nowhere else, so clickable nowhere else — the widest side does not
+    // become a halo on the three sides that carry no border at all.
+    expect(hitAt(topOnly, 50, 115)?.hit).toBe(false);
+    expect(hitAt(topOnly, 115, 50)?.hit).toBe(false);
+    expect(hitAt(topOnly, -15, 50)?.hit).toBe(false);
+    // Nor diagonally off a corner, where only the top edge is near.
+    expect(hitAt(topOnly, -10, -10)?.hit).toBe(false);
   });
 
   it('ignores an invisible stroke', () => {

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { hitTest } from '../../src/scene/traversal';
 import { createNode } from '../../src/nodes/factory';
-import { setIdGenerator } from '@repo/shared';
+import { setIdGenerator, uniformValue } from '@repo/shared';
 import { getNodeVisualBounds } from '../../src/geometry/bounds';
 import type { Bounds } from '../../src/geometry/types';
 
@@ -329,6 +329,28 @@ describe('hitTest — the shape, not the box around it', () => {
     expect(hitTest(g, { x: 99, y: 39 }, worldBox(g))).toBe(text.id);
     expect(hitTest(g, { x: 50, y: 20 }, worldBox(g))).toBe(text.id);
     expect(hitTest(g, { x: 101, y: 20 }, worldBox(g))).toBeNull();
+  });
+
+  it('gives a container the same rule as anything else — a rounded frame is round', () => {
+    // Container rules are unchanged (which containers are hittable, body versus
+    // name, and the entry guard all live above this function), but a container's
+    // BODY is now its contour like anything else's. A frame's rounded corner is
+    // the visible case, and this pins it as intended rather than incidental.
+    const g = createStandaloneSceneGraph();
+    const behind = createNode('rect', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    g.addNode(behind);
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      cornerRadius: { cornerRadius: uniformValue(40) },
+    });
+    g.addNode(frame);
+
+    expect(hitTest(g, { x: 50, y: 50 }, worldBox(g))).toBe(frame.id);
+    expect(hitTest(g, { x: 50, y: 2 }, worldBox(g))).toBe(frame.id);
+    // The square corner the radius cut away belongs to whatever is behind it.
+    expect(hitTest(g, { x: 2, y: 2 }, worldBox(g))).toBe(behind.id);
   });
 
   it('keeps the caller’s widened box as a grab affordance OUTSIDE the shape', () => {

@@ -1,5 +1,19 @@
+/**
+ * Point-against-shape for a NODE, one layer up from the pure contour maths in
+ * `paths/hitGeometry.ts`.
+ *
+ * It lives under `scene/` rather than beside its geometry siblings in
+ * `geometry/bounds.ts` because it reads the node's contour through
+ * `nodeToSubPaths`, and `paths/` already depends on `geometry/`. Putting it
+ * there would turn a one-way dependency into a cycle for the sake of adjacency.
+ */
+
 import { type Affine2D, invertAffine, mapAffinePoint } from '../geometry/affine';
-import { boundsContainPoint, getNodeStrokeOutset } from '../geometry/bounds';
+import {
+  boundsContainPoint,
+  getNodeStrokeOutset,
+  getNodeStrokeOutsetPerSide,
+} from '../geometry/bounds';
 import type { Bounds, Point } from '../geometry/types';
 import { hasComponent } from '../nodes/guards';
 import type { BaseNode } from '../nodes/types';
@@ -48,6 +62,14 @@ export interface NodeShapeHit {
  * space. Node transforms carry rotation, skew and mirroring but no scale, so
  * the two agree except under NESTED skews, where an axis genuinely stretches —
  * the same simplification `getNodeVisualBounds` already makes.
+ *
+ * A PER-SIDE stroke keeps its asymmetric reach. The band around a contour is
+ * measured as one distance, because a contour has no named sides — a star's
+ * arm is not a "top" — so the distance is the widest side's. That alone would
+ * make a 20-unit top-only border grabbable 20 units BELOW the shape as well, so
+ * the band is confined to the contour widened PER SIDE, in the node's own local
+ * space where "top" still means something. A uniform stroke is unaffected: its
+ * per-side box already contains everything within its own reach.
  */
 export function nodeShapeHit(
   node: BaseNode,
@@ -69,8 +91,14 @@ export function nodeShapeHit(
     return null;
   }
 
-  const outset = getNodeStrokeOutset(node);
-  const extent = worldExtent(local, worldAffine, outset);
+  const perSide = getNodeStrokeOutsetPerSide(node);
+  const reach = {
+    minX: local.minX - perSide.left,
+    minY: local.minY - perSide.top,
+    maxX: local.maxX + perSide.right,
+    maxY: local.maxY + perSide.bottom,
+  };
+  const extent = worldExtent(reach, worldAffine);
   // Outside everything the shape could claim, so there is nothing to solve.
   if (!boundsContainPoint(extent, worldPoint)) return { hit: false, extent };
 
@@ -85,6 +113,11 @@ export function nodeShapeHit(
   const fillRule = hasComponent(node, 'path')
     ? node.components.path.fillRule
     : 'nonzero';
+  // Beyond the per-side reach the strokes simply are not drawn, so only the
+  // interior is left to answer.
+  const outset = withinLocalBox(localPoint, reach)
+    ? getNodeStrokeOutset(node)
+    : 0;
 
   return {
     hit: subPathsContainPoint(subPaths, localPoint, fillRule, outset),
@@ -92,19 +125,32 @@ export function nodeShapeHit(
   };
 }
 
+/** A local box, as `computeSubPathsBounds` reports one, widened or not. */
+interface LocalBox {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+function withinLocalBox(point: Point, box: LocalBox): boolean {
+  return (
+    point.x >= box.minX &&
+    point.x <= box.maxX &&
+    point.y >= box.minY &&
+    point.y <= box.maxY
+  );
+}
+
 /**
- * The world box a local contour reaches, widened by the stroke.
+ * Where a local box lands in world space, axis-aligned.
  *
- * The local box comes from the contour's control hull, which is a guaranteed
- * upper bound on where the curves go, so mapping its four corners and taking
- * their axis-aligned span can only ever be generous — never tight enough to cut
+ * Callers pass the contour's control hull widened by the stroke. The hull is a
+ * guaranteed upper bound on where the curves go, so mapping its four corners
+ * and taking their span can only ever be generous — never tight enough to cut
  * off part of the shape.
  */
-function worldExtent(
-  local: { minX: number; minY: number; maxX: number; maxY: number },
-  worldAffine: Affine2D,
-  outset: number,
-): Bounds {
+function worldExtent(local: LocalBox, worldAffine: Affine2D): Bounds {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -118,10 +164,5 @@ function worldExtent(
       maxY = Math.max(maxY, world.y);
     }
   }
-  return {
-    x: minX - outset,
-    y: minY - outset,
-    width: maxX - minX + outset * 2,
-    height: maxY - minY + outset * 2,
-  };
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
