@@ -2,7 +2,12 @@ import {
   transformBoxesCoincide,
   type TransformBox,
 } from '@repo/engine/geometry';
-import { hasComponent, isTextEditable, type BaseNode } from '@repo/engine/nodes';
+import {
+  hasComponent,
+  isInertContainer,
+  isTextEditable,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import {
   resolveSceneTarget,
   type ResolvedSceneTarget,
@@ -91,6 +96,16 @@ export function resolveGuardedBodyTarget(
 
   const parent = resolveSceneTarget({ ...read, target: child.parentTarget });
   if (parent === undefined) return unguarded;
+  // An INERT container is one that hits pass straight through — a component set
+  // is reachable by its name and nothing else. The guard hands a click to the
+  // parent, so a parent that can never receive one has nothing to be handed:
+  // asking the same question `hitTest` asks keeps the two from disagreeing.
+  //
+  // It bites for real. A set with a single variant auto-fits it with ZERO
+  // padding, so the two boxes coincide exactly and the geometry alone would say
+  // "guard" — which would make the one thing that is never clickable the thing
+  // a click selects.
+  if (isInertContainer(parent.node)) return unguarded;
 
   if (!transformBoxesCoincide(transformBoxOf(child), transformBoxOf(parent))) {
     return unguarded;

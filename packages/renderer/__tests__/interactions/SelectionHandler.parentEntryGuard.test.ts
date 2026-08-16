@@ -74,6 +74,8 @@ const PRESS = {
   back: { x: 100, y: 1300 },
   /** The component SOURCE: a covering layer inside the Default variant. */
   variantCover: { x: 2120, y: 2120 },
+  /** A single-variant set, whose auto-fit padding is 0 — so set box == variant box. */
+  soloVariant: { x: 1500, y: 100 },
 } as const;
 
 /** A three-vertex open path, enough to make the node carry `path` semantics. */
@@ -298,6 +300,16 @@ function setup(initialSelection: string[] = []): Setup {
   add('instance', 'frame', { x: 800, y: 400, width: 200, height: 200 }, null, {
     instance: { componentSetId: 'set', variantId: 'variant' },
     instanceOverrides: { properties: [] },
+  });
+
+  // A set with ONE variant auto-fits with ZERO padding, so its box IS the
+  // variant's box. That makes the pair coincide without the variant covering
+  // anything the user could otherwise click — the set is not clickable at all.
+  add('soloSet', 'frame', { x: 1400, y: 0, width: 200, height: 200 }, null, {
+    componentSet: { defaultVariantId: 'soloVariant', variantAxes: [] },
+  });
+  add('soloVariant', 'frame', { x: 0, y: 0, width: 200, height: 200 }, 'soloSet', {
+    componentVariant: { coordinates: {} },
   });
 
   const selectedIds = new Set<string>(initialSelection);
@@ -587,6 +599,18 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     const behind = setup();
     await click(behind, PRESS.back);
     expect(behind.selectedIds).toEqual(new Set(['stack']));
+  });
+
+  it('never hands a click to a component set, even when its only variant fills it', async () => {
+    // A set with one variant fits it with zero padding, so the boxes coincide
+    // and the coverage question says "guard". Inertness answers first: a set is
+    // reachable by its name alone, so there is no click for the guard to hand
+    // it — the variant keeps its own.
+    const s = setup();
+
+    await click(s, PRESS.soloVariant);
+
+    expect(s.selectedIds).toEqual(new Set(['soloVariant']));
   });
 
   it('guards a covering layer inside a component variant', async () => {
