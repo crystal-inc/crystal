@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import type {
   VariableType,
   AnyVariableValue,
@@ -60,7 +61,19 @@ export function ValueInputSwitch(props: Props) {
   );
 }
 
-function ValueControl({ type, value, onChange, editingPath }: Props) {
+/**
+ * Exhaustive over the authoring vocabulary — a `switch` with no `default`,
+ * annotated `ReactElement` rather than left to infer. A fall-through yields
+ * `undefined`, which `ReactNode` would happily accept, so the narrower return
+ * type is what makes a newly registered authoring kind a compile error here
+ * instead of an empty Value field at runtime.
+ */
+function ValueControl({
+  type,
+  value,
+  onChange,
+  editingPath,
+}: Props): ReactElement {
   const { authoring } = tokenTypeSummary(type);
 
   switch (authoring.kind) {
