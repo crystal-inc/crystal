@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
-import { createNativeSceneResourceBundle } from '@repo/engine/serialization';
+import {
+  createNativeSceneResourceBundle,
+  encodeNativeSceneSnapshot,
+} from '@repo/engine/serialization';
 import type { Variable, VariableId } from '@repo/engine/variables';
 import { identityKeyedVariableSet, type WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { applyDraftCandidate } from '@/features/live-draft/applyDraftCandidate';
+import type { DraftSlotPlacementV1 } from '@/features/live-draft/draftSlots';
 import type { LiveDraftCandidateV1 } from '@/features/live-draft/liveDraftRun';
+
+/**
+ * The whole placement, as the run freezes it. Only `x` is applied — `y` and `width` describe the
+ * slot column's chrome, not the generated design — so every case below varies `x` alone.
+ */
+const placementAt = (x: number): DraftSlotPlacementV1 => ({ x, y: 0, width: 960 });
 
 const appearance = {
   opacity: 1,
@@ -102,7 +112,7 @@ async function openDoc(): Promise<WorkspaceDoc> {
 
 /**
  * An existing root wide enough that a re-derived placement (the dev harness's "right edge plus a
- * gap" rule) and the origin are both far from the `placementX` these tests pass.
+ * gap" rule) and the origin are both far from the placement these tests pass.
  */
 function seedExistingRoot(doc: WorkspaceDoc): void {
   const page = doc.getPages()[0]!;
@@ -113,6 +123,34 @@ function seedExistingRoot(doc: WorkspaceDoc): void {
     id: 'existing-root',
   });
   doc.undo.clear();
+}
+
+/**
+ * Put a real component set on the page and freeze it into a matching snapshot, so a
+ * `createInstance` operation names a component the applier can actually resolve. Without this the
+ * applier would refuse the batch for its own reasons and the placement rule under test would never
+ * be reached.
+ */
+function seedComponentSet(doc: WorkspaceDoc): LiveDraftCandidateV1['snapshot'] {
+  const page = doc.getPages()[0]!;
+  const set = createNode('frame', {
+    transform: { x: 0, y: 0, width: 120, height: 60, rotation: 0 },
+  });
+  set.id = 'frozen-set';
+  set.components.componentSet = {
+    defaultVariantId: 'frozen-variant',
+    variantAxes: [],
+  };
+  const variant = createNode('frame', {
+    transform: { x: 0, y: 0, width: 120, height: 60, rotation: 0 },
+  });
+  variant.id = 'frozen-variant';
+  variant.parentId = set.id;
+  variant.components.componentVariant = { coordinates: {} };
+  page.sceneGraph.addNode(set);
+  page.sceneGraph.addNode(variant, set.id);
+  doc.undo.clear();
+  return encodeNativeSceneSnapshot(page.sceneGraph, ['frozen-set']);
 }
 
 describe('applyDraftCandidate', () => {
@@ -126,7 +164,7 @@ describe('applyDraftCandidate', () => {
         doc,
         page,
         candidate: candidate(),
-        placementX: 900,
+        placement: placementAt(900),
       });
 
       expect(doc.undo.undoStackLength).toBe(1);
@@ -152,7 +190,7 @@ describe('applyDraftCandidate', () => {
         doc,
         page,
         candidate: candidate(),
-        placementX: 900,
+        placement: placementAt(900),
       });
 
       expect(rootIds).toEqual(['draft:root']);
@@ -179,7 +217,7 @@ describe('applyDraftCandidate', () => {
         doc,
         page,
         candidate: candidate(),
-        placementX: 1_500,
+        placement: placementAt(1_500),
       });
 
       // 220 is the existing root's right edge, 300 what the dev harness's gap rule would give,
@@ -213,7 +251,7 @@ describe('applyDraftCandidate', () => {
             },
           ],
         }),
-        placementX: 700,
+        placement: placementAt(700),
       });
 
       const transform = page.sceneGraph.getNode('draft:root')?.components
@@ -245,7 +283,7 @@ describe('applyDraftCandidate', () => {
             { kind: 'insertNode' as const, node: undeclaredSecondRoot() },
           ],
         }),
-        placementX: 700,
+        placement: placementAt(700),
       });
 
       expect(rootIds).toEqual(['draft:root', 'draft:second']);
@@ -256,6 +294,112 @@ describe('applyDraftCandidate', () => {
       expect(
         page.sceneGraph.getNode('draft:second')?.components.transform.x,
       ).toBe(990);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('refuses a batch whose instance root has no transform it can measure', async () => {
+    const doc = await openDoc();
+    try {
+      const page = doc.getPages()[0]!;
+      const snapshot = seedComponentSet(doc);
+
+      // `createInstance` carries no parent and materializes at the world origin, yet the applier
+      // reports it as a root — so an unshifted one would be selected, focused, and dropped on top
+      // of whatever the user already has at 0,0 while its siblings moved to the column.
+      await expect(
+        applyDraftCandidate({
+          doc,
+          page,
+          candidate: candidate({
+            snapshot,
+            rootIds: ['draft:root'],
+            operations: [
+              insertRoot('draft:root'),
+              {
+                kind: 'createInstance' as const,
+                nodeId: 'draft:instance',
+                componentId: 'frozen-set',
+              },
+            ],
+          }),
+          placement: placementAt(700),
+        }),
+      ).rejects.toThrow(/no readable transform.*draft:instance/);
+
+      expect(page.sceneGraph.getNode('draft:root')).toBeUndefined();
+      expect(page.sceneGraph.getNode('draft:instance')).toBeUndefined();
+      expect(doc.undo.undoStackLength).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('shifts an instance root once the batch gives it a transform', async () => {
+    const doc = await openDoc();
+    try {
+      const page = doc.getPages()[0]!;
+      const snapshot = seedComponentSet(doc);
+
+      const rootIds = await applyDraftCandidate({
+        doc,
+        page,
+        candidate: candidate({
+          snapshot,
+          rootIds: ['draft:root'],
+          operations: [
+            insertRoot('draft:root'),
+            {
+              kind: 'createInstance' as const,
+              nodeId: 'draft:instance',
+              componentId: 'frozen-set',
+            },
+            {
+              kind: 'updateComponent' as const,
+              nodeId: 'draft:instance',
+              patch: {
+                component: 'transform' as const,
+                value: { x: 0, y: 300, width: 120, height: 60, rotation: 0 },
+              },
+            },
+          ],
+        }),
+        placement: placementAt(700),
+      });
+
+      expect(rootIds).toEqual(['draft:root', 'draft:instance']);
+      // The instance sits at x 0 and is therefore the left-most root: it takes the placement, and
+      // the frame at x 10 keeps its 10 of separation.
+      expect(
+        page.sceneGraph.getNode('draft:instance')?.components.transform.x,
+      ).toBe(700);
+      expect(page.sceneGraph.getNode('draft:root')?.components.transform.x).toBe(
+        710,
+      );
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('refuses a candidate declaring a root the batch never creates', async () => {
+    const doc = await openDoc();
+    try {
+      const page = doc.getPages()[0]!;
+
+      // The derivation is authoritative, but a declaration it cannot account for means the two
+      // views of this batch disagree, and silently preferring one is how a mis-placed root hides.
+      await expect(
+        applyDraftCandidate({
+          doc,
+          page,
+          candidate: candidate({ rootIds: ['draft:root', 'draft:ghost'] }),
+          placement: placementAt(700),
+        }),
+      ).rejects.toThrow(/does not create at the top level.*draft:ghost/);
+
+      expect(page.sceneGraph.getNode('draft:root')).toBeUndefined();
+      expect(doc.undo.undoStackLength).toBe(0);
     } finally {
       await doc.destroy();
     }
@@ -296,7 +440,7 @@ describe('applyDraftCandidate', () => {
         doc,
         page,
         candidate: candidate({ resources: bundle }),
-        placementX: 0,
+        placement: placementAt(0),
       });
 
       expect(doc.getFont('draft-inter-400-normal')).toEqual({
@@ -307,6 +451,9 @@ describe('applyDraftCandidate', () => {
         bytes: new Uint8Array([70, 48, 4, 0]),
       });
       expect(doc.getImage(imageId)).toEqual(new Uint8Array([137, 80, 78, 71]));
+      // Registering two resources did not add two more entries: the registries are content-
+      // addressed byte caches that sit outside undo scope, so the draft is still one Cmd+Z.
+      expect(doc.undo.undoStackLength).toBe(1);
     } finally {
       await doc.destroy();
     }
@@ -324,7 +471,7 @@ describe('applyDraftCandidate', () => {
           candidate: candidate({
             operations: [insertRoot('draft:root'), insertRoot('draft:root')],
           }),
-          placementX: 0,
+          placement: placementAt(0),
         }),
       ).rejects.toThrow('Duplicate node id "draft:root"');
 
@@ -366,9 +513,52 @@ describe('applyDraftCandidate', () => {
           doc,
           page,
           candidate: candidate({ resources: bundle }),
-          placementX: 0,
+          placement: placementAt(0),
         }),
       ).resolves.toEqual(['draft:root']);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('creates variables the batch generates, with nothing in the bundle', async () => {
+    const doc = await openDoc();
+    try {
+      const page = doc.getPages()[0]!;
+
+      // This is the case the "install only fonts and images" rule actually rests on: a brand-new
+      // variable never travels in the bundle, it arrives as operations, and the applier writes it.
+      await applyDraftCandidate({
+        doc,
+        page,
+        candidate: candidate({
+          operations: [
+            insertRoot('draft:root'),
+            {
+              kind: 'createVariableSet' as const,
+              set: { id: 'draft-generated', name: 'generated' },
+            },
+            {
+              kind: 'setVariable' as const,
+              variable: {
+                setId: 'draft-generated',
+                path: 'brand',
+                definition: {
+                  name: 'brand',
+                  type: 'color',
+                  value: { type: 'color', source: '#00ff00' },
+                },
+              },
+            },
+          ],
+        }),
+        placement: placementAt(0),
+      });
+
+      expect(
+        doc.variableStore.getVariableAtPath('draft-generated', 'brand'),
+      ).toMatchObject({ kind: 'Found' });
+      expect(doc.undo.undoStackLength).toBe(1);
     } finally {
       await doc.destroy();
     }

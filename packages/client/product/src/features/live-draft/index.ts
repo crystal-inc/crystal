@@ -17,5 +17,6 @@ export {
   type LiveDraftRunV1,
   type LiveDraftStateV1,
 } from './liveDraftRun';
+export { resolveDraftPage } from './resolveDraftPage';
 export { slotColumnPlacement } from './slotPlacement';
 export { useLiveDraft } from './useLiveDraft';
