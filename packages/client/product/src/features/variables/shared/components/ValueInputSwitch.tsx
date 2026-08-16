@@ -124,13 +124,13 @@ function ValueControl({
       );
 
     case 'fields':
-      // The value model stores every composite part as a source string, which
-      // is what `CompositeValue` states; the engine's per-type `parts` shapes
-      // are that same record narrowed per type.
+      // Narrowing, not reinterpreting: the engine's per-type `parts` shapes ARE
+      // `CompositeEntry` records, so these are single assertions that pick the
+      // composite arm out of the value union and its handler.
       return (
         <CompositeValueInput
-          value={value as unknown as CompositeValue}
-          onChange={onChange as unknown as (v: CompositeValue) => void}
+          value={value as CompositeValue}
+          onChange={onChange as (v: CompositeValue) => void}
         />
       );
   }

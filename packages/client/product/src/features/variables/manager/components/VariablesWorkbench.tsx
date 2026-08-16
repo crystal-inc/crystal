@@ -22,14 +22,15 @@ import {
 const WORKBENCH_BACKGROUND = 'var(--app-surface-bg)';
 
 /**
- * The advanced Token manager: the DOCKED workbench §10.5 keeps.
+ * The advanced Token manager: the DOCKED workbench, the product's ONE advanced
+ * Tokens surface.
  *
  * It is hosted exactly one way, so it takes no props. It used to be hosted two
  * ways — docked, and inside a floating draggable Dialog — behind a `variant`
  * seam and a `toolbarEnd` slot each host filled with its own chrome. Removing
  * the floating host without removing that seam would have left a callerless
- * `'dialog'` configuration reading as supported, which is exactly the
- * "partially independent implementation" §10.5 removes.
+ * `'dialog'` configuration reading as supported — a second, partially
+ * independent implementation of the surface that is supposed to be singular.
  */
 export function VariablesWorkbench() {
   const doc = useWorkspaceDoc();

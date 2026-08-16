@@ -58,8 +58,8 @@ export type DuplicateTokenSetResult =
 /**
  * Copy a Token Set, its Tokens and its manual status into a new Set.
  *
- * §10.4 puts Token CRUD — duplicate included — on one set of Store commands
- * shared by both surfaces, so this is the only place the copy is assembled.
+ * Token CRUD — duplicate included — runs on ONE set of Store commands shared by
+ * both Tokens surfaces, so this is the only place the copy is assembled.
  * Every copied Token gets a FRESH identity in the new Set: a Token id is live
  * document state, and `addSet` rejects a record that claims one already in use,
  * which is what made the surfaces' inline `structuredClone` duplicate fail on

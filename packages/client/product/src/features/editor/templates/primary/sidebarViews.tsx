@@ -21,7 +21,7 @@ function VariablesPanelView() {
   const { setView } = usePrimaryNav();
   const { ensureVariables } = useWorkSpace();
 
-  // §10.5 keeps ONE advanced surface, and it is the docked workbench — so this
+  // There is ONE advanced surface and it is the docked workbench, so this
   // control opens THAT rather than a second, floating copy of it.
   return (
     <div className='flex-1 min-h-0 overflow-y-auto'>

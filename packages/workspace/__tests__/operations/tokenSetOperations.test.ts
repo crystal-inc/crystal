@@ -1,8 +1,7 @@
 /**
  * The canonical duplicate-Token-Set command.
  *
- * §10.4 puts Token Set CRUD on one set of Store commands shared by both
- * surfaces. Duplicating a Set had no command at all: each surface cloned the
+ * Token Set CRUD runs on ONE set of Store commands shared by both surfaces. Duplicating a Set had no command at all: each surface cloned the
  * record inline, which kept every Token's LIVE identity and made `addSet`
  * reject the whole thing — so duplicating any non-empty Set silently failed.
  */

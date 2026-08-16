@@ -144,7 +144,7 @@ export function useVariableActions() {
           assertThemeMutationSucceeded(deleteTokenSet(doc, mutation, id)),
         ),
 
-      /** §10.4: the ONE duplicate-Set command, shared by both surfaces.
+      /** The ONE duplicate-Set command, shared by both surfaces.
        *  Answers with the new Set's id so the caller can select it. */
       duplicateVariableSet: (id: string): Promise<string> =>
         transact(

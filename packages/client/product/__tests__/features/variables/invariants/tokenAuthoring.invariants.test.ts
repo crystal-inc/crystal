@@ -2,7 +2,7 @@
  * Invariants of the registry's NEUTRAL AUTHORING SCHEMA as the Tokens surfaces
  * read it.
  *
- * §10.5 makes both surfaces compose their value editors from that schema. These
+ * Both Tokens surfaces compose their value editors from that schema. These
  * properties pin that the derivation is TOTAL over the registry — every type is
  * authorable, every composite field gets a control, every field gets a label
  * that still identifies it — so a Token type added to the engine cannot land in

@@ -1,6 +1,5 @@
 /**
- * §10.2 wants the same Set actions on the basic panel and the advanced
- * manager. `TokenSetList` used to take a `renderRowMenu` render-prop so each
+ * The same Set actions belong on the basic panel and the advanced manager. `TokenSetList` used to take a `renderRowMenu` render-prop so each
  * surface could supply its own — and they promptly drifted, in opposite
  * directions, which is what `TokenSetRowMenu` was extracted to end.
  *

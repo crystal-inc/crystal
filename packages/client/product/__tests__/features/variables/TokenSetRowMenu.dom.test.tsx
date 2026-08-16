@@ -1,6 +1,6 @@
 /**
- * §10.2: "The same status semantics and actions are available in the basic
- * panel and advanced manager."
+ * The same status semantics and actions are available on the basic panel and
+ * the advanced manager.
  *
  * The two surfaces each hand `TokenSetList` their own row menu, and they had
  * drifted in BOTH directions: the panel offered Move up / Move down but no
@@ -96,8 +96,8 @@ describe('the Token Set row menu', () => {
   });
 
   /**
-   * §5.4 lets a document hold zero Token Sets — the next authored Token
-   * recreates `Global` — so neither surface may refuse to delete the last one.
+   * A document may hold zero Token Sets — the next authored Token recreates
+   * `Global` — so neither surface may refuse to delete the last one.
    */
   it.each(SURFACES)('lets the last Set be deleted on the $name', async ({ ui }) => {
     const { user, doc } = await renderWithDoc(ui, {

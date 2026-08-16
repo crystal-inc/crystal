@@ -9,8 +9,7 @@ import { getDefaultVariableValue } from '@repo/engine/variables';
 /**
  * How the Tokens surfaces read the registry's NEUTRAL AUTHORING SCHEMA.
  *
- * §10.5 makes the basic panel and the advanced manager consume one value-editor
- * vocabulary. That vocabulary is `TokenTypeSummary.authoring` (which control a
+ * The basic panel and the advanced manager consume ONE value-editor vocabulary. That vocabulary is `TokenTypeSummary.authoring` (which control a
  * type is authored with) plus `TokenTypeSummary.value` (which fields a
  * composite type carries) — never a hand-maintained per-type list in the
  * product. Adding a Token type to the engine registry is what teaches both
@@ -48,8 +47,16 @@ export function tokenTypeSummary(type: TokenType): TokenTypeSummary {
   return summary;
 }
 
-/** One composite entry: a registry field key → its authored source. */
-export type CompositeEntry = Readonly<Record<string, string>>;
+/**
+ * One composite entry: a registry field key → its authored source.
+ *
+ * Values are optional because every engine parts type declares its fields that
+ * way (`TypographyParts.fontFamily?: string`, …). Saying `string` here instead
+ * would leave this type genuinely non-overlapping with the engine's, which is
+ * what forced callers into a double assertion rather than a single narrowing
+ * one — a cast that says "trust me" where the types actually disagreed.
+ */
+export type CompositeEntry = Readonly<Record<string, string | undefined>>;
 
 /**
  * A composite Token's value as the editors read it.
@@ -130,8 +137,8 @@ export function compositeFieldControl(
 /**
  * What a composite field falls back to when its authored source is cleared.
  *
- * An OPTIONAL field falls back to nothing: §9 requires that a part the author
- * never filled in creates no phantom binding, so "cleared" has to mean absent
+ * An OPTIONAL field falls back to nothing: a part the author never filled in
+ * must create no binding at all, so "cleared" has to mean absent
  * rather than empty. A REQUIRED field falls back to the registry's own default
  * — an enumerated one to its first option, everything else to its type's
  * default source.

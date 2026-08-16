@@ -10,7 +10,7 @@ import { TokenSetsSection } from './views/TokenSetsSection';
 interface VariablesViewProps {
   /** ✕ — leave the Tokens view (the host returns to the normal sidebar). */
   onClose: () => void;
-  /** ⤢ — show the advanced Token manager (the docked workbench, §10.5). */
+  /** ⤢ — show the advanced Token manager (the docked workbench). */
   onOpenAdvanced: () => void;
 }
 

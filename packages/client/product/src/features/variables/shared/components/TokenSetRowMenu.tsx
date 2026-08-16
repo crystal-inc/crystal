@@ -15,14 +15,14 @@ interface TokenSetRowMenuProps {
 /**
  * THE Token Set row menu, for every surface that renders a Set row.
  *
- * §10.2: "the same status semantics and actions are available in the basic
- * panel and advanced manager". Each surface used to hand `TokenSetList` its own
+ * The same Set actions have to be available on the basic panel and the advanced
+ * manager. Each surface used to hand `TokenSetList` its own
  * menu, and they had drifted in both directions — the panel offered reordering
  * but no duplicate, the manager the reverse, and they disagreed about deleting
  * the last Set. One menu is what makes that claim true rather than coincidental.
  *
- * Deleting the LAST Set is allowed: §5.4 lets a document hold zero Token Sets,
- * and the next authored Token lazily recreates `Global`.
+ * Deleting the LAST Set is allowed: a document may hold zero Token Sets, and the
+ * next authored Token lazily recreates `Global`.
  */
 export function TokenSetRowMenu({
   context,
