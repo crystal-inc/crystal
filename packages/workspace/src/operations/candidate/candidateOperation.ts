@@ -1360,22 +1360,22 @@ function parseVariableMode(
   label: string,
 ): CandidateVariableModeInput {
   const value = object(input, label);
-  exact(value, ["id", "name", "group", "selectedSets"], label);
+  exact(value, ["id", "name", "groupId", "sets"], label);
   declaredId(value.id, `${label}.id`);
   hashNativeSceneResourceEntry("theme", {
     id: value.id,
     name: value.name,
-    themeGroupName: value.group,
-    tokenSetStatuses: Array.isArray(value.selectedSets)
-      ? value.selectedSets.map((selected) => {
-          const entry = object(selected, `${label}.selectedSets`);
-          exact(entry, ['setId', 'status'], `${label}.selectedSets`);
+    themeGroupId: value.groupId,
+    tokenSetStatuses: Array.isArray(value.sets)
+      ? value.sets.map((selected) => {
+          const entry = object(selected, `${label}.sets`);
+          exact(entry, ['setId', 'status'], `${label}.sets`);
           return {
             tokenSetId: entry.setId,
             status: entry.status === "source" ? "reference-only" : entry.status,
           };
         })
-      : value.selectedSets,
+      : value.sets,
   });
   return cloneJson(value) as unknown as CandidateVariableModeInput;
 }

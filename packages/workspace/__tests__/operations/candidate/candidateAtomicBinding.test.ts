@@ -43,8 +43,8 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
             { kind: 'setTextContent', nodeId: 'copy', document: { paragraphs: [{ id: 'p-1', text: 'Before' }] } },
             { kind: 'createVariableCollection', collection: { id: 'group', name: 'Group' } },
             { kind: 'addVariableMode', collectionId: 'group', mode: {
-              id: 'theme', name: 'Theme', group: 'group',
-              selectedSets: [{ setId: 'existing', status: themeStatus }],
+              id: 'theme', name: 'Theme', groupId: 'group',
+              sets: [{ setId: 'existing', status: themeStatus }],
             } },
             { kind: 'setActiveVariableMode', collectionId: 'group', modeId: 'theme' },
             { kind: 'applyVariable', nodeId: 'copy', binding: {
@@ -79,8 +79,8 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           } } },
           { kind: 'createVariableCollection', collection: { id: 'group', name: 'Group' } },
           { kind: 'addVariableMode', collectionId: 'group', mode: {
-            id: 'theme', name: 'Theme', group: 'group',
-            selectedSets: [{ setId: 'set', status: 'disabled' }],
+            id: 'theme', name: 'Theme', groupId: 'group',
+            sets: [{ setId: 'set', status: 'disabled' }],
           } },
           { kind: 'setActiveVariableMode', collectionId: 'group', modeId: 'theme' },
           { kind: 'applyVariable', nodeId: 'copy', binding: {
@@ -119,8 +119,8 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           } } },
           { kind: 'createVariableCollection', collection: { id: 'group', name: 'Group' } },
           { kind: 'addVariableMode', collectionId: 'group', mode: {
-            id: 'theme', name: 'Theme', group: 'group',
-            selectedSets: [
+            id: 'theme', name: 'Theme', groupId: 'group',
+            sets: [
               { setId: 'base', status: 'disabled' },
               { setId: 'consumer', status: 'enabled' },
             ],
@@ -157,12 +157,12 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           } } },
           { kind: 'createVariableCollection', collection: { id: 'group', name: 'Group' } },
           { kind: 'addVariableMode', collectionId: 'group', mode: {
-            id: 'enabled', name: 'Enabled', group: 'group',
-            selectedSets: [{ setId: 'set', status: 'enabled' }],
+            id: 'enabled', name: 'Enabled', groupId: 'group',
+            sets: [{ setId: 'set', status: 'enabled' }],
           } },
           { kind: 'addVariableMode', collectionId: 'group', mode: {
-            id: 'disabled', name: 'Disabled', group: 'group',
-            selectedSets: [{ setId: 'set', status: 'disabled' }],
+            id: 'disabled', name: 'Disabled', groupId: 'group',
+            sets: [{ setId: 'set', status: 'disabled' }],
           } },
           { kind: 'setActiveVariableMode', collectionId: 'group', modeId: 'enabled' },
           { kind: 'applyVariable', nodeId: 'copy', binding: {

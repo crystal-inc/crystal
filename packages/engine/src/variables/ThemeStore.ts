@@ -79,7 +79,7 @@ export class ThemeStore {
           id: mode.id,
           name: mode.name,
           groupId,
-          sets: mode.selectedSets.map(({ setId, status }) => ({
+          sets: mode.sets.map(({ setId, status }) => ({
             setId,
             status,
           })),
@@ -159,13 +159,11 @@ export class ThemeStore {
     if (conflictingIds.length > 0) {
       return failure('ThemeGroupNameConflict', conflictingIds);
     }
+    // Membership is by ID, so renaming a Group rewrites nothing else. It used
+    // to have to rewrite every member Theme's copy of the Group's NAME, and a
+    // Theme that missed the sweep silently left its Group.
     const updated = this.variables.updateVariableCollection(groupId, { name });
-    if (!updated.ok) return mapLegacyFailure(updated);
-    for (const themeId of group.modeIds) {
-      const theme = this.variables.getVariableMode(themeId);
-      if (theme) this.variables.updateVariableMode(themeId, { group: name });
-    }
-    return success();
+    return updated.ok ? success() : mapLegacyFailure(updated);
   }
 
   createTheme(theme: Theme): ThemeCreateResult {
@@ -181,11 +179,8 @@ export class ThemeStore {
     const created = this.variables.addVariableMode({
       id: theme.id,
       name: theme.name,
-      group: group.name,
-      selectedSets: theme.sets.map(({ setId, status }) => ({
-        setId,
-        status,
-      })),
+      groupId: theme.groupId,
+      sets: theme.sets.map(({ setId, status }) => ({ setId, status })),
     });
     if (!created.ok) return mapLegacyFailure(created);
     const updated = this.variables.updateVariableCollection(theme.groupId, {
@@ -211,12 +206,7 @@ export class ThemeStore {
       ...(partial.name === undefined ? {} : { name: partial.name }),
       ...(partial.sets === undefined
         ? {}
-        : {
-            selectedSets: partial.sets.map(({ setId, status }) => ({
-              setId,
-              status,
-            })),
-          }),
+        : { sets: partial.sets.map(({ setId, status }) => ({ setId, status })) }),
     });
     return updated.ok ? success() : mapLegacyFailure(updated);
   }

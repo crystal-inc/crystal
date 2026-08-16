@@ -193,13 +193,13 @@ export function removeSet(internals: VariableStoreInternals, id: string): void {
   assertValidIdentityString(id, 'sets.id');
   transact(internals.ydoc, internals.origin, () => {
     for (const [themeId, theme] of internals.getModeShadow()) {
-      if (!theme.selectedSets.some(({ setId }) => setId === id)) continue;
+      if (!theme.sets.some(({ setId }) => setId === id)) continue;
       internals.yModes
         .get(themeId)
         ?.set(
           MODE_SELECTED_SETS,
           encodeTokenSetStatuses(
-            theme.selectedSets.filter(({ setId }) => setId !== id),
+            theme.sets.filter(({ setId }) => setId !== id),
           ),
         );
     }

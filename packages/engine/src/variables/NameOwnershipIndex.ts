@@ -77,7 +77,7 @@ export class NameOwnershipIndex {
   private readonly setEntries = new Map<string, MutableSetEntry>();
   private readonly modeEntries = new Map<
     string,
-    { readonly group: string; readonly name: string }
+    { readonly groupId: string; readonly name: string }
   >();
   private readonly collectionEntries = new Map<string, { readonly name: string }>();
 
@@ -298,14 +298,14 @@ export class NameOwnershipIndex {
 
   rebuildModes(modes: ReadonlyMap<string, VariableMode>): void {
     const owners = new Map<string, string[]>();
-    const contexts = new Map<string, { group: string; name: string }>();
+    const contexts = new Map<string, { groupId: string; name: string }>();
     this.modeEntries.clear();
     this.modeConflictRecords.clear();
     for (const mode of modes.values()) {
-      const key = framedPair(mode.group, mode.name);
+      const key = framedPair(mode.groupId, mode.name);
       append(owners, key, mode.id);
-      contexts.set(key, { group: mode.group, name: mode.name });
-      this.modeEntries.set(mode.id, { group: mode.group, name: mode.name });
+      contexts.set(key, { groupId: mode.groupId, name: mode.name });
+      this.modeEntries.set(mode.id, { groupId: mode.groupId, name: mode.name });
     }
     replaceOwners(this.modeNames, owners);
     for (const [key, ids] of this.modeNames) {
@@ -342,19 +342,19 @@ export class NameOwnershipIndex {
     for (const change of changes) {
       const previous = change.previous ?? this.modeEntries.get(change.id);
       if (previous) {
-        const key = framedPair(previous.group, previous.name);
+        const key = framedPair(previous.groupId, previous.name);
         removeOwner(this.modeNames, key, change.id);
-        this.refreshModeConflict(previous.group, previous.name);
+        this.refreshModeConflict(previous.groupId, previous.name);
         this.modeEntries.delete(change.id);
       }
       if (change.mode) {
-        const key = framedPair(change.mode.group, change.mode.name);
+        const key = framedPair(change.mode.groupId, change.mode.name);
         addOwner(this.modeNames, key, change.id);
         this.modeEntries.set(change.id, {
-          group: change.mode.group,
+          groupId: change.mode.groupId,
           name: change.mode.name,
         });
-        this.refreshModeConflict(change.mode.group, change.mode.name);
+        this.refreshModeConflict(change.mode.groupId, change.mode.name);
       }
     }
     this.conflictsDirty = true;
@@ -393,8 +393,8 @@ export class NameOwnershipIndex {
   getCollectionNameOwners(name: string): readonly string[] {
     return this.collectionNames.get(name) ?? EMPTY_ARRAY;
   }
-  getModeNameOwners(group: string, name: string): readonly string[] {
-    return this.modeNames.get(framedPair(group, name)) ?? EMPTY_ARRAY;
+  getModeNameOwners(groupId: string, name: string): readonly string[] {
+    return this.modeNames.get(framedPair(groupId, name)) ?? EMPTY_ARRAY;
   }
   getConflicts(): readonly VariableNameConflictState[] {
     if (this.conflictsDirty) {
@@ -504,8 +504,8 @@ export class NameOwnershipIndex {
     );
   }
 
-  private refreshModeConflict(group: string, name: string): void {
-    const key = framedPair(group, name);
+  private refreshModeConflict(groupId: string, name: string): void {
+    const key = framedPair(groupId, name);
     const conflictingIds = this.modeNames.get(key) ?? EMPTY_ARRAY;
     if (conflictingIds.length < 2) {
       this.modeConflictRecords.delete(key);
@@ -515,7 +515,7 @@ export class NameOwnershipIndex {
       key,
       deepFreeze({
         kind: 'VariableModeNameConflict' as const,
-        group,
+        groupId,
         name,
         conflictingIds,
       }),
@@ -582,7 +582,7 @@ function compareConflicts(
         { kind: 'VariableModeNameConflict' }
       >;
       return (
-        compareCodeUnits(left.group, narrowed.group) || compareCodeUnits(left.name, narrowed.name)
+        compareCodeUnits(left.groupId, narrowed.groupId) || compareCodeUnits(left.name, narrowed.name)
       );
     }
     case 'VariableSetNameConflict':

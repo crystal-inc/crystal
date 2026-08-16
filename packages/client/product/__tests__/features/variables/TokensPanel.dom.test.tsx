@@ -64,14 +64,14 @@ function seedThemes(doc: WorkspaceDoc) {
   doc.variableStore.addVariableMode({
     id: 'theme-light',
     name: 'Light',
-    group: 'Appearance',
-    selectedSets: [{ setId: 'core', status: 'enabled' }],
+    groupId: 'Appearance',
+    sets: [{ setId: 'core', status: 'enabled' }],
   });
   doc.variableStore.addVariableMode({
     id: 'theme-dark',
     name: 'Dark',
-    group: 'Appearance',
-    selectedSets: [{ setId: 'brand', status: 'enabled' }],
+    groupId: 'Appearance',
+    sets: [{ setId: 'brand', status: 'enabled' }],
   });
   doc.variableStore.addVariableCollection({
     id: 'group-density',
@@ -81,8 +81,8 @@ function seedThemes(doc: WorkspaceDoc) {
   doc.variableStore.addVariableMode({
     id: 'theme-compact',
     name: 'Compact',
-    group: 'Density',
-    selectedSets: [{ setId: 'brand', status: 'enabled' }],
+    groupId: 'Density',
+    sets: [{ setId: 'brand', status: 'enabled' }],
   });
 }
 
@@ -362,8 +362,8 @@ describe('Tokens panel — effective Set status union', () => {
       doc.variableStore.addVariableMode({
         id: 'theme-a',
         name: 'Light',
-        group: 'Appearance',
-        selectedSets: [{ setId: 'core', status: a }],
+        groupId: 'Appearance',
+        sets: [{ setId: 'core', status: a }],
       });
       doc.variableStore.addVariableCollection({
         id: 'group-b',
@@ -373,8 +373,8 @@ describe('Tokens panel — effective Set status union', () => {
       doc.variableStore.addVariableMode({
         id: 'theme-b',
         name: 'Compact',
-        group: 'Density',
-        selectedSets: [{ setId: 'core', status: b }],
+        groupId: 'Density',
+        sets: [{ setId: 'core', status: b }],
       });
     };
   }

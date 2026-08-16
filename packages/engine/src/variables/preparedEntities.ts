@@ -15,49 +15,49 @@ export function isTokenSetStatus(value: unknown): value is TokenSetStatus {
  */
 export function prepareVariableMode(mode: VariableMode): VariableMode {
   assertValidIdentityString(mode.id, 'modes.id');
-  if (!Array.isArray(mode.selectedSets)) {
+  if (!Array.isArray(mode.sets)) {
     throw new VariableDataValidationError({
       reason: 'InvalidRelation',
-      field: 'mode.selectedSets',
-      value: String(mode.selectedSets),
+      field: 'theme.sets',
+      value: String(mode.sets),
     });
   }
 
-  const selectedSets: ModeSetConfig[] = [];
+  const sets: ModeSetConfig[] = [];
   const seenSetIds = new Set<string>();
-  for (let index = 0; index < mode.selectedSets.length; index += 1) {
-    const selected = mode.selectedSets[index] as ModeSetConfig | null | undefined;
+  for (let index = 0; index < mode.sets.length; index += 1) {
+    const selected = mode.sets[index] as ModeSetConfig | null | undefined;
     if (selected === null || typeof selected !== 'object' || Array.isArray(selected)) {
       throw new VariableDataValidationError({
         reason: 'InvalidRelation',
-        field: `mode.selectedSets[${index}]`,
+        field: `theme.sets[${index}]`,
         value: String(selected),
       });
     }
-    assertValidIdentityString(selected.setId, `mode.selectedSets[${index}].setId`);
+    assertValidIdentityString(selected.setId, `theme.sets[${index}].setId`);
     if (!isTokenSetStatus(selected.status)) {
       throw new VariableDataValidationError({
         reason: 'InvalidRelation',
-        field: `mode.selectedSets[${index}].status`,
+        field: `theme.sets[${index}].status`,
         value: String(selected.status),
       });
     }
     if (seenSetIds.has(selected.setId)) {
       throw new VariableDataValidationError({
         reason: 'DuplicateReference',
-        field: 'mode.selectedSets',
+        field: 'theme.sets',
         value: selected.setId,
       });
     }
     seenSetIds.add(selected.setId);
-    selectedSets.push({ setId: selected.setId, status: selected.status });
+    sets.push({ setId: selected.setId, status: selected.status });
   }
 
   return deepFreeze({
     id: mode.id,
     name: mode.name,
-    group: mode.group,
-    selectedSets,
+    groupId: mode.groupId,
+    sets,
   });
 }
 

@@ -34,7 +34,7 @@ materializedVariable.value.source = 'changed';
 // @ts-expect-error canonical mode snapshots expose readonly fields
 (null as unknown as VariableMode).name = 'changed';
 // @ts-expect-error canonical mode snapshots expose readonly nested arrays
-(null as unknown as VariableMode).selectedSets.push({ setId: 'set', status: 'enabled' });
+(null as unknown as VariableMode).sets.push({ setId: 'set', status: 'enabled' });
 // @ts-expect-error canonical collection snapshots expose readonly nested arrays
 (null as unknown as VariableCollection).modeIds.push('mode');
 

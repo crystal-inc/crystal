@@ -23,7 +23,7 @@ export const VAR_VALUE = 'value';
 
 // --- Mode ---
 
-export const MODE_GROUP = 'themeGroupName';
+export const MODE_GROUP = 'themeGroupId';
 export const MODE_SELECTED_SETS = 'tokenSetStatuses';
 
 // --- Collection ---

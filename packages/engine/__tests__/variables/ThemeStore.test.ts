@@ -202,8 +202,8 @@ describe('ThemeStore', () => {
     variables.addVariableCollection({ id: 'scheme', name: 'Scheme', modeIds: [] });
     variables.addVariableCollection({ id: 'density', name: 'Density', modeIds: [] });
     variables.addVariableMode({
-      id: 'dark', name: 'Dark', group: 'scheme',
-      selectedSets: [{ setId: 'set', status: 'enabled' }],
+      id: 'dark', name: 'Dark', groupId: 'scheme',
+      sets: [{ setId: 'set', status: 'enabled' }],
     });
     variables.updateVariableCollection('scheme', { modeIds: ['dark'] });
 
@@ -222,8 +222,8 @@ describe('ThemeStore', () => {
     const projection = (status: 'enabled' | 'disabled') => ({
       collections: collection,
       modes: new Map([['theme', {
-        id: 'theme', name: 'Theme', group: 'group',
-        selectedSets: [{ setId: 'set', status }],
+        id: 'theme', name: 'Theme', groupId: 'group',
+        sets: [{ setId: 'set', status }],
       }]]),
       activeModes: new Map([['group', 'theme']]),
       additionalSetIds: [],

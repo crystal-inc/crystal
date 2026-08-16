@@ -14,7 +14,7 @@ export function computeSetCoverage(
   for (const modeId of collection.modeIds) {
     const mode = modes.get(modeId);
     if (!mode) continue;
-    for (const sc of mode.selectedSets) {
+    for (const sc of mode.sets) {
       if (sc.status !== 'disabled') participatingSetIds.add(sc.setId);
     }
   }

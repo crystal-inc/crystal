@@ -93,13 +93,13 @@ describe("candidate-patch graph-backed mutable targets", () => {
             {
               id: "light",
               name: "Light",
-              themeGroupName: "Scheme",
+              themeGroupId: 'scheme',
               tokenSetStatuses: [{ tokenSetId: "dimensions", status: "disabled" }],
             },
             {
               id: "dark",
               name: "Dark",
-              themeGroupName: "Scheme",
+              themeGroupId: 'scheme',
               tokenSetStatuses: [{ tokenSetId: "dimensions", status: "enabled" }],
             },
           ],

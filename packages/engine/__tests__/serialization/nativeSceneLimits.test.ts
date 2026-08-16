@@ -266,7 +266,7 @@ describe('native scene locked limit boundaries', () => {
       (_unused, index) => ({
         id: `mode-${index}`,
         name: 'Mode',
-        themeGroupName: 'Group',
+        themeGroupId: 'group',
         tokenSetStatuses: [],
       }),
     );
@@ -313,7 +313,7 @@ describe('native scene locked limit boundaries', () => {
     const modes = Array.from({ length: atLimitCount }, (_unused, index) => ({
       id: `mode-${index}`,
       name: 'Mode',
-      themeGroupName: 'Group',
+      themeGroupId: `collection-${index}`,
       tokenSetStatuses: [],
     }));
     const collections = Array.from(
@@ -401,7 +401,7 @@ describe('native scene locked limit boundaries', () => {
         emptyResources({
           tokenSets: sets,
           themes: [
-            { id: 'mode', name: 'Mode', themeGroupName: 'Group', tokenSetStatuses },
+            { id: 'mode', name: 'Mode', themeGroupId: 'group', tokenSetStatuses },
           ],
           themeGroups: [{ id: 'group', name: 'Group', themeIds: ['mode'] }],
         }),
@@ -415,7 +415,7 @@ describe('native scene locked limit boundaries', () => {
             {
               id: 'mode',
               name: 'Mode',
-              themeGroupName: 'Group',
+              themeGroupId: 'group',
               tokenSetStatuses: [...tokenSetStatuses, tokenSetStatuses[0]!],
             },
           ],
@@ -429,7 +429,7 @@ describe('native scene locked limit boundaries', () => {
       (_unused, index) => ({
         id: `mode-${index}`,
         name: 'Mode',
-        themeGroupName: 'Group',
+        themeGroupId: 'collection',
         tokenSetStatuses: [],
       }),
     );

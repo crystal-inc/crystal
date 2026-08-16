@@ -112,8 +112,8 @@ describe('useVariableSets', () => {
         workspace.variableStore.addVariableMode({
           id: 'mode',
           name: 'Mode',
-          group: 'Group',
-          selectedSets: [],
+          groupId: 'Group',
+          sets: [],
         });
         workspace.variableStore.addVariableCollection({
           id: 'collection',

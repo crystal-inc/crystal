@@ -64,8 +64,8 @@ export function buildModeYMap(mode: VariableMode): Y.Map<unknown> {
   yMode.set(SYS_ID, mode.id);
   yMode.set(SYS_NAME, mode.name);
   yMode.set(SYS_VERSION, 1);
-  yMode.set(MODE_GROUP, mode.group);
-  yMode.set(MODE_SELECTED_SETS, deepClone(encodeTokenSetStatuses(mode.selectedSets)));
+  yMode.set(MODE_GROUP, mode.groupId);
+  yMode.set(MODE_SELECTED_SETS, deepClone(encodeTokenSetStatuses(mode.sets)));
   return yMode;
 }
 

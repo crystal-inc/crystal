@@ -243,15 +243,15 @@ describe('VariablePreviewStore', () => {
     store.setVariable('set', id, numberVariable(id, 'primitive', '4'));
     store.addVariableMode({
       id: 'mode-a',
-      group: 'theme-a',
+      groupId: 'theme-a',
       name: 'Default',
-      selectedSets: [{ setId: 'set', status: 'enabled' }],
+      sets: [{ setId: 'set', status: 'enabled' }],
     });
     store.addVariableMode({
       id: 'mode-b',
-      group: 'theme-b',
+      groupId: 'theme-b',
       name: 'Default',
-      selectedSets: [{ setId: 'set', status: 'enabled' }],
+      sets: [{ setId: 'set', status: 'enabled' }],
     });
 
     const first = store.getResolutionSnapshot({

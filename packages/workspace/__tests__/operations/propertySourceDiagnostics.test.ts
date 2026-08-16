@@ -352,14 +352,14 @@ describe('Property source diagnostics', () => {
       doc.variableStore.addVariableMode({
         id: 'reference-theme',
         name: 'Reference',
-        group: 'Theme',
-        selectedSets: [{ setId: 'state', status: 'reference-only' }],
+        groupId: 'Theme',
+        sets: [{ setId: 'state', status: 'reference-only' }],
       });
       doc.variableStore.addVariableMode({
         id: 'enabled-theme',
         name: 'Enabled',
-        group: 'Theme',
-        selectedSets: [{ setId: 'state', status: 'enabled' }],
+        groupId: 'Theme',
+        sets: [{ setId: 'state', status: 'enabled' }],
       });
       doc.variableStore.addVariableCollection({
         id: 'theme',

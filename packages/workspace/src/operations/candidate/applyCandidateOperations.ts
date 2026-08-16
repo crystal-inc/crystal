@@ -1170,7 +1170,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
             `Duplicate variable mode "${operation.mode.id}"`,
           );
         }
-        for (const selected of operation.mode.selectedSets) {
+        for (const selected of operation.mode.sets) {
           if (
             !createdSets.has(selected.setId) &&
             !resources.variableSetIds.has(selected.setId)

@@ -158,8 +158,8 @@ export function candidateOperationExamples(): CandidateOperation[] {
       mode: {
         id: "mode-1",
         name: "Light",
-        group: "theme",
-        selectedSets: [{ setId: "set-1", status: "enabled" }],
+        groupId: "theme",
+        sets: [{ setId: "set-1", status: "enabled" }],
       },
     },
     {

@@ -105,8 +105,8 @@ function validOperations(): CandidateOperation[] {
       mode: {
         id: "mode-1",
         name: "Light",
-        group: "theme",
-        selectedSets: [{ setId: "set-1", status: "enabled" }],
+        groupId: "theme",
+        sets: [{ setId: "set-1", status: "enabled" }],
       },
     },
     {
@@ -553,7 +553,7 @@ describe("CandidateOperation parser", () => {
       },
     ],
     [
-      "addVariableMode.mode.selectedSets",
+      "addVariableMode.mode.sets",
       () => {
         const operation = validOperations()[14] as Extract<
           CandidateOperation,
@@ -564,8 +564,8 @@ describe("CandidateOperation parser", () => {
             ...operation,
             mode: {
               ...operation.mode,
-              selectedSets: [
-                { ...operation.mode.selectedSets[0], future: true },
+              sets: [
+                { ...operation.mode.sets[0], future: true },
               ],
             },
           },
@@ -657,8 +657,8 @@ describe("CandidateOperation parser", () => {
           mode: {
             id: "mode-1",
             name: "Light",
-            group: "theme",
-            selectedSets: [],
+            groupId: "theme",
+            sets: [],
             contentHash: "sha256:".padEnd(71, "0"),
           },
         },

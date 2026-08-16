@@ -117,6 +117,9 @@ export function ManageModesModal({ open, onClose }: ManageModesModalProps) {
         <ModeEditForm
           key={editingModeId ?? creatingInCollection ?? ''}
           mode={editingMode}
+          modeCollectionName={
+            editingMode ? collections.get(editingMode.groupId)?.name : undefined
+          }
           defaultCollectionName={creatingInCollection ?? undefined}
           existingCollectionNames={existingCollectionNames}
           coverage={editingCoverage}
