@@ -1,5 +1,7 @@
 import type { CanvasStateProvider } from '@repo/renderer';
 import type { ComponentIndexReader } from '@repo/engine/scene';
+import type { NodeComponents } from '@repo/engine/nodes';
+import type { ToolId } from '@/features/editor/core/types/tools';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import {
   useSceneStore,
@@ -156,8 +158,14 @@ export function createStateProvider(): AppCanvasStateProvider {
       useSceneStore.getState().reorderChildren(parentId, newOrder),
     updateNode: (id, partial) =>
       useSceneStore.getState().updateNode(id, partial),
-    updateComponent: (id, key, partial) =>
-      useSceneStore.getState().updateComponent(id, key, partial as any),
+    // Written explicitly generic rather than letting `CanvasStateProvider` type it
+    // contextually: contextual typing instantiates `K` at its constraint, so `partial`
+    // widens to a union over every component and stops correlating with `key`.
+    updateComponent: <K extends keyof NodeComponents>(
+      id: string,
+      key: K,
+      partial: Partial<NonNullable<NodeComponents[K]>>,
+    ) => useSceneStore.getState().updateComponent(id, key, partial),
     updateCollectionItem: (nodeId, collection, index, partial) =>
       requireGraph().updateCollectionItem(nodeId, collection, index, partial),
     insertCollectionItem: (nodeId, collection, item, index) =>
@@ -251,9 +259,13 @@ export function createStateProvider(): AppCanvasStateProvider {
 
     // Other mutations
     setViewport: (v) => useViewportStore.getState().setViewport(v),
-    setActiveTool: (tool) => useToolStore.getState().setTool(tool as any),
+    // `CanvasStateProvider` types a tool as an opaque `string` on purpose — the
+    // renderer must not know this app's tool union. Narrowing back to `ToolId` here
+    // is the app re-asserting what it alone knows: every id the renderer echoes
+    // came from this store in the first place.
+    setActiveTool: (tool) => useToolStore.getState().setTool(tool as ToolId),
     setActiveSubTool: (tool, subTool) =>
-      useToolStore.getState().setSubTool(tool as any, subTool),
+      useToolStore.getState().setSubTool(tool as ToolId, subTool),
     setCursor: () => {
       // Canvas manages cursor directly via CSS on the canvas element.
     },

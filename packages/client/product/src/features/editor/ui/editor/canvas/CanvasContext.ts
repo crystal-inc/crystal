@@ -2,8 +2,8 @@ import { createContext, use } from 'react';
 
 export interface CanvasContextValue {
   state: { isDraggingImage: boolean }
-  actions: {}
-  meta: {}
+  actions: Record<string, never>
+  meta: Record<string, never>
 }
 
 export const CanvasContext = createContext<CanvasContextValue | null>(null);
