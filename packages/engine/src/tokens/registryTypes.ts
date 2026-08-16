@@ -16,7 +16,7 @@ import type {
 
 /**
  * Registry-facing shapes. The Token type union and value model live with the
- * store in `variables/types.ts`; this module declares only what the registry
+ * store in `./types.ts`; this module declares only what the registry
  * itself adds — authoring schemas, value schemas, drafts and results.
  */
 export type TokenValueFor<Type extends TokenType> = Extract<
