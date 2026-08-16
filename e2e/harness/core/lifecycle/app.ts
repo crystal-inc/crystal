@@ -5,6 +5,7 @@ import {
   isRetryableElementLookupError,
   waitForUniqueByAccessibleName,
 } from "../accessibility/element.ts";
+import { waitForCanvasRoot } from "../accessibility/canvasRoot.ts";
 import {
   E2E_WORKSPACE_LAUNCHER_NAME,
   prepareScenarioLabel,
@@ -52,8 +53,6 @@ const BACKEND_NAMES = {
   // product renderer ships.
   "skia-gl": "Canvas renderer: Skia",
 } satisfies Record<E2ETarget["renderer"], string>;
-
-const CANVAS_NAME = "Canvas";
 
 function lifecycleError(error: unknown): Readonly<Record<string, unknown>> {
   if (error instanceof E2EResetFailedError) {
@@ -133,10 +132,7 @@ export function createApp(
           const control = await waitForUniqueByAccessibleName(
             target,
             automationProfile,
-            prepareScenarioLabel(
-              scenario,
-              options.sessionStorage ?? "clear",
-            ),
+            prepareScenarioLabel(scenario, options.sessionStorage ?? "clear"),
           );
           resetReport = await runCheapScenarioReset(
             target,
@@ -147,11 +143,7 @@ export function createApp(
             options,
           );
           await waitForExpectedBackend(target, automationProfile);
-          await waitForUniqueByAccessibleName(
-            target,
-            automationProfile,
-            CANVAS_NAME,
-          );
+          await waitForCanvasRoot(target, automationProfile);
         };
         const openFromPicker = async (): Promise<void> => {
           const workspaceButton = await waitForUniqueByAccessibleName(
@@ -181,11 +173,7 @@ export function createApp(
               options,
             );
             await waitForExpectedBackend(target, automationProfile);
-            await waitForUniqueByAccessibleName(
-              target,
-              automationProfile,
-              CANVAS_NAME,
-            );
+            await waitForCanvasRoot(target, automationProfile);
             return true;
           },
           onCheapFailure(error) {

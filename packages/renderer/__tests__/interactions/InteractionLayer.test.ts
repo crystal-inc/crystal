@@ -577,6 +577,36 @@ describe('InteractionLayer', () => {
     expect(handler.cancellations).toEqual(['reset']);
   });
 
+  it('tracks and drains asynchronous cancellation settlement during reset', async () => {
+    const terminal = deferred<void>();
+    class AsyncCancelHandler extends MockHandler {
+      override onCancel(reason: string): Promise<void> {
+        super.onCancel(reason);
+        return terminal.promise;
+      }
+    }
+    const layer = createLayer();
+    const handler = new AsyncCancelHandler(10, true);
+    const ctx = context();
+    layer.register(handler);
+    layer.initAll(ctx as any);
+    layer.route(pointer('pointerdown', 18, 1), ctx.canvas);
+
+    let resetSettled = false;
+    const reset = layer.beginReset().then(() => {
+      resetSettled = true;
+    });
+    for (let index = 0; index < 5; index += 1) {
+      await Promise.resolve();
+    }
+
+    expect(handler.cancellations).toEqual(['reset']);
+    expect(resetSettled).toBe(false);
+    terminal.resolve();
+    await reset;
+    expect(resetSettled).toBe(true);
+  });
+
   it('freezes input before invoking cancellation callbacks', async () => {
     const layer = createLayer();
     const ctx = context();

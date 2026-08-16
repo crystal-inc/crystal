@@ -9,7 +9,7 @@ export const RESPONSIVE_VIEWPORT_BOX_100 = {
     },
     anchor: 'center',
   },
-  drag: { geometry: 'bounds' },
+  drag: { geometry: 'bounds', captureContainedSiblings: false },
 } as const satisfies DirectCreationInteraction;
 
 export const FRAME_CREATION_PROPERTY_VIEWPORT_BOX = {
@@ -18,5 +18,5 @@ export const FRAME_CREATION_PROPERTY_VIEWPORT_BOX = {
     size: { kind: 'creation-properties' },
     anchor: 'center',
   },
-  drag: { geometry: 'bounds' },
+  drag: { geometry: 'bounds', captureContainedSiblings: true },
 } as const satisfies DirectCreationInteraction<'frame'>;

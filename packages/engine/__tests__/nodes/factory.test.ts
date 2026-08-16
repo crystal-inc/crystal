@@ -52,31 +52,31 @@ describe('createNode', () => {
     setIdGenerator(() => `test_${++counter}`);
   });
 
-  it('rejects a missing transform at the dynamic boundary', () => {
-    expect(() => createNode('rect', {} as CreateNodeInit)).toThrow(
-      /complete transform/i,
+  it('defaults a missing transform at the dynamic boundary', () => {
+    expect(createNode('rect', {} as CreateNodeInit).components.transform).toEqual(
+      EXPLICIT_TRANSFORM,
     );
   });
 
-  it('rejects required transform fields inherited from the prototype', () => {
+  it('does not treat inherited transform fields as partial overrides', () => {
     const inheritedTransform = Object.create(
-      EXPLICIT_TRANSFORM,
+      { ...EXPLICIT_TRANSFORM, x: 42, width: 24 },
     ) as typeof EXPLICIT_TRANSFORM;
 
-    expect(() => createNode('rect', { transform: inheritedTransform })).toThrow(
-      /complete transform/i,
-    );
+    expect(
+      createNode('rect', { transform: inheritedTransform }).components.transform,
+    ).toEqual(EXPLICIT_TRANSFORM);
   });
 
-  it('rejects non-enumerable required transform fields', () => {
+  it('does not treat non-enumerable transform fields as partial overrides', () => {
     const transform = { ...EXPLICIT_TRANSFORM };
     Object.defineProperty(transform, 'width', {
-      value: transform.width,
+      value: 24,
       enumerable: false,
     });
 
-    expect(() => createNode('rect', { transform })).toThrow(
-      /complete transform/i,
+    expect(createNode('rect', { transform }).components.transform).toEqual(
+      EXPLICIT_TRANSFORM,
     );
   });
 
@@ -407,6 +407,19 @@ describe('createNode', () => {
         'interaction',
         'propertyMemory',
       ]);
+    }
+  });
+
+  it('opts frames and sections into capturing contained siblings during drag creation', () => {
+    for (const type of ALL_NODE_TYPES) {
+      const interaction = getCreationDefinitionByType(type).interaction;
+      expect(
+        Boolean(
+          interaction &&
+          interaction.kind !== 'asset-placement' &&
+          interaction.drag.captureContainedSiblings,
+        ),
+      ).toBe(type === 'frame' || type === 'section');
     }
   });
 

@@ -10,15 +10,10 @@ import {
 } from '../nodes/typeConfig/accessors';
 import { localPositionUnderParent } from '../geometry';
 import { devTrace, devTraceObjectId } from '@repo/shared';
-
-export interface PreparedSiblingAbsorption {
-  readonly absorberId: string;
-  readonly children: readonly {
-    readonly id: string;
-    readonly localX: number;
-    readonly localY: number;
-  }[];
-}
+import {
+  applyPreparedSiblingReparent,
+  type PreparedSiblingReparent,
+} from './reparentSiblings';
 
 /**
  * Prepare sibling nodes that overlap the absorber's bounds by at least
@@ -34,7 +29,7 @@ export interface PreparedSiblingAbsorption {
 export function prepareSiblingAbsorption(
   graph: SceneGraphLike,
   absorberId: string,
-): PreparedSiblingAbsorption | null {
+): PreparedSiblingReparent | null {
   const absorber = graph.getNode(absorberId);
   if (!absorber) return null;
   if (!getParentingConfig(absorber).absorbsSiblingsOnPlace) return null;
@@ -43,7 +38,7 @@ export function prepareSiblingAbsorption(
   if (absorberBounds.width <= 0 || absorberBounds.height <= 0) return null;
   const siblingIds = [...graph.getChildIds(absorber.parentId)];
 
-  const children: PreparedSiblingAbsorption['children'][number][] = [];
+  const children: PreparedSiblingReparent['children'][number][] = [];
 
   for (const siblingId of siblingIds) {
     if (siblingId === absorberId) continue;
@@ -76,51 +71,7 @@ export function prepareSiblingAbsorption(
     });
   }
 
-  return children.length > 0 ? { absorberId, children } : null;
-}
-
-export function applyPreparedSiblingAbsorption(
-  graph: SceneGraphLike,
-  prepared: PreparedSiblingAbsorption,
-): void {
-  graph.batchUpdate(() => {
-    for (const child of prepared.children) {
-      const childNode = graph.getNode(child.id);
-      if (!childNode || child.id === prepared.absorberId) continue;
-
-      const liveSiblings = new Set(graph.getChildIdsLive(childNode.parentId));
-      if (
-        !liveSiblings.has(child.id) ||
-        !liveSiblings.has(prepared.absorberId) ||
-        hasLiveDescendant(graph, child.id, prepared.absorberId)
-      ) {
-        continue;
-      }
-
-      graph.moveNode(child.id, prepared.absorberId);
-      graph.updateComponent(child.id, 'transform', {
-        x: child.localX,
-        y: child.localY,
-      });
-    }
-  });
-}
-
-function hasLiveDescendant(
-  graph: SceneGraphLike,
-  rootId: string,
-  candidateId: string,
-): boolean {
-  const visited = new Set<string>();
-  const pending = [...graph.getChildIdsLive(rootId)];
-  while (pending.length > 0) {
-    const id = pending.pop()!;
-    if (id === candidateId) return true;
-    if (visited.has(id)) continue;
-    visited.add(id);
-    pending.push(...graph.getChildIdsLive(id));
-  }
-  return false;
+  return children.length > 0 ? { targetParentId: absorberId, children } : null;
 }
 
 export function absorbOverlappingNodes(
@@ -128,7 +79,7 @@ export function absorbOverlappingNodes(
   absorberId: string,
 ): void {
   const prepared = prepareSiblingAbsorption(graph, absorberId);
-  if (prepared) applyPreparedSiblingAbsorption(graph, prepared);
+  if (prepared) applyPreparedSiblingReparent(graph, prepared);
 }
 
 /**

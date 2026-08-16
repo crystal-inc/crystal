@@ -1,7 +1,12 @@
 import type { InputAction, InputProgram, PointerButton } from "../program.ts";
-import { createInputProgram, requiredCapabilities } from "../program.ts";
+import {
+  createHeldInputProgramPrefix,
+  createInputProgram,
+  requiredCapabilities,
+} from "../program.ts";
 import {
   NATIVE_POINTER_PROTOCOL_VERSION,
+  parseNativeHeldPointerProgramRequest,
   parseNativePointerProgramRequest,
   type NativePointerAction,
   type NativePointerButton,
@@ -58,7 +63,29 @@ export function encodeNativePointerProgram(
   program: InputProgram,
   coordinateSpace: NativePointerCoordinateSpace = "viewport-css-pixels",
 ): NativePointerProgramRequest {
-  const validated = createInputProgram(program.id, program.ticks);
+  return encodeValidatedNativePointerProgram(
+    createInputProgram(program.id, program.ticks),
+    coordinateSpace,
+    parseNativePointerProgramRequest,
+  );
+}
+
+export function encodeNativeHeldPointerProgram(
+  program: InputProgram,
+  coordinateSpace: NativePointerCoordinateSpace = "viewport-css-pixels",
+): NativePointerProgramRequest {
+  return encodeValidatedNativePointerProgram(
+    createHeldInputProgramPrefix(program.id, program.ticks),
+    coordinateSpace,
+    parseNativeHeldPointerProgramRequest,
+  );
+}
+
+function encodeValidatedNativePointerProgram(
+  validated: InputProgram,
+  coordinateSpace: NativePointerCoordinateSpace,
+  parse: (value: unknown) => NativePointerProgramRequest,
+): NativePointerProgramRequest {
   const unsupported = requiredCapabilities(validated).filter(
     (capability) => capability !== "pointer" && capability !== "keyboard",
   );
@@ -98,7 +125,7 @@ export function encodeNativePointerProgram(
       }),
     })),
   };
-  return parseNativePointerProgramRequest(request);
+  return parse(request);
 }
 
 export function isNativePointerModifierProgram(program: InputProgram): boolean {

@@ -54,6 +54,7 @@ import {
   effectiveInstanceRootGraph,
   effectiveSceneGraph,
 } from '../../rendering/helpers/effectiveSceneGraph';
+import { CREATION_SELECTION_VISIBILITY } from '../../selection/selectionAffordances';
 
 /** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
 interface MarqueeSource {
@@ -267,6 +268,7 @@ export class ChromeProducer {
       (local.kind === 'resize' ||
         local.kind === 'rotate' ||
         local.kind === 'scale');
+    const creationActive = local?.kind === 'creation';
     const sceneRead = {
       pageId: ctx.state.getActivePageId(),
       graph: resolvedGraph,
@@ -292,6 +294,9 @@ export class ChromeProducer {
             hoveredId,
             targetContexts,
             resolvedNodeTargets,
+            visibility: creationActive
+              ? CREATION_SELECTION_VISIBILITY
+              : undefined,
           })
         : null;
     const resolvedSelectionTargets = resolvedTargets.filter(
@@ -347,10 +352,11 @@ export class ChromeProducer {
         resolvedTargets[0]!.rootInstance !== undefined)
         ? resolvedTargets[0]!
         : undefined;
-    const cornerHandle =
-      !transformActive &&
-      sceneSelection.targets.size === 1 &&
-      resolvedCornerTarget !== undefined
+    const cornerHandle = creationActive
+      ? null
+      : !transformActive &&
+          sceneSelection.targets.size === 1 &&
+          resolvedCornerTarget !== undefined
         ? resolvedTargetCornerHandlesChrome(
             resolvedCornerTarget,
             viewport.scale,

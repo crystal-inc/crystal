@@ -32,7 +32,8 @@ mod selection;
 mod tests;
 
 use consts::{
-    DROP_TARGET_STROKE_MUL, HAIRLINE_PX, MARQUEE_FILL_ALPHA, SECONDARY_BOX_ALPHA, SNAP_GUIDE_RED,
+    DROP_TARGET_STROKE_MUL, HAIRLINE_PX, HOVER_STROKE_PX, MARQUEE_FILL_ALPHA, SECONDARY_BOX_ALPHA,
+    SNAP_GUIDE_RED,
 };
 use handles::{draw_corner_handles, draw_path_edit_vertices, draw_pen_guides};
 use labels::{draw_cursors, draw_labels};
@@ -136,7 +137,7 @@ pub fn paint_chrome(
         stroke_corner_quad(canvas, &corners, &stroke);
     }
 
-    // ── HOVER (1px selection-color outline) ─────────────────────────────
+    // ── HOVER (1.5px selection-color outline) ───────────────────────────
     if let Some(h) = &chrome.hover {
         let corners = device_corners(h, viewport);
         let mut stroke = Paint::default();
@@ -147,7 +148,7 @@ pub fn paint_chrome(
         } else {
             selection_color
         });
-        stroke.set_stroke_width(hairline);
+        stroke.set_stroke_width(HOVER_STROKE_PX * dpr);
         stroke_corner_quad(canvas, &corners, &stroke);
     }
 
