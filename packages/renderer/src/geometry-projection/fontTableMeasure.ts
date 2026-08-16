@@ -124,7 +124,10 @@ const MIN_USABLE_CODEPOINTS = 16;
 function prepare(entry: MeasurableFontFace): PreparedFace {
   let face: hb.Face;
   try {
-    face = new hb.Face(new hb.Blob(entry.bytes), 0);
+    // `Blob` declares `ArrayBuffer`, and a `Uint8Array` may be a view over a larger buffer, so the
+    // bytes are copied into a buffer of exactly this face's length. `prepare` is cached per content
+    // hash, so the copy happens once per font per process.
+    face = new hb.Face(new hb.Blob(new Uint8Array(entry.bytes).buffer), 0);
   } catch {
     throw new UnusableFontFaceError(entry.family);
   }
