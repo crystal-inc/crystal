@@ -687,9 +687,19 @@ export class SelectionHandler extends BaseInputHandler {
       rawId !== null && (selectedIds.has(rawId) || ordinaryId === rawId)
         ? this.resolveInstanceBodyHit(rawId, worldPoint)
         : null;
-    const next =
+    const drilled =
       instanceHit?.target ??
       (ordinaryId === null ? null : nodeSceneTarget(ordinaryId));
+    // Hover promises what a click delivers, so it goes through the SAME guard
+    // the press does. For a coinciding pair the outline lands on the identical
+    // box either way — but the node behind it decides the component accent the
+    // outline is drawn in, whether the container's name lights up, and whether
+    // the outline is suppressed as already-selected. Naming the child there
+    // would advertise all three for an element the click is not going to take.
+    const next =
+      drilled === null
+        ? null
+        : resolveGuardedBodyTarget(drilled, this.resolvedSceneRead()).target;
     const current = state.getSelection().hoveredTarget;
     const unchanged =
       (current === null && next === null) ||
