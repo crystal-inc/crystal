@@ -131,7 +131,9 @@ describe('generateAndApplyDevDesign', () => {
       expect(page.sceneGraph.getNode('dev:smoke:root')?.components.transform.x)
         .toBe(300)
       expect(page.sceneGraph.getNode('dev:smoke:child')).toBeDefined()
-      expect(doc.getFont('frontier-dev-inter-400-normal')).toEqual(
+      // `getFont` returns the whole face record, not raw bytes — the workspace font registry keeps
+      // the (family, weight, italic) tuple so an isolated renderer can match cloned bytes to a run.
+      expect(doc.getFont('frontier-dev-inter-400-normal')?.bytes).toEqual(
         new Uint8Array([70, 48, 4, 0]),
       )
       expect(doc.undo.undoStackLength).toBe(1)
