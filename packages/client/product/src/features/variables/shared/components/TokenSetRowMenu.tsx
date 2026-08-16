@@ -2,7 +2,20 @@ import type { ReactNode } from 'react';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { useVariableActions } from '@/features/editor/core/variables';
 import { runNotifiedActionForValue } from '@/shared/runNotifiedAction';
-import type { TokenSetRowContext } from './TokenSetList';
+/** What the row menu needs to act on one row. */
+export interface TokenSetRowContext {
+  readonly setId: string;
+  /** Position in the canonical cascade order; `-1` when absent. */
+  readonly index: number;
+  /** How many Sets the document holds. */
+  readonly setCount: number;
+  /** Put this row into its inline rename input. */
+  readonly startRename: () => void;
+  /** Move this Set one place up (`-1`) or down (`+1`) in cascade order. */
+  readonly moveSet: (delta: -1 | 1) => void;
+  /** Delete this Set through the canonical command, reporting failure. */
+  readonly deleteSet: () => Promise<boolean>;
+}
 
 interface TokenSetRowMenuProps {
   context: TokenSetRowContext;

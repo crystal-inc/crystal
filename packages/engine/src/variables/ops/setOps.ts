@@ -39,6 +39,7 @@ import {
 } from '../keys';
 import {
   buildVariableYMap,
+  encodePersistedSetStatus,
   encodeTokenSetStatuses,
   writeSetStatuses,
 } from '../setState';
@@ -73,7 +74,26 @@ export function findSetNameConflict(
     : undefined;
 }
 
-export function addSet(internals: VariableStoreInternals, set: VariableSet): VariableSetCreateResult {
+/** How a Set is created. */
+export interface AddSetOptions {
+  /**
+   * The new Set's manual status fallback, seeded as part of creating it.
+   *
+   * Deliberately only available AT CREATION. `setSetStatus` clears every active
+   * Theme, because asserting a manual status is exactly the act of saying the
+   * document no longer derives statuses from a Theme — so a general
+   * "set the status without clearing" would be a way to bypass that rule on an
+   * existing Set. A Set being CREATED has no status to override and is in no
+   * Theme, so seeding its fallback asserts nothing and clears nothing.
+   */
+  readonly status?: SetStatus;
+}
+
+export function addSet(
+  internals: VariableStoreInternals,
+  set: VariableSet,
+  options: AddSetOptions = {},
+): VariableSetCreateResult {
   assertValidIdentityString(set.id, 'sets.id');
   if (internals.ySets.has(set.id)) return freezeResult({ ok: true, setId: set.id });
   const validName = invalidNameFailure(validateSetName(set.name));
@@ -132,6 +152,12 @@ export function addSet(internals: VariableStoreInternals, set: VariableSet): Var
   yMap.set(SET_VARIABLES, yVars);
   transact(internals.ydoc, internals.origin, () => {
     internals.ySets.set(set.id, yMap);
+    if (options.status !== undefined) {
+      internals.ySetStatuses.set(
+        set.id,
+        encodePersistedSetStatus(options.status),
+      );
+    }
   });
   return freezeResult({ ok: true, setId: set.id });
 }

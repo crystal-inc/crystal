@@ -92,7 +92,14 @@ import {
   onModesChanged,
   onSetStatusesChanged,
 } from './observers/changeObservers';
-import { addSet, removeSet, reorderSets, setSetStatus, updateSet } from './ops/setOps';
+import {
+  addSet,
+  removeSet,
+  reorderSets,
+  setSetStatus,
+  updateSet,
+  type AddSetOptions,
+} from './ops/setOps';
 import { commitImportPlan, setBaseFontSize } from './ops/storeOps';
 import {
   preflightVariableWrite,
@@ -335,8 +342,8 @@ export class VariableStore {
     return this.setOrderCache;
   }
 
-  addSet(set: VariableSet): VariableSetCreateResult {
-    return addSet(this.internals, set);
+  addSet(set: VariableSet, options?: AddSetOptions): VariableSetCreateResult {
+    return addSet(this.internals, set, options);
   }
 
   /** Apply a completely preflighted import graph in one non-branching Yjs transaction. */

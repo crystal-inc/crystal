@@ -256,6 +256,44 @@ describe('VariableStore', () => {
       expect(store.getSetStatus('s')).toBe('source');
     });
 
+    /**
+     * Seeding a NEW Set's status is not the same act as overriding an existing
+     * one, and only the second means "stop deriving statuses from a Theme". A
+     * Set being created has no status to override and is in no mode, so its
+     * fallback can be established without disturbing the active selection —
+     * which is what lets a Set be duplicated without wiping the user's Themes.
+     */
+    it('addSet seeds a status WITHOUT clearing active modes', () => {
+      const { store, yActiveModes, ySetStatuses } = freshStore();
+      store.addSet({ id: 's', name: 'S', variables: {} });
+      store.addVariableMode({
+        id: 'm',
+        name: 'M',
+        group: 'G',
+        selectedSets: [{ setId: 's', status: 'enabled' }],
+      });
+      store.addVariableCollection({ id: 'c', name: 'C', modeIds: ['m'] });
+      store.setActiveVariableMode('c', 'm');
+      expect(yActiveModes.size).toBe(1);
+
+      store.addSet({ id: 'copy', name: 'Copy', variables: {} }, { status: 'source' });
+
+      expect(yActiveModes.size).toBe(1);
+      expect(ySetStatuses.get('copy')).toBeDefined();
+      expect(store.getManualSetStatus('copy')).toBe('source');
+      // The active mode still decides the EFFECTIVE status, and it never
+      // mentioned the new Set — so the seeded fallback stays inert under it.
+      expect(store.getSetStatus('copy')).toBe('disabled');
+    });
+
+    it('addSet without a status writes no status row at all', () => {
+      const { store, ySetStatuses } = freshStore();
+      store.addSet({ id: 's', name: 'S', variables: {} });
+
+      expect(ySetStatuses.get('s')).toBeUndefined();
+      expect(store.getManualSetStatus('s')).toBe('enabled');
+    });
+
     it('getContextWithOverrides substitutes per-collection mode for status derivation', () => {
       const { store } = freshStore();
       // Two sets: one per mode.

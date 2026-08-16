@@ -12,21 +12,6 @@ import { SetRow } from './SetRow';
 import { TokenSetFolderRow } from './TokenSetFolderRow';
 import { TokenSetRowMenu } from './TokenSetRowMenu';
 
-/** What the row menu needs to act on one row. */
-export interface TokenSetRowContext {
-  readonly setId: string;
-  /** Position in the canonical cascade order; `-1` when absent. */
-  readonly index: number;
-  /** How many Sets the document holds. */
-  readonly setCount: number;
-  /** Put this row into its inline rename input. */
-  readonly startRename: () => void;
-  /** Move this Set one place up (`-1`) or down (`+1`) in cascade order. */
-  readonly moveSet: (delta: -1 | 1) => void;
-  /** Delete this Set through the canonical command, reporting failure. */
-  readonly deleteSet: () => Promise<boolean>;
-}
-
 interface TokenSetListProps {
   activeSetId: string | null;
   onSelectSet: (id: string) => void;
@@ -47,11 +32,11 @@ interface TokenSetListProps {
  * The Token Sets list itself: canonical cascade order, the `/`-folder tree,
  * drag-to-reorder, per-row selection, rename and status control.
  *
- * Shared by the basic panel and the advanced manager, because §10.2 requires
- * that "the same status semantics and actions are available in the basic panel
- * and advanced manager" — two renderings of one list can only ever be likely to
- * agree. What legitimately differs is the CHROME around it and the contents of
- * a row's context menu, so the menu is a slot and everything else is here.
+ * Shared by the basic panel and the advanced manager, because the same status
+ * semantics and actions have to be available on both — two renderings of one
+ * list can only ever be LIKELY to agree. The row menu is shared for the same
+ * reason and lives here rather than being supplied per surface; what
+ * legitimately differs between the two is only the chrome around this list.
  *
  * Every mutation goes through the canonical commands and is reported on failure
  * through one path, so no surface can silently swallow a rejected action.
