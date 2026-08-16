@@ -29,14 +29,14 @@ export function AgentPage() {
 
             <AgentComposer.Surface>
               <label htmlFor='agent-prompt' className='sr-only'>
-                Ask Glaze
+                Ask Crystal
               </label>
               <AgentComposer.Input
                 id='agent-prompt'
-                aria-label='Ask Glaze'
+                aria-label='Ask Crystal'
                 value={prompt}
                 onChange={(event) => setPrompt(event.target.value)}
-                placeholder='Ask Glaze…'
+                placeholder='Ask Crystal…'
                 rows={2}
               />
               <AgentComposerActions />
