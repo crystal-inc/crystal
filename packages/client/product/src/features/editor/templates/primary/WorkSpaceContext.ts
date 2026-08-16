@@ -180,36 +180,42 @@ export function useWorkSpaceValue({
         content: nextContent,
       });
 
-      let session = sessions.current.get(taskId);
-      if (!session) {
-        const created = createAcpChatSession(CHAT_PROVIDER_ID);
-        if (typeof created === 'string') {
-          // Not an error the user caused, so it reads as a reply rather than a
-          // failure toast.
-          appendMessage(taskId, {
-            id: `message-${generateId()}`,
-            role: 'assistant',
-            content: UNAVAILABLE_MESSAGE[created] ?? 'AI chat is unavailable.',
-          });
-          return;
-        }
-        session = created;
-        sessions.current.set(taskId, session);
-      }
-
+      // The reply bubble is appended before the agent is reached so the send
+      // feels answered immediately; it fills in as the stream arrives, and
+      // carries the explanation when there is nothing to reach.
       appendMessage(taskId, {
         id: `message-${generateId()}`,
         role: 'assistant',
         content: '',
       });
-      void session
-        .send(nextContent, (delta) => appendToLastMessage(taskId, delta))
-        .catch((error: unknown) => {
+
+      void (async () => {
+        try {
+          let session = sessions.current.get(taskId);
+          if (!session) {
+            const created = await createAcpChatSession(CHAT_PROVIDER_ID);
+            if (typeof created === 'string') {
+              // Not an error the user caused, so it reads as a reply rather
+              // than a failure toast.
+              appendToLastMessage(
+                taskId,
+                UNAVAILABLE_MESSAGE[created] ?? 'AI chat is unavailable.',
+              );
+              return;
+            }
+            session = created;
+            sessions.current.set(taskId, session);
+          }
+          await session.send(nextContent, (delta) =>
+            appendToLastMessage(taskId, delta),
+          );
+        } catch (error: unknown) {
           appendToLastMessage(
             taskId,
             `\n\n${error instanceof Error ? error.message : String(error)}`,
           );
-        });
+        }
+      })();
     },
     [tasks, appendMessage, appendToLastMessage],
   );

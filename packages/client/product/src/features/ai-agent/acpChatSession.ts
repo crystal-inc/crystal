@@ -18,6 +18,7 @@ import {
   devEditorLinkUrl,
   devMcpUrl,
 } from '@repo/ai-mcp/devEndpoint';
+import { getClientHost } from '@/platform';
 import { acpAgentDefForProvider, createACPChatTransport } from './acpTransport';
 import { connectMcpEditorLink, type McpEditorLink } from './mcpEditorLink';
 
@@ -56,14 +57,21 @@ function ensureEditorLink(): void {
  * the reason keeps the caller able to explain itself: "ACP needs the desktop
  * app" is a different message from "that provider is not an ACP agent".
  */
-export function createAcpChatSession(
+export async function createAcpChatSession(
   providerId: string,
-): AcpChatSession | AcpUnavailableReason {
+): Promise<AcpChatSession | AcpUnavailableReason> {
   const agentDef = acpAgentDefForProvider(providerId);
   if (!agentDef) return 'unknown-provider';
 
+  // Asked BEFORE the transport is built: ACP's `session/new` rejects a relative
+  // `cwd`, and only the shell can resolve an absolute one.
+  const agentHost = getClientHost().agentProcess;
+  if (!agentHost) return 'no-agent-host';
+  const cwd = await agentHost.workingDirectory();
+
   const transport = createACPChatTransport({
     agentDef,
+    cwd,
     mcp: {
       url: devMcpUrl(),
       token: DEV_MCP_TOKEN,

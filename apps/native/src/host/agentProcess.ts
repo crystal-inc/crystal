@@ -30,6 +30,7 @@ let spawnCounter = 0;
 export function createAgentProcessHost(): AgentProcessHost {
   return {
     supported: SUPPORTED_AGENTS,
+    workingDirectory: () => invoke<string>('acp_agent_working_dir'),
     async spawn(agentId: string): Promise<AgentProcessHandleV1> {
       const spawnId = `acp-${(spawnCounter += 1)}`;
       const dataListeners = new Set<(bytes: Uint8Array) => void>();
