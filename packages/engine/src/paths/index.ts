@@ -1,5 +1,10 @@
 export { simplifyPath, fitCurve, smoothingToTolerance } from './smoothing';
-export { rectToSubPath, ellipseToSubPath, lineToSubPath } from './conversion';
+export {
+  rectToSubPath,
+  ellipseToSubPath,
+  lineToSubPath,
+  type RectCorners,
+} from './conversion';
 export { booleanUnion, booleanSubtract, booleanIntersect, booleanExclude } from './boolean';
 export {
   computeVertexBounds,

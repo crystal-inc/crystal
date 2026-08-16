@@ -191,6 +191,12 @@ const MANUAL_CASES: CorpusCase[] = [
     ]),
   },
   {
+    // Full smoothing: the arc has closed to a single apex, so each corner is an
+    // onset / apex / outset triple. Hand-derived from the corner's geometry —
+    // the corner reaches (1 + 1) * setback = 20 along each edge, its apex sits
+    // r * (1 - cos 135 deg) along each, and the transition length is
+    // 2 * (20 - 2 * 2.928932188) / 3 = 9.428090416, split evenly across the
+    // two axes of a 45-degree edge.
     name: 'manual-rounded-square-radius10-smoothing1',
     oracle: 'manual',
     input: {
@@ -202,44 +208,68 @@ const MANUAL_CASES: CorpusCase[] = [
       pathAreaThreshold: 0,
     },
     expected: sharp([
-      asymmetric(42.928932188, 7.071067812, null, {
-        x: 7.810485835,
-        y: -7.810485835,
+      asymmetric(35.857864376, 14.142135624, null, {
+        x: 6.666666667,
+        y: -6.666666667,
       }),
       asymmetric(
-        57.071067812,
-        7.071067812,
-        { x: -7.810485835, y: -7.810485835 },
+        50,
+        4.142135624,
+        { x: -4.142135624, y: 0 },
+        { x: 4.142135624, y: 0 },
+      ),
+      asymmetric(
+        64.142135624,
+        14.142135624,
+        { x: -6.666666667, y: -6.666666667 },
         null,
       ),
-      asymmetric(92.928932188, 42.928932188, null, {
-        x: 7.810485835,
-        y: 7.810485835,
+      asymmetric(85.857864376, 35.857864376, null, {
+        x: 6.666666667,
+        y: 6.666666667,
       }),
       asymmetric(
-        92.928932188,
-        57.071067812,
-        { x: 7.810485835, y: -7.810485835 },
+        95.857864376,
+        50,
+        { x: 0, y: -4.142135624 },
+        { x: 0, y: 4.142135624 },
+      ),
+      asymmetric(
+        85.857864376,
+        64.142135624,
+        { x: 6.666666667, y: -6.666666667 },
         null,
       ),
-      asymmetric(57.071067812, 92.928932188, null, {
-        x: -7.810485835,
-        y: 7.810485835,
+      asymmetric(64.142135624, 85.857864376, null, {
+        x: -6.666666667,
+        y: 6.666666667,
       }),
       asymmetric(
-        42.928932188,
-        92.928932188,
-        { x: 7.810485835, y: 7.810485835 },
+        50,
+        95.857864376,
+        { x: 4.142135624, y: 0 },
+        { x: -4.142135624, y: 0 },
+      ),
+      asymmetric(
+        35.857864376,
+        85.857864376,
+        { x: 6.666666667, y: 6.666666667 },
         null,
       ),
-      asymmetric(7.071067812, 57.071067812, null, {
-        x: -7.810485835,
-        y: -7.810485835,
+      asymmetric(14.142135624, 64.142135624, null, {
+        x: -6.666666667,
+        y: -6.666666667,
       }),
       asymmetric(
-        7.071067812,
-        42.928932188,
-        { x: -7.810485835, y: 7.810485835 },
+        4.142135624,
+        50,
+        { x: 0, y: 4.142135624 },
+        { x: 0, y: -4.142135624 },
+      ),
+      asymmetric(
+        14.142135624,
+        35.857864376,
+        { x: -6.666666667, y: 6.666666667 },
         null,
       ),
     ]),
@@ -452,14 +482,16 @@ function generatedCases(): CorpusCase[] {
     );
   }
 
+  // A smoothed corner emits four anchors, so these counts straddle the strict
+  // >100 gate from both sides with 100 itself landing exactly on it.
   for (const [pointCount, lodExpectation] of [
-    [49, 'unchanged'],
-    [50, 'unchanged'],
-    [51, 'simplified'],
+    [24, 'unchanged'],
+    [25, 'unchanged'],
+    [26, 'simplified'],
   ] as const) {
     cases.push(
       generatedCase(
-        `lod-rounded-${pointCount}-points-${pointCount * 2}-anchors`,
+        `lod-rounded-${pointCount}-points-${pointCount * 4}-anchors`,
         baseInput({
           pointCount,
           width: 200,
@@ -594,9 +626,9 @@ describe('radial geometry TypeScript/Rust parity corpus', () => {
           testCase.lodExpectation,
         ]),
     ).toEqual([
-      [98, 'unchanged'],
+      [96, 'unchanged'],
       [100, 'unchanged'],
-      [102, 'simplified'],
+      [104, 'simplified'],
     ]);
   });
 
