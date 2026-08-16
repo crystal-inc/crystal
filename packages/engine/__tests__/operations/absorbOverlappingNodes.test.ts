@@ -3,9 +3,14 @@ import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import {
   absorbOverlappingNodes,
-  applyPreparedSiblingAbsorption,
   prepareSiblingAbsorption,
 } from '../../src/operations/absorbOverlappingNodes';
+import {
+  applyPreparedSiblingReparent,
+  applyReversibleSiblingReparent,
+  prepareReversibleSiblingReparent,
+  revertReversibleSiblingReparent,
+} from '../../src/operations/reparentSiblings';
 import { getWorldTransform } from '../../src/geometry';
 import { getParentingConfig } from '../../src/nodes/typeConfig/accessors';
 import { expectSamePoints, worldCorners } from './_worldPlacement';
@@ -146,7 +151,7 @@ describe('absorbOverlappingNodes', () => {
     const prepared = prepareSiblingAbsorption(graph, section.id);
 
     expect(prepared).toEqual({
-      absorberId: section.id,
+      targetParentId: section.id,
       children: [{ id: child.id, localX: 50, localY: 60 }],
     });
     expect(graph.getNode(child.id)?.parentId).toBeNull();
@@ -164,13 +169,109 @@ describe('absorbOverlappingNodes', () => {
     graph.addNode(child);
     const before = getWorldTransform(graph, child.id);
 
-    applyPreparedSiblingAbsorption(
+    applyPreparedSiblingReparent(
       graph,
       prepareSiblingAbsorption(graph, section.id)!,
     );
 
     expect(graph.getNode(child.id)?.parentId).toBe(section.id);
     expect(getWorldTransform(graph, child.id)).toMatchObject(before);
+  });
+
+  it('revalidates the absorber policy immediately before a prepared move', () => {
+    const graph = createStandaloneSceneGraph();
+    const section = createNode('section', {
+      transform: { x: 100, y: 100, width: 200, height: 200, rotation: 0 },
+    });
+    const child = createNode('rect', {
+      transform: { x: 150, y: 160, width: 20, height: 20, rotation: 0 },
+    });
+    graph.addNode(section);
+    graph.addNode(child);
+    const prepared = prepareSiblingAbsorption(graph, section.id)!;
+    graph.updateComponent(section.id, 'instance', {
+      componentSetId: 'set',
+      variantId: 'variant',
+    });
+
+    applyPreparedSiblingReparent(graph, prepared);
+
+    expect(graph.getNode(child.id)?.parentId).toBeNull();
+  });
+
+  it('restores prepared siblings to their exact hierarchy slots and transforms', () => {
+    const graph = createStandaloneSceneGraph();
+    const before = createNode('rect', {
+      transform: { x: -50, y: -50, width: 20, height: 20, rotation: 0 },
+    });
+    const section = createNode('section', {
+      transform: { x: 100, y: 100, width: 200, height: 200, rotation: 0 },
+    });
+    const first = createNode('rect', {
+      transform: { x: 150, y: 160, width: 20, height: 20, rotation: 12 },
+    });
+    const second = createNode('rect', {
+      transform: { x: 180, y: 190, width: 30, height: 30, rotation: -8 },
+    });
+    const after = createNode('rect', {
+      transform: { x: 400, y: 400, width: 20, height: 20, rotation: 0 },
+    });
+    graph.addNode(before);
+    graph.addNode(section);
+    graph.addNode(first);
+    graph.addNode(second);
+    graph.addNode(after);
+    const originalOrder = [...graph.getRootIds()];
+    const firstTransform = { ...first.components.transform };
+    const secondTransform = { ...second.components.transform };
+
+    const reversible = prepareReversibleSiblingReparent(
+      graph,
+      prepareSiblingAbsorption(graph, section.id)!,
+    );
+    applyReversibleSiblingReparent(graph, reversible);
+    revertReversibleSiblingReparent(graph, reversible);
+
+    expect(graph.getRootIds()).toEqual(originalOrder);
+    expect(graph.getNode(first.id)?.components.transform).toEqual(firstTransform);
+    expect(graph.getNode(second.id)?.components.transform).toEqual(
+      secondTransform,
+    );
+  });
+
+  it('falls back to root when the original parent no longer accepts the sibling', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+    });
+    const section = createNode('section', {
+      transform: { x: 100, y: 100, width: 200, height: 200, rotation: 0 },
+    });
+    const child = createNode('rect', {
+      transform: { x: 150, y: 160, width: 20, height: 20, rotation: 0 },
+    });
+    graph.addNode(parent);
+    graph.addNode(section, parent.id);
+    graph.addNode(child, parent.id);
+    const reversible = prepareReversibleSiblingReparent(
+      graph,
+      prepareSiblingAbsorption(graph, section.id)!,
+    );
+    applyReversibleSiblingReparent(graph, reversible);
+    expect(graph.getNode(child.id)?.parentId).toBe(section.id);
+    const beforeRevert = getWorldTransform(graph, child.id);
+    graph.updateComponent(parent.id, 'instance', {
+      componentSetId: 'set',
+      variantId: 'variant',
+    });
+
+    revertReversibleSiblingReparent(graph, reversible);
+
+    expect(graph.getNode(child.id)?.parentId).toBeNull();
+    expect(getWorldTransform(graph, child.id)).toMatchObject({
+      x: beforeRevert.x,
+      y: beforeRevert.y,
+    });
   });
 
   it('rejects a prepared move when absorber and child are no longer siblings', () => {
@@ -184,8 +285,8 @@ describe('absorbOverlappingNodes', () => {
     graph.addNode(outer);
     graph.addNode(nestedAbsorber, outer.id);
 
-    applyPreparedSiblingAbsorption(graph, {
-      absorberId: nestedAbsorber.id,
+    applyPreparedSiblingReparent(graph, {
+      targetParentId: nestedAbsorber.id,
       children: [{ id: outer.id, localX: 0, localY: 0 }],
     });
 
@@ -209,12 +310,12 @@ describe('absorbOverlappingNodes', () => {
     graph.addNode(child);
     const preparedChild = { id: child.id, localX: 10, localY: 20 };
 
-    applyPreparedSiblingAbsorption(graph, {
-      absorberId: first.id,
+    applyPreparedSiblingReparent(graph, {
+      targetParentId: first.id,
       children: [preparedChild],
     });
-    applyPreparedSiblingAbsorption(graph, {
-      absorberId: second.id,
+    applyPreparedSiblingReparent(graph, {
+      targetParentId: second.id,
       children: [preparedChild],
     });
 

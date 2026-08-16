@@ -26,6 +26,7 @@ import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes
 import {
   resolveNodeSelectionAffordances,
   selectionVisibilityFromCapabilities,
+  type SelectionVisibility,
 } from '../../selection/selectionAffordances';
 import {
   degToRad,
@@ -50,6 +51,8 @@ export interface CollectSelectionChromeInputs {
   targetContexts?: readonly EditTargetContext[];
   /** Canonical effective geometry for selected concrete instance roots. */
   resolvedNodeTargets?: ReadonlyMap<string, ResolvedSceneTarget>;
+  /** Optional gesture profile layered over node capability visibility. */
+  visibility?: SelectionVisibility;
 }
 
 export interface CollectedSelectionChrome {
@@ -97,6 +100,7 @@ export function collectSelectionChrome(
     hoveredId = null,
     targetContexts,
     resolvedNodeTargets,
+    visibility: gestureVisibility,
   } = inputs;
   const selection: FlatChromeSelection[] = [];
   const sizeBadges: FlatChromeLabel[] = [];
@@ -197,7 +201,7 @@ export function collectSelectionChrome(
     // text node's auto-resize restricts which edges it may be dragged by, and
     // that restriction belongs to the node, not to a box drawn over several.
     const soleNode = single ? graph.getNode(scope.members[0]!.id) : null;
-    const visibility = soleNode
+    const capabilityVisibility = soleNode
       ? selectionVisibilityFromCapabilities(
           getSelectionCapabilityVisibility({
             node: soleNode,
@@ -210,7 +214,7 @@ export function collectSelectionChrome(
     const affordances = resolveNodeSelectionAffordances(
       graph,
       scope.members.map(({ id }) => id),
-      visibility,
+      { ...capabilityVisibility, ...gestureVisibility },
       targetContexts,
     );
     selection.push({

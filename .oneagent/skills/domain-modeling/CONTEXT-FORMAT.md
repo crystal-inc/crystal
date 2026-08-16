@@ -56,7 +56,7 @@ The skill infers which structure applies:
 
 - If `.oneagent/context/CONTEXT-MAP.md` exists, read it to find contexts
 - If only `.oneagent/context/CONTEXT.md` exists, use a single context
-- If neither exists, create `.oneagent/context/CONTEXT.md` lazily when the first
-  term is resolved
+- If neither exists, propose `.oneagent/context/CONTEXT.md` when the first term
+  passes the durable-memory gate; create it only after explicit user approval
 
 When multiple contexts exist, infer which one the current topic relates to. If unclear, ask.

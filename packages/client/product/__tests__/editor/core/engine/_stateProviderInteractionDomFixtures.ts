@@ -1,4 +1,4 @@
-import type { SharedEngineContext } from '@repo/renderer';
+import { InteractionTaskScope, type SharedEngineContext } from '@repo/renderer';
 import {
   SpatialIndex,
   type Point,
@@ -46,6 +46,7 @@ export function interactionContext(
   state: ReturnType<typeof createStateProvider>,
   graph: SceneGraph,
   cache: WorldTransformCache,
+  presence?: SharedEngineContext['presence'],
 ): SharedEngineContext {
   let localPresence: ReturnType<
     SharedEngineContext['presence']['getLocalPresence']
@@ -55,7 +56,7 @@ export function interactionContext(
   return {
     canvas,
     state,
-    presence: {
+    presence: presence ?? {
       getLocalPresence: () => localPresence,
       setLocalPresence: (next) => {
         localPresence = next;
@@ -68,9 +69,15 @@ export function interactionContext(
       subscribeKeyed: () => () => {},
     },
     keyboard: {
-      onKeydown: () => () => {},
-      onKeyup: () => () => {},
-    } as unknown as SharedEngineContext['keyboard'],
+      onKeydown: (listener) => {
+        window.addEventListener('keydown', listener);
+        return () => window.removeEventListener('keydown', listener);
+      },
+      onKeyup: (listener) => {
+        window.addEventListener('keyup', listener);
+        return () => window.removeEventListener('keyup', listener);
+      },
+    } as SharedEngineContext['keyboard'],
     dirtyTracker: {
       flush: () =>
         0 as unknown as ReturnType<
@@ -85,7 +92,7 @@ export function interactionContext(
     worldTransformCache: cache,
     spatialIndex: new SpatialIndex(),
     localScene: new LocalScene(graph),
-    interactionTasks: {} as SharedEngineContext['interactionTasks'],
+    interactionTasks: new InteractionTaskScope(),
     lodFlags: {} as SharedEngineContext['lodFlags'],
   };
 }

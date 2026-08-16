@@ -95,8 +95,13 @@ const SHADOW_FALL = { padding: 16, at: { x: 0.97, y: 0.97 } };
 /**
  * Empty canvas, near the top-left of the UNOBSTRUCTED canvas rect — ahead of
  * every fixture node, which start further down and to the right. `canvasPixel`
- * samples inside that rect rather than the canvas element, which spans the whole
+ * works inside that rect rather than the canvas element, which spans the whole
  * window underneath the panels.
+ *
+ * The point steers the profiles that sample the renderer directly; the ones
+ * that read a screenshot take the dominant colour of the rect and ignore it.
+ * Both answer with the background here, which is the whole reason this spot is
+ * empty — see `canvasPixel` for why the two paths differ.
  */
 const BARE_CANVAS = { x: 0.02, y: 0.02 };
 

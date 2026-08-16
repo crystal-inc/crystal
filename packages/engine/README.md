@@ -172,14 +172,18 @@ hasComponent(node, 'instance'); // read-only instance of a component
 Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNode`, `TextNode`, `LineNode`, `ArrowNode`, `ImageNode`, `PathNode`, `SliceNode`, `SectionNode`. The `SceneNode` union covers all of them.
 
 Factory: `createNode(type, init, options?)` returns a `BaseNode` with
-definition-owned defaults. `init` is required and must contain a complete
-`transform` (`x`, `y`, `width`, `height`, and `rotation`; all finite, with
-non-negative dimensions). `appearance` accepts a partial merged with its
-defaults; all other supplied components are full replacements. Production and
-geometry-sensitive test callers establish geometry at their own boundary.
+definition-owned defaults. `init.transform` is an OPTIONAL partial merged over a
+neutral `0, 0, 100 × 100, rotation 0`, so a caller supplies only the fields it
+actually knows. Only OWN ENUMERABLE fields count as overrides — an inherited or
+non-enumerable value is ignored rather than silently adopted from a prototype.
+Whatever the merge produces is then validated as a complete transform: a
+non-finite value, or a negative `width`/`height`, throws. `appearance` accepts a
+partial merged with its defaults; all other supplied components are full
+replacements. Production and geometry-sensitive callers still establish their own
+geometry — the default is a floor that keeps the node valid, not a placement.
 Tests whose geometry is irrelevant may instead import `createTestNode` from
-`@repo/engine/testing`; it supplies a neutral 100×100 transform and must not be
-used by production code. `createImageNode(src, naturalW, naturalH, x, y,
+`@repo/engine/testing`; it supplies the same neutral 100×100 transform and must
+not be used by production code. `createImageNode(src, naturalW, naturalH, x, y,
 maxSize)` handles async image creation.
 
 `CornerRadius` is the engine-domain alias for `CornerValue<number>`. Structural
@@ -373,7 +377,7 @@ the remaining static behavior groups:
 | `parenting`       | `rootOnly`                                     | Must live at the document root (slice).                                                                                                                                                                                                                                                                                                                       |
 | `parenting`       | `allowedParentTypes`                           | `NodeType[] \| null` — child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']` — sections may only be nested inside other sections or at root.                                                                                                                          |
 | `parenting`       | `scalesDescendants`                            | When this container resizes, do descendants scale? Frame: true. Section: false.                                                                                                                                                                                                                                                                               |
-| `parenting`       | `absorbsSiblingsOnPlace`                       | On any placement — creation (draw, paste, duplicate, programmatic insert) or move (canvas drag-end, layer-panel reparent) — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions (a section dropped onto a larger rectangle leaves the rectangle alone). Section: true. |
+| `parenting`       | `absorbsSiblingsOnPlace`                       | On placement paths that request post-place absorption — paste, duplicate, programmatic insert, canvas drag-end, and layer-panel reparent — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions. Direct click creation never requests absorption; direct drag creation uses `creation.interaction.drag.captureContainedSiblings` instead. Section: true. |
 | `parenting`       | `unwrappable`                                  | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true.                                                                                                                                                                                                  |
 | `geometry`        | `primitive`                                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'radial' \| 'none'` — drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                               |
 | `autoLayout`      | `participates`                                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                            |
@@ -389,7 +393,13 @@ the remaining static behavior groups:
 centered click box whose size policy is either `responsive-max` (capped at
 100×100, or 500×500 for section) or `creation-properties` (Frame's canonical
 session-sticky width/height); dragging always uses pointer bounds independently
-of the click policy. `linear-segment` uses a centered horizontal 100×1 click
+of the click policy. Frame and section set
+`drag.captureContainedSiblings: true`: freeform drag creation stays transparent
+while held, then freezes and applies the legal contained-sibling plan at
+settlement. The activation is disabled inside auto-layout, where normal flow
+insertion and fill rendering remain authoritative. Click creation is always a
+discrete placement and neither captures nor runs post-place absorption.
+`linear-segment` uses a centered horizontal 100×1 click
 segment and endpoint geometry for dragging. `text-box` uses content-driven,
 auto-both click layout and fixed bounds drag layout. `asset-placement` delegates
 geometry to the placed asset. `null` disables direct creation.
@@ -418,7 +428,10 @@ slice: defineNodeTypeWithoutCreationProperties(
 
 section: defineNodeTypeWithoutCreationProperties(
   SECTION_DEFAULTS,
-  viewportBoxCreation({ width: 500, height: 500 }),
+  viewportBoxCreation({
+    maxSize: { width: 500, height: 500 },
+    captureContainedSiblings: true,
+  }),
   {
     accessibility: { role: 'group' },
     parenting: {
@@ -550,9 +563,43 @@ getNodeRotatedVisualBounds(graph, id); // full-affine world AABB + stroke outset
 computeCombinedBounds(graph, ids); // AABB of a selection
 
 overlapsFrame(item, frame, threshold); // drop-target helper
+transformBoxesCoincide(childBox, parentBox); // the two are the SAME rectangle
 ```
 
 `WorldTransformCache` memoizes world transforms per graph version — reset by the renderer between frames.
+
+`transformBoxesCoincide(child, parent)` takes two placed boxes — a
+`TransformBox` is a `width × height` plus the complete `worldAffine` that carries
+it — and answers whether they are the SAME rectangle: the same size, the same
+turn, the same place. Not "mostly", and not "covers": a box one unit short does
+not coincide, and neither does one that is larger, offset, turned, sheared or
+mirrored. A larger box that merely CONTAINS the other is refused too, because
+containing is not being.
+
+The question is asked in the parent's LOCAL space, where the parent is the plain
+rectangle `[0, width] × [0, height]`: the child's four corners are mapped there
+and compared, in order, against the parent's own. Working in the parent's frame
+is what makes a shared ancestor transform drop out — two boxes carried together
+stay coincident wherever they are carried — and comparing corners IN ORDER is
+what refuses a mirror, which lands on the same four points with two exchanged.
+
+Corners match within a half-unit slack. That absorbs the matrix inversion's last
+few ulps, but it is there mostly for AUTHORING NOISE: an import rounded to
+hundredths, an auto-layout size that resolved to a fraction, a rectangle drawn
+onto 199.98. Those are the same rectangle to anyone looking at them.
+
+It is STRUCTURAL: translation, ancestor transforms, rotation, skew and flip
+count; opacity, contour, clipping, stroke and effects do not. Anything
+unmeasurable — a degenerate or non-finite box, an affine that cannot be
+inverted — fails closed at `false`.
+
+It takes boxes rather than node ids because its callers compare things that
+reach geometry by different routes: a concrete node through `nodeWorldAffine`,
+and a logical layer rendered by an instance through its resolved
+`worldAffine` — only one of which has an id in the graph.
+
+Do not confuse it with its neighbour `overlapsFrame(item, frame, threshold)`,
+which answers a DROP-TARGET question from axis-aligned bounds and a ratio.
 
 `getNodeWorldCorners` maps all four committed local corners directly through `nodeWorldAffine`, preserving the complete ancestor composition, including the axis magnitudes introduced by nested skews. `getNodeRotatedVisualBounds` takes the AABB of those corners and inflates it uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`, so committed bounds remain exact under the full affine. `getWorldTransform` and the renderer's compatibility `EffectiveWorldTransform` expose only position, rotation, and skew; secondary chrome that rebuilds geometry from that projection can still omit composed axis scale and should use the committed or effective world-corner APIs when exact geometry matters.
 
@@ -877,8 +924,9 @@ unwrapContainer(graph, id)  // → string[] | null
 // — no-ops on empty sections.
 absorbOverlappingNodes(graph, sectionId)
 
-// Called after any placement — creation, paste, duplicate, move (drag-end,
-// layer reparent), programmatic insertNode. If the placed node has
+// Called by placement paths that opt into post-place absorption — paste,
+// duplicate, move (drag-end / layer reparent), and programmatic insertNode.
+// Direct creation owns its separate click-vs-drag contract. If the placed node has
 // absorbsSiblingsOnPlace === true (currently: section), calls
 // absorbOverlappingNodes automatically. No-op for all other node types.
 maybeAbsorbAfterPlace(graph, nodeId)

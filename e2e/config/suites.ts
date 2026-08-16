@@ -22,6 +22,8 @@ const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 const COMPONENT_SPECS_DIR = "specs/editor/components";
 const CREATION_SPECS_DIR = "specs/editor/creation";
 const FRAME_CREATION_SPEC = "specs/editor/creation/create-frame.e2e.ts";
+const HELD_FRAME_CAPTURE_SPEC =
+  "specs/editor/creation/frame-held-capture.e2e.ts";
 const SPEC_GLOB_SUFFIX = "**/*.e2e.ts";
 const EMBEDDED_SHAPE_CREATION_SPECS = [
   "specs/editor/creation/create-ellipse.e2e.ts",
@@ -124,12 +126,21 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   "specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts": {
     automationProfiles: ["web-chromium", "macos-embedded"],
   },
+  // Presses land at a point INSIDE the instance's own box, and the macOS
+  // accessibility bridge does not always report a web control's own geometry —
+  // so this belongs on the profile that observes the document.
+  "specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts": {
+    automationProfiles: WEB_OR_EMBEDDED_PROFILES,
+  },
   ...Object.fromEntries(
     EMBEDDED_SHAPE_CREATION_SPECS.map((spec) => [
       spec,
       { automationProfiles: WEB_OR_EMBEDDED_PROFILES },
     ]),
   ),
+  [HELD_FRAME_CAPTURE_SPEC]: {
+    automationProfiles: WEB_OR_EMBEDDED_PROFILES,
+  },
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts": {
     automationProfiles: ["macos-embedded"],
     explicitOnly: true,

@@ -8,7 +8,10 @@ mod macos;
 pub mod protocol;
 mod runtime;
 
-use protocol::{parse_request, InputCapabilities, InputError, PerformSuccess, ReleaseSuccess};
+use protocol::{
+    parse_held_request, parse_request, InputCapabilities, InputError, PerformSuccess,
+    ReleaseSuccess,
+};
 
 fn correlation_program_id(request: &serde_json::Value) -> Option<String> {
     request
@@ -36,6 +39,21 @@ async fn perform<R: Runtime>(
 }
 
 #[tauri::command]
+async fn begin_held<R: Runtime>(
+    webview: Webview<R>,
+    executors: State<'_, macos::ExecutorRegistry<R>>,
+    request: serde_json::Value,
+) -> Result<PerformSuccess, Box<InputError>> {
+    let program_id = correlation_program_id(&request);
+    let request = parse_held_request(request)
+        .map_err(|error| Box::new(InputError::from_validation(program_id, error)))?;
+    executors
+        .begin_held(&webview, request)
+        .await
+        .map_err(Box::new)
+}
+
+#[tauri::command]
 async fn release_all<R: Runtime>(
     webview: Webview<R>,
     executors: State<'_, macos::ExecutorRegistry<R>>,
@@ -55,6 +73,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             runtime::runtime_identity,
             capabilities,
             perform,
+            begin_held,
             release_all
         ])
         .build()

@@ -1,7 +1,7 @@
 use super::consts::{
     COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD, COMPONENT_SET_OUTLINE_DASH_WORLD,
     COMPONENT_SET_OUTLINE_GAP_WORLD, COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX,
-    MEASURE_MAGENTA, SNAP_RED,
+    HOVER_STROKE_PX, MEASURE_MAGENTA, SNAP_RED,
 };
 use super::handles::corner_handle_world_position;
 use super::*;
@@ -71,7 +71,8 @@ fn handle_size_is_zoom_invariant() {
 /// CHROME FIDELITY: lock the canonical screen-space chrome constants.
 ///
 /// - handle side = `SELECTION_HANDLE_SIZE` (8 CSS px) → 8 × dpr device px,
-/// - selection / hover / handle-border stroke = 1 CSS px (`HAIRLINE_PX`),
+/// - selection / handle-border stroke = 1 CSS px (`HAIRLINE_PX`),
+/// - hover stroke = 1.5 CSS px (`HOVER_STROKE_PX`),
 /// - snap-guide color = `SNAP_GUIDE_COLOR` (`0xff3366`),
 /// - drop-target stroke = 2 CSS px solid (`width: 2`, no dash).
 #[test]
@@ -82,8 +83,13 @@ fn chrome_constants_match_canonical_targets() {
         "handle side must match SELECTION_HANDLE_SIZE"
     );
 
-    // Selection, hover, and handle-border hairline = 1 CSS px.
+    // Selection and handle-border hairline = 1 CSS px; hover is intentionally
+    // wider so it remains easy to see without changing selected chrome.
     assert_eq!(HAIRLINE_PX, 1.0, "hairline must be a 1px CSS stroke");
+    assert_eq!(
+        HOVER_STROKE_PX, 1.5,
+        "hover must be a 1.5px CSS stroke"
+    );
 
     // The handle's drawn device side at dpr 2 is 8 × 2 = 16 device px.
     let dpr = 2.0;
@@ -309,6 +315,75 @@ fn component_accent_hover_uses_the_transported_color_instead_of_the_ordinary_sel
     assert!(
         component[1] > component[0],
         "component hover is not green: {component:?}"
+    );
+}
+
+#[test]
+fn hover_outline_is_one_and_a_half_css_pixels_wide_without_thickening_selection() {
+    use crate::scene::chrome_state::ChromeSelection;
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((80, 48)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    let box_at = |x| ChromeBox {
+        x,
+        y: 16.0,
+        w: 24.0,
+        h: 16.0,
+        rotation: 0.0,
+        skew: 0.0,
+    };
+    let chrome = ChromeState {
+        hover: Some(box_at(8.0)),
+        selection: vec![ChromeSelection {
+            bbox: box_at(48.0),
+            uses_component_accent: false,
+            is_primary: true,
+            show_handles: false,
+            is_drop_target: false,
+            handle_mask: 0,
+        }],
+        selection_color: 0xFF0000FF,
+        ..ChromeState::default()
+    };
+
+    paint_chrome(
+        surface.canvas(),
+        &chrome,
+        &vp(1.0, 1.0),
+        &FontStore::default(),
+        false,
+    );
+
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let read = |x: i32| -> [u8; 4] {
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut pixel,
+            4,
+            (x, 15),
+            skia_safe::image::CachingHint::Allow,
+        ));
+        pixel
+    };
+
+    let hover_inner_edge = read(20);
+    let selection_inner_edge = read(60);
+    assert!(
+        hover_inner_edge[1] < 96,
+        "hover must cover more of the inner pixel than a 1px stroke: {hover_inner_edge:?}",
+    );
+    assert!(
+        selection_inner_edge[1] > 96,
+        "selection must remain a 1px hairline: {selection_inner_edge:?}",
     );
 }
 
