@@ -171,9 +171,7 @@ export function validateImmutableContext(
     );
   }
   for (const setId of resources.tokenSetOrder) {
-    const liveStatus = store.getManualTokenSetStatus(setId);
-    const persistedLiveStatus = liveStatus;
-    if (persistedLiveStatus !== resources.tokenSetStatuses[setId]) {
+    if (store.getManualTokenSetStatus(setId) !== resources.tokenSetStatuses[setId]) {
       throw new CandidateSemanticError(
         'frozen-definition',
         null,

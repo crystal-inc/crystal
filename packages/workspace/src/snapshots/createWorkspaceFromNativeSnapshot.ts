@@ -9,7 +9,11 @@ import {
 } from '@repo/engine/serialization';
 import { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import type { WorkspacePage } from '../doc/WorkspacePage';
-import { findReferences, type Variable } from '@repo/engine/variables';
+import {
+  findReferences,
+  type TokenSetStatus,
+  type Variable,
+} from '@repo/engine/variables';
 import { identityKeyedTokenSet } from './variableSetResourceShape';
 
 export interface NativeSnapshotWorkspace {
@@ -72,6 +76,17 @@ export async function createWorkspaceFromNativeSnapshot(
       for (const image of resources.images) {
         workspace.addImage(image.id, Uint8Array.from(image.bytes));
       }
+      // The bundle validator guarantees a status per Set, so a missing one is
+      // a broken invariant rather than a default to fall back on.
+      const requireStatus = (setId: string): TokenSetStatus => {
+        const status = resources.tokenSetStatuses[setId];
+        if (status === undefined) {
+          throw new Error(
+            `Native snapshot resource bundle has no status for Token Set "${setId}"`,
+          );
+        }
+        return status;
+      };
       const tokenSetsById = new Map(
         resources.tokenSets.map((set) => [set.id, set] as const),
       );
@@ -99,7 +114,7 @@ export async function createWorkspaceFromNativeSnapshot(
               Object.keys(variablesByPath).length,
             ),
           ),
-          { status: resources.tokenSetStatuses[set.id]! },
+          { status: requireStatus(set.id) },
         );
         if (!result.ok) {
           throw new Error(

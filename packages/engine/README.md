@@ -295,6 +295,17 @@ The interpreter that walks a typed `Operation` and applies it to a `LocalScene` 
 
 CRDT-backed Token store adapter in `variables/VariableStore.ts`. Mirrors the `SceneGraph` approach — five canonical top-level Y.Maps (`tokenSets`, `themes`, `themeGroups`, `activeThemes`, `tokenSetStatuses`) with per-record shallow Y.Maps. Persisted keys use the Token/Theme vocabulary, and so does the status API: `TokenSetStatus` (`'enabled' | 'reference-only' | 'disabled'`) is the ONE spelling in memory, in the Y.Doc and on the wire, so no encode/decode pair sits between them.
 
+**Known residue.** The class, its records and its Theme surface still carry the
+older Variable/Mode/Collection names — `VariableStore`, `Variable`,
+`VariableSet`, `addVariableMode`, `addVariableCollection`,
+`setActiveVariableMode` — while `ThemeStore` publishes the canonical Theme API
+over them. `Theme` and `VariableMode` are not the same shape (a Theme's
+`groupId` is derived from Theme Group membership, while the stored record
+carries the group's NAME), so collapsing them is a model merge rather than a
+rename, and the rename also reaches a consumer outside this repository. Both
+are open work, not a supported dual vocabulary: read through `ThemeStore` for
+anything Theme-shaped.
+
 ```ts
 // Tests:
 import { createStandaloneVariableStore } from '@repo/engine/testing';

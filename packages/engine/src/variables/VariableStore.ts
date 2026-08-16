@@ -581,11 +581,6 @@ export class VariableStore {
     clearAllActiveVariableModes(this.internals);
   }
 
-  /**
-   * Reapply `setStatuses` from the union of active modes' `selectedSets`.
-   * Any set not covered by an active mode falls back to `disabled`.
-   * Disabled-in-mode entries force disabled. Call inside a transaction.
-   */
   // --- Resolver views (delegated to ResolutionCache) ---
 
   getFlatContext(): ReadonlyMap<string, Variable> {

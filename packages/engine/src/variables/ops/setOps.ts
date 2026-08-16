@@ -94,6 +94,13 @@ export function addSet(
   options: AddSetOptions = {},
 ): VariableSetCreateResult {
   assertValidIdentityString(set.id, 'sets.id');
+  if (options.status !== undefined && !isTokenSetStatus(options.status)) {
+    throw new VariableDataValidationError({
+      reason: 'InvalidRelation',
+      field: 'setStatuses.status',
+      value: String(options.status),
+    });
+  }
   if (internals.ySets.has(set.id)) return freezeResult({ ok: true, setId: set.id });
   const validName = invalidNameFailure(validateSetName(set.name));
   if (validName) return validName;
