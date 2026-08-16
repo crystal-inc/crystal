@@ -108,9 +108,19 @@ export function hitTestGrab(
   // Cost is one hit-test walk per DISTINCT candidate distance (usually 1–3, and
   // `boundsOf` memoizes the expensive per-candidate bounds); only a dense cluster
   // of tiny overlapping candidates runs meaningfully more than one walk.
-  const distances = [...candidateIds]
-    .map((id) => distanceToBounds(worldPoint, boundsOf(id)))
-    .filter((d) => d <= pad)
+  //
+  // Zero is ALWAYS probed, whether or not any candidate measures zero. These
+  // distances are measured from each element's UNROTATED box, while `hitTest`
+  // resolves the point against the element's actual contour — which for a turned
+  // element reaches outside that box. A pointer on a turned element's far corner
+  // can therefore measure several units "away" from every candidate, and without
+  // the zero probe an element the pointer is squarely on top of would go
+  // ungrabbed whenever nothing else happened to be near.
+  const distances = [
+    0,
+    ...[...candidateIds].map((id) => distanceToBounds(worldPoint, boundsOf(id))),
+  ]
+    .filter((reach) => reach <= pad)
     .sort((a, b) => a - b);
 
   let probed = -1;

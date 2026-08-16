@@ -36,10 +36,11 @@ function layer(
     readonly visible?: boolean;
     readonly clipChain?: ResolvedSceneTarget['clipChain'];
     readonly outlineOnly?: boolean;
+    readonly kind?: 'rect' | 'star' | 'text' | 'ellipse';
   } = {},
 ): ResolvedSceneTarget {
   const logicalId = componentLayerId(id);
-  const source = createTestNode(options.outlineOnly ? 'slice' : 'rect', {
+  const source = createTestNode(options.outlineOnly ? 'slice' : options.kind ?? 'rect', {
     transform: {
       x: 0,
       y: 0,
@@ -144,6 +145,63 @@ describe('hitTestInstanceTree', () => {
     expect(
       hitTestInstanceTree(tree([scaled]), { x: 3, y: 50 }, 4),
     ).toBe(scaled);
+  });
+
+  it('resolves a logical layer by its contour, not the box around it', () => {
+    const behind = layer('behind', { x: 0, y: 0, width: 200, height: 200 });
+    const disc = layer('disc', { x: 0, y: 0, width: 200, height: 200, kind: 'ellipse' });
+    const resolved = tree([behind, disc]);
+
+    expect(hitTestInstanceTree(resolved, { x: 100, y: 100 })).toBe(disc);
+    // Inside the ellipse's own box, ~40 units outside the ellipse itself.
+    expect(hitTestInstanceTree(resolved, { x: 10, y: 10 })).toBe(behind);
+  });
+
+  it('carries a turned layer’s own frame into the answer', () => {
+    const behind = layer('behind', { x: 0, y: 0, width: 200, height: 200 });
+    const turned = layer('turned', {
+      x: 50,
+      y: 50,
+      width: 100,
+      height: 100,
+      rotation: 45,
+    });
+    const resolved = tree([behind, turned]);
+
+    // The turned square's centre is on it.
+    expect(hitTestInstanceTree(resolved, { x: 100, y: 100 })).toBe(turned);
+    // Its turned corner reaches past the box it would occupy unturned.
+    expect(hitTestInstanceTree(resolved, { x: 100, y: 32 })).toBe(turned);
+    // The corner of its bounding box is empty: the layer behind takes the point.
+    expect(hitTestInstanceTree(resolved, { x: 55, y: 55 })).toBe(behind);
+  });
+
+  it('lets a click through the notch between a star layer’s arms', () => {
+    const behind = layer('behind', { x: 0, y: 0, width: 200, height: 200 });
+    const star = layer('star', { x: 0, y: 0, width: 200, height: 200, kind: 'star' });
+    const resolved = tree([behind, star]);
+
+    expect(hitTestInstanceTree(resolved, { x: 100, y: 100 })).toBe(star);
+    expect(hitTestInstanceTree(resolved, { x: 30, y: 12 })).toBe(behind);
+  });
+
+  it('keeps a text layer selectable from anywhere in its box', () => {
+    const text = layer('text', { x: 0, y: 0, width: 100, height: 40, kind: 'text' });
+    expect(hitTestInstanceTree(tree([text]), { x: 99, y: 39 })).toBe(text);
+    expect(hitTestInstanceTree(tree([text]), { x: 101, y: 39 })).toBeNull();
+  });
+
+  it('still refuses a shape hit that falls outside an inherited clip', () => {
+    const clipped = layer('clipped', {
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      clipChain: [{ worldAffine: translateAffine(0, 0), width: 40, height: 100 }],
+    });
+    // Squarely on the rectangle both times; only the second is inside the clip.
+    expect(hitTestInstanceTree(tree([clipped]), { x: 60, y: 50 })).toBeNull();
+    expect(hitTestInstanceTree(tree([clipped]), { x: 20, y: 50 })).toBe(clipped);
   });
 
   it('opens the virtual hierarchy one selected parent at a time', () => {

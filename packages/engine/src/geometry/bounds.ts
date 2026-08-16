@@ -1,4 +1,4 @@
-import type { Bounds } from './types';
+import type { Bounds, Point } from './types';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import type { SideValues } from '@repo/shared';
 import { getWorldTransform } from './worldTransform';
@@ -31,6 +31,22 @@ export function overlapsFrame(
     Math.min(item.y + item.height, frame.y + frame.height) -
     Math.max(item.y, frame.y);
   return overlapX / denomX >= threshold && overlapY / denomY >= threshold;
+}
+
+/**
+ * Whether a point lies inside an axis-aligned box, EDGES INCLUDED.
+ *
+ * Closed on every side, because a box used as a hit region is something the
+ * user is aiming at: refusing the exact edge would make the last pixel of a
+ * target unreachable.
+ */
+export function boundsContainPoint(bounds: Bounds, point: Point): boolean {
+  return (
+    point.x >= bounds.x &&
+    point.x <= bounds.x + bounds.width &&
+    point.y >= bounds.y &&
+    point.y <= bounds.y + bounds.height
+  );
 }
 
 export function getIntersectionArea(a: Bounds, b: Bounds): number {

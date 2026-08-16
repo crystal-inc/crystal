@@ -14,7 +14,7 @@ import type {
   SceneTarget,
   SceneTargetKey,
 } from '@repo/engine/scene';
-import { sceneTargetKey } from '@repo/engine/scene';
+import { nodeShapeHit, sceneTargetKey } from '@repo/engine/scene';
 
 function containsLocalBox(
   worldAffine: ResolvedClipRegion['worldAffine'],
@@ -44,6 +44,19 @@ function survivesClips(
   );
 }
 
+/**
+ * Does this logical layer hold the point?
+ *
+ * A layer inside an instance is hit where it is DRAWN, through the same
+ * `nodeShapeHit` the concrete graph goes through — so a rotated rectangle, a
+ * star's notch, a hole and a stroke's reach all mean here exactly what they mean
+ * outside an instance. The box rule survives only where that function has
+ * nothing to say (text, groups, a nested instance).
+ *
+ * Clipping stays RECTANGULAR and is unchanged: an ancestor's clip is its own
+ * `width × height` in its own local space, which already handles rotation and
+ * skew, and a clipping ancestor's corner radius is deliberately not honoured.
+ */
 function hitsLayer(
   target: ResolvedSceneTarget,
   worldPoint: Point,
@@ -53,14 +66,14 @@ function hitsLayer(
   if (!node.components.appearance.visible || isInertContainer(node)) return false;
   if (!survivesClips(target, worldPoint)) return false;
 
-  let local: Point;
-  try {
-    local = mapAffinePoint(invertAffine(target.worldAffine), worldPoint);
-  } catch {
-    return false;
-  }
   const { width, height } = node.components.transform;
   if (getHitTestConfig(node).outlineOnly) {
+    let local: Point;
+    try {
+      local = mapAffinePoint(invertAffine(target.worldAffine), worldPoint);
+    } catch {
+      return false;
+    }
     const scaleX = Math.hypot(target.worldAffine.a, target.worldAffine.b);
     const scaleY = Math.hypot(target.worldAffine.c, target.worldAffine.d);
     if (scaleX === 0 || scaleY === 0) return false;
@@ -79,7 +92,10 @@ function hitsLayer(
       local.y < height - toleranceY;
     return !inInterior;
   }
-  return local.x >= 0 && local.x <= width && local.y >= 0 && local.y <= height;
+
+  const shape = nodeShapeHit(node, target.worldAffine, worldPoint);
+  if (shape !== null) return shape.hit;
+  return containsLocalBox(target.worldAffine, width, height, worldPoint);
 }
 
 /** Hit-test one already-resolved instance subtree without indexing virtual nodes. */
