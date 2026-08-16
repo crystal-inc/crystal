@@ -8,7 +8,7 @@ applyTo: "packages/plugins/universal-plugin/**"
 # @glaze/universal-plugin
 
 An open-source (Apache-2.0) SDK for building design-tool plugins that run **from a
-single source** on Figma, glaze and Penpot. Maintained by the glaze team;
+single source** on Figma, Crystal and Penpot. Maintained by the Crystal team;
 contributions welcome. Not affiliated with Figma or Penpot — see `TRADEMARKS.md`.
 
 > **Pre-release** (`0.0.0`, name provisional). Async-first, transactional API; every
@@ -70,7 +70,7 @@ maps each call to a registry method, and prints a per-host compat report
 call is blocked on every host.
 
 `@glaze/universal-plugin/tooling` exposes the single build pipeline used by the golden
-fixture. It bundles one neutral source for Glaze, Figma, and Penpot, projects the canonical
+fixture. It bundles one neutral source for Crystal, Figma, and Penpot, projects the canonical
 manifest, and writes one structured capability/manifest projection report. Host identity
 or policy that cannot be proven is reported as unverified or unavailable, never promoted
 to a successful compatibility claim.
