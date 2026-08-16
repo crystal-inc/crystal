@@ -1,3 +1,4 @@
+export { applyDraftCandidate } from './applyDraftCandidate';
 export { createDraftGateway } from './draftGateway';
 export {
   buildSlotNodes,
