@@ -1,8 +1,8 @@
 ---
-name: 'e2e architecture'
-description: 'Architecture and API docs for e2e'
-globs: 'e2e/**'
-applyTo: 'e2e/**'
+name: "e2e architecture"
+description: "Architecture and API docs for e2e"
+globs: "e2e/**"
+applyTo: "e2e/**"
 ---
 
 # Glaze E2E
