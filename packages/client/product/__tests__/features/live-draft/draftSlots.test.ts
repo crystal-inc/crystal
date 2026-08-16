@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { hasComponent, readPlainText, type BaseNode } from '@repo/engine/nodes';
 import {
   buildSlotNodes,
+  LABEL_MAX_LINES,
   type DraftSlotSpecV1,
 } from '@/features/live-draft/draftSlots';
 
@@ -17,16 +18,20 @@ const slot = (
 const framesOf = (nodes: readonly BaseNode[]) =>
   nodes.filter((node) => node.parentId === null);
 
-/** The label a slot frame carries, read back as plain text. */
-function labelOf(nodes: readonly BaseNode[], frame: BaseNode): string {
+/** The text child a slot frame carries. */
+function labelNodeOf(nodes: readonly BaseNode[], frame: BaseNode) {
   const child = nodes.find(
     (node) => node.parentId === frame.id && hasComponent(node, 'text'),
   );
   if (child === undefined || !hasComponent(child, 'text')) {
     throw new Error(`slot ${frame.id} carries no text child`);
   }
-  return readPlainText(child.components.text.doc);
+  return child;
 }
+
+/** The label a slot frame carries, read back as plain text. */
+const labelOf = (nodes: readonly BaseNode[], frame: BaseNode): string =>
+  readPlainText(labelNodeOf(nodes, frame).components.text.doc);
 
 describe('buildSlotNodes', () => {
   /**
@@ -34,6 +39,12 @@ describe('buildSlotNodes', () => {
    * it stands for, because nothing has been generated for that section yet — so it must not vary
    * with the intent's length, nor with the section's position in the plan. Five intents spanning
    * one character to four hundred, in five different ordinals, must yield exactly one height.
+   *
+   * The label's box is asserted too, because the number written into the frame is only half the
+   * rule. A label left on `autoResize: 'auto-height'` or with no `maxLines` cap would grow with its
+   * intent inside a frame whose height never moved — and with the frame clipping, the visible
+   * content height would become a function of intent length anyway. Those two fields are the
+   * MECHANISM; without them here the rule is defended by a comment only.
    */
   it('gives every slot the same height regardless of its intent', () => {
     const nodes = buildSlotNodes(
@@ -46,13 +57,20 @@ describe('buildSlotNodes', () => {
       ],
       PLACEMENT,
     );
+    const frames = framesOf(nodes);
 
-    const heights = framesOf(nodes).map(
-      (frame) => frame.components.transform.height,
-    );
-
+    const heights = frames.map((frame) => frame.components.transform.height);
     expect(heights).toHaveLength(5);
     expect(new Set(heights).size).toBe(1);
+
+    const labels = frames.map((frame) => labelNodeOf(nodes, frame));
+    for (const label of labels) {
+      expect(label.components.text.autoResize).toBe('fixed');
+      expect(label.components.text.maxLines).toBe(LABEL_MAX_LINES);
+    }
+    expect(
+      new Set(labels.map((label) => label.components.transform.height)).size,
+    ).toBe(1);
   });
 
   it('stacks slots top to bottom without overlap', () => {
@@ -105,8 +123,10 @@ describe('buildSlotNodes', () => {
     expect(frames).toHaveLength(2);
     const [pending, complete] = frames;
 
-    expect(pending!.components.appearance.opacity).not.toBe(
-      complete!.components.appearance.opacity,
+    // Direction, not merely difference: a finished section reads solid and a pending one faded.
+    // Inequality alone would let the two constants be swapped — a user-visible inversion.
+    expect(complete!.components.appearance.opacity).toBeGreaterThan(
+      pending!.components.appearance.opacity,
     );
     // The state shows in the slot's APPEARANCE, never in its shape — a completed section has no
     // more known geometry than a pending one until the candidate lands.
