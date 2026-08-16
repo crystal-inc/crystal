@@ -12,7 +12,7 @@
     "web:dev:only": "pnpm --filter=web dev",
     "web:test": "pnpm --filter=web test",
     "web:check-types": "pnpm --filter=web check-types",
-    "native:dev": "turbo run server#dev native#dev:macos native#dev:native",
+    "native:dev": "turbo run server#dev @repo/ai-mcp#dev native#dev:macos native#dev:native",
     "native:ios": "turbo run native#dev:ios native#dev:ios:tauri",
     "native:build:macos": "turbo run native#build:macos",
     "native:build:ios": "turbo run native#build:ios",
