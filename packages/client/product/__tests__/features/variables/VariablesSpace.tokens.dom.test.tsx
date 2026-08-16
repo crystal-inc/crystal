@@ -161,11 +161,10 @@ describe('advanced Token manager — the shared registry catalog', () => {
   });
 
   /**
-   * There is one basic and one advanced surface. CRY-102 moved the basic
-   * panel's copy to the Token vocabulary and deliberately left the manager's to
-   * this ticket, so until now the nav read "Variables", the panel it opened read
-   * "Tokens", and the advanced surface read "Variables" again — one product
-   * speaking two vocabularies for one domain.
+   * There is one basic and one advanced surface, and one vocabulary. The
+   * editor shell's nav entry, the workspace region it opens, the basic panel
+   * and this manager all say Token now; nothing in the product says Variable
+   * to a designer.
    */
   it('speaks the Token vocabulary, like the basic panel', async () => {
     await renderManager();

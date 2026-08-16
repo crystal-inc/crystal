@@ -78,7 +78,7 @@ describe('SidebarHomeView', () => {
   it('uses the Colors icon for the Variables action', async () => {
     await renderView();
 
-    const variables = screen.getByRole('button', { name: 'Variables' });
+    const variables = screen.getByRole('button', { name: 'Tokens' });
     const paths = variables.querySelectorAll('svg path');
 
     expect(paths).toHaveLength(1);
@@ -139,17 +139,17 @@ describe('SidebarHomeView', () => {
         .getAttribute('aria-pressed'),
     ).toBe('true');
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(
       screen
-        .getByRole('button', { name: 'Variables' })
+        .getByRole('button', { name: 'Tokens' })
         .getAttribute('aria-pressed'),
     ).toBe('true');
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(
       screen
-        .getByRole('button', { name: 'Variables' })
+        .getByRole('button', { name: 'Tokens' })
         .getAttribute('aria-pressed'),
     ).toBe('false');
 

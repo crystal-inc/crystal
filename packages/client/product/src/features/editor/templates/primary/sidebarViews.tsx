@@ -42,7 +42,7 @@ export const SIDEBAR_VIEWS = [
   { key: 'file', label: 'File', Icon: File, View: FileView },
   {
     key: 'variables',
-    label: 'Variables',
+    label: 'Tokens',
     Icon: Bookshelf,
     View: VariablesPanelView,
   },

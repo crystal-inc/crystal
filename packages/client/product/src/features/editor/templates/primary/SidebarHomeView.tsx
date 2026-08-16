@@ -60,7 +60,7 @@ export function SidebarHomeView() {
         >
           <button
             type='button'
-            aria-label='Variables'
+            aria-label='Tokens'
             aria-pressed={workSpace.open && workSpace.view.kind === 'variables'}
             className={ACTION_CONTROL_CLASS}
             style={{ width: CONTROL_HEIGHT, height: CONTROL_HEIGHT }}
