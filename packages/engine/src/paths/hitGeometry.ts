@@ -47,8 +47,18 @@ export function subPathsContainPoint(
 
 /**
  * One drawn or implied piece of a contour, as a cubic with ABSOLUTE controls.
- * `curved` is false when both controls sit on their own anchor, i.e. the piece
- * is a straight line and gets the cheaper, exactly-consistent line rule.
+ *
+ * `curved` is false when NEITHER anchor carries a handle — the piece is then a
+ * straight line and gets the cheaper line rule. A handle that happens to be the
+ * zero vector still counts as curved: the two answers agree, so paying for the
+ * general path is cheaper than checking.
+ *
+ * The eight coordinates travel loose rather than as a `Cubic` value on purpose.
+ * This walk runs per candidate per pointer move, and every hit test would
+ * otherwise allocate one short-lived object per segment for nothing — the
+ * numbers are read once, in order, by three call sites that never keep them.
+ *
+ * Return `true` to stop the walk.
  */
 type SegmentVisitor = (
   x0: number,
@@ -60,7 +70,7 @@ type SegmentVisitor = (
   x3: number,
   y3: number,
   curved: boolean,
-) => void;
+) => boolean | void;
 
 /**
  * Walk a subpath's segments. `closeIt` adds the segment from the last anchor
@@ -84,10 +94,10 @@ function forEachSegment(
     const outY = from.y + (from.handleOut?.y ?? 0);
     const inX = to.x + (to.handleIn?.x ?? 0);
     const inY = to.y + (to.handleIn?.y ?? 0);
-    const curved =
-      from.handleOut !== null ||
-      to.handleIn !== null;
-    visit(from.x, from.y, outX, outY, inX, inY, to.x, to.y, curved);
+    const curved = from.handleOut !== null || to.handleIn !== null;
+    if (visit(from.x, from.y, outX, outY, inX, inY, to.x, to.y, curved) === true) {
+      return;
+    }
   }
 }
 
@@ -273,8 +283,14 @@ function quadraticRootsInUnitInterval(
   }
   const discriminant = b * b - 4 * a * c;
   if (discriminant <= 0) return [];
+  // Citardauq rather than the schoolbook form: when `b² ≫ 4ac` the two roots
+  // are wildly different sizes, and `-b + √D` is then a subtraction of two
+  // near-equal numbers that throws away most of the small root's digits.
+  // Taking the sign of `b` keeps that subtraction out of the arithmetic and
+  // recovers the other root by the product of the roots, `c / a`.
   const root = Math.sqrt(discriminant);
-  return [(-b - root) / (2 * a), (-b + root) / (2 * a)].filter(inside);
+  const stable = -(b + Math.sign(b || 1) * root) / 2;
+  return [stable / a, stable === 0 ? 0 : c / stable].filter(inside);
 }
 
 /**
@@ -305,10 +321,9 @@ function withinStrokeBand(
       subPath,
       subPath.closed,
       (x0, y0, x1, y1, x2, y2, x3, y3, curved) => {
-        if (found) return;
         if (!curved) {
           found = distanceSquaredToSegment(point, x0, y0, x3, y3) <= limit;
-          return;
+          return found;
         }
         const steps = flatteningSteps(x0, y0, x1, y1, x2, y2, x3, y3, tolerance);
         let previousX = x0;
@@ -322,11 +337,12 @@ function withinStrokeBand(
             limit
           ) {
             found = true;
-            return;
+            return true;
           }
           previousX = nextX;
           previousY = nextY;
         }
+        return false;
       },
     );
     if (found) return true;
@@ -340,6 +356,12 @@ function withinStrokeBand(
  * A cubic stays within `(3/4)·M` of the straight line between its endpoints,
  * where `M` is the larger distance from a control point to the third-point of
  * that line, and subdividing into `n` equal pieces divides that bound by `n²`.
+ *
+ * The count is CAPPED at 256, so a curve whose control hull is more than ~4
+ * million times the tolerance is flattened more coarsely than asked. That
+ * ceiling is what stops a pathological authored path from spending unbounded
+ * time inside a pointer move; it costs accuracy only in the stroke band, where
+ * the tolerance is already a hundredth of the reach being measured.
  */
 function flatteningSteps(
   x0: number,

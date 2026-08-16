@@ -967,7 +967,13 @@ band its visible strokes paint OUTSIDE that contour:
   is exactly as clickable as an opaque one;
 - EFFECTS ARE NOT PART OF IT. `getNodeStrokeOutset` widens the region;
   `getEffectPadding` deliberately does not, so a shadow or a blur never makes an
-  element bigger to point at.
+  element bigger to point at;
+- a PER-SIDE stroke keeps its asymmetric reach. The band is one distance,
+  because a contour has no named sides — a star's arm is not a "top" — so the
+  distance is the widest side's, and the band is then confined to the contour
+  widened per side, in the node's own local space where "top" still means
+  something. A 20-unit top-only border is therefore grabbable 20 units above the
+  shape and nowhere else.
 
 `nodeShapeHit` returns `null` for a node that draws no contour of its own, and
 the caller keeps the box rule it always had: TEXT selects from anywhere in its
@@ -1071,7 +1077,9 @@ split at its y-extrema and the resulting monotone pieces are bisected, so the
 boundary is resolved to floating-point precision and no chord cuts a corner.
 Only the stroke band flattens, and to a tolerance derived from `outset` itself,
 so its error stays a fixed small fraction of the reach being measured instead of
-a fixed distance on the canvas.
+a fixed distance on the canvas. The subdivision count is capped, so a
+pathologically curved authored path is flattened more coarsely rather than
+spending unbounded time inside a pointer move.
 
 ## Snapping (`@repo/engine/snapping`)
 

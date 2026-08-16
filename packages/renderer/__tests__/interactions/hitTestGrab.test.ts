@@ -106,6 +106,28 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
     expect(hitTestGrab(graph, { x: 5, y: 5 }, vp1, spatialIndex, none)).toBeNull();
     expect(hitTestGrab(graph, { x: 95, y: 95 }, vp1, spatialIndex, none)).toBeNull();
   });
+
+  it('a turned element loses its padding along its own edges — until CRY-119', () => {
+    // KNOWN INTERIM STATE, pinned so it is a decision and not an accident. The
+    // padding is still an axis-aligned box, and it now only grants a hit OUTSIDE
+    // the element's whole reach. For a turned element that reach is its rotated
+    // bounding box, which swallows the padded ring along each drawn edge: a
+    // pointer two units off the edge of a 45° square grabs nothing, even though
+    // the same pointer beside an UNTURNED square grabs it. Converting the pad
+    // into a real distance to the contour is the next change, and it removes
+    // this line.
+    const { graph, spatialIndex } = turned(45, 100, 100);
+    // The square's upper-left edge runs through (14.64, 14.64) — the centre less
+    // the 50-unit apothem, along the up-left diagonal. Step two units out along
+    // that edge's normal, and two units in.
+    const edge = 50 - 50 * Math.SQRT1_2;
+    const justOff = edge - 2 * Math.SQRT1_2;
+    expect(hitTestGrab(graph, { x: justOff, y: justOff }, vp1, spatialIndex, none)).toBeNull();
+    // Just INSIDE the same edge still grabs it, so the edge itself is where the
+    // answer flips.
+    const justOn = edge + 2 * Math.SQRT1_2;
+    expect(hitTestGrab(graph, { x: justOn, y: justOn }, vp1, spatialIndex, none)).toBe('a');
+  });
 });
 
 describe('hitTestGrab — the NEAREST element wins where two paddings overlap', () => {
