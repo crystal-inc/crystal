@@ -434,6 +434,77 @@ describe('advanced Token manager — composite value editors', () => {
   });
 
   /**
+   * A composite colour part carries ALPHA — the registry's own Box Shadow
+   * default is `#00000040`. The field has to round-trip it: showing and writing
+   * back six-digit hex silently flattens every shadow to fully opaque the first
+   * time anyone touches its colour.
+   */
+  it('round-trips a composite colour part’s alpha', async () => {
+    const { user, doc } = await renderManager();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Add Box shadow token' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    const field = await compositeFields('boxShadow');
+
+    // The registry default is already translucent, so the control must SHOW the
+    // alpha rather than present an opaque value the user cannot get back.
+    expect((field('color') as HTMLInputElement).value).toBe('#00000040');
+
+    await user.click(within(dialog).getByLabelText('Name'));
+    await user.keyboard('shadow.card');
+    await user.clear(field('color'));
+    await user.type(field('color'), '#ff000080');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(readParts(doc, 'shadow.card')).toBeTruthy());
+    expect(readParts(doc, 'shadow.card')).toMatchObject({
+      color: '#ff000080',
+    });
+  });
+
+  /**
+   * §9: Box Shadow applies "all entries of a MULTI-SHADOW value". The registry
+   * declares its cardinality as `one-or-many`, so the editor grows and shrinks
+   * the list rather than the type name deciding it.
+   */
+  it('adds and removes multi-shadow entries', async () => {
+    const { user, doc } = await renderManager();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Add Box shadow token' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByLabelText('Name'));
+    await user.keyboard('shadow.stack');
+
+    await user.click(within(dialog).getByRole('button', { name: /Add entry/ }));
+    await user.click(within(dialog).getByRole('button', { name: /Add entry/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(readParts(doc, 'shadow.stack')).toBeTruthy());
+    const stacked = readParts(doc, 'shadow.stack');
+    expect(Array.isArray(stacked)).toBe(true);
+    expect(stacked).toHaveLength(3);
+
+    // Removing one leaves the rest — and dropping to a single entry stores the
+    // object form the value model uses for `one`.
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: await screen.findByRole('button', { name: /^stack/ }),
+    });
+    await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
+    const editDialog = await screen.findByRole('dialog');
+    await user.click(
+      within(editDialog).getByRole('button', { name: 'Remove entry 3' }),
+    );
+    await user.click(within(editDialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(readParts(doc, 'shadow.stack')).toHaveLength(2));
+  });
+
+  /**
    * The composite SMOKE §10.5/§9 asks for: author a COMPLETE Typography Token
    * on the advanced surface, then UPDATE it, and prove neither write loses a
    * part — optional parts and units included.
