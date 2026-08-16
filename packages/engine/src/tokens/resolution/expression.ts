@@ -5,7 +5,7 @@ import {
 } from '../source/hardenedParser';
 
 /**
- * Evaluate a math expression with variable references.
+ * Evaluate a math expression with Token references.
  *
  * - References: `{dot.path}` or `$dot.path` — resolved via `resolve` callback.
  * - Returns undefined on: empty input, syntax error, unresolved reference,
@@ -18,8 +18,9 @@ export function evaluateExpression(
   const trimmed = expr.trim();
   if (trimmed.length === 0) return undefined;
 
-  // Replace each reference with a unique identifier expr-eval treats as a
-  // variable. Track placeholder→value in a map.
+  // Replace each Token reference with a unique identifier expr-eval treats as
+  // one of ITS variables — `variables` below is expr-eval's evaluation scope,
+  // not this domain's word. Track placeholder→value in a map.
   const variables: Record<string, number> = {};
   let placeholderIdx = 0;
   const placeholderByPath = new Map<string, string>();
