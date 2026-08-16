@@ -40,6 +40,16 @@ const EMPTY_BUNDLE = createNativeSceneResourceBundle({
  */
 const CANDIDATE_ROOT_X = 10;
 
+/** Opens with the TrueType signature `0x00010000`, which is all the applier's check reads. */
+const REAL_FONT_BYTES = [0x00, 0x01, 0x00, 0x00, 0x11, 0x22];
+
+/**
+ * What the backend's layout adapter actually emits for every Inter face
+ * (`dev-design-layout.adapter.ts`): `[70, 48, weight / 100, italic ? 1 : 0]`, described there as
+ * "an immutable authority handle, not a font".
+ */
+const AUTHORITY_HANDLE_BYTES = [70, 48, 4, 0];
+
 function insertRoot(id: string) {
   return {
     kind: 'insertNode' as const,
@@ -418,7 +428,7 @@ describe('applyDraftCandidate', () => {
             family: 'Inter',
             weight: 400,
             style: 'normal',
-            bytes: [70, 48, 4, 0],
+            bytes: REAL_FONT_BYTES,
           },
         ],
         images: [
@@ -448,12 +458,104 @@ describe('applyDraftCandidate', () => {
         family: 'Inter',
         weight: 400,
         italic: false,
-        bytes: new Uint8Array([70, 48, 4, 0]),
+        bytes: new Uint8Array(REAL_FONT_BYTES),
       });
       expect(doc.getImage(imageId)).toEqual(new Uint8Array([137, 80, 78, 71]));
       // Registering two resources did not add two more entries: the registries are content-
       // addressed byte caches that sit outside undo scope, so the draft is still one Cmd+Z.
       expect(doc.undo.undoStackLength).toBe(1);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('refuses a bundle whose font bytes are not a font, registering nothing', async () => {
+    const doc = await openDoc();
+    try {
+      const page = doc.getPages()[0]!;
+      const imageId = 'a'.repeat(40);
+      const bundle = createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [
+          {
+            id: 'frontier-dev-inter-400-normal',
+            family: 'Inter',
+            weight: 400,
+            style: 'normal',
+            bytes: AUTHORITY_HANDLE_BYTES,
+          },
+        ],
+        images: [
+          {
+            id: imageId,
+            mimeType: 'image/png',
+            width: 1,
+            height: 1,
+            bytes: [137, 80, 78, 71],
+          },
+        ],
+        variableSets: [],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+      });
+
+      await expect(
+        applyDraftCandidate({
+          doc,
+          page,
+          candidate: candidate({ resources: bundle }),
+          placement: placementAt(0),
+        }),
+      ).rejects.toThrow(/bytes are not a font.*frontier-dev-inter-400-normal/);
+
+      // The registries are content-addressed and outside undo scope, so anything written before the
+      // refusal would survive every Cmd+Z the user has. Nothing is written.
+      expect(doc.getFont('frontier-dev-inter-400-normal')).toBeNull();
+      expect(doc.getImage(imageId)).toBeNull();
+      expect(doc.undo.undoStackLength).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('registers nothing when a synchronous placement refusal follows', async () => {
+    const doc = await openDoc();
+    try {
+      const page = doc.getPages()[0]!;
+      const bundle = createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [
+          {
+            id: 'draft-inter-400-normal',
+            family: 'Inter',
+            weight: 400,
+            style: 'normal',
+            bytes: REAL_FONT_BYTES,
+          },
+        ],
+        images: [],
+        variableSets: [],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+      });
+
+      // Same wound as the font check, one refusal later: a resource registered ahead of a throw is
+      // one the user can neither see nor undo.
+      await expect(
+        applyDraftCandidate({
+          doc,
+          page,
+          candidate: candidate({
+            resources: bundle,
+            rootIds: ['draft:root', 'draft:ghost'],
+          }),
+          placement: placementAt(0),
+        }),
+      ).rejects.toThrow(/does not create at the top level/);
+
+      expect(doc.getFont('draft-inter-400-normal')).toBeNull();
     } finally {
       await doc.destroy();
     }

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ZodError } from 'zod';
 import {
   createDraftGateway,
   type DraftTransportV1,
@@ -63,6 +64,10 @@ function stubTransport(script: () => AsyncGenerator<unknown>): {
   };
   return { transport, record };
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 async function collect(
   events: AsyncIterable<DraftViewEventV1>,
@@ -309,6 +314,52 @@ describe('draft gateway', () => {
     }
 
     expect(received.map((event) => event.kind)).toEqual(['planned']);
+  });
+
+  it('warns with the parse error when a known event kind arrives misshapen', async () => {
+    // `contract.ts` is a hand-maintained second opinion about the server's wire format, and this
+    // branch is the only place a drift between them shows up. The `ZodError` is the whole
+    // description of what moved; without it the duplication breaks silently rather than merely at
+    // runtime.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { transport } = stubTransport(async function* () {
+      yield { kind: 'section-complete' };
+    });
+
+    await collect(
+      createDraftGateway(transport).generate(
+        'a pricing page',
+        new AbortController().signal,
+      ),
+    );
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[1]).toBeInstanceOf(ZodError);
+  });
+
+  it('stays silent on every path a cancel takes', async () => {
+    // A cancelled run is not a failure, so none of the three abort paths — a rejected open, a
+    // mid-stream throw, a close that fails on the way out — may log one.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const aborted = new AbortController();
+    aborted.abort();
+    await collect(
+      createDraftGateway({
+        generate: () => Promise.reject(new Error('The operation was aborted')),
+      }).generate('a pricing page', aborted.signal),
+    );
+
+    const midStream = new AbortController();
+    const { transport } = stubTransport(async function* () {
+      yield PLANNED_ON_THE_WIRE;
+      midStream.abort();
+      throw new Error('The operation was aborted');
+    });
+    await collect(
+      createDraftGateway(transport).generate('a pricing page', midStream.signal),
+    );
+
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('skips an event kind it has never heard of', async () => {

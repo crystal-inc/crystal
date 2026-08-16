@@ -121,6 +121,61 @@ function shiftRootsTo(
 }
 
 /**
+ * The four-byte signatures a font file opens with: TrueType (`0x00010000`), CFF OpenType (`OTTO`),
+ * legacy Mac TrueType (`true`), a collection (`ttcf`), and the two WOFF wrappers.
+ */
+const FONT_SIGNATURES: readonly (readonly number[])[] = [
+  [0x00, 0x01, 0x00, 0x00],
+  [0x4f, 0x54, 0x54, 0x4f],
+  [0x74, 0x72, 0x75, 0x65],
+  [0x74, 0x74, 0x63, 0x66],
+  [0x77, 0x4f, 0x46, 0x46],
+  [0x77, 0x4f, 0x46, 0x32],
+];
+
+function looksLikeFont(bytes: readonly number[]): boolean {
+  return FONT_SIGNATURES.some((signature) =>
+    signature.every((byte, index) => bytes[index] === byte),
+  );
+}
+
+/**
+ * Refuse a candidate whose bundle carries bytes that cannot be a font.
+ *
+ * This is not defensive typing — it is a live wound. The backend's layout adapter emits Inter faces
+ * whose bytes are a FOUR-BYTE authority handle (`[70, 48, weight/100, italic]`, and its own comment
+ * says "not a font: the projector never reads them"). `doc.addFont` would put those under the Inter
+ * tuple, and `workspace-preview/generation/collectPreviewResources.ts` prefers an embedded document
+ * face over the resident one BY TUPLE — so ONE kept draft would make every later preview bake
+ * resolve Inter to garbage, for the whole page rather than the drafted part. A document that also
+ * holds a real embedded Inter loses preview generation outright, because `embeddedFontsByTuple`
+ * throws on two byte arrays for one tuple. And because resource registries are content-addressed
+ * and sit OUTSIDE `UndoManager` scope, `Cmd+Z` takes the nodes back and leaves the poison.
+ *
+ * REFUSE rather than skip, and the applier is what settles it: `validateImmutableContext` requires
+ * every font in the bundle to be present on the document with byte-identical content, so a skipped
+ * face fails the batch anyway — as `Immutable font "…" is missing or changed`, which points at the
+ * document instead of at the bundle that is actually wrong. Same outcome, worse sentence, and a
+ * write already made. Refusing here is the same answer said honestly, before anything is written.
+ */
+function assertInstallableFonts(
+  context: CandidateImmutableResourceContext,
+): void {
+  const unusable = context.resources.fonts.filter(
+    (font) => !looksLikeFont(font.bytes),
+  );
+  if (unusable.length === 0) return;
+  const ids = unusable.map((font) => font.id).join(', ');
+  console.warn(
+    'Draft candidate carried font resources that are not fonts; refusing rather than registering them',
+    ids,
+  );
+  throw new Error(
+    `Draft candidate carries font resources whose bytes are not a font: ${ids}`,
+  );
+}
+
+/**
  * Register the bundle's binary resources, which the candidate's nodes reference by id. This runs
  * BEFORE the apply because the applier's frozen-resource check reads them off the document and
  * refuses a reference it cannot resolve.
@@ -179,6 +234,15 @@ export async function applyDraftCandidate(input: {
     snapshot: input.candidate.snapshot,
     resources: input.candidate.resources,
   });
+  // EVERY synchronous refusal happens before the first write. The registries are content-addressed
+  // and outside undo scope, so a resource registered ahead of a throw is one the user can neither
+  // see nor take back.
+  assertInstallableFonts(resources);
+  const placed = shiftRootsTo(
+    operations,
+    input.candidate.rootIds,
+    input.placement.x,
+  );
   installBinaryResources(input.doc, resources);
   // ONE call, so the whole batch lands inside the executor's single labeled action and the user
   // takes the draft back with one Cmd+Z. Splitting it would give them a design that comes back in
@@ -186,11 +250,7 @@ export async function applyDraftCandidate(input: {
   const applied = await applyCandidateOperations({
     workspace: input.doc,
     page: input.page,
-    operations: shiftRootsTo(
-      operations,
-      input.candidate.rootIds,
-      input.placement.x,
-    ),
+    operations: placed,
     resources,
   });
   if (!applied.ok) {

@@ -69,15 +69,18 @@ async function* streamDraft(
   try {
     const stream = await transport.generate(prompt, signal);
     iterator = stream[Symbol.asyncIterator]();
-  } catch {
+  } catch (error) {
     // The abort case comes FIRST, because it is the likeliest one here: oRPC awaits the fetch before
     // it hands back an iterator, so a user who cancels between pressing generate and the first SSE
     // event — a long window on a generation this slow — rejects `transport.generate` rather than
     // interrupting the loop below. An already-aborted signal (React's StrictMode remount) lands here
-    // too. Neither is a failed draft, and saying so would be the surface inventing a problem.
+    // too. Neither is a failed draft, and saying so would be the surface inventing a problem — nor
+    // is it worth a warning, which is why the log sits below the check rather than above it.
     if (signal.aborted) return;
     // Everything else — a 403, a dead server — is the same fact as a stream that died: no draft. The
-    // reason is the operator's to read in the server log, not the user's to act on.
+    // user is told only that, because the reason is not theirs to act on; but it has to reach the
+    // console, or a whole vertical fails with no evidence anywhere that it ran.
+    console.warn('Live draft could not open its stream', error);
     yield FAILED;
     return;
   }
@@ -97,15 +100,24 @@ async function* streamDraft(
         // continuing would leave the surface waiting for a candidate it would no longer recognise if
         // it arrived.
         if (unknownEventKind(parsed.error)) continue;
+        // The `ZodError` is the ONLY description of what moved. `contract.ts` is a hand-maintained
+        // second opinion about the server's wire format, so this branch is exactly how that
+        // duplication is meant to be discovered — dropping the error would make it break silently
+        // instead of merely at runtime.
+        console.warn(
+          'Live draft received a known event whose shape it no longer recognises',
+          parsed.error,
+        );
         yield FAILED;
         return;
       }
       yield toDraftViewEvent(parsed.data);
     }
-  } catch {
+  } catch (error) {
     // An aborted request surfaces as a throw from the transport. The user cancelled; reporting that
     // back to them as a failed draft would be the surface inventing a problem.
     if (signal.aborted) return;
+    console.warn('Live draft stream ended in an error', error);
     yield FAILED;
   } finally {
     // Reached on abort, on an early return, and when the consumer abandons the generator at a
@@ -114,8 +126,13 @@ async function* streamDraft(
     // outcome this generator had already decided on.
     try {
       await iterator.return?.(undefined);
-    } catch {
-      /* the stream is being discarded; how badly it closes changes nothing */
+    } catch (error) {
+      // How badly the stream closes changes nothing the consumer can act on, so this is never
+      // rethrown — but on a run nobody cancelled it is still an anomaly, and the console is the
+      // only place it can be seen. A cancelled run closing roughly is ordinary and stays quiet.
+      if (!signal.aborted) {
+        console.warn('Live draft stream did not close cleanly', error);
+      }
     }
   }
 }

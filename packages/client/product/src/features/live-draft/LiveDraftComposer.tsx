@@ -78,6 +78,27 @@ function PlannedSections({
   );
 }
 
+/**
+ * The window between submitting and the plan arriving, which the planner's own deadline bounds at
+ * 120 seconds.
+ *
+ * Without this the surface says NOTHING for up to two minutes — an unchanged form, a disabled
+ * button, no canvas change — and a screen-reader user gets less than that, because the only live
+ * region on the surface is inside the section list that does not exist yet. Spec L4 requires this
+ * window to be covered by a truthful status.
+ *
+ * A statement about what is running, and deliberately not a spinner or a percentage: nothing here
+ * knows how far along the planner is, and the rest of this surface refuses to invent that.
+ * `role='status'` is an implicit polite live region, so it is announced when it appears.
+ */
+function PlanningStatus() {
+  return (
+    <p className='text-label text-foreground-muted' role='status'>
+      Planning your design…
+    </p>
+  );
+}
+
 function Outcome({ state }: Readonly<{ state: LiveDraftStateV1 }>) {
   if (state.kind === 'failed') {
     // Coloured, unlike the success line. On a surface whose whole premise is not overstating what
@@ -165,6 +186,7 @@ export function LiveDraftComposer({
             </button>
           ) : null}
         </div>
+        {drafting && state.slots.length === 0 ? <PlanningStatus /> : null}
         {drafting && state.slots.length > 0 ? (
           <PlannedSections slots={state.slots} />
         ) : null}
