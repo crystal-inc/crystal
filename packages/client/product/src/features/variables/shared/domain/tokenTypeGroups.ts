@@ -1,5 +1,6 @@
 import { TOKEN_DOMAIN, type TokenType } from '@repo/engine/tokens';
 import type { Variable } from '@repo/engine/variables';
+import { findTokenTypeSummary } from './tokenAuthoring';
 
 /** One concrete Token type as the Tokens surfaces name it. */
 export interface TokenTypeCatalogEntry {
@@ -45,11 +46,14 @@ export const TOKEN_TYPE_CATALOG: readonly TokenTypeCatalogEntry[] =
  */
 export const DEFAULT_CREATE_TOKEN_TYPE: TokenType = 'color';
 
-/** Registry label for a concrete Token type; falls back to the raw type. */
+/**
+ * Registry label for a concrete Token type; falls back to the raw type.
+ *
+ * Reads the ONE registry index (`tokenAuthoring`), so the catalog here and the
+ * authoring schema there can never answer for different sets of types.
+ */
 export function tokenTypeLabel(type: string): string {
-  return (
-    TOKEN_TYPE_CATALOG.find((entry) => entry.type === type)?.label ?? type
-  );
+  return findTokenTypeSummary(type)?.label ?? type;
 }
 
 /**

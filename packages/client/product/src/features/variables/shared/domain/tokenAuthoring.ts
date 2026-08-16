@@ -22,17 +22,47 @@ const SUMMARY_BY_TYPE: ReadonlyMap<TokenType, TokenTypeSummary> = new Map(
 );
 
 /**
+ * The registry summary for a type, or `undefined` when the registry has none.
+ *
+ * The lenient read, for DISPLAY: a stored record carrying an unregistered type
+ * is corrupt data, and a surface listing it should still be able to name it
+ * rather than take the list down.
+ */
+export function findTokenTypeSummary(
+  type: string,
+): TokenTypeSummary | undefined {
+  return SUMMARY_BY_TYPE.get(type as TokenType);
+}
+
+/**
  * The registry summary for a concrete Token type.
  *
- * The registry is exhaustive over `TokenType` (pinned at compile time in the
- * engine), so a lookup for a well-formed type always hits. A record carrying an
- * unregistered type is corrupt data rather than a case to render, so this
- * throws instead of inventing an authoring shape for it.
+ * The strict read, for AUTHORING. The registry is exhaustive over `TokenType`
+ * (pinned at compile time in the engine), so a lookup for a well-formed type
+ * always hits — and an authoring surface has nothing honest to render for a
+ * type the registry never declared, so this throws rather than invent a shape.
  */
 export function tokenTypeSummary(type: TokenType): TokenTypeSummary {
-  const summary = SUMMARY_BY_TYPE.get(type);
+  const summary = findTokenTypeSummary(type);
   if (!summary) throw new Error(`Unregistered Token type: ${String(type)}`);
   return summary;
+}
+
+/** One composite entry: a registry field key → its authored source. */
+export type CompositeEntry = Readonly<Record<string, string>>;
+
+/**
+ * A composite Token's value as the editors read it.
+ *
+ * Either a whole-composite `{reference}` or the parts — and every PART is a
+ * source string whatever its declared type, which is what lets one editor serve
+ * Typography, Border and Box Shadow. The engine's per-type `parts` shapes are
+ * this record narrowed per type.
+ */
+export interface CompositeValue {
+  readonly type: TokenType;
+  readonly source?: string;
+  readonly parts?: CompositeEntry | readonly CompositeEntry[];
 }
 
 /** The composite field schema of a composite Token type, in registry order. */
@@ -65,6 +95,13 @@ export type CompositeFieldControl =
  * A field declaring `options` is enumerated regardless of its type: that is the
  * narrower statement, and it is how Box Shadow's `type`/`blendMode` and
  * Border's `style` restrict an otherwise free `string`.
+ *
+ * Enumerated options come from the REGISTRY rather than from a product list,
+ * and that is load-bearing beyond tidiness. `textCase` / `textDecoration` speak
+ * the engine text schema's vocabulary (`upper`, `strike`, `underline-strike`),
+ * which the renderer's painter matches exactly; a product-side list that drifted
+ * to CSS spellings (`uppercase`, `strikethrough`) would resolve through
+ * writeBack untranslated and the painter would silently skip the transform.
  */
 export function compositeFieldControl(
   field: TokenCompositeField,

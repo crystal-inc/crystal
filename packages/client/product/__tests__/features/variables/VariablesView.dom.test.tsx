@@ -37,11 +37,11 @@ function seedSet(doc: WorkspaceDoc) {
 
 function renderView() {
   const onClose = vi.fn();
-  const onPopOut = vi.fn();
+  const onOpenAdvanced = vi.fn();
   return renderWithDoc(
-    <VariablesView onClose={onClose} onPopOut={onPopOut} />,
+    <VariablesView onClose={onClose} onOpenAdvanced={onOpenAdvanced} />,
     { setup: seedSet },
-  ).then((handle) => ({ ...handle, onClose, onPopOut }));
+  ).then((handle) => ({ ...handle, onClose, onOpenAdvanced }));
 }
 
 /**
@@ -119,14 +119,14 @@ describe('Tokens panel — chrome + beside-panel edit popup', () => {
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('✕ calls onClose; ⤢ calls onPopOut', async () => {
-    const { user, onClose, onPopOut } = await renderView();
+  it('✕ calls onClose; ⤢ calls onOpenAdvanced', async () => {
+    const { user, onClose, onOpenAdvanced } = await renderView();
 
     expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Open in manager' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Open in manager' }));
-    expect(onPopOut).toHaveBeenCalledTimes(1);
+    expect(onOpenAdvanced).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);

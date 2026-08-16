@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useDeferredValue,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import type { ImportReport } from '@repo/engine/variables';
 import {
   useVariableActions,
@@ -24,26 +18,20 @@ import {
   type VariablesWorkbenchTab,
 } from './VariablesWorkbenchHeader';
 
-type VariablesWorkbenchVariant = 'dialog' | 'space';
-
-const VARIABLES_SURFACE_BACKGROUND = {
-  dialog: 'var(--white)',
-  space: 'var(--app-surface-bg)',
-} as const satisfies Record<VariablesWorkbenchVariant, string>;
-
-interface VariablesWorkbenchProps {
-  variant: VariablesWorkbenchVariant;
-  toolbarEnd?: ReactNode;
-}
+/** The one opaque surface the docked workbench paints on. */
+const WORKBENCH_BACKGROUND = 'var(--app-surface-bg)';
 
 /**
- * The full variables editing surface shared by the floating manager and the
- * docked workspace. Hosts own only their shell-specific chrome.
+ * The advanced Token manager: the DOCKED workbench §10.5 keeps.
+ *
+ * It is hosted exactly one way, so it takes no props. It used to be hosted two
+ * ways — docked, and inside a floating draggable Dialog — behind a `variant`
+ * seam and a `toolbarEnd` slot each host filled with its own chrome. Removing
+ * the floating host without removing that seam would have left a callerless
+ * `'dialog'` configuration reading as supported, which is exactly the
+ * "partially independent implementation" §10.5 removes.
  */
-export function VariablesWorkbench({
-  variant,
-  toolbarEnd,
-}: VariablesWorkbenchProps) {
+export function VariablesWorkbench() {
   const doc = useWorkspaceDoc();
   const [activeSetId, setActiveSetId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -123,17 +111,16 @@ export function VariablesWorkbench({
       actions.editingSetId !== null);
   const modalSetId =
     actions.editingVariableId !== null ? actions.editingSetId : activeSetId;
-  const surfaceBackground = VARIABLES_SURFACE_BACKGROUND[variant];
-
-  const content = (
-    <>
+  return (
+    <div
+      className='flex min-h-0 flex-1 flex-col'
+      style={{ background: WORKBENCH_BACKGROUND }}
+    >
       <VariablesWorkbenchHeader
         doc={doc}
         activeSetId={activeSetId}
         activeTab={activeTab}
-        draggable={variant === 'dialog'}
-        surfaceBackground={surfaceBackground}
-        trailingActions={toolbarEnd}
+        surfaceBackground={WORKBENCH_BACKGROUND}
         onActiveTabChange={setActiveTab}
         onBulkRemap={() => setShowBulkRemap(true)}
         onImportReport={setImportReport}
@@ -148,7 +135,7 @@ export function VariablesWorkbench({
 
         <div
           className='flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[var(--panel-separator)]'
-          style={{ background: surfaceBackground }}
+          style={{ background: WORKBENCH_BACKGROUND }}
         >
           {activeTab === 'list' ? (
             <>
@@ -222,17 +209,6 @@ export function VariablesWorkbench({
       />
 
       {actions.confirmDialog}
-    </>
-  );
-
-  if (variant === 'dialog') return content;
-
-  return (
-    <div
-      className='flex min-h-0 flex-1 flex-col'
-      style={{ background: surfaceBackground }}
-    >
-      {content}
     </div>
   );
 }

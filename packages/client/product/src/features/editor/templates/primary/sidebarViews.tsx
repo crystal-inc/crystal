@@ -19,20 +19,15 @@ function FileView() {
 /** Tokens view — the basic left panel, plus its route to the advanced one. */
 function VariablesPanelView() {
   const { setView } = usePrimaryNav();
-  const workSpace = useWorkSpace();
-  // §10.5 keeps ONE advanced surface, and it is the docked workbench — so this
-  // control opens THAT rather than a second, floating copy of it. It states an
-  // outcome, so it is idempotent: `showVariables` is a toggle, which is right
-  // for the workspace-actions button that owns it and wrong here.
-  const managerShowing = workSpace.open && workSpace.view.kind === 'variables';
+  const { ensureVariables } = useWorkSpace();
 
+  // §10.5 keeps ONE advanced surface, and it is the docked workbench — so this
+  // control opens THAT rather than a second, floating copy of it.
   return (
     <div className='flex-1 min-h-0 overflow-y-auto'>
       <VariablesView
         onClose={() => setView('file')}
-        onPopOut={() => {
-          if (!managerShowing) workSpace.showVariables();
-        }}
+        onOpenAdvanced={ensureVariables}
       />
     </div>
   );

@@ -78,6 +78,16 @@ export function CompositeFieldInput({
           </VariableSelect>
         ) : control.kind === 'color' ? (
           <ColorFieldInput id={id} source={source} onChange={onChange} />
+        ) : control.kind === 'toggle' ? (
+          <input
+            id={id}
+            type='checkbox'
+            className='accent-[var(--foreground)]'
+            checked={source === 'true'}
+            onChange={(event) =>
+              onChange(event.target.checked ? 'true' : 'false')
+            }
+          />
         ) : (
           <VariableInput
             id={id}

@@ -1,22 +1,14 @@
 import { useState } from 'react';
-import type { TokenCompositeField, TokenType } from '@repo/engine/tokens';
+import type { TokenCompositeField } from '@repo/engine/tokens';
 import { ChevronDown, ChevronRight, Plus, Trash2 } from '@repo/ui-kit/icons';
 import {
   compositeCardinality,
   compositeFieldsOf,
   defaultCompositeFieldSource,
+  type CompositeEntry,
+  type CompositeValue,
 } from '../../domain/tokenAuthoring';
 import { CompositeFieldInput } from './CompositeFieldInput';
-
-/** One composite entry: a registry field key → its authored source. */
-export type CompositeEntry = Readonly<Record<string, string>>;
-
-export interface CompositeValue {
-  readonly type: TokenType;
-  /** A whole-composite reference — the value is one `{path}`, not parts. */
-  readonly source?: string;
-  readonly parts?: CompositeEntry | readonly CompositeEntry[];
-}
 
 interface CompositeValueInputProps {
   value: CompositeValue;

@@ -3,14 +3,16 @@ import type {
   AnyVariableValue,
   PrimitiveVariableValue,
 } from '@repo/engine/variables';
-import { tokenTypeSummary } from '../domain/tokenAuthoring';
+import {
+  tokenTypeSummary,
+  type CompositeValue,
+} from '../domain/tokenAuthoring';
 import {
   ColorValueInput,
   TextValueInput,
   BooleanValueInput,
   SelectValueInput,
   CompositeValueInput,
-  type CompositeValue,
 } from './value-inputs';
 
 interface Props {

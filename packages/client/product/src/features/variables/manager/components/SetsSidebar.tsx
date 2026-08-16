@@ -1,14 +1,10 @@
 import { useMemo } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Plus } from '@repo/ui-kit/icons';
-import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
-import {
-  useVariableSets,
-  useVariableActions,
-} from '@/features/editor/core/variables';
+import { useVariableSets } from '@/features/editor/core/variables';
 import { TokenSetList } from '../../shared/components/TokenSetList';
+import { TokenSetRowMenu } from '../../shared/components/TokenSetRowMenu';
 import { useCreateTokenSet } from '../../shared/hooks';
-import { runNotifiedActionForValue } from '@/shared/runNotifiedAction';
 
 interface SetsSidebarProps {
   activeSetId: string | null;
@@ -23,13 +19,12 @@ export function SetsSidebar({
   searchMatches,
 }: SetsSidebarProps) {
   const sets = useVariableSets();
-  const { duplicateVariableSet } = useVariableActions();
   const createSet = useCreateTokenSet(onActiveSetChange);
 
-  // The list itself — cascade order, folder tree, drag reorder, selection,
-  // rename and the status control — is shared with the basic panel, so the two
-  // surfaces cannot render the same document two ways. Only this sidebar's
-  // chrome and its row-menu contents are local.
+  // The list — cascade order, folder tree, drag reorder, selection, rename and
+  // the status control — and the row's menu are both shared with the basic
+  // panel, so the two surfaces cannot render the same document, or offer
+  // different commands over it, two ways. Only this sidebar's chrome is local.
   const visibleSetIds = useMemo(
     () => (searchMatches ? new Set(searchMatches.keys()) : undefined),
     [searchMatches],
@@ -41,16 +36,6 @@ export function SetsSidebar({
     const firstId = sets.keys().next().value;
     if (firstId) onActiveSetChange(firstId);
   });
-
-  // The copy itself is assembled by the canonical `duplicateTokenSet` command
-  // (§10.4), never here: a Token's id is live document state, so an inline
-  // `structuredClone` produces records the Store refuses.
-  async function handleDuplicate(setId: string) {
-    const result = await runNotifiedActionForValue('duplicate Token Set', () =>
-      duplicateVariableSet(setId),
-    );
-    if (result.ok) onActiveSetChange(result.value);
-  }
 
   return (
     <div
@@ -88,19 +73,13 @@ export function SetsSidebar({
           // inside another one's trigger is read as a submenu and never opens,
           // which would make the status control's own "Reference only" entry
           // unreachable here.
-          renderRowMenu={(
-            { setId, setCount, startRename, deleteSet },
-            nameButton,
-          ) => (
-            <RenameDuplicateDeleteMenu
-              className='flex flex-1 min-w-0'
-              onRename={startRename}
-              onDuplicate={() => void handleDuplicate(setId)}
-              onDelete={() => void deleteSet()}
-              disableDelete={setCount <= 1}
+          renderRowMenu={(context, nameButton) => (
+            <TokenSetRowMenu
+              context={context}
+              onDuplicated={onActiveSetChange}
             >
               {nameButton}
-            </RenameDuplicateDeleteMenu>
+            </TokenSetRowMenu>
           )}
         />
       </div>
