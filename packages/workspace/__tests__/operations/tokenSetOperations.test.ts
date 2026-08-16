@@ -10,7 +10,10 @@ import { describe, expect, it } from 'vitest';
 import { parseVariableId, type Variable } from '@repo/engine/variables';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
-import { duplicateTokenSet } from '../../src/operations/tokenSets';
+import {
+  duplicateTokenSet,
+  setManualTokenSetStatus,
+} from '../../src/operations/tokenSets';
 
 const brand: Variable = {
   name: 'color.brand',
@@ -213,6 +216,81 @@ describe('duplicateTokenSet', () => {
     } finally {
       await peer.destroy();
       await local.destroy();
+    }
+  });
+
+  /**
+   * Duplicating a Set must not disturb the Theme selection.
+   *
+   * Clearing active Themes is correct for a MANUAL status change — the point of
+   * one is that the document stops deriving statuses from a Theme. A duplicate
+   * is not that: it creates a Set nobody has selected into any Theme, so the
+   * user's Theme context has to survive it untouched.
+   */
+  it('keeps the active Theme when a Set is duplicated', async () => {
+    const doc = await seededDoc('duplicate-set-keeps-theme');
+    try {
+      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.themeStore.createTheme({
+        id: 'dark',
+        name: 'Dark',
+        groupId: 'scheme',
+        sets: [{ setId: 'core', status: 'enabled' }],
+      });
+      doc.themeStore.selectTheme('scheme', 'dark');
+      expect(doc.themeStore.getActiveThemes()).toEqual(
+        new Map([['scheme', 'dark']]),
+      );
+
+      const outcome = await new WorkspaceActionRunner(doc).run(
+        'Duplicate Token Set',
+        (mutation) => duplicateTokenSet(doc, mutation, 'core'),
+      );
+      if (!outcome.ok) throw outcome.error.cause;
+      if (!outcome.value.ok) throw new Error(`refused: ${outcome.value.reason}`);
+
+      expect(doc.themeStore.getActiveThemes()).toEqual(
+        new Map([['scheme', 'dark']]),
+      );
+      // The Theme still decides which Sets the document reads, and it never
+      // mentioned the copy — so the copy is inert until someone adds it.
+      expect(doc.variableStore.getSetStatus('core')).toBe('enabled');
+      expect(doc.variableStore.getSetStatus(outcome.value.setId)).toBe(
+        'disabled',
+      );
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  /**
+   * The other half of the same rule: a MANUAL status change still clears the
+   * active Themes. Fixing the duplicate must not disarm the path the clearing
+   * exists for.
+   */
+  it('still clears the active Theme when a status is set by hand', async () => {
+    const doc = await seededDoc('manual-status-still-clears');
+    try {
+      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.themeStore.createTheme({
+        id: 'dark',
+        name: 'Dark',
+        groupId: 'scheme',
+        sets: [{ setId: 'core', status: 'enabled' }],
+      });
+      doc.themeStore.selectTheme('scheme', 'dark');
+
+      const outcome = await new WorkspaceActionRunner(doc).run(
+        'Set manual status',
+        (mutation) =>
+          setManualTokenSetStatus(doc, mutation, 'core', 'reference-only'),
+      );
+      if (!outcome.ok) throw outcome.error.cause;
+
+      expect(doc.themeStore.getActiveThemes()).toEqual(new Map());
+      expect(doc.variableStore.getSetStatus('core')).toBe('source');
+    } finally {
+      await doc.destroy();
     }
   });
 

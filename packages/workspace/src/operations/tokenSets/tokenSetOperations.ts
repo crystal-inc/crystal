@@ -95,16 +95,27 @@ export function duplicateTokenSet(
     variables[id] = { ...token, id, setId: copyId, path, name: path };
   });
 
-  const created = store.addSet({
-    id: copyId,
-    name: unusedSetName(store, source.name),
-    variables,
-  });
+  // The status is SEEDED as part of creating the copy, not asserted afterwards.
+  // `setSetStatus` clears every active Theme — correct for a manual status
+  // change, which is precisely the act of saying the document no longer derives
+  // statuses from a Theme, and wrong for a duplicate, which is neither that nor
+  // a Theme selection. Duplicating a Set used to wipe the user's whole Theme
+  // context on the way past.
+  //
+  // The MANUAL status is what carries, not the effective one: an active Theme
+  // grants status per Set, and the copy is in no Theme, so under one it reads
+  // as `disabled` until somebody adds it — its own fallback only decides what
+  // happens once no Theme is active.
+  const created = store.addSet(
+    {
+      id: copyId,
+      name: unusedSetName(store, source.name),
+      variables,
+    },
+    { status: store.getManualSetStatus(setId) },
+  );
   if (!created.ok) return { ok: false, reason: 'CopyRefused', cause: created };
 
-  // The MANUAL status, not the effective one: an active Theme grants status
-  // per Set, and the copy is in no Theme, so its own fallback is what carries.
-  store.setSetStatus(copyId, store.getManualSetStatus(setId));
   propagateAllValueSources(doc, mutation);
   return { ok: true, setId: copyId };
 }
