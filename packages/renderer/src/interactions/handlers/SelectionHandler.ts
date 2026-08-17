@@ -270,8 +270,8 @@ export class SelectionHandler extends BaseInputHandler {
     }>('containerLabels');
     const labelHitId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
 
-    // 2. Body grab resolver (world-space, deepest visible). Every element's hit
-    //    region is widened by GRAB_HIT_PADDING so anything is easy to grab; the
+    // 2. Body grab resolver (world-space, deepest visible). Every element is
+    //    grabbable from within GRAB_HIT_PADDING of the shape it draws; the
     //    current selection is passed so an already-selected slice is grabbable
     //    from its interior instead of falling through to the node underneath.
     const graph = this.context.state.getGraph();

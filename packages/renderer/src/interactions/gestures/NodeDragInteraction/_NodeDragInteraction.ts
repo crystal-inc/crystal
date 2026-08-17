@@ -207,7 +207,8 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     const viewport = this.context.state.getViewport();
     // Body grab resolver: a selected slice is grabbable from its interior and
-    // every element's hit region is widened by GRAB_HIT_PADDING.
+    // every element is grabbable from within GRAB_HIT_PADDING of the shape it
+    // draws.
     const selectedIds = selectedNodeIds(state.getSelection());
     const rawHitId = hitTestGrab(
       graph,
@@ -987,8 +988,8 @@ export class NodeDragInteraction implements CanvasInteraction {
     // no press on a selected element resolves to something else. The interior of
     // a selected element is normally claimed before this by `SelectionHandler`'s
     // selection-box grab; what still arrives here is the reach OUTSIDE the drawn
-    // box that `hitTestGrab` covers — the grab padding, and the stroke or effect
-    // spill a node's visual bounds carry past its transform box.
+    // shape that `hitTestGrab` forgives — the grab allowance, and the band a
+    // visible stroke paints past the transform box.
     const nodeId: string | null = selectedIds.has(rawHitId)
       ? rawHitId
       : findClickTarget(graph, rawHitId, selectedIds);
