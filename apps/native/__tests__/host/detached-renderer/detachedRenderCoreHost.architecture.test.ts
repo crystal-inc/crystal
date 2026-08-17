@@ -56,7 +56,7 @@ describe('native detached render-core architecture', () => {
     expect(lib).toContain('tauri::RunEvent::Exit');
   });
 
-  it('uses the one renderer-private decoder/compositor and the async export channel', () => {
+  it('uses the one renderer-private decoder/compositor and its own export transport', () => {
     const adapter = read(
       'apps/native/src/host/detached-renderer/createDetachedRenderCoreHost.native.ts',
     );
@@ -69,7 +69,11 @@ describe('native detached render-core architecture', () => {
         "from '@repo/renderer/render-core/browserCandidateRuntime'",
       );
     }
-    expect(adapter).toContain('createAsyncRenderCoreExportChannel');
+    // The surviving rule: the detached NATIVE adapter must not reach the
+    // synchronous wasm-bound factory. It builds its channel from its own
+    // session-scoped `ExportTransport` instead.
+    expect(adapter).toContain('createExportChannel(');
+    expect(adapter).toContain('ExportTransport');
     expect(adapter).not.toContain('createRenderCoreExportChannel(');
     expect(adapter).not.toMatch(
       /parsePngDimensions|parseJpegDimensions|rectanglesOverlap/,
