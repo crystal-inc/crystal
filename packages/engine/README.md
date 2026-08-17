@@ -972,8 +972,10 @@ band its visible strokes paint OUTSIDE that contour:
   so the credit is the widest side's, and the answer is then FLOORED by the
   distance to the contour's box widened per side, in the node's own local space
   where "top" still means something. A 20-unit top-only border is therefore
-  grabbable 20 units above the shape and nowhere else: below it the floor is the
-  binding term and the distance reported is the honest one.
+  grabbable 20 units above the shape and nowhere else. Both terms are lower
+  bounds, so their maximum is exact where the contour fills its own box — a
+  rectangle, the only shape the product gives a per-side border — and generous
+  where it does not.
 
 `nodeShapeDistance` returns `null` for a node that draws no contour of its own,
 and the caller keeps the box rule it always had: TEXT selects from anywhere in
@@ -1115,7 +1117,8 @@ time inside a pointer move.
 where it was: anything farther may be reported as `Infinity` rather than
 measured, whole segments are skipped by their own boxes, and with no stroke and
 no reach to give nothing outside the outline can qualify, so the walk is skipped
-entirely.
+entirely. Every caller on a pointer path passes one; omitting it asks for the
+most precise answer and is therefore the most expensive.
 
 ## Snapping (`@repo/engine/snapping`)
 

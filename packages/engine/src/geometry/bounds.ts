@@ -113,12 +113,12 @@ export function getNodeStrokeOutsetPerSide(node: BaseNode): SideValues<number> {
  * The maximum number of world-units a node's strokes extend OUTSIDE its
  * transform bounding box — the scalar reduction of {@link getNodeStrokeOutsetPerSide}
  * (the widest side). Consumers that widen something UNIFORMLY read this — the
- * spatial index, snapping, and the band `nodeShapeHit` measures around a contour
- * (a contour has no named sides, so there is no per-side answer to give it).
- * Consumers that widen a BOX read the per-side version instead, so a per-side
- * border isn't over-extended: selection bounds do, and `nodeShapeHit` also
- * confines its band to the per-side box for the same reason. Returns the max
- * across all visible strokes. 0 if no strokes.
+ * spatial index, snapping, and the stroke `nodeShapeDistance` credits around a
+ * contour (a contour has no named sides, so there is no per-side answer to give
+ * it). Consumers that widen a BOX read the per-side version instead, so a
+ * per-side border isn't over-extended: selection bounds do, and
+ * `nodeShapeDistance` also floors its answer at the per-side box for the same
+ * reason. Returns the max across all visible strokes. 0 if no strokes.
  */
 export function getNodeStrokeOutset(node: BaseNode): number {
   const e = getNodeStrokeOutsetPerSide(node);

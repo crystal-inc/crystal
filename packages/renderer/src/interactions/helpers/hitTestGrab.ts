@@ -56,15 +56,18 @@ export function hitTestGrab(
 ): string | null {
   const pad = screenDistanceToWorld(GRAB_HIT_PADDING, viewport);
   const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
-  // Widen the candidate pre-filter by the grab allowance: a point up to `pad`
-  // world units OUTSIDE a node's AABB must still list it as a candidate, or the
-  // distance below never gets the chance to forgive it.
+  // Widen the candidate pre-filter by the WIDEST allowance any node can be
+  // granted: a point that far OUTSIDE a node's AABB must still list it as a
+  // candidate, or the distance below never gets the chance to forgive it. A
+  // slice's band is its own and is wider than the body allowance, so sizing
+  // this by the body allowance alone would quietly clip the outer edge of it.
+  const window = Math.max(pad, sliceTolerance);
   const candidateIds = new Set(
     spatialIndex.search({
-      x: worldPoint.x - pad,
-      y: worldPoint.y - pad,
-      width: pad * 2,
-      height: pad * 2,
+      x: worldPoint.x - window,
+      y: worldPoint.y - window,
+      width: window * 2,
+      height: window * 2,
     }),
   );
 
