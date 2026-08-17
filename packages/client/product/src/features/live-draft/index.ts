@@ -2,7 +2,7 @@ export {
   applyDraftCandidate,
   type DraftFontSourceV1,
 } from './applyDraftCandidate';
-export { LiveDraftComposer } from './LiveDraftComposer';
+export { LiveDraftStatus } from './LiveDraftStatus';
 export { liveDraftDependencies } from './liveDraftDependencies';
 export { createDraftGateway } from './draftGateway';
 export {

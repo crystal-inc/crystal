@@ -35,6 +35,10 @@ export const forbiddenMarkers = [
   "Frontier blinded evaluator",
   "__ASSISTED_DRAFT_ATTENDED_SURFACE_DEV_V1__",
   "__FRONTIER_DEV_PROMPT_TO_DESIGN_V1__",
+  // The live-draft status in the AI panel. The draft route answers 403 outside
+  // development, so the surface must not reach a shipped build.
+  "Planning your design",
+  "Draft progress",
   "Refresh E2E editor probe",
   "Apply E2E viewport",
   "E2E pending clipboard precondition",
