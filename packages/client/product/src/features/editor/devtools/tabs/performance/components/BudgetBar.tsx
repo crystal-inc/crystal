@@ -7,49 +7,88 @@ const BUDGET_COLORS = {
   gap: '#34495e',
 } as const;
 
-/** The frame-budget stacked bar: wasm / ts / browser-gap, normalized to `dt`. */
+/** What `dt` describes, spelled out — it is not the same thing on both hosts. */
+function intervalLabel(split: FrameBudgetSplit): string {
+  return split.intervalMeaning === 'commit-cadence' ? 'commit cadence' : 'paint interval';
+}
+
+/**
+ * The frame-budget stacked bar: wasm / ts / browser-gap, normalized to `dt`.
+ *
+ * Where the host does not measure the renderer, its segment is ABSENT rather
+ * than zero-width — a zero-width red segment and a renderer that costs nothing
+ * look identical, and only one of them is true.
+ */
 export function BudgetBar({ label, split }: { label: string; split: FrameBudgetSplit }) {
-  const total = split.dtMs > 0 ? split.dtMs : split.wasmRenderMs + split.tsEngineMs + split.browserGapMs;
+  const measured = split.wasmRenderMs !== null;
+  const total =
+    split.dtMs > 0 ? split.dtMs : (split.wasmRenderMs ?? 0) + split.tsEngineMs + split.browserGapMs;
   const pct = (ms: number): number => (total > 0 ? (ms / total) * 100 : 0);
   return (
     <div className="mb-1 flex items-center gap-2">
       <span className="w-14 shrink-0 text-foreground-muted">{label}</span>
       <div className="flex h-3 flex-1 overflow-hidden rounded bg-black/20">
-        <div
-          title={`wasm-render ${split.wasmRenderMs.toFixed(2)}ms`}
-          style={{ width: `${pct(split.wasmRenderMs)}%`, backgroundColor: BUDGET_COLORS.wasm }}
-        />
+        {measured && (
+          <div
+            title={`wasm-render ${split.wasmRenderMs!.toFixed(2)}ms`}
+            style={{ width: `${pct(split.wasmRenderMs!)}%`, backgroundColor: BUDGET_COLORS.wasm }}
+          />
+        )}
         <div
           title={`ts-engine ${split.tsEngineMs.toFixed(2)}ms`}
           style={{ width: `${pct(split.tsEngineMs)}%`, backgroundColor: BUDGET_COLORS.ts }}
         />
         <div
-          title={`browser/gap ${split.browserGapMs.toFixed(2)}ms`}
+          title={
+            measured
+              ? `browser/gap ${split.browserGapMs.toFixed(2)}ms`
+              : `unattributed ${split.browserGapMs.toFixed(2)}ms — includes the renderer, which this host does not measure`
+          }
           style={{ width: `${pct(split.browserGapMs)}%`, backgroundColor: BUDGET_COLORS.gap }}
         />
       </div>
-      <span className="w-12 shrink-0 text-right tabular-nums text-foreground-muted">
+      <span
+        className="w-12 shrink-0 text-right tabular-nums text-foreground-muted"
+        title={intervalLabel(split)}
+      >
         {total.toFixed(1)}
       </span>
     </div>
   );
 }
 
-/** A legend for the budget bar's three buckets with their current-frame ms. */
+/** A legend for the budget bar's buckets with their current-frame ms. */
 export function BudgetLegend({ split }: { split: FrameBudgetSplit }) {
+  const measured = split.wasmRenderMs !== null;
   const rows = [
-    { label: 'wasm-render', color: BUDGET_COLORS.wasm, ms: split.wasmRenderMs },
-    { label: 'ts-engine', color: BUDGET_COLORS.ts, ms: split.tsEngineMs },
-    { label: 'browser/gap', color: BUDGET_COLORS.gap, ms: split.browserGapMs },
+    {
+      label: 'wasm-render',
+      color: BUDGET_COLORS.wasm,
+      value: measured ? `${split.wasmRenderMs!.toFixed(1)}ms` : 'not measured on this host',
+    },
+    { label: 'ts-engine', color: BUDGET_COLORS.ts, value: `${split.tsEngineMs.toFixed(1)}ms` },
+    {
+      label: measured ? 'browser/gap' : 'unattributed',
+      color: BUDGET_COLORS.gap,
+      value: `${split.browserGapMs.toFixed(1)}ms`,
+    },
   ];
   return (
-    <ul className="mt-1 flex gap-3 text-caption text-foreground-muted">
-      {rows.map((r) => (
-        <li key={r.label} className="flex items-center gap-1">
-          <span className="inline-block h-2 w-2 rounded-sm" style={{ backgroundColor: r.color }} />
-          {r.label} {r.ms.toFixed(1)}ms
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="mt-1 flex gap-3 text-caption text-foreground-muted">
+        {rows.map((r) => (
+          <li key={r.label} className="flex items-center gap-1">
+            <span className="inline-block h-2 w-2 rounded-sm" style={{ backgroundColor: r.color }} />
+            {r.label} {r.value}
+          </li>
+        ))}
+      </ul>
+      <div className="text-caption text-foreground-muted">
+        bar total = {intervalLabel(split)}
+        {split.intervalMeaning === 'commit-cadence'
+          ? ' — how often this shell ships a frame, NOT the rate the canvas presents at'
+          : ''}
+      </div>
+    </>
   );
 }

@@ -1,11 +1,19 @@
 import { RenderScheduler } from '../../core/RenderScheduler';
 import type { FrameMetricsSnapshot } from '../readback/FrameMetricsSnapshot';
-import { ZERO_TS_ENGINE_TIMING, type FrameMetricsSink, type TsEngineTiming } from '../readback/renderCoreFrameMetrics';
+import {
+  ZERO_TS_ENGINE_COUNTERS,
+  ZERO_TS_ENGINE_TIMING,
+  type FrameMetricsCapabilities,
+  type FrameMetricsSink,
+  type TsEngineCounters,
+  type TsEngineTiming,
+} from '../readback/renderCoreFrameMetrics';
 
 export interface RenderCoreFrameResult {
   rendered: boolean;
   partial: boolean;
   tsEngine?: TsEngineTiming;
+  tsCounters?: TsEngineCounters;
 }
 
 export interface RenderCoreFrameDriverHost {
@@ -13,6 +21,8 @@ export interface RenderCoreFrameDriverHost {
   hasPendingDirtyWork(): boolean;
   renderCoreFrame(): RenderCoreFrameResult;
   sampleFrameMetrics(): FrameMetricsSnapshot | null;
+  /** What the backing host's metrics measure — see `FrameMetricsCapabilities`. */
+  frameMetricsCapabilities(): FrameMetricsCapabilities;
 }
 
 /** Owns live-frame cadence and metrics emission timing. */
@@ -83,9 +93,10 @@ export class RenderCoreFrameDriver {
   private driveFrame(): void {
     const result = this.host.renderCoreFrame();
     this.corePartialPending = result.partial;
-    if (result.rendered) {
-      this.emitMetrics(result.tsEngine ?? ZERO_TS_ENGINE_TIMING);
-    }
+    // EVERY tick emits, rendered or not. A tick that woke the loop and produced
+    // no frame is the state most worth seeing: it is what an awake-but-idle
+    // canvas is made of, and emitting only on `rendered` made it invisible.
+    this.emitMetrics(result);
   }
 
   private rearm(): void {
@@ -100,7 +111,7 @@ export class RenderCoreFrameDriver {
     this.lastMetricsTimestamp = 0;
   }
 
-  private emitMetrics(tsEngine: TsEngineTiming): void {
+  private emitMetrics(result: RenderCoreFrameResult): void {
     const sink = this.metricsSink;
     if (!sink) return;
     const snapshot = this.host.sampleFrameMetrics();
@@ -108,6 +119,14 @@ export class RenderCoreFrameDriver {
     const timestampMs = performance.now();
     const deltaMs = this.lastMetricsTimestamp > 0 ? timestampMs - this.lastMetricsTimestamp : 0;
     this.lastMetricsTimestamp = timestampMs;
-    sink({ snapshot, timestampMs, deltaMs, tsEngine });
+    sink({
+      snapshot,
+      timestampMs,
+      deltaMs,
+      rendered: result.rendered,
+      tsEngine: result.tsEngine ?? ZERO_TS_ENGINE_TIMING,
+      tsCounters: result.tsCounters ?? ZERO_TS_ENGINE_COUNTERS,
+      frameMetrics: this.host.frameMetricsCapabilities(),
+    });
   }
 }

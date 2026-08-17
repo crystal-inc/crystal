@@ -326,6 +326,21 @@ export function createTauriRenderCoreHost(
   }
 
   return {
+    // ── what this host's frame metrics mean ─────────────────────────────────
+    // `render` here posts a frame and returns (see the header): the render
+    // thread paints on its own schedule. So `readFrameMetrics` answers from a
+    // background-warmed cache of some EARLIER completed frame — real Rust
+    // numbers, on a different timeline from the tick that read them, and a zero
+    // snapshot until the first reply lands. Attributing either to this tick's
+    // budget is what made the renderer look free on the platform where the
+    // shell never times it. The gap between samples is likewise the cadence at
+    // which the shell COMMITS a frame, not the rate the canvas presents at —
+    // the canvas's own frame interval is measured nowhere yet (CRY-132 T11).
+    frameMetrics: {
+      rendererCostMeasured: false,
+      frameIntervalMeaning: 'commit-cadence',
+    },
+
     // ── delta channel ───────────────────────────────────────────────────────
     applyDeltas(buf: ArrayBuffer): number | Promise<number> {
       // Dead → resolved 0 (no-op success). Bounded-recovery contract: never

@@ -13,9 +13,18 @@
  */
 
 import type { FrameMetricsSnapshot, PaintBreakdown } from '@repo/renderer';
-import type { TsEngineTiming } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
+import type {
+  FrameMetricsCapabilities,
+  FrameMetricsSample,
+  TsEngineCounters,
+  TsEngineTiming,
+} from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import type { WorkerLaneSnapshot } from '@repo/renderer/render-core/instrumentation/renderInstrumentation';
-import { latencyStats, type LatencyStats } from '@repo/renderer/render-core/instrumentation/flipGateMetrics';
+import {
+  latencyStats,
+  type LatencyStats,
+  type LoafEntry,
+} from '@repo/renderer/render-core/instrumentation/flipGateMetrics';
 
 /** 60fps frame budget (ms) — the over-budget threshold + the graph reference line. */
 export const FRAME_BUDGET_MS = 16.7;
@@ -29,8 +38,29 @@ export interface ProfilerFrame {
   snapshot: FrameMetricsSnapshot;
   /** `performance.now()` at the read-back (ms). */
   timestampMs: number;
-  /** Inter-frame delta since the previous sample (ms; `0` on the first). */
+  /** Inter-SAMPLE delta since the previous sample (ms; `0` on the first). */
   deltaMs: number;
+  /**
+   * Did this tick produce a frame? Samples arrive for every tick of the drive
+   * loop, so an awake-but-idle canvas is visible as ticks that rendered nothing.
+   * On such a tick the `snapshot` still carries the LAST COMPLETED frame's
+   * numbers — every reducer that sums render work skips them, or the same frame
+   * would be counted once per tick that followed it.
+   *
+   * Optional so a synthetic frame (a test, a pinned spike) reads as rendered.
+   */
+  rendered?: boolean;
+  /**
+   * What the host these numbers came from actually measures. Absent on a
+   * synthetic frame, and read as the in-process meaning.
+   */
+  frameMetrics?: FrameMetricsCapabilities;
+  /**
+   * The long-animation-frame entries that started in this sample's interval —
+   * the browser's own account of what blocked the main thread, joined to the
+   * frame it blocked rather than left in a separate list to be eyeballed.
+   */
+  loaf?: readonly TimedLoafEntry[];
   /**
    * The TS-engine per-stage timings (ms) the shell measured around this frame's
    * own work — serialize / viewport / chrome / presence / background + their Σ.
@@ -38,6 +68,21 @@ export interface ProfilerFrame {
    * test frame) degrades to "no ts-engine cost" rather than throwing.
    */
   tsEngine?: TsEngineTiming;
+  /**
+   * The TS-engine per-frame COUNTERS — what the shell's stages did, chiefly the
+   * geometry fixpoint's output. Optional on the same terms as `tsEngine`.
+   */
+  tsCounters?: TsEngineCounters;
+}
+
+/**
+ * The ONE place an engine metrics sample becomes a profiler frame. A spread, on
+ * purpose: a field added to the sample reaches the overlay and the export
+ * without anyone remembering to list it here, which is the failure this whole
+ * module's parity contract exists to prevent.
+ */
+export function profilerFrameFromSample(sample: FrameMetricsSample): ProfilerFrame {
+  return { ...sample };
 }
 
 /** The all-zero TS-engine timing — used when a frame carries no `tsEngine`. */
@@ -50,9 +95,57 @@ const ZERO_TS_ENGINE: TsEngineTiming = {
   totalMs: 0,
 };
 
+/** The all-zero counters — used when a frame carries no `tsCounters`. */
+const ZERO_TS_COUNTERS: TsEngineCounters = {
+  geometryPatches: 0,
+  geometryPasses: 0,
+  geometryNonConvergence: 0,
+};
+
 /** Read a frame's `tsEngine` timing, defaulting to all-zero when absent. */
 export function frameTsEngine(frame: ProfilerFrame): TsEngineTiming {
   return frame.tsEngine ?? ZERO_TS_ENGINE;
+}
+
+/** Read a frame's `tsCounters`, defaulting to all-zero when absent. */
+export function frameTsCounters(frame: ProfilerFrame): TsEngineCounters {
+  return frame.tsCounters ?? ZERO_TS_COUNTERS;
+}
+
+/** The in-process meaning — what a frame that declares nothing is read as. */
+const IN_PROCESS_METRICS: FrameMetricsCapabilities = {
+  rendererCostMeasured: true,
+  frameIntervalMeaning: 'paint-interval',
+};
+
+/** What the host that produced `frame` measures. */
+export function frameMetricsCapabilities(
+  frame: ProfilerFrame,
+): FrameMetricsCapabilities {
+  return frame.frameMetrics ?? IN_PROCESS_METRICS;
+}
+
+/** Did this sample's tick produce a frame? A frame without the flag did. */
+export function frameRendered(frame: ProfilerFrame): boolean {
+  return frame.rendered !== false;
+}
+
+/** The frames in `frames` whose tick actually rendered. */
+export function renderedFrames(
+  frames: readonly ProfilerFrame[],
+): ProfilerFrame[] {
+  return frames.filter(frameRendered);
+}
+
+/** The newest frame that actually rendered, or `null` if none did. */
+export function lastRenderedFrame(
+  frames: readonly ProfilerFrame[],
+): ProfilerFrame | null {
+  for (let i = frames.length - 1; i >= 0; i -= 1) {
+    const frame = frames[i]!;
+    if (frameRendered(frame)) return frame;
+  }
+  return null;
 }
 
 /**
@@ -166,6 +259,10 @@ export interface FrameTimeStats {
   stats: LatencyStats;
   /** Frames in the window whose `frameMs` exceeded the budget (the red bars). */
   overBudgetCount: number;
+  /** Samples in the window — one per tick of the drive loop. */
+  tickCount: number;
+  /** Ticks in the window that produced a frame. */
+  renderedCount: number;
 }
 
 /**
@@ -179,10 +276,19 @@ export function computeFrameTimeStats(
 ): FrameTimeStats {
   // RENDER COST (Σ passes), NOT `totalFrameUs` — the latter counts the pre-frame
   // idle gap on render-on-demand wake frames and would paint them red as false jank.
-  const frameMs = frames.map((f) => renderCostUs(f.snapshot) / 1000);
+  // Only ticks that RENDERED contribute: an idle tick carries the previous
+  // frame's snapshot, and counting it would charge that frame again.
+  const rendered = renderedFrames(frames);
+  const frameMs = rendered.map((f) => renderCostUs(f.snapshot) / 1000);
   let overBudget = 0;
   for (const ms of frameMs) if (ms > budgetMs) overBudget++;
-  return { frameMs, stats: latencyStats(frameMs), overBudgetCount: overBudget };
+  return {
+    frameMs,
+    stats: latencyStats(frameMs),
+    overBudgetCount: overBudget,
+    tickCount: frames.length,
+    renderedCount: rendered.length,
+  };
 }
 
 /** A frozen over-budget frame, with its dominant passes for the spike list. */
@@ -212,6 +318,9 @@ export function captureSpike(
   thresholdMs: number = FRAME_BUDGET_MS,
   topN = 4,
 ): SpikeCapture | null {
+  // An idle tick carries the previous frame's snapshot — pinning it would report
+  // the same spike once per tick that followed it.
+  if (!frameRendered(frame)) return null;
   // Spike = real RENDER COST over budget, NOT `totalFrameUs` (which counts the idle
   // gap on a render-on-demand wake → would pin a 700ms "spike" that did ~0 work).
   const frameMs = renderCostUs(frame.snapshot) / 1000;
@@ -251,23 +360,72 @@ export function pushBounded<T>(
 }
 
 /**
- * Serialize recorded frames to NDJSON — one JSON object per line, each the flat
- * `{ t, dt, ...snapshot }` of a frame (timestamp `t` ms, inter-frame delta `dt`
- * ms, then every snapshot field). Newline-terminated lines, no trailing blank
- * line beyond the final newline, so it streams cleanly into jq / a log analyzer.
+ * The record schema version carried by every exported and streamed frame. Bump
+ * it when a field changes MEANING (v2: `deltaMs` became the inter-TICK delta
+ * rather than the inter-PAINT one, and the record became the whole frame).
+ */
+export const PROFILER_RECORD_VERSION = 2;
+
+/** One exported frame: the whole {@link ProfilerFrame} plus its schema version. */
+export type ProfilerFrameRecord = ProfilerFrame & { v: number };
+
+/**
+ * The ONE record shape the profiler emits — to the NDJSON export and to the
+ * live stream alike.
+ *
+ * A spread of the whole frame, deliberately. The previous export listed its
+ * fields by hand and so answered fewer questions than the overlay it came from;
+ * an offline reader could only subtract, which is how a 20-second recording
+ * produced 101 ms of unexplained time per frame. A field added to the frame is
+ * exported by existing, not by being remembered here.
+ */
+export function profilerFrameRecord(frame: ProfilerFrame): ProfilerFrameRecord {
+  return { v: PROFILER_RECORD_VERSION, ...frame };
+}
+
+/**
+ * Serialize recorded frames to NDJSON — one whole {@link ProfilerFrameRecord}
+ * per line. Newline-separated, no trailing blank line, so it streams cleanly
+ * into jq / a log analyzer.
  */
 export function serializeNdjson(frames: readonly ProfilerFrame[]): string {
-  return frames
-    .map((f) =>
-      JSON.stringify({ t: f.timestampMs, dt: f.deltaMs, ...f.snapshot }),
-    )
-    .join('\n');
+  return frames.map((f) => JSON.stringify(profilerFrameRecord(f))).join('\n');
 }
 
 // ── v2: frame-budget split ───────────────────────────────────────────────────
 
 /** Re-export the LoAF reducer + shapes so the overlay imports them from one place. */
 export { loafStats, type LoafEntry, type LoafStats } from '@repo/renderer/render-core/instrumentation/flipGateMetrics';
+
+/**
+ * A LoAF entry carrying the start time needed to attribute it to a FRAME.
+ *
+ * The renderer's `LoafEntry` is durations only, which is all the flip gate's
+ * pass/fail arithmetic needs. Attribution is a profiler concern and lives here
+ * rather than widening the shared shape for a consumer that has no use for it.
+ */
+export interface TimedLoafEntry extends LoafEntry {
+  /** The animation frame's start, on the same clock as `ProfilerFrame.timestampMs`. */
+  startTimeMs: number;
+}
+
+/**
+ * Split `pending` at `timestampMs`: the entries that started at or before this
+ * sample belong to it, the rest wait for the next one. Pure, so the overlay's
+ * joining logic is testable without a `PerformanceObserver`.
+ */
+export function partitionLoafForFrame(
+  pending: readonly TimedLoafEntry[],
+  timestampMs: number,
+): { attributed: TimedLoafEntry[]; remaining: TimedLoafEntry[] } {
+  const attributed: TimedLoafEntry[] = [];
+  const remaining: TimedLoafEntry[] = [];
+  for (const entry of pending) {
+    if (entry.startTimeMs <= timestampMs) attributed.push(entry);
+    else remaining.push(entry);
+  }
+  return { attributed, remaining };
+}
 
 /**
  * The three buckets a frame's real rAF budget (`dt`, ms) splits into — so the
@@ -282,14 +440,21 @@ export { loafStats, type LoafEntry, type LoafStats } from '@repo/renderer/render
  * browser/GPU. `dtMs` is the denominator the stacked bar normalizes against.
  */
 export interface FrameBudgetSplit {
-  /** The real inter-frame budget (ms) — the bar's total width. */
+  /** The inter-tick budget (ms) — the bar's total width. */
   dtMs: number;
-  /** render-core `render()` time (ms). */
-  wasmRenderMs: number;
+  /**
+   * render-core `render()` time (ms), or `null` where the host does not measure
+   * it. NULL IS NOT ZERO: on the IPC host `render()` posts a frame to a thread
+   * that paints on its own schedule, so a zero there would read as "the renderer
+   * is free" and send the reader looking anywhere else.
+   */
+  wasmRenderMs: number | null;
   /** TS-engine shell work (ms) — Σ of the `tsEngine` stages. */
   tsEngineMs: number;
   /** Unexplained remainder (ms, clamped ≥0) — browser / event / GPU-wait. */
   browserGapMs: number;
+  /** What `dtMs` describes on the host this frame came from. */
+  intervalMeaning: 'paint-interval' | 'commit-cadence';
 }
 
 /**
@@ -301,10 +466,24 @@ export interface FrameBudgetSplit {
  */
 export function computeFrameBudgetSplit(frame: ProfilerFrame): FrameBudgetSplit {
   const dtMs = Math.max(0, frame.deltaMs);
-  const wasmRenderMs = frame.snapshot.totalFrameUs / 1000;
+  const capabilities = frameMetricsCapabilities(frame);
+  // A tick that rendered nothing spent nothing in render-core, whatever its
+  // (previous frame's) snapshot still says. A host that does not measure the
+  // renderer at all reports null, not zero.
+  const wasmRenderMs = !capabilities.rendererCostMeasured
+    ? null
+    : frameRendered(frame)
+      ? frame.snapshot.totalFrameUs / 1000
+      : 0;
   const tsEngineMs = frameTsEngine(frame).totalMs;
-  const browserGapMs = Math.max(0, dtMs - wasmRenderMs - tsEngineMs);
-  return { dtMs, wasmRenderMs, tsEngineMs, browserGapMs };
+  const browserGapMs = Math.max(0, dtMs - (wasmRenderMs ?? 0) - tsEngineMs);
+  return {
+    dtMs,
+    wasmRenderMs,
+    tsEngineMs,
+    browserGapMs,
+    intervalMeaning: capabilities.frameIntervalMeaning,
+  };
 }
 
 /**
@@ -313,23 +492,39 @@ export function computeFrameBudgetSplit(frame: ProfilerFrame): FrameBudgetSplit 
  * window → all zeros.
  */
 export function computeAvgBudgetSplit(frames: readonly ProfilerFrame[]): FrameBudgetSplit {
-  if (frames.length === 0) return { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 };
+  if (frames.length === 0) return EMPTY_BUDGET_SPLIT;
   const acc = { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 };
+  // Unmeasured stays unmeasured across a window: averaging a null as zero would
+  // manufacture the very "renderer is free" reading this split exists to avoid.
+  let measured = true;
+  let intervalMeaning: FrameBudgetSplit['intervalMeaning'] = 'paint-interval';
   for (const f of frames) {
     const s = computeFrameBudgetSplit(f);
     acc.dtMs += s.dtMs;
-    acc.wasmRenderMs += s.wasmRenderMs;
+    acc.wasmRenderMs += s.wasmRenderMs ?? 0;
     acc.tsEngineMs += s.tsEngineMs;
     acc.browserGapMs += s.browserGapMs;
+    if (s.wasmRenderMs === null) measured = false;
+    intervalMeaning = s.intervalMeaning;
   }
   const n = frames.length;
   return {
     dtMs: acc.dtMs / n,
-    wasmRenderMs: acc.wasmRenderMs / n,
+    wasmRenderMs: measured ? acc.wasmRenderMs / n : null,
     tsEngineMs: acc.tsEngineMs / n,
     browserGapMs: acc.browserGapMs / n,
+    intervalMeaning,
   };
 }
+
+/** The all-zero split — an empty window, on a host that measures everything. */
+export const EMPTY_BUDGET_SPLIT: FrameBudgetSplit = {
+  dtMs: 0,
+  wasmRenderMs: 0,
+  tsEngineMs: 0,
+  browserGapMs: 0,
+  intervalMeaning: 'paint-interval',
+};
 
 // ── v2: ts-engine per-stage breakdown ────────────────────────────────────────
 
@@ -388,6 +583,63 @@ export function computeTsStageBreakdown(frames: readonly ProfilerFrame[]): TsSta
   return { segments, totalMs };
 }
 
+// ── geometry fixpoint readout ────────────────────────────────────────────────
+
+/**
+ * What the geometry fixpoint produced — the current frame's output plus how
+ * often it produced anything across the window.
+ *
+ * The window fraction is the point of the readout. One frame writing patches is
+ * ordinary (something moved); a scene nobody is touching writing patches on
+ * every frame is a loop, because each write bumps the graph version, which the
+ * next poll reads as dirty, which runs the fixpoint again. `patchFrames` over
+ * `frames` is that loop, visible without a profiler trace.
+ */
+export interface GeometryReadout {
+  /** Nodes patched on the latest frame. */
+  patches: number;
+  /** Fixpoint passes on the latest frame (0 = it did not run). */
+  passes: number;
+  /** Non-convergence diagnostics on the latest frame. */
+  nonConvergence: number;
+  /** Frames in the window that wrote at least one patch. */
+  patchFrames: number;
+  /** Frames in the window. */
+  frames: number;
+}
+
+/** The all-quiet readout — no frames observed yet. */
+export const EMPTY_GEOMETRY_READOUT: GeometryReadout = {
+  patches: 0,
+  passes: 0,
+  nonConvergence: 0,
+  patchFrames: 0,
+  frames: 0,
+};
+
+/**
+ * Reduce a window of frames to the geometry readout: the newest frame's three
+ * counters, plus how many frames in the window wrote a patch at all.
+ */
+export function computeGeometryReadout(
+  frames: readonly ProfilerFrame[],
+): GeometryReadout {
+  const last = frames.at(-1);
+  if (!last) return EMPTY_GEOMETRY_READOUT;
+  const current = frameTsCounters(last);
+  let patchFrames = 0;
+  for (const frame of frames) {
+    if (frameTsCounters(frame).geometryPatches > 0) patchFrames += 1;
+  }
+  return {
+    patches: current.geometryPatches,
+    passes: current.geometryPasses,
+    nonConvergence: current.geometryNonConvergence,
+    patchFrames,
+    frames: frames.length,
+  };
+}
+
 // ── v2: worker-lane backed-up detection ──────────────────────────────────────
 
 /** Queue depth at or above which a worker lane is flagged "backed up" (red). */
@@ -438,15 +690,19 @@ export interface DominantPass {
  * surfaced the 30f average, which the user couldn't read per-frame).
  */
 export interface CurrentFrameSummary {
-  /** The frame's real inter-frame delta (ms). */
+  /** The sample's inter-tick delta (ms). */
   dtMs: number;
+  /** Did this tick produce a frame? `false` = the loop woke and rendered nothing. */
+  rendered: boolean;
   /** render-core `render()` wall-to-wall timer (ms) — `totalFrameUs / 1000`. NOTE:
    *  counts the idle gap before a render-on-demand wake; for "is this jank?" read
-   *  `renderCostMs` instead. Kept as the frame INTERVAL readout. */
-  totalFrameMs: number;
+   *  `renderCostMs` instead. Kept as the frame INTERVAL readout. `null` where the
+   *  host does not measure the renderer. */
+  totalFrameMs: number | null;
   /** The TRUE main-thread render cost (ms) = Σ passes — the honest "did this frame
-   *  do expensive work?" number, free of the idle-wake over-count. */
-  renderCostMs: number;
+   *  do expensive work?" number, free of the idle-wake over-count. `null` where the
+   *  host does not measure the renderer: a zero there would read as "free". */
+  renderCostMs: number | null;
   /** TS-engine shell work (ms). */
   tsEngineMs: number;
   /** The single most expensive render pass this frame. */
@@ -459,15 +715,24 @@ export interface CurrentFrameSummary {
  * every pass is zero). Pure — the overlay calls it on the latest window frame.
  */
 export function computeCurrentFrameSummary(frame: ProfilerFrame): CurrentFrameSummary {
+  // An idle tick did no render work; its snapshot belongs to an earlier frame.
+  const rendered = frameRendered(frame);
+  // A host that does not measure the renderer has no render cost to report —
+  // and reporting zero would say the renderer was free, which is the one wrong
+  // answer available.
+  const measured = frameMetricsCapabilities(frame).rendererCostMeasured;
   let dominant: DominantPass = { label: '—', ms: 0 };
-  for (const pass of PASS_DESCRIPTORS) {
-    const ms = passMicros(frame.snapshot, pass) / 1000;
-    if (ms > dominant.ms) dominant = { label: pass.label, ms };
+  if (rendered && measured) {
+    for (const pass of PASS_DESCRIPTORS) {
+      const ms = passMicros(frame.snapshot, pass) / 1000;
+      if (ms > dominant.ms) dominant = { label: pass.label, ms };
+    }
   }
   return {
     dtMs: Math.max(0, frame.deltaMs),
-    totalFrameMs: frame.snapshot.totalFrameUs / 1000,
-    renderCostMs: renderCostUs(frame.snapshot) / 1000,
+    rendered,
+    totalFrameMs: !measured ? null : rendered ? frame.snapshot.totalFrameUs / 1000 : 0,
+    renderCostMs: !measured ? null : rendered ? renderCostUs(frame.snapshot) / 1000 : 0,
     tsEngineMs: frameTsEngine(frame).totalMs,
     dominant,
   };

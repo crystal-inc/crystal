@@ -41,6 +41,31 @@ export interface GeometryProjectionResult {
   readonly diagnostics: readonly GeometryProjectionDiagnostic[];
 }
 
+/**
+ * What the geometry fixpoint DID on one frame — the three numbers a profiler
+ * needs to tell a scene that has settled from one that is rewriting itself.
+ *
+ * A frame that runs the projection and finds nothing to change reports
+ * `patches: 0` with `passes: 1` (the one pass that proved it). A frame that
+ * skips the projection entirely reports zeros for all three, so "the fixpoint
+ * did not run" and "the fixpoint ran and converged immediately" stay distinct.
+ */
+export interface GeometryFrameStats {
+  /** Nodes the fixpoint wrote a component patch for. */
+  readonly patches: number;
+  /** Passes run before the plan stopped changing (0 when it did not run). */
+  readonly passes: number;
+  /** Non-convergence diagnostics — the plan still moving at the pass cap. */
+  readonly nonConvergence: number;
+}
+
+/** The all-zero {@link GeometryFrameStats}: the fixpoint did not run this frame. */
+export const ZERO_GEOMETRY_FRAME_STATS: GeometryFrameStats = Object.freeze({
+  patches: 0,
+  passes: 0,
+  nonConvergence: 0,
+});
+
 export interface GeometryStageContext {
   readonly baseRead: GeometryReadView;
   readonly read: GeometryReadView;

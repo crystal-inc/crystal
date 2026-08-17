@@ -34,7 +34,9 @@ import {
   patchedGeometryRead,
   writeGeometryPlan,
 } from './sceneGeometry/readPlan';
+import { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
 import type {
+  GeometryFrameStats,
   GeometryProjectionDiagnostic,
   GeometryProjectionOptions,
   GeometryProjectionResult,
@@ -44,7 +46,11 @@ import type {
   SceneGeometryPlan,
 } from './sceneGeometry/types';
 
+export {
+  ZERO_GEOMETRY_FRAME_STATS,
+} from './sceneGeometry/types';
 export type {
+  GeometryFrameStats,
   GeometryProjectionDiagnostic,
   GeometryProjectionOptions,
   GeometryProjectionResult,
@@ -134,9 +140,16 @@ export class SceneGeometryProjection {
   }
 }
 
+/**
+ * The registered name of {@link SceneGeometrySystem}. Exported because the
+ * engine shell drains its per-frame counters through `getPlugin(name)` and the
+ * two must not drift apart in a string literal.
+ */
+export const SCENE_GEOMETRY_SYSTEM_NAME = 'sceneGeometry';
+
 /** The sole production writer for derived scene geometry. */
 export class SceneGeometrySystem implements EngineSystem {
-  readonly name = 'sceneGeometry';
+  readonly name = SCENE_GEOMETRY_SYSTEM_NAME;
   private context!: SharedEngineContext;
   private readonly projection: SceneGeometryProjection;
   private graph: SceneGraphLike | null = null;
@@ -144,6 +157,13 @@ export class SceneGeometrySystem implements EngineSystem {
   private previousContainerSizes = new Map<string, GeometrySize>();
   private constraintTokens = new Map<string, number>();
   private diagnostics: readonly GeometryProjectionDiagnostic[] = [];
+  /**
+   * What the fixpoint did since the last {@link takeFrameStats} drain. Reset on
+   * read rather than on write, so a frame in which `update` never ran — the
+   * engine skips the systems pass on an empty dirty set — drains zeros instead
+   * of the previous frame's numbers.
+   */
+  private frameStats: GeometryFrameStats = ZERO_GEOMETRY_FRAME_STATS;
 
   constructor(
     projection: SceneGeometryProjection = new SceneGeometryProjection(),
@@ -188,6 +208,11 @@ export class SceneGeometrySystem implements EngineSystem {
         : {}),
     });
     this.diagnostics = result.diagnostics;
+    this.frameStats = {
+      patches: result.patches.size,
+      passes: result.passes,
+      nonConvergence: result.diagnostics.length,
+    };
 
     if (result.diagnostics.length === 0 && result.patches.size > 0) {
       this.context.state.commitEphemeral(() =>
@@ -203,11 +228,23 @@ export class SceneGeometrySystem implements EngineSystem {
     return this.diagnostics;
   }
 
+  /**
+   * Drain what the fixpoint did since the last call. DRAINING, not peeking: the
+   * caller is the per-frame profiler sample, and a frame the systems pass sat
+   * out must report zeros rather than repeating the last frame that ran.
+   */
+  takeFrameStats(): GeometryFrameStats {
+    const stats = this.frameStats;
+    this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
+    return stats;
+  }
+
   destroy(): void {
     this.graph = null;
     this.previousContainerSizes.clear();
     this.constraintTokens.clear();
     this.diagnostics = [];
+    this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
   }
 
   private rebind(graph: SceneGraphLike): void {

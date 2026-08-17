@@ -141,18 +141,32 @@ Use the development-only Editor Devtools as the default way to collect structure
 runtime diagnostics. Open it from the editor with `Cmd+Shift+P` on macOS or
 `Ctrl+Shift+P` elsewhere, then select the **Logs** tab.
 
+**The trace is OFF until you ask for it.** A DEV session installs no trace store,
+so `devTrace(...)` costs one null check and never resolves its details factory.
+Press **Start tracing** on the Logs tab to install it; the choice is remembered
+for the tab (through reloads) and never beyond it. This matters because the trace
+is an instrument that adds cost to every frame it observes — it was live inside
+the recording the renderer performance audit was built on, which put the
+instrument's own cost inside every number that audit produced. It also means
+**history begins when you turn tracing on**: there is no record of what happened
+before that.
+
 When diagnosing a runtime problem:
 
 1. Add focused `devTrace('<channel>.<event>', () => ({ ...details }))` events at
    the relevant ownership and state-transition boundaries. Reuse an existing
    domain channel when it fits; add a real domain channel to
    `DEV_TRACE_CHANNELS` when none fits.
-2. Reproduce the problem through normal user interaction.
-3. For a focused time window, select the relevant channels, click **Start**,
+2. Open the **Logs** tab and press **Start tracing**.
+3. Reproduce the problem through normal user interaction.
+4. For a focused time window, select the relevant channels, click **Start**,
    reproduce the problem, click **Stop**, then use **Copy JSON** on the recording.
-4. If the problem already happened, use **Open history** instead. The background
-   history records all registered channels continuously; use **Refresh history**
-   for a newer immutable snapshot and **Copy history JSON** to export it.
+5. If the problem already happened *while tracing was on*, use **Open history**
+   instead. The background history records all registered channels continuously
+   from the moment tracing starts; use **Refresh history** for a newer immutable
+   snapshot and **Copy history JSON** to export it.
+6. Press **Stop tracing** before measuring anything with the Performance tab —
+   a trace running inside a profiler recording is measured by it.
 
 Keep trace payloads structured, bounded, JSON-safe, and free of secrets. Prefer
 durable diagnostic events that remain useful over one-off console logging.

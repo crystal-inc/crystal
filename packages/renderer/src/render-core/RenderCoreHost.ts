@@ -1,6 +1,7 @@
 // packages/renderer/src/render-core/RenderCoreHost.ts
 import type { RGBA } from '@repo/paint';
 import type { FrameMetricsSnapshot } from './readback/FrameMetricsSnapshot';
+import type { FrameMetricsCapabilities } from './readback/renderCoreFrameMetrics';
 import type { ExportTransport, RenderCoreExportExports } from './readback/ExportChannel';
 
 /**
@@ -23,6 +24,13 @@ import type { ExportTransport, RenderCoreExportExports } from './readback/Export
  * the next frame (see `RenderCoreCanvasEngine.applyDeltaWithRecovery`).
  */
 export interface RenderCoreHost {
+  /**
+   * What this host's frame metrics mean (see {@link FrameMetricsCapabilities}).
+   * Optional; absent is read as {@link IN_PROCESS_FRAME_METRICS}, so an existing
+   * in-process host needs no change and only a host that measures something
+   * different has to say so.
+   */
+  readonly frameMetrics?: FrameMetricsCapabilities;
   /**
    * Apply a scene delta `ArrayBuffer` (bulk or incremental) to the Rust mirror.
    *

@@ -32,6 +32,70 @@ export interface TsEngineTiming {
 }
 
 /**
+ * What a host's frame metrics actually MEASURE.
+ *
+ * The two hosts differ in one method, and the difference is not a detail. On the
+ * in-process WASM host `render()` PAINTS, so its wall-to-wall timer is that
+ * frame's renderer cost and the gap between samples is the gap between paints.
+ * On the IPC host `render()` posts a buffered frame to a render thread that
+ * schedules itself, and returns — so the same timer measures an IPC post (≈ 0)
+ * and the same gap measures how often the shell ships a commit.
+ *
+ * Reporting the first as a renderer cost is worse than reporting nothing: a zero
+ * points the reader away from the renderer, which is exactly where the time
+ * went. So a host declares what it measures and the profiler can say "not
+ * measured here" instead of "free".
+ */
+export interface FrameMetricsCapabilities {
+  /**
+   * Does the snapshot describe the frame the tick that read it produced? `false`
+   * on a host whose render loop lives elsewhere — there the snapshot is a
+   * background-refreshed copy of some earlier completed frame, on another
+   * timeline entirely.
+   */
+  readonly rendererCostMeasured: boolean;
+  /**
+   * What the gap between samples describes: the interval between PAINTS
+   * (in-process), or the cadence at which the shell COMMITS a frame to a render
+   * thread that paints on its own schedule.
+   */
+  readonly frameIntervalMeaning: 'paint-interval' | 'commit-cadence';
+}
+
+/**
+ * The in-process default: `render()` paints, so what it reports is this frame's,
+ * and samples come one per paint. A host that declares nothing is read as this —
+ * the shape the profiler was originally written against.
+ */
+export const IN_PROCESS_FRAME_METRICS: FrameMetricsCapabilities = Object.freeze({
+  rendererCostMeasured: true,
+  frameIntervalMeaning: 'paint-interval',
+});
+
+/**
+ * The TS-ENGINE per-frame COUNTERS — what the shell's stages DID, as opposed to
+ * how long they took. A counter is the more diagnostic of the two wherever the
+ * question is "should this frame have happened at all": three geometry patches
+ * on a scene nobody is touching says more than the microseconds spent producing
+ * them, because the milliseconds look unremarkable and the patches do not.
+ */
+export interface TsEngineCounters {
+  /** Nodes the geometry fixpoint wrote a component patch for this frame. */
+  geometryPatches: number;
+  /** Fixpoint passes run before the plan stopped changing (0 = it did not run). */
+  geometryPasses: number;
+  /** Non-convergence diagnostics — the plan still moving at the pass cap. */
+  geometryNonConvergence: number;
+}
+
+/** The all-zero counters — no shell stage reported anything for this frame. */
+export const ZERO_TS_ENGINE_COUNTERS: TsEngineCounters = {
+  geometryPatches: 0,
+  geometryPasses: 0,
+  geometryNonConvergence: 0,
+};
+
+/**
  * One per-frame metrics sample handed to a registered {@link FrameMetricsSink}.
  * The render-core snapshot plus the JS-side timings the dev-tools profiler needs
  * but render-core can't know: the `performance.now()` timestamp the frame was
@@ -44,10 +108,27 @@ export interface FrameMetricsSample {
   snapshot: FrameMetricsSnapshot;
   /** `performance.now()` at the moment of the read-back (ms). */
   timestampMs: number;
-  /** Inter-frame delta since the previous emitted sample (ms; `0` on the first). */
+  /** Inter-SAMPLE delta since the previous emitted sample (ms; `0` on the first). */
   deltaMs: number;
+  /**
+   * Did this tick produce a frame? A sample is emitted for EVERY tick of the
+   * drive loop, because a tick that woke and rendered nothing is exactly what an
+   * awake-but-idle canvas is made of — and emitting only on rendered frames made
+   * that state invisible. When `false` the render-core `snapshot` still holds the
+   * LAST COMPLETED frame's numbers, which are not this tick's: a consumer that
+   * sums render work must skip these samples or it counts the same frame twice.
+   */
+  rendered: boolean;
   /** The TS-engine per-stage timings measured around this frame's shell work. */
   tsEngine: TsEngineTiming;
+  /** The TS-engine per-frame counters — what those stages did, not how long. */
+  tsCounters: TsEngineCounters;
+  /**
+   * What the host these numbers came from actually measures. Carried on the
+   * sample so a reader of an EXPORTED recording knows which host produced it
+   * without being told out of band.
+   */
+  frameMetrics: FrameMetricsCapabilities;
 }
 
 /** A registered per-frame metrics consumer (the dev-tools profiler overlay). */

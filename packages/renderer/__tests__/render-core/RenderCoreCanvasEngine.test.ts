@@ -25,6 +25,7 @@ import {
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
+import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import type { CanvasStateProvider } from '../../src/types';
 import type {
@@ -1504,6 +1505,44 @@ describe('RenderCoreCanvasEngine', () => {
       expect(typeof samples[0]!.timestampMs).toBe('number');
       // First sample after (re)register has a 0 delta baseline.
       expect(samples[0]!.deltaMs).toBe(0);
+
+      engine.destroy();
+    });
+
+    it('carries the geometry fixpoint counters, and reports nothing written on a settled scene', () => {
+      // The decisive reading behind the profiler work: a scene nobody is
+      // touching must not keep producing geometry patches. Each patch is a
+      // write, each write bumps the graph version, and the next poll reads that
+      // version as a change — so a non-zero count here is a loop, not a frame.
+      const { core } = metricsCore();
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.systems.register(new SceneGeometrySystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+
+      const samples: FrameMetricsSample[] = [];
+      engine.setFrameMetricsSink((s) => samples.push(s));
+
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 1 });
+      engine.markDirty();
+      flushFrames(3);
+      const settledFrom = samples.length;
+      expect(settledFrom).toBeGreaterThan(0);
+
+      // Wake the loop with no scene edit at all — the whole-scene invalidation
+      // a payload-free signal produces. The fixpoint re-derives everything and
+      // must still find nothing to write.
+      engine.markDirty();
+      flushFrames(2);
+
+      const settled = samples.slice(settledFrom);
+      expect(settled.length).toBeGreaterThan(0);
+      for (const sample of settled) {
+        expect(sample.tsCounters.geometryPatches).toBe(0);
+        expect(sample.tsCounters.geometryNonConvergence).toBe(0);
+      }
 
       engine.destroy();
     });

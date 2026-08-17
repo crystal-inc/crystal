@@ -16,7 +16,13 @@ import {
   computeFrameBudgetSplit,
   computeAvgBudgetSplit,
   computeCurrentFrameSummary,
+  EMPTY_BUDGET_SPLIT,
+  computeGeometryReadout,
+  EMPTY_GEOMETRY_READOUT,
+  lastRenderedFrame,
+  renderedFrames,
   laneReadout,
+  partitionLoafForFrame,
   loafStats,
   captureSpike,
   pushBounded,
@@ -27,9 +33,10 @@ import {
   type PassBreakdown,
   type TsStageBreakdown,
   type CurrentFrameSummary,
+  type GeometryReadout,
   type LaneReadout,
-  type LoafEntry,
   type LoafStats,
+  type TimedLoafEntry,
 } from './profilerReducers';
 import {
   subscribeFrameMetrics,
@@ -71,12 +78,19 @@ export interface OverlayView {
   budgetCurrent: FrameBudgetSplit;
   budgetAvg: FrameBudgetSplit;
   summary: CurrentFrameSummary | null;
+  /** What the geometry fixpoint produced this frame, and across the window. */
+  geometry: GeometryReadout;
   lanes: LaneReadout[];
   /** The GPU-submit proxy (ms) — `flushSubmitUs / 1000` of the latest frame. */
   gpuSubmitMs: number;
   loaf: LoafStats;
-  recentLoaf: LoafEntry[];
+  recentLoaf: TimedLoafEntry[];
+  /** The newest sample, rendered or not — the source of `dt` and the counters. */
   last: ProfilerFrame | null;
+  /** Samples in the window — one per tick of the drive loop. */
+  ticks: number;
+  /** Ticks in the window that produced a frame. The rest woke and did nothing. */
+  renderedTicks: number;
   /** Max `blankVisibleTiles` over the window — content seen MISSING (peak). */
   blankPeak: number;
   /** Tile cache hit-rate over the window (hits / (hits+misses)); 1 = all cached. */
@@ -97,14 +111,17 @@ const EMPTY_VIEW: OverlayView = {
   avg: { segments: [], totalMicros: 0 },
   tsCurrent: { segments: [], totalMs: 0 },
   tsAvg: { segments: [], totalMs: 0 },
-  budgetCurrent: { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 },
-  budgetAvg: { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 },
+  budgetCurrent: EMPTY_BUDGET_SPLIT,
+  budgetAvg: EMPTY_BUDGET_SPLIT,
   summary: null,
+  geometry: EMPTY_GEOMETRY_READOUT,
   lanes: [],
   gpuSubmitMs: 0,
   loaf: { count: 0, maxDurationMs: 0, totalBlockingMs: 0 },
   recentLoaf: [],
   last: null,
+  ticks: 0,
+  renderedTicks: 0,
   blankPeak: 0,
   cacheHitRate: 1,
   blitStretch: 1,
@@ -163,7 +180,12 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
   const thresholdRef = useRef(thresholdMs);
   const originRef = useRef<number | null>(null);
   const sparkRef = useRef<HTMLCanvasElement | null>(null);
-  const loafRef = useRef<LoafEntry[]>([]);
+  const loafRef = useRef<TimedLoafEntry[]>([]);
+  // LoAF entries not yet attributed to a sample. They are joined to the first
+  // sample taken at or after the entry started, so an exported recording says
+  // WHICH frame the browser reported as blocked rather than leaving a separate
+  // list for a reader to line up by eye.
+  const pendingLoafRef = useRef<TimedLoafEntry[]>([]);
 
   // The live threshold for the per-frame spike check + the 10Hz tick. Updated
   // through the slider handler (never during render, per react-hooks/refs).
@@ -187,13 +209,22 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
           duration: number;
           blockingDuration?: number;
         };
-        loafRef.current.push({
+        const captured: TimedLoafEntry = {
+          startTimeMs: e.startTime,
           durationMs: e.duration,
           blockingDurationMs: e.blockingDuration ?? 0,
-        });
+        };
+        loafRef.current.push(captured);
+        pendingLoafRef.current.push(captured);
       }
+      // Both buffers are bounded: the lane shows the recent few, and the join
+      // queue drains on the next sample — unless the loop is asleep, in which
+      // case nothing will ever claim these and the oldest are dropped.
       if (loafRef.current.length > LOAF_CAP) {
         loafRef.current.splice(0, loafRef.current.length - LOAF_CAP);
+      }
+      if (pendingLoafRef.current.length > LOAF_CAP) {
+        pendingLoafRef.current.splice(0, pendingLoafRef.current.length - LOAF_CAP);
       }
     });
     try {
@@ -211,8 +242,18 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
   // the heavy DOM work happens on the throttled tick below, not here.
   useMountEffect(() => {
     const offBackend = subscribeProfilerBackend(setBackend);
-    const offFrames = subscribeFrameMetrics((frame) => {
-      if (originRef.current === null) originRef.current = frame.timestampMs;
+    const offFrames = subscribeFrameMetrics((published) => {
+      if (originRef.current === null) originRef.current = published.timestampMs;
+      // Join the browser's long-animation-frame reports to the sample they
+      // landed in. The published sample is shared with every other subscriber,
+      // so the joined copy is a new object rather than a mutation of it.
+      const { attributed, remaining } = partitionLoafForFrame(
+        pendingLoafRef.current,
+        published.timestampMs,
+      );
+      pendingLoafRef.current = remaining;
+      const frame: ProfilerFrame =
+        attributed.length > 0 ? { ...published, loaf: attributed } : published;
       // STICKY phantom: only refresh the readout on a frame that actually RAN the
       // probe (`phantomChecked === 1`); other frames keep the last value rather
       // than reverting the display to "off".
@@ -252,10 +293,17 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
       if (!isVisible()) return;
       const frames = windowRef.current;
       const ft = computeFrameTimeStats(frames, thresholdRef.current);
-      const avgFrames = frames.slice(-AVG_FRAMES);
+      // Every render-core number below reads a SNAPSHOT, and an idle tick still
+      // carries the last completed frame's snapshot. Summing over ticks would
+      // charge that frame once per tick that followed it, so anything derived
+      // from render-core reads the rendered samples only. `last` stays the
+      // newest sample either way — it is what `dt` and the counters belong to.
+      const rendered = renderedFrames(frames);
+      const avgFrames = rendered.slice(-AVG_FRAMES);
       const last = frames.length ? frames[frames.length - 1]! : null;
+      const lastRendered = lastRenderedFrame(frames);
       const instr = readInstrumentation();
-      const flushSubmitMs = last ? last.snapshot.flushSubmitUs / 1000 : 0;
+      const flushSubmitMs = lastRendered ? lastRendered.snapshot.flushSubmitUs / 1000 : 0;
       // Tile-health signals over the window: peak BLANK visible tiles (content the
       // user saw missing — the "tiles wait for interaction" symptom) and the tile
       // cache HIT-RATE (a low rate = eviction churn / constant re-raster). Both are
@@ -264,7 +312,7 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
       let hits = 0;
       let misses = 0;
       let blitStretchPeak = 1;
-      for (const f of frames) {
+      for (const f of rendered) {
         if (f.snapshot.blankVisibleTiles > blankPeak) blankPeak = f.snapshot.blankVisibleTiles;
         hits += f.snapshot.cacheHits;
         misses += f.snapshot.cacheMisses;
@@ -272,27 +320,28 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
         if (s > blitStretchPeak) blitStretchPeak = s;
       }
       const cacheHitRate = hits + misses > 0 ? hits / (hits + misses) : 1;
-      const blitStretch = last ? last.snapshot.blitStretchMilli / 1000 : 1;
+      const blitStretch = lastRendered ? lastRendered.snapshot.blitStretchMilli / 1000 : 1;
       setView({
         frameMs: ft.frameMs,
         p50: ft.stats.p50,
         p95: ft.stats.p95,
         max: ft.stats.max,
         overBudget: ft.overBudgetCount,
-        current: computePassBreakdown(last ? [last.snapshot] : []),
+        current: computePassBreakdown(lastRendered ? [lastRendered.snapshot] : []),
         avg: computePassBreakdown(avgFrames.map((f) => f.snapshot)),
         tsCurrent: computeTsStageBreakdown(last ? [last] : []),
         tsAvg: computeTsStageBreakdown(avgFrames),
-        budgetCurrent: last
-          ? computeFrameBudgetSplit(last)
-          : { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 },
+        budgetCurrent: last ? computeFrameBudgetSplit(last) : EMPTY_BUDGET_SPLIT,
         budgetAvg: computeAvgBudgetSplit(avgFrames),
         summary: last ? computeCurrentFrameSummary(last) : null,
+        geometry: computeGeometryReadout(frames),
         lanes: [laneReadout('image-decode', instr.imageDecode)],
         gpuSubmitMs: flushSubmitMs,
         loaf: loafStats(loafRef.current),
         recentLoaf: [...loafRef.current],
         last,
+        ticks: ft.tickCount,
+        renderedTicks: ft.renderedCount,
         blankPeak,
         cacheHitRate,
         blitStretch,
