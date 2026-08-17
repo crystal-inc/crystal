@@ -209,6 +209,9 @@ describe('nodeShapeDistance — stroke widens it, effects do not', () => {
     // side's reach is not a halo the other three sides get for free.
     expect(distanceAt(topOnly, 50, 115)).toBeCloseTo(15, 6);
     expect(distanceAt(topOnly, 115, 50)).toBeCloseTo(15, 6);
+    // Diagonally off the border's own corner, it is the straight line to that
+    // corner — 9 to the left of it and 12 above it is 15 away, not 12.
+    expect(distanceAt(topOnly, -9, -32)).toBeCloseTo(15, 6);
   });
 
   it('ignores an invisible stroke', () => {
