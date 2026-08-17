@@ -46,6 +46,46 @@ export const CREATION_SELECTION_VISIBILITY = {
   sizeBadge: true,
 } as const satisfies Readonly<Record<SelectionControl, boolean>>;
 
+/**
+ * A move shows none of it. Every control here describes the element being
+ * carried — where its edges are, how big it is, what could be grabbed on it —
+ * and all of that is under the pointer where the user can already see it. What
+ * says where the element is GOING is not a selection control and is not
+ * governed by this record: the snap guides, the measurements between elements
+ * and the drop-target highlight all stay.
+ *
+ * A resize or a rotate deliberately has no profile of its own. Those gestures
+ * are performed BY one of these controls, and a handle that vanished under the
+ * cursor holding it would be worse than the clutter it removed.
+ */
+export const MOVE_SELECTION_VISIBILITY = {
+  outline: false,
+  resize: false,
+  rotation: false,
+  cornerRadius: false,
+  sizeBadge: false,
+} as const satisfies Readonly<Record<SelectionControl, boolean>>;
+
+/**
+ * Does a gesture profile draw the selection frame at all?
+ *
+ * Whole-selection rather than per-scope, and that is why it is a function of
+ * the profile alone: a node's own capabilities never speak about the outline
+ * (`selectionVisibilityFromCapabilities` maps only `resize` and `rotation`), so
+ * the profile is its only source and every scope of one selection shares it.
+ *
+ * `resolveSelectionAffordances` answers its `outline` field from here, and the
+ * selection collector reads it directly for the multi-member light outlines
+ * that never reach an affordance record — one statement of the rule, so the
+ * frame drawn round the whole selection and the frames drawn round its members
+ * cannot disagree about whether they are drawn.
+ */
+export function selectionOutlineVisible(
+  visibility: SelectionVisibility = {},
+): boolean {
+  return visibility.outline !== false;
+}
+
 export interface ResolveSelectionAffordancesInput {
   readonly targets: readonly EditTargetContext[];
   readonly visibility?: SelectionVisibility;
@@ -116,7 +156,7 @@ export function resolveSelectionAffordances({
       ? handleMaskForNode(targets[0]!.node)
       : ALL_HANDLES_MASK;
   return {
-    outline: { enabled: true, visible: visibility.outline !== false },
+    outline: { enabled: true, visible: selectionOutlineVisible(visibility) },
     resize: { ...resize, handleMask },
     rotation: propertyControl(
       SELECTION_CONTROL_PROPERTIES.rotation,
