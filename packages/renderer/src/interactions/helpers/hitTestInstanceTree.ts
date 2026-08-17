@@ -7,14 +7,15 @@ import {
   getHitTestConfig,
   isInertContainer,
 } from '@repo/engine/nodes';
-import type {
-  ResolvedClipRegion,
-  ResolvedInstanceTree,
-  ResolvedSceneTarget,
-  SceneTarget,
-  SceneTargetKey,
+import {
+  nodeShapeDistance,
+  sceneTargetKey,
+  type ResolvedClipRegion,
+  type ResolvedInstanceTree,
+  type ResolvedSceneTarget,
+  type SceneTarget,
+  type SceneTargetKey,
 } from '@repo/engine/scene';
-import { nodeShapeDistance, sceneTargetKey } from '@repo/engine/scene';
 
 /**
  * Straight-line distance from the point to a box given in some frame's local
