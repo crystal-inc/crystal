@@ -413,6 +413,52 @@ describe('collectHoverChrome', () => {
     ]);
   });
 
+  /**
+   * The other half of the same sentence, and the one that is easy to leave
+   * unpinned: the outline is placed by the affine the gesture has PUT the
+   * element at, not by the one the graph still records.
+   *
+   * The state is reachable, and not exotically. `SelectionHandler.updateHover`
+   * keeps updating hover through every gesture but marquee, and the only thing
+   * `collectHoverChrome` suppresses is the hovered node being ITSELF selected —
+   * so an unselected child of a frame the user is dragging hovers, and its
+   * world affine is displaced through its parent while its own transform never
+   * moves. Reading the committed affine leaves that child's outline behind at
+   * the place the frame used to be.
+   */
+  it('follows a live drag of the hovered element ancestor, not the committed place', () => {
+    const parent = makeNode('parent', { x: 0, y: 0, width: 200, height: 200 });
+    const child = {
+      ...makeNode('child', { x: 20, y: 30, width: 40, height: 20 }),
+      parentId: parent.id,
+    };
+    const graph = makeGraph({ parent, child });
+    // Drag presence carries the dragged node's TRUE WORLD position, so this is
+    // the frame 300 right and 100 down from where the graph still has it.
+    const presence = presenceWith({
+      kind: 'drag',
+      overrides: new Map([['parent', { transform: { x: 300, y: 100 } }]]),
+    } as unknown as GesturePresence);
+
+    const hover = collectHoverChrome(
+      inputs({
+        hoveredId: 'child',
+        // The PARENT is what the user grabbed; the child is not selected, which
+        // is exactly why its outline is drawn at all.
+        selectedIds: new Set(['parent']),
+        graph,
+        presence,
+      }),
+    )!;
+
+    expect(anchors(hover)).toEqual([
+      { x: 320, y: 130 },
+      { x: 360, y: 130 },
+      { x: 360, y: 150 },
+      { x: 320, y: 150 },
+    ]);
+  });
+
   it('returns null when the hovered node is also selected (selection box wins)', () => {
     const graph = makeGraph({ a: makeNode('a') });
     const hover = collectHoverChrome(
