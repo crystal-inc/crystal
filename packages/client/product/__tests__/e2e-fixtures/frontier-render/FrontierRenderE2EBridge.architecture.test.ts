@@ -14,7 +14,7 @@ const canvasRoot = readFileSync(
 describe('frontier render E2E bridge architecture', () => {
   it('uses the direct statically removable E2E guard at the sole production edge', () => {
     expect(canvasRoot).toMatch(
-      /const FrontierRenderE2EBridge = import\.meta\.env\.MODE === ['"]e2e['"]\s*\?\s*lazy\(/,
+      /const FrontierRenderE2EBridge =\s*import\.meta\.env\.VITE_E2E === ['"]true['"]\s*\?\s*lazy\(/,
     );
     expect(canvasRoot).toContain(
       "import('@/features/e2e-fixtures/frontier-render/FrontierRenderE2EBridge')",

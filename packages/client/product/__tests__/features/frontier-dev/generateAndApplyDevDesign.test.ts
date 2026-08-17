@@ -70,7 +70,7 @@ function response(): GenerateDevDesignResult {
         },
       },
     ],
-    snapshot: { schemaVersion: 1, nodes: [], rootIds: [] },
+    snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
     resources: createNativeSceneResourceBundle({
       schemaVersion: 1,
       fonts: [
@@ -103,7 +103,7 @@ describe('generateAndApplyDevDesign', () => {
     const page = doc.getPages()[0]!
     page.sceneGraph.addNode({
       ...createNode('frame', {
-        transform: { x: 20, y: 0, width: 200, height: 100 },
+        transform: { x: 20, y: 0, width: 200, height: 100, rotation: 0 },
       }),
       id: 'existing-root',
     })
@@ -128,9 +128,13 @@ describe('generateAndApplyDevDesign', () => {
       expect(page.sceneGraph.getNode('dev:smoke:root')?.components.transform.x)
         .toBe(300)
       expect(page.sceneGraph.getNode('dev:smoke:child')).toBeDefined()
-      expect(doc.getFont('frontier-dev-inter-400-normal')).toEqual(
-        new Uint8Array([70, 48, 4, 0]),
-      )
+      expect(doc.getFont('frontier-dev-inter-400-normal')).toEqual({
+        id: 'frontier-dev-inter-400-normal',
+        family: 'Inter',
+        weight: 400,
+        italic: false,
+        bytes: new Uint8Array([70, 48, 4, 0]),
+      })
       expect(doc.undo.undoStackLength).toBe(1)
       expect(doc.undo.peekUndoLabel()).toBe('Apply candidate')
       expect(select).toHaveBeenCalledWith(['dev:smoke:root'])

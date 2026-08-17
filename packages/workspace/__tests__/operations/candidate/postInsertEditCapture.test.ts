@@ -1,9 +1,6 @@
 import * as NativeSceneSerialization from '@repo/engine/serialization';
-import {
-  createNode,
-  setPlainTextOnYFragment,
-  type BaseNode,
-} from '@repo/engine/nodes';
+import { setPlainTextOnYFragment, type BaseNode } from '@repo/engine/nodes';
+import { createTestNode as createNode } from '@repo/engine/testing';
 import * as Y from 'yjs';
 import { describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '../../../src/testing';

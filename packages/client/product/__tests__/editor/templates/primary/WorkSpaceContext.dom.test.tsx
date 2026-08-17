@@ -75,8 +75,11 @@ describe('useWorkSpaceValue', () => {
     await user.click(screen.getByRole('button', { name: 'Rename active' }));
     expect(screen.getByLabelText('Task title').textContent).toBe('Hero polish');
 
+    // A send produces TWO entries: the user's turn, plus the assistant bubble
+    // the reply streams into — appended up front so the send reads as answered
+    // rather than swallowed.
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(screen.getByLabelText('Message count').textContent).toBe('1');
+    expect(screen.getByLabelText('Message count').textContent).toBe('2');
 
     await user.click(screen.getByRole('button', { name: 'Delete active' }));
     expect(screen.getByLabelText('Workspace view').textContent).toBe(

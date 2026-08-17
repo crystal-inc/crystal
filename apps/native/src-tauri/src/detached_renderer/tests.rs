@@ -1497,8 +1497,9 @@ mod metal {
             return;
         }
         let state = Arc::new(crate::AppState {
-            host: Arc::new(Mutex::new(None)),
+            host: Mutex::new(None),
             detached_sessions: registry(),
+            export_tickets: Arc::new(Mutex::new(std::collections::HashMap::new())),
             main_layer: Mutex::new(None),
             toolbar_glass: Mutex::new(
                 crate::platform::macos::toolbar_glass::ToolbarGlassState::new(),

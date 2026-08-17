@@ -1,4 +1,4 @@
-import { createNode } from "@repo/engine/nodes";
+import { createTestNode as createNode } from "@repo/engine/testing";
 import { encodeNativeSceneSnapshot } from "@repo/engine/serialization";
 import { describe, expect, it } from "vitest";
 import { WorkspaceTesting } from "../../../src/testing";
