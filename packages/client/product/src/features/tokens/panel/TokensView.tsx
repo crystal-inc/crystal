@@ -6,6 +6,7 @@ import { EditTokenModal } from '../shared/components/EditTokenModal';
 import { ListView } from './views/ListView';
 import { ThemesSection } from './views/ThemesSection';
 import { TokenSetsSection } from './views/TokenSetsSection';
+import { TokensToolsMenu } from './TokensToolsMenu';
 
 interface TokensViewProps {
   /** ✕ — leave the Tokens view (the host returns to the normal sidebar). */
@@ -62,7 +63,10 @@ export function TokensView({ onClose, onOpenAdvanced }: TokensViewProps) {
   const modalSetId = actions.editingTokenId !== null ? actions.editingSetId : activeSetId;
 
   return (
-    <div className="flex flex-col">
+    // `flex-1` so the panel fills its scroll host even when the list is short —
+    // that is what lets the tools rail's `mt-auto` sit on the panel's bottom
+    // edge rather than trailing the last row.
+    <div className="flex min-h-0 flex-1 flex-col">
       {/* Mini header — flat chrome (no gradient). Title on the left; pop-out +
        *  close on the right. */}
       <header className="flex items-center gap-1 px-3 py-2">
@@ -95,6 +99,18 @@ export function TokensView({ onClose, onOpenAdvanced }: TokensViewProps) {
       {/* Tokens for the selected Set — flush, no bordered card: the type-group
        *  `Section`s carry their own subtle separators, like Pages / Layers. */}
       <ListView activeSetId={activeSetId} actions={actions} />
+
+      {/* Tools — pinned to the panel's bottom-right, floating OVER the list.
+       *  A zero-height sticky rail: `mt-auto` puts it on the panel's bottom
+       *  edge when the content is short, `sticky bottom-0` holds it there while
+       *  the list scrolls beneath, and `h-0` means it overlays the rows instead
+       *  of reserving a band of its own. The rail ignores the pointer so the
+       *  rows under it stay clickable; the pill takes it back. */}
+      <div className="pointer-events-none sticky bottom-0 z-20 mt-auto flex h-0 items-end justify-end">
+        <div className="pointer-events-auto mb-3 mr-3">
+          <TokensToolsMenu />
+        </div>
+      </div>
 
       {/* Edit/create popup — anchored BESIDE the panel (the anchor point comes
        *  from the trigger via `useTokenListActions`). Mounted only while
