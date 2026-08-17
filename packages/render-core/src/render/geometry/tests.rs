@@ -129,6 +129,31 @@ fn radii_budget_reduces_two_greedy_neighbours_to_their_shares_of_the_edge() {
 }
 
 #[test]
+fn corner_radii_are_radii_at_any_interior_angle_not_only_at_a_right_one() {
+    // The box path only ever asks about right angles, where a corner's setback
+    // along an edge IS its radius and the distinction is invisible. Its twin in
+    // `@repo/engine` is asserted off a right angle, so this asserts the same
+    // thing on the same shape: an equilateral triangle whose corners each reach
+    // 20 along their edges has a corner RADIUS of 20 * tan(30 deg) = 11.547,
+    // not 20. Nothing pins this through the corpus, because the corpus is
+    // rectangles.
+    let side = 40.0f64;
+    let triangle = [
+        (0.0, 0.0),
+        (side, 0.0),
+        (side / 2.0, side * 3.0f64.sqrt() / 2.0),
+    ];
+    let radii = super::corner_kernel::contour_corner_radii(&triangle, &[1e6; 3]);
+    let expected = (side / 2.0) * (std::f64::consts::PI / 6.0).tan();
+    for radius in radii {
+        assert!(
+            (radius - expected).abs() < 1e-9,
+            "got {radius}, want {expected}"
+        );
+    }
+}
+
+#[test]
 fn radii_budget_lets_a_lone_radius_take_an_edge_its_neighbour_does_not_want() {
     // [100, 0, 0, 0] on 100×300 overflows no edge — the top edge fits
     // 100 + 0 and the left edge fits 100 + 0 — so the corner may have what it
