@@ -9,7 +9,7 @@ const manifest = (overrides: Partial<PluginManifest> = {}): PluginManifest => ({
   version: '1.0.0',
   dialect: 'universal',
   main: { path: 'main.js' },
-  permissions: ['document.read', 'document.write', 'variables.write', 'clientStorage'],
+  permissions: ['document.read', 'document.write', 'tokens.write', 'clientStorage'],
   ...overrides,
 });
 
@@ -37,7 +37,7 @@ describe('projectHostManifest', () => {
           { permission: 'clientStorage', status: 'host-implicit' },
           { permission: 'document.read', status: 'host-implicit' },
           { permission: 'document.write', status: 'host-implicit' },
-          { permission: 'variables.write', status: 'host-implicit' },
+          { permission: 'tokens.write', status: 'host-implicit' },
         ],
         losses: [],
       },
@@ -79,7 +79,7 @@ describe('projectHostManifest', () => {
           { permission: 'clientStorage', status: 'mapped', values: ['allow:localstorage'] },
           { permission: 'document.read', status: 'mapped', values: ['content:read'] },
           { permission: 'document.write', status: 'mapped', values: ['content:write'] },
-          { permission: 'variables.write', status: 'mapped', values: ['library:write'] },
+          { permission: 'tokens.write', status: 'mapped', values: ['library:write'] },
         ],
         losses: [],
       },

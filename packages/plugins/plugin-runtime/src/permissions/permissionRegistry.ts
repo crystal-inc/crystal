@@ -33,8 +33,8 @@ export const PERMISSION_REGISTRY = Object.freeze({
     'document.selection',
   ]),
   'document.write': descriptor('document.write', 'document', 'install', ['workspace.applyOperations']),
-  'variables.read': descriptor('variables.read', 'document', 'install', ['variables.read']),
-  'variables.write': descriptor('variables.write', 'document', 'install', ['workspace.applyOperations']),
+  'tokens.read': descriptor('tokens.read', 'document', 'install', ['tokens.read']),
+  'tokens.write': descriptor('tokens.write', 'document', 'install', ['workspace.applyOperations']),
   'pluginData.private': descriptor('pluginData.private', 'plugin-document', 'install', [
     'pluginData.private.delete',
     'pluginData.private.list',
@@ -87,8 +87,8 @@ export const PLUGIN_OPERATION_PERMISSION = Object.freeze({
   'set-image-properties': 'document.write',
   'set-flex-layout': 'document.write',
   'set-flex-child': 'document.write',
-  'create-variable-set': 'variables.write',
-  'create-variable': 'variables.write',
+  'create-variable-set': 'tokens.write',
+  'create-variable': 'tokens.write',
   'set-private-plugin-data': 'pluginData.private',
   'set-shared-plugin-data': 'pluginData.shared',
   'set-corner': 'document.write',
@@ -102,7 +102,7 @@ export type PluginOperationKind = keyof typeof PLUGIN_OPERATION_PERMISSION;
 
 const PERMISSION_AUTHORITIES = Object.freeze({
   'document.read': ['document.read', 'document.write'],
-  'variables.read': ['variables.read', 'variables.write'],
+  'tokens.read': ['tokens.read', 'tokens.write'],
 } satisfies Partial<Record<PermissionName, readonly PermissionName[]>>);
 
 export function isPermissionName(value: string): value is PermissionName {

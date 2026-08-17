@@ -117,8 +117,8 @@ fn is_permission(value: &str) -> bool {
         value,
         "document.read"
             | "document.write"
-            | "variables.read"
-            | "variables.write"
+            | "tokens.read"
+            | "tokens.write"
             | "pluginData.private"
             | "pluginData.shared"
             | "clientStorage"
