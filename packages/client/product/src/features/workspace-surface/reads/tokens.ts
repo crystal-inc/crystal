@@ -3,6 +3,7 @@ import type { TokenView, ThemeView } from '@repo/workspace/surface';
 
 export function createTokenReads(doc: WorkspaceDoc) {
   const store = () => doc.tokenStore;
+  const themes = () => doc.themeStore;
 
   return {
     async getTokens(setId?: string): Promise<TokenView[]> {
@@ -60,10 +61,13 @@ export function createTokenReads(doc: WorkspaceDoc) {
     },
 
     async getThemes(): Promise<ThemeView[]> {
-      // A Theme names the Group that owns it. Deriving that by scanning every
-      // Group's `themeIds` would silently DROP a Theme whose two sides
-      // disagree — which is the one state `groupId` exists to make visible.
-      return [...store().getThemes().values()].map((theme) => ({
+      // Through the ThemeStore, not the raw TokenStore shadow, so a consumer
+      // of the surface is told exactly what the product's own UI is told. The
+      // difference is an ORPHAN — a Theme naming a deleted Group — which the
+      // ThemeStore withholds; handing one out here would give a plugin a Group
+      // id that every follow-up call then fails to resolve. Divergence is
+      // reported by `ThemeStore.integrityFailure()`, which is built for it.
+      return [...themes().getThemes().values()].map((theme) => ({
         id: theme.id,
         themeGroupId: theme.groupId,
         name: theme.name,
@@ -71,9 +75,9 @@ export function createTokenReads(doc: WorkspaceDoc) {
     },
 
     async getActiveThemes(): Promise<Record<string, string>> {
-      const activeModes = store().getActiveThemes();
+      // Same store as `getThemes` above, for the same reason.
       const result: Record<string, string> = {};
-      for (const [themeGroupId, themeId] of activeModes) {
+      for (const [themeGroupId, themeId] of themes().getActiveThemes()) {
         result[themeGroupId] = themeId;
       }
       return result;

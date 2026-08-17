@@ -776,6 +776,42 @@ describe('deterministic conflict derivation', () => {
     );
   });
 
+  /**
+   * The conflict list is user-facing, so its order is a contract rather than an
+   * incidental consequence of the comparator. It went untested once and changed
+   * silently during a rename; this pins it.
+   *
+   * A Theme conflict is ordered by its Group ID and then by the Theme's name —
+   * the same shape as a Token conflict's `setId` then `path`. Ordering by the
+   * Group's NAME would mean copying that name onto the record, and a Group
+   * rename does not rebuild these records, so the copy would go stale.
+   */
+  it('orders Theme conflicts by Group id, then by Theme name', () => {
+    const index = new NameOwnershipIndex();
+    index.rebuildThemes(
+      new Map([
+        ['t1', { id: 't1', groupId: 'group-b', name: 'Solar', sets: [] }],
+        ['t2', { id: 't2', groupId: 'group-b', name: 'Solar', sets: [] }],
+        ['t3', { id: 't3', groupId: 'group-a', name: 'Winter', sets: [] }],
+        ['t4', { id: 't4', groupId: 'group-a', name: 'Winter', sets: [] }],
+        ['t5', { id: 't5', groupId: 'group-a', name: 'Autumn', sets: [] }],
+        ['t6', { id: 't6', groupId: 'group-a', name: 'Autumn', sets: [] }],
+      ]),
+    );
+
+    expect(
+      index.getConflicts().map((conflict) =>
+        conflict.kind === 'ThemeNameConflict'
+          ? [conflict.groupId, conflict.name]
+          : conflict.kind,
+      ),
+    ).toEqual([
+      ['group-a', 'Autumn'],
+      ['group-a', 'Winter'],
+      ['group-b', 'Solar'],
+    ]);
+  });
+
   it('property: incremental deltas equal a freshly rebuilt four-kind projector after every mutation', () => {
     fc.assert(
       fc.property(
