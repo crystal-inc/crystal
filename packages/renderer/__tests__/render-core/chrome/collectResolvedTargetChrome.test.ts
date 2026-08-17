@@ -14,6 +14,7 @@ import {
   resolvedTargetHoverChrome,
   resolvedTargetSelectionChrome,
 } from '../../../src/render-core/chrome/collectResolvedTargetChrome';
+import { contourAnchors } from './_chromeContour';
 import type { FlatChromeBox } from '../../../src/render-core/chrome/encodeChrome';
 
 function resolvedLayer(worldAffine?: Affine2D): ResolvedSceneTarget {
@@ -126,8 +127,8 @@ describe('resolved instance target chrome', () => {
     expect(hover.usesComponentAccent).toBe(true);
     expect(hover.contour).toHaveLength(10);
     const centre = mapAffinePoint(target.worldAffine, { x: 20, y: 10 });
-    const radii = hover.contour.map((v) =>
-      Math.hypot(v.ax - centre.x, v.ay - centre.y),
+    const radii = contourAnchors(hover.contour).map((point) =>
+      Math.hypot(point.x - centre.x, point.y - centre.y),
     );
     expect(Math.min(...radii)).toBeLessThan(Math.max(...radii) * 0.75);
   });
@@ -143,9 +144,9 @@ describe('resolved instance target chrome', () => {
     ].map((point) => mapAffinePoint(target.worldAffine, point));
 
     expect(hover.contour).toHaveLength(4);
-    hover.contour.forEach((vertex, index) => {
-      expect(vertex.ax).toBeCloseTo(expected[index]!.x, 9);
-      expect(vertex.ay).toBeCloseTo(expected[index]!.y, 9);
+    contourAnchors(hover.contour).forEach((anchor, index) => {
+      expect(anchor.x).toBeCloseTo(expected[index]!.x, 9);
+      expect(anchor.y).toBeCloseTo(expected[index]!.y, 9);
     });
   });
 

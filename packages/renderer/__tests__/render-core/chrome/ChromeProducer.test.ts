@@ -13,7 +13,11 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import * as layoutGridsChromeModule from '../../../src/render-core/chrome/collectLayoutGridsChrome';
-import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
+import {
+  WorldTransformCache,
+  SpatialIndex,
+  type Point,
+} from '@repo/engine/geometry';
 import {
   LocalScene,
   type ComponentIndexReader,
@@ -34,7 +38,9 @@ import type {
 import type { CanvasStateProvider } from '../../../src/types';
 import type { MarqueeState } from '../../../src/interactions/gestures/MarqueeInteraction';
 import type { PenPreviewState } from '../../../src/render-core/chrome/penChromeTypes';
+import type { FlatChromeState } from '../../../src/render-core/chrome/encodeChrome';
 import { ChromeProducer } from '../../../src/render-core/chrome/ChromeProducer';
+import { contourAnchors } from './_chromeContour';
 import { nodeSelection } from '../../_sceneSelection';
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
@@ -55,7 +61,12 @@ interface ContextOptions {
   componentIndex?: ComponentIndexReader;
   selectedIds?: Set<string>;
   hoveredId?: string | null;
-  /** The active tool, as the state provider reports it. Defaults to 'move'. */
+  /**
+   * The active tool AND sub-tool, as the state provider reports them. One value
+   * because the producer reads only `activeTool`, and a tool whose sub-tool
+   * disagreed with it would be a state the product never produces. Defaults to
+   * 'move'.
+   */
   activeTool?: string;
   lodFlags?: SharedEngineContext['lodFlags'];
   /** A live viewport getter so a test can mutate pan / scale between builds. */
@@ -201,27 +212,23 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
  * live selection and a live hover off the state provider, emits the outline
  * anyway; a re-introduced gate would most naturally land at this call site.
  */
+function addRect(
+  graph: SceneGraph,
+  transform: { x: number; y: number; width: number; height: number },
+): string {
+  const node = createTestNode('rect', {
+    transform: { ...transform, rotation: 0 },
+  });
+  graph.addNode(node);
+  return node.id;
+}
+
+/** The hover outline this frame, read back as the corners it draws. */
+function hoverAnchors(chrome: FlatChromeState): Point[] {
+  return contourAnchors(chrome.hover?.contour ?? []);
+}
+
 describe('ChromeProducer — hover outline over a selected element', () => {
-  function addRect(
-    graph: SceneGraph,
-    transform: { x: number; y: number; width: number; height: number },
-  ): string {
-    const node = createTestNode('rect', {
-      transform: { ...transform, rotation: 0 },
-    });
-    graph.addNode(node);
-    return node.id;
-  }
-
-  function anchors(
-    chrome: ReturnType<ChromeProducer['build']>,
-  ): { x: number; y: number }[] {
-    return (chrome.hover?.contour ?? []).map((vertex) => ({
-      x: vertex.ax,
-      y: vertex.ay,
-    }));
-  }
-
   it('outlines a selected element the pointer is still resting on', () => {
     const graph = createStandaloneSceneGraph();
     const id = addRect(graph, { x: 10, y: 20, width: 80, height: 40 });
@@ -231,7 +238,7 @@ describe('ChromeProducer — hover outline over a selected element', () => {
     ).build();
 
     expect(chrome.hover).not.toBeNull();
-    expect(anchors(chrome)).toEqual([
+    expect(hoverAnchors(chrome)).toEqual([
       { x: 10, y: 20 },
       { x: 90, y: 20 },
       { x: 90, y: 60 },
@@ -261,7 +268,7 @@ describe('ChromeProducer — hover outline over a selected element', () => {
       ),
     ).build();
 
-    expect(anchors(chrome)).toEqual([
+    expect(hoverAnchors(chrome)).toEqual([
       { x: 0, y: 0 },
       { x: 40, y: 0 },
       { x: 40, y: 20 },
@@ -296,7 +303,7 @@ describe('ChromeProducer — hover outline over a selected element', () => {
     ).build();
 
     expect(chrome.hover).not.toBeNull();
-    expect(anchors(chrome)).toEqual([
+    expect(hoverAnchors(chrome)).toEqual([
       { x: 10, y: 20 },
       { x: 90, y: 20 },
       { x: 90, y: 60 },
