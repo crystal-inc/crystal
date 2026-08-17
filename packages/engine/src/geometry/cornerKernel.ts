@@ -285,6 +285,59 @@ export function roundedCornerVertices(spec: CornerSpec): PathVertex[] | null {
 }
 
 /**
+ * The most edge length each corner of a closed ring may consume on EACH side —
+ * the budget {@link roundContourCorners} rounds with, published so a consumer
+ * that needs the EFFECTIVE radius rather than the contour asks the kernel for
+ * it instead of restating the allocation.
+ *
+ * The renderer's rounded-rect clamp is that consumer: a box painted as a Skia
+ * `RRect` carries per-corner radii rather than a contour, and those radii have
+ * to be the ones this ring would round with, or the shape a click lands on and
+ * the shape drawn under it are two different rectangles.
+ *
+ * Edge `i` runs from corner `i` to corner `i + 1`; the two split it in
+ * proportion to what they ask for, and share it evenly when neither asks. A
+ * corner's own budget is the smaller of its two shares, so it can never
+ * outgrow either edge it sits on. A ring too short to have corners (fewer than
+ * three points) budgets nothing.
+ */
+export function contourCornerBudgets(
+  points: readonly Point[],
+  radii: readonly number[],
+): number[] {
+  const count = points.length;
+  if (count < 3) return new Array<number>(count).fill(0);
+
+  const demands: number[] = [];
+  const edgeLengths: number[] = [];
+  for (let index = 0; index < count; index++) {
+    const previous = points[(index + count - 1) % count]!;
+    const current = points[index]!;
+    const next = points[(index + 1) % count]!;
+    demands.push(cornerSetbackDemand(previous, current, next, radii[index] ?? 0));
+    edgeLengths.push(Math.hypot(next.x - current.x, next.y - current.y));
+  }
+
+  const shares: number[] = [];
+  for (let index = 0; index < count; index++) {
+    const here = demands[index]!;
+    const there = demands[(index + 1) % count]!;
+    const total = here + there;
+    shares.push(total > 0 ? (here / total) * edgeLengths[index]! : edgeLengths[index]! / 2);
+  }
+
+  const budgets: number[] = [];
+  for (let index = 0; index < count; index++) {
+    // The corner's own share of the edge BEFORE it is whatever that edge did
+    // not give to the corner at its far end.
+    const previousEdge = (index + count - 1) % count;
+    const incomingShare = edgeLengths[previousEdge]! - shares[previousEdge]!;
+    budgets.push(Math.min(incomingShare, shares[index]!));
+  }
+  return budgets;
+}
+
+/**
  * Round every corner of a closed ring of contour points, giving each corner its
  * proportional share of the two edges it sits between.
  *
@@ -305,42 +358,19 @@ export function roundContourCorners(
     return points.map((point) => straightVertex(point.x, point.y));
   }
 
-  const demands: number[] = [];
-  const edgeLengths: number[] = [];
-  for (let index = 0; index < count; index++) {
-    const previous = points[(index + count - 1) % count]!;
-    const current = points[index]!;
-    const next = points[(index + 1) % count]!;
-    demands.push(cornerSetbackDemand(previous, current, next, radii[index] ?? 0));
-    edgeLengths.push(Math.hypot(next.x - current.x, next.y - current.y));
-  }
-
-  // Edge `i` runs from corner `i` to corner `i + 1`; the two split it in
-  // proportion to what they ask for, and share it evenly when neither asks.
-  const shares: number[] = [];
-  for (let index = 0; index < count; index++) {
-    const here = demands[index]!;
-    const there = demands[(index + 1) % count]!;
-    const total = here + there;
-    shares.push(total > 0 ? (here / total) * edgeLengths[index]! : edgeLengths[index]! / 2);
-  }
-
+  const budgets = contourCornerBudgets(points, radii);
   const vertices: PathVertex[] = [];
   for (let index = 0; index < count; index++) {
     const previous = points[(index + count - 1) % count]!;
     const current = points[index]!;
     const next = points[(index + 1) % count]!;
-    // The corner's own share of the edge BEFORE it is whatever that edge did
-    // not give to the corner at its far end.
-    const previousEdge = (index + count - 1) % count;
-    const incomingShare = edgeLengths[previousEdge]! - shares[previousEdge]!;
     const rounded = roundedCornerVertices({
       previous,
       corner: current,
       next,
       radius: radii[index] ?? 0,
       smoothing,
-      budget: Math.min(incomingShare, shares[index]!),
+      budget: budgets[index]!,
     });
     if (rounded === null) {
       vertices.push(straightVertex(current.x, current.y));
