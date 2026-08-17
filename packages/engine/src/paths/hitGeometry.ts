@@ -36,7 +36,11 @@ import type { FillRule, SubPath } from '../nodes/types';
  * reported as `Infinity` rather than measured, and it is what keeps a pointer
  * move from walking every segment of every nearby shape: with no stroke and no
  * reach to give, nothing outside the outline can qualify and the walk is
- * skipped entirely.
+ * skipped entirely. Every caller on a pointer path passes one. OMITTING it asks
+ * for the most precise answer available and is therefore the most expensive
+ * one — the flattening tolerance below is derived from the reach in play, so
+ * with no reach and no stroke it bottoms out and every curve is subdivided to
+ * its cap.
  *
  * EXACTNESS. Curved segments are solved, not sampled: the interior test splits
  * each cubic at its y-extrema and bisects the resulting monotone pieces, so the
@@ -406,6 +410,13 @@ function distanceToOutline(
  * more than the distance to the segment itself, because a cubic stays inside
  * that hull. Cheap enough to run per segment, and it is what lets the walk skip
  * everything that cannot be the nearest thing.
+ *
+ * `geometry/bounds.ts`'s `distanceToBounds` and `scene/shapeHit.ts`'s
+ * `distanceToLocalBox` answer the same question about a box that is already
+ * built. This one DERIVES the box from eight loose coordinates and runs per
+ * segment inside a pointer move, which is the whole reason those coordinates
+ * travel loose — routing it through either sibling would allocate a box per
+ * segment for three lines of arithmetic.
  */
 function distanceToHull(
   point: Point,

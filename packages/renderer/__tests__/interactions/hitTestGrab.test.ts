@@ -287,6 +287,9 @@ describe('hitTestGrab — a slice keeps its own outline allowance', () => {
     // Either side of the outline, inside the band.
     expect(hitTestGrab(graph, { x: 50, y: -(SLICE_OUTLINE_HIT_PX - 2) }, vp1, spatialIndex, none)).toBe('s');
     expect(hitTestGrab(graph, { x: 50, y: SLICE_OUTLINE_HIT_PX - 2 }, vp1, spatialIndex, none)).toBe('s');
+    // Out to the far edge of the band — which is WIDER than the body allowance,
+    // so the candidate pre-filter has to be sized by it and not by the pad.
+    expect(hitTestGrab(graph, { x: 50, y: -(SLICE_OUTLINE_HIT_PX - 0.5) }, vp1, spatialIndex, none)).toBe('s');
     // Two units PAST it: the body allowance does not add to a slice's band, so
     // this is interior and click-through.
     expect(hitTestGrab(graph, { x: 50, y: SLICE_OUTLINE_HIT_PX + 2 }, vp1, spatialIndex, none)).toBeNull();

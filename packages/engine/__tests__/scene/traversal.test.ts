@@ -12,6 +12,11 @@ beforeEach(() => {
   setIdGenerator(() => `n${++counter}`);
 });
 
+/** The node's real visual bounds — what the renderer reports for a node. */
+function worldBox(g: ReturnType<typeof createStandaloneSceneGraph>) {
+  return (id: string): Bounds => getNodeVisualBounds(g, id);
+}
+
 describe('hitTest', () => {
   it('returns the deepest node at a point', () => {
     const g = createStandaloneSceneGraph();
@@ -276,10 +281,6 @@ describe('hitTest — candidateIds filtering', () => {
 });
 
 describe('hitTest — the shape, not the box around it', () => {
-  function worldBox(g: ReturnType<typeof createStandaloneSceneGraph>) {
-    return (id: string): Bounds => getNodeVisualBounds(g, id);
-  }
-
   it('a click beside a rotated rectangle reaches what is behind it', () => {
     const g = createStandaloneSceneGraph();
     const behind = createNode('rect', {
@@ -393,14 +394,9 @@ describe('hitTest — the shape, not the box around it', () => {
     // The square corner the radius cut away belongs to whatever is behind it.
     expect(hitTest(g, { x: 2, y: 2 }, worldBox(g))).toBe(behind.id);
   });
-
 });
 
 describe('hitTest — the allowance follows the shape', () => {
-  function worldBox(g: ReturnType<typeof createStandaloneSceneGraph>) {
-    return (id: string): Bounds => getNodeVisualBounds(g, id);
-  }
-
   it('forgives a near miss along a turned element’s own drawn edge', () => {
     const g = createStandaloneSceneGraph();
     const turned = createNode('rect', {
@@ -457,10 +453,6 @@ describe('hitTest — the allowance follows the shape', () => {
 });
 
 describe('nodeHitDistance — one statement of what a node offers a pointer', () => {
-  function worldBox(g: ReturnType<typeof createStandaloneSceneGraph>) {
-    return (id: string): Bounds => getNodeVisualBounds(g, id);
-  }
-
   it('is the distance to the shape, and hitTest is that distance against its reach', () => {
     const g = createStandaloneSceneGraph();
     const turned = createNode('rect', {

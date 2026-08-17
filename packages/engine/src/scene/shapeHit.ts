@@ -57,11 +57,16 @@ import { distanceToSubPaths } from '../paths/hitGeometry';
  * is not a "top" — so the credit is the widest side's. That alone would make a
  * 20-unit top-only border grabbable 20 units BELOW the shape as well, so the
  * answer is floored by the distance to the contour's box widened PER SIDE, in
- * the node's own local space where "top" still means something: below the shape
- * that box stops at the outline, and the distance measured from it is the
- * honest one. A uniform stroke is unaffected — its per-side box already
- * contains everything within its own reach, so the floor is never the binding
- * term.
+ * the node's own local space where "top" still means something.
+ *
+ * Both terms are lower bounds on the truth, so their maximum is EXACT where the
+ * contour fills its own box — a rectangle, which is the only shape the product
+ * lets you give a per-side border — and GENEROUS where it does not. A star
+ * carrying a per-side weight is credited the widest side's reach anywhere
+ * inside its box, notches included. That is the same approximation the
+ * asymmetric band has always made, and it is bounded by the stroke's own width.
+ * A uniform stroke is unaffected either way — its per-side box already contains
+ * everything within its own reach, so the floor is never the binding term.
  */
 export function nodeShapeDistance(
   node: BaseNode,
@@ -134,6 +139,12 @@ interface LocalBox {
   readonly maxY: number;
 }
 
+/**
+ * The same arithmetic as `geometry/bounds.ts`'s `distanceToBounds`, on the
+ * min/max box `computeSubPathsBounds` reports rather than on a `Bounds`. Kept
+ * apart rather than adapted: three lines of arithmetic are cheaper to read
+ * twice than a per-call conversion between two spellings of a rectangle.
+ */
 function distanceToLocalBox(point: Point, box: LocalBox): number {
   const dx = Math.max(box.minX - point.x, 0, point.x - box.maxX);
   const dy = Math.max(box.minY - point.y, 0, point.y - box.maxY);
