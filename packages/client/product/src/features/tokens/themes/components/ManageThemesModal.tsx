@@ -2,7 +2,8 @@ import { useState, useMemo } from 'react';
 import { X, Plus } from '@repo/ui-kit/icons';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { ThemeSetConfig, ThemeGroup } from '@repo/engine/tokens';
-import { useTokenSets } from '@/features/editor/core/tokens';
+import { useTokenSets, useTokenActions } from '@/features/editor/core/tokens';
+import { runNotifiedAction } from '@/shared/runNotifiedAction';
 import { useThemeManagement } from '../hooks/useThemeManagement';
 import { ThemeEditForm } from './ThemeEditForm';
 import { ThemeGroupSection } from './ThemeGroupSection';
@@ -16,6 +17,7 @@ interface ManageThemesModalProps {
 export function ManageThemesModal({ open, onClose }: ManageThemesModalProps) {
   const { themes, themeGroups, existingGroupNames, saveTheme, deleteTheme } = useThemeManagement();
   const sets = useTokenSets();
+  const { renameThemeGroup, deleteThemeGroup } = useTokenActions();
 
   const [editingThemeId, setEditingThemeId] = useState<string | null>(null);
   const [creatingInGroup, setCreatingInGroup] = useState<string | null>(null);
@@ -92,6 +94,16 @@ export function ManageThemesModal({ open, onClose }: ManageThemesModalProps) {
             onAddTheme={() => { setCreatingInGroup(group.name); setEditingThemeId(null); }}
             onEditTheme={(themeId) => { setEditingThemeId(themeId); setCreatingInGroup(null); }}
             onDeleteTheme={handleDeleteMode}
+            onRenameGroup={(name) => {
+              void runNotifiedAction('rename the Theme Group', () =>
+                renameThemeGroup(group.id, name),
+              );
+            }}
+            onDeleteGroup={() => {
+              void runNotifiedAction('delete the Theme Group', () =>
+                deleteThemeGroup(group.id),
+              );
+            }}
           />
         ))}
 

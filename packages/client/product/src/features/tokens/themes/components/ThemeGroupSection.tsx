@@ -1,5 +1,8 @@
+import { useState } from 'react';
 import { ChevronDown, ChevronRight, Plus, Trash2 } from '@repo/ui-kit/icons';
+import { ContextMenu } from '@repo/ui-kit/overlays';
 import type { Theme, ThemeGroup } from '@repo/engine/tokens';
+import { InlineRenameInput } from '../../shared/components/InlineRenameInput';
 
 interface ThemeGroupSectionProps {
   group: ThemeGroup;
@@ -9,6 +12,9 @@ interface ThemeGroupSectionProps {
   onAddTheme: () => void;
   onEditTheme: (themeId: string) => void;
   onDeleteTheme: (themeId: string) => void;
+  /** Commit a new Group name. Already trimmed; an unchanged name is ignored. */
+  onRenameGroup: (name: string) => void;
+  onDeleteGroup: () => void;
 }
 
 export function ThemeGroupSection({
@@ -19,18 +25,53 @@ export function ThemeGroupSection({
   onAddTheme,
   onEditTheme,
   onDeleteTheme,
+  onRenameGroup,
+  onDeleteGroup,
 }: ThemeGroupSectionProps) {
+  const [renaming, setRenaming] = useState(false);
+
+  if (renaming) {
+    return (
+      <div className="mb-2">
+        <InlineRenameInput
+          aria-label="Theme group name"
+          name={group.name}
+          onCommit={(next) => {
+            if (next && next !== group.name) onRenameGroup(next);
+            setRenaming(false);
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="mb-2">
       <div className="flex items-center justify-between h-7">
-        <button
-          type="button"
-          className="flex items-center gap-1 text-label font-medium text-[var(--foreground)] hover:text-[var(--foreground-muted)] transition-colors"
-          onClick={onToggle}
-        >
-          {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-          {group.name}
-        </button>
+        {/* The Group's own verbs live here: the panel shows one summary
+            control, so this modal is the only surface with a Group row. */}
+        <ContextMenu>
+          <ContextMenu.Trigger>
+            <button
+              type="button"
+              aria-label={`Theme group: ${group.name}`}
+              className="flex items-center gap-1 text-label font-medium text-[var(--foreground)] hover:text-[var(--foreground-muted)] transition-colors"
+              onClick={onToggle}
+            >
+              {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+              {group.name}
+            </button>
+          </ContextMenu.Trigger>
+          <ContextMenu.Content>
+            <ContextMenu.Item onSelect={() => setRenaming(true)}>
+              Rename
+            </ContextMenu.Item>
+            <ContextMenu.Separator />
+            <ContextMenu.Item destructive onSelect={onDeleteGroup}>
+              Delete
+            </ContextMenu.Item>
+          </ContextMenu.Content>
+        </ContextMenu>
         <button
           type="button"
           className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
