@@ -80,15 +80,22 @@ export function ThemeSwitcher() {
 
   if (groupList.length === 0) return null;
 
+  // The control rides in the top bar's trailing cluster, a column of a FIXED
+  // width shared with the resource chips and Play. Its neighbours are `shrink-0`
+  // icon buttons, so this is the child that gives when the column is tight —
+  // hence `min-w-0` on both the slot and the trigger, which is what lets the
+  // trigger's summary truncate instead of overflowing the column and breaking
+  // the alignment that width buys. Spacing is the cluster's `gap`, not padding
+  // here, so the control contributes only the width it actually occupies.
   return (
-    <div className='pointer-events-auto flex shrink-0 items-center px-3 py-1'>
+    <div className='pointer-events-auto flex min-w-0 items-center'>
       <Select
         multiple
         values={activeNames.map((theme) => theme.id)}
         onToggle={toggleTheme}
         options={options}
         summary={activeSummary === '' ? EMPTY_SUMMARY : activeSummary}
-        className='w-40'
+        className='w-40 min-w-0'
         aria-label='theme'
       />
     </div>
