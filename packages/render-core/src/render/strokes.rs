@@ -289,7 +289,7 @@ fn draw_outside_layer(
 
 /// The outside fast path's (outer, inner) ring for rect-family shapes whose
 /// silhouette is a plain `RRect` (no squircle smoothing): inner = the
-/// silhouette rrect (same per-edge clamp as `rounded_rect_path`), outer = the
+/// silhouette rrect (same corner budget as `rounded_rect_path`), outer = the
 /// rect outset by `width` with rounded radii grown `r + width` and sharp
 /// (r = 0) corners kept sharp (see the module's OUTSIDE CORNERS note).
 /// `None` routes the caller to the layer fallback.

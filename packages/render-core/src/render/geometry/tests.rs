@@ -258,11 +258,11 @@ fn assert_rasters_agree_within_boundary_band(a: &[u8], b: &[u8], w: usize, h: us
 fn squircle_matches_reference_crate_raster() {
     // Cross-verification against the `figma_squircle` crate (the Rust
     // port of the squircle JS reference). Uniform radii only — the
-    // crate's uniform budget (min(w,h)/2) matches our per-edge budget for
+    // crate's uniform budget (min(w,h)/2) matches the kernel's budget for
     // equal corners, so the shapes must agree to sub-pixel tolerance.
     // Non-uniform radii use a different budget-distribution heuristic in
-    // the crate, so the TS port (pinned by the control-point test above)
-    // is the contract there.
+    // the crate, so the model's kernel (pinned by the control-point test
+    // above and by `tests/box_geometry_parity.rs`) is the contract there.
     for (size, r, cs) in [(100.0f32, 20.0f32, 0.6f32), (100.0, 40.0, 1.0)] {
         let ours = rounded_rect_path(size, size, [r; 4], cs);
         let svg = figma_squircle::get_svg_path(
