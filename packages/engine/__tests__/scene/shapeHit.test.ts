@@ -1,17 +1,29 @@
 import { describe, it, expect } from 'vitest';
-import { nodeShapeHit } from '../../src/scene/shapeHit';
+import { nodeShapeDistance } from '../../src/scene/shapeHit';
 import { createNode } from '../../src/nodes/factory';
 import { nodeLocalAffine } from '../../src/geometry/affine';
 import { perSideValue, uniformValue } from '@repo/shared';
 import type { BaseNode } from '../../src/nodes/types';
 
+/**
+ * `nodeShapeDistance` answers with a NUMBER — how far the pointer is from the
+ * shape. Every reading below that only cares whether the pointer is ON the
+ * shape asks for it at reach zero, where the distance and the old yes/no are
+ * the same statement.
+ */
 function hitAt(node: BaseNode, x: number, y: number) {
-  return nodeShapeHit(node, nodeLocalAffine(node), { x, y });
+  const distance = nodeShapeDistance(node, nodeLocalAffine(node), { x, y }, 0);
+  return distance === null ? null : { hit: distance === 0 };
+}
+
+/** The unbounded measurement, for the readings that are about the number. */
+function distanceAt(node: BaseNode, x: number, y: number): number | null {
+  return nodeShapeDistance(node, nodeLocalAffine(node), { x, y });
 }
 
 const SQUARE = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
 
-describe('nodeShapeHit — the shape, not the box around it', () => {
+describe('nodeShapeDistance — the shape, not the box around it', () => {
   it('refuses the empty corner beside a rotated rectangle', () => {
     const rect = createNode('rect', {
       transform: { ...SQUARE, rotation: 45 },
@@ -27,16 +39,19 @@ describe('nodeShapeHit — the shape, not the box around it', () => {
     expect(hitAt(rect, 50, 118)?.hit).toBe(true);
   });
 
-  it('claims an extent that covers the shape wherever the shape reaches', () => {
+  it('measures how far a point is from a rotated rectangle, not from its box', () => {
     const rect = createNode('rect', {
       transform: { ...SQUARE, rotation: 45 },
     });
-    const { extent } = hitAt(rect, 50, 50)!;
-    const half = (100 * Math.SQRT2) / 2;
-    expect(extent.x).toBeCloseTo(50 - half, 6);
-    expect(extent.y).toBeCloseTo(50 - half, 6);
-    expect(extent.width).toBeCloseTo(2 * half, 6);
-    expect(extent.height).toBeCloseTo(2 * half, 6);
+    // A 100×100 square turned 45° about (50,50) is a diamond whose upper-left
+    // edge lies on x + y = 100 − 50·√2. The corner of the box it occupies is
+    // that far from the edge, along the diagonal.
+    const edge = 100 - 50 * Math.SQRT2;
+    expect(distanceAt(rect, 50, 50)).toBe(0);
+    expect(distanceAt(rect, 5, 5)).toBeCloseTo((edge - 10) / Math.SQRT2, 6);
+    // Two units out along that edge's own normal is two units away.
+    const off = edge / 2 - 2 * Math.SQRT1_2;
+    expect(distanceAt(rect, off, off)).toBeCloseTo(2, 6);
   });
 
   it('follows a translated and skewed frame rather than an axis-aligned box', () => {
@@ -54,7 +69,7 @@ describe('nodeShapeHit — the shape, not the box around it', () => {
         x: affine.a * lx + affine.c * ly + affine.tx,
         y: affine.b * lx + affine.d * ly + affine.ty,
       };
-      expect(nodeShapeHit(node, affine, world)?.hit).toBe(false);
+      expect(nodeShapeDistance(node, affine, world, 0)).toBeGreaterThan(0);
     }
   });
 
@@ -96,7 +111,7 @@ describe('nodeShapeHit — the shape, not the box around it', () => {
   });
 });
 
-describe('nodeShapeHit — stroke widens it, effects do not', () => {
+describe('nodeShapeDistance — stroke widens it, effects do not', () => {
   function withStroke(position: 'inside' | 'center' | 'outside', weight: number): BaseNode {
     const rect = createNode('rect', { transform: SQUARE });
     return {
@@ -165,17 +180,11 @@ describe('nodeShapeHit — stroke widens it, effects do not', () => {
     const above = at(50, -10);
     const below = at(50, 110);
 
-    expect(nodeShapeHit(turned, affine, above)?.hit).toBe(true);
-    expect(nodeShapeHit(turned, affine, below)?.hit).toBe(false);
-    // Both probes are inside the extent, so the extent alone cannot be what
-    // separates them.
-    const { extent } = nodeShapeHit(turned, affine, above)!;
-    for (const probe of [above, below]) {
-      expect(probe.x).toBeGreaterThanOrEqual(extent.x);
-      expect(probe.x).toBeLessThanOrEqual(extent.x + extent.width);
-      expect(probe.y).toBeGreaterThanOrEqual(extent.y);
-      expect(probe.y).toBeLessThanOrEqual(extent.y + extent.height);
-    }
+    // Both probes are 10 units off the outline — the SAME distance from the
+    // shape as a bare contour — so only the side each one sits on can separate
+    // them, and it does: the border is drawn above and nowhere else.
+    expect(nodeShapeDistance(turned, affine, above)).toBe(0);
+    expect(nodeShapeDistance(turned, affine, below)).toBeCloseTo(10, 6);
   });
 
   it('keeps a per-side stroke’s reach asymmetric', () => {
@@ -190,6 +199,16 @@ describe('nodeShapeHit — stroke widens it, effects do not', () => {
     expect(hitAt(topOnly, -15, 50)?.hit).toBe(false);
     // Nor diagonally off a corner, where only the top edge is near.
     expect(hitAt(topOnly, -10, -10)?.hit).toBe(false);
+  });
+
+  it('measures from the border on the side that has one, and from the outline elsewhere', () => {
+    const topOnly = topBorderOnly(0);
+    // 25 above the top edge with a 20-unit border under it: 5 to go.
+    expect(distanceAt(topOnly, 50, -25)).toBeCloseTo(5, 6);
+    // 15 below the bottom edge, where no border is drawn: 15 — the widest
+    // side's reach is not a halo the other three sides get for free.
+    expect(distanceAt(topOnly, 50, 115)).toBeCloseTo(15, 6);
+    expect(distanceAt(topOnly, 115, 50)).toBeCloseTo(15, 6);
   });
 
   it('ignores an invisible stroke', () => {
@@ -231,7 +250,42 @@ describe('nodeShapeHit — stroke widens it, effects do not', () => {
   });
 });
 
-describe('nodeShapeHit — nodes that draw no contour of their own', () => {
+describe('nodeShapeDistance — a reach the caller forgives', () => {
+  it('follows a turned element round its own drawn edges', () => {
+    const rect = createNode('rect', { transform: { ...SQUARE, rotation: 45 } });
+    const affine = nodeLocalAffine(rect);
+    // The diamond's upper-left edge lies on x + y = 100 − 50·√2; stepping along
+    // the diagonal moves a point off it by cos45 of the step.
+    const edge = 100 - 50 * Math.SQRT2;
+    const at = (away: number) => {
+      const c = edge / 2 - away * Math.SQRT1_2;
+      return { x: c, y: c };
+    };
+    expect(nodeShapeDistance(rect, affine, at(4), 5)).toBeLessThanOrEqual(5);
+    expect(nodeShapeDistance(rect, affine, at(6), 5)).toBeGreaterThan(5);
+    // The empty corner of the box it occupies is well beyond that reach, even
+    // though it is well inside the box.
+    expect(nodeShapeDistance(rect, affine, { x: 5, y: 5 }, 5)).toBeGreaterThan(5);
+  });
+
+  it('measures a hairline from the stroke it draws', () => {
+    const line = createNode('line', {
+      transform: { x: 0, y: 50, width: 200, height: 1, rotation: 0 },
+    });
+    // The 1-unit centred stroke paints half a unit either side of the segment
+    // down the line's middle, so four units below that band is four away.
+    expect(distanceAt(line, 100, 55)).toBeCloseTo(4, 6);
+  });
+
+  it('reports Infinity rather than a number past the reach it was asked about', () => {
+    const rect = createNode('rect', { transform: SQUARE });
+    const affine = nodeLocalAffine(rect);
+    expect(nodeShapeDistance(rect, affine, { x: 108, y: 50 }, 10)).toBeCloseTo(8, 6);
+    expect(nodeShapeDistance(rect, affine, { x: 108, y: 50 }, 5)).toBe(Infinity);
+  });
+});
+
+describe('nodeShapeDistance — nodes that draw no contour of their own', () => {
   it('has nothing to say about text, which keeps its box', () => {
     const text = createNode('text', { transform: SQUARE });
     expect(hitAt(text, 50, 50)).toBeNull();
@@ -257,7 +311,7 @@ describe('nodeShapeHit — nodes that draw no contour of their own', () => {
   });
 });
 
-describe('nodeShapeHit — a path node brings its own fill rule', () => {
+describe('nodeShapeDistance — a path node brings its own fill rule', () => {
   /** A 100×100 ring with a 40×40 ring inside it, wound the SAME way — so which
    *  rule the node carries is the only thing that decides whether the middle is
    *  a hole. */
@@ -299,7 +353,7 @@ describe('nodeShapeHit — a path node brings its own fill rule', () => {
   });
 });
 
-describe('nodeShapeHit — a rounded rectangle is round', () => {
+describe('nodeShapeDistance — a rounded rectangle is round', () => {
   it('refuses the square corner a radius has cut away', () => {
     const rect = createNode('rect', { transform: SQUARE });
     const rounded: BaseNode = {

@@ -97,7 +97,9 @@ The O(scene) collectors cache their output and invalidate only for relevant dirt
 
 `SnapGuideStore` owns transient guide state. Interaction hit testing and chrome encoding share pure geometry from `rendering/helpers/`, keeping what the user can target aligned with what render-core displays.
 
-Which element the pointer is on is the engine's answer, not the renderer's: both `hitTestGrab` (through `hitTest`) and `hitTestInstanceTree` resolve a body hit with `nodeShapeHit`, so a logical layer inside a component instance is targeted by the same contour rule as an ordinary node. The renderer owns only what surrounds that answer — the screen-space pick padding, the spatial-index candidate pre-filter, the slice outline tolerance, and the drill from a raw hit to a click target.
+Which element the pointer is on is the engine's answer, not the renderer's: both `hitTestGrab` (through `hitTest`) and `hitTestInstanceTree` resolve a body hit with `nodeShapeDistance`, so a logical layer inside a component instance is targeted by the same contour rule as an ordinary node. The renderer owns only what surrounds that answer — how much a near miss is forgiven, the spatial-index candidate pre-filter, the slice outline tolerance, and the drill from a raw hit to a click target.
+
+`GRAB_HIT_PADDING` is how much. It is screen px, converted to world units by the viewport scale so the reach is constant at any zoom, and it is a DISTANCE TO THE SHAPE rather than a box around it — the same allowance around a hairline, the tip of a star and the turned edge of a rectangle, with no type needing a rule of its own. `hitTestGrab` asks `nodeHitDistance` how near each candidate is, then probes `hitTest` at those distances in ascending order, so the nearest grabbable element wins, an exact tie goes to the topmost, and a nearer non-grabbable one (an inert component set, an invisible node) is skipped rather than blocking the grab. The distance and the probe are the same engine measurement, so what orders the candidates and what accepts one can never disagree.
 
 ## Live edits and presence
 

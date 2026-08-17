@@ -10,7 +10,7 @@
 
 import { type Affine2D, invertAffine, mapAffinePoint } from '../geometry/affine';
 import {
-  boundsContainPoint,
+  distanceToBounds,
   getNodeStrokeOutset,
   getNodeStrokeOutsetPerSide,
 } from '../geometry/bounds';
@@ -18,27 +18,17 @@ import type { Bounds, Point } from '../geometry/types';
 import { hasComponent } from '../nodes/guards';
 import type { BaseNode } from '../nodes/types';
 import { computeSubPathsBounds, nodeToSubPaths } from '../paths/geometry';
-import { subPathsContainPoint } from '../paths/hitGeometry';
-
-/** What a node's own drawn shape says about a world point. */
-export interface NodeShapeHit {
-  /**
-   * The point is ON the shape: inside its contour under the node's fill rule,
-   * or within the band its strokes paint outside that contour.
-   */
-  readonly hit: boolean;
-  /**
-   * World-space bounds of that same region — everywhere the shape could
-   * possibly claim. A caller widening a node's grab affordance can tell the
-   * part of its widened box that lies OUTSIDE the shape from the part where the
-   * shape itself is the answer.
-   */
-  readonly extent: Bounds;
-}
+import { distanceToSubPaths } from '../paths/hitGeometry';
 
 /**
- * Test a world point against the shape a node DRAWS, rather than the box the
- * node occupies.
+ * How far a world point is from the shape a node DRAWS, rather than from the
+ * box the node occupies. `0` means the point is ON the shape.
+ *
+ * A distance rather than a yes/no because pointing is forgiven a little: the
+ * caller decides how much reach to allow, and the same number orders two
+ * elements a pointer sits between so the nearer one can win. `Infinity` is
+ * "farther than the caller asked to look" (see `maxDistance`) as well as
+ * "unreachable".
  *
  * `null` means the node draws no contour of its own and the caller must keep
  * whatever box rule it already had. Three kinds of node answer that way:
@@ -52,30 +42,34 @@ export interface NodeShapeHit {
  * - a node whose contour came back empty or unmeasurable.
  *
  * The point is carried into the node's own space through `worldAffine`, so a
- * rotated, skewed or mirrored node is tested exactly rather than against an
+ * rotated, skewed or mirrored node is measured exactly rather than against an
  * approximation of where it sits. `worldAffine` maps the node's LOCAL box —
  * `[0, width] × [0, height]` — into world space; `nodeWorldAffine(graph, id)`
  * builds it for a node in a graph, and a resolved instance layer carries its
  * own.
  *
- * The stroke reach is applied in the node's local space rather than in world
+ * The measurement is taken in the node's local space rather than in world
  * space. Node transforms carry rotation, skew and mirroring but no scale, so
  * the two agree except under NESTED skews, where an axis genuinely stretches —
  * the same simplification `getNodeVisualBounds` already makes.
  *
- * A PER-SIDE stroke keeps its asymmetric reach. The band around a contour is
- * measured as one distance, because a contour has no named sides — a star's
- * arm is not a "top" — so the distance is the widest side's. That alone would
- * make a 20-unit top-only border grabbable 20 units BELOW the shape as well, so
- * the band is confined to the contour widened PER SIDE, in the node's own local
- * space where "top" still means something. A uniform stroke is unaffected: its
- * per-side box already contains everything within its own reach.
+ * A PER-SIDE stroke keeps its asymmetric reach. The stroke around a contour is
+ * credited as one distance, because a contour has no named sides — a star's arm
+ * is not a "top" — so the credit is the widest side's. That alone would make a
+ * 20-unit top-only border grabbable 20 units BELOW the shape as well, so the
+ * answer is floored by the distance to the contour's box widened PER SIDE, in
+ * the node's own local space where "top" still means something: below the shape
+ * that box stops at the outline, and the distance measured from it is the
+ * honest one. A uniform stroke is unaffected — its per-side box already
+ * contains everything within its own reach, so the floor is never the binding
+ * term.
  */
-export function nodeShapeHit(
+export function nodeShapeDistance(
   node: BaseNode,
   worldAffine: Affine2D,
   worldPoint: Point,
-): NodeShapeHit | null {
+  maxDistance = Infinity,
+): number | null {
   if (hasComponent(node, 'instance')) return null;
 
   const subPaths = nodeToSubPaths(node);
@@ -98,31 +92,36 @@ export function nodeShapeHit(
     maxX: local.maxX + perSide.right,
     maxY: local.maxY + perSide.bottom,
   };
-  const extent = worldExtent(reach, worldAffine);
-  // Outside everything the shape could claim, so there is nothing to solve.
-  if (!boundsContainPoint(extent, worldPoint)) return { hit: false, extent };
+  // The world box of everything the shape could claim. Its distance can only
+  // UNDER-state the distance to the shape inside it, so anything already
+  // farther than the caller looks is farther for good, and there is nothing to
+  // solve.
+  if (distanceToBounds(worldExtent(reach, worldAffine), worldPoint) > maxDistance) {
+    return Infinity;
+  }
 
   let localPoint: Point;
   try {
     localPoint = mapAffinePoint(invertAffine(worldAffine), worldPoint);
   } catch {
     // A singular placement draws nothing anyone can point at.
-    return { hit: false, extent };
+    return Infinity;
   }
 
   const fillRule = hasComponent(node, 'path')
     ? node.components.path.fillRule
     : 'nonzero';
-  // Beyond the per-side reach the strokes simply are not drawn, so only the
-  // interior is left to answer.
-  const outset = withinLocalBox(localPoint, reach)
-    ? getNodeStrokeOutset(node)
-    : 0;
 
-  return {
-    hit: subPathsContainPoint(subPaths, localPoint, fillRule, outset),
-    extent,
-  };
+  return Math.max(
+    distanceToSubPaths(
+      subPaths,
+      localPoint,
+      fillRule,
+      getNodeStrokeOutset(node),
+      maxDistance,
+    ),
+    distanceToLocalBox(localPoint, reach),
+  );
 }
 
 /** A local box, as `computeSubPathsBounds` reports one, widened or not. */
@@ -133,13 +132,10 @@ interface LocalBox {
   readonly maxY: number;
 }
 
-function withinLocalBox(point: Point, box: LocalBox): boolean {
-  return (
-    point.x >= box.minX &&
-    point.x <= box.maxX &&
-    point.y >= box.minY &&
-    point.y <= box.maxY
-  );
+function distanceToLocalBox(point: Point, box: LocalBox): number {
+  const dx = Math.max(box.minX - point.x, 0, point.x - box.maxX);
+  const dy = Math.max(box.minY - point.y, 0, point.y - box.maxY);
+  return Math.hypot(dx, dy);
 }
 
 /**

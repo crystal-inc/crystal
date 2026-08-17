@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { subPathsContainPoint } from '../../src/paths/hitGeometry';
+import { distanceToSubPaths } from '../../src/paths/hitGeometry';
 import {
   rectToSubPath,
   ellipseToSubPath,
@@ -42,12 +42,28 @@ function along(from: Point, to: Point, factor: number): Point {
 
 const BOX = rectToSubPath({ x: 0, y: 0, width: 100, height: 100 });
 
-describe('subPathsContainPoint — a straight-edged contour', () => {
+/**
+ * The predicate the distance answers: is the point on the region, once
+ * `tolerance` is forgiven? Spelt out here rather than exported, because the
+ * production callers compare the distance against their own reach and it is
+ * that comparison — not a second function — that the traversal tests pin.
+ */
+function contains(
+  subPaths: readonly SubPath[],
+  point: Point,
+  fillRule: 'nonzero' | 'evenodd',
+  outset = 0,
+  tolerance = 0,
+): boolean {
+  return distanceToSubPaths(subPaths, point, fillRule, outset, tolerance) <= tolerance;
+}
+
+describe('distanceToSubPaths — a straight-edged contour', () => {
   it('holds its interior and refuses everything outside it', () => {
-    expect(subPathsContainPoint([BOX], { x: 50, y: 50 }, 'nonzero')).toBe(true);
-    expect(subPathsContainPoint([BOX], { x: 150, y: 50 }, 'nonzero')).toBe(false);
-    expect(subPathsContainPoint([BOX], { x: 50, y: -1 }, 'nonzero')).toBe(false);
-    expect(subPathsContainPoint([BOX], { x: -1, y: -1 }, 'nonzero')).toBe(false);
+    expect(contains([BOX], { x: 50, y: 50 }, 'nonzero')).toBe(true);
+    expect(contains([BOX], { x: 150, y: 50 }, 'nonzero')).toBe(false);
+    expect(contains([BOX], { x: 50, y: -1 }, 'nonzero')).toBe(false);
+    expect(contains([BOX], { x: -1, y: -1 }, 'nonzero')).toBe(false);
   });
 
   it('refuses the notch between a star’s arms and holds the arm beside it', () => {
@@ -62,16 +78,16 @@ describe('subPathsContainPoint — a straight-edged contour', () => {
     const arm = star.vertices[0]!;
     const notch = star.vertices[1]!;
 
-    expect(subPathsContainPoint([star], middle, 'nonzero')).toBe(true);
+    expect(contains([star], middle, 'nonzero')).toBe(true);
     // Just short of an arm's tip is on the arm; just past it is not.
-    expect(subPathsContainPoint([star], along(middle, arm, 0.95), 'nonzero')).toBe(true);
-    expect(subPathsContainPoint([star], along(middle, arm, 1.05), 'nonzero')).toBe(false);
+    expect(contains([star], along(middle, arm, 0.95), 'nonzero')).toBe(true);
+    expect(contains([star], along(middle, arm, 1.05), 'nonzero')).toBe(false);
     // The notch's own direction: the shape stops AT the inner vertex, and the
     // space beyond it — between two arms, still well inside the star's box — is
     // not the star.
-    expect(subPathsContainPoint([star], along(middle, notch, 0.9), 'nonzero')).toBe(true);
-    expect(subPathsContainPoint([star], along(middle, notch, 1.4), 'nonzero')).toBe(false);
-    expect(subPathsContainPoint([star], along(middle, notch, 2.2), 'nonzero')).toBe(false);
+    expect(contains([star], along(middle, notch, 0.9), 'nonzero')).toBe(true);
+    expect(contains([star], along(middle, notch, 1.4), 'nonzero')).toBe(false);
+    expect(contains([star], along(middle, notch, 2.2), 'nonzero')).toBe(false);
   });
 
   it('refuses a point outside a polygon’s outline but inside its box', () => {
@@ -86,21 +102,21 @@ describe('subPathsContainPoint — a straight-edged contour', () => {
       y: (triangle.vertices[1]!.y + triangle.vertices[2]!.y) / 2,
     };
 
-    expect(subPathsContainPoint([triangle], middle, 'nonzero')).toBe(true);
-    expect(subPathsContainPoint([triangle], along(middle, edgeMidpoint, 0.95), 'nonzero')).toBe(true);
-    expect(subPathsContainPoint([triangle], along(middle, edgeMidpoint, 1.05), 'nonzero')).toBe(false);
+    expect(contains([triangle], middle, 'nonzero')).toBe(true);
+    expect(contains([triangle], along(middle, edgeMidpoint, 0.95), 'nonzero')).toBe(true);
+    expect(contains([triangle], along(middle, edgeMidpoint, 1.05), 'nonzero')).toBe(false);
     // A triangle inscribed in its box leaves the top-left box corner empty.
-    expect(subPathsContainPoint([triangle], { x: 1, y: 1 }, 'nonzero')).toBe(false);
+    expect(contains([triangle], { x: 1, y: 1 }, 'nonzero')).toBe(false);
   });
 });
 
-describe('subPathsContainPoint — curves', () => {
+describe('distanceToSubPaths — curves', () => {
   const ELLIPSE = ellipseToSubPath({ x: 0, y: 0, width: 100, height: 100 });
 
   it('holds the disc and refuses the box corner the disc does not reach', () => {
-    expect(subPathsContainPoint([ELLIPSE], { x: 50, y: 50 }, 'nonzero')).toBe(true);
+    expect(contains([ELLIPSE], { x: 50, y: 50 }, 'nonzero')).toBe(true);
     // (5,5) is inside the 100×100 box but ~13 units outside a circle of radius 50.
-    expect(subPathsContainPoint([ELLIPSE], { x: 5, y: 5 }, 'nonzero')).toBe(false);
+    expect(contains([ELLIPSE], { x: 5, y: 5 }, 'nonzero')).toBe(false);
   });
 
   it('resolves the boundary to a tenth of a unit all the way round', () => {
@@ -113,20 +129,20 @@ describe('subPathsContainPoint — curves', () => {
         x: 50 + radius * Math.cos(radians),
         y: 50 + radius * Math.sin(radians),
       });
-      expect(subPathsContainPoint([ELLIPSE], at(49.9), 'nonzero')).toBe(true);
-      expect(subPathsContainPoint([ELLIPSE], at(50.1), 'nonzero')).toBe(false);
+      expect(contains([ELLIPSE], at(49.9), 'nonzero')).toBe(true);
+      expect(contains([ELLIPSE], at(50.1), 'nonzero')).toBe(false);
     }
   });
 
   it('splits a thousandth of a unit at an anchor, where the curve is exact', () => {
-    expect(subPathsContainPoint([ELLIPSE], { x: 99.999, y: 50 }, 'nonzero')).toBe(true);
-    expect(subPathsContainPoint([ELLIPSE], { x: 100.001, y: 50 }, 'nonzero')).toBe(false);
-    expect(subPathsContainPoint([ELLIPSE], { x: 50, y: 0.001 }, 'nonzero')).toBe(true);
-    expect(subPathsContainPoint([ELLIPSE], { x: 50, y: -0.001 }, 'nonzero')).toBe(false);
+    expect(contains([ELLIPSE], { x: 99.999, y: 50 }, 'nonzero')).toBe(true);
+    expect(contains([ELLIPSE], { x: 100.001, y: 50 }, 'nonzero')).toBe(false);
+    expect(contains([ELLIPSE], { x: 50, y: 0.001 }, 'nonzero')).toBe(true);
+    expect(contains([ELLIPSE], { x: 50, y: -0.001 }, 'nonzero')).toBe(false);
   });
 });
 
-describe('subPathsContainPoint — holes', () => {
+describe('distanceToSubPaths — holes', () => {
   // An outer 100×100 ring with an inner 40×40 ring at (30,30). `innerReversed`
   // is wound the other way, which is what makes it a hole under `nonzero` too.
   const outer = ring([[0, 0], [100, 0], [100, 100], [0, 100]]);
@@ -134,21 +150,21 @@ describe('subPathsContainPoint — holes', () => {
   const innerSameWay = ring([[30, 30], [70, 30], [70, 70], [30, 70]]);
 
   it('passes a click through the hole under evenodd', () => {
-    expect(subPathsContainPoint([outer, innerSameWay], { x: 50, y: 50 }, 'evenodd')).toBe(false);
-    expect(subPathsContainPoint([outer, innerSameWay], { x: 10, y: 50 }, 'evenodd')).toBe(true);
+    expect(contains([outer, innerSameWay], { x: 50, y: 50 }, 'evenodd')).toBe(false);
+    expect(contains([outer, innerSameWay], { x: 10, y: 50 }, 'evenodd')).toBe(true);
   });
 
   it('passes a click through the hole under nonzero when the inner ring is wound back', () => {
-    expect(subPathsContainPoint([outer, innerReversed], { x: 50, y: 50 }, 'nonzero')).toBe(false);
-    expect(subPathsContainPoint([outer, innerReversed], { x: 10, y: 50 }, 'nonzero')).toBe(true);
+    expect(contains([outer, innerReversed], { x: 50, y: 50 }, 'nonzero')).toBe(false);
+    expect(contains([outer, innerReversed], { x: 10, y: 50 }, 'nonzero')).toBe(true);
   });
 
   it('leaves a shape without a hole alone — a co-wound inner ring is not a hole under nonzero', () => {
-    expect(subPathsContainPoint([outer, innerSameWay], { x: 50, y: 50 }, 'nonzero')).toBe(true);
+    expect(contains([outer, innerSameWay], { x: 50, y: 50 }, 'nonzero')).toBe(true);
   });
 });
 
-describe('subPathsContainPoint — an open subpath', () => {
+describe('distanceToSubPaths — an open subpath', () => {
   // Three corners of a square, left open: the fourth edge is implied.
   const openTriangle = lineToSubPath([
     [0, 0],
@@ -158,24 +174,79 @@ describe('subPathsContainPoint — an open subpath', () => {
 
   it('is clickable across the area it visibly fills', () => {
     // Below the implied 0,0 → 100,100 closing edge is filled.
-    expect(subPathsContainPoint([openTriangle], { x: 80, y: 40 }, 'nonzero')).toBe(true);
+    expect(contains([openTriangle], { x: 80, y: 40 }, 'nonzero')).toBe(true);
     // Above it is not.
-    expect(subPathsContainPoint([openTriangle], { x: 20, y: 60 }, 'nonzero')).toBe(false);
+    expect(contains([openTriangle], { x: 20, y: 60 }, 'nonzero')).toBe(false);
   });
 
   it('draws no stroke along the segment it never draws', () => {
     // 2.8 units from the IMPLIED closing edge and 52 from every drawn one: a
     // 3-unit stroke reaches the drawn edges and not that one.
-    expect(subPathsContainPoint([openTriangle], { x: 48, y: 52 }, 'nonzero', 3)).toBe(false);
-    expect(subPathsContainPoint([openTriangle], { x: 50, y: -2 }, 'nonzero', 3)).toBe(true);
+    expect(contains([openTriangle], { x: 48, y: 52 }, 'nonzero', 3)).toBe(false);
+    expect(contains([openTriangle], { x: 50, y: -2 }, 'nonzero', 3)).toBe(true);
+  });
+
+  it('is still MEASURED from that segment, because the fill stops there', () => {
+    // The same point, 2.8 units above the implied closing edge. No stroke
+    // stands on that edge — but the region does end there, so an allowance
+    // reaches it exactly as it would reach any other boundary.
+    expect(
+      distanceToSubPaths([openTriangle], { x: 48, y: 52 }, 'nonzero', 0, 10),
+    ).toBeCloseTo(2 * Math.SQRT2, 6);
+    expect(contains([openTriangle], { x: 48, y: 52 }, 'nonzero', 0, 3)).toBe(true);
+    expect(contains([openTriangle], { x: 48, y: 52 }, 'nonzero', 0, 2)).toBe(false);
   });
 });
 
-describe('subPathsContainPoint — the stroke band', () => {
+describe('distanceToSubPaths — the measurement itself', () => {
+  it('is zero on the region and the straight line to it outside', () => {
+    expect(distanceToSubPaths([BOX], { x: 50, y: 50 }, 'nonzero', 0, 100)).toBe(0);
+    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 100)).toBeCloseTo(3, 6);
+    // Off a corner it is the straight line, not the larger of the two axes —
+    // 3 and 4 away on the two axes is 5 away, not 4.
+    expect(distanceToSubPaths([BOX], { x: 104, y: 103 }, 'nonzero', 0, 100)).toBeCloseTo(5, 6);
+  });
+
+  it('credits a drawn segment with its stroke rather than adding a rule for it', () => {
+    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 4, 100)).toBe(0);
+    expect(distanceToSubPaths([BOX], { x: 110, y: 50 }, 'nonzero', 4, 100)).toBeCloseTo(6, 6);
+  });
+
+  it('measures a curve to the tolerance it was asked for, not its box', () => {
+    const ellipse = ellipseToSubPath({ x: 0, y: 0, width: 100, height: 100 });
+    // The box corner is 50·√2 − 50 past a circle of radius 50. Flattening is a
+    // hundredth of the distance in play, so that is the error it may carry.
+    const exact = 50 * Math.SQRT2 - 50;
+    const measured = distanceToSubPaths([ellipse], { x: 100, y: 100 }, 'nonzero', 0, 25);
+    expect(Math.abs(measured - exact)).toBeLessThanOrEqual(0.25);
+  });
+
+  it('measures a subpath with no area at all along its length', () => {
+    const hair = lineToSubPath([
+      [0, 0],
+      [100, 0],
+    ]);
+    expect(distanceToSubPaths([hair], { x: 50, y: 0 }, 'nonzero', 0, 20)).toBe(0);
+    expect(distanceToSubPaths([hair], { x: 50, y: 4 }, 'nonzero', 0, 20)).toBeCloseTo(4, 6);
+    expect(distanceToSubPaths([hair], { x: 108, y: 0 }, 'nonzero', 0, 20)).toBeCloseTo(8, 6);
+  });
+
+  it('reports Infinity beyond the distance it was asked to look', () => {
+    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 4)).toBeCloseTo(3, 6);
+    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 2)).toBe(Infinity);
+    // Zero reach and no stroke: nothing outside the outline can qualify, so
+    // there is nothing worth measuring.
+    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 0)).toBe(Infinity);
+    // Asked without a ceiling, it measures.
+    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero')).toBeCloseTo(3, 6);
+  });
+});
+
+describe('distanceToSubPaths — the stroke band', () => {
   it('reaches exactly as far outside the outline as it is asked to', () => {
-    expect(subPathsContainPoint([BOX], { x: 103, y: 50 }, 'nonzero', 4)).toBe(true);
-    expect(subPathsContainPoint([BOX], { x: 105, y: 50 }, 'nonzero', 4)).toBe(false);
-    expect(subPathsContainPoint([BOX], { x: 103, y: 50 }, 'nonzero', 0)).toBe(false);
+    expect(contains([BOX], { x: 103, y: 50 }, 'nonzero', 4)).toBe(true);
+    expect(contains([BOX], { x: 105, y: 50 }, 'nonzero', 4)).toBe(false);
+    expect(contains([BOX], { x: 103, y: 50 }, 'nonzero', 0)).toBe(false);
   });
 
   it('follows a curve rather than its box', () => {
@@ -183,25 +254,25 @@ describe('subPathsContainPoint — the stroke band', () => {
     const diagonal = Math.SQRT1_2;
     // 2 units past the circle on the diagonal — inside a 4-unit band.
     expect(
-      subPathsContainPoint([ellipse], { x: 50 + 52 * diagonal, y: 50 + 52 * diagonal }, 'nonzero', 4),
+      contains([ellipse], { x: 50 + 52 * diagonal, y: 50 + 52 * diagonal }, 'nonzero', 4),
     ).toBe(true);
     // The box corner is ~21 units past the circle — far outside it.
-    expect(subPathsContainPoint([ellipse], { x: 100, y: 100 }, 'nonzero', 4)).toBe(false);
+    expect(contains([ellipse], { x: 100, y: 100 }, 'nonzero', 4)).toBe(false);
   });
 
   it('reaches into a hole from its rim, because the rim is drawn', () => {
     const outer = ring([[0, 0], [100, 0], [100, 100], [0, 100]]);
     const inner = ring([[30, 30], [30, 70], [70, 70], [70, 30]]);
-    expect(subPathsContainPoint([outer, inner], { x: 32, y: 50 }, 'nonzero', 4)).toBe(true);
-    expect(subPathsContainPoint([outer, inner], { x: 50, y: 50 }, 'nonzero', 4)).toBe(false);
+    expect(contains([outer, inner], { x: 32, y: 50 }, 'nonzero', 4)).toBe(true);
+    expect(contains([outer, inner], { x: 50, y: 50 }, 'nonzero', 4)).toBe(false);
   });
 });
 
-describe('subPathsContainPoint — degenerate input', () => {
+describe('distanceToSubPaths — degenerate input', () => {
   it('has no region at all when there is no contour', () => {
-    expect(subPathsContainPoint([], { x: 0, y: 0 }, 'nonzero')).toBe(false);
+    expect(contains([], { x: 0, y: 0 }, 'nonzero')).toBe(false);
     expect(
-      subPathsContainPoint([{ vertices: [], closed: true }], { x: 0, y: 0 }, 'nonzero', 5),
+      contains([{ vertices: [], closed: true }], { x: 0, y: 0 }, 'nonzero', 5),
     ).toBe(false);
   });
 
@@ -210,12 +281,12 @@ describe('subPathsContainPoint — degenerate input', () => {
       vertices: [{ x: 10, y: 10, handleIn: null, handleOut: null, vertexType: 'straight' }],
       closed: false,
     };
-    expect(subPathsContainPoint([dot], { x: 12, y: 10 }, 'nonzero', 3)).toBe(true);
-    expect(subPathsContainPoint([dot], { x: 20, y: 10 }, 'nonzero', 3)).toBe(false);
+    expect(contains([dot], { x: 12, y: 10 }, 'nonzero', 3)).toBe(true);
+    expect(contains([dot], { x: 20, y: 10 }, 'nonzero', 3)).toBe(false);
   });
 
   it('refuses a non-finite probe', () => {
-    expect(subPathsContainPoint([BOX], { x: Number.NaN, y: 50 }, 'nonzero', 4)).toBe(false);
-    expect(subPathsContainPoint([BOX], { x: Infinity, y: 50 }, 'nonzero', 4)).toBe(false);
+    expect(contains([BOX], { x: Number.NaN, y: 50 }, 'nonzero', 4)).toBe(false);
+    expect(contains([BOX], { x: Infinity, y: 50 }, 'nonzero', 4)).toBe(false);
   });
 });

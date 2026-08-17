@@ -14,7 +14,7 @@ import type {
   SceneTarget,
   SceneTargetKey,
 } from '@repo/engine/scene';
-import { nodeShapeHit, sceneTargetKey } from '@repo/engine/scene';
+import { nodeShapeDistance, sceneTargetKey } from '@repo/engine/scene';
 
 function containsLocalBox(
   worldAffine: ResolvedClipRegion['worldAffine'],
@@ -48,7 +48,7 @@ function survivesClips(
  * Does this logical layer hold the point?
  *
  * A layer inside an instance is hit where it is DRAWN, through the same
- * `nodeShapeHit` the concrete graph goes through — so a rotated rectangle, a
+ * `nodeShapeDistance` the concrete graph goes through — so a rotated rectangle, a
  * star's notch, a hole and a stroke's reach all mean here exactly what they mean
  * outside an instance. The box rule survives only where that function has
  * nothing to say (text, groups, a nested instance).
@@ -93,8 +93,8 @@ function hitsLayer(
     return !inInterior;
   }
 
-  const shape = nodeShapeHit(node, target.worldAffine, worldPoint);
-  if (shape !== null) return shape.hit;
+  const shape = nodeShapeDistance(node, target.worldAffine, worldPoint, 0);
+  if (shape !== null) return shape === 0;
   return containsLocalBox(target.worldAffine, width, height, worldPoint);
 }
 

@@ -2,13 +2,19 @@ import type { Point } from '../geometry/types';
 import type { FillRule, SubPath } from '../nodes/types';
 
 /**
- * Point-in-contour: whether a point lands on the region a contour PAINTS.
+ * How far a point is from the region a contour PAINTS — `0` when it is ON it.
  *
  * That region is the contour's INTERIOR under `fillRule`, plus the band `outset`
  * wide that its strokes paint OUTSIDE the outline. Nothing here reads a fill or
  * a colour — a shape with no fill, or a fully transparent one, occupies exactly
  * the same region as an opaque one, which is what makes an invisible rectangle
  * still grabbable.
+ *
+ * A DISTANCE rather than a yes/no, because the pointer is forgiven a little: an
+ * element is grabbable from within a short reach of what it draws, and the
+ * caller compares this number against the reach it is willing to give. The same
+ * number orders two elements the pointer sits between, so the nearer one can
+ * win. Both questions are the one measurement, asked once.
  *
  * WHAT THE INTERIOR MEANS. Every subpath is CLOSED for the interior test,
  * whether or not it is closed as drawn: an open path is filled as if its last
@@ -18,31 +24,44 @@ import type { FillRule, SubPath } from '../nodes/types';
  * whichever way it is wound, under `nonzero` when it is wound back against the
  * outer ring — and a click passes straight through it.
  *
- * WHAT THE BAND MEANS. The band follows the segments that are actually DRAWN,
- * so an open path's implied closing edge carries no stroke even though it
- * bounds the fill. `outset` is the outward reach of the widest visible stroke
- * (`getNodeStrokeOutset`); effects are deliberately not part of it, so a shadow
- * or a blur never makes an element bigger to point at.
+ * WHAT THE OUTSET MEANS. It is the outward reach of the widest visible stroke
+ * (`getNodeStrokeOutset`), and it applies to the segments that are actually
+ * DRAWN, so an open path's implied closing edge carries no stroke even though
+ * it bounds the fill. The distance to that implied edge is still measured — it
+ * is a boundary of the painted region — it simply gets no stroke to stand on.
+ * Effects are deliberately not part of `outset`, so a shadow or a blur never
+ * makes an element bigger to point at.
+ *
+ * `maxDistance` is how far the caller cares to look. Anything farther may be
+ * reported as `Infinity` rather than measured, and it is what keeps a pointer
+ * move from walking every segment of every nearby shape: with no stroke and no
+ * reach to give, nothing outside the outline can qualify and the walk is
+ * skipped entirely.
  *
  * EXACTNESS. Curved segments are solved, not sampled: the interior test splits
  * each cubic at its y-extrema and bisects the resulting monotone pieces, so the
  * boundary is resolved to floating-point precision and no chord ever cuts a
- * corner. Only the band flattens, and it does so to a tolerance derived from
- * `outset` itself, so its error stays a fixed small fraction of the reach being
- * measured rather than a fixed distance on the canvas.
+ * corner. Only the distance outside the outline flattens, and it does so to a
+ * tolerance derived from the reach being measured, so its error stays a fixed
+ * small fraction of that reach rather than a fixed distance on the canvas.
  *
  * The point and the contour must be in the SAME space; callers hold a node's
  * contour in its local space and map the pointer into it.
  */
-export function subPathsContainPoint(
+export function distanceToSubPaths(
   subPaths: readonly SubPath[],
   point: Point,
   fillRule: FillRule,
   outset = 0,
-): boolean {
-  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
-  if (insideContour(subPaths, point, fillRule)) return true;
-  return outset > 0 && withinStrokeBand(subPaths, point, outset);
+  maxDistance = Infinity,
+): number {
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return Infinity;
+  if (insideContour(subPaths, point, fillRule)) return 0;
+  // Neither a stroke to stand on nor a reach to give: nothing outside the
+  // outline can qualify, so there is nothing worth measuring.
+  if (!(outset > 0) && !(maxDistance > 0)) return Infinity;
+  const distance = distanceToOutline(subPaths, point, outset, maxDistance);
+  return distance > maxDistance ? Infinity : distance;
 }
 
 /**
@@ -52,6 +71,10 @@ export function subPathsContainPoint(
  * straight line and gets the cheaper line rule. A handle that happens to be the
  * zero vector still counts as curved: the two answers agree, so paying for the
  * general path is cheaper than checking.
+ *
+ * `drawn` is false for the ONE segment an open subpath never draws: the edge
+ * from its last anchor back to its first. The fill closes there and so the
+ * region has a boundary there, but no stroke stands on it.
  *
  * The eight coordinates travel loose rather than as a `Cubic` value on purpose.
  * This walk runs per candidate per pointer move, and every hit test would
@@ -70,24 +93,20 @@ type SegmentVisitor = (
   x3: number,
   y3: number,
   curved: boolean,
+  drawn: boolean,
 ) => boolean | void;
 
 /**
- * Walk a subpath's segments. `closeIt` adds the segment from the last anchor
- * back to the first — always true for the interior test (a fill closes what the
- * outline leaves open) and only for a genuinely closed subpath in the band.
+ * Walk a subpath's segments, ALWAYS including the one from the last anchor back
+ * to the first — a fill closes what the outline leaves open, so that edge is
+ * part of the region's boundary either way. Only `drawn` tells the two apart.
  */
-function forEachSegment(
-  subPath: SubPath,
-  closeIt: boolean,
-  visit: SegmentVisitor,
-): void {
+function forEachSegment(subPath: SubPath, visit: SegmentVisitor): void {
   const { vertices } = subPath;
   const count = vertices.length;
   if (count < 2) return;
 
-  const last = closeIt ? count : count - 1;
-  for (let index = 0; index < last; index++) {
+  for (let index = 0; index < count; index++) {
     const from = vertices[index]!;
     const to = vertices[(index + 1) % count]!;
     const outX = from.x + (from.handleOut?.x ?? 0);
@@ -95,7 +114,10 @@ function forEachSegment(
     const inX = to.x + (to.handleIn?.x ?? 0);
     const inY = to.y + (to.handleIn?.y ?? 0);
     const curved = from.handleOut !== null || to.handleIn !== null;
-    if (visit(from.x, from.y, outX, outY, inX, inY, to.x, to.y, curved) === true) {
+    const drawn = index < count - 1 || subPath.closed;
+    if (
+      visit(from.x, from.y, outX, outY, inX, inY, to.x, to.y, curved, drawn) === true
+    ) {
       return;
     }
   }
@@ -114,7 +136,7 @@ function insideContour(
 ): boolean {
   const tally: CrossingTally = { winding: 0, count: 0 };
   for (const subPath of subPaths) {
-    forEachSegment(subPath, true, (x0, y0, x1, y1, x2, y2, x3, y3, curved) => {
+    forEachSegment(subPath, (x0, y0, x1, y1, x2, y2, x3, y3, curved) => {
       if (curved) {
         tallyCubicCrossings(tally, point, x0, y0, x1, y1, x2, y2, x3, y3);
       } else {
@@ -303,42 +325,58 @@ function quadraticRootsInUnitInterval(
 }
 
 /**
- * Is the point within `outset` of a DRAWN segment?
+ * How far the point is from the outline, once each DRAWN segment is credited
+ * with the `outset` its stroke paints. `0` means the point stands on the paint.
  *
- * Curved segments are flattened to a tolerance of one part in a hundred of
- * `outset`, so the band's edge is measured to a fixed fraction of its own width
- * — tight where the stroke is hairline, cheap where it is thick — rather than
- * to a fixed distance that would be far too coarse at one end and far too
- * expensive at the other.
+ * Curved segments are flattened to a tolerance of one part in a hundred of the
+ * reach in play — the stroke plus whatever the caller is prepared to forgive —
+ * so the answer is measured to a fixed fraction of the distance that decides
+ * it, tight where the reach is a hairline and cheap where it is generous,
+ * rather than to a fixed distance that would be far too coarse at one end and
+ * far too expensive at the other.
  *
- * The band is a ROUND join: it reaches `outset` from the outline in every
- * direction, so the spike a MITRE join paints past a sharp corner is not part
- * of it. The shortfall is confined to the corner itself and never exceeds the
- * stroke's own width, so what it costs is a few square units of grab area on an
- * acute vertex — not a region anyone aims at.
+ * The stroke is credited as a ROUND join: it reaches `outset` from the outline
+ * in every direction, so the spike a MITRE join paints past a sharp corner is
+ * not part of it. The shortfall is confined to the corner itself and never
+ * exceeds the stroke's own width, so what it costs is a few square units of
+ * grab area on an acute vertex — not a region anyone aims at.
+ *
+ * A segment whose own box is already farther than anything found so far — or
+ * than the caller asked to look — is skipped without being measured, so the
+ * cost tracks the few segments that could actually be the answer.
  */
-function withinStrokeBand(
+function distanceToOutline(
   subPaths: readonly SubPath[],
   point: Point,
   outset: number,
-): boolean {
-  const limit = outset * outset;
-  const tolerance = Math.max(outset * 0.01, 1e-9);
+  maxDistance: number,
+): number {
+  const tolerance = Math.max(
+    (outset + (Number.isFinite(maxDistance) ? maxDistance : 0)) * 0.01,
+    1e-9,
+  );
+  let best = Infinity;
 
   for (const subPath of subPaths) {
     const only = subPath.vertices.length === 1 ? subPath.vertices[0] : undefined;
     if (only !== undefined) {
-      if (distanceSquaredToPoint(point, only.x, only.y) <= limit) return true;
+      const gap = Math.sqrt(distanceSquaredToPoint(point, only.x, only.y));
+      best = Math.min(best, Math.max(0, gap - outset));
+      if (best === 0) return 0;
       continue;
     }
-    let found = false;
     forEachSegment(
       subPath,
-      subPath.closed,
-      (x0, y0, x1, y1, x2, y2, x3, y3, curved) => {
+      (x0, y0, x1, y1, x2, y2, x3, y3, curved, drawn) => {
+        const reach = drawn ? outset : 0;
+        const limit = Math.min(best, maxDistance) + reach;
+        if (distanceToHull(point, x0, y0, x1, y1, x2, y2, x3, y3, curved) > limit) {
+          return false;
+        }
         if (!curved) {
-          found = distanceSquaredToSegment(point, x0, y0, x3, y3) <= limit;
-          return found;
+          const gap = Math.sqrt(distanceSquaredToSegment(point, x0, y0, x3, y3));
+          best = Math.min(best, Math.max(0, gap - reach));
+          return best === 0;
         }
         const steps = flatteningSteps(x0, y0, x1, y1, x2, y2, x3, y3, tolerance);
         let previousX = x0;
@@ -347,22 +385,47 @@ function withinStrokeBand(
           const t = step / steps;
           const nextX = cubicAt(t, x0, x1, x2, x3);
           const nextY = cubicAt(t, y0, y1, y2, y3);
-          if (
-            distanceSquaredToSegment(point, previousX, previousY, nextX, nextY) <=
-            limit
-          ) {
-            found = true;
-            return true;
-          }
+          const gap = Math.sqrt(
+            distanceSquaredToSegment(point, previousX, previousY, nextX, nextY),
+          );
+          best = Math.min(best, Math.max(0, gap - reach));
+          if (best === 0) return true;
           previousX = nextX;
           previousY = nextY;
         }
         return false;
       },
     );
-    if (found) return true;
+    if (best === 0) return 0;
   }
-  return false;
+  return best;
+}
+
+/**
+ * Distance from the point to the box holding a segment's control hull — never
+ * more than the distance to the segment itself, because a cubic stays inside
+ * that hull. Cheap enough to run per segment, and it is what lets the walk skip
+ * everything that cannot be the nearest thing.
+ */
+function distanceToHull(
+  point: Point,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  x3: number,
+  y3: number,
+  curved: boolean,
+): number {
+  const minX = curved ? Math.min(x0, x1, x2, x3) : Math.min(x0, x3);
+  const maxX = curved ? Math.max(x0, x1, x2, x3) : Math.max(x0, x3);
+  const minY = curved ? Math.min(y0, y1, y2, y3) : Math.min(y0, y3);
+  const maxY = curved ? Math.max(y0, y1, y2, y3) : Math.max(y0, y3);
+  const dx = Math.max(minX - point.x, 0, point.x - maxX);
+  const dy = Math.max(minY - point.y, 0, point.y - maxY);
+  return Math.hypot(dx, dy);
 }
 
 /**
@@ -375,7 +438,7 @@ function withinStrokeBand(
  * The count is CAPPED at 256, so a curve whose control hull is more than ~4
  * million times the tolerance is flattened more coarsely than asked. That
  * ceiling is what stops a pathological authored path from spending unbounded
- * time inside a pointer move; it costs accuracy only in the stroke band, where
+ * time inside a pointer move; it costs accuracy only outside the outline, where
  * the tolerance is already a hundredth of the reach being measured.
  */
 function flatteningSteps(

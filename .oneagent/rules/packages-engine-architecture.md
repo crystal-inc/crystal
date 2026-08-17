@@ -69,9 +69,9 @@ src/
 │   ├── keys.ts                — Y.Map key constants (sys:*, transform:*, fills, …)
 │   ├── componentHelpers.ts    — resolveChildrenIds, deepCloneSubtree, …
 │   ├── hierarchy.ts           — findFrameAtPoint, findDropTargetContainer, resolveDropPoint
-│   ├── shapeHit.ts            — nodeShapeHit: a world point against the shape a
-│   │                              node DRAWS (contour + stroke band), not its box
-│   └── traversal.ts           — hitTest
+│   ├── shapeHit.ts            — nodeShapeDistance: how far a world point is from
+│   │                              the shape a node DRAWS, not from its box
+│   └── traversal.ts           — hitTest, nodeHitDistance
 ├── variables/             — VariableStore + types + resolver + serialization
 │   ├── VariableStore.ts       — CRDT-backed variable store
 │   ├── keys.ts, shadow.ts     — Yjs key constants + POJO rebuild
@@ -570,8 +570,8 @@ getNodeStrokeOutset(node); // max world-units strokes extend outside transform b
 getEffectPadding(node); // max world-units visible effects extend outside box
 //   per effect: radius + spread + max(|offset.x|, |offset.y|)
 getNodeVisualBounds(graph, id); // world bounds expanded by stroke outset; selection
-//   and grab affordance. NOT the hit region — `nodeShapeHit` answers that.
-boundsContainPoint(bounds, point); // point in an axis-aligned box, edges included
+//   and spatial index. NOT the hit region — `nodeShapeDistance` answers that.
+distanceToBounds(bounds, point); // STRAIGHT-LINE distance to a box, 0 inside it
 getNodeWorldCorners(graph, id); // committed local corners mapped by the full world affine
 getNodeRotatedVisualBounds(graph, id); // full-affine world AABB + stroke outset + effect padding
 computeCombinedBounds(graph, ids); // AABB of a selection
@@ -945,11 +945,17 @@ than a measurement.
 
 ## Traversal (`@repo/engine/scene`)
 
-A hit is answered by the SHAPE, not by the box around it. `nodeShapeHit(node,
-worldAffine, worldPoint)` in `scene/shapeHit.ts` is the one place that answers
-it, and both the concrete graph (`hitTest`) and the logical layers inside a
-component instance (the renderer's `hitTestInstanceTree`) go through it, so
-"where is this element?" has one answer wherever it is asked.
+A hit is answered by the SHAPE, not by the box around it.
+`nodeShapeDistance(node, worldAffine, worldPoint, maxDistance?)` in
+`scene/shapeHit.ts` is the one place that answers it, and both the concrete
+graph (`hitTest`) and the logical layers inside a component instance (the
+renderer's `hitTestInstanceTree`) go through it, so "where is this element?" has
+one answer wherever it is asked.
+
+It answers with a DISTANCE — `0` on the shape — rather than a yes or no, because
+pointing is forgiven a little (see the allowance below) and because the same
+number ORDERS two elements a pointer sits between, so the nearer one can win.
+Both questions are the one measurement, taken once.
 
 The region a node claims is its contour's INTERIOR under its fill rule, plus the
 band its visible strokes paint OUTSIDE that contour:
@@ -968,33 +974,61 @@ band its visible strokes paint OUTSIDE that contour:
 - EFFECTS ARE NOT PART OF IT. `getNodeStrokeOutset` widens the region;
   `getEffectPadding` deliberately does not, so a shadow or a blur never makes an
   element bigger to point at;
-- a PER-SIDE stroke keeps its asymmetric reach. The band is one distance,
-  because a contour has no named sides — a star's arm is not a "top" — so the
-  distance is the widest side's, and the band is then confined to the contour
-  widened per side, in the node's own local space where "top" still means
-  something. A 20-unit top-only border is therefore grabbable 20 units above the
-  shape and nowhere else.
+- a PER-SIDE stroke keeps its asymmetric reach. The stroke is credited as one
+  distance, because a contour has no named sides — a star's arm is not a "top" —
+  so the credit is the widest side's, and the answer is then FLOORED by the
+  distance to the contour's box widened per side, in the node's own local space
+  where "top" still means something. A 20-unit top-only border is therefore
+  grabbable 20 units above the shape and nowhere else: below it the floor is the
+  binding term and the distance reported is the honest one.
 
-`nodeShapeHit` returns `null` for a node that draws no contour of its own, and
-the caller keeps the box rule it always had: TEXT selects from anywhere in its
-box including the gaps between letters, a GROUP is reached through its children,
-a SLICE keeps its outline-only rule, and an INSTANCE is answered by the layers
-resolved inside it rather than by its own frame.
+`nodeShapeDistance` returns `null` for a node that draws no contour of its own,
+and the caller keeps the box rule it always had: TEXT selects from anywhere in
+its box including the gaps between letters, a GROUP is reached through its
+children, a SLICE keeps its outline-only rule, and an INSTANCE is answered by
+the layers resolved inside it rather than by its own frame.
+
+### The allowance
+
+Exact geometry alone makes thin and pointy things hard to grab, so a pointer is
+forgiven a short reach — `hitTest`'s `grabTolerance`, in world units. It is a
+DISTANCE to the shape, uniform around every kind of node, which is what makes it
+one rule rather than a rule per type:
+
+- it follows a TURNED element round its own drawn edges, instead of ringing the
+  box the element would occupy unturned;
+- it is a straight line, so a corner is ROUNDED. Off a corner by the allowance
+  on each axis is farther than the allowance away, and is refused — a box
+  dilation would have granted half again as much diagonally;
+- a shape with no area gets it too. A hairline path and the tip of a star are
+  grabbable from the same short reach as the edge of a rectangle;
+- it reaches the edge a FILL implies but no stroke draws, because the region
+  ends there even though nothing is painted on it;
+- a SLICE is the exception, and deliberately: its band is its own
+  `sliceOutlineTolerance` and no grab allowance widens it, in either direction.
+
+`nodeHitDistance(graph, id, worldPoint, getWorldBounds, sliceOutlineTolerance?,
+fullHitIds?, maxDistance?)` is that measurement for a node IN A GRAPH — the
+smallest `grabTolerance` at which `hitTest` would take the point for it, and
+`Infinity` when no tolerance ever will. `hitTest` is exactly that number
+compared against the tolerance in force, so a caller that must order candidates
+by nearness (the renderer's `hitTestGrab`) asks the same question and cannot
+drift from the answer the traversal will give.
 
 ```ts
-hitTest(graph, worldPoint, getWorldBounds, sliceOutlineTolerance?, fullHitIds?, candidateIds?)
+hitTest(graph, worldPoint, getWorldBounds, sliceOutlineTolerance?, fullHitIds?, candidateIds?, grabTolerance?)
   // depth-first; respects isInertContainer. When candidateIds is supplied, ALL
   // per-node work — the bounds read AND the contour solve — is skipped for
   // non-candidates (sub-linear hit-test — feed the spatial index's hit at the
   // point). Recursion is UNCHANGED: children of a non-candidate frame are still
   // visited (a child can lie outside its parent's AABB).
   //
-  // `getWorldBounds` is the caller's GRAB AFFORDANCE and may be widened (the
-  // renderer's screen-space pick padding does exactly that). Where a node draws
-  // a contour the shape has already answered for everywhere the shape reaches,
-  // so a widened box only still grants a hit OUTSIDE that reach; where a node
-  // draws none, the box is the whole rule. Turning that outer ring into a real
-  // distance to the contour is a separate change.
+  // `getWorldBounds` is the box rule for a node that draws NO contour of its
+  // own, and the outline a slice is grabbed along. It is no longer a grab
+  // affordance the caller widens — `grabTolerance` is, and it is a distance.
+nodeHitDistance(graph, id, worldPoint, getWorldBounds, sliceOutlineTolerance?, fullHitIds?, maxDistance?)
+  // the smallest grabTolerance at which hitTest would take the point for this
+  // node; 0 when the pointer is on it, Infinity when no tolerance ever will.
 findFrameAtPoint(graph, worldX, worldY)
 findDropTargetContainer(graph, bounds, excludeIds, threshold)  // any acceptsChildren node (frame or section)
 resolveComponentHitTarget(graph, nodeId)      // bubble up hits to the nearest variant
@@ -1070,16 +1104,25 @@ Auto-layout on a frame: stacked direction, padding, gap, alignment. `resolveAuto
 
 Bezier paths with boolean operations (union, difference, intersect, exclude), curve smoothing, and conversions between point arrays and SVG-like representations. Used by pen/pencil tools and any shape whose geometry needs direct bezier editing.
 
-`subPathsContainPoint(subPaths, point, fillRule, outset?)` in `hitGeometry.ts` is
-the point-in-contour primitive `nodeShapeHit` is built on — pure subpath maths,
-no node and no graph. The interior is SOLVED rather than sampled: each cubic is
-split at its y-extrema and the resulting monotone pieces are bisected, so the
-boundary is resolved to floating-point precision and no chord cuts a corner.
-Only the stroke band flattens, and to a tolerance derived from `outset` itself,
-so its error stays a fixed small fraction of the reach being measured instead of
-a fixed distance on the canvas. The subdivision count is capped, so a
-pathologically curved authored path is flattened more coarsely rather than
-spending unbounded time inside a pointer move.
+`distanceToSubPaths(subPaths, point, fillRule, outset?, maxDistance?)` in
+`hitGeometry.ts` is the point-against-contour primitive `nodeShapeDistance` is
+built on — pure subpath maths, no node and no graph. It returns how far the
+point is from the region the contour paints, `0` when it is on it. The interior
+is SOLVED rather than sampled: each cubic is split at its y-extrema and the
+resulting monotone pieces are bisected, so the boundary is resolved to
+floating-point precision and no chord cuts a corner. Only the distance OUTSIDE
+the outline flattens, and to a tolerance derived from the reach in play —
+`outset` plus what the caller is prepared to forgive — so its error stays a
+fixed small fraction of the distance that decides the answer instead of a fixed
+distance on the canvas. The subdivision count is capped, so a pathologically
+curved authored path is flattened more coarsely rather than spending unbounded
+time inside a pointer move.
+
+`maxDistance` is how far the caller cares to look, and it is what keeps the cost
+where it was: anything farther may be reported as `Infinity` rather than
+measured, whole segments are skipped by their own boxes, and with no stroke and
+no reach to give nothing outside the outline can qualify, so the walk is skipped
+entirely.
 
 ## Snapping (`@repo/engine/snapping`)
 

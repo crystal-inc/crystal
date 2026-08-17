@@ -5,7 +5,7 @@ export {
   lineToSubPath,
   type RectCorners,
 } from './conversion';
-export { subPathsContainPoint } from './hitGeometry';
+export { distanceToSubPaths } from './hitGeometry';
 export { booleanUnion, booleanSubtract, booleanIntersect, booleanExclude } from './boolean';
 export {
   computeVertexBounds,
