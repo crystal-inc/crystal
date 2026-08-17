@@ -233,6 +233,30 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
   });
 });
 
+describe('hitTestGrab — a node that draws no contour keeps its box', () => {
+  it('gives a text block the same allowance, measured the same way', () => {
+    // Text has no contour of its own: its BOX is its shape, gaps between the
+    // letters included. The allowance around it is the one distance everything
+    // else gets, so a corner is rounded here too.
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('text', { transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 } }),
+      id: 't',
+    });
+    const spatialIndex = new SpatialIndex();
+    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+
+    expect(hitTestGrab(graph, { x: 99, y: 39 }, vp1, spatialIndex, none)).toBe('t');
+    expect(hitTestGrab(graph, { x: 100 + (GRAB_HIT_PADDING - 1), y: 20 }, vp1, spatialIndex, none)).toBe('t');
+    expect(hitTestGrab(graph, { x: 100 + GRAB_HIT_PADDING + 2, y: 20 }, vp1, spatialIndex, none)).toBeNull();
+    const diagonal = (GRAB_HIT_PADDING * 1.1) / Math.SQRT2;
+    expect(diagonal).toBeLessThan(GRAB_HIT_PADDING);
+    expect(
+      hitTestGrab(graph, { x: 100 + diagonal, y: 40 + diagonal }, vp1, spatialIndex, none),
+    ).toBeNull();
+  });
+});
+
 describe('hitTestGrab — a slice keeps its own outline allowance', () => {
   function withSlice() {
     const graph = createStandaloneSceneGraph();
@@ -247,10 +271,12 @@ describe('hitTestGrab — a slice keeps its own outline allowance', () => {
 
   it('is grabbed within SLICE_OUTLINE_HIT_PX of its outline and no further', () => {
     const { graph, spatialIndex } = withSlice();
+    // Either side of the outline, inside the band.
     expect(hitTestGrab(graph, { x: 50, y: -(SLICE_OUTLINE_HIT_PX - 2) }, vp1, spatialIndex, none)).toBe('s');
     expect(hitTestGrab(graph, { x: 50, y: SLICE_OUTLINE_HIT_PX - 2 }, vp1, spatialIndex, none)).toBe('s');
-    // The body allowance does NOT add to it — a slice's band is its own.
-    expect(hitTestGrab(graph, { x: 50, y: -(SLICE_OUTLINE_HIT_PX + 2) }, vp1, spatialIndex, none)).toBeNull();
+    // Two units PAST it: the body allowance does not add to a slice's band, so
+    // this is interior and click-through.
+    expect(hitTestGrab(graph, { x: 50, y: SLICE_OUTLINE_HIT_PX + 2 }, vp1, spatialIndex, none)).toBeNull();
   });
 
   it('stays click-through in its interior', () => {
