@@ -32,9 +32,10 @@ pub struct ChromeBox {
 ///
 /// `starts_sub_path` marks the first vertex of each ring. A shape with a hole
 /// is two rings, and a flat list that lost the boundary would draw a line
-/// joining them. Every ring is drawn CLOSED: the hit test closes an open
-/// subpath implicitly, so the closing edge bounds the region a click takes even
-/// where no stroke is painted on it.
+/// joining them. Every ring is drawn CLOSED, and no "closed" flag says
+/// otherwise: the hit test closes an open subpath implicitly, so the closing
+/// edge really bounds the region one click takes — at the cost, on an open
+/// path, of a short stretch of outline with no stroke painted under it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ChromeContourVertex {
     pub ax: f32,

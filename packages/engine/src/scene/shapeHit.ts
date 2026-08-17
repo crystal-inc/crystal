@@ -57,6 +57,12 @@ export function nodeHitContour(node: BaseNode): NodeHitContour | null {
   const subPaths = nodeToSubPaths(node);
   if (subPaths.length === 0) return null;
 
+  // The guard here is over the contour's LOCAL box, before anything has been
+  // placed. Its siblings guard different things and are not this one: the
+  // renderer's `hoverContour.ts` checks the mapped WORLD vertices, because a
+  // finite contour under a non-finite affine lands nowhere, and render-core's
+  // `chrome_state/decode.rs` checks the bytes off the wire, because a decoder
+  // trusts nothing it is handed.
   const bounds = computeSubPathsBounds(subPaths);
   if (
     !Number.isFinite(bounds.minX) ||

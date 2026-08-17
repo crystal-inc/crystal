@@ -48,6 +48,14 @@ function countVertices(subPaths: readonly SubPath[]): number {
   return total;
 }
 
+/**
+ * Every coordinate this vertex carries is a number. The check is over the
+ * PLACED vertex, which is not what `nodeHitContour` already checked: it guards
+ * the contour's local box, and a perfectly finite contour under a non-finite or
+ * singular affine still lands nowhere. (Render-core makes the same check a
+ * third time on the bytes it decodes, for the different reason that a decoder
+ * trusts nothing it is handed.)
+ */
 function isFiniteVertex(vertex: WorldContourVertex): boolean {
   const points = [vertex.anchor, vertex.handleIn, vertex.handleOut];
   return points.every(
@@ -70,6 +78,11 @@ export function hoverContourVertices(
   node: BaseNode,
   localToWorld: Affine2D,
 ): FlatChromeContourVertex[] | null {
+  // "There is no contour, so use the box" is the CALLER's rule, not the
+  // engine's: `nodeHitContour` deliberately answers `null` rather than a box,
+  // because the hit test's box rule is the caller's bounds — its own, the
+  // spatial index's, or a slice's band — and each caller keeps the one it had.
+  // Chrome's is the element's transform box, and it is built here.
   const { width, height } = node.components.transform;
   const boxContour = (): SubPath[] => [
     rectToSubPath({ x: 0, y: 0, width, height }),

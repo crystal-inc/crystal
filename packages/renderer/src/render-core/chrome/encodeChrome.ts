@@ -133,9 +133,14 @@ export interface FlatChromeContourVertex {
  * the four corners of its box through this same field, so there is one shape on
  * the wire and one thing to draw rather than a list of types.
  *
- * Every ring is drawn CLOSED. The hit test closes an open subpath implicitly
- * (a fill closes what the outline leaves open), so the closing edge is a real
- * boundary of the region a click takes even where no stroke is painted on it.
+ * Every ring is drawn CLOSED, and the wire carries no "closed" flag to say
+ * otherwise. That is the settled rule "hover mirrors the hit test" taken
+ * literally: the hit test closes an open subpath implicitly, because a fill
+ * closes what the outline leaves open, so the closing edge really is a boundary
+ * of the region one click takes. It costs one thing, and it is worth knowing —
+ * on an OPEN path there is a short stretch of outline with no stroke painted
+ * under it. Drawing that ring open instead would mean outlining less than the
+ * click takes, which is the promise this whole outline exists to keep.
  */
 export interface FlatChromeHover {
   contour: readonly FlatChromeContourVertex[];
