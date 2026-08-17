@@ -1,0 +1,3996 @@
+{
+  "meta": {
+    "epsAbs": 0.0001,
+    "epsRel": 0.00001,
+    "arcEpsAbs": 0.0001,
+    "arcEpsRel": 0.0003,
+    "caseCount": 35,
+    "sha256OfCases": "b2cbfe9f4eae759a2a9edf9d0f002aef42b1b81960bb71a4ff137dd7ce9a0d11",
+    "note": "TS/Rust rectangle corner parity. The model is the oracle: every case comes from nodeToSubPaths on a real rect node. effectiveRadii is what budgeted_corner_radii must return. At smoothing > 0 the renderer paints this contour; at smoothing 0 it paints the true circular arc, and arcEpsRel bounds how far the model cubic may sit from it."
+  },
+  "cases": [
+    {
+      "name": "manual-plain-box-200x120",
+      "oracle": "manual",
+      "input": {
+        "width": 200,
+        "height": 120,
+        "radii": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "smoothing": 0
+      },
+      "effectiveRadii": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 200,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 200,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 0,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          }
+        ]
+      }
+    },
+    {
+      "name": "manual-uniform-radius-20-200x120",
+      "oracle": "manual",
+      "input": {
+        "width": 200,
+        "height": 120,
+        "radii": [
+          20,
+          20,
+          20,
+          20
+        ],
+        "smoothing": 0
+      },
+      "effectiveRadii": [
+        20,
+        20,
+        20,
+        20
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 20,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -11.045694997
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 20,
+            "y": 0,
+            "handleIn": {
+              "x": -11.045694997,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 180,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 11.045694997,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 20,
+            "handleIn": {
+              "x": 0,
+              "y": -11.045694997
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 100,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 11.045694997
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 180,
+            "y": 120,
+            "handleIn": {
+              "x": 11.045694997,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 20,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": {
+              "x": -11.045694997,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 100,
+            "handleIn": {
+              "x": 0,
+              "y": 11.045694997
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "manual-lone-large-radius-100x300",
+      "oracle": "manual",
+      "input": {
+        "width": 100,
+        "height": 300,
+        "radii": [
+          100,
+          0,
+          0,
+          0
+        ],
+        "smoothing": 0
+      },
+      "effectiveRadii": [
+        100,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 100,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -55.228474983
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 0,
+            "handleIn": {
+              "x": -55.228474983,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 100,
+            "y": 300,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 0,
+            "y": 300,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uniform-radius-16-smoothing-0",
+      "oracle": "typescript",
+      "input": {
+        "width": 200,
+        "height": 120,
+        "radii": [
+          16,
+          16,
+          16,
+          16
+        ],
+        "smoothing": 0
+      },
+      "effectiveRadii": [
+        16,
+        16,
+        16,
+        16
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 16,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -8.836555997
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 16,
+            "y": 0,
+            "handleIn": {
+              "x": -8.836555997,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 184,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 8.836555997,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 16,
+            "handleIn": {
+              "x": 0,
+              "y": -8.836555997
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 104,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 8.836555997
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 184,
+            "y": 120,
+            "handleIn": {
+              "x": 8.836555997,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 16,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": {
+              "x": -8.836555997,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 104,
+            "handleIn": {
+              "x": 0,
+              "y": 8.836555997
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "over-budget-smoothing-0",
+      "oracle": "typescript",
+      "input": {
+        "width": 200,
+        "height": 120,
+        "radii": [
+          5000,
+          5000,
+          5000,
+          5000
+        ],
+        "smoothing": 0
+      },
+      "effectiveRadii": [
+        60,
+        60,
+        60,
+        60
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 60,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -33.13708499
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 60,
+            "y": 0,
+            "handleIn": {
+              "x": -33.13708499,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 140,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 33.13708499,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 60,
+            "handleIn": {
+              "x": 0,
+              "y": -33.13708499
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 60,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 33.13708499
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 140,
+            "y": 120,
+            "handleIn": {
+              "x": 33.13708499,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 60,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": {
+              "x": -33.13708499,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 60,
+            "handleIn": {
+              "x": 0,
+              "y": 33.13708499
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "proportional-split-smoothing-0",
+      "oracle": "typescript",
+      "input": {
+        "width": 100,
+        "height": 200,
+        "radii": [
+          30,
+          90,
+          90,
+          30
+        ],
+        "smoothing": 0
+      },
+      "effectiveRadii": [
+        25,
+        75,
+        75,
+        25
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 25,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -13.807118746
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 0,
+            "handleIn": {
+              "x": -13.807118746,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 41.421356237,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 75,
+            "handleIn": {
+              "x": 0,
+              "y": -41.421356237
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 125,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 41.421356237
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 200,
+            "handleIn": {
+              "x": 41.421356237,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 200,
+            "handleIn": null,
+            "handleOut": {
+              "x": -13.807118746,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 175,
+            "handleIn": {
+              "x": 0,
+              "y": 13.807118746
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "lone-large-radius-smoothing-0",
+      "oracle": "typescript",
+      "input": {
+        "width": 100,
+        "height": 300,
+        "radii": [
+          100,
+          0,
+          0,
+          0
+        ],
+        "smoothing": 0
+      },
+      "effectiveRadii": [
+        100,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 100,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -55.228474983
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 0,
+            "handleIn": {
+              "x": -55.228474983,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 100,
+            "y": 300,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 0,
+            "y": 300,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          }
+        ]
+      }
+    },
+    {
+      "name": "per-corner-radii-smoothing-0",
+      "oracle": "typescript",
+      "input": {
+        "width": 200,
+        "height": 100,
+        "radii": [
+          10,
+          20,
+          30,
+          40
+        ],
+        "smoothing": 0
+      },
+      "effectiveRadii": [
+        10,
+        20,
+        30,
+        40
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 10,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -5.522847498
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 10,
+            "y": 0,
+            "handleIn": {
+              "x": -5.522847498,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 180,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 11.045694997,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 20,
+            "handleIn": {
+              "x": 0,
+              "y": -11.045694997
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 70,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 16.568542495
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 170,
+            "y": 100,
+            "handleIn": {
+              "x": 16.568542495,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 40,
+            "y": 100,
+            "handleIn": null,
+            "handleOut": {
+              "x": -22.091389993,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 60,
+            "handleIn": {
+              "x": 0,
+              "y": 22.091389993
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "alternating-sharp-smoothing-0",
+      "oracle": "typescript",
+      "input": {
+        "width": 160,
+        "height": 90,
+        "radii": [
+          24,
+          0,
+          24,
+          0
+        ],
+        "smoothing": 0
+      },
+      "effectiveRadii": [
+        24,
+        0,
+        24,
+        0
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 24,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -13.254833996
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 24,
+            "y": 0,
+            "handleIn": {
+              "x": -13.254833996,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 160,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 160,
+            "y": 66,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 13.254833996
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 136,
+            "y": 90,
+            "handleIn": {
+              "x": 13.254833996,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 90,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uniform-radius-16-smoothing-0.25",
+      "oracle": "typescript",
+      "input": {
+        "width": 200,
+        "height": 120,
+        "radii": [
+          16,
+          16,
+          16,
+          16
+        ],
+        "smoothing": 0.25
+      },
+      "effectiveRadii": [
+        16,
+        16,
+        16,
+        16
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 20,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -3.717241636
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0.307435514,
+            "y": 12.878554848,
+            "handleIn": {
+              "x": -0.307435514,
+              "y": 1.545582699
+            },
+            "handleOut": {
+              "x": 1.262506713,
+              "y": -6.347049859
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 12.878554848,
+            "y": 0.307435514,
+            "handleIn": {
+              "x": -6.347049859,
+              "y": 1.262506713
+            },
+            "handleOut": {
+              "x": 1.545582699,
+              "y": -0.307435514
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 20,
+            "y": 0,
+            "handleIn": {
+              "x": -3.717241636,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 180,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 3.717241636,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 187.121445152,
+            "y": 0.307435514,
+            "handleIn": {
+              "x": -1.545582699,
+              "y": -0.307435514
+            },
+            "handleOut": {
+              "x": 6.347049859,
+              "y": 1.262506713
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 199.692564486,
+            "y": 12.878554848,
+            "handleIn": {
+              "x": -1.262506713,
+              "y": -6.347049859
+            },
+            "handleOut": {
+              "x": 0.307435514,
+              "y": 1.545582699
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 20,
+            "handleIn": {
+              "x": 0,
+              "y": -3.717241636
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 100,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 3.717241636
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 199.692564486,
+            "y": 107.121445152,
+            "handleIn": {
+              "x": 0.307435514,
+              "y": -1.545582699
+            },
+            "handleOut": {
+              "x": -1.262506713,
+              "y": 6.347049859
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 187.121445152,
+            "y": 119.692564486,
+            "handleIn": {
+              "x": 6.347049859,
+              "y": -1.262506713
+            },
+            "handleOut": {
+              "x": -1.545582699,
+              "y": 0.307435514
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 180,
+            "y": 120,
+            "handleIn": {
+              "x": 3.717241636,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 20,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": {
+              "x": -3.717241636,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 12.878554848,
+            "y": 119.692564486,
+            "handleIn": {
+              "x": 1.545582699,
+              "y": 0.307435514
+            },
+            "handleOut": {
+              "x": -6.347049859,
+              "y": -1.262506713
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0.307435514,
+            "y": 107.121445152,
+            "handleIn": {
+              "x": 1.262506713,
+              "y": 6.347049859
+            },
+            "handleOut": {
+              "x": -0.307435514,
+              "y": -1.545582699
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 100,
+            "handleIn": {
+              "x": 0,
+              "y": 3.717241636
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "over-budget-smoothing-0.25",
+      "oracle": "typescript",
+      "input": {
+        "width": 200,
+        "height": 120,
+        "radii": [
+          5000,
+          5000,
+          5000,
+          5000
+        ],
+        "smoothing": 0.25
+      },
+      "effectiveRadii": [
+        60,
+        60,
+        60,
+        60
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 60,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -33.13708499
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 60,
+            "y": 0,
+            "handleIn": {
+              "x": -33.13708499,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 140,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 33.13708499,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 60,
+            "handleIn": {
+              "x": 0,
+              "y": -33.13708499
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 60,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 33.13708499
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 140,
+            "y": 120,
+            "handleIn": {
+              "x": 33.13708499,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 60,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": {
+              "x": -33.13708499,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 60,
+            "handleIn": {
+              "x": 0,
+              "y": 33.13708499
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "proportional-split-smoothing-0.25",
+      "oracle": "typescript",
+      "input": {
+        "width": 100,
+        "height": 200,
+        "radii": [
+          30,
+          90,
+          90,
+          30
+        ],
+        "smoothing": 0.25
+      },
+      "effectiveRadii": [
+        25,
+        75,
+        75,
+        25
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 25,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -13.807118746
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 0,
+            "handleIn": {
+              "x": -13.807118746,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 41.421356237,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 75,
+            "handleIn": {
+              "x": 0,
+              "y": -41.421356237
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 125,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 41.421356237
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 200,
+            "handleIn": {
+              "x": 41.421356237,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 200,
+            "handleIn": null,
+            "handleOut": {
+              "x": -13.807118746,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 175,
+            "handleIn": {
+              "x": 0,
+              "y": 13.807118746
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "lone-large-radius-smoothing-0.25",
+      "oracle": "typescript",
+      "input": {
+        "width": 100,
+        "height": 300,
+        "radii": [
+          100,
+          0,
+          0,
+          0
+        ],
+        "smoothing": 0.25
+      },
+      "effectiveRadii": [
+        100,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 100,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -55.228474983
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 0,
+            "handleIn": {
+              "x": -55.228474983,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 100,
+            "y": 300,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 0,
+            "y": 300,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          }
+        ]
+      }
+    },
+    {
+      "name": "per-corner-radii-smoothing-0.25",
+      "oracle": "typescript",
+      "input": {
+        "width": 200,
+        "height": 100,
+        "radii": [
+          10,
+          20,
+          30,
+          40
+        ],
+        "smoothing": 0.25
+      },
+      "effectiveRadii": [
+        10,
+        20,
+        30,
+        40
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 12.5,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -2.323276022
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0.192147196,
+            "y": 8.04909678,
+            "handleIn": {
+              "x": -0.192147196,
+              "y": 0.965989187
+            },
+            "handleOut": {
+              "x": 0.789066696,
+              "y": -3.966906162
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 8.04909678,
+            "y": 0.192147196,
+            "handleIn": {
+              "x": -3.966906162,
+              "y": 0.789066696
+            },
+            "handleOut": {
+              "x": 0.965989187,
+              "y": -0.192147196
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 12.5,
+            "y": 0,
+            "handleIn": {
+              "x": -2.323276022,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 175,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 4.646552045,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 183.90180644,
+            "y": 0.384294392,
+            "handleIn": {
+              "x": -1.931978373,
+              "y": -0.384294392
+            },
+            "handleOut": {
+              "x": 7.933812324,
+              "y": 1.578133392
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 199.615705608,
+            "y": 16.09819356,
+            "handleIn": {
+              "x": -1.578133392,
+              "y": -7.933812324
+            },
+            "handleOut": {
+              "x": 0.384294392,
+              "y": 1.931978373
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 25,
+            "handleIn": {
+              "x": 0,
+              "y": -4.646552045
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 62.5,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 6.969828067
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 199.423558412,
+            "y": 75.85270966,
+            "handleIn": {
+              "x": 0.576441588,
+              "y": -2.89796756
+            },
+            "handleOut": {
+              "x": -2.367200087,
+              "y": 11.900718486
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 175.85270966,
+            "y": 99.423558412,
+            "handleIn": {
+              "x": 11.900718486,
+              "y": -2.367200087
+            },
+            "handleOut": {
+              "x": -2.89796756,
+              "y": 0.576441588
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 162.5,
+            "y": 100,
+            "handleIn": {
+              "x": 6.969828067,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 50,
+            "y": 100,
+            "handleIn": null,
+            "handleOut": {
+              "x": -9.29310409,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 32.196387119,
+            "y": 99.231411216,
+            "handleIn": {
+              "x": 3.863956746,
+              "y": 0.768588784
+            },
+            "handleOut": {
+              "x": -15.867624648,
+              "y": -3.156266783
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0.768588784,
+            "y": 67.803612881,
+            "handleIn": {
+              "x": 3.156266783,
+              "y": 15.867624648
+            },
+            "handleOut": {
+              "x": -0.768588784,
+              "y": -3.863956746
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 50,
+            "handleIn": {
+              "x": 0,
+              "y": 9.29310409
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "alternating-sharp-smoothing-0.25",
+      "oracle": "typescript",
+      "input": {
+        "width": 160,
+        "height": 90,
+        "radii": [
+          24,
+          0,
+          24,
+          0
+        ],
+        "smoothing": 0.25
+      },
+      "effectiveRadii": [
+        24,
+        0,
+        24,
+        0
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 30,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -5.575862454
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0.46115327,
+            "y": 19.317832272,
+            "handleIn": {
+              "x": -0.46115327,
+              "y": 2.318374048
+            },
+            "handleOut": {
+              "x": 1.89376007,
+              "y": -9.520574789
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 19.317832272,
+            "y": 0.46115327,
+            "handleIn": {
+              "x": -9.520574789,
+              "y": 1.89376007
+            },
+            "handleOut": {
+              "x": 2.318374048,
+              "y": -0.46115327
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 30,
+            "y": 0,
+            "handleIn": {
+              "x": -5.575862454,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 160,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 160,
+            "y": 60,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 5.575862454
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 159.53884673,
+            "y": 70.682167728,
+            "handleIn": {
+              "x": 0.46115327,
+              "y": -2.318374048
+            },
+            "handleOut": {
+              "x": -1.89376007,
+              "y": 9.520574789
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 140.682167728,
+            "y": 89.53884673,
+            "handleIn": {
+              "x": 9.520574789,
+              "y": -1.89376007
+            },
+            "handleOut": {
+              "x": -2.318374048,
+              "y": 0.46115327
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 130,
+            "y": 90,
+            "handleIn": {
+              "x": 5.575862454,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 90,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uniform-radius-16-smoothing-0.6",
+      "oracle": "typescript",
+      "input": {
+        "width": 200,
+        "height": 120,
+        "radii": [
+          16,
+          16,
+          16,
+          16
+        ],
+        "smoothing": 0.6
+      },
+      "effectiveRadii": [
+        16,
+        16,
+        16,
+        16
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 25.6,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -8.960840097
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 1.743895613,
+            "y": 8.736152004,
+            "handleIn": {
+              "x": -1.743895613,
+              "y": 3.422587851
+            },
+            "handleOut": {
+              "x": 1.533973999,
+              "y": -3.010593486
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 8.736152004,
+            "y": 1.743895613,
+            "handleIn": {
+              "x": -3.010593486,
+              "y": 1.533973999
+            },
+            "handleOut": {
+              "x": 3.422587851,
+              "y": -1.743895613
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25.6,
+            "y": 0,
+            "handleIn": {
+              "x": -8.960840097,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 174.4,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 8.960840097,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 191.263847996,
+            "y": 1.743895613,
+            "handleIn": {
+              "x": -3.422587851,
+              "y": -1.743895613
+            },
+            "handleOut": {
+              "x": 3.010593486,
+              "y": 1.533973999
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 198.256104387,
+            "y": 8.736152004,
+            "handleIn": {
+              "x": -1.533973999,
+              "y": -3.010593486
+            },
+            "handleOut": {
+              "x": 1.743895613,
+              "y": 3.422587851
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 25.6,
+            "handleIn": {
+              "x": 0,
+              "y": -8.960840097
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 94.4,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 8.960840097
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 198.256104387,
+            "y": 111.263847996,
+            "handleIn": {
+              "x": 1.743895613,
+              "y": -3.422587851
+            },
+            "handleOut": {
+              "x": -1.533973999,
+              "y": 3.010593486
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 191.263847996,
+            "y": 118.256104387,
+            "handleIn": {
+              "x": 3.010593486,
+              "y": -1.533973999
+            },
+            "handleOut": {
+              "x": -3.422587851,
+              "y": 1.743895613
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 174.4,
+            "y": 120,
+            "handleIn": {
+              "x": 8.960840097,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25.6,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": {
+              "x": -8.960840097,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 8.736152004,
+            "y": 118.256104387,
+            "handleIn": {
+              "x": 3.422587851,
+              "y": 1.743895613
+            },
+            "handleOut": {
+              "x": -3.010593486,
+              "y": -1.533973999
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 1.743895613,
+            "y": 111.263847996,
+            "handleIn": {
+              "x": 1.533973999,
+              "y": 3.010593486
+            },
+            "handleOut": {
+              "x": -1.743895613,
+              "y": -3.422587851
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 94.4,
+            "handleIn": {
+              "x": 0,
+              "y": 8.960840097
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "over-budget-smoothing-0.6",
+      "oracle": "typescript",
+      "input": {
+        "width": 200,
+        "height": 120,
+        "radii": [
+          5000,
+          5000,
+          5000,
+          5000
+        ],
+        "smoothing": 0.6
+      },
+      "effectiveRadii": [
+        60,
+        60,
+        60,
+        60
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 60,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -33.13708499
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 60,
+            "y": 0,
+            "handleIn": {
+              "x": -33.13708499,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 140,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 33.13708499,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 60,
+            "handleIn": {
+              "x": 0,
+              "y": -33.13708499
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 60,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 33.13708499
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 140,
+            "y": 120,
+            "handleIn": {
+              "x": 33.13708499,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 60,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": {
+              "x": -33.13708499,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 60,
+            "handleIn": {
+              "x": 0,
+              "y": 33.13708499
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "proportional-split-smoothing-0.6",
+      "oracle": "typescript",
+      "input": {
+        "width": 100,
+        "height": 200,
+        "radii": [
+          30,
+          90,
+          90,
+          30
+        ],
+        "smoothing": 0.6
+      },
+      "effectiveRadii": [
+        25,
+        75,
+        75,
+        25
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 25,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -13.807118746
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 0,
+            "handleIn": {
+              "x": -13.807118746,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 41.421356237,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 75,
+            "handleIn": {
+              "x": 0,
+              "y": -41.421356237
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 125,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 41.421356237
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 200,
+            "handleIn": {
+              "x": 41.421356237,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 200,
+            "handleIn": null,
+            "handleOut": {
+              "x": -13.807118746,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 175,
+            "handleIn": {
+              "x": 0,
+              "y": 13.807118746
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "lone-large-radius-smoothing-0.6",
+      "oracle": "typescript",
+      "input": {
+        "width": 100,
+        "height": 300,
+        "radii": [
+          100,
+          0,
+          0,
+          0
+        ],
+        "smoothing": 0.6
+      },
+      "effectiveRadii": [
+        100,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 100,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -55.228474983
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 0,
+            "handleIn": {
+              "x": -55.228474983,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 100,
+            "y": 300,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 0,
+            "y": 300,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          }
+        ]
+      }
+    },
+    {
+      "name": "per-corner-radii-smoothing-0.6",
+      "oracle": "typescript",
+      "input": {
+        "width": 200,
+        "height": 100,
+        "radii": [
+          10,
+          20,
+          30,
+          40
+        ],
+        "smoothing": 0.6
+      },
+      "effectiveRadii": [
+        10,
+        20,
+        30,
+        40
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 16,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -5.600525061
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 1.089934758,
+            "y": 5.460095003,
+            "handleIn": {
+              "x": -1.089934758,
+              "y": 2.139117407
+            },
+            "handleOut": {
+              "x": 0.95873375,
+              "y": -1.881620929
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 5.460095003,
+            "y": 1.089934758,
+            "handleIn": {
+              "x": -1.881620929,
+              "y": 0.95873375
+            },
+            "handleOut": {
+              "x": 2.139117407,
+              "y": -1.089934758
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 16,
+            "y": 0,
+            "handleIn": {
+              "x": -5.600525061,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 168,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 11.201050121,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 189.079809995,
+            "y": 2.179869516,
+            "handleIn": {
+              "x": -4.278234813,
+              "y": -2.179869516
+            },
+            "handleOut": {
+              "x": 3.763241858,
+              "y": 1.917467499
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 197.820130484,
+            "y": 10.920190005,
+            "handleIn": {
+              "x": -1.917467499,
+              "y": -3.763241858
+            },
+            "handleOut": {
+              "x": 2.179869516,
+              "y": 4.278234813
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 32,
+            "handleIn": {
+              "x": 0,
+              "y": -11.201050121
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 52,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 16.801575182
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 196.730195726,
+            "y": 83.619714992,
+            "handleIn": {
+              "x": 3.269804274,
+              "y": -6.41735222
+            },
+            "handleOut": {
+              "x": -2.876201249,
+              "y": 5.644862786
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 183.619714992,
+            "y": 96.730195726,
+            "handleIn": {
+              "x": 5.644862786,
+              "y": -2.876201249
+            },
+            "handleOut": {
+              "x": -6.41735222,
+              "y": 3.269804274
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 152,
+            "y": 100,
+            "handleIn": {
+              "x": 16.801575182,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 64,
+            "y": 100,
+            "handleIn": null,
+            "handleOut": {
+              "x": -22.402100242,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 21.84038001,
+            "y": 95.640260968,
+            "handleIn": {
+              "x": 8.556469626,
+              "y": 4.359739032
+            },
+            "handleOut": {
+              "x": -7.526483715,
+              "y": -3.834934998
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 4.359739032,
+            "y": 78.15961999,
+            "handleIn": {
+              "x": 3.834934998,
+              "y": 7.526483715
+            },
+            "handleOut": {
+              "x": -4.359739032,
+              "y": -8.556469626
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 36,
+            "handleIn": {
+              "x": 0,
+              "y": 22.402100242
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "alternating-sharp-smoothing-0.6",
+      "oracle": "typescript",
+      "input": {
+        "width": 160,
+        "height": 90,
+        "radii": [
+          24,
+          0,
+          24,
+          0
+        ],
+        "smoothing": 0.6
+      },
+      "effectiveRadii": [
+        24,
+        0,
+        24,
+        0
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 38.4,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -13.441260145
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 2.615843419,
+            "y": 13.104228006,
+            "handleIn": {
+              "x": -2.615843419,
+              "y": 5.133881776
+            },
+            "handleOut": {
+              "x": 2.300960999,
+              "y": -4.515890229
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 13.104228006,
+            "y": 2.615843419,
+            "handleIn": {
+              "x": -4.515890229,
+              "y": 2.300960999
+            },
+            "handleOut": {
+              "x": 5.133881776,
+              "y": -2.615843419
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 38.4,
+            "y": 0,
+            "handleIn": {
+              "x": -13.441260145,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 160,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 160,
+            "y": 51.6,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 13.441260145
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 157.384156581,
+            "y": 76.895771994,
+            "handleIn": {
+              "x": 2.615843419,
+              "y": -5.133881776
+            },
+            "handleOut": {
+              "x": -2.300960999,
+              "y": 4.515890229
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 146.895771994,
+            "y": 87.384156581,
+            "handleIn": {
+              "x": 4.515890229,
+              "y": -2.300960999
+            },
+            "handleOut": {
+              "x": -5.133881776,
+              "y": 2.615843419
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 121.6,
+            "y": 90,
+            "handleIn": {
+              "x": 13.441260145,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 90,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uniform-radius-16-smoothing-1",
+      "oracle": "typescript",
+      "input": {
+        "width": 200,
+        "height": 120,
+        "radii": [
+          16,
+          16,
+          16,
+          16
+        ],
+        "smoothing": 1
+      },
+      "effectiveRadii": [
+        16,
+        16,
+        16,
+        16
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 32,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -15.084944665
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 4.686291501,
+            "y": 4.686291501,
+            "handleIn": {
+              "x": -4.686291501,
+              "y": 4.686291501
+            },
+            "handleOut": {
+              "x": 4.686291501,
+              "y": -4.686291501
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 32,
+            "y": 0,
+            "handleIn": {
+              "x": -15.084944665,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 168,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 15.084944665,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 195.313708499,
+            "y": 4.686291501,
+            "handleIn": {
+              "x": -4.686291501,
+              "y": -4.686291501
+            },
+            "handleOut": {
+              "x": 4.686291501,
+              "y": 4.686291501
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 32,
+            "handleIn": {
+              "x": 0,
+              "y": -15.084944665
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 88,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 15.084944665
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 195.313708499,
+            "y": 115.313708499,
+            "handleIn": {
+              "x": 4.686291501,
+              "y": -4.686291501
+            },
+            "handleOut": {
+              "x": -4.686291501,
+              "y": 4.686291501
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 168,
+            "y": 120,
+            "handleIn": {
+              "x": 15.084944665,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 32,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": {
+              "x": -15.084944665,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 4.686291501,
+            "y": 115.313708499,
+            "handleIn": {
+              "x": 4.686291501,
+              "y": 4.686291501
+            },
+            "handleOut": {
+              "x": -4.686291501,
+              "y": -4.686291501
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 88,
+            "handleIn": {
+              "x": 0,
+              "y": 15.084944665
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "over-budget-smoothing-1",
+      "oracle": "typescript",
+      "input": {
+        "width": 200,
+        "height": 120,
+        "radii": [
+          5000,
+          5000,
+          5000,
+          5000
+        ],
+        "smoothing": 1
+      },
+      "effectiveRadii": [
+        60,
+        60,
+        60,
+        60
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 60,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -33.13708499
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 60,
+            "y": 0,
+            "handleIn": {
+              "x": -33.13708499,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 140,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 33.13708499,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 60,
+            "handleIn": {
+              "x": 0,
+              "y": -33.13708499
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 60,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 33.13708499
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 140,
+            "y": 120,
+            "handleIn": {
+              "x": 33.13708499,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 60,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": {
+              "x": -33.13708499,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 60,
+            "handleIn": {
+              "x": 0,
+              "y": 33.13708499
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "proportional-split-smoothing-1",
+      "oracle": "typescript",
+      "input": {
+        "width": 100,
+        "height": 200,
+        "radii": [
+          30,
+          90,
+          90,
+          30
+        ],
+        "smoothing": 1
+      },
+      "effectiveRadii": [
+        25,
+        75,
+        75,
+        25
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 25,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -13.807118746
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 0,
+            "handleIn": {
+              "x": -13.807118746,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 41.421356237,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 75,
+            "handleIn": {
+              "x": 0,
+              "y": -41.421356237
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 125,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 41.421356237
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 200,
+            "handleIn": {
+              "x": 41.421356237,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25,
+            "y": 200,
+            "handleIn": null,
+            "handleOut": {
+              "x": -13.807118746,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 175,
+            "handleIn": {
+              "x": 0,
+              "y": 13.807118746
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "lone-large-radius-smoothing-1",
+      "oracle": "typescript",
+      "input": {
+        "width": 100,
+        "height": 300,
+        "radii": [
+          100,
+          0,
+          0,
+          0
+        ],
+        "smoothing": 1
+      },
+      "effectiveRadii": [
+        100,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 100,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -55.228474983
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 0,
+            "handleIn": {
+              "x": -55.228474983,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 100,
+            "y": 300,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 0,
+            "y": 300,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          }
+        ]
+      }
+    },
+    {
+      "name": "per-corner-radii-smoothing-1",
+      "oracle": "typescript",
+      "input": {
+        "width": 200,
+        "height": 100,
+        "radii": [
+          10,
+          20,
+          30,
+          40
+        ],
+        "smoothing": 1
+      },
+      "effectiveRadii": [
+        10,
+        20,
+        30,
+        40
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 20,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -9.428090416
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 2.928932188,
+            "y": 2.928932188,
+            "handleIn": {
+              "x": -2.928932188,
+              "y": 2.928932188
+            },
+            "handleOut": {
+              "x": 2.928932188,
+              "y": -2.928932188
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 20,
+            "y": 0,
+            "handleIn": {
+              "x": -9.428090416,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 160,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 18.856180832,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 194.142135624,
+            "y": 5.857864376,
+            "handleIn": {
+              "x": -5.857864376,
+              "y": -5.857864376
+            },
+            "handleOut": {
+              "x": 5.857864376,
+              "y": 5.857864376
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 40,
+            "handleIn": {
+              "x": 0,
+              "y": -18.856180832
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 40,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 28.284271247
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 191.213203436,
+            "y": 91.213203436,
+            "handleIn": {
+              "x": 8.786796564,
+              "y": -8.786796564
+            },
+            "handleOut": {
+              "x": -8.786796564,
+              "y": 8.786796564
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 140,
+            "y": 100,
+            "handleIn": {
+              "x": 28.284271247,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 80,
+            "y": 100,
+            "handleIn": null,
+            "handleOut": {
+              "x": -37.712361663,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 11.715728753,
+            "y": 88.284271247,
+            "handleIn": {
+              "x": 11.715728753,
+              "y": 11.715728753
+            },
+            "handleOut": {
+              "x": -11.715728753,
+              "y": -11.715728753
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 20,
+            "handleIn": {
+              "x": 0,
+              "y": 37.712361663
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "alternating-sharp-smoothing-1",
+      "oracle": "typescript",
+      "input": {
+        "width": 160,
+        "height": 90,
+        "radii": [
+          24,
+          0,
+          24,
+          0
+        ],
+        "smoothing": 1
+      },
+      "effectiveRadii": [
+        24,
+        0,
+        24,
+        0
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 48,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -22.627416998
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 7.029437252,
+            "y": 7.029437252,
+            "handleIn": {
+              "x": -7.029437252,
+              "y": 7.029437252
+            },
+            "handleOut": {
+              "x": 7.029437252,
+              "y": -7.029437252
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 48,
+            "y": 0,
+            "handleIn": {
+              "x": -22.627416998,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 160,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 160,
+            "y": 42,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 22.627416998
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 152.970562748,
+            "y": 82.970562748,
+            "handleIn": {
+              "x": 7.029437252,
+              "y": -7.029437252
+            },
+            "handleOut": {
+              "x": -7.029437252,
+              "y": 7.029437252
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 112,
+            "y": 90,
+            "handleIn": {
+              "x": 22.627416998,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 90,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget-boundary-at",
+      "oracle": "typescript",
+      "input": {
+        "width": 100,
+        "height": 300,
+        "radii": [
+          50,
+          50,
+          50,
+          50
+        ],
+        "smoothing": 0
+      },
+      "effectiveRadii": [
+        50,
+        50,
+        50,
+        50
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 50,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -27.614237492
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 50,
+            "y": 0,
+            "handleIn": {
+              "x": -27.614237492,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 50,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 27.614237492,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 50,
+            "handleIn": {
+              "x": 0,
+              "y": -27.614237492
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 250,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 27.614237492
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 50,
+            "y": 300,
+            "handleIn": {
+              "x": 27.614237492,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 50,
+            "y": 300,
+            "handleIn": null,
+            "handleOut": {
+              "x": -27.614237492,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 250,
+            "handleIn": {
+              "x": 0,
+              "y": 27.614237492
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget-boundary-past",
+      "oracle": "typescript",
+      "input": {
+        "width": 100,
+        "height": 300,
+        "radii": [
+          60,
+          60,
+          60,
+          60
+        ],
+        "smoothing": 0
+      },
+      "effectiveRadii": [
+        50,
+        50,
+        50,
+        50
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 50,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -27.614237492
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 50,
+            "y": 0,
+            "handleIn": {
+              "x": -27.614237492,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 50,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 27.614237492,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 50,
+            "handleIn": {
+              "x": 0,
+              "y": -27.614237492
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 100,
+            "y": 250,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 27.614237492
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 50,
+            "y": 300,
+            "handleIn": {
+              "x": 27.614237492,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 50,
+            "y": 300,
+            "handleIn": null,
+            "handleOut": {
+              "x": -27.614237492,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 250,
+            "handleIn": {
+              "x": 0,
+              "y": 27.614237492
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "zero-width",
+      "oracle": "typescript",
+      "input": {
+        "width": 0,
+        "height": 120,
+        "radii": [
+          12,
+          12,
+          12,
+          12
+        ],
+        "smoothing": 0.5
+      },
+      "effectiveRadii": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 0,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 0,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 0,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          }
+        ]
+      }
+    },
+    {
+      "name": "zero-height",
+      "oracle": "typescript",
+      "input": {
+        "width": 200,
+        "height": 0,
+        "radii": [
+          12,
+          12,
+          12,
+          12
+        ],
+        "smoothing": 0.5
+      },
+      "effectiveRadii": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 200,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 200,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 0,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          }
+        ]
+      }
+    },
+    {
+      "name": "zero-both",
+      "oracle": "typescript",
+      "input": {
+        "width": 0,
+        "height": 0,
+        "radii": [
+          12,
+          12,
+          12,
+          12
+        ],
+        "smoothing": 0.5
+      },
+      "effectiveRadii": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 0,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 0,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 0,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          }
+        ]
+      }
+    },
+    {
+      "name": "negative-radius",
+      "oracle": "typescript",
+      "input": {
+        "width": 200,
+        "height": 120,
+        "radii": [
+          -10,
+          20,
+          0,
+          20
+        ],
+        "smoothing": 0.4
+      },
+      "effectiveRadii": [
+        0,
+        20,
+        0,
+        20
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 172,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 7.445125871,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 186.180339887,
+            "y": 0.978869674,
+            "handleIn": {
+              "x": -3.012651081,
+              "y": -0.978869674
+            },
+            "handleOut": {
+              "x": 6.088759153,
+              "y": 1.978357775
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 199.021130326,
+            "y": 13.819660113,
+            "handleIn": {
+              "x": -1.978357775,
+              "y": -6.088759153
+            },
+            "handleOut": {
+              "x": 0.978869674,
+              "y": 3.012651081
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 28,
+            "handleIn": {
+              "x": 0,
+              "y": -7.445125871
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 200,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": null,
+            "vertexType": "straight"
+          },
+          {
+            "x": 28,
+            "y": 120,
+            "handleIn": null,
+            "handleOut": {
+              "x": -7.445125871,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 13.819660113,
+            "y": 119.021130326,
+            "handleIn": {
+              "x": 3.012651081,
+              "y": 0.978869674
+            },
+            "handleOut": {
+              "x": -6.088759153,
+              "y": -1.978357775
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0.978869674,
+            "y": 106.180339887,
+            "handleIn": {
+              "x": 1.978357775,
+              "y": 6.088759153
+            },
+            "handleOut": {
+              "x": -0.978869674,
+              "y": -3.012651081
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 92,
+            "handleIn": {
+              "x": 0,
+              "y": 7.445125871
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tiny-box-large-radius",
+      "oracle": "typescript",
+      "input": {
+        "width": 3,
+        "height": 2,
+        "radii": [
+          40,
+          40,
+          40,
+          40
+        ],
+        "smoothing": 0.8
+      },
+      "effectiveRadii": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 1,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -0.55228475
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 1,
+            "y": 0,
+            "handleIn": {
+              "x": -0.55228475,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 2,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0.55228475,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 3,
+            "y": 1,
+            "handleIn": {
+              "x": 0,
+              "y": -0.55228475
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 3,
+            "y": 1,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 0.55228475
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 2,
+            "y": 2,
+            "handleIn": {
+              "x": 0.55228475,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 1,
+            "y": 2,
+            "handleIn": null,
+            "handleOut": {
+              "x": -0.55228475,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 1,
+            "handleIn": {
+              "x": 0,
+              "y": 0.55228475
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    },
+    {
+      "name": "fractional-radii",
+      "oracle": "typescript",
+      "input": {
+        "width": 137,
+        "height": 83,
+        "radii": [
+          7.5,
+          0.25,
+          41.75,
+          19
+        ],
+        "smoothing": 0.35
+      },
+      "effectiveRadii": [
+        7.5,
+        0.25,
+        41.75,
+        19
+      ],
+      "expected": {
+        "closed": true,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 10.125,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": -2.4415838
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0.281585727,
+            "y": 5.464196626,
+            "handleIn": {
+              "x": -0.281585727,
+              "y": 0.998427674
+            },
+            "handleOut": {
+              "x": 0.708314299,
+              "y": -2.511493059
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 5.464196626,
+            "y": 0.281585727,
+            "handleIn": {
+              "x": -2.511493059,
+              "y": 0.708314299
+            },
+            "handleOut": {
+              "x": 0.998427674,
+              "y": -0.281585727
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 10.125,
+            "y": 0,
+            "handleIn": {
+              "x": -2.4415838,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 136.6625,
+            "y": 0,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0.081386127,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 136.817860112,
+            "y": 0.009386191,
+            "handleIn": {
+              "x": -0.033280922,
+              "y": -0.009386191
+            },
+            "handleOut": {
+              "x": 0.083716435,
+              "y": 0.023610477
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 136.990613809,
+            "y": 0.182139888,
+            "handleIn": {
+              "x": -0.023610477,
+              "y": -0.083716435
+            },
+            "handleOut": {
+              "x": 0.009386191,
+              "y": 0.033280922
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 137,
+            "y": 0.3375,
+            "handleIn": {
+              "x": 0,
+              "y": -0.081386127
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 137,
+            "y": 26.6375,
+            "handleIn": null,
+            "handleOut": {
+              "x": 0,
+              "y": 13.591483152
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 135.432506122,
+            "y": 52.582638782,
+            "handleIn": {
+              "x": 1.567493878,
+              "y": -5.557914054
+            },
+            "handleOut": {
+              "x": -3.942949596,
+              "y": 13.980644696
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 106.582638782,
+            "y": 81.432506122,
+            "handleIn": {
+              "x": 13.980644696,
+              "y": -3.942949596
+            },
+            "handleOut": {
+              "x": -5.557914054,
+              "y": 1.567493878
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 80.6375,
+            "y": 83,
+            "handleIn": {
+              "x": 13.591483152,
+              "y": 0
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 25.65,
+            "y": 83,
+            "handleIn": null,
+            "handleOut": {
+              "x": -6.185345626,
+              "y": 0
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 13.842631453,
+            "y": 82.286649493,
+            "handleIn": {
+              "x": 2.529350108,
+              "y": 0.713350507
+            },
+            "handleOut": {
+              "x": -6.362449083,
+              "y": -1.794396223
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0.713350507,
+            "y": 69.157368547,
+            "handleIn": {
+              "x": 1.794396223,
+              "y": 6.362449083
+            },
+            "handleOut": {
+              "x": -0.713350507,
+              "y": -2.529350108
+            },
+            "vertexType": "asymmetric"
+          },
+          {
+            "x": 0,
+            "y": 57.35,
+            "handleIn": {
+              "x": 0,
+              "y": 6.185345626
+            },
+            "handleOut": null,
+            "vertexType": "asymmetric"
+          }
+        ]
+      }
+    }
+  ]
+}

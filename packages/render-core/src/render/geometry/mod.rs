@@ -7,22 +7,29 @@
 // gesture-effective size (`EffectiveLocal`). D10 puts placement on the canvas
 // matrix; a silhouette never carries x/y/rotation.
 //
-// CORNER RADIUS — PER-EDGE CLAMP (parity matrix §1): "if an edge
-// length is less than twice the corner radius, the corner radius for each
-// vertex of the edge is clamped to half the edge length". Each corner is
-// clamped INDEPENDENTLY against half of EACH adjacent edge — NOT the CSS rule
-// (which scales all radii by one shared factor, preserving their ratio). The
-// discriminating case: `[100, 0, 0, 0]` on a 100×300 rect — CSS keeps 100
-// (the top edge fits `100 + 0`), the per-edge clamp gives `min(100, w/2, h/2) = 50`.
+// CORNERS — ONE CONSTRUCTION, SHARED WITH THE MODEL. Every rounded or smoothed
+// corner in here comes from `corner_kernel`, the Rust twin of
+// `@repo/engine`'s `src/geometry/cornerKernel.ts`, and so does every corner of
+// a polygon or a star. TypeScript is the oracle; `tests/box_geometry_parity.rs`
+// and `tests/radial_geometry_parity.rs` hold this side to corpora the model
+// writes. The renderer owns no corner mathematics of its own — the
+// right-angle-only `squircle` module that used to, and that documented itself
+// as a 1:1 port of a `packages/renderer/src/shapes/helpers.ts` which no longer
+// exists, is gone.
+//
+// CORNER RADIUS — THE BUDGET: the two corners of an edge split it in
+// PROPORTION to what they ask for, and a corner is reduced to the smaller of
+// its two shares. So a radius past its share is genuinely reduced and never
+// drawn past the edge it sits on, while a lone large radius beside a zero one
+// may take the whole edge. The discriminating case: `[100, 0, 0, 0]` on a
+// 100×300 rect keeps 100 — the top edge fits `100 + 0` — where the older
+// independent clamp gave `min(100, w/2, h/2) = 50`.
 //
 // CORNER SMOOTHING (squircle): the continuous-curvature corner from the
 // "Desperately seeking squircles" blog post — Bezier transition → circular
-// arc → Bezier transition per corner. Ported 1:1 from the TS implementation
-// (`packages/renderer/src/shapes/helpers.ts` — `computeCornerParams` +
-// `drawSmoothedCorner`): arcMeasure = 90·(1−cs), generalized kappa
-// 4/3·tan(θ/4), per-corner smoothing budget = the proportional share of each
-// adjacent edge. Cross-verified against the `figma_squircle` crate (the JS
-// reference port) in a raster-comparison DEV test.
+// arc → Bezier transition per corner — stated in the kernel for ANY interior
+// angle rather than for right angles alone. Cross-verified against the
+// `figma_squircle` crate (the JS reference port) in a raster-comparison test.
 //
 // BEZIER PATHS: vertex handles are RELATIVE offsets from their anchor (engine
 // `PathVertex` model, mirrored from `PathShape.ts`): segment i→i+1 is a cubic
@@ -31,9 +38,10 @@
 // same rule, then `close()`.
 //
 // This module is the dispatch + re-export hub; the actual builders live in the
-// concern files: `boxes` (rect/rrect/ellipse + the per-edge clamp), `squircle`
-// (the continuous-curvature corner), `paths` (polyline + bezier), and `cache`
-// (the keyed silhouette memo + its thread-local).
+// concern files: `corner_kernel` (the one corner construction), `boxes`
+// (rect/rrect/ellipse + the corner budget), `radial` (polygon/star), `paths`
+// (polyline + bezier), and `cache` (the keyed silhouette memo + its
+// thread-local).
 
 use skia_safe::{Matrix, Path};
 
@@ -42,10 +50,10 @@ use crate::scene::shape::Shape;
 
 mod boxes;
 mod cache;
+mod corner_kernel;
 mod paths;
 mod radial;
 mod registry;
-mod squircle;
 
 #[cfg(test)]
 mod radial_benchmark;
@@ -53,7 +61,7 @@ mod radial_benchmark;
 #[cfg(test)]
 mod tests;
 
-pub use boxes::{clamp_radii, ellipse_path, rounded_rect_path, rrect_with_radii};
+pub use boxes::{budgeted_corner_radii, ellipse_path, rounded_rect_path, rrect_with_radii};
 pub use cache::{SilhouetteCache, SilhouetteKey};
 pub use paths::{bezier_path, polyline_path};
 pub use radial::radial_path;

@@ -11,7 +11,6 @@
  *   UPDATE_FIXTURES=1  -> write the deterministic committed corpus.
  *   default            -> fail when the committed corpus is missing or drifts.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +19,17 @@ import {
   buildRadialContour,
   type RadialContourSpec,
 } from '../../src/geometry/radialShape';
-import type { PathVertex, SubPath } from '../../src/nodes/types';
+import type { PathVertex } from '../../src/nodes/types';
+import {
+  asymmetricVertex as asymmetric,
+  CORPUS_EPS_ABS,
+  CORPUS_EPS_REL,
+  expectVertexClose,
+  stableContour,
+  straightVertex as straight,
+  writeOrDriftCheck,
+  type ExpectedContour,
+} from './_cornerCorpus';
 
 type NumberToken = number | 'NaN' | '+Infinity' | '-Infinity';
 
@@ -32,11 +41,6 @@ interface CorpusInput {
   cornerRadius: NumberToken;
   cornerSmoothing: NumberToken;
   pathAreaThreshold: number;
-}
-
-interface ExpectedContour {
-  closed: true;
-  vertices: PathVertex[];
 }
 
 interface CorpusCase {
@@ -63,23 +67,6 @@ const FIXTURE_PATH = resolve(
   dirname(fileURLToPath(import.meta.url)),
   '../../../render-core/tests/fixtures/radial_geometry_corpus.json',
 );
-const UPDATE = process.env.UPDATE_FIXTURES === '1';
-const EPS_ABS = 1e-4;
-const EPS_REL = 1e-5;
-
-function straight(x: number, y: number): PathVertex {
-  return { x, y, handleIn: null, handleOut: null, vertexType: 'straight' };
-}
-
-function asymmetric(
-  x: number,
-  y: number,
-  handleIn: { x: number; y: number } | null,
-  handleOut: { x: number; y: number } | null,
-): PathVertex {
-  return { x, y, handleIn, handleOut, vertexType: 'asymmetric' };
-}
-
 function sharp(vertices: PathVertex[]): ExpectedContour {
   return { closed: true, vertices };
 }
@@ -191,6 +178,12 @@ const MANUAL_CASES: CorpusCase[] = [
     ]),
   },
   {
+    // Full smoothing: the arc has closed to a single apex, so each corner is an
+    // onset / apex / outset triple. Hand-derived from the corner's geometry —
+    // the corner reaches (1 + 1) * setback = 20 along each edge, its apex sits
+    // r * (1 - cos 135 deg) along each, and the transition length is
+    // 2 * (20 - 2 * 2.928932188) / 3 = 9.428090416, split evenly across the
+    // two axes of a 45-degree edge.
     name: 'manual-rounded-square-radius10-smoothing1',
     oracle: 'manual',
     input: {
@@ -202,44 +195,68 @@ const MANUAL_CASES: CorpusCase[] = [
       pathAreaThreshold: 0,
     },
     expected: sharp([
-      asymmetric(42.928932188, 7.071067812, null, {
-        x: 7.810485835,
-        y: -7.810485835,
+      asymmetric(35.857864376, 14.142135624, null, {
+        x: 6.666666667,
+        y: -6.666666667,
       }),
       asymmetric(
-        57.071067812,
-        7.071067812,
-        { x: -7.810485835, y: -7.810485835 },
+        50,
+        4.142135624,
+        { x: -4.142135624, y: 0 },
+        { x: 4.142135624, y: 0 },
+      ),
+      asymmetric(
+        64.142135624,
+        14.142135624,
+        { x: -6.666666667, y: -6.666666667 },
         null,
       ),
-      asymmetric(92.928932188, 42.928932188, null, {
-        x: 7.810485835,
-        y: 7.810485835,
+      asymmetric(85.857864376, 35.857864376, null, {
+        x: 6.666666667,
+        y: 6.666666667,
       }),
       asymmetric(
-        92.928932188,
-        57.071067812,
-        { x: 7.810485835, y: -7.810485835 },
+        95.857864376,
+        50,
+        { x: 0, y: -4.142135624 },
+        { x: 0, y: 4.142135624 },
+      ),
+      asymmetric(
+        85.857864376,
+        64.142135624,
+        { x: 6.666666667, y: -6.666666667 },
         null,
       ),
-      asymmetric(57.071067812, 92.928932188, null, {
-        x: -7.810485835,
-        y: 7.810485835,
+      asymmetric(64.142135624, 85.857864376, null, {
+        x: -6.666666667,
+        y: 6.666666667,
       }),
       asymmetric(
-        42.928932188,
-        92.928932188,
-        { x: 7.810485835, y: 7.810485835 },
+        50,
+        95.857864376,
+        { x: 4.142135624, y: 0 },
+        { x: -4.142135624, y: 0 },
+      ),
+      asymmetric(
+        35.857864376,
+        85.857864376,
+        { x: 6.666666667, y: 6.666666667 },
         null,
       ),
-      asymmetric(7.071067812, 57.071067812, null, {
-        x: -7.810485835,
-        y: -7.810485835,
+      asymmetric(14.142135624, 64.142135624, null, {
+        x: -6.666666667,
+        y: -6.666666667,
       }),
       asymmetric(
-        7.071067812,
-        42.928932188,
-        { x: -7.810485835, y: 7.810485835 },
+        4.142135624,
+        50,
+        { x: 0, y: 4.142135624 },
+        { x: 0, y: -4.142135624 },
+      ),
+      asymmetric(
+        14.142135624,
+        35.857864376,
+        { x: -6.666666667, y: 6.666666667 },
         null,
       ),
     ]),
@@ -269,35 +286,6 @@ function toSpec(input: CorpusInput): RadialContourSpec {
     height: decodeNumber(input.height),
     cornerRadius: decodeNumber(input.cornerRadius),
     cornerSmoothing: decodeNumber(input.cornerSmoothing),
-  };
-}
-
-function stableNumber(value: number): number {
-  if (Object.is(value, -0)) return 0;
-  return Math.round(value * 1e9) / 1e9;
-}
-
-function stablePoint(point: { x: number; y: number }): {
-  x: number;
-  y: number;
-} {
-  return { x: stableNumber(point.x), y: stableNumber(point.y) };
-}
-
-function stableVertex(vertex: PathVertex): PathVertex {
-  return {
-    x: stableNumber(vertex.x),
-    y: stableNumber(vertex.y),
-    handleIn: vertex.handleIn === null ? null : stablePoint(vertex.handleIn),
-    handleOut: vertex.handleOut === null ? null : stablePoint(vertex.handleOut),
-    vertexType: vertex.vertexType,
-  };
-}
-
-function stableContour(contour: SubPath): ExpectedContour {
-  return {
-    closed: true,
-    vertices: contour.vertices.map(stableVertex),
   };
 }
 
@@ -452,14 +440,16 @@ function generatedCases(): CorpusCase[] {
     );
   }
 
+  // A smoothed corner emits four anchors, so these counts straddle the strict
+  // >100 gate from both sides with 100 itself landing exactly on it.
   for (const [pointCount, lodExpectation] of [
-    [49, 'unchanged'],
-    [50, 'unchanged'],
-    [51, 'simplified'],
+    [24, 'unchanged'],
+    [25, 'unchanged'],
+    [26, 'simplified'],
   ] as const) {
     cases.push(
       generatedCase(
-        `lod-rounded-${pointCount}-points-${pointCount * 2}-anchors`,
+        `lod-rounded-${pointCount}-points-${pointCount * 4}-anchors`,
         baseInput({
           pointCount,
           width: 200,
@@ -482,8 +472,8 @@ function generateCorpus(): Corpus {
   const casesJson = JSON.stringify(cases);
   return {
     meta: {
-      epsAbs: EPS_ABS,
-      epsRel: EPS_REL,
+      epsAbs: CORPUS_EPS_ABS,
+      epsRel: CORPUS_EPS_REL,
       caseCount: cases.length,
       sha256OfCases: createHash('sha256').update(casesJson).digest('hex'),
       simplifyMinVertices: 100,
@@ -493,31 +483,6 @@ function generateCorpus(): Corpus {
     },
     cases,
   };
-}
-
-function expectClose(actual: number, expected: number): void {
-  const tolerance = EPS_ABS + Math.abs(expected) * EPS_REL;
-  expect(Math.abs(actual - expected)).toBeLessThanOrEqual(tolerance);
-}
-
-function expectVertexClose(actual: PathVertex, expected: PathVertex): void {
-  expectClose(actual.x, expected.x);
-  expectClose(actual.y, expected.y);
-  expect(actual.vertexType).toBe(expected.vertexType);
-  if (expected.handleIn === null) {
-    expect(actual.handleIn).toBeNull();
-  } else {
-    expect(actual.handleIn).not.toBeNull();
-    expectClose(actual.handleIn!.x, expected.handleIn.x);
-    expectClose(actual.handleIn!.y, expected.handleIn.y);
-  }
-  if (expected.handleOut === null) {
-    expect(actual.handleOut).toBeNull();
-  } else {
-    expect(actual.handleOut).not.toBeNull();
-    expectClose(actual.handleOut!.x, expected.handleOut.x);
-    expectClose(actual.handleOut!.y, expected.handleOut.y);
-  }
 }
 
 describe('radial geometry TypeScript/Rust parity corpus', () => {
@@ -538,7 +503,11 @@ describe('radial geometry TypeScript/Rust parity corpus', () => {
         testCase.expected.vertices.length,
       );
       actual!.vertices.forEach((vertex, index) => {
-        expectVertexClose(vertex, testCase.expected!.vertices[index]!);
+        expectVertexClose(
+          vertex,
+          testCase.expected!.vertices[index]!,
+          `${testCase.name}[${index}]`,
+        );
       });
     }
   });
@@ -594,23 +563,13 @@ describe('radial geometry TypeScript/Rust parity corpus', () => {
           testCase.lodExpectation,
         ]),
     ).toEqual([
-      [98, 'unchanged'],
+      [96, 'unchanged'],
       [100, 'unchanged'],
-      [102, 'simplified'],
+      [104, 'simplified'],
     ]);
   });
 
   it('writes or drift-checks the committed shared corpus', () => {
-    const json = JSON.stringify(corpus, null, 2);
-    if (UPDATE) {
-      mkdirSync(dirname(FIXTURE_PATH), { recursive: true });
-      writeFileSync(FIXTURE_PATH, `${json}\n`);
-      return;
-    }
-    expect(
-      existsSync(FIXTURE_PATH),
-      'missing radial_geometry_corpus.json; regenerate with UPDATE_FIXTURES=1',
-    ).toBe(true);
-    expect(readFileSync(FIXTURE_PATH, 'utf8').trim()).toBe(json);
+    writeOrDriftCheck(FIXTURE_PATH, corpus);
   });
 });

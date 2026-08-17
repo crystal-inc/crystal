@@ -6,10 +6,11 @@
 /// multi-selection resize turns a member sitting at an angle into a
 /// parallelogram, and a rotation-only outline would sit off its corners.
 ///
-/// Only the records that outline a NODE carry a shear on the wire (selection
-/// and hover). A marquee is axis-aligned by construction and the label and
-/// remote-selection records have no `skew` field, so those default to `0.0` —
-/// the exact identity, which leaves their corners bit-for-bit what they were.
+/// Only the selection record outlines a NODE with a shear on the wire. A
+/// marquee is axis-aligned by construction and the label and remote-selection
+/// records have no `skew` field, so those default to `0.0` — the exact
+/// identity, which leaves their corners bit-for-bit what they were. The hover
+/// outline is not a box at all (see `ChromeContourVertex`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChromeBox {
     pub x: f32,
@@ -18,6 +19,34 @@ pub struct ChromeBox {
     pub h: f32,
     pub rotation: f32,
     pub skew: f32,
+}
+
+/// One vertex of a chrome CONTOUR: a world-space anchor plus the ABSOLUTE world
+/// endpoints of its two bezier handles.
+///
+/// The producer has already carried them through the element's complete
+/// effective world affine, so this side only projects. A handle that is absent
+/// leaves its endpoint fields unread and its flag clear; the drawing code
+/// substitutes the anchor, which is the degenerate cubic the engine's own
+/// contour walk uses for the same case.
+///
+/// `starts_sub_path` marks the first vertex of each ring. A shape with a hole
+/// is two rings, and a flat list that lost the boundary would draw a line
+/// joining them. Every ring is drawn CLOSED, and no "closed" flag says
+/// otherwise: the hit test closes an open subpath implicitly, so the closing
+/// edge really bounds the region one click takes — at the cost, on an open
+/// path, of a short stretch of outline with no stroke painted under it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ChromeContourVertex {
+    pub ax: f32,
+    pub ay: f32,
+    pub in_x: f32,
+    pub in_y: f32,
+    pub out_x: f32,
+    pub out_y: f32,
+    pub has_in: bool,
+    pub has_out: bool,
+    pub starts_sub_path: bool,
 }
 
 /// One selected node's chrome: its bounding box plus the decorations the chrome
@@ -181,8 +210,14 @@ pub struct ChromeState {
     pub snap_lines: Vec<SnapLine>,
     /// Marquee selection rectangle (axis-aligned, rotation 0). `None` = no marquee.
     pub marquee: Option<ChromeBox>,
-    /// Hover outline box. `None` = nothing hovered.
-    pub hover: Option<ChromeBox>,
+    /// The hover outline's CONTOUR, in world space. Empty = nothing hovered.
+    ///
+    /// A contour rather than a box because hover promises "this is what one
+    /// click will select", and a click lands on the shape as drawn. An element
+    /// the hit test has no contour for — text, a slice, a group, an instance —
+    /// arrives here as the four corners of its box, so this is the one shape to
+    /// draw rather than a box and a list of exceptions.
+    pub hover: Vec<ChromeContourVertex>,
     /// Whether the local hover uses the transported component-family accent.
     pub hover_uses_component_accent: bool,
     pub labels: Vec<ChromeLabel>,

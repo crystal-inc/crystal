@@ -568,4 +568,66 @@ describe('collectSelectionChrome', () => {
     });
     expect(result.selection[0]!.handleMask).toBe(HANDLE_BIT.e | HANDLE_BIT.w);
   });
+
+  /**
+   * A gesture profile that hides the outline hides EVERY outline this collector
+   * draws for the selection — the handle-bearing box per scope AND the light
+   * per-member outlines a multi-selection adds on top of it. The two are
+   * separate loops, so a gate on one of them alone would leave a selection of
+   * two elements still drawing two rectangles.
+   */
+  it('draws no selection outline at all under a profile that hides it', () => {
+    const graph = makeGraph({
+      a: makeNode('a', { x: 0, y: 0, width: 100, height: 50 }),
+      b: makeNode('b', { x: 200, y: 100, width: 100, height: 50 }),
+    });
+    const inputs = {
+      selectedIds: new Set(['a', 'b']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
+    };
+
+    expect(collectSelectionChrome(inputs).selection).toHaveLength(3);
+
+    const hidden = collectSelectionChrome({
+      ...inputs,
+      visibility: { outline: false, sizeBadge: false },
+    });
+    expect(hidden.selection).toEqual([]);
+    expect(hidden.sizeBadges).toEqual([]);
+  });
+
+  /**
+   * ...but the drop-target highlight is not one of the selection's outlines. It
+   * describes the DESTINATION, so it survives a profile that takes every trace
+   * of the selection away — which is exactly what a move asks for.
+   */
+  it('keeps the drop-target highlight under a profile that hides the selection', () => {
+    const graph = makeGraph({
+      a: makeNode('a'),
+      frame: makeNode(
+        'frame',
+        { x: 0, y: 0, width: 400, height: 400 },
+        'frame',
+      ),
+    });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['a']),
+      dropTargetFrameId: 'frame',
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
+      visibility: { outline: false, sizeBadge: false },
+    });
+
+    expect(result.selection).toHaveLength(1);
+    expect(result.selection[0]).toMatchObject({
+      isDropTarget: true,
+      bbox: { x: 0, y: 0, w: 400, h: 400 },
+    });
+  });
 });

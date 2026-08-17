@@ -980,7 +980,8 @@ function buildAutolayoutResolved(): Fixture {
 
 /**
  * `chrome` — the chrome CHANNEL fixture (a SEPARATE wire from the scene delta).
- * Encodes a known `FlatChromeState` (a marquee + 2 snap lines + a label "Frame 1"
+ * Encodes a known `FlatChromeState` (a marquee + a two-ring hover contour +
+ * 2 snap lines + a label "Frame 1"
  * + a cursor "Ann" + a corner-handle record + a path-vertex record + two measure
  * lines, the second carrying the 7c.3 equalMark flag, + a 7f.3 remote-selection
  * box in a peer color + two 9b.12 pen-guide records (a rubber band + a hint+connect
@@ -1012,16 +1013,59 @@ function buildChromeState(): FlatChromeState {
       { axis: 1, value: 42 },
     ],
     marquee: { x: 5, y: 6, w: 7, h: 8 },
-    // A populated hover box (rotation in RADIANS) — exercises the hover record
-    // POPULATED across the wire, closing the one offset-drift blind spot where
-    // only its ABSENCE was previously tested.
+    // A populated hover CONTOUR — exercises the variable-length hover group
+    // POPULATED across the wire. Two rings, so the ring boundary rides the wire
+    // too: a curved outer one whose first vertex carries both handles, and a
+    // straight inner one (the hole) whose vertices carry none. Handle endpoints
+    // are ABSOLUTE world points, distinct from their anchors, so a reader that
+    // treated them as offsets could not pass.
     hover: {
-      x: 11,
-      y: 22,
-      w: 33,
-      h: 44,
-      rotation: Math.PI / 6,
-      skew: 0.125,
+      contour: [
+        {
+          ax: 11,
+          ay: 22,
+          inX: 5,
+          inY: 20,
+          outX: 17,
+          outY: 24,
+          hasIn: true,
+          hasOut: true,
+          startsSubPath: true,
+        },
+        {
+          ax: 44,
+          ay: 66,
+          inX: 38,
+          inY: 64,
+          outX: 0,
+          outY: 0,
+          hasIn: true,
+          hasOut: false,
+          startsSubPath: false,
+        },
+        {
+          ax: 20,
+          ay: 30,
+          inX: 0,
+          inY: 0,
+          outX: 0,
+          outY: 0,
+          hasIn: false,
+          hasOut: false,
+          startsSubPath: true,
+        },
+        {
+          ax: 30,
+          ay: 40,
+          inX: 0,
+          inY: 0,
+          outX: 0,
+          outY: 0,
+          hasIn: false,
+          hasOut: false,
+          startsSubPath: false,
+        },
+      ],
       usesComponentAccent: false,
     },
     labels: [
