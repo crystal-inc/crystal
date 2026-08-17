@@ -60,7 +60,7 @@ const SECTION_VIEWPORT_BOX_BEHAVIOR = {
     },
     anchor: 'center',
   },
-  drag: { geometry: 'bounds' },
+  drag: { geometry: 'bounds', captureContainedSiblings: true },
 } satisfies DirectCreationInteraction;
 
 const LINEAR_SEGMENT_BEHAVIOR = {
@@ -70,7 +70,7 @@ const LINEAR_SEGMENT_BEHAVIOR = {
     direction: 'horizontal',
     anchor: 'center',
   },
-  drag: { geometry: 'endpoints' },
+  drag: { geometry: 'endpoints', captureContainedSiblings: false },
 } satisfies DirectCreationInteraction;
 
 const TEXT_BEHAVIOR = {
@@ -82,6 +82,7 @@ const TEXT_BEHAVIOR = {
   drag: {
     geometry: 'bounds',
     autoResize: 'fixed',
+    captureContainedSiblings: false,
   },
 } satisfies DirectCreationInteraction;
 
@@ -167,7 +168,7 @@ describe('NODE_TYPE_DEFINITIONS', () => {
         },
         anchor: 'center',
       },
-      drag: { geometry: 'bounds' },
+      drag: { geometry: 'bounds', captureContainedSiblings: true },
     });
   });
 
@@ -180,7 +181,7 @@ describe('NODE_TYPE_DEFINITIONS', () => {
           direction: 'horizontal',
           anchor: 'center',
         },
-        drag: { geometry: 'endpoints' },
+        drag: { geometry: 'endpoints', captureContainedSiblings: false },
       });
       expect(NODE_TYPE_DEFINITIONS[type].geometry.primitive).toBe('polyline');
       expect(NODE_TYPE_DEFINITIONS[type].geometry.transformWritePrecision).toBe(
@@ -199,6 +200,7 @@ describe('NODE_TYPE_DEFINITIONS', () => {
       drag: {
         geometry: 'bounds',
         autoResize: 'fixed',
+        captureContainedSiblings: false,
       },
     });
   });

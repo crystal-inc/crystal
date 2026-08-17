@@ -101,7 +101,10 @@ test("canvas re-resolves bounds once for every shared physical action", async ()
     "browser",
     {
       async $$(selector: string) {
-        if (selector === "aria/Canvas") {
+        if (
+          selector ===
+          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]'
+        ) {
           return [{ elementId: `canvas-${rootResolutions++}` }];
         }
         assert.equal(selector, "aria/E2E canvas visible rect");

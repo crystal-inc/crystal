@@ -31,6 +31,10 @@ export {
   localPositionUnderParent,
 } from './worldTransform';
 export { getNodeWorldCorners } from './worldCorners';
+export {
+  transformBoxesCoincide,
+  type TransformBox,
+} from './transformBoxesCoincide';
 export { WorldTransformCache } from './WorldTransformCache';
 export {
   DROP_OVERLAP_THRESHOLD,

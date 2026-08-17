@@ -9,6 +9,7 @@ import {
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import {
+  CREATION_SELECTION_VISIBILITY,
   resolveSelectionAffordances,
   selectionVisibilityFromCapabilities,
 } from '../../src/selection/selectionAffordances';
@@ -46,6 +47,15 @@ function instanceLayerTarget(): EditTargetContext {
 }
 
 describe('resolveSelectionAffordances', () => {
+  it('default-denies creation controls except outline, resize, and size badge', () => {
+    expect(CREATION_SELECTION_VISIBILITY).toEqual({
+      outline: true,
+      resize: true,
+      rotation: false,
+      cornerRadius: false,
+      sizeBadge: true,
+    });
+  });
   it('keeps ordinary node controls enabled and visible', () => {
     const result = resolveSelectionAffordances({ targets: [nodeTarget()] });
 

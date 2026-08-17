@@ -1,7 +1,7 @@
 /**
  * Walk the current hover state + presence overrides into the WORLD-space hover
  * box the chrome pass consumes (`FlatChromeBox | null`). It reads effective
- * (presence-aware) transforms and emits world geometry for a 1px outline.
+ * (presence-aware) transforms and emits world geometry for the hover outline.
  *
  * A hover box is emitted only
  * when the move tool is active, something is hovered, the hovered node is NOT in
@@ -10,7 +10,7 @@
  *
  * The wire record carries a world box (`x,y,w,h,rotation,skew`); render-core projects
  * it to screen at draw time with the SAME viewport the tile blit used, so the
- * hover outline can't swim. The 1px stroke is constant-px render-side.
+ * hover outline can't swim. Stroke width is constant-px render-side.
  */
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';

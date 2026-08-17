@@ -235,7 +235,7 @@ async function selectMenuTool(
   }
   // A menu item is not activated by name on Mac2 — the menu stays open and
   // nothing fires — so this one is aimed at.
-  await input.clickControl(control, { mustBeAimed: 'menu-item' });
+  await input.clickControl(control, { mustBeAimed: "menu-item" });
 }
 
 export function createCreationActions(
@@ -266,17 +266,8 @@ export function createCreationActions(
       );
     },
     async setPanels(state: "open" | "closed"): Promise<void> {
-      // The redesigned editor controls the sidebar and inspector separately.
-      // Expand the sidebar first so the inspector toggle is always mounted,
-      // then establish both states explicitly before optionally hiding the
-      // sidebar again.
-      await setNamedToggleState(
-        target,
-        automationProfile,
-        input,
-        "Hide sidebar",
-        "Show sidebar",
-      );
+      // Layers now float directly on the canvas once content exists; only the
+      // inspector remains a collapsible panel with a shell toggle.
       await setNamedToggleState(
         target,
         automationProfile,
@@ -284,15 +275,6 @@ export function createCreationActions(
         state === "open" ? "Hide inspector" : "Show inspector",
         state === "open" ? "Show inspector" : "Hide inspector",
       );
-      if (state === "closed") {
-        await setNamedToggleState(
-          target,
-          automationProfile,
-          input,
-          "Show sidebar",
-          "Hide sidebar",
-        );
-      }
     },
     async clickCanvas(point: Point): Promise<void> {
       const pointSnapshot = { x: point.x, y: point.y };

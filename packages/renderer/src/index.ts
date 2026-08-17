@@ -28,7 +28,15 @@ export type {
 } from './core/PresenceProvider';
 // Local canvas-preference preview slot.
 export { CANVAS_BACKGROUND_GESTURE_SLOT } from './core/PresenceProvider';
-export { getEffectiveWorldCorners } from './core/effectiveTransform';
+export {
+  getActiveAuthoredEditProjection,
+  subscribeActiveAuthoredEditProjection,
+} from './core/AuthoredEditProjection';
+export {
+  createEffectiveTransformFrame,
+  getEffectiveWorldCorners,
+  projectAuthoredEditNode,
+} from './core/effectiveTransform';
 export type {
   InputHandler,
   InteractionCancelReason,
@@ -130,10 +138,6 @@ export {
 export {
   createRenderCoreExportChannel,
   createStubExportChannel,
-  // Composes a channel over ANY `ExportTransport`. A host whose export is not
-  // one of the two bundled transports (the detached native session, whose
-  // export is a single round-trip IPC call) builds its own and pairs it here.
-  createExportChannel,
   NativeExportTransport,
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
@@ -172,6 +176,7 @@ export {
   InteractionLayer,
   BaseInputHandler,
 } from './interactions/InteractionLayer';
+export { InteractionTaskScope } from './interactions/InteractionTaskScope';
 
 // Systems
 export { ViewportManager } from './systems/ViewportManager';

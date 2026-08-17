@@ -28,7 +28,7 @@ session-sticky rather than responsive.
 | `CMN-CREATE-002 — Line — <case>`  | the same for a line                                                         |
 | `CMN-CREATE-003 — Polygon`        | the contract for a polygon                                                  |
 | `CMN-CREATE-004 — Star`           | the contract for a star                                                     |
-| `CMN-CREATE-006 — Section`        | the contract for a section, which absorbs overlapping siblings on placement |
+| `CMN-CREATE-006 — Section`        | the contract for a section, whose discrete click does not capture siblings   |
 | `CMN-CREATE-007 — Slice`          | the contract for a slice, whose interior is click-through                   |
 
 Frame has its own sticky-size creation contract:
@@ -37,6 +37,14 @@ Frame has its own sticky-size creation contract:
 | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | `CMN-CREATE-005 — a fresh click creates the baseline 100 × 100 frame`                        | a frame click starts at the session baseline size                      |
 | `FRAME-DEF-001 — a preset size survives deselection and becomes the next click-created size` | a chosen frame size remains the click default after clearing selection |
+
+Frame also has a held-pointer capture journey, on the two profiles that observe
+the document itself — web and macOS embedded:
+
+| test                                                                                  | what it checks                                                                                                                                                   |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FRAME-CAPTURE-001 — held pixels reveal content before one-step hierarchy settlement` | a held frame stays transparent over visible content, then reveals its fill, captures the child in Layers, and restores the exact hierarchy through undo and redo |
+| `FRAME-CAPTURE-002 — <target> paints identically in the first settled frame` | run once for a component and once for an instance: what the held frame covered is still painted the frame after release, and stays painted through opening the inspector and selecting it in Layers |
 
 ### Native pointer gates (explicit-only, not part of `full`)
 
@@ -196,6 +204,13 @@ Background and failure-reading:
 | test                                                                                                    | what it checks                                                                                                                                                                                                                                                                                                   |
 | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CMP-EDIT-001 — instance descendants keep allowed overrides across variants and reset by exact subtree` | instance menus appear only on instance roots and descendants; descendant transform and auto-layout fields are disabled while clip content remains editable; a descendant name override follows the same logical path across a variant switch; exact, subtree, and root resets clear only their documented scopes |
+
+### Entry — how far one click goes
+
+| test                                                                                                    | what it checks                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CMP-ENTER-001 — a completed double click enters a logical child that fills its instance`               | the positive half of the contract: two complete press/release pairs hand over the layer that covers its instance                                                     |
+| `CMP-ENTER-002 — an open instance still does not give up its covering layer to one click`               | the half an ordinary drill gets wrong, and the one that tells the guard apart: with the instance already open, a single click must leave the instance selected        |
 
 ### Rendering — what is actually on the canvas
 

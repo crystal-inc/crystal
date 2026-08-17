@@ -4,11 +4,11 @@ import type {
   SceneRasterizerHostSessionV1,
   SceneRasterizerViewportV1,
 } from '@repo/renderer';
-import { createAsyncRenderCoreExportChannel } from '@repo/renderer';
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createDetachedRenderCoreHostNative,
+  createDetachedRenderCoreExportChannel,
   type DetachedRenderCoreHostNativeDependencies,
 } from '../../../src/host/detached-renderer/createDetachedRenderCoreHost.native';
 import { DETACHED_RENDERER_COMMANDS } from '../../../src/host/detached-renderer/detachedRendererWire';
@@ -199,7 +199,7 @@ function harness() {
         dispose: record.dispose,
       };
     },
-    createExportChannel: createAsyncRenderCoreExportChannel,
+    createExportChannel: createDetachedRenderCoreExportChannel,
     createPngComposer: () => {
       const composer = {
         compose: vi.fn(async () =>

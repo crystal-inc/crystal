@@ -8,13 +8,21 @@ import {
   readAccessibleName,
   waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
+import {
+  findCanvasRoot as findCoreCanvasRoot,
+  waitForCanvasRoot,
+} from '../core/accessibility/canvasRoot.ts';
 import { readSerializedValue } from '../core/accessibility/serializedValue.ts';
 import { observedValue, waitUntilValue } from '../core/wait.ts';
-import type { Rect } from '../core/input/input.ts';
-import type { PointerInput } from '../core/input/input.ts';
+import {
+  getActiveHeldDragBounds,
+  type PointerInput,
+  type Rect,
+} from '../core/input/input.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
+import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtimeCommands.ts';
 import {
   createPointerTarget,
   type PointerTargetActions,
@@ -22,6 +30,7 @@ import {
 import { createCanvasViewport, type CanvasViewport } from './viewport.ts';
 import {
   readCanvasPixel,
+  readDominantCanvasPixel,
   type CanvasPixel,
   type CanvasSamplePoint,
 } from './visual/canvasPixels.ts';
@@ -29,8 +38,77 @@ import { cropPngToRect } from './visual/cropPng.ts';
 import { matchCanvasVisual } from './visual/matchCanvasVisual.ts';
 import { captureCanvasEvidence } from './visual/captureCanvasEvidence.ts';
 
-const CANVAS_NAME = 'Canvas';
 const CANVAS_VISIBLE_RECT_NAME = 'E2E canvas visible rect';
+const CENTER_SAMPLE_POINT = Object.freeze({ x: 0.5, y: 0.5 });
+/**
+ * Screen px below which a held creation's reported box is treated as the
+ * not-yet-projected threshold box rather than real geometry — see
+ * {@link effectiveHeldCreationBounds}. Small enough that any deliberate drag
+ * clears it immediately, and it bounds the origin drift too.
+ */
+const HELD_CREATION_MIRROR_MAX_EDGE = 4;
+
+function samplePoint(value: CanvasSamplePoint | undefined): CanvasSamplePoint {
+  const point = value ?? CENTER_SAMPLE_POINT;
+  if (
+    !Number.isFinite(point.x) ||
+    !Number.isFinite(point.y) ||
+    point.x < 0 ||
+    point.x > 1 ||
+    point.y < 0 ||
+    point.y > 1
+  ) {
+    throw new Error('Canvas sample point must be inside the 0..1 range');
+  }
+  return point;
+}
+
+async function sampleNativeRendererPixel(
+  rootBounds: Rect,
+  sampleBounds: Rect,
+  at?: CanvasSamplePoint,
+): Promise<CanvasPixel> {
+  const point = samplePoint(at);
+  const dpr = await browser.execute(() => window.devicePixelRatio || 1);
+  if (typeof dpr !== 'number' || !Number.isFinite(dpr) || dpr <= 0) {
+    throw new Error('Native renderer pixel read requires a positive DPR');
+  }
+  const x = Math.round(
+    (sampleBounds.x - rootBounds.x + sampleBounds.width * point.x) * dpr,
+  );
+  const y = Math.round(
+    (sampleBounds.y - rootBounds.y + sampleBounds.height * point.y) * dpr,
+  );
+  requireNativeRuntimeCommand(browser, 'glazeSampleRendererPixel');
+  return await browser.glazeSampleRendererPixel(x, y);
+}
+
+/**
+ * Where to sample a node that is being CREATED under a held pointer.
+ *
+ * While the drag is held the node's live geometry travels through presence, not
+ * the document, so the accessibility mirror can still describe the node at the
+ * threshold box it was authored at — a few pixels. Sampling that box reads a
+ * sliver instead of the shape the user is dragging out, so when the reported
+ * box is still that small AND still sitting at the pointer's origin, the
+ * pointer's own rect is used instead.
+ *
+ * THE COST, stated plainly: a real regression that left an authored node pinned
+ * at threshold size looks exactly like the condition this substitutes for, so
+ * this path would sample the drag rect and find the right pixels anyway. Pixel
+ * assertions taken through a held creation cannot catch that; a spec that wants
+ * to is asserting the node's BOUNDS, not its colour.
+ */
+function effectiveHeldCreationBounds(authored: Rect, held: Rect | null): Rect {
+  if (held === null) return authored;
+  const startsAtHeldOrigin =
+    Math.abs(authored.x - held.x) <= HELD_CREATION_MIRROR_MAX_EDGE &&
+    Math.abs(authored.y - held.y) <= HELD_CREATION_MIRROR_MAX_EDGE;
+  const remainsAtThresholdSize =
+    authored.width <= HELD_CREATION_MIRROR_MAX_EDGE &&
+    authored.height <= HELD_CREATION_MIRROR_MAX_EDGE;
+  return startsAtHeldOrigin && remainsAtThresholdSize ? held : authored;
+}
 
 export function parseCanvasVisibleRect(serialized: string): Rect {
   const parsed: unknown = JSON.parse(serialized);
@@ -90,12 +168,7 @@ export async function findCanvasRoot(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<WebdriverIO.Element> {
-  return findUniqueByAccessibleName(
-    target,
-    automationProfile,
-    CANVAS_NAME,
-    browser,
-  );
+  return findCoreCanvasRoot(target, automationProfile);
 }
 
 /**
@@ -106,7 +179,7 @@ export async function resolveCanvasRoot(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<WebdriverIO.Element> {
-  return waitForUniqueByAccessibleName(target, automationProfile, CANVAS_NAME);
+  return waitForCanvasRoot(target, automationProfile);
 }
 
 /**
@@ -216,7 +289,22 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
     name: string,
     options?: { at?: CanvasSamplePoint; padding?: number },
   ): Promise<CanvasPixel>;
-  /** The colour at a point of the whole canvas — used for a bare-canvas reference. */
+  /**
+   * The rendered background colour of the visible canvas.
+   *
+   * HOW IT ARRIVES AT THAT COLOUR DIFFERS BY PROFILE, and a caller has to know
+   * which it is getting. Where the harness reads a SCREENSHOT it takes the
+   * DOMINANT colour of the visible rect and ignores `at` — the canvas paints a
+   * dot grid, so a single-pixel read is one dot away from the wrong answer.
+   * Where it samples the native renderer directly it reads the one point `at`
+   * names (centre by default), because that path has no screenshot to take a
+   * majority over.
+   *
+   * The two agree for the thing this is FOR — an empty stretch of canvas, whose
+   * dominant colour is its background — and stop agreeing the moment a caller
+   * points it at content. For a colour at a specific place, use `nodePixel`,
+   * which honours `at` on every profile.
+   */
   canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel>;
 }
 
@@ -230,6 +318,36 @@ export function createEditorCanvas(
     () => resolveCanvasRoot(target, automationProfile),
     () => resolveCanvasVisibleBounds(target, automationProfile),
   );
+  const resolveNodeCaptureBounds = async (
+    name: string,
+    padding = 0,
+  ): Promise<
+    Readonly<{ root: WebdriverIO.Element; rootBounds: Rect; nodeBounds: Rect }>
+  > => {
+    const [root, node] = await Promise.all([
+      resolveCanvasRoot(target, automationProfile),
+      resolveCanvasNode(target, automationProfile, name),
+    ]);
+    const [rootBounds, authoredNodeBounds] = await Promise.all([
+      elementBounds(root),
+      elementBounds(node),
+    ]);
+    const heldDragBounds = getActiveHeldDragBounds(input);
+    const effectiveBounds = effectiveHeldCreationBounds(
+      authoredNodeBounds,
+      heldDragBounds,
+    );
+    return Object.freeze({
+      root,
+      rootBounds,
+      nodeBounds: Object.freeze({
+        x: effectiveBounds.x - padding,
+        y: effectiveBounds.y - padding,
+        width: effectiveBounds.width + padding * 2,
+        height: effectiveBounds.height + padding * 2,
+      }),
+    });
+  };
   return Object.freeze({
     ...viewport,
     ...createPointerTarget(viewport.bounds, input),
@@ -270,15 +388,9 @@ export function createEditorCanvas(
       );
     },
     async captureNodePng(name: string, padding = 0): Promise<Buffer> {
-      const [root, node] = await Promise.all([
-        resolveCanvasRoot(target, automationProfile),
-        resolveCanvasNode(target, automationProfile, name),
-      ]);
-      const [rootBounds, nodeBounds, screenshot] = await Promise.all([
-        elementBounds(root),
-        elementBounds(node),
-        browser.takeElementScreenshot(root.elementId),
-      ]);
+      const { root, rootBounds, nodeBounds } =
+        await resolveNodeCaptureBounds(name);
+      const screenshot = await browser.takeElementScreenshot(root.elementId);
       return cropPngToRect(
         Buffer.from(screenshot, 'base64'),
         rootBounds,
@@ -290,26 +402,41 @@ export function createEditorCanvas(
       name: string,
       options: { at?: CanvasSamplePoint; padding?: number } = {},
     ): Promise<CanvasPixel> {
+      if (automationProfile.id === 'macos-embedded') {
+        const { rootBounds, nodeBounds } = await resolveNodeCaptureBounds(
+          name,
+          options.padding,
+        );
+        return await sampleNativeRendererPixel(
+          rootBounds,
+          nodeBounds,
+          options.at,
+        );
+      }
       return readCanvasPixel(
         await this.captureNodePng(name, options.padding),
         options.at,
       );
     },
     async canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel> {
-      // Sampled inside the VISIBLE canvas rect, not the canvas element. The
-      // surface spans the whole window and the editor panels sit on top of it,
-      // so a fraction of the element lands on a panel — which reads as a
-      // plausible near-white colour and quietly turns a bare-canvas reference
-      // into a reference for the left rail.
+      // Read from the VISIBLE canvas rect, not the full-window canvas element.
+      // Floating editor surfaces can cover any requested point, so the modal
+      // rendered colour provides the stable bare-canvas reference.
       const root = await resolveCanvasRoot(target, automationProfile);
+      if (automationProfile.id === 'macos-embedded') {
+        const [rootBounds, visible] = await Promise.all([
+          elementBounds(root),
+          viewport.bounds(),
+        ]);
+        return await sampleNativeRendererPixel(rootBounds, visible, at);
+      }
       const [rootBounds, visible, screenshot] = await Promise.all([
         elementBounds(root),
         viewport.bounds(),
         browser.takeElementScreenshot(root.elementId),
       ]);
-      return readCanvasPixel(
+      return readDominantCanvasPixel(
         cropPngToRect(Buffer.from(screenshot, 'base64'), rootBounds, visible),
-        at,
       );
     },
   });
