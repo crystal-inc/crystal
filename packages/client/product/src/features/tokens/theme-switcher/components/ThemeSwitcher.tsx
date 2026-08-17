@@ -7,6 +7,11 @@ import {
 } from '@/features/editor/core/tokens';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
+/** Trigger text while no Group has an active Theme — the one state a joined
+ *  list of names cannot describe, and the one that still has to say what the
+ *  control is now that the caption beside it is gone. */
+const EMPTY_SUMMARY = 'No active Themes';
+
 /**
  * Persistent bar above the canvas: ONE control for what the document is
  * currently themed as. Hidden while no Theme Groups exist.
@@ -24,6 +29,10 @@ import { runNotifiedAction } from '@/shared/runNotifiedAction';
  * that rule on this bar is a second place for it to drift. Picking the Theme
  * that is already active clears its Group — the "None" option's job, now that
  * the leaves carry their own selected state.
+ *
+ * The control carries its own accessible name and a FIXED width, so it needs no
+ * visible caption and the top bar does not reflow as Themes are toggled: the
+ * trigger truncates its summary instead of resizing the row around it.
  */
 export function ThemeSwitcher() {
   const themeGroups = useThemeGroups();
@@ -55,14 +64,11 @@ export function ThemeSwitcher() {
     return theme ? [{ id: theme.id, name: theme.name }] : [];
   });
 
-  const [firstActive] = activeNames;
-  const summary =
-    firstActive === undefined
-      ? 'No active Themes'
-      : activeNames.length === 1
-        // A lone Theme reads as itself — a count would say less than its name.
-        ? firstActive.name
-        : `${activeNames.length} active Themes`;
+  // The names themselves, joined — one derivation that reads correctly at every
+  // cardinality ("Light" for one, "Light,Compact" for two) where a count said
+  // only how many. It comes out empty for none, which is the one case
+  // EMPTY_SUMMARY covers.
+  const activeSummary = activeNames.map((theme) => theme.name).join(',');
 
   const toggleTheme = (themeId: string) => {
     const groupId = groupIdByTheme.get(themeId);
@@ -75,14 +81,14 @@ export function ThemeSwitcher() {
   if (groupList.length === 0) return null;
 
   return (
-    <div className='pointer-events-auto flex items-center gap-1.5 px-3 py-1'>
-      <span className='text-caption text-[var(--foreground-muted)]'>theme:</span>
+    <div className='pointer-events-auto flex shrink-0 items-center px-3 py-1'>
       <Select
         multiple
         values={activeNames.map((theme) => theme.id)}
         onToggle={toggleTheme}
         options={options}
-        summary={summary}
+        summary={activeSummary === '' ? EMPTY_SUMMARY : activeSummary}
+        className='w-40'
         aria-label='theme'
       />
     </div>

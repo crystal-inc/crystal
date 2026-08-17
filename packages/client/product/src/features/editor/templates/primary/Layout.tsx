@@ -277,7 +277,15 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                         style={{ paddingLeft: WORK_SURFACE_GUTTER }}
                       >
                         <TopBarWorkspace panelCloseVisible={workSpace.open} />
-                        <div className='pointer-events-none ml-3 flex h-full min-w-0 items-center'>
+                        {/* The pages column takes the row's free space, which is
+                          what pushes everything after it to the right edge. The
+                          trailing cluster used to claim that space with `ml-auto`
+                          — but an auto margin would have parked the Theme
+                          switcher back beside the pages, and moving `ml-auto`
+                          onto the switcher instead would lose the push entirely
+                          whenever the switcher renders nothing. Growing a column
+                          that is ALWAYS here says it once, for both. */}
+                        <div className='pointer-events-none ml-3 flex h-full min-w-0 grow items-center'>
                           <div className='pointer-events-auto max-w-[50vw]'>
                             <TopBarPages />
                           </div>
@@ -286,7 +294,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                         {/* Trailing cluster, sized to the properties-panel column so
                           it lines up with the inspector below. Play closes the bar. */}
                         <div
-                          className='pointer-events-auto ml-auto mr-3 flex h-full shrink-0 items-center justify-end gap-1.5'
+                          className='pointer-events-auto mr-3 flex h-full shrink-0 items-center justify-end gap-1.5'
                           style={{ width: PROPERTIES_PANEL_DEFAULT_WIDTH }}
                         >
                           <TopBarResources />

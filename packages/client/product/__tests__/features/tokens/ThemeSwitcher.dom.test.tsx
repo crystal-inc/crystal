@@ -94,6 +94,44 @@ describe('ThemeSwitcher', () => {
     });
   });
 
+  /**
+   * The trigger names the active Themes, comma-joined, at every cardinality —
+   * a count ("2 active Themes") said how many without saying which. Zero is the
+   * one reading a join cannot produce, so it falls back to text that still says
+   * the control is about Themes; there is no visible caption beside it any more.
+   */
+  it('reads out the active Theme names, comma-joined, at every cardinality', async () => {
+    const { user } = await renderWithDoc(<ThemeSwitcher />, { setup: seedTwoGroups });
+
+    expect(themeControl().textContent).toBe('No active Themes');
+
+    await user.click(themeControl());
+    await pick(user, 'Light');
+    await waitFor(() => {
+      expect(themeControl().textContent).toBe('Light');
+    });
+
+    await pick(user, 'Compact');
+    await waitFor(() => {
+      // Group order, not pick order — Appearance is declared before Density.
+      expect(themeControl().textContent).toBe('Light,Compact');
+    });
+
+    await pick(user, 'Compact');
+    await waitFor(() => {
+      expect(themeControl().textContent).toBe('Light');
+    });
+  });
+
+  it('carries no visible caption, only the named control', async () => {
+    const { container } = await renderWithDoc(<ThemeSwitcher />, { setup: seedTwoGroups });
+
+    expect(container.textContent).toBe('No active Themes');
+    // The accessible name survives the caption's removal — `themeControl()`
+    // queries by role and name, and every other case here goes through it.
+    expect(themeControl()).toBeTruthy();
+  });
+
   it('stays hidden while the document has no Theme Groups', async () => {
     const { container } = await renderWithDoc(<ThemeSwitcher />);
 
