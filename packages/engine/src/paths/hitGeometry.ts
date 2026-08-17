@@ -32,15 +32,15 @@ import type { FillRule, SubPath } from '../nodes/types';
  * Effects are deliberately not part of `outset`, so a shadow or a blur never
  * makes an element bigger to point at.
  *
- * `maxDistance` is how far the caller cares to look. Anything farther may be
- * reported as `Infinity` rather than measured, and it is what keeps a pointer
- * move from walking every segment of every nearby shape: with no stroke and no
- * reach to give, nothing outside the outline can qualify and the walk is
- * skipped entirely. Every caller on a pointer path passes one. OMITTING it asks
- * for the most precise answer available and is therefore the most expensive
- * one — the flattening tolerance below is derived from the reach in play, so
- * with no reach and no stroke it bottoms out and every curve is subdivided to
- * its cap.
+ * `maxDistance` is how far the caller cares to look: anything farther comes back
+ * as `Infinity`. It is a statement about the ANSWER and NEVER about how the
+ * answer is reached. Nothing here reads it to decide how finely to resolve a
+ * curve, how much of the outline to skip, or whether to look at all — the
+ * measurement is identical whatever ceiling it is given, so a caller can measure
+ * once and compare against any reach it likes, and asking twice cannot disagree
+ * with itself. Every shortcut that keyed on the ceiling produced the same bug in
+ * a different disguise: a shape the pointer was demonstrably near, measured at
+ * some distance, and then refused at exactly that distance.
  *
  * EXACTNESS. Curved segments are solved, not sampled: the interior test splits
  * each cubic at its y-extrema and bisects the resulting monotone pieces, so the
@@ -61,10 +61,7 @@ export function distanceToSubPaths(
 ): number {
   if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return Infinity;
   if (insideContour(subPaths, point, fillRule)) return 0;
-  // Neither a stroke to stand on nor a reach to give: nothing outside the
-  // outline can qualify, so there is nothing worth measuring.
-  if (!(outset > 0) && !(maxDistance > 0)) return Infinity;
-  const distance = distanceToOutline(subPaths, point, outset, maxDistance);
+  const distance = distanceToOutline(subPaths, point, outset);
   return distance > maxDistance ? Infinity : distance;
 }
 
@@ -332,12 +329,13 @@ function quadraticRootsInUnitInterval(
  * How far the point is from the outline, once each DRAWN segment is credited
  * with the `outset` its stroke paints. `0` means the point stands on the paint.
  *
- * Curved segments are flattened to a tolerance of one part in a hundred of the
- * reach in play — the stroke plus whatever the caller is prepared to forgive —
- * so the answer is measured to a fixed fraction of the distance that decides
- * it, tight where the reach is a hairline and cheap where it is generous,
- * rather than to a fixed distance that would be far too coarse at one end and
- * far too expensive at the other.
+ * Curved segments are flattened, and the fineness is a property of the SEGMENT
+ * and its stroke ALONE — never of `maxDistance`. That restraint is load-bearing:
+ * a caller measures a node once and then probes at exactly the number it got
+ * back, so the second measurement must be the first one, bit for bit. Letting
+ * the ceiling set the tolerance made the second pass flatten a curve more finely
+ * than the first, which reports a slightly LARGER distance — and a node then
+ * refused the very reach it had just asked for.
  *
  * The stroke is credited as a ROUND join: it reaches `outset` from the outline
  * in every direction, so the spike a MITRE join paints past a sharp corner is
@@ -345,20 +343,19 @@ function quadraticRootsInUnitInterval(
  * exceeds the stroke's own width, so what it costs is a few square units of
  * grab area on an acute vertex — not a region anyone aims at.
  *
- * A segment whose own box is already farther than anything found so far — or
- * than the caller asked to look — is skipped without being measured, so the
- * cost tracks the few segments that could actually be the answer.
+ * A segment whose own box is already farther than the nearest thing found SO
+ * FAR is skipped without being measured, so the cost tracks the few segments
+ * that could actually be the answer. The bound is the running best and nothing
+ * else — deliberately not `maxDistance`, for the same reason the tolerance is
+ * not: seeding it from the caller's ceiling makes a second pass at a tighter
+ * ceiling skip the very segment the first pass answered with, and report
+ * `Infinity` for a shape it had just measured.
  */
 function distanceToOutline(
   subPaths: readonly SubPath[],
   point: Point,
   outset: number,
-  maxDistance: number,
 ): number {
-  const tolerance = Math.max(
-    (outset + (Number.isFinite(maxDistance) ? maxDistance : 0)) * 0.01,
-    1e-9,
-  );
   let best = Infinity;
 
   for (const subPath of subPaths) {
@@ -373,7 +370,7 @@ function distanceToOutline(
       subPath,
       (x0, y0, x1, y1, x2, y2, x3, y3, curved, drawn) => {
         const reach = drawn ? outset : 0;
-        const limit = Math.min(best, maxDistance) + reach;
+        const limit = best + reach;
         if (distanceToHull(point, x0, y0, x1, y1, x2, y2, x3, y3, curved) > limit) {
           return false;
         }
@@ -382,7 +379,7 @@ function distanceToOutline(
           best = Math.min(best, Math.max(0, gap - reach));
           return best === 0;
         }
-        const steps = flatteningSteps(x0, y0, x1, y1, x2, y2, x3, y3, tolerance);
+        const steps = flatteningSteps(x0, y0, x1, y1, x2, y2, x3, y3, reach);
         let previousX = x0;
         let previousY = y0;
         for (let step = 1; step <= steps; step++) {
@@ -440,17 +437,22 @@ function distanceToHull(
 }
 
 /**
- * How many equal pieces hold a cubic within `tolerance` of its chords.
+ * How many equal pieces to break a cubic into before measuring against its
+ * chords.
  *
  * A cubic stays within `(3/4)·M` of the straight line between its endpoints,
  * where `M` is the larger distance from a control point to the third-point of
  * that line, and subdividing into `n` equal pieces divides that bound by `n²`.
+ * The tolerance asked of a piece is a hundredth of the stroke it carries, or —
+ * where there is no stroke to scale by — a ten-thousandth of the curve's own
+ * bend, so the answer is always fine RELATIVE TO THE THING BEING MEASURED
+ * rather than to a fixed distance that is too coarse on a small curve and too
+ * expensive on a large one.
  *
- * The count is CAPPED at 256, so a curve whose control hull is more than ~4
- * million times the tolerance is flattened more coarsely than asked. That
- * ceiling is what stops a pathological authored path from spending unbounded
- * time inside a pointer move; it costs accuracy only outside the outline, where
- * the tolerance is already a hundredth of the reach being measured.
+ * Both terms are properties of the segment, so the count is stable across calls
+ * — see the note on `distanceToOutline` for why that matters. The relative
+ * floor also bounds the count structurally at 87 pieces, whatever the curve, so
+ * no authored path can spend unbounded time inside a pointer move.
  */
 function flatteningSteps(
   x0: number,
@@ -461,15 +463,16 @@ function flatteningSteps(
   y2: number,
   x3: number,
   y3: number,
-  tolerance: number,
+  outset: number,
 ): number {
   const deviation = Math.max(
     Math.hypot(x1 - (2 * x0 + x3) / 3, y1 - (2 * y0 + y3) / 3),
     Math.hypot(x2 - (x0 + 2 * x3) / 3, y2 - (y0 + 2 * y3) / 3),
   );
   if (!(deviation > 0)) return 1;
+  const tolerance = Math.max(outset * 0.01, deviation * 1e-4);
   const steps = Math.ceil(Math.sqrt((3 * deviation) / (4 * tolerance)));
-  return Math.min(256, Math.max(1, steps));
+  return Math.max(1, steps);
 }
 
 function distanceSquaredToPoint(point: Point, x: number, y: number): number {

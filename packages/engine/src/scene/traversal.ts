@@ -74,6 +74,10 @@ export function hitTest(
  * `sliceOutlineTolerance` and no amount of grab tolerance widens it, so there
  * is no reach at which it becomes grabbable if it is not already.
  *
+ * `maxDistance` is how far to look. Every answer is either within it or
+ * `Infinity` — a caller never has to check the number it gets back against the
+ * reach it asked about.
+ *
  * Visibility, inert containers and z-order are the traversal's business, not
  * this function's: it answers for the node's geometry alone.
  */
@@ -97,7 +101,8 @@ export function nodeHitDistance(
 
   const shape = nodeShapeDistance(node, nodeWorldAffine(graph, id), worldPoint, maxDistance);
   if (shape !== null) return shape;
-  return distanceToBounds(getWorldBounds(id), worldPoint);
+  const box = distanceToBounds(getWorldBounds(id), worldPoint);
+  return box > maxDistance ? Infinity : box;
 }
 
 /**
