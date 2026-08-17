@@ -17,6 +17,8 @@ import {
   PROFILER_RECORD_VERSION,
   partitionLoafForFrame,
   computeGeometryReadout,
+  computeGeometryStageBreakdown,
+  computeSystemBreakdown,
   computeFrameBudgetSplit,
   computeAvgBudgetSplit,
   EMPTY_BUDGET_SPLIT,
@@ -102,8 +104,28 @@ function ts(over: Partial<TsEngineTiming> = {}): TsEngineTiming {
   const chromeMs = over.chromeMs ?? 0;
   const presenceMs = over.presenceMs ?? 0;
   const backgroundMs = over.backgroundMs ?? 0;
-  const sum = serializeMs + viewportMs + chromeMs + presenceMs + backgroundMs;
+  const graphBindMs = over.graphBindMs ?? 0;
+  const pollMs = over.pollMs ?? 0;
+  const flushMs = over.flushMs ?? 0;
+  const systems = over.systems ?? [];
+  const systemsMs = over.systemsMs ?? systems.reduce((total, s) => total + s.ms, 0);
+  const sum =
+    graphBindMs +
+    pollMs +
+    flushMs +
+    systemsMs +
+    serializeMs +
+    viewportMs +
+    chromeMs +
+    presenceMs +
+    backgroundMs;
   return {
+    graphBindMs,
+    pollMs,
+    flushMs,
+    systemsMs,
+    systems,
+    geometryStages: over.geometryStages ?? [],
     serializeMs,
     viewportMs,
     chromeMs,
@@ -321,6 +343,79 @@ describe('serializeNdjson', () => {
     for (const line of ndjson.split('\n')) {
       expect(() => JSON.parse(line)).not.toThrow();
     }
+  });
+});
+
+describe('whole-frame ts timing', () => {
+  it('names every stage the bar can paint, resolves each, and never lists one twice', () => {
+    const keys = TS_STAGE_DESCRIPTORS.map((stage) => stage.key);
+    expect(new Set(keys).size).toBe(keys.length);
+
+    const timing = ts({
+      graphBindMs: 0.1,
+      pollMs: 0.2,
+      flushMs: 0.3,
+      systems: [{ name: 'sceneGeometry', ms: 4 }],
+      serializeMs: 1,
+    });
+    const breakdown = computeTsStageBreakdown([frameTs({}, timing)]);
+
+    // The bar decomposes the WHOLE ts frame: its total is `totalMs`, not the
+    // push sequence alone. That equality is the defect this closes.
+    expect(breakdown.totalMs).toBeCloseTo(timing.totalMs, 10);
+    expect(breakdown.segments.map((s) => s.label)).toContain('systems');
+    expect(breakdown.segments.map((s) => s.label)).toContain('poll');
+  });
+
+  it('splits the systems pass by system, descending', () => {
+    const frames = [
+      frameTs(
+        {},
+        ts({
+          systems: [
+            { name: 'spatialIndex', ms: 1 },
+            { name: 'sceneGeometry', ms: 8 },
+            { name: 'lod', ms: 0.5 },
+          ],
+        }),
+      ),
+      frameTs({}, ts({ systems: [{ name: 'sceneGeometry', ms: 2 }] })),
+    ];
+
+    const rows = computeSystemBreakdown(frames);
+
+    expect(rows.map((r) => r.name)).toEqual(['sceneGeometry', 'spatialIndex', 'lod']);
+    expect(rows[0]!.ms).toBe(10);
+    expect(rows[0]!.fraction).toBeCloseTo(10 / 11.5, 10);
+  });
+
+  it('splits the fixpoint by stage, and says nothing when it did not run', () => {
+    const withStages = frameTs(
+      {},
+      ts({
+        systems: [{ name: 'sceneGeometry', ms: 6 }],
+        geometryStages: [
+          { name: 'text-intrinsic', ms: 5 },
+          { name: 'auto-fit', ms: 1 },
+        ],
+      }),
+    );
+
+    expect(computeGeometryStageBreakdown([withStages]).map((r) => r.name)).toEqual([
+      'text-intrinsic',
+      'auto-fit',
+    ]);
+    expect(computeGeometryStageBreakdown([frameTs({}, ts({}))])).toEqual([]);
+  });
+
+  it('treats the fixpoint stages as a split of a system, never an addition', () => {
+    // Adding them to the total would double-count the fixpoint against itself.
+    const timing = ts({
+      systems: [{ name: 'sceneGeometry', ms: 6 }],
+      geometryStages: [{ name: 'text-intrinsic', ms: 6 }],
+    });
+
+    expect(timing.totalMs).toBe(6);
   });
 });
 
@@ -579,8 +674,28 @@ describe('computeAvgBudgetSplit', () => {
 });
 
 describe('computeTsStageBreakdown', () => {
-  it('covers the five stages', () => {
-    expect(TS_STAGE_DESCRIPTORS).toHaveLength(5);
+  it('covers every timed phase of the ts frame, each exactly once', () => {
+    // A length assertion would pin a number that moves whenever the frame gains
+    // or retires a phase, while saying nothing about coverage. What matters is
+    // that the bar decomposes the WHOLE frame: a phase missing from this list
+    // is time the overlay charges to the browser.
+    const keys = TS_STAGE_DESCRIPTORS.map((stage) => stage.key);
+    expect(new Set(keys).size).toBe(keys.length);
+
+    const everyPhaseCosts = ts({
+      graphBindMs: 1,
+      pollMs: 1,
+      flushMs: 1,
+      systemsMs: 1,
+      serializeMs: 1,
+      viewportMs: 1,
+      chromeMs: 1,
+      presenceMs: 1,
+      backgroundMs: 1,
+    });
+    const bd = computeTsStageBreakdown([frameTs({}, everyPhaseCosts)]);
+    expect(bd.totalMs).toBe(everyPhaseCosts.totalMs);
+    expect(bd.segments.every((segment) => segment.ms > 0)).toBe(true);
   });
 
   it('computes per-stage ms + fractions summing to 1', () => {

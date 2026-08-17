@@ -95,7 +95,12 @@ describe('SceneGeometrySystem per-frame counters', () => {
     const undrained = system.takeFrameStats();
 
     expect(worked.patches).toBeGreaterThan(0);
-    expect(undrained).toEqual({ patches: 0, passes: 0, nonConvergence: 0 });
+    expect(undrained).toEqual({
+      patches: 0,
+      passes: 0,
+      nonConvergence: 0,
+      stages: [],
+    });
   });
 
   it('distinguishes a projection that did not run from one that converged at once', () => {
@@ -110,5 +115,49 @@ describe('SceneGeometrySystem per-frame counters', () => {
     system.update();
 
     expect(system.takeFrameStats().passes).toBe(0);
+  });
+});
+
+describe('geometry fixpoint stage timing', () => {
+  it('reports nothing until it is asked to measure', () => {
+    const { graph } = graphNeedingOneRefit();
+    const system = new SceneGeometrySystem();
+    system.init(makeContext(graph));
+
+    system.update();
+
+    expect(system.takeFrameStats().stages).toEqual([]);
+  });
+
+  it('names every stage that ran once measurement is on', () => {
+    const { graph } = graphNeedingOneRefit();
+    const system = new SceneGeometrySystem();
+    system.init(makeContext(graph));
+    system.setMeasureStages(true);
+
+    system.update();
+
+    const { stages } = system.takeFrameStats();
+    expect(stages.length).toBeGreaterThan(0);
+    // A name per stage, no duplicates: the durations are summed ACROSS passes,
+    // so one entry per stage is the contract a reader relies on.
+    const names = stages.map((stage) => stage.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const stage of stages) expect(stage.ms).toBeGreaterThanOrEqual(0);
+  });
+
+  it('stops measuring when asked to stop', () => {
+    const { graph, childId } = graphNeedingOneRefit();
+    const system = new SceneGeometrySystem();
+    system.init(makeContext(graph));
+
+    system.setMeasureStages(true);
+    system.update();
+    expect(system.takeFrameStats().stages.length).toBeGreaterThan(0);
+
+    system.setMeasureStages(false);
+    system.update(dirtyFor(childId));
+
+    expect(system.takeFrameStats().stages).toEqual([]);
   });
 });

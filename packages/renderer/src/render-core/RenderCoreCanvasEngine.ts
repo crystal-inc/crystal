@@ -23,6 +23,7 @@ import {
   type TsEngineTiming,
   type FrameMetricsSink,
 } from './readback/renderCoreFrameMetrics';
+import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
 import {
   SCENE_GEOMETRY_SYSTEM_NAME,
   SceneGeometrySystem,
@@ -37,6 +38,7 @@ import { RenderCoreFrameDriver, type RenderCoreFrameResult } from './engine/Rend
 // frozen public surface) need no change — the definitions live in the
 // frame-metrics module now.
 export type {
+  StageTiming,
   TsEngineTiming,
   TsEngineCounters,
   FrameMetricsCapabilities,
@@ -71,6 +73,27 @@ export interface ReloadRequiredInfo {
 
 /** A registered reload-required consumer (see {@link ReloadRequiredInfo}). */
 export type ReloadRequiredSink = (info: ReloadRequiredInfo) => void;
+
+/**
+ * The part of a frame's TS timing measured BEFORE the push sequence — handed
+ * from the drive pass into `pushAndRender`, which owns the rest. It exists
+ * because the two halves are measured in different methods and one object has
+ * to carry the first half across.
+ */
+type TsFramePrelude = Pick<
+  TsEngineTiming,
+  'graphBindMs' | 'pollMs' | 'flushMs' | 'systemsMs' | 'systems' | 'geometryStages'
+>;
+
+/** The prelude of a drive that ran no pre-push phases (`settleToFull`). */
+const ZERO_TS_FRAME_PRELUDE: TsFramePrelude = {
+  graphBindMs: 0,
+  pollMs: 0,
+  flushMs: 0,
+  systemsMs: 0,
+  systems: NO_STAGE_TIMINGS,
+  geometryStages: NO_STAGE_TIMINGS,
+};
 
 /** The wasm `Full` render code: 0 = the frame's whole tile schedule drained. */
 const RENDER_FULL = 0;
@@ -389,12 +412,21 @@ export class RenderCoreCanvasEngine {
       return { rendered: false, partial: false };
     }
 
+    // DEV-tools profiler: read the clock only while a sink is registered. The
+    // whole frame is bracketed now, not just the push sequence — the four
+    // phases below ran on every frame all along and were timed on none of them,
+    // so their cost landed in the remainder the overlay labelled the browser's.
+    const timing = this.frameDriver.isMetricsEnabled();
+    const mark = (): number => (timing ? performance.now() : 0);
+    const tFrameStart = mark();
+
     // PAGE-SWITCH HANDSHAKE: the active graph reference changed (the scene-store
     // shim re-pointed). Rebind the serializer/bridge to the new graph + arm a
     // bulk re-seed BEFORE the dirty poll, so the DirtyTracker's own `'__all__'`
     // on the new graph lands against a fresh, correctly-bound serializer.
     const liveGraph = this.context.state.getGraph() as unknown as SceneGraph;
     const graphChanged = this.graphBinding.ensureGraph(liveGraph);
+    const tGraphBound = mark();
 
     // WAKE-LOOP IN THE JS SHELL (7f.2): the wake sources push a change signal,
     // so re-diff the full provider state ONLY when a signal is pending. A frame
@@ -406,16 +438,23 @@ export class RenderCoreCanvasEngine {
     if (graphChanged || stateDirtySignaled) {
       this.dirtyTracker.poll();
     }
+    const tPolled = mark();
     const dirty = this.dirtyTracker.flush();
+    const tFlushed = mark();
 
     const shouldRun = this.frameDriver.shouldRun(dirty.isEmpty, this.dirtyTracker.hasPending());
     if (!shouldRun) return { rendered: false, partial: false };
 
+    const systems: StageTiming[] = [];
     if (!dirty.isEmpty) {
       // Systems run first (LOD flags, spatial index, viewport sink, auto-layout)
       // so their per-frame derived state is current before the delta serializes.
-      this.systems.update(dirty);
+      // Bracketed per system when profiling: a single "systems" number can only
+      // say the pass is slow, and the pass contains the geometry fixpoint.
+      this.geometrySystem()?.setMeasureStages(timing);
+      this.systems.update(dirty, timing ? systems : undefined);
     }
+    const tSystems = mark();
 
     // SHARED-DRAIN HANDOFF (the text-edit-no-repaint fix): the `DirtyTracker`'s
     // `poll()` above ALREADY drained `graph.getRecentChangedNodeIds()` (a
@@ -437,30 +476,62 @@ export class RenderCoreCanvasEngine {
     // Push delta → viewport → chrome → presence → background → render. Factored
     // into `pushAndRender` so the deterministic `settleToFull` capture affordance
     // shares the EXACT same per-frame work (no second, drifting code path).
-    const result = this.pushAndRender(performance.now(), changedNodeIds, dirty);
+    const counters = this.takeTsCounters();
+    const prelude: TsFramePrelude | undefined = timing
+      ? {
+          graphBindMs: tGraphBound - tFrameStart,
+          pollMs: tPolled - tGraphBound,
+          flushMs: tFlushed - tPolled,
+          // The whole pass, from the marks — not Σ of the brackets. The two
+          // differ by the loop itself and by the profiler's own clock reads,
+          // and `totalMs` claims to span the frame, so the phase gets the
+          // wider number and the per-system split gets the narrower ones.
+          systemsMs: tSystems - tFlushed,
+          systems,
+          geometryStages: counters.geometryStages,
+        }
+      : undefined;
+    const result = this.pushAndRender(performance.now(), changedNodeIds, dirty, prelude);
     return {
       rendered: true,
       partial: result.code === RENDER_PARTIAL,
       tsEngine: result.tsEngine,
-      tsCounters: this.takeTsCounters(),
+      tsCounters: counters.counters,
     };
   }
 
+  /** The registered geometry system, when the composition root registered one. */
+  private geometrySystem(): SceneGeometrySystem | null {
+    const plugin = this.plugins.get(SCENE_GEOMETRY_SYSTEM_NAME);
+    return plugin instanceof SceneGeometrySystem ? plugin : null;
+  }
+
   /**
-   * Drain this frame's TS-engine counters from the systems that produce them.
+   * Drain this frame's TS-engine counters — and the geometry fixpoint's stage
+   * split, which arrives on the same drain because it is measured in the same
+   * place.
    *
-   * Unconditional, and not gated on a registered metrics sink: these are three
-   * integers a system already computed, so reading them costs nothing, and the
-   * drain is what keeps the next frame's numbers its own.
+   * Unconditional, and not gated on a registered metrics sink: the counters are
+   * three integers a system already computed, so reading them costs nothing,
+   * and the drain is what keeps the next frame's numbers its own. The stage
+   * list is empty unless the system was asked to measure.
    */
-  private takeTsCounters(): TsEngineCounters {
-    const geometry = this.plugins.get(SCENE_GEOMETRY_SYSTEM_NAME);
-    if (!(geometry instanceof SceneGeometrySystem)) return ZERO_TS_ENGINE_COUNTERS;
+  private takeTsCounters(): {
+    counters: TsEngineCounters;
+    geometryStages: readonly StageTiming[];
+  } {
+    const geometry = this.geometrySystem();
+    if (!geometry) {
+      return { counters: ZERO_TS_ENGINE_COUNTERS, geometryStages: NO_STAGE_TIMINGS };
+    }
     const stats = geometry.takeFrameStats();
     return {
-      geometryPatches: stats.patches,
-      geometryPasses: stats.passes,
-      geometryNonConvergence: stats.nonConvergence,
+      counters: {
+        geometryPatches: stats.patches,
+        geometryPasses: stats.passes,
+        geometryNonConvergence: stats.nonConvergence,
+      },
+      geometryStages: stats.stages,
     };
   }
 
@@ -505,6 +576,7 @@ export class RenderCoreCanvasEngine {
     now: number,
     changedNodeIds?: ReadonlySet<string>,
     dirty?: DirtyFlags,
+    prelude?: TsFramePrelude,
   ): { code: number; tsEngine?: TsEngineTiming } {
     const core = this.core;
     if (!core || !this.graphBinding.isReady() || !this.context) {
@@ -580,13 +652,27 @@ export class RenderCoreCanvasEngine {
       const chromeMs = t3 - t2;
       const presenceMs = t4 - t3;
       const backgroundMs = t5 - t4;
+      // The prelude is absent on the `settleToFull` capture drive, which does
+      // not run the pre-push phases at all — zeros there are the truth, not a
+      // gap.
+      const pre = prelude ?? ZERO_TS_FRAME_PRELUDE;
       tsEngine = {
+        ...pre,
         serializeMs,
         viewportMs,
         chromeMs,
         presenceMs,
         backgroundMs,
-        totalMs: serializeMs + viewportMs + chromeMs + presenceMs + backgroundMs,
+        totalMs:
+          pre.graphBindMs +
+          pre.pollMs +
+          pre.flushMs +
+          pre.systemsMs +
+          serializeMs +
+          viewportMs +
+          chromeMs +
+          presenceMs +
+          backgroundMs,
       };
     }
 

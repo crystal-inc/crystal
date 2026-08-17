@@ -7,6 +7,9 @@
 // from `RenderCoreCanvasEngine` see no change. The render-core snapshot decode
 // itself lives in `./FrameMetricsSnapshot` (`parseFrameMetrics`).
 import type { FrameMetricsSnapshot } from './FrameMetricsSnapshot';
+import { NO_STAGE_TIMINGS, type StageTiming } from '../../core/frameTiming';
+
+export { NO_STAGE_TIMINGS, totalStageMs, type StageTiming } from '../../core/frameTiming';
 
 /**
  * The TS-ENGINE per-stage timing (ms) the shell measures around its own per-frame
@@ -17,6 +20,37 @@ import type { FrameMetricsSnapshot } from './FrameMetricsSnapshot';
  * `browser/other` gap (`dt − wasm − ts`). Measured with `performance.now()`.
  */
 export interface TsEngineTiming {
+  // ── before the push sequence ───────────────────────────────────────────────
+  // These four ran on every frame all along and were timed on none of them, so
+  // they landed in the remainder whose own doc comment called them the browser's
+  // cost. The geometry fixpoint — the most expensive of them on a large document
+  // — was inside `systemsMs`.
+  /** Reading the live graph + rebinding the serializer on a page switch. */
+  graphBindMs: number;
+  /** `DirtyTracker.poll()` — re-diffing the provider state. */
+  pollMs: number;
+  /** `DirtyTracker.flush()` — draining the accumulated dirty set. */
+  flushMs: number;
+  /**
+   * The whole systems pass. Σ of {@link systems} is slightly LESS — the
+   * difference is the loop and the profiler's own clock reads, which belong to
+   * the frame but to no system.
+   */
+  systemsMs: number;
+  /**
+   * Per-registered-system wall time, in registration order. A list, not fields:
+   * which systems exist is the composition root's decision, and a fixed set of
+   * fields would silently stop covering the pass the day one was added.
+   */
+  systems: readonly StageTiming[];
+  /**
+   * The geometry fixpoint's own stages, summed across its passes — the split of
+   * the single largest entry in {@link systems} on a document with text. Empty
+   * on a frame where the fixpoint did not run.
+   */
+  geometryStages: readonly StageTiming[];
+
+  // ── the push sequence ──────────────────────────────────────────────────────
   /** Serializing the scene delta (`serializeBulk` / `serializeIncremental`). */
   serializeMs: number;
   /** Pushing the camera (`set_viewport`). */
@@ -27,7 +61,12 @@ export interface TsEngineTiming {
   presenceMs: number;
   /** Pushing the canvas background (`set_background`). */
   backgroundMs: number;
-  /** Σ of the above — the whole TS-engine frame cost (excludes `core.render`). */
+
+  /**
+   * Σ of every phase above — the whole TS-engine frame cost (excludes
+   * `core.render`). `geometryStages` is a SPLIT of one entry in `systems`, not
+   * an addition to it, so it is not summed here.
+   */
   totalMs: number;
 }
 
@@ -136,6 +175,12 @@ export type FrameMetricsSink = (sample: FrameMetricsSample) => void;
 
 /** The all-zero TS-engine timing — the baseline before the first metrics frame. */
 export const ZERO_TS_ENGINE_TIMING: TsEngineTiming = {
+  graphBindMs: 0,
+  pollMs: 0,
+  flushMs: 0,
+  systemsMs: 0,
+  systems: NO_STAGE_TIMINGS,
+  geometryStages: NO_STAGE_TIMINGS,
   serializeMs: 0,
   viewportMs: 0,
   chromeMs: 0,

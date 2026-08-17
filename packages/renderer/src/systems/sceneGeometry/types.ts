@@ -1,6 +1,7 @@
 import type { BaseNode, TextCreationProperties } from '@repo/engine/nodes';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
+import { NO_STAGE_TIMINGS, type StageTiming } from '../../core/frameTiming';
 
 export interface GeometryReadView {
   getNode(id: string): BaseNode | undefined;
@@ -17,6 +18,13 @@ export interface GeometrySize {
 
 export interface GeometryProjectionOptions {
   readonly invalidatedIds?: readonly string[];
+  /**
+   * Bracket each stage of the fixpoint and report the totals on the result.
+   * Off by default: a clock reading per stage per PASS is exactly the kind of
+   * cost that must not sit inside a production frame, and the numbers are only
+   * ever read by a registered profiler sink.
+   */
+  readonly measureStages?: boolean;
   readonly previousContainerSizes?: ReadonlyMap<string, GeometrySize>;
   /**
    * The current stored typing style for the one locally edited text node.
@@ -39,6 +47,12 @@ export interface GeometryProjectionResult {
   readonly patches: SceneGeometryPlan;
   readonly passes: number;
   readonly diagnostics: readonly GeometryProjectionDiagnostic[];
+  /**
+   * Per-stage wall time, summed ACROSS passes — empty unless `measureStages`
+   * asked for it. Summed across passes because a stage's cost is what it cost
+   * this frame; which pass it was spent in is a question nobody has asked.
+   */
+  readonly stageDurations: readonly StageTiming[];
 }
 
 /**
@@ -57,6 +71,8 @@ export interface GeometryFrameStats {
   readonly passes: number;
   /** Non-convergence diagnostics — the plan still moving at the pass cap. */
   readonly nonConvergence: number;
+  /** Per-stage wall time (ms) — empty unless the frame was being measured. */
+  readonly stages: readonly StageTiming[];
 }
 
 /** The all-zero {@link GeometryFrameStats}: the fixpoint did not run this frame. */
@@ -64,6 +80,7 @@ export const ZERO_GEOMETRY_FRAME_STATS: GeometryFrameStats = Object.freeze({
   patches: 0,
   passes: 0,
   nonConvergence: 0,
+  stages: NO_STAGE_TIMINGS,
 });
 
 export interface GeometryStageContext {

@@ -18,6 +18,8 @@ import {
   computeCurrentFrameSummary,
   EMPTY_BUDGET_SPLIT,
   computeGeometryReadout,
+  computeGeometryStageBreakdown,
+  computeSystemBreakdown,
   EMPTY_GEOMETRY_READOUT,
   lastRenderedFrame,
   renderedFrames,
@@ -35,6 +37,7 @@ import {
   type CurrentFrameSummary,
   type GeometryReadout,
   type LaneReadout,
+  type NamedStageRow,
   type LoafStats,
   type TimedLoafEntry,
 } from './profilerReducers';
@@ -80,6 +83,10 @@ export interface OverlayView {
   summary: CurrentFrameSummary | null;
   /** What the geometry fixpoint produced this frame, and across the window. */
   geometry: GeometryReadout;
+  /** Per-system ms over the avg window — the drill-down behind `systems`. */
+  systems: NamedStageRow[];
+  /** Per-fixpoint-stage ms over the avg window — the split of `sceneGeometry`. */
+  geometryStages: NamedStageRow[];
   lanes: LaneReadout[];
   /** The GPU-submit proxy (ms) — `flushSubmitUs / 1000` of the latest frame. */
   gpuSubmitMs: number;
@@ -115,6 +122,8 @@ const EMPTY_VIEW: OverlayView = {
   budgetAvg: EMPTY_BUDGET_SPLIT,
   summary: null,
   geometry: EMPTY_GEOMETRY_READOUT,
+  systems: [],
+  geometryStages: [],
   lanes: [],
   gpuSubmitMs: 0,
   loaf: { count: 0, maxDurationMs: 0, totalBlockingMs: 0 },
@@ -335,6 +344,8 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
         budgetAvg: computeAvgBudgetSplit(avgFrames),
         summary: last ? computeCurrentFrameSummary(last) : null,
         geometry: computeGeometryReadout(frames),
+        systems: computeSystemBreakdown(avgFrames),
+        geometryStages: computeGeometryStageBreakdown(avgFrames),
         lanes: [laneReadout('image-decode', instr.imageDecode)],
         gpuSubmitMs: flushSubmitMs,
         loaf: loafStats(loafRef.current),
