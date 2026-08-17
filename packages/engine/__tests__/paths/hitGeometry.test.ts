@@ -299,6 +299,33 @@ describe('distanceToSubPaths — degenerate input', () => {
     expect(contains([dot], { x: 20, y: 10 }, 'nonzero', 3)).toBe(false);
   });
 
+  it('terminates on a curve too small to have a scale of its own', () => {
+    // Handles around 1e-320 are subnormal: a ten-thousandth of that bend
+    // underflows to zero, and a subdivision count derived by DIVIDING by it is
+    // Infinity — which a caller then counts up to, forever. An authored path can
+    // carry numbers like this, and a pointer move must not hang on one.
+    const speck: SubPath = {
+      closed: false,
+      vertices: [
+        {
+          x: 0,
+          y: 0,
+          handleIn: null,
+          handleOut: { x: 1e-320, y: 1e-320 },
+          vertexType: 'mirrored',
+        },
+        {
+          x: 0,
+          y: 0,
+          handleIn: { x: -1e-320, y: -1e-320 },
+          handleOut: null,
+          vertexType: 'mirrored',
+        },
+      ],
+    };
+    expect(distanceToSubPaths([speck], { x: 3, y: 4 }, 'nonzero', 0, 20)).toBeCloseTo(5, 6);
+  });
+
   it('refuses a non-finite probe', () => {
     expect(contains([BOX], { x: Number.NaN, y: 50 }, 'nonzero', 4)).toBe(false);
     expect(contains([BOX], { x: Infinity, y: 50 }, 'nonzero', 4)).toBe(false);
