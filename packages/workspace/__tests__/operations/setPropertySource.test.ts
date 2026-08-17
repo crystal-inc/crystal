@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { readPlainText, setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { parseTokenId } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
