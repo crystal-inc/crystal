@@ -14,6 +14,13 @@
  *
  * Trophy-style: a real `WorkspaceDoc`, driven the way a user drives it, asserting
  * the token store and the save boundary rather than callback spies.
+ *
+ * The surface is the canvas zoom control's — a popover of plain buttons — so the
+ * rows are queried as BUTTONS rather than as `menuitem`s. That is the same
+ * guarantee against the role they now truly have: each entry is present, named,
+ * and carries a real DOM `disabled` state or not. The rebuild's cost is stated
+ * on the component and re-asserted below: the entries are individually tabbable
+ * instead of one roving-tabindex list, and the trigger says `haspopup=dialog`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
@@ -48,8 +55,8 @@ async function openToolsMenu() {
   return handle;
 }
 
-function menuItem(name: string): HTMLButtonElement {
-  return screen.getByRole('menuitem', { name }) as HTMLButtonElement;
+function toolsEntry(name: string): HTMLButtonElement {
+  return screen.getByRole('button', { name }) as HTMLButtonElement;
 }
 
 describe('Tokens panel — tools menu', () => {
@@ -68,33 +75,69 @@ describe('Tokens panel — tools menu', () => {
     const { user } = await renderTokensPanel({ setup: seedSet });
 
     const tools = screen.getByRole('button', { name: 'Tools' });
-    // Closed until asked for — the menu is not painted alongside the button.
-    expect(screen.queryByRole('menuitem', { name: 'Import' })).toBeNull();
+    // Closed until asked for — the surface is not painted alongside the button.
+    expect(screen.queryByRole('button', { name: 'Import' })).toBeNull();
+    expect(tools.getAttribute('aria-expanded')).toBe('false');
 
     await user.click(tools);
 
-    expect(menuItem('Import')).toBeTruthy();
-    expect(menuItem('Export')).toBeTruthy();
-    expect(menuItem('JSON view')).toBeTruthy();
-    expect(menuItem('Settings')).toBeTruthy();
+    expect(toolsEntry('Import')).toBeTruthy();
+    expect(toolsEntry('Export')).toBeTruthy();
+    expect(toolsEntry('JSON view')).toBeTruthy();
+    expect(toolsEntry('Settings')).toBeTruthy();
+    expect(tools.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('shows JSON view and Settings as genuinely disabled, not inert-but-clickable', async () => {
     await openToolsMenu();
 
-    // Import / Export are the two that ship working in this change.
-    expect(menuItem('Import').disabled).toBe(false);
-    expect(menuItem('Export').disabled).toBe(false);
+    // Import / Export are the two that ship working.
+    expect(toolsEntry('Import').disabled).toBe(false);
+    expect(toolsEntry('Export').disabled).toBe(false);
     // The deferred pair carries the DOM disabled state, so a pointer, the
     // keyboard and assistive tech all agree the entry is unavailable.
-    expect(menuItem('JSON view').disabled).toBe(true);
-    expect(menuItem('Settings').disabled).toBe(true);
+    expect(toolsEntry('JSON view').disabled).toBe(true);
+    expect(toolsEntry('Settings').disabled).toBe(true);
+  });
+
+  /**
+   * The rebuild onto the zoom control's popover surface traded `role="menu"`
+   * and its roving tabindex for a plainer contract, and that trade is a claim
+   * about the product, not an implementation detail — so it is asserted rather
+   * than left to be discovered. Each entry is its own tab stop and reachable by
+   * the keyboard; the trigger still announces that it opens something.
+   */
+  it('keeps every entry keyboard-reachable and announces the trigger as a popup', async () => {
+    await openToolsMenu();
+
+    const tools = screen.getByRole('button', { name: 'Tools' });
+    expect(tools.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(tools.getAttribute('aria-controls')).toBe(
+      screen.getByRole('region', { name: 'Token tools' }).id,
+    );
+
+    // No entry is removed from the tab order — a popover of buttons has no
+    // roving tabindex to step through the list for the user.
+    for (const name of ['Import', 'Export', 'JSON view', 'Settings']) {
+      expect(toolsEntry(name).getAttribute('tabindex')).toBeNull();
+    }
+  });
+
+  it('dismisses on Escape without acting', async () => {
+    const { user } = await openToolsMenu();
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Import' })).toBeNull(),
+    );
+    expect(saveFile).not.toHaveBeenCalled();
   });
 
   it('Export writes the canonical Token store through the existing save boundary', async () => {
     const { user } = await openToolsMenu();
 
-    await user.click(menuItem('Export'));
+    await user.click(toolsEntry('Export'));
 
     await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1));
     const [payload, filename] = vi.mocked(saveFile).mock.calls[0]!;
@@ -111,7 +154,7 @@ describe('Tokens panel — tools menu', () => {
     const pickerOpened = vi.spyOn(HTMLInputElement.prototype, 'click');
     const { user, container, doc } = await openToolsMenu();
 
-    await user.click(menuItem('Import'));
+    await user.click(toolsEntry('Import'));
 
     expect(pickerOpened).toHaveBeenCalled();
 
@@ -151,7 +194,7 @@ describe('Tokens panel — tools menu', () => {
     const alerted = vi.spyOn(window, 'alert').mockImplementation(() => {});
     const { user, container, doc } = await openToolsMenu();
 
-    await user.click(menuItem('Import'));
+    await user.click(toolsEntry('Import'));
 
     const picker = container.querySelector<HTMLInputElement>('input[type="file"]');
     if (!picker) throw new Error('The panel renders no file picker for Import');
