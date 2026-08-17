@@ -199,19 +199,6 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
   });
 });
 
-/**
- * Selecting an element does NOT take its hover outline away. That rule made
- * sense while the two were the same rectangle and one simply covered the other;
- * the selection frame is now a rectangle with handles and the hover outline
- * traces the element's real contour, so suppressing hover threw away the only
- * thing on screen showing the shape itself.
- *
- * The rule is pinned HERE, not on `collectHoverChrome`, because the collector
- * no longer receives the selection at all — there is nothing left to assert
- * about it in isolation. What has to stay true is that the producer, reading a
- * live selection and a live hover off the state provider, emits the outline
- * anyway; a re-introduced gate would most naturally land at this call site.
- */
 function addRect(
   graph: SceneGraph,
   transform: { x: number; y: number; width: number; height: number },
@@ -228,6 +215,19 @@ function hoverAnchors(chrome: FlatChromeState): Point[] {
   return contourAnchors(chrome.hover?.contour ?? []);
 }
 
+/**
+ * Selecting an element does NOT take its hover outline away. That rule made
+ * sense while the two were the same rectangle and one simply covered the other;
+ * the selection frame is now a rectangle with handles and the hover outline
+ * traces the element's real contour, so suppressing hover threw away the only
+ * thing on screen showing the shape itself.
+ *
+ * The rule is pinned HERE, not on `collectHoverChrome`, because the collector
+ * no longer receives the selection at all — there is nothing left to assert
+ * about it in isolation. What has to stay true is that the producer, reading a
+ * live selection and a live hover off the state provider, emits the outline
+ * anyway; a re-introduced gate would most naturally land at this call site.
+ */
 describe('ChromeProducer — hover outline over a selected element', () => {
   it('outlines a selected element the pointer is still resting on', () => {
     const graph = createStandaloneSceneGraph();
