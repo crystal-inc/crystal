@@ -6,7 +6,8 @@
  * so the corpus pins the READ (which component the box's radius and smoothing
  * come from, and in which corner order) and not only the arithmetic underneath
  * it. `effectiveRadii` is the radius each corner actually gets after the
- * kernel's budget, which is what the renderer's `clamp_radii` must return.
+ * kernel's budget, which is what the renderer's `budgeted_corner_radii` must
+ * return.
  *
  * The `manual-*` cases are independent literal oracles, hand-derived from the
  * corner's own geometry and never generated.

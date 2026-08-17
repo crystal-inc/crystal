@@ -253,10 +253,11 @@ export function pasteNodeIds(
  *
  * TODO(flatten-fidelity): `nodeToSubPaths` now describes a rectangle's own
  * corner radius and smoothing, so Flatten bakes those from the model rather
- * than inventing them. Image content and container children remain undecided
- * and await a separate behavior audit; do not silently invent those semantics
- * here. The supported path appearance and complete transform are preserved
- * below.
+ * than inventing them. That rounded-corner half is pinned by a test, so what
+ * this TODO still owes is image content and container children. Both remain
+ * undecided and await a separate behavior audit; do not silently invent those
+ * semantics here. The supported path appearance and complete transform are
+ * preserved below.
  */
 export async function handleFlatten(
   context: SharedEngineContext,
