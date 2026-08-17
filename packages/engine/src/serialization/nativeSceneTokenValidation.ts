@@ -1,6 +1,7 @@
 import { parseSource } from '../tokens/source/parseSource';
 import { isCompositeType, isTokenType } from '../tokens/helpers';
 import type { TokenType } from '../tokens/types';
+import type { TokenSourceGrammar } from '../tokens/source/literalParsers';
 import { COMPILED_TOKEN_REGISTRY } from '../tokens/registry';
 import { isValidTokenValue } from '../tokens/registryCompiler';
 
@@ -34,7 +35,7 @@ function string(value: unknown, label: string): asserts value is string {
 // token the codec would reject at runtime while compiling clean.
 function validateSource(
   source: unknown,
-  type: TokenType,
+  type: TokenSourceGrammar,
   label: string,
 ): asserts source is string {
   if (typeof source !== 'string') throw new Error(`${label} must be a string`);
@@ -146,20 +147,20 @@ export function validateToken(value: unknown, label: string): void {
         ])
       : new Set(['color', 'width', 'style']);
   allowedKeys(tokenValue.parts, allowed, `${label}.value.parts`);
-  const partTypes: Record<string, TokenType> =
+  const partTypes: Record<string, TokenSourceGrammar> =
     value.type === 'typography'
       ? {
           fontFamily: 'fontFamily',
           fontSize: 'fontSize',
           fontWeight: 'fontWeight',
-          lineHeight: 'lineHeight',
+          lineHeight: 'dimension',
           letterSpacing: 'letterSpacing',
-          paragraphSpacing: 'paragraphSpacing',
-          paragraphIndent: 'paragraphIndent',
+          paragraphSpacing: 'dimension',
+          paragraphIndent: 'dimension',
           textCase: 'textCase',
           textDecoration: 'textDecoration',
         }
-      : { color: 'color', width: 'strokeWidth', style: 'string' };
+      : { color: 'color', width: 'strokeWidth', style: 'keyword' };
   for (const [part, source] of Object.entries(tokenValue.parts))
     validateSource(source, partTypes[part]!, `${label}.value.parts.${part}`);
   validateRegistryValue(tokenValue, tokenType, `${label}.value`);
@@ -195,7 +196,7 @@ function validateShadowPart(value: unknown, label: string): void {
   if (value.type !== 'innerShadow' && value.type !== 'dropShadow')
     throw new Error(`${label}.type is invalid`);
   if (value.blendMode !== undefined)
-    validateSource(value.blendMode, 'string', `${label}.blendMode`);
+    validateSource(value.blendMode, 'keyword', `${label}.blendMode`);
   validateSource(value.color, 'color', `${label}.color`);
   for (const field of ['x', 'y', 'blur', 'spread'])
     validateSource(value[field], 'dimension', `${label}.${field}`);

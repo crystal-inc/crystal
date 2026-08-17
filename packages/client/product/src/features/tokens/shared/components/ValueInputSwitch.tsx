@@ -11,7 +11,6 @@ import {
 import {
   ColorValueInput,
   TextValueInput,
-  BooleanValueInput,
   SelectValueInput,
   CompositeValueInput,
 } from './value-inputs';
@@ -82,14 +81,6 @@ function ValueControl({
         <ColorValueInput
           value={value as PrimitiveTokenValue<'color'>}
           onChange={onChange as (v: PrimitiveTokenValue<'color'>) => void}
-        />
-      );
-
-    case 'toggle':
-      return (
-        <BooleanValueInput
-          value={value as PrimitiveTokenValue<'boolean'>}
-          onChange={onChange as (v: PrimitiveTokenValue<'boolean'>) => void}
         />
       );
 

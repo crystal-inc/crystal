@@ -116,7 +116,7 @@ describe('useTokenDraft', () => {
 
   it('awaits a failed create, keeps the draft, and exposes a visible save error', async () => {
     const { doc, wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: 'string' });
+    const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: 'fontFamily' });
     act(() => result.current.setName('message'));
     doc.tokenStore.removeSet(SET_ID);
 
@@ -142,8 +142,8 @@ describe('useTokenDraft', () => {
     const { doc, wrapper } = await setup((workspace) => {
       setTestToken(workspace.tokenStore, SET_ID, 'message', {
         name: 'message',
-        type: 'string',
-        value: { type: 'string', source: 'existing owner' },
+        type: 'fontFamily',
+        value: { type: 'fontFamily', source: 'existing owner' },
       });
     });
     const { result } = renderHook(() => useTokenActions(), { wrapper });
@@ -153,8 +153,8 @@ describe('useTokenDraft', () => {
     await act(async () => {
       outcome = await result.current.setToken(SET_ID, 'message', {
         name: 'message',
-        type: 'string',
-        value: { type: 'string', source: 'late create' },
+        type: 'fontFamily',
+        value: { type: 'fontFamily', source: 'late create' },
       });
     });
 
@@ -166,7 +166,7 @@ describe('useTokenDraft', () => {
       },
     });
     expect(getTestToken(doc.tokenStore, SET_ID, 'message')?.value).toEqual({
-      type: 'string',
+      type: 'fontFamily',
       source: 'existing owner',
     });
     expect(doc.undo.undoStackLength).toBe(baselineUndoDepth);

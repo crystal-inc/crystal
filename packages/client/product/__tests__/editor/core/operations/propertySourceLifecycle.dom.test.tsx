@@ -656,8 +656,8 @@ describe('Sizing Property-source public lifecycle', () => {
       tokens: {
         'card.size': {
           name: 'card.size',
-          type: 'string',
-          value: { type: 'string', source: 'not-a-size' },
+          type: 'fontFamily',
+          value: { type: 'fontFamily', source: 'not-a-size' },
         },
       },
     });
@@ -706,8 +706,8 @@ describe('Sizing Property-source public lifecycle', () => {
     });
     expect(doc.tokenStore.getSetOrder()).toEqual(['override', 'fallback']);
     expect(doc.tokenStore.getFlatContext().get('card.size')).toMatchObject({
-      type: 'string',
-      value: { type: 'string', source: 'not-a-size' },
+      type: 'fontFamily',
+      value: { type: 'fontFamily', source: 'not-a-size' },
     });
     expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
       code: 'incompatible-type',

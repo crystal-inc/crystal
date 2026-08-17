@@ -1,22 +1,23 @@
-import type { TypographyParts, StrokeParts, ShadowPart, TokenType } from '../types';
+import type { TypographyParts, StrokeParts, ShadowPart } from '../types';
+import type { TokenSourceGrammar } from './literalParsers';
 
 export const TYPOGRAPHY_PART_TYPES = {
   fontFamily: 'fontFamily',
   fontSize: 'fontSize',
   fontWeight: 'fontWeight',
-  lineHeight: 'lineHeight',
+  lineHeight: 'dimension',
   letterSpacing: 'letterSpacing',
-  paragraphSpacing: 'paragraphSpacing',
-  paragraphIndent: 'paragraphIndent',
+  paragraphSpacing: 'dimension',
+  paragraphIndent: 'dimension',
   textCase: 'textCase',
   textDecoration: 'textDecoration',
-} as const satisfies Record<keyof TypographyParts, TokenType>;
+} as const satisfies Record<keyof TypographyParts, TokenSourceGrammar>;
 
 export const STROKE_PART_TYPES = {
   color: 'color',
   width: 'strokeWidth',
-  style: 'string',
-} as const satisfies Record<keyof StrokeParts, TokenType>;
+  style: 'keyword',
+} as const satisfies Record<keyof StrokeParts, TokenSourceGrammar>;
 
 export const BOX_SHADOW_PART_TYPES = {
   color: 'color',
@@ -24,5 +25,5 @@ export const BOX_SHADOW_PART_TYPES = {
   y: 'dimension',
   blur: 'dimension',
   spread: 'dimension',
-  blendMode: 'string',
-} as const satisfies Record<keyof Omit<ShadowPart, 'type'>, TokenType>;
+  blendMode: 'keyword',
+} as const satisfies Record<keyof Omit<ShadowPart, 'type'>, TokenSourceGrammar>;

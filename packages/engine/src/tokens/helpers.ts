@@ -54,6 +54,5 @@ export const DIMENSION_SUBTYPES = [
   'dimension',
   'sizing', 'spacing',
   'borderRadius', 'strokeWidth',
-  'fontSize', 'lineHeight', 'letterSpacing',
-  'paragraphSpacing', 'paragraphIndent',
+  'fontSize', 'letterSpacing',
 ] as const;

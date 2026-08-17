@@ -105,31 +105,6 @@ describe('compatibleTargetsForToken — Phase 3 expansions', () => {
       expect(targets.map(({ field }) => field)).toEqual(expectedFields);
     },
   );
-  // 3.1
-  it('boolean → appearance-visibility', () => {
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    expect(compatibleTargetsForToken(rect, 'boolean')).toEqual([
-      { kind: 'appearance-visibility' },
-    ]);
-  });
-
-  it('boolean → appearance-visibility on any node type', () => {
-    const text = createNode('text', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    expect(compatibleTargetsForToken(text, 'boolean')).toEqual([
-      { kind: 'appearance-visibility' },
-    ]);
-    expect(compatibleTargetsForToken(frame, 'boolean')).toEqual([
-      { kind: 'appearance-visibility' },
-    ]);
-  });
-
   // 3.2
   it('borderRadius → all + 4 corners on rect with cornerRadius', () => {
     const rect = createNode('rect', {
@@ -187,23 +162,6 @@ describe('compatibleTargetsForToken — Phase 3 expansions', () => {
       { kind: 'transform', field: 'x' },
       { kind: 'transform', field: 'y' },
     ]);
-  });
-
-  // 3.4
-  it('string → text.content on text node', () => {
-    const text = createNode('text', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    expect(compatibleTargetsForToken(text, 'string')).toEqual([
-      { kind: 'text', field: 'content' },
-    ]);
-  });
-
-  it('string → empty on non-text node', () => {
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    expect(compatibleTargetsForToken(rect, 'string')).toEqual([]);
   });
 
   // 3.5

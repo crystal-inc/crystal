@@ -147,7 +147,7 @@ describe('advanced Token manager — the shared registry catalog', () => {
       .map((name) => name.replace(/^Add /, '').replace(/ token$/, ''));
 
     expect(labels).toEqual(REGISTRY_LABELS);
-    expect(REGISTRY_LABELS).toHaveLength(24);
+    expect(REGISTRY_LABELS).toHaveLength(17);
   });
 
   it('offers no scope selection in the create form', async () => {

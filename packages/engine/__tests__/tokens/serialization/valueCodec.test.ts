@@ -22,7 +22,6 @@ describe('serializeTokenValue', () => {
     ['color → hex', { type: 'color', source: '#ff0000' }, 'color', '#ff0000'],
     ['color keeps alpha', { type: 'color', source: '#0000ff80' }, 'color', '#0000ff80'],
     ['dimension → number', { type: 'dimension', source: '16' }, 'dimension', 16],
-    ['boolean → boolean', { type: 'boolean', source: 'true' }, 'boolean', true],
     ['fontFamily → string', { type: 'fontFamily', source: 'Inter' }, 'fontFamily', 'Inter'],
     ['reference stays a reference', { type: 'color', source: '{color.blue.500}' }, 'color', '{color.blue.500}'],
     ['expression stays verbatim', { type: 'dimension', source: '{spacing.base} * 2' }, 'dimension', '{spacing.base} * 2'],
@@ -36,7 +35,6 @@ describe('parseTokenValue', () => {
     ['hex → color', '#ff0000', 'color', '#ff0000'],
     ['hex8 → color', '#0000ff80', 'color', '#0000ff80'],
     ['number → dimension source string', 16, 'dimension', '16'],
-    ['boolean → boolean source string', true, 'boolean', 'true'],
     ['string → fontFamily', 'Inter', 'fontFamily', 'Inter'],
     ['reference → reference source', '{color.blue.500}', 'color', '{color.blue.500}'],
     ['expression → expression source', '{spacing.base} * 2', 'dimension', '{spacing.base} * 2'],
@@ -66,7 +64,6 @@ describe('internalToDtcgType', () => {
    */
   it.each([
     ['fontSize', 'fontSizes'],
-    ['lineHeight', 'lineHeights'],
     ['fontFamily', 'fontFamilies'],
     ['fontWeight', 'fontWeights'],
   ] as const)('emits %s as %s', (internal, dtcg) => {

@@ -48,6 +48,5 @@ export const DIMENSION_CASES: readonly DimensionCase[] = [
 export const DIMENSION_FAMILY: readonly TokenType[] = [
   'dimension', 'sizing', 'spacing',
   'borderRadius', 'strokeWidth',
-  'fontSize', 'lineHeight', 'letterSpacing',
-  'paragraphSpacing', 'paragraphIndent',
+  'fontSize', 'letterSpacing',
 ];

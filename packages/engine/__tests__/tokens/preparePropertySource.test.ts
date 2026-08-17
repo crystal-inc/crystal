@@ -67,10 +67,7 @@ const NUMERIC_TYPES = [
   'borderRadius',
   'strokeWidth',
   'fontSize',
-  'lineHeight',
   'letterSpacing',
-  'paragraphSpacing',
-  'paragraphIndent',
   'fontWeight',
 ] as const satisfies readonly TokenType[];
 
@@ -175,20 +172,6 @@ describe('remaining atomic Property source contracts', () => {
     });
 
   it.each([
-    [
-      'boolean',
-      { kind: 'appearance-visibility' },
-      'enabled',
-      { type: 'boolean', source: 'true' },
-      true,
-    ],
-    [
-      'string',
-      { kind: 'text', field: 'content' },
-      'copy',
-      { type: 'string', source: 'Hello tokens' },
-      'Hello tokens',
-    ],
     [
       'fontFamily',
       { kind: 'text', field: 'fontFamily' },

@@ -50,10 +50,6 @@ export type TokenAuthoringSchema =
       readonly functions: readonly TokenAuthoringFunction[];
     }
   | {
-      readonly kind: 'toggle';
-      readonly functions: readonly TokenAuthoringFunction[];
-    }
-  | {
       readonly kind: 'text';
       readonly functions: readonly TokenAuthoringFunction[];
     }
@@ -76,9 +72,20 @@ export interface TokenAtomicValueSchema {
   >;
 }
 
+/**
+ * One part of a composite Token type.
+ *
+ * A part is not the same thing as a Token type. When `type` is present the
+ * part is authored exactly as a standalone Token of that type would be, and a
+ * `{reference}` to such a Token is accepted. When `type` is ABSENT the part is
+ * an enumerated KEYWORD that only ever exists inside this composite — Shadow's
+ * `type` and `blendMode`, Stroke's `style` — so it has no registry entry of its
+ * own, is authored as a select, and cannot be pointed at a Token. `options` is
+ * then required, and the registry compiler rejects a keyword part without it.
+ */
 export interface TokenCompositeField {
   readonly key: string;
-  readonly type: TokenType;
+  readonly type?: TokenType;
   readonly required: boolean;
   readonly options?: readonly string[];
 }

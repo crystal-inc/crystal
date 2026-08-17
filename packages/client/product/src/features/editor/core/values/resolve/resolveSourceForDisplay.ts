@@ -3,7 +3,7 @@ import {
   hasParts,
   hasSource,
   type TokenValue,
-  type TokenType,
+  type TokenSourceGrammar,
   type TokenResolutionContextInput,
 } from '@repo/engine/tokens';
 import { formatResolved, hasRefOrExpression } from './format';
@@ -37,14 +37,18 @@ export function resolveToDisplay(
 /** Resolve raw text (with potential {refs}) for preview hints. Returns null if no resolution needed. */
 export function resolveRawTextToDisplay(
   text: string,
-  tokenType: TokenType,
+  tokenType: TokenSourceGrammar,
   context: TokenResolutionContextInput,
 ): ResolveResult | null {
   if (!hasRefOrExpression(text)) return null;
 
   // Build a synthetic value for the text and attempt resolution
   const syntheticValue = { type: tokenType, source: text } as TokenValue;
-  const result = resolveTokenValue(syntheticValue, tokenType, context);
+  const result = resolveTokenValue(
+    syntheticValue,
+    syntheticValue.type,
+    context,
+  );
   if (result.kind !== 'Resolved') return { text: 'unresolved', error: true };
 
   return { text: formatResolved(result.value), error: false };

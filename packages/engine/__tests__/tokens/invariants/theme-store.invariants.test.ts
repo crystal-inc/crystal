@@ -134,8 +134,8 @@ it.prop([fc.boolean()])('Theme selection order never replaces Token Set cascade 
     setId: 'late',
     path: 'same.path',
     name: 'same.path',
-    type: 'string',
-    value: { type: 'string', source: 'late' },
+    type: 'fontFamily',
+    value: { type: 'fontFamily', source: 'late' },
   });
   const themes = new ThemeStore(tokens);
   for (const groupId of ['a', 'b']) {
@@ -155,6 +155,6 @@ it.prop([fc.boolean()])('Theme selection order never replaces Token Set cascade 
 
   expect(tokens.getFlatContext().get('same.path')).toMatchObject({
     id: lateId,
-    type: 'string',
+    type: 'fontFamily',
   });
 });

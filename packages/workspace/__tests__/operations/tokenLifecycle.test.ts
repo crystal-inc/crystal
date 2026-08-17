@@ -126,8 +126,8 @@ describe('Token lifecycle', () => {
       path: 'retry.path',
       token: {
         name: 'retry.path',
-        type: 'string' as const,
-        value: { type: 'string' as const, source: 'stable' },
+        type: 'fontFamily' as const,
+        value: { type: 'fontFamily' as const, source: 'stable' },
       },
     };
 

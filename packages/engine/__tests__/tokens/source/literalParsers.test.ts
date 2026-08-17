@@ -47,9 +47,9 @@ describe('parseLiteral', () => {
     });
   });
 
-  describe('string', () => {
+  describe('keyword', () => {
     it('passes through', () => {
-      expect(parseLiteral('Hello world', 'string')).toEqual({
+      expect(parseLiteral('Hello world', 'keyword')).toEqual({
         type: 'string', value: 'Hello world',
       });
     });

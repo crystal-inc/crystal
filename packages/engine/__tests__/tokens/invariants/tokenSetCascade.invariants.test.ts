@@ -21,10 +21,10 @@ function freshStore() {
   );
 }
 
-function token(kind: 'number' | 'string', source: string): Token {
+function token(kind: 'number' | 'text', source: string): Token {
   return kind === 'number'
     ? { name: 'shared.path', type: 'number', value: { type: 'number', source } }
-    : { name: 'shared.path', type: 'string', value: { type: 'string', source } };
+    : { name: 'shared.path', type: 'fontFamily', value: { type: 'fontFamily', source } };
 }
 
 const statusArb = fc.constantFrom<TokenSetStatus>(
@@ -45,7 +45,7 @@ it.prop([
     for (const [index, id] of ids.entries()) {
       store.addSet({ id, name: id.toUpperCase(), tokens: {} });
       const tokenId = `token-${id}` as TokenId;
-      const kind = stringKinds[index] ? 'string' : 'number';
+      const kind = stringKinds[index] ? 'text' : 'number';
       expect(
         store.setToken(id, tokenId, {
           ...token(kind, String(index + 1)),
@@ -71,7 +71,7 @@ it.prop([
     const winnerStatus = statuses[winnerIndex]!;
     expect(flat).toMatchObject({
       id: `token-${winner}`,
-      type: stringKinds[winnerIndex] ? 'string' : 'number',
+      type: stringKinds[winnerIndex] ? 'fontFamily' : 'number',
     });
     expect(store.getEnabledPaths().has('shared.path')).toBe(
       winnerStatus === 'enabled',
@@ -122,7 +122,7 @@ it.prop([tokenPathArb])(
     ).toMatchObject({ ok: true });
     expect(
       store.setToken('right', rightId, {
-        ...token('string', 'same path, other type'),
+        ...token('text', 'same path, other type'),
         id: rightId,
         setId: 'right',
         path,
@@ -165,7 +165,7 @@ it.prop([tokenPathArb])(
     expect(store.getToken(rightId)).toMatchObject({
       setId: 'right',
       path,
-      type: 'string',
+      type: 'fontFamily',
     });
   },
 );

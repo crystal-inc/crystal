@@ -1,4 +1,5 @@
 import { parseSource } from './source/parseSource';
+import type { TokenSourceGrammar } from './source/literalParsers';
 import { evaluateExpression } from './resolution/expression';
 import {
   EXPRESSION_WHITELIST,
@@ -29,7 +30,7 @@ type UntrustedTokenValueSchema =
       readonly cardinality: 'one' | 'one-or-many';
       readonly fields: readonly {
         readonly key: string;
-        readonly type: string;
+        readonly type?: string;
         readonly required: boolean;
         readonly options?: readonly string[];
       }[];
@@ -68,13 +69,7 @@ function fail(type: string, detail: string): never {
 }
 
 export function isEmptyTokenSource(type: string, source: string): boolean {
-  return (
-    source.length === 0 &&
-    (type === 'string' ||
-      type === 'fontFamily' ||
-      type === 'asset' ||
-      type === 'other')
-  );
+  return source.length === 0 && type === 'fontFamily';
 }
 
 function validateAuthoredSource(
@@ -83,7 +78,7 @@ function validateAuthoredSource(
   authoring: TokenAuthoringSchema,
 ): boolean {
   if (isEmptyTokenSource(type, source)) return true;
-  const parsed = parseSource(source, type as TokenType);
+  const parsed = parseSource(source, type as TokenSourceGrammar);
   if (parsed.kind === 'invalid') return false;
   if (parsed.kind === 'reference') {
     return authoring.functions.includes('reference');
@@ -116,12 +111,50 @@ function validateAuthoredSource(
   return true;
 }
 
+/**
+ * The authoring schema of one composite part.
+ *
+ * A part naming a Token type is authored exactly as that Token is. A KEYWORD
+ * part — one with no Token type of its own — is a select over its own
+ * `options` and accepts no functions at all, because there is no Token type a
+ * reference could legally point at.
+ */
+export function compositeFieldAuthoring(
+  field: { readonly type?: string; readonly options?: readonly string[] },
+  definitions: ReadonlyMap<string, TokenRegistryDefinition>,
+): TokenAuthoringSchema | null {
+  if (field.type === undefined) {
+    return { kind: 'select', options: field.options ?? [], functions: [] };
+  }
+  return definitions.get(field.type)?.authoring ?? null;
+}
+
+/**
+ * The resolved kind one composite part produces. A keyword part is always a
+ * string; anything else takes its Token type's kind.
+ */
+export function compositeFieldResolvedKind(
+  field: { readonly type?: string },
+  definitions: ReadonlyMap<string, TokenRegistryDefinition>,
+): TokenResolvedKind | null {
+  if (field.type === undefined) return 'string';
+  const definition = definitions.get(field.type);
+  return definition ? definition.value.resolvedKind : null;
+}
+
+/** The literal grammar that reads a composite part's authored source. */
+export function compositeFieldGrammar(field: {
+  readonly type?: string;
+}): string {
+  return field.type ?? 'keyword';
+}
+
 function matchesOptions(
   source: string,
   options: readonly string[] | undefined,
 ): boolean {
   if (!options) return true;
-  const parsed = parseSource(source, 'string');
+  const parsed = parseSource(source, 'keyword');
   return (
     parsed.kind === 'reference' ||
     parsed.kind === 'expression' ||
@@ -155,14 +188,14 @@ function validateCompositeParts(
         if (field.required) return false;
         continue;
       }
-      const fieldDefinition = definitions.get(field.type);
+      const fieldAuthoring = compositeFieldAuthoring(field, definitions);
       if (
-        !fieldDefinition ||
+        !fieldAuthoring ||
         typeof source !== 'string' ||
         !validateAuthoredSource(
-          field.type,
+          compositeFieldGrammar(field),
           source,
-          fieldDefinition.authoring,
+          fieldAuthoring,
         ) ||
         !matchesOptions(source, field.options)
       )
@@ -235,7 +268,7 @@ export function tokenValueSourceExpectations(
       for (const field of definition.value.fields) {
         const fieldSource = (part as Record<string, unknown>)[field.key];
         if (typeof fieldSource === 'string') {
-          expectations.push([fieldSource, field.type]);
+          expectations.push([fieldSource, compositeFieldGrammar(field)]);
         }
       }
     }
@@ -245,7 +278,7 @@ export function tokenValueSourceExpectations(
 
 function contextFreeSourceResolves(type: string, source: string): boolean {
   if (isEmptyTokenSource(type, source)) return true;
-  const parsed = parseSource(source, type as TokenType);
+  const parsed = parseSource(source, type as TokenSourceGrammar);
   if (parsed.kind === 'literal') return true;
   if (parsed.kind !== 'expression') return false;
   return evaluateExpression(parsed.expr, () => undefined) !== undefined;
@@ -335,7 +368,7 @@ function validateCompositeProjection(
 
   for (const [key, projection] of projectedFields) {
     const field = registeredFields.get(key)!;
-    const fieldDefinition = byType.get(field.type)!;
+    const fieldResolvedKind = compositeFieldResolvedKind(field, byType);
     const legContract = (
       TOKEN_PROPERTY_CONTRACTS as Readonly<
         Record<string, TokenPropertyContractDefinition>
@@ -344,7 +377,7 @@ function validateCompositeProjection(
     if (
       !legContract?.source ||
       legContract.source.kind === 'composite' ||
-      legContract.resolvedKind !== definitionResolvedKind(fieldDefinition)
+      legContract.resolvedKind !== fieldResolvedKind
     ) {
       fail(
         definition.type,
@@ -410,7 +443,14 @@ export function compileTokenTypeRegistry(
         if (fieldKeys.has(field.key))
           fail(definition.type, `duplicate composite field '${field.key}'`);
         fieldKeys.add(field.key);
-        if (!byType.has(field.type)) {
+        if (field.type === undefined) {
+          if (!field.options || field.options.length === 0) {
+            fail(
+              definition.type,
+              `composite field '${field.key}' is a keyword part and must enumerate its options`,
+            );
+          }
+        } else if (!byType.has(field.type)) {
           fail(
             definition.type,
             `composite field '${field.key}' references missing Token type '${field.type}'`,

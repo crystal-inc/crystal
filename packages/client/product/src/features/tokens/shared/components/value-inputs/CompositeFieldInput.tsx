@@ -114,19 +114,6 @@ function renderControl({
     case 'color':
       return <ColorFieldInput id={id} source={source} onChange={onChange} />;
 
-    case 'toggle':
-      return (
-        <input
-          id={id}
-          type='checkbox'
-          className='accent-[var(--foreground)]'
-          checked={source === 'true'}
-          onChange={(event) =>
-            onChange(event.target.checked ? 'true' : 'false')
-          }
-        />
-      );
-
     case 'number':
       return (
         <TokenInput

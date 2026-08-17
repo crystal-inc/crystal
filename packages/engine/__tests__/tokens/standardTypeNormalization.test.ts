@@ -4,6 +4,7 @@ import {
   applyPreparedTokenStoreImport,
   prepareStandardTokenStoreImport,
   serializeTokenStoreToStandard,
+  TOKEN_DOMAIN,
   type StandardTokenEntry,
   type StandardTokenTree,
 } from '@repo/engine/tokens';
@@ -53,7 +54,8 @@ function entryAt(
   let current: StandardTokenTree | StandardTokenEntry = tree;
   for (const segment of path.split('.')) {
     if (isEntry(current)) throw new Error(`Entry before '${segment}'`);
-    const next = current[segment];
+    const next: StandardTokenTree | StandardTokenEntry | undefined =
+      current[segment];
     if (!next) throw new Error(`Missing '${path}'`);
     current = next;
   }
@@ -137,6 +139,65 @@ describe('renamed Token types', () => {
       ['elevation.card', 'shadow'],
       ['outline.hairline', 'stroke'],
       ['stroke.width', 'strokeWidth'],
+    ]);
+  });
+});
+
+describe('the Token type catalog', () => {
+  const RETIRED = [
+    'boolean',
+    'string',
+    'lineHeight',
+    'paragraphSpacing',
+    'paragraphIndent',
+    'asset',
+    'other',
+  ] as const;
+
+  it('carries exactly the seventeen types the product models', () => {
+    expect(TOKEN_DOMAIN.types.map(({ type }) => type)).toEqual([
+      'color',
+      'number',
+      'dimension',
+      'opacity',
+      'sizing',
+      'spacing',
+      'borderRadius',
+      'strokeWidth',
+      'fontSize',
+      'letterSpacing',
+      'fontFamily',
+      'fontWeight',
+      'textCase',
+      'textDecoration',
+      'typography',
+      'shadow',
+      'stroke',
+    ]);
+  });
+
+  it('no longer declares any of the seven retired types', () => {
+    const declared = new Set(TOKEN_DOMAIN.types.map(({ type }) => type));
+    expect(RETIRED.filter((type) => declared.has(type as never))).toEqual([]);
+  });
+
+  it('keeps line height, paragraph spacing and paragraph indent as Typography parts', () => {
+    const typography = TOKEN_DOMAIN.types.find(
+      ({ type }) => type === 'typography',
+    );
+    expect(typography?.value.kind).toBe('composite');
+    const fields =
+      typography?.value.kind === 'composite' ? typography.value.fields : [];
+    expect(fields.map(({ key }) => key)).toEqual([
+      'fontFamily',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+      'letterSpacing',
+      'paragraphSpacing',
+      'paragraphIndent',
+      'textCase',
+      'textDecoration',
     ]);
   });
 });

@@ -357,8 +357,8 @@ describe('native scene locked limit boundaries', () => {
           `token-${index}`,
           {
             name: `Token ${index}`,
-            type: 'string' as const,
-            value: { type: 'string' as const, source: 'value' },
+            type: 'fontFamily' as const,
+            value: { type: 'fontFamily' as const, source: 'value' },
           },
         ],
       ),

@@ -96,12 +96,6 @@ function valueFor(
       source: numericSource(seed, definition.authoring.units),
     } as TokenValue;
   }
-  if (definition.authoring.kind === 'toggle') {
-    return {
-      type: definition.type,
-      source: seed % 2 === 0 ? 'true' : 'false',
-    } as TokenValue;
-  }
   if (definition.authoring.kind === 'select') {
     return {
       type: definition.type,

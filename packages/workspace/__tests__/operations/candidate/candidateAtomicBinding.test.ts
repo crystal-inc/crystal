@@ -1,4 +1,3 @@
-import { readPlainText } from '@repo/engine/nodes';
 import { createNativeSceneResourceBundle } from '@repo/engine/serialization';
 import { describe, expect, it } from 'vitest';
 import {
@@ -21,8 +20,8 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
       try {
         const page = workspace.getPages()[0]!;
         const definition = {
-          name: 'copy', type: 'string' as const,
-          value: { type: 'string' as const, source: 'After' },
+          name: 'copy', type: 'fontFamily' as const,
+          value: { type: 'fontFamily' as const, source: 'After' },
         };
         workspace.tokenStore.addSet(tokenSetFromPaths('existing', 'Existing', { copy: definition }));
         workspace.tokenStore.setTokenSetStatus('existing', manualStatus);
@@ -48,7 +47,7 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
             } },
             { kind: 'setActiveTheme', themeGroupId: 'group', themeId: 'theme' },
             { kind: 'applyToken', nodeId: 'copy', binding: {
-              setId: 'existing', path: 'copy', target: { kind: 'text', field: 'content' },
+              setId: 'existing', path: 'copy', target: { kind: 'text', field: 'fontFamily' },
             } },
           ],
         });
@@ -75,7 +74,7 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           { kind: 'setTextContent', nodeId: 'copy', document: { paragraphs: [{ id: 'p-1', text: 'Before' }] } },
           { kind: 'createTokenSet', set: { id: 'set', name: 'Set' } },
           { kind: 'setToken', token: { setId: 'set', path: 'copy', definition: {
-            name: 'copy', type: 'string', value: { type: 'string', source: 'After' },
+            name: 'copy', type: 'fontFamily', value: { type: 'fontFamily', source: 'After' },
           } } },
           { kind: 'createThemeGroup', themeGroup: { id: 'group', name: 'Group' } },
           { kind: 'addTheme', themeGroupId: 'group', theme: {
@@ -84,7 +83,7 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           } },
           { kind: 'setActiveTheme', themeGroupId: 'group', themeId: 'theme' },
           { kind: 'applyToken', nodeId: 'copy', binding: {
-            setId: 'set', path: 'copy', target: { kind: 'text', field: 'content' },
+            setId: 'set', path: 'copy', target: { kind: 'text', field: 'fontFamily' },
           } },
         ],
       });
@@ -111,11 +110,11 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           { kind: 'setTextContent', nodeId: 'copy', document: { paragraphs: [{ id: 'p-1', text: 'Before' }] } },
           { kind: 'createTokenSet', set: { id: 'base', name: 'Base' } },
           { kind: 'setToken', token: { setId: 'base', path: 'base', definition: {
-            name: 'base', type: 'string', value: { type: 'string', source: 'After' },
+            name: 'base', type: 'fontFamily', value: { type: 'fontFamily', source: 'After' },
           } } },
           { kind: 'createTokenSet', set: { id: 'consumer', name: 'Consumer' } },
           { kind: 'setToken', token: { setId: 'consumer', path: 'copy', definition: {
-            name: 'copy', type: 'string', value: { type: 'string', source: '{base}' },
+            name: 'copy', type: 'fontFamily', value: { type: 'fontFamily', source: '{base}' },
           } } },
           { kind: 'createThemeGroup', themeGroup: { id: 'group', name: 'Group' } },
           { kind: 'addTheme', themeGroupId: 'group', theme: {
@@ -127,7 +126,7 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           } },
           { kind: 'setActiveTheme', themeGroupId: 'group', themeId: 'theme' },
           { kind: 'applyToken', nodeId: 'copy', binding: {
-            setId: 'consumer', path: 'copy', target: { kind: 'text', field: 'content' },
+            setId: 'consumer', path: 'copy', target: { kind: 'text', field: 'fontFamily' },
           } },
         ],
       });
@@ -153,7 +152,7 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           { kind: 'setTextContent', nodeId: 'copy', document: { paragraphs: [{ id: 'p-1', text: 'Before' }] } },
           { kind: 'createTokenSet', set: { id: 'set', name: 'Set' } },
           { kind: 'setToken', token: { setId: 'set', path: 'copy', definition: {
-            name: 'copy', type: 'string', value: { type: 'string', source: 'After' },
+            name: 'copy', type: 'fontFamily', value: { type: 'fontFamily', source: 'After' },
           } } },
           { kind: 'createThemeGroup', themeGroup: { id: 'group', name: 'Group' } },
           { kind: 'addTheme', themeGroupId: 'group', theme: {
@@ -166,7 +165,7 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           } },
           { kind: 'setActiveTheme', themeGroupId: 'group', themeId: 'enabled' },
           { kind: 'applyToken', nodeId: 'copy', binding: {
-            setId: 'set', path: 'copy', target: { kind: 'text', field: 'content' },
+            setId: 'set', path: 'copy', target: { kind: 'text', field: 'fontFamily' },
           } },
           { kind: 'setActiveTheme', themeGroupId: 'group', themeId: 'disabled' },
         ],
@@ -182,79 +181,4 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
     }
   });
 
-  it('applies owned String content and Boolean visibility with restorable source metadata', async () => {
-    const workspace = await WorkspaceTesting.open({
-      workspaceId: 'candidate-atomic-property-sources',
-    });
-    try {
-      const page = workspace.getPages()[0]!;
-      const result = await applyCandidateOperations({
-        workspace,
-        page,
-        resources: EMPTY_CONTEXT,
-        operations: [
-          { kind: 'insertNode', node: candidateNode('copy', 'text') },
-          {
-            kind: 'setTextContent',
-            nodeId: 'copy',
-            document: { paragraphs: [{ id: 'p-1', text: 'Before' }] },
-          },
-          { kind: 'createTokenSet', set: { id: 'atomic', name: 'Atomic' } },
-          {
-            kind: 'setToken',
-            token: {
-              setId: 'atomic',
-              path: 'copy.value',
-              definition: {
-                name: 'copy.value',
-                type: 'string',
-                value: { type: 'string', source: 'After' },
-              },
-            },
-          },
-          {
-            kind: 'setToken',
-            token: {
-              setId: 'atomic',
-              path: 'copy.visible',
-              definition: {
-                name: 'copy.visible',
-                type: 'boolean',
-                value: { type: 'boolean', source: 'false' },
-              },
-            },
-          },
-          {
-            kind: 'applyToken',
-            nodeId: 'copy',
-            binding: {
-              setId: 'atomic',
-              path: 'copy.value',
-              target: { kind: 'text', field: 'content' },
-            },
-          },
-          {
-            kind: 'applyToken',
-            nodeId: 'copy',
-            binding: {
-              setId: 'atomic',
-              path: 'copy.visible',
-              target: { kind: 'appearance-visibility' },
-            },
-          },
-        ],
-      });
-
-      if (!result.ok) throw new Error(result.diagnostics[0]?.message);
-      const node = page.sceneGraph.getNode('copy')!;
-      expect(readPlainText(node.components.text?.doc)).toBe('After');
-      expect(node.components.appearance.visible).toBe(false);
-      expect(node.components.valueSources?.sources).toMatchObject({
-        'text:content': { source: '{copy.value}' },
-        'appearance-visibility': { source: '{copy.visible}' },
-      });
-    } finally {
-      await workspace.destroy();
-    }
-  });
 });

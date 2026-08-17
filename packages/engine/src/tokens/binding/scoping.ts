@@ -1,5 +1,6 @@
 import type { Token } from '../types';
 import type { BindingTarget } from './targets';
+import type { TokenSourceGrammar } from '../source/literalParsers';
 import { EXPECTED_TYPE_FOR_TEXT_FIELD } from './textFields';
 import { COMPILED_TOKEN_REGISTRY } from '../registry';
 import { propertyTargetForBindingTarget } from '../propertyContracts';
@@ -10,8 +11,16 @@ import type {
 } from '../../nodes/propertySchema/types';
 import { bindingTargetToPropertyTarget } from './targets';
 
-/** Returns the token type required for a given binding target */
-export function expectedTypeForTarget(target: BindingTarget): string {
+/**
+ * The literal grammar a binding target's authored source is read with.
+ *
+ * A GRAMMAR, not a Token type: `appearance.visible` reads booleans and
+ * Stroke's `style` reads a keyword, yet neither has a Token type any more, so
+ * a reference there has nothing to point at even though a literal still does.
+ */
+export function expectedTypeForTarget(
+  target: BindingTarget,
+): TokenSourceGrammar {
   switch (target.kind) {
     case 'transform':
       if (target.field === 'rotation') return 'number';
@@ -35,18 +44,18 @@ export function expectedTypeForTarget(target: BindingTarget): string {
     case 'stroke':
       if (target.field === 'paint') return 'color';
       if (target.field === 'width') return 'strokeWidth';
-      if (target.field === 'style') return 'string';
+      if (target.field === 'style') return 'keyword';
       return 'opacity';
     case 'effect':
       if (target.field === 'color') return 'color';
       if (target.field === 'type' || target.field === 'blendMode') {
-        return 'string';
+        return 'keyword';
       }
       return 'spacing';
     case 'cornerRadius':
       return 'borderRadius';
     case 'text':
-      return EXPECTED_TYPE_FOR_TEXT_FIELD[target.field];
+      return EXPECTED_TYPE_FOR_TEXT_FIELD[target.field] ?? 'keyword';
     case 'layout':
       return 'spacing';
     case 'borderSide':

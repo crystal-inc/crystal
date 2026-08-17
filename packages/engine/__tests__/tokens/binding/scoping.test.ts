@@ -58,9 +58,9 @@ describe('expectedTypeForTarget', () => {
       'fontFamily',
     );
   });
-  it('text content → string', () => {
+  it('text content → keyword', () => {
     expect(expectedTypeForTarget({ kind: 'text', field: 'content' })).toBe(
-      'string',
+      'keyword',
     );
   });
   it('text textCase → textCase', () => {
@@ -86,14 +86,14 @@ describe('canBindToken', () => {
       canBindToken(makeVar('color'), { kind: 'transform', field: 'width' }),
     ).toBe(false);
   });
-  it('allows boolean token to visibility', () => {
+  // Visibility and text content lost their Token types with `boolean` and
+  // `string`: a literal is still authorable there, but no Token can bind.
+  it('rejects every Token type on visibility', () => {
     expect(
-      canBindToken(makeVar('boolean'), { kind: 'appearance-visibility' }),
-    ).toBe(true);
-  });
-  it('rejects string token to visibility', () => {
+      canBindToken(makeVar('fontFamily'), { kind: 'appearance-visibility' }),
+    ).toBe(false);
     expect(
-      canBindToken(makeVar('string'), { kind: 'appearance-visibility' }),
+      canBindToken(makeVar('number'), { kind: 'appearance-visibility' }),
     ).toBe(false);
   });
 
@@ -213,10 +213,10 @@ describe('canBindToken', () => {
   });
 
   // Target without type restriction — always allows
-  it('string token can bind to text content', () => {
+  it('no Token type can bind to text content', () => {
     expect(
-      canBindToken(makeVar('string'), { kind: 'text', field: 'content' }),
-    ).toBe(true);
+      canBindToken(makeVar('fontFamily'), { kind: 'text', field: 'content' }),
+    ).toBe(false);
   });
 
   // General number is hierarchy-aware: binds to any numeric slot
@@ -307,17 +307,17 @@ describe('expectedTypeForTarget — dimension subtypes', () => {
     const t: BindingTarget = { kind: 'text', field: 'fontSize' };
     expect(expectedTypeForTarget(t)).toBe('fontSize');
   });
-  it('text.lineHeight → lineHeight', () => {
+  it('text.lineHeight → dimension', () => {
     const t: BindingTarget = { kind: 'text', field: 'lineHeight' };
-    expect(expectedTypeForTarget(t)).toBe('lineHeight');
+    expect(expectedTypeForTarget(t)).toBe('dimension');
   });
   it('text.letterSpacing → letterSpacing', () => {
     const t: BindingTarget = { kind: 'text', field: 'letterSpacing' };
     expect(expectedTypeForTarget(t)).toBe('letterSpacing');
   });
-  it('text.paragraphSpacing → paragraphSpacing', () => {
+  it('text.paragraphSpacing → dimension', () => {
     const t: BindingTarget = { kind: 'text', field: 'paragraphSpacing' };
-    expect(expectedTypeForTarget(t)).toBe('paragraphSpacing');
+    expect(expectedTypeForTarget(t)).toBe('dimension');
   });
   it('effect.radius → spacing', () => {
     const t: BindingTarget = {

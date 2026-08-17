@@ -65,7 +65,7 @@ function resolveCompositeTokenValueInternal(
   if (hasSource(compositeValue)) {
     // Composite-as-reference: the source is "{path}" or similar.
     // Resolve by looking up the referenced token.
-    const ast = parseSource(compositeValue.source, 'string');
+    const ast = parseSource(compositeValue.source, 'keyword');
     if (ast.kind !== 'reference') {
       return { kind: 'Invalid', reason: 'Composite source must be a single reference' };
     }
@@ -187,7 +187,7 @@ function resolveTypographyParts(
   const fontFamily = resolvePartAsStringOrArray(parts.fontFamily, ctx);
   const fontSize = resolvePartAsNumber(parts.fontSize, 'fontSize', ctx);
   const fontWeight = resolvePartAsNumberOrString(parts.fontWeight, 'fontWeight', ctx);
-  const lineHeight = resolvePartAsNumber(parts.lineHeight, 'lineHeight', ctx);
+  const lineHeight = resolvePartAsNumber(parts.lineHeight, 'dimension', ctx);
   const letterSpacing = resolvePartAsNumber(parts.letterSpacing, 'letterSpacing', ctx);
 
   if (fontFamily.kind !== 'Resolved') return fontFamily;
@@ -205,7 +205,7 @@ function resolveTypographyParts(
   };
 
   if (parts.paragraphSpacing !== undefined) {
-    const v = resolvePartAsNumber(parts.paragraphSpacing, 'paragraphSpacing', ctx);
+    const v = resolvePartAsNumber(parts.paragraphSpacing, 'dimension', ctx);
     if (v.kind !== 'Resolved') return v;
     result.paragraphSpacing = v.value;
   }
