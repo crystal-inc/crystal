@@ -53,6 +53,7 @@ import { nodeSelection, targetSelection } from '../../_sceneSelection';
 import type { RendererSceneSelection } from '../../../src/selection/projectSceneSelection';
 import {
   boxGesturePresence,
+  creationPresence,
   dragPresence,
   dragPresenceMany,
 } from '../../_gesturePresence';
@@ -612,6 +613,43 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
       expect(chrome.hover).not.toBeNull();
     },
   );
+
+  /**
+   * Drag creation is the OTHER gesture with a profile, and its profile now
+   * decides its corner knobs the same way a move's does — the producer reads
+   * `cornerRadius` off whichever profile is in force rather than naming the two
+   * gesture kinds itself. That behaviour predates this ticket and had no test;
+   * routing it through the profile is what makes one necessary, because a field
+   * nothing reads back is a field that can be flipped without anything noticing.
+   *
+   * Creation keeps its frame, its handles and its badge — only the knobs and the
+   * rotation control go.
+   */
+  it('keeps the creation frame and badge while still hiding its corner knobs', () => {
+    const { graph, id } = selectedRect();
+
+    const chrome = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          selectedIds: new Set([id]),
+          localPresence: creationPresence(id, {
+            x: 10,
+            y: 20,
+            width: 80,
+            height: 40,
+            rotation: 0,
+          }),
+        },
+      ),
+    ).build();
+
+    expect(chrome.selection).toHaveLength(1);
+    expect(chrome.selection[0]).toMatchObject({ showHandles: true });
+    expect(sizeBadges(chrome)).toHaveLength(1);
+    expect(chrome.cornerHandles).toEqual([]);
+  });
 
   /**
    * Both endings of a move go through the same door: the gesture releases its

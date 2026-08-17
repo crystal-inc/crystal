@@ -57,6 +57,25 @@ export function dragPresence(
 }
 
 /**
+ * A drag-creation sizing `nodeId` into the given box. Every transform field is
+ * the target PARENT-LOCAL value — creation's own row of the HYBRID TRANSFORM
+ * CONTRACT, and not the world pair a drag speaks.
+ */
+export function creationPresence(
+  nodeId: string,
+  transform: Partial<TransformComponent>,
+): GesturePresence {
+  return {
+    gestureId: 'test-gesture',
+    kind: 'creation',
+    nodeIds: [nodeId],
+    overrides: new Map([
+      [nodeId, { transform: transform as TransformComponent }],
+    ]),
+  };
+}
+
+/**
  * A box gesture (`resize` / `rotate` / `scale`) holding `nodeId` in the given
  * box. Its x/y are parent-local PLUS the committed parent offset and its
  * rotation is a world angle, so a ROOT node — which is what these suites use —
