@@ -17,6 +17,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  contourCornerBudgets,
   roundedCornerVertices,
   roundContourCorners,
 } from '../../src/geometry/cornerKernel';
@@ -571,6 +572,35 @@ describe('roundContourCorners — a corner never outgrows its share of an edge',
         expect(vertex.y).toBeLessThanOrEqual(55 + 1e-9);
       }
     }
+  });
+
+  it('publishes the same allocation it rounds with, so a caller can ask what a corner may have', () => {
+    // The allocation is not a private step of the rounding: a consumer that
+    // needs the effective radius rather than the contour — the renderer's
+    // rounded-rect clamp — asks for it here rather than restating the rule.
+    // Stadium, every corner over budget: the 40-tall edge splits evenly, so 20
+    // per corner even though the 100-long edge would allow 50.
+    expect(contourCornerBudgets(stadium, [1000, 1000, 1000, 1000])).toEqual([
+      20, 20, 20, 20,
+    ]);
+
+    // Both top corners over their share of a 100-long edge that binds before
+    // the 200-tall ones do: 30 and 90 split it 25 / 75.
+    const tall: Point[] = [P(0, 0), P(100, 0), P(100, 200), P(0, 200)];
+    expect(contourCornerBudgets(tall, [30, 90, 90, 30])).toEqual([25, 75, 75, 25]);
+
+    // A zero-radius corner claims nothing, so its neighbour may take the WHOLE
+    // edge they share — bounded only by the other edge each one sits on.
+    expect(contourCornerBudgets(stadium, [0, 1000, 1000, 0])).toEqual([
+      0, 20, 20, 0,
+    ]);
+
+    // And what it publishes is what the rounding uses: every corner's anchors
+    // sit exactly its budget back from the vertex when the radius exceeds it.
+    const budgets = contourCornerBudgets(stadium, [1000, 1000, 1000, 1000]);
+    const vertices = roundContourCorners(stadium, [1000, 1000, 1000, 1000], 0);
+    expect(vertices[0]!.y).toBeCloseTo(budgets[0]!, 9);
+    expect(vertices[1]!.x).toBeCloseTo(budgets[0]!, 9);
   });
 
   it('keeps a zero-radius corner sharp and hands the whole edge to its neighbour', () => {
