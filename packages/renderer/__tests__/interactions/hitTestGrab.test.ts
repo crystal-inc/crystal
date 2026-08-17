@@ -18,11 +18,8 @@ import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import { hitTestGrab } from '../../src/interactions/helpers/hitTestGrab';
 import { hoverContourVertices } from '../../src/render-core/chrome/hoverContour';
 import { collectHoverChrome } from '../../src/render-core/chrome/collectHoverChrome';
-import {
-  liveGestureCandidates,
-  presenceSceneGraph,
-} from '../../src/rendering/helpers/presenceSceneGraph';
-import type { GesturePresence } from '../../src/core/PresenceProvider';
+import { drawnScene } from '../../src/rendering/helpers/presenceSceneGraph';
+import { dragPresence } from '../_gesturePresence';
 import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../src/config';
 
 function setup() {
@@ -362,24 +359,7 @@ describe('hitTestGrab — a node that draws no contour keeps its box', () => {
     const spatialIndex = new SpatialIndex();
     reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
 
-    const presence: GesturePresence = {
-      gestureId: 'g',
-      kind: 'drag',
-      nodeIds: ['t'],
-      // Drag transport: x/y are true WORLD positions.
-      overrides: new Map([
-        [
-          't',
-          {
-            transform: {
-              ...graph.getNode('t')!.components.transform,
-              x: 500,
-              y: 100,
-            },
-          },
-        ],
-      ]),
-    };
+    const presence = dragPresence(graph, 't', 500, 100);
     const wtc = new WorldTransformCache();
 
     // What hover traces — the production collector, not a re-derivation of it.
@@ -397,17 +377,16 @@ describe('hitTestGrab — a node that draws no contour keeps its box', () => {
     }
 
     // What a click takes: the very same corners.
-    const live = presenceSceneGraph(graph, wtc, presence);
-    const moved = liveGestureCandidates(live, presence);
+    const { graph: live, unindexed } = drawnScene(graph, wtc, presence);
     for (const [x, y] of heldCorners) {
       expect(
-        hitTestGrab(live, { x, y }, vp1, spatialIndex, none, undefined, moved),
+        hitTestGrab(live, { x, y }, vp1, spatialIndex, none, undefined, unindexed),
       ).toBe('t');
     }
     // And the place it was committed, where nothing is drawn any more.
     for (const [x, y] of drawnCorners) {
       expect(
-        hitTestGrab(live, { x, y }, vp1, spatialIndex, none, undefined, moved),
+        hitTestGrab(live, { x, y }, vp1, spatialIndex, none, undefined, unindexed),
       ).toBeNull();
     }
   });

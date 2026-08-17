@@ -9,8 +9,6 @@
  * `resolveEffectiveWorldAffine`, which is what the hover outline is placed by.
  */
 import { describe, it, expect } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { WorldTransformCache, nodeWorldAffine } from '@repo/engine/geometry';
 import type { GesturePresence } from '../../../src/core/PresenceProvider';
 import {
@@ -18,42 +16,11 @@ import {
   resolveEffectiveWorldAffine,
 } from '../../../src/core/effectiveTransform';
 import {
-  liveGestureCandidates,
+  drawnScene,
   presenceSceneGraph,
 } from '../../../src/rendering/helpers/presenceSceneGraph';
-
-/** A frame at (0,0) 200×200 holding a rect at local (50,50) 100×100. */
-function frameWithChild() {
-  const graph = createStandaloneSceneGraph();
-  graph.addNode({
-    ...createNode('frame', {
-      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-    }),
-    id: 'f',
-  });
-  graph.addNode(
-    {
-      ...createNode('rect', {
-        transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
-      }),
-      id: 'c',
-    },
-    'f',
-  );
-  return graph;
-}
-
-function dragPresence(
-  transform: Record<string, unknown>,
-  id = 'f',
-): GesturePresence {
-  return {
-    gestureId: 'g',
-    kind: 'drag',
-    nodeIds: [id],
-    overrides: new Map([[id, { transform: transform as never }]]),
-  };
-}
+import { dragPresence } from '../../_gesturePresence';
+import { frameWithChild } from './_drawnSceneFixture';
 
 describe('presenceSceneGraph', () => {
   it('is the input graph itself when nothing is in flight', () => {
@@ -81,12 +48,7 @@ describe('presenceSceneGraph', () => {
     const live = presenceSceneGraph(
       graph,
       new WorldTransformCache(),
-      // Drag transport: x/y are true WORLD positions.
-      dragPresence({
-        ...graph.getNode('f')!.components.transform,
-        x: 300,
-        y: 40,
-      }),
+      dragPresence(graph, 'f', 300, 40),
     );
 
     // A root's parent-local box IS its world box.
@@ -108,11 +70,7 @@ describe('presenceSceneGraph', () => {
     const live = presenceSceneGraph(
       graph,
       new WorldTransformCache(),
-      dragPresence({
-        ...graph.getNode('f')!.components.transform,
-        x: 300,
-        y: 40,
-      }),
+      dragPresence(graph, 'f', 300, 40),
     );
 
     // Its own box is unchanged — it moves because its PARENT does.
@@ -134,11 +92,7 @@ describe('presenceSceneGraph', () => {
   it('places a node exactly where the hover outline places it', () => {
     const graph = frameWithChild();
     const wtc = new WorldTransformCache();
-    const presence = dragPresence({
-      ...graph.getNode('f')!.components.transform,
-      x: 313.5,
-      y: -47.25,
-    });
+    const presence = dragPresence(graph, 'f', 313.5, -47.25);
     const live = presenceSceneGraph(graph, wtc, presence);
 
     for (const id of ['f', 'c']) {
@@ -157,11 +111,7 @@ describe('presenceSceneGraph', () => {
     const live = presenceSceneGraph(
       graph,
       new WorldTransformCache(),
-      dragPresence({
-        ...graph.getNode('f')!.components.transform,
-        x: 300,
-        y: 40,
-      }),
+      dragPresence(graph, 'f', 300, 40),
     );
 
     expect(live.getRootIds()).toEqual(graph.getRootIds());
@@ -169,51 +119,34 @@ describe('presenceSceneGraph', () => {
     expect(live.getDescendants('f').map((n) => n.id)).toEqual(['c']);
     expect(live.getParent('c')!.id).toBe('f');
     expect(live.getAncestors('c').map((n) => n.id)).toEqual(['f']);
+    expect([...live.getAllNodes().keys()].sort()).toEqual(['c', 'f']);
   });
 });
 
-describe('liveGestureCandidates', () => {
-  /** A drag that carries the frame — and its child — to 300, 40. */
-  function draggedFrame() {
+describe('drawnScene', () => {
+  it('hands back the committed graph and no search when nothing is in flight', () => {
     const graph = frameWithChild();
-    const presence = dragPresence({
-      ...graph.getNode('f')!.components.transform,
-      x: 300,
-      y: 40,
-    });
-    const live = presenceSceneGraph(graph, new WorldTransformCache(), presence);
-    return { live, presence };
-  }
+    const scene = drawnScene(graph, new WorldTransformCache(), null);
 
-  it('is absent with nothing in flight, so an idle canvas takes no branch', () => {
-    expect(
-      liveGestureCandidates(frameWithChild(), null),
-    ).toBeUndefined();
+    expect(scene.graph).toBe(graph);
+    expect(scene.unindexed).toBeUndefined();
   });
 
-  it('names the overridden node AND the subtree it carries, where they are drawn', () => {
-    const { live, presence } = draggedFrame();
-    const search = liveGestureCandidates(live, presence)!;
-
-    // The child is drawn over 350..450 × 90..190; the frame over 300..500 × 40..240.
-    expect(new Set(search({ x: 400, y: 140, width: 1, height: 1 }))).toEqual(
-      new Set(['f', 'c']),
+  /**
+   * The pair has to describe ONE gesture frame: a graph projected from one and
+   * a candidate set built from another is the two-pictures fault in miniature.
+   */
+  it('builds its graph and its search from the same gesture', () => {
+    const graph = frameWithChild();
+    const { graph: live, unindexed } = drawnScene(
+      graph,
+      new WorldTransformCache(),
+      dragPresence(graph, 'f', 300, 40),
     );
-    // Inside the frame but clear of the child.
-    expect(search({ x: 320, y: 60, width: 1, height: 1 })).toEqual(['f']);
-  });
 
-  it('says nothing about the place they were committed', () => {
-    const { live, presence } = draggedFrame();
-    const search = liveGestureCandidates(live, presence)!;
-
-    expect(search({ x: 100, y: 100, width: 1, height: 1 })).toEqual([]);
-  });
-
-  it('skips an id the graph no longer knows about', () => {
-    const graph = frameWithChild();
-    expect(
-      liveGestureCandidates(graph, dragPresence({ x: 1, y: 1 }, 'gone')),
-    ).toBeUndefined();
+    // The frame is drawn over 300..500 × 40..240 in both halves of the answer.
+    expect(nodeWorldAffine(live, 'f').tx).toBeCloseTo(300, 9);
+    expect(unindexed!({ x: 320, y: 60, width: 1, height: 1 })).toEqual(['f']);
+    expect(unindexed!({ x: 20, y: 60, width: 1, height: 1 })).toEqual([]);
   });
 });

@@ -42,6 +42,7 @@ import type { FlatChromeState } from '../../../src/render-core/chrome/encodeChro
 import { ChromeProducer } from '../../../src/render-core/chrome/ChromeProducer';
 import { contourAnchors } from './_chromeContour';
 import { nodeSelection } from '../../_sceneSelection';
+import { dragPresence } from '../../_gesturePresence';
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
   CONTAINER_LABEL_COLOR_LIGHT,
@@ -332,23 +333,7 @@ describe('ChromeProducer — hover outline over a selected element', () => {
         {
           graph,
           hoveredId: instance.id,
-          localPresence: {
-            gestureId: 'g',
-            kind: 'drag',
-            nodeIds: [instance.id],
-            overrides: new Map([
-              [
-                instance.id,
-                {
-                  transform: {
-                    ...instance.components.transform,
-                    x: 210,
-                    y: 120,
-                  },
-                },
-              ],
-            ]),
-          },
+          localPresence: dragPresence(graph, instance.id, 210, 120),
         },
       ),
     ).build();

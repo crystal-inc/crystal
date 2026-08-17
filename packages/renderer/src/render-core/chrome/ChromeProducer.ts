@@ -325,17 +325,27 @@ export class ChromeProducer {
         : null;
 
     const hoveredTarget = sceneSelection.hoveredTarget;
-    // Resolved against the scene as DRAWN. The plain path below has always read
-    // presence, and the pointer that produced this target reads it too, so the
-    // component families' outline has to be measured in the same picture or an
-    // instance would detach from the pointer exactly where a rectangle no
-    // longer does.
+    // The hovered target is resolved against the scene as DRAWN, which the
+    // selected ones deliberately are not.
+    //
+    // Hover is the one target the POINTER chose, and the pointer chose it from
+    // the drawn scene; the plain outline path below has always read presence
+    // too. Resolving it here from the committed document would leave an
+    // instance's outline behind at the place it was last committed — exactly
+    // the detachment a rectangle no longer suffers, kept alive for the one kind
+    // of element that reaches the outline through a second collector.
+    //
+    // Selection chrome keeps `sceneRead` because a selection is not chosen by
+    // where the pointer is, and the concrete path already reads presence
+    // through `collectSelectionChrome`. Bringing the resolved-target selection
+    // and corner handles onto the live picture is its own change with its own
+    // measurements, not a side effect of this one.
+    const hoverSceneRead = {
+      ...sceneRead,
+      graph: presenceSceneGraph(resolvedGraph, wtc, local),
+    };
     const resolvedHover = hoveredTarget
-      ? resolveSceneTarget({
-          ...sceneRead,
-          graph: presenceSceneGraph(resolvedGraph, wtc, local),
-          target: hoveredTarget,
-        })
+      ? resolveSceneTarget({ ...hoverSceneRead, target: hoveredTarget })
       : undefined;
     const resolvedHoverUsesComponentGeometry =
       resolvedHover !== undefined &&
