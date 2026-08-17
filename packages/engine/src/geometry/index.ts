@@ -106,7 +106,7 @@ export {
 export {
   roundedCornerVertices,
   roundContourCorners,
-  contourCornerBudgets,
+  contourCornerRadii,
   cornerSetbackDemand,
   type CornerSpec,
 } from './cornerKernel';

@@ -55,7 +55,7 @@ use skia_safe::{
 };
 
 use crate::render::arrows::draw_polyline_arrowheads;
-use crate::render::geometry::{bezier_path, clamp_radii, rrect_with_radii, silhouette};
+use crate::render::geometry::{bezier_path, budgeted_corner_radii, rrect_with_radii, silhouette};
 use crate::render::paints::{apply_user_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::{ArrowheadKind, BlendMode, StrokeCap, StrokePosition};
@@ -301,7 +301,7 @@ fn rect_family_rings(shape: &Shape, eff: &EffectiveLocal, width: f32) -> Option<
     if !rect_family || shape.corner_smoothing > 0.0 {
         return None;
     }
-    let radii = clamp_radii(eff.w, eff.h, eff.corner_radius);
+    let radii = budgeted_corner_radii(eff.w, eff.h, eff.corner_radius);
     let inner = rrect_with_radii(Rect::from_wh(eff.w, eff.h), radii);
     let outer_radii = radii.map(|r| if r > 0.0 { r + width } else { 0.0 });
     let outer = rrect_with_radii(

@@ -22,7 +22,6 @@
  *   UPDATE_FIXTURES=1  -> write the deterministic committed corpus.
  *   default            -> fail when the committed corpus is missing or drifts.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,8 +29,21 @@ import { describe, expect, it } from 'vitest';
 import { CORNER_KEYS, perCornerValue } from '@repo/shared';
 import { createNode } from '../../src/nodes/factory';
 import { nodeToSubPaths } from '../../src/paths/geometry';
-import { contourCornerBudgets } from '../../src/geometry/cornerKernel';
-import type { PathVertex, SubPath } from '../../src/nodes/types';
+import { contourCornerRadii } from '../../src/geometry/cornerKernel';
+import type { SubPath } from '../../src/nodes/types';
+import {
+  asymmetricVertex as asymmetric,
+  CORPUS_EPS_ABS,
+  CORPUS_EPS_REL,
+  expectClose,
+  expectVertexClose,
+  stableContour,
+  stableNumber,
+  stableVertex,
+  straightVertex as straight,
+  writeOrDriftCheck,
+  type ExpectedContour,
+} from './_cornerCorpus';
 
 type CornerTuple = readonly [number, number, number, number];
 
@@ -41,11 +53,6 @@ interface CorpusInput {
   /** `[topLeft, topRight, bottomRight, bottomLeft]` — the engine corner order. */
   radii: CornerTuple;
   smoothing: number;
-}
-
-interface ExpectedContour {
-  closed: true;
-  vertices: PathVertex[];
 }
 
 interface CorpusCase {
@@ -74,9 +81,6 @@ const FIXTURE_PATH = resolve(
   dirname(fileURLToPath(import.meta.url)),
   '../../../render-core/tests/fixtures/box_geometry_corpus.json',
 );
-const UPDATE = process.env.UPDATE_FIXTURES === '1';
-const EPS_ABS = 1e-4;
-const EPS_REL = 1e-5;
 /**
  * How far the model's corner may sit from the circular arc the renderer paints
  * for it when there is no smoothing. A cubic with handles `(4/3)·tan(θ/4)·r`
@@ -90,22 +94,9 @@ const ARC_EPS_ABS = 1e-4;
 
 const NOTE =
   'TS/Rust rectangle corner parity. The model is the oracle: every case comes from ' +
-  'nodeToSubPaths on a real rect node. effectiveRadii is what clamp_radii must return. ' +
+  'nodeToSubPaths on a real rect node. effectiveRadii is what budgeted_corner_radii must return. ' +
   'At smoothing > 0 the renderer paints this contour; at smoothing 0 it paints the true ' +
   'circular arc, and arcEpsRel bounds how far the model cubic may sit from it.';
-
-function straight(x: number, y: number): PathVertex {
-  return { x, y, handleIn: null, handleOut: null, vertexType: 'straight' };
-}
-
-function asymmetric(
-  x: number,
-  y: number,
-  handleIn: { x: number; y: number } | null,
-  handleOut: { x: number; y: number } | null,
-): PathVertex {
-  return { x, y, handleIn, handleOut, vertexType: 'asymmetric' };
-}
 
 /** The box's four corner points, clockwise from the top-left. */
 function boxRing(
@@ -155,40 +146,16 @@ function contourOf(input: CorpusInput): SubPath {
 }
 
 /**
- * The radius each corner actually gets: what it asked for, or its share of the
- * two edges it sits on, whichever is smaller. A rectangle's corners are right
- * angles, where a corner's setback along an edge IS its radius, so the kernel's
- * budget is already in the units an `RRect` wants.
+ * The radius each corner actually gets. Asked of the kernel rather than worked
+ * out here, because working it out here would be a second statement of the very
+ * rule the renderer is being pinned to.
  */
 function effectiveRadiiOf(input: CorpusInput): CornerTuple {
-  const budgets = contourCornerBudgets(boxRing(input.width, input.height), input.radii);
-  const effective = input.radii.map((radius, index) =>
-    stableNumber(Math.min(Math.max(0, radius), Math.max(0, budgets[index]!))),
-  );
+  const effective = contourCornerRadii(
+    boxRing(input.width, input.height),
+    input.radii,
+  ).map(stableNumber);
   return [effective[0]!, effective[1]!, effective[2]!, effective[3]!];
-}
-
-function stableNumber(value: number): number {
-  if (Object.is(value, -0)) return 0;
-  return Math.round(value * 1e9) / 1e9;
-}
-
-function stablePoint(point: { x: number; y: number }): { x: number; y: number } {
-  return { x: stableNumber(point.x), y: stableNumber(point.y) };
-}
-
-function stableVertex(vertex: PathVertex): PathVertex {
-  return {
-    x: stableNumber(vertex.x),
-    y: stableNumber(vertex.y),
-    handleIn: vertex.handleIn === null ? null : stablePoint(vertex.handleIn),
-    handleOut: vertex.handleOut === null ? null : stablePoint(vertex.handleOut),
-    vertexType: vertex.vertexType,
-  };
-}
-
-function stableContour(contour: SubPath): ExpectedContour {
-  return { closed: true, vertices: contour.vertices.map(stableVertex) };
 }
 
 function generatedCase(
@@ -412,8 +379,8 @@ function generateCorpus(): Corpus {
   const casesJson = JSON.stringify(cases);
   return {
     meta: {
-      epsAbs: EPS_ABS,
-      epsRel: EPS_REL,
+      epsAbs: CORPUS_EPS_ABS,
+      epsRel: CORPUS_EPS_REL,
       arcEpsAbs: ARC_EPS_ABS,
       arcEpsRel: ARC_EPS_REL,
       caseCount: cases.length,
@@ -422,31 +389,6 @@ function generateCorpus(): Corpus {
     },
     cases,
   };
-}
-
-function expectClose(actual: number, expected: number, label: string): void {
-  const tolerance = EPS_ABS + Math.abs(expected) * EPS_REL;
-  expect(Math.abs(actual - expected), label).toBeLessThanOrEqual(tolerance);
-}
-
-function expectVertexClose(
-  actual: PathVertex,
-  expected: PathVertex,
-  label: string,
-): void {
-  expectClose(actual.x, expected.x, `${label}.x`);
-  expectClose(actual.y, expected.y, `${label}.y`);
-  expect(actual.vertexType, `${label}.vertexType`).toBe(expected.vertexType);
-  for (const handle of ['handleIn', 'handleOut'] as const) {
-    const want = expected[handle];
-    if (want === null) {
-      expect(actual[handle], `${label}.${handle}`).toBeNull();
-      continue;
-    }
-    expect(actual[handle], `${label}.${handle}`).not.toBeNull();
-    expectClose(actual[handle]!.x, want.x, `${label}.${handle}.x`);
-    expectClose(actual[handle]!.y, want.y, `${label}.${handle}.y`);
-  }
 }
 
 describe('rectangle geometry TypeScript/Rust parity corpus', () => {
@@ -586,16 +528,6 @@ describe('rectangle geometry TypeScript/Rust parity corpus', () => {
   });
 
   it('writes or drift-checks the committed shared corpus', () => {
-    const json = JSON.stringify(corpus, null, 2);
-    if (UPDATE) {
-      mkdirSync(dirname(FIXTURE_PATH), { recursive: true });
-      writeFileSync(FIXTURE_PATH, `${json}\n`);
-      return;
-    }
-    expect(
-      existsSync(FIXTURE_PATH),
-      'missing box_geometry_corpus.json; regenerate with UPDATE_FIXTURES=1',
-    ).toBe(true);
-    expect(readFileSync(FIXTURE_PATH, 'utf8').trim()).toBe(json);
+    writeOrDriftCheck(FIXTURE_PATH, corpus);
   });
 });

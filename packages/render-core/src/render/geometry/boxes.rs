@@ -12,7 +12,7 @@ use skia_safe::{Path, PathBuilder, RRect, Rect, Vector};
 
 use crate::scene::paint_data::{FillRule, PathData, SubPath};
 
-use super::corner_kernel::{contour_corner_budgets, round_contour_corners};
+use super::corner_kernel::{contour_corner_radii, round_contour_corners};
 use super::paths::bezier_path;
 
 /// The box's four corner points, clockwise from the top-left — the ring the
@@ -22,13 +22,12 @@ fn box_ring(w: f64, h: f64) -> [(f64, f64); 4] {
     [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]
 }
 
-/// The radius each corner actually gets (corner order `[tl, tr, br, bl]`): what
-/// it asked for, or its share of the two edges it sits on, whichever is
-/// smaller. The share comes from the corner kernel's budget, so this is the
-/// model's own answer rather than a second policy — the two corners of an edge
-/// split it in PROPORTION to what they ask for, which lets a lone large radius
-/// beside a zero one take the whole edge, and cuts two greedy neighbours to
-/// their shares rather than each to half the edge.
+/// The radius each corner actually gets (corner order `[tl, tr, br, bl]`) —
+/// the box's ring put through the corner kernel, and nothing else. The answer
+/// is the model's: the two corners of an edge split it in PROPORTION to what
+/// they ask for, which lets a lone large radius beside a zero one take the
+/// whole edge, and cuts two greedy neighbours to their shares rather than each
+/// to half the edge.
 ///
 /// Every RRect-shaped consumer goes through here — the unsmoothed fill
 /// silhouette below, the outside-stroke ring (`render/strokes.rs`), the
@@ -37,25 +36,21 @@ fn box_ring(w: f64, h: f64) -> [(f64, f64); 4] {
 /// radii rather than a contour and all of them have to be the same rectangle.
 ///
 /// Radii come back non-negative and finite for ANY box: a box that cannot be
-/// measured (non-finite, or with an edge too short to tell from zero) budgets
+/// measured (non-finite, or with an edge too short to tell from zero) affords
 /// nothing and its corners stay sharp.
-pub fn clamp_radii(w: f32, h: f32, radii: [f32; 4]) -> [f32; 4] {
-    let requested = radii.map(|r| if r.is_finite() { f64::from(r.max(0.0)) } else { 0.0 });
-    let budgets = contour_corner_budgets(&box_ring(f64::from(w), f64::from(h)), &requested);
-    let mut effective = [0.0f32; 4];
-    for (index, slot) in effective.iter_mut().enumerate() {
-        let budget = if budgets[index].is_finite() {
-            budgets[index].max(0.0)
-        } else {
-            0.0
-        };
-        *slot = requested[index].min(budget) as f32;
-    }
-    effective
+pub fn budgeted_corner_radii(w: f32, h: f32, radii: [f32; 4]) -> [f32; 4] {
+    let requested = radii.map(f64::from);
+    let effective = contour_corner_radii(&box_ring(f64::from(w), f64::from(h)), &requested);
+    [
+        effective[0] as f32,
+        effective[1] as f32,
+        effective[2] as f32,
+        effective[3] as f32,
+    ]
 }
 
 /// Build the Skia `RRect` for `rect` with engine-order `[tl, tr, br, bl]`
-/// radii (callers pass ALREADY-budgeted radii — see `clamp_radii`).
+/// radii (callers pass ALREADY-budgeted radii — see `budgeted_corner_radii`).
 /// Single construction point shared by the fill silhouette and the stroke
 /// pass's outside-ring builder (`render/strokes.rs`), so the Skia corner-order
 /// mapping can't drift between the two.
@@ -91,7 +86,7 @@ pub fn rrect_with_radii(rect: Rect, radii: [f32; 4]) -> RRect {
 /// curves. `tests/box_geometry_parity.rs` measures the gap against the corpus's
 /// stated bound rather than leaving it as a claim.
 pub fn rounded_rect_path(w: f32, h: f32, radii: [f32; 4], smoothing: f32) -> Path {
-    let radii = clamp_radii(w, h, radii);
+    let radii = budgeted_corner_radii(w, h, radii);
     if radii.iter().all(|&r| r <= 0.0) {
         return PathBuilder::new()
             .add_rect(Rect::from_wh(w, h), None, None)

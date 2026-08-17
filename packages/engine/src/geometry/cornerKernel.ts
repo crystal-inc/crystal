@@ -285,28 +285,24 @@ export function roundedCornerVertices(spec: CornerSpec): PathVertex[] | null {
 }
 
 /**
- * The most edge length each corner of a closed ring may consume on EACH side —
- * the budget {@link roundContourCorners} rounds with, published so a consumer
- * that needs the EFFECTIVE radius rather than the contour asks the kernel for
- * it instead of restating the allocation.
- *
- * The renderer's rounded-rect clamp is that consumer: a box painted as a Skia
- * `RRect` carries per-corner radii rather than a contour, and those radii have
- * to be the ones this ring would round with, or the shape a click lands on and
- * the shape drawn under it are two different rectangles.
+ * How each corner of a closed ring is allowed to spend the edges it sits on:
+ * what it ASKS for along each edge, and the most it MAY have there.
  *
  * Edge `i` runs from corner `i` to corner `i + 1`; the two split it in
  * proportion to what they ask for, and share it evenly when neither asks. A
  * corner's own budget is the smaller of its two shares, so it can never
  * outgrow either edge it sits on. A ring too short to have corners (fewer than
- * three points) budgets nothing.
+ * three points) asks for and budgets nothing.
  */
-export function contourCornerBudgets(
+function allocateContourEdges(
   points: readonly Point[],
   radii: readonly number[],
-): number[] {
+): { demands: number[]; budgets: number[] } {
   const count = points.length;
-  if (count < 3) return new Array<number>(count).fill(0);
+  if (count < 3) {
+    const zeros = (): number[] => new Array<number>(count).fill(0);
+    return { demands: zeros(), budgets: zeros() };
+  }
 
   const demands: number[] = [];
   const edgeLengths: number[] = [];
@@ -334,7 +330,37 @@ export function contourCornerBudgets(
     const incomingShare = edgeLengths[previousEdge]! - shares[previousEdge]!;
     budgets.push(Math.min(incomingShare, shares[index]!));
   }
-  return budgets;
+  return { demands, budgets };
+}
+
+/**
+ * The radius each corner of a closed ring ACTUALLY gets: what it asked for, or
+ * as much of it as its share of the two adjacent edges affords, whichever is
+ * smaller. Corners that cannot be rounded at all come back as `0`.
+ *
+ * This is published because a consumer may need the radius rather than the
+ * contour, and working it out from the budget would mean restating the very
+ * rule this kernel exists to state once. The renderer is that consumer: a box
+ * without corner smoothing is painted as a Skia `RRect`, which carries
+ * per-corner radii rather than a contour, and they have to be the radii this
+ * ring rounds with — or the shape a click lands on and the shape drawn under it
+ * are two different rectangles.
+ *
+ * A corner's setback and its radius differ by `tan(α/2)`, which is why this is
+ * derived as the FRACTION of its demand the corner can afford rather than by
+ * re-deriving the corner's frame: the fraction is the same in either unit.
+ */
+export function contourCornerRadii(
+  points: readonly Point[],
+  radii: readonly number[],
+): number[] {
+  const { demands, budgets } = allocateContourEdges(points, radii);
+  return demands.map((demand, index) => {
+    if (!isUsableLength(demand)) return 0;
+    const setback = Math.min(demand, asRadius(budgets[index]!));
+    if (!isUsableLength(setback)) return 0;
+    return asRadius(radii[index] ?? 0) * (setback / demand);
+  });
 }
 
 /**
@@ -358,7 +384,7 @@ export function roundContourCorners(
     return points.map((point) => straightVertex(point.x, point.y));
   }
 
-  const budgets = contourCornerBudgets(points, radii);
+  const { budgets } = allocateContourEdges(points, radii);
   const vertices: PathVertex[] = [];
   for (let index = 0; index < count; index++) {
     const previous = points[(index + count - 1) % count]!;

@@ -622,7 +622,7 @@ shape places them on an ellipse, and both then hand their ring to this.
 roundedCornerVertices({ previous, corner, next, radius, smoothing, budget });
 roundContourCorners(points, radii, smoothing); // the whole closed ring
 cornerSetbackDemand(previous, corner, next, radius); // what a corner wants
-contourCornerBudgets(points, radii); // what each corner may actually have
+contourCornerRadii(points, radii); // the radius each corner actually gets
 ```
 
 A corner is two edges meeting at an interior angle `α`, turning by `θ = π − α`.
@@ -659,10 +659,13 @@ in `render-core`'s `render/geometry/corner_kernel.rs` — one module serving bot
 the rectangle and the radial shapes there, as here — and the two are pinned
 against each other by the shared corpora in
 `__tests__/geometry/radialShapeParity.test.ts` and
-`__tests__/geometry/boxGeometryParity.test.ts`. `contourCornerBudgets` is
+`__tests__/geometry/boxGeometryParity.test.ts`. `contourCornerRadii` is
 published for the renderer's sake: a rectangle painted as a Skia `RRect` carries
 per-corner radii rather than a contour, and they have to be the radii this ring
-would round with.
+would round with. It is the RADIUS rather than the budget deliberately — a
+consumer handed the budget would have to restate the reduction to get from one
+to the other, which is exactly the second statement of the rule this kernel
+exists to prevent.
 
 **What the pixels do with it.** A rectangle WITHOUT smoothing is painted as that
 `RRect` — the true circular arc this kernel emits as a cubic. The two differ by

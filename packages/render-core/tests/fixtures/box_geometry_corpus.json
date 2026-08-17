@@ -6,7 +6,7 @@
     "arcEpsRel": 0.0003,
     "caseCount": 35,
     "sha256OfCases": "b2cbfe9f4eae759a2a9edf9d0f002aef42b1b81960bb71a4ff137dd7ce9a0d11",
-    "note": "TS/Rust rectangle corner parity. The model is the oracle: every case comes from nodeToSubPaths on a real rect node. effectiveRadii is what clamp_radii must return. At smoothing > 0 the renderer paints this contour; at smoothing 0 it paints the true circular arc, and arcEpsRel bounds how far the model cubic may sit from it."
+    "note": "TS/Rust rectangle corner parity. The model is the oracle: every case comes from nodeToSubPaths on a real rect node. effectiveRadii is what budgeted_corner_radii must return. At smoothing > 0 the renderer paints this contour; at smoothing 0 it paints the true circular arc, and arcEpsRel bounds how far the model cubic may sit from it."
   },
   "cases": [
     {

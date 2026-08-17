@@ -32,9 +32,9 @@
 //! A corner may consume at most its own share of each edge it sits on: the two
 //! corners of an edge split it in proportion to what they ASK for, so a corner
 //! that wants more than its share is reduced to it and the two meet at most
-//! exactly. [`contour_corner_budgets`] publishes that allocation, because a
-//! rectangle painted as a Skia `RRect` carries per-corner radii rather than a
-//! contour and has to arrive at the same ones.
+//! exactly. [`contour_corner_radii`] publishes the result of that allocation,
+//! because a rectangle painted as a Skia `RRect` carries per-corner radii
+//! rather than a contour and has to arrive at the same ones.
 
 use std::f64::consts::PI;
 
@@ -227,21 +227,18 @@ fn rounded_corner_vertices(
     ])
 }
 
-/// The most edge length each corner of a closed ring may consume on EACH side —
-/// the budget [`round_contour_corners`] rounds with, published so a consumer
-/// that needs the EFFECTIVE radius rather than the contour asks the kernel for
-/// it instead of restating the allocation. `boxes::clamp_radii` is that
-/// consumer.
+/// How each corner of a closed ring is allowed to spend the edges it sits on:
+/// what it ASKS for along each edge, and the most it MAY have there.
 ///
 /// Edge `i` runs from corner `i` to corner `i + 1`; the two split it in
 /// proportion to what they ask for, and share it evenly when neither asks. A
 /// corner's own budget is the smaller of its two shares, so it can never
-/// outgrow either edge it sits on. A ring too short to have corners budgets
-/// nothing.
-pub(super) fn contour_corner_budgets(points: &[(f64, f64)], radii: &[f64]) -> Vec<f64> {
+/// outgrow either edge it sits on. A ring too short to have corners asks for
+/// and budgets nothing.
+fn allocate_contour_edges(points: &[(f64, f64)], radii: &[f64]) -> (Vec<f64>, Vec<f64>) {
     let count = points.len();
     if count < 3 {
-        return vec![0.0; count];
+        return (vec![0.0; count], vec![0.0; count]);
     }
 
     let mut demands = Vec::with_capacity(count);
@@ -271,12 +268,45 @@ pub(super) fn contour_corner_budgets(points: &[(f64, f64)], radii: &[f64]) -> Ve
         });
     }
 
-    (0..count)
+    let budgets = (0..count)
         .map(|index| {
             // The corner's own share of the edge BEFORE it is whatever that
             // edge did not give to the corner at its far end.
             let previous_edge = (index + count - 1) % count;
             (edge_lengths[previous_edge] - shares[previous_edge]).min(shares[index])
+        })
+        .collect();
+    (demands, budgets)
+}
+
+/// The radius each corner of a closed ring ACTUALLY gets: what it asked for, or
+/// as much of it as its share of the two adjacent edges affords, whichever is
+/// smaller. Corners that cannot be rounded at all come back as `0`.
+///
+/// Published for the consumer that needs the radius rather than the contour:
+/// `boxes::budgeted_corner_radii`, because a box without corner smoothing is
+/// painted as a Skia `RRect`, which carries per-corner radii. Working it out
+/// from the budget would mean restating the rule this kernel exists to state
+/// once, which is how the renderer came to disagree with the model.
+///
+/// A corner's setback and its radius differ by `tan(alpha/2)`, which is why
+/// this is derived as the FRACTION of its demand the corner can afford rather
+/// than by re-deriving the corner's frame: the fraction is the same in either
+/// unit.
+pub(super) fn contour_corner_radii(points: &[(f64, f64)], radii: &[f64]) -> Vec<f64> {
+    let (demands, budgets) = allocate_contour_edges(points, radii);
+    demands
+        .iter()
+        .enumerate()
+        .map(|(index, &demand)| {
+            if !is_usable_length(demand) {
+                return 0.0;
+            }
+            let setback = demand.min(as_radius(budgets[index]));
+            if !is_usable_length(setback) {
+                return 0.0;
+            }
+            as_radius(radii.get(index).copied().unwrap_or(0.0)) * (setback / demand)
         })
         .collect()
 }
@@ -300,7 +330,7 @@ pub(super) fn round_contour_corners(
             .collect();
     }
 
-    let budgets = contour_corner_budgets(points, radii);
+    let (_, budgets) = allocate_contour_edges(points, radii);
     let mut vertices = Vec::with_capacity(count * 4);
     for index in 0..count {
         let previous = points[(index + count - 1) % count];

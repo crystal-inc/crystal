@@ -6,7 +6,7 @@
 //!
 //! There are two things to hold, because a rectangle is painted two ways:
 //!
-//! * **the radius each corner gets.** `clamp_radii` must return exactly what
+//! * **the radius each corner gets.** `budgeted_corner_radii` must return exactly what
 //!   the kernel's budget allows, because every RRect-shaped consumer — the
 //!   fill silhouette without smoothing, the outside-stroke ring, the
 //!   drop-shadow mask, the dashed slice marker — carries per-corner radii
@@ -22,7 +22,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use render_core::render::geometry::{clamp_radii, silhouette};
+use render_core::render::geometry::{budgeted_corner_radii, silhouette};
 use render_core::scene::modifiers::EffectiveLocal;
 use render_core::scene::shape::{Kind, Shape};
 use serde::Deserialize;
@@ -167,7 +167,10 @@ fn rectangle_geometry_matches_the_complete_ts_corpus() {
     let mut max_arc_deviation = 0.0f64;
     assert_eq!(corpus.meta.case_count, corpus.cases.len());
     assert_eq!(corpus.meta.sha256_of_cases.len(), 64);
-    assert!(corpus.meta.note.contains("effectiveRadii is what clamp_radii must return"));
+    assert!(corpus
+        .meta
+        .note
+        .contains("effectiveRadii is what budgeted_corner_radii must return"));
 
     for case in &corpus.cases {
         let name = &case.name;
@@ -183,7 +186,7 @@ fn rectangle_geometry_matches_the_complete_ts_corpus() {
         } = case.input;
 
         // 1. The radius each corner gets is the kernel's, not a second policy.
-        let clamped = clamp_radii(width, height, radii);
+        let clamped = budgeted_corner_radii(width, height, radii);
         for (corner, (got, want)) in clamped.iter().zip(&case.effective_radii).enumerate() {
             let difference = f64::from(got - want).abs();
             let tolerance = corpus.meta.eps_abs + f64::from(*want).abs() * corpus.meta.eps_rel;
@@ -289,22 +292,22 @@ fn rectangle_corner_budget_is_the_kernels_and_not_half_the_box() {
     // A lone large radius beside a zero one asks for the whole edge, and its
     // neighbour asks for none of it, so it may have it.
     assert_eq!(
-        clamp_radii(100.0, 300.0, [100.0, 0.0, 0.0, 0.0]),
+        budgeted_corner_radii(100.0, 300.0, [100.0, 0.0, 0.0, 0.0]),
         [100.0, 0.0, 0.0, 0.0]
     );
     // Two neighbours that together want more than their shared edge split it in
     // proportion rather than each being cut to half of it.
     assert_eq!(
-        clamp_radii(100.0, 200.0, [30.0, 90.0, 90.0, 30.0]),
+        budgeted_corner_radii(100.0, 200.0, [30.0, 90.0, 90.0, 30.0]),
         [25.0, 75.0, 75.0, 25.0]
     );
     // A radius that fits is untouched, and one bound by the SHORT edge is
     // reduced to half of it, which is where the two policies still agree.
     assert_eq!(
-        clamp_radii(200.0, 100.0, [10.0, 20.0, 30.0, 40.0]),
+        budgeted_corner_radii(200.0, 100.0, [10.0, 20.0, 30.0, 40.0]),
         [10.0, 20.0, 30.0, 40.0]
     );
-    assert_eq!(clamp_radii(100.0, 300.0, [60.0; 4]), [50.0; 4]);
+    assert_eq!(budgeted_corner_radii(100.0, 300.0, [60.0; 4]), [50.0; 4]);
 }
 
 #[test]
@@ -320,15 +323,15 @@ fn rectangle_corner_budget_fails_closed_on_a_box_it_cannot_measure() {
         (-200.0, 120.0, [12.0; 4]),
         (200.0, 120.0, [f32::NAN, -5.0, f32::INFINITY, 12.0]),
     ] {
-        for radius in clamp_radii(w, h, radii) {
+        for radius in budgeted_corner_radii(w, h, radii) {
             assert!(
                 radius.is_finite() && radius >= 0.0,
-                "clamp_radii({w}, {h}, {radii:?}) produced {radius}"
+                "budgeted_corner_radii({w}, {h}, {radii:?}) produced {radius}"
             );
             if w.is_finite() && h.is_finite() {
                 assert!(
                     radius <= w.abs().max(h.abs()),
-                    "clamp_radii({w}, {h}, {radii:?}) produced {radius}, outside the box"
+                    "budgeted_corner_radii({w}, {h}, {radii:?}) produced {radius}, outside the box"
                 );
             }
         }
