@@ -9,7 +9,7 @@ const manifest: PluginManifest = {
   version: '1.0.0',
   dialect: 'universal',
   main: { path: 'main.js' },
-  permissions: ['document.write', 'variables.write'],
+  permissions: ['document.write', 'tokens.write'],
 };
 
 await buildUniversalPlugin({
