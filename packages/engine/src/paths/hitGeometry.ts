@@ -46,8 +46,9 @@ import type { FillRule, SubPath } from '../nodes/types';
  * each cubic at its y-extrema and bisects the resulting monotone pieces, so the
  * boundary is resolved to floating-point precision and no chord ever cuts a
  * corner. Only the distance outside the outline flattens, and it does so to a
- * tolerance derived from the reach being measured, so its error stays a fixed
- * small fraction of that reach rather than a fixed distance on the canvas.
+ * tolerance derived from the SEGMENT — its own stroke, or its own bend — so its
+ * error stays a fixed small fraction of the thing being measured rather than a
+ * fixed distance on the canvas.
  *
  * The point and the contour must be in the SAME space; callers hold a node's
  * contour in its local space and map the pointer into it.
@@ -450,10 +451,22 @@ function distanceToHull(
  * expensive on a large one.
  *
  * Both terms are properties of the segment, so the count is stable across calls
- * — see the note on `distanceToOutline` for why that matters. The relative
- * floor also bounds the count structurally at 87 pieces, whatever the curve, so
- * no authored path can spend unbounded time inside a pointer move.
+ * — see the note on `distanceToOutline` for why that matters.
+ *
+ * The bend term bounds the count at `BEND_LIMITED_STEPS` whatever the curve, so
+ * no authored path can spend unbounded time inside a pointer move. That bound is
+ * taken here as a MINIMUM against the stroke's own term rather than derived from
+ * a tolerance the two terms share, and the difference is not cosmetic: the two
+ * spellings are algebraically identical, but dividing by a shared tolerance
+ * divides by zero the moment `deviation · 1e-4` underflows — which it does for a
+ * curve whose handles are around 1e-320 — and `Math.ceil(Math.sqrt(x / 0))` is
+ * `Infinity`, which the caller then counts up to. An authored path can carry
+ * numbers like that; a pointer move must not hang on one.
  */
+/** `ceil(sqrt(3 / (4 · 1e-4)))` — the count at which a piece is within a
+ *  ten-thousandth of the curve's own bend, and the ceiling on all of them. */
+const BEND_LIMITED_STEPS = 87;
+
 function flatteningSteps(
   x0: number,
   y0: number,
@@ -470,9 +483,10 @@ function flatteningSteps(
     Math.hypot(x2 - (x0 + 2 * x3) / 3, y2 - (y0 + 2 * y3) / 3),
   );
   if (!(deviation > 0)) return 1;
-  const tolerance = Math.max(outset * 0.01, deviation * 1e-4);
-  const steps = Math.ceil(Math.sqrt((3 * deviation) / (4 * tolerance)));
-  return Math.max(1, steps);
+  const byStroke = Math.ceil(Math.sqrt((3 * deviation) / (4 * outset * 0.01)));
+  // NaN cannot arise (`deviation > 0` here), but a zero or tiny `outset` sends
+  // `byStroke` to Infinity, where the bend limit is the answer.
+  return Math.max(1, Math.min(BEND_LIMITED_STEPS, byStroke));
 }
 
 function distanceSquaredToPoint(point: Point, x: number, y: number): number {
