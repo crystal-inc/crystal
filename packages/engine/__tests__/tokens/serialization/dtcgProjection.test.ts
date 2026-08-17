@@ -61,10 +61,29 @@ describe('tokensToDtcgJson', () => {
     });
   });
 
-  it('refuses a path that is both a group and a Token', () => {
+  it('refuses a path that is both a group and a Token, naming both paths', () => {
+    // Entries are sorted before projection, so `space` is placed first and
+    // `space.sm` is the path that finds the collision.
     expect(() =>
       tokensToDtcgJson({ 'space': number('1'), 'space.sm': number('2') }),
-    ).toThrow(new TokenPathProjectionConflictError('TokenGroupConflict'));
+    ).toThrow(
+      new TokenPathProjectionConflictError('TokenGroupConflict', 'space.sm', 'space'),
+    );
+  });
+
+  it('names both paths when the Token is authored after its own group', () => {
+    // The mirror case: `a.b` is placed first, then `a` finds children below it.
+    // A surface has to name the pair either way round to be actionable.
+    let thrown: unknown;
+    try {
+      tokensToDtcgJson({ 'a.b': number('1'), 'a': number('2') });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(TokenPathProjectionConflictError);
+    const conflict = thrown as TokenPathProjectionConflictError;
+    expect(conflict.kind).toBe('TokenGroupConflict');
+    expect([conflict.path, conflict.conflictingPath].sort()).toEqual(['a', 'a.b']);
   });
 
   it('refuses a malformed path segment before projecting anything', () => {
