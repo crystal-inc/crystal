@@ -629,6 +629,7 @@ shape places them on an ellipse, and both then hand their ring to this.
 roundedCornerVertices({ previous, corner, next, radius, smoothing, budget });
 roundContourCorners(points, radii, smoothing); // the whole closed ring
 cornerSetbackDemand(previous, corner, next, radius); // what a corner wants
+contourCornerBudgets(points, radii); // what each corner may actually have
 ```
 
 A corner is two edges meeting at an interior angle `α`, turning by `θ = π − α`.
@@ -661,25 +662,27 @@ spike, no radius, no budget — stay sharp rather than producing invalid geometr
 
 The kernel is pure, total and deterministic, with no engine state and no scene
 lookups, so it can be transcribed rather than reinterpreted. Its Rust twin lives
-in `render-core`'s `render/geometry/radial.rs` and is pinned against it by the
-shared corpus in `__tests__/geometry/radialShapeParity.test.ts`.
+in `render-core`'s `render/geometry/corner_kernel.rs` — one module serving both
+the rectangle and the radial shapes there, as here — and the two are pinned
+against each other by the shared corpora in
+`__tests__/geometry/radialShapeParity.test.ts` and
+`__tests__/geometry/boxGeometryParity.test.ts`. `contourCornerBudgets` is
+published for the renderer's sake: a rectangle painted as a Skia `RRect` carries
+per-corner radii rather than a contour, and they have to be the radii this ring
+would round with.
 
-**Two neighbours it is not, and one of them still disagrees with it.**
+**What the pixels do with it.** A rectangle WITHOUT smoothing is painted as that
+`RRect` — the true circular arc this kernel emits as a cubic. The two differ by
+at most `2.7e-4 · r`, a known property of the approximation and about a
+hundredth of a pixel at any radius a designer types; the box corpus measures
+that gap against a stated bound rather than assuming it. With smoothing, and for
+every polygon and star, the renderer paints this contour verbatim.
 
-`borderGeometry.ts` builds a rectangle's per-side STROKE ring from elliptical
-corner radii and signed insets. Different job, no smoothing in it — and it
-clamps each radius to half the working rect rather than to a proportional
-share, so a rect's stroke ring and its own contour part company at radii past
-half an edge.
-
-`render-core`'s `render/geometry/squircle.rs` is what actually PAINTS a
-rectangle's corner, and it is still the right-angle-only construction with the
-older clamp (half the box, radius drawn unreduced). So for a rectangle the model
-and the pixels agree at ordinary radii and diverge at large or asymmetric ones,
-where the contour is now reduced and the paint is not. Unifying that half —
-and re-approving the golden images it moves — is deliberately a separate step;
-until it lands, read this kernel as authoritative for hit testing, chrome and
-export, and `squircle.rs` as authoritative for what is on screen.
+**One neighbour it is not.** `borderGeometry.ts` builds a rectangle's per-side
+STROKE ring from elliptical corner radii and signed insets. Different job, no
+smoothing in it — and it clamps each radius to half the working rect rather than
+to a proportional share, so a rect's stroke ring and its own contour part
+company at radii past half an edge.
 
 ### SpatialIndex (`@repo/engine/geometry`)
 
