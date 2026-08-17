@@ -15,9 +15,59 @@ import {
 } from '../geometry/bounds';
 import type { Point } from '../geometry/types';
 import { hasComponent } from '../nodes/guards';
-import type { BaseNode } from '../nodes/types';
-import { computeSubPathsBounds, nodeToSubPaths } from '../paths/geometry';
+import type { BaseNode, SubPath } from '../nodes/types';
+import {
+  computeSubPathsBounds,
+  nodeToSubPaths,
+  type PathBounds,
+} from '../paths/geometry';
 import { distanceToSubPaths } from '../paths/hitGeometry';
+
+/** A node's contour together with the local box that encloses it. */
+export interface NodeHitContour {
+  /** The shape as drawn, in the node's LOCAL space. Never empty. */
+  readonly subPaths: readonly SubPath[];
+  /** That contour's local box, handle endpoints included. Always finite. */
+  readonly bounds: PathBounds;
+}
+
+/**
+ * THE contour the hit test measures for a node — or `null` where the node draws
+ * none of its own and every caller falls back to the box rule it already had.
+ *
+ * This is the one gate. `nodeShapeDistance` answers "how far is the pointer
+ * from this?" through it, and the hover outline draws exactly what it returns,
+ * so the shape a click lands on and the shape the outline traces cannot be two
+ * different shapes. Whoever asks a second question about "the shape of a node"
+ * asks it here rather than writing a second list of which types have one.
+ *
+ * Three kinds of node answer `null`:
+ *
+ * - one whose geometry primitive is `'none'` — TEXT is a block that selects
+ *   from anywhere in its box including the gaps between its letters, a GROUP is
+ *   reached through its children, and a SLICE keeps its outline-only rule;
+ * - an INSTANCE, which paints its resolved subtree and not its own frame, so
+ *   its own contour would answer for a shape it does not draw. The layers
+ *   inside it are asked here individually;
+ * - a node whose contour came back empty or unmeasurable.
+ */
+export function nodeHitContour(node: BaseNode): NodeHitContour | null {
+  if (hasComponent(node, 'instance')) return null;
+
+  const subPaths = nodeToSubPaths(node);
+  if (subPaths.length === 0) return null;
+
+  const bounds = computeSubPathsBounds(subPaths);
+  if (
+    !Number.isFinite(bounds.minX) ||
+    !Number.isFinite(bounds.minY) ||
+    !Number.isFinite(bounds.maxX) ||
+    !Number.isFinite(bounds.maxY)
+  ) {
+    return null;
+  }
+  return { subPaths, bounds };
+}
 
 /**
  * How far a world point is from the shape a node DRAWS, rather than from the
@@ -30,15 +80,8 @@ import { distanceToSubPaths } from '../paths/hitGeometry';
  * "unreachable".
  *
  * `null` means the node draws no contour of its own and the caller must keep
- * whatever box rule it already had. Three kinds of node answer that way:
- *
- * - one whose geometry primitive is `'none'` — TEXT is a block that selects
- *   from anywhere in its box including the gaps between its letters, a GROUP is
- *   reached through its children, and a SLICE keeps its outline-only rule;
- * - an INSTANCE, which paints its resolved subtree and not its own frame, so
- *   its own contour would answer for a shape it does not draw. The layers
- *   inside it are tested here individually, through this same function;
- * - a node whose contour came back empty or unmeasurable.
+ * whatever box rule it already had — see {@link nodeHitContour}, which owns
+ * that judgement for this function and for the hover outline alike.
  *
  * The point is carried into the node's own space through `worldAffine`, so a
  * rotated, skewed or mirrored node is measured exactly rather than against an
@@ -74,20 +117,9 @@ export function nodeShapeDistance(
   worldPoint: Point,
   maxDistance = Infinity,
 ): number | null {
-  if (hasComponent(node, 'instance')) return null;
-
-  const subPaths = nodeToSubPaths(node);
-  if (subPaths.length === 0) return null;
-
-  const local = computeSubPathsBounds(subPaths);
-  if (
-    !Number.isFinite(local.minX) ||
-    !Number.isFinite(local.minY) ||
-    !Number.isFinite(local.maxX) ||
-    !Number.isFinite(local.maxY)
-  ) {
-    return null;
-  }
+  const contour = nodeHitContour(node);
+  if (contour === null) return null;
+  const { subPaths, bounds: local } = contour;
 
   const perSide = getNodeStrokeOutsetPerSide(node);
   const reach = {

@@ -80,9 +80,13 @@ export {
 } from './zoom';
 export { SpatialIndex } from './SpatialIndex';
 export {
+  contourVerticesFromAffine,
+  type WorldContourVertex,
+  type WorldPoint,
+} from './contourGeometry';
+export {
   pathEditVerticesFromAffine,
   pathEditVerticesWorld,
-  type WorldPoint,
   type PathEditVertexWorld,
   type PathEditWorldFrame,
 } from './pathEditGeometry';
