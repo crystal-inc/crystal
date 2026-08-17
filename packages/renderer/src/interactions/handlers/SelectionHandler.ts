@@ -43,6 +43,7 @@ import {
 } from '../../rendering/helpers/selectionScopeBoxes';
 import {
   DOUBLE_CLICK_THRESHOLD,
+  GRAB_HIT_PADDING,
   MIN_DRAG_THRESHOLD,
   SLICE_OUTLINE_HIT_PX,
 } from '../../config';
@@ -230,10 +231,16 @@ export class SelectionHandler extends BaseInputHandler {
       instanceId: root.id,
     });
     if (!tree) return null;
+    // The layers inside an instance get the SAME allowance as anything else on
+    // the canvas — `hitTestGrab` has already forgiven that much reaching the
+    // instance itself, and a user cannot see the boundary that would explain
+    // why the hairline inside one is harder to point at than the hairline
+    // beside it.
     const raw = hitTestInstanceTree(
       tree,
       worldPoint,
       screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, state.getViewport()),
+      screenDistanceToWorld(GRAB_HIT_PADDING, state.getViewport()),
     );
     if (!raw) return null;
     return {

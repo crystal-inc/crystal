@@ -2180,4 +2180,113 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     );
     expect(state.select).toHaveBeenLastCalledWith([target]);
   });
+
+  it('points at a hairline inside an instance from exactly where it points at one outside', () => {
+    // The user cannot see the boundary of a component instance while pointing,
+    // so the boundary must not change what pointing costs. TWO identical
+    // hairlines, 80 × 1 — one a logical layer inside an instance, the other an
+    // ordinary node on open canvas — and the same near miss below each.
+    const harness = setup(['component-instance']);
+    const { graph, handler, state, canvas, ctx } = harness;
+    const layerId = componentLayerId('hairline');
+    const hairline = (x: number, y: number) => ({
+      transform: { x, y, width: 80, height: 1, rotation: 0 },
+    });
+    const set = {
+      ...createNode('frame', {
+        transform: { x: 1000, y: 1000, width: 100, height: 100, rotation: 0 },
+        componentSet: { defaultVariantId: 'component-variant', variantAxes: [] },
+      }),
+      id: 'component-set',
+    };
+    const variant = {
+      ...createNode('frame', {
+        transform: { x: 1000, y: 1000, width: 100, height: 100, rotation: 0 },
+        componentVariant: { coordinates: {} },
+      }),
+      id: 'component-variant',
+    };
+    const source = {
+      ...createNode('line', { ...hairline(10, 50), componentLayer: { id: layerId } }),
+      id: 'component-hairline',
+    };
+    const instance = {
+      ...createNode('frame', {
+        transform: { x: 300, y: 300, width: 100, height: 100, rotation: 0 },
+        instance: { componentSetId: set.id, variantId: variant.id },
+        instanceOverrides: { properties: [] },
+      }),
+      id: 'component-instance',
+    };
+    // The ordinary twin: the same hairline, on open canvas.
+    const plainHairline = {
+      ...createNode('line', hairline(610, 350)),
+      id: 'plain-hairline',
+    };
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(source, variant.id);
+    graph.addNode(instance);
+    graph.addNode(plainHairline);
+    const componentIndex: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'page-1' && nodeId === set.id
+          ? { address: { pageId, nodeId }, node: set, scene: graph }
+          : undefined,
+      getComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'page-1' && nodeId === set.id ? graph.getNode(set.id) : undefined,
+      getVariant: ({ pageId, componentSetId, variantId }) =>
+        pageId === 'page-1' && componentSetId === set.id && variantId === variant.id
+          ? graph.getNode(variant.id)
+          : undefined,
+      getVariantLayer: ({ pageId, componentSetId, variantId, layerPath }) =>
+        pageId === 'page-1' &&
+        componentSetId === set.id &&
+        variantId === variant.id &&
+        layerPath.length === 1 &&
+        layerPath[0] === layerId
+          ? graph.getNode(source.id)
+          : undefined,
+      getInstances: () => [],
+    };
+    state.getComponentIndex = () => componentIndex;
+    reconcileSpatialIndex(graph, ctx.spatialIndex, new Set(['__all__']));
+
+    // Each hairline draws a 1-unit centred stroke down the middle of its box,
+    // so both paint down to y = 351 exactly. Four units below that is a near
+    // miss; seven is past the allowance.
+    const nearMiss = 355;
+    const beyond = 358;
+    const layerTarget = {
+      kind: 'instance-layer',
+      instanceId: instance.id,
+      layerPath: [layerId],
+    };
+
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 650, clientY: nearMiss }),
+      canvas,
+    );
+    expect(state.setHovered).toHaveBeenLastCalledWith(
+      nodeSceneTarget(plainHairline.id),
+    );
+
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 350, clientY: nearMiss }),
+      canvas,
+    );
+    expect(state.setHovered).toHaveBeenLastCalledWith(layerTarget);
+
+    // Past the allowance the layer is not reached, and the reading above is a
+    // reach rather than a blanket claim on everything inside the instance: the
+    // pointer is on the instance body, and hover says the instance. (The twin's
+    // own outer bound is pinned beside it, in `hitTestGrab`'s suite.)
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 350, clientY: beyond }),
+      canvas,
+    );
+    expect(state.setHovered).toHaveBeenLastCalledWith(
+      nodeSceneTarget(instance.id),
+    );
+  });
 });
