@@ -1,12 +1,12 @@
 /**
- * Integration tests for the dot-folder row context menu in `TokensSpace`,
- * the advanced Token manager — right-click on a folder row exposes Rename / Duplicate / Delete.
+ * Integration tests for the dot-folder row context menu in `TokensWorkbench`,
+ * the advanced Token surface — right-click on a folder row exposes Rename / Duplicate / Delete.
  * Rename swaps the folder label for an inline editable input (mirrors
  * `SetRow.tsx`'s in-place rename UX).
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import { screen, cleanup } from '@testing-library/react';
-import { TokensSpace } from '@/features/tokens/space';
+import { TokensWorkbench } from '@/features/tokens/manager/components/TokensWorkbench';
 import { renderWithDoc } from '../../_test-utils';
 import { addTestSet, getTestToken } from '../../_tokenTestUtils';
 
@@ -14,7 +14,7 @@ const SET_ID = 'colors-set';
 const SET_NAME = 'Colors';
 
 async function openManagerWithBrandFolder() {
-  const result = await renderWithDoc(<TokensSpace />, {
+  const result = await renderWithDoc(<TokensWorkbench />, {
     setup: (doc) => {
       addTestSet(doc.tokenStore, {
         id: SET_ID,
@@ -124,7 +124,7 @@ describe('advanced Token manager — folder row context menu', () => {
   });
 
   it('Rename: collision with another folder is rejected — originals untouched, error visible', async () => {
-    const { user, doc } = await renderWithDoc(<TokensSpace />, {
+    const { user, doc } = await renderWithDoc(<TokensWorkbench />, {
       setup: (doc) => {
         addTestSet(doc.tokenStore, {
           id: SET_ID,

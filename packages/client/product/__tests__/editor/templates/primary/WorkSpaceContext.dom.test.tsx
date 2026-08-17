@@ -30,9 +30,6 @@ function Harness() {
       <button type='button' onClick={value.showTokens}>
         Tokens
       </button>
-      <button type='button' onClick={value.showAdvancedTokens}>
-        Open in manager
-      </button>
       <button
         type='button'
         onClick={() => {
@@ -89,38 +86,5 @@ describe('useWorkSpaceValue', () => {
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(screen.getByLabelText('Panel open').textContent).toBe('false');
-  });
-});
-
-describe('showAdvancedTokens', () => {
-  /**
-   * `showTokens` is a TOGGLE — right for the workspace-actions button that
-   * owns it, wrong for a control that states an outcome ("Open in manager").
-   * `showAdvancedTokens` is the idempotent verb such a control needs, so no
-   * call site has to re-derive "is it already showing?" from the model.
-   */
-  it('shows the Tokens view and keeps it shown', async () => {
-    const user = userEvent.setup();
-    render(<Harness />);
-
-    await user.click(screen.getByRole('button', { name: 'Open in manager' }));
-    expect(screen.getByLabelText('Panel open').textContent).toBe('true');
-    expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
-
-    await user.click(screen.getByRole('button', { name: 'Open in manager' }));
-    expect(screen.getByLabelText('Panel open').textContent).toBe('true');
-    expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
-  });
-
-  it('switches back from a chat task without closing the panel', async () => {
-    const user = userEvent.setup();
-    render(<Harness />);
-
-    await user.click(screen.getByRole('button', { name: 'New task' }));
-    expect(screen.getByLabelText('Workspace view').textContent).toBe('chat');
-
-    await user.click(screen.getByRole('button', { name: 'Open in manager' }));
-    expect(screen.getByLabelText('Panel open').textContent).toBe('true');
-    expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
   });
 });

@@ -14,14 +14,12 @@ export interface AiTask {
 }
 
 /**
- * Which Tokens surface the work space shows. The BASIC panel is the surface —
- * it lives in the left aside and is where a designer arrives. The ADVANCED
- * workbench is that panel EXPANDED, reached from it and from nowhere else.
+ * What the work space shows. Tokens has no surface dimension here: the aside
+ * always holds the BASIC panel, and the advanced manager is a floating modal
+ * owned by its own visibility state, not a second thing this region can be.
  */
-export type TokensSurface = 'basic' | 'advanced';
-
 export type WorkSpaceView =
-  | { readonly kind: 'tokens'; readonly surface: TokensSurface }
+  | { readonly kind: 'tokens' }
   | { readonly kind: 'chat'; readonly taskId: string };
 
 export interface WorkSpaceValue {
@@ -32,8 +30,6 @@ export interface WorkSpaceValue {
   selectTask(taskId: string): void;
   /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
   showTokens(): void;
-  /** SHOW the advanced workbench — the panel's "Open in manager" control. */
-  showAdvancedTokens(): void;
   renameTask(taskId: string, title: string): void;
   duplicateTask(taskId: string): void;
   removeTask(taskId: string): void;
@@ -52,10 +48,7 @@ export function useWorkSpaceValue({
   toggle,
 }: WorkSpacePanelControls): WorkSpaceValue {
   const [tasks, setTasks] = useState<ReadonlyArray<AiTask>>([]);
-  const [view, setView] = useState<WorkSpaceView>({
-    kind: 'tokens',
-    surface: 'basic',
-  });
+  const [view, setView] = useState<WorkSpaceView>({ kind: 'tokens' });
 
   const ensureOpen = useCallback(() => {
     if (!open) toggle();
@@ -86,17 +79,9 @@ export function useWorkSpaceValue({
       toggle();
       return;
     }
-    // Opening the work space lands on the basic panel, never on the expanded
-    // workbench: expanding is a move the designer makes from the panel.
-    setView({ kind: 'tokens', surface: 'basic' });
+    setView({ kind: 'tokens' });
     ensureOpen();
   }, [ensureOpen, open, toggle, view.kind]);
-
-
-  const showAdvancedTokens = useCallback(() => {
-    setView({ kind: 'tokens', surface: 'advanced' });
-    ensureOpen();
-  }, [ensureOpen]);
 
   const renameTask = useCallback((taskId: string, title: string) => {
     const nextTitle = title.trim();
@@ -137,7 +122,7 @@ export function useWorkSpaceValue({
       setView(
         fallback
           ? { kind: 'chat', taskId: fallback.id }
-          : { kind: 'tokens', surface: 'basic' },
+          : { kind: 'tokens' },
       );
     },
     [tasks, view],
@@ -171,7 +156,6 @@ export function useWorkSpaceValue({
       createTask,
       selectTask,
       showTokens,
-      showAdvancedTokens,
       renameTask,
       duplicateTask,
       removeTask,
@@ -184,7 +168,6 @@ export function useWorkSpaceValue({
       createTask,
       selectTask,
       showTokens,
-      showAdvancedTokens,
       renameTask,
       duplicateTask,
       removeTask,

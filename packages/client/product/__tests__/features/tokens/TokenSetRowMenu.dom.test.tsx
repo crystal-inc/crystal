@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { TokensSpace } from '@/features/tokens/space';
+import { TokensWorkbench } from '@/features/tokens/manager/components/TokensWorkbench';
 import { TokensView } from '@/features/tokens/panel';
 import { renderWithDoc } from '../../_test-utils';
 import { setTestToken } from '../../_tokenTestUtils';
@@ -40,8 +40,8 @@ function seedTwoSets(doc: WorkspaceDoc) {
 
 const SURFACES = [
   {
-    name: 'advanced manager',
-    ui: <TokensSpace />,
+    name: 'advanced workbench',
+    ui: <TokensWorkbench />,
   },
   {
     name: 'basic panel',

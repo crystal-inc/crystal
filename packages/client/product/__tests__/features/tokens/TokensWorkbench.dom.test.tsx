@@ -1,13 +1,13 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { TokensSpace } from '@/features/tokens/space';
+import { TokensWorkbench } from '@/features/tokens/manager/components/TokensWorkbench';
 import { renderWithDoc } from '../../_test-utils';
 import { addTestSet } from '../../_tokenTestUtils';
 
 afterEach(cleanup);
 
-async function renderSpace() {
-  return renderWithDoc(<TokensSpace />, {
+async function renderWorkbench() {
+  return renderWithDoc(<TokensWorkbench />, {
     setup: (doc) => {
       addTestSet(doc.tokenStore, {
         id: 'colors-set',
@@ -24,9 +24,9 @@ async function renderSpace() {
   });
 }
 
-describe('<TokensSpace>', () => {
-  it('keeps the deep surface the dialog had', async () => {
-    await renderSpace();
+describe('<TokensWorkbench>', () => {
+  it('carries the advanced chrome the basic panel does not', async () => {
+    await renderWorkbench();
 
     expect(
       screen.getByRole('searchbox', { name: 'Search Tokens' }),
@@ -42,7 +42,7 @@ describe('<TokensSpace>', () => {
    * too, or half of that unit ships unexecuted.
    */
   it('creates a Token Set from the sets sidebar', async () => {
-    const { user, doc } = await renderSpace();
+    const { user, doc } = await renderWorkbench();
 
     await user.click(screen.getByRole('button', { name: 'Add set' }));
     const nameField = await screen.findByLabelText(/name/i);
@@ -60,7 +60,7 @@ describe('<TokensSpace>', () => {
   });
 
   it('drops the chrome that only a floating dialog needs', async () => {
-    await renderSpace();
+    await renderWorkbench();
 
     for (const name of ['Minimize', 'Close', 'Expand']) {
       expect(screen.queryByRole('button', { name })).toBeNull();
@@ -68,7 +68,7 @@ describe('<TokensSpace>', () => {
   });
 
   it('uses one opaque app surface behind the header and split panes', async () => {
-    await renderSpace();
+    await renderWorkbench();
 
     const title = screen.getByText('Tokens');
     const root = title.parentElement?.parentElement;

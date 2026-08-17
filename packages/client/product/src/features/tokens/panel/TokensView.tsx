@@ -10,8 +10,12 @@ import { TokenSetsSection } from './views/TokenSetsSection';
 interface TokensViewProps {
   /** ✕ — leave the Tokens view (the host returns to the normal sidebar). */
   onClose: () => void;
-  /** ⤢ — show the advanced Token manager (the docked workbench). */
-  onOpenAdvanced: () => void;
+  /**
+   * ⤢ — open the advanced Token manager, the floating modal this panel expands
+   * into. Receives the control that was pressed: the manager anchors itself
+   * beside the surface holding it, so it lands next to the panel, not over it.
+   */
+  onOpenAdvanced: (trigger: Element) => void;
 }
 
 /**
@@ -69,7 +73,7 @@ export function TokensView({ onClose, onOpenAdvanced }: TokensViewProps) {
           type="button"
           aria-label="Open in manager"
           title="Open in manager"
-          onClick={onOpenAdvanced}
+          onClick={(event) => onOpenAdvanced(event.currentTarget)}
           className="flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors"
         >
           <Maximize2 size={13} />
