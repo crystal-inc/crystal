@@ -8,8 +8,10 @@ import {
 import { COMPILED_TOKEN_REGISTRY } from './registry';
 import {
   isValidTokenValue,
+  resolveStandardTokenType,
   type TokenRegistryDefinition,
 } from './registryCompiler';
+import { parseSource } from './source/parseSource';
 import {
   prepareTokenStoreImport,
   serializeTokenStore,
@@ -287,9 +289,28 @@ function isValidAtomicStandardWireValue(
   }
 }
 
+/**
+ * Does this wire value carry a unit?
+ *
+ * Decides a by-value alias: Tokens Studio writes both `1.5` (a ratio) and
+ * `"24px"` (a length) as `lineHeights`, and only the value says which. A
+ * reference or expression is read as a length, which is the type that accepts
+ * every unit — narrowing it to a ratio would reject a source we can carry.
+ */
+function isDimensionalWireValue(raw: unknown): boolean {
+  if (typeof raw === 'number') return false;
+  if (typeof raw !== 'string') return false;
+  const parsed = parseSource(raw, 'dimension');
+  return parsed.kind !== 'literal' || parsed.value.type !== 'dimension'
+    ? true
+    : parsed.value.unit !== null;
+}
+
 interface FlattenContext {
   readonly setId: string;
   readonly diagnostics: MutableDiagnostic[];
+  /** Non-fatal notices: what the importer did with a foreign or retired type. */
+  readonly notices: MutableDiagnostic[];
   readonly tokens: Record<string, PersistedToken>;
   readonly paths: Set<string>;
   nextGeneratedId: number;
@@ -354,28 +375,40 @@ function visitStandardTree(
       addDiagnostic(context.diagnostics, 'missing-field', [...childPath, '$type'], 'Missing standard Token type');
       continue;
     }
-    const mappings = COMPILED_TOKEN_REGISTRY.byStandardType.get(standardType) ?? [];
-    if (mappings.length === 0) {
+    const metadata = parseCrystalMetadata(rawChild.$extensions, [...childPath, '$extensions'], context.diagnostics);
+    const lookup = resolveStandardTokenType(
+      COMPILED_TOKEN_REGISTRY,
+      standardType,
+      {
+        ...(typeof metadata?.type === 'string' ? { exactType: metadata.type } : {}),
+        dimensional: isDimensionalWireValue(rawChild.$value),
+      },
+    );
+    if (lookup.kind === 'retired') {
+      // Skipped, but never in silence: the notice names the Token and why.
+      addDiagnostic(
+        context.notices,
+        'retired-type',
+        [...childPath, '$type'],
+        `Skipped retired standard type '${standardType}': ${lookup.reason}`,
+      );
+      continue;
+    }
+    if (lookup.kind === 'unknown') {
       addDiagnostic(context.diagnostics, 'unknown-type', [...childPath, '$type'], `Unknown standard type '${standardType}'`);
       continue;
     }
-    const metadata = parseCrystalMetadata(rawChild.$extensions, [...childPath, '$extensions'], context.diagnostics);
-    let definition = mappings.length === 1 ? mappings[0] : undefined;
-    if (mappings.length > 1) {
-      const exactType = metadata?.type;
-      definition = typeof exactType === 'string'
-        ? mappings.find(({ type }) => type === exactType)
-        : undefined;
-      if (!definition) {
-        addDiagnostic(
-          context.diagnostics,
-          'ambiguous-type',
-          [...childPath, '$type'],
-          `Standard type '${standardType}' requires exact Crystal type metadata`,
-        );
-        continue;
-      }
-    } else if (metadata?.type !== undefined && metadata.type !== definition?.type) {
+    if (lookup.kind === 'ambiguous') {
+      addDiagnostic(
+        context.diagnostics,
+        'ambiguous-type',
+        [...childPath, '$type'],
+        `Standard type '${standardType}' requires exact Crystal type metadata`,
+      );
+      continue;
+    }
+    const definition = lookup.definition;
+    if (metadata?.type !== undefined && metadata.type !== definition.type) {
       addDiagnostic(
         context.diagnostics,
         'unknown-type',
@@ -384,7 +417,14 @@ function visitStandardTree(
       );
       continue;
     }
-    if (!definition) continue;
+    if (lookup.convertedFrom !== undefined) {
+      addDiagnostic(
+        context.notices,
+        'converted-type',
+        [...childPath, '$type'],
+        `Converted standard type '${lookup.convertedFrom}' to '${definition.type}'`,
+      );
+    }
     if (metadata?.modifier !== undefined && definition.type !== 'color') {
       addDiagnostic(
         context.diagnostics,
@@ -549,6 +589,7 @@ function prepareStandardTokenStoreImportUnsafe(
     };
   }
   const diagnostics: MutableDiagnostic[] = [];
+  const notices: MutableDiagnostic[] = [];
   exactKeys(
     input,
     new Set([
@@ -586,6 +627,7 @@ function prepareStandardTokenStoreImportUnsafe(
     visitStandardTree(rawSet.tokens, [], [...path, 'tokens'], undefined, {
       setId: recordId,
       diagnostics,
+      notices,
       tokens: nativeTokens,
       paths: new Set(),
       nextGeneratedId: 0,
@@ -605,7 +647,10 @@ function prepareStandardTokenStoreImportUnsafe(
     tokenSetStatuses: input.tokenSetStatuses,
     ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
   };
-  return prepareTokenStoreImport(store, native, mode);
+  const prepared = prepareTokenStoreImport(store, native, mode);
+  return prepared.ok
+    ? { ...prepared, diagnostics: deepFreeze([...notices]) }
+    : prepared;
 }
 
 /** Total standard preflight: hostile or uncloneable input becomes diagnostics, never a throw. */

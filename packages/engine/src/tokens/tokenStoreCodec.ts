@@ -35,6 +35,10 @@ export type TokenStoreDiagnosticCode =
   | 'invalid-status'
   | 'unknown-type'
   | 'ambiguous-type'
+  // Non-fatal notices. An import that carries these still succeeds; they say
+  // what the importer did with a foreign type rather than failing over it.
+  | 'retired-type'
+  | 'converted-type'
   | 'malformed-value'
   | 'unsupported-value'
   | 'collision'
@@ -96,7 +100,16 @@ export interface PreparedTokenStoreImport {
 }
 
 export type PrepareTokenStoreImportResult =
-  | { readonly ok: true; readonly value: PreparedTokenStoreImport }
+  | {
+      readonly ok: true;
+      readonly value: PreparedTokenStoreImport;
+      /**
+       * Non-fatal notices — retired types skipped, foreign types converted.
+       * Always present, frequently empty. An import that silently discarded a
+       * Token would be indistinguishable from one that never saw it.
+       */
+      readonly diagnostics: readonly TokenStoreDiagnostic[];
+    }
   | { readonly ok: false; readonly diagnostics: readonly TokenStoreDiagnostic[] };
 
 export type ApplyPreparedTokenStoreImportResult =
@@ -646,6 +659,7 @@ function parseTokenStore(
   for (const [setId, status] of tokenSetStatuses) plannedStatuses.set(setId, status);
   return {
     ok: true,
+    diagnostics: [],
     value: deepFreeze({
       mode,
       sourceVersion: store.getStoreVersion(),

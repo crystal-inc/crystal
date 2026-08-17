@@ -1,5 +1,9 @@
 import { parseSource } from './source/parseSource';
 import type { TokenSourceGrammar } from './source/literalParsers';
+import {
+  STANDARD_TYPE_NORMALIZATION,
+  type StandardTypeResolution,
+} from './standardTypeNames';
 import { evaluateExpression } from './resolution/expression';
 import {
   EXPRESSION_WHITELIST,
@@ -401,6 +405,109 @@ function validateCompositeProjection(
   }
 }
 
+/**
+ * What an incoming `$type` resolved to.
+ *
+ * `retired` and `unknown` are different answers: the first is a concept we
+ * chose not to model and can name, the second is a spelling we have never
+ * heard of. A surface that collapsed them would tell an author their perfectly
+ * ordinary Boolean token was a typo.
+ */
+export type StandardTypeLookup =
+  | {
+      readonly kind: 'definition';
+      readonly definition: TokenRegistryDefinition;
+      /** Present when the source concept is not the target concept. */
+      readonly convertedFrom?: string;
+    }
+  | { readonly kind: 'ambiguous' }
+  | { readonly kind: 'retired'; readonly reason: string }
+  | { readonly kind: 'unknown' };
+
+/**
+ * Resolve one incoming `$type` against the registry and the alias table.
+ *
+ * The alias table wins, because a spelling listed there is by construction one
+ * we do not emit. A canonical spelling shared by several Crystal types (every
+ * length is DTCG's `dimension`) needs the exact type out of our own extension
+ * metadata — except when one of those types IS the spelling, which is what
+ * lets a plain DTCG `dimension` land on Dimension rather than fail as
+ * ambiguous.
+ */
+export function resolveStandardTokenType(
+  registry: CompiledTokenRegistry,
+  standardType: string,
+  options: {
+    /** Exact Crystal type carried by our own extension metadata, if any. */
+    readonly exactType?: string;
+    /** Whether the wire value carries a unit — decides a by-value alias. */
+    readonly dimensional?: boolean;
+  } = {},
+): StandardTypeLookup {
+  const alias: StandardTypeResolution | undefined = Object.prototype.hasOwnProperty.call(
+    STANDARD_TYPE_NORMALIZATION,
+    standardType,
+  )
+    ? STANDARD_TYPE_NORMALIZATION[standardType]
+    : undefined;
+  if (alias) {
+    if (alias.kind === 'retired') return { kind: 'retired', reason: alias.reason };
+    const type =
+      alias.kind === 'by-value'
+        ? options.dimensional
+          ? alias.dimensional
+          : alias.unitless
+        : alias.type;
+    const definition = registry.byType.get(type);
+    if (!definition) return { kind: 'unknown' };
+    const converted = alias.kind === 'by-value' || alias.converted === true;
+    return converted
+      ? { kind: 'definition', definition, convertedFrom: standardType }
+      : { kind: 'definition', definition };
+  }
+
+  const mapped = registry.byStandardType.get(standardType) ?? [];
+  if (mapped.length === 0) return { kind: 'unknown' };
+  if (mapped.length === 1) return { kind: 'definition', definition: mapped[0]! };
+  const exact =
+    options.exactType === undefined
+      ? undefined
+      : mapped.find(({ type }) => type === options.exactType);
+  if (exact) return { kind: 'definition', definition: exact };
+  const named = mapped.filter(({ type }) => type === standardType);
+  return named.length === 1
+    ? { kind: 'definition', definition: named[0]! }
+    : { kind: 'ambiguous' };
+}
+
+function validateStandardTypeNormalization(
+  byType: ReadonlyMap<string, TokenRegistryDefinition>,
+  canonicalSpellings: ReadonlySet<string>,
+): void {
+  for (const [spelling, resolution] of Object.entries(
+    STANDARD_TYPE_NORMALIZATION,
+  )) {
+    if (canonicalSpellings.has(spelling)) {
+      throw new Error(
+        `Standard alias '${spelling}' shadows a canonical $type this registry emits`,
+      );
+    }
+    const named =
+      resolution.kind === 'type'
+        ? [resolution.type]
+        : resolution.kind === 'by-value'
+          ? [resolution.unitless, resolution.dimensional]
+          : [];
+    for (const type of named) {
+      if (!byType.has(type)) {
+        throw new Error(
+          `Standard alias '${spelling}' names missing Token type '${type}'`,
+        );
+      }
+    }
+  }
+}
+
 export function compileTokenTypeRegistry(
   definitions: readonly TokenRegistryDefinition[],
 ): CompiledTokenRegistry {
@@ -553,6 +660,8 @@ export function compileTokenTypeRegistry(
       byProperty.set(property, types);
     }
   }
+
+  validateStandardTypeNormalization(byType, new Set(standardMappings.keys()));
 
   return {
     definitions: Object.freeze([...definitions]),
