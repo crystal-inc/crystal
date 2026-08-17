@@ -1,6 +1,7 @@
 import { fc, it } from '@fast-check/vitest';
 import { expect } from 'vitest';
-import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
+import { buildTextDocFragment } from '@repo/engine/nodes';
+import { createTestNode as createNode } from '@repo/engine/testing';
 import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
