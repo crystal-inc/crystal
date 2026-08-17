@@ -129,4 +129,182 @@ describe('Select (custom dropdown)', () => {
     await user.click(screen.getByRole('option', { name: 'brand' }));
     expect(trigger().textContent).toContain('primitives/brand');
   });
+
+  it('marks the listbox single-selectable', async () => {
+    const user = userEvent.setup();
+    render(<Harness options={FLAT} initial='normal' />);
+
+    await user.click(trigger());
+
+    expect(
+      screen.getByRole('listbox').hasAttribute('aria-multiselectable'),
+    ).toBe(false);
+  });
+});
+
+const GROUPED: SelectNode[] = [
+  {
+    label: 'Appearance',
+    options: [
+      { value: 'light', label: 'Light' },
+      { value: 'dark', label: 'Dark' },
+    ],
+  },
+  {
+    label: 'Density',
+    options: [{ value: 'compact', label: 'Compact' }],
+  },
+];
+
+/**
+ * Controlled multi-select wrapper. `onToggle` names ONE leaf; the caller owns
+ * what "toggled" means for its domain — here, plain set membership.
+ */
+function MultiHarness({
+  options,
+  initial,
+  summary,
+  placeholder,
+}: {
+  options: SelectNode[];
+  initial: readonly string[];
+  summary?: string;
+  placeholder?: string;
+}) {
+  const [values, setValues] = useState<readonly string[]>(initial);
+  return (
+    <Select
+      aria-label='Test'
+      multiple
+      values={values}
+      onToggle={(value) =>
+        setValues((prev) =>
+          prev.includes(value)
+            ? prev.filter((v) => v !== value)
+            : [...prev, value],
+        )
+      }
+      options={options}
+      summary={summary}
+      placeholder={placeholder}
+    />
+  );
+}
+
+describe('Select (multiple)', () => {
+  afterEach(() => cleanup());
+
+  it('exposes a multi-selectable listbox with per-option selected state', async () => {
+    const user = userEvent.setup();
+    render(<MultiHarness options={GROUPED} initial={['light']} />);
+
+    await user.click(trigger());
+
+    expect(
+      screen.getByRole('listbox').getAttribute('aria-multiselectable'),
+    ).toBe('true');
+    expect(screen.getByRole('option', { name: 'Light', selected: true })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Dark', selected: false })).toBeTruthy();
+    expect(
+      screen.getByRole('option', { name: 'Compact', selected: false }),
+    ).toBeTruthy();
+  });
+
+  it('toggles values without closing the menu, so several can be picked in one visit', async () => {
+    const user = userEvent.setup();
+    render(<MultiHarness options={GROUPED} initial={[]} />);
+
+    await user.click(trigger());
+    await user.click(await screen.findByRole('option', { name: 'Light' }));
+
+    // Still open — that is the whole point of the mode.
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Light', selected: true })).toBeTruthy();
+
+    await user.click(screen.getByRole('option', { name: 'Compact' }));
+
+    expect(screen.getByRole('option', { name: 'Light', selected: true })).toBeTruthy();
+    expect(
+      screen.getByRole('option', { name: 'Compact', selected: true }),
+    ).toBeTruthy();
+  });
+
+  it('reports an already-selected value again, so the caller can deselect it', async () => {
+    const user = userEvent.setup();
+    render(<MultiHarness options={GROUPED} initial={['dark']} />);
+
+    await user.click(trigger());
+    await user.click(await screen.findByRole('option', { name: 'Dark' }));
+
+    expect(screen.getByRole('option', { name: 'Dark', selected: false })).toBeTruthy();
+  });
+
+  it('falls back to the placeholder when nothing is selected', () => {
+    render(<MultiHarness options={GROUPED} initial={[]} placeholder='No themes' />);
+
+    expect(trigger().textContent).toContain('No themes');
+  });
+
+  it('defaults the trigger to the selected leaves, like single mode', () => {
+    render(<MultiHarness options={GROUPED} initial={['light', 'compact']} />);
+
+    expect(trigger().textContent).toContain('Appearance/Light');
+    expect(trigger().textContent).toContain('Density/Compact');
+  });
+
+  it('lets the caller name the selection itself', () => {
+    render(
+      <MultiHarness
+        options={GROUPED}
+        initial={['light', 'compact']}
+        summary='2 active themes'
+      />,
+    );
+
+    expect(trigger().textContent).toContain('2 active themes');
+    expect(trigger().textContent).not.toContain('Appearance/Light');
+  });
+
+  it('keeps arrow-key navigation and Enter toggling', async () => {
+    const user = userEvent.setup();
+    render(<MultiHarness options={GROUPED} initial={['light']} />);
+
+    await user.click(trigger());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('option', { name: 'Light' }),
+      ),
+    );
+    // Group headers are not navigable, so one step down lands on Dark.
+    await user.keyboard('{ArrowDown}{Enter}');
+
+    expect(screen.getByRole('option', { name: 'Dark', selected: true })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Light', selected: true })).toBeTruthy();
+  });
+
+  it('keeps typeahead moving the highlight while the list is open', async () => {
+    const user = userEvent.setup();
+    render(<MultiHarness options={GROUPED} initial={[]} />);
+
+    await user.click(trigger());
+    await screen.findByRole('listbox');
+    await user.keyboard('comp');
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('option', { name: 'Compact' }),
+      ),
+    );
+  });
+
+  it('never toggles from a closed trigger, so a keystroke cannot make a hidden edit', async () => {
+    const user = userEvent.setup();
+    render(<MultiHarness options={GROUPED} initial={[]} />);
+
+    trigger().focus();
+    await user.keyboard('comp');
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(trigger().textContent).not.toContain('Compact');
+  });
 });
