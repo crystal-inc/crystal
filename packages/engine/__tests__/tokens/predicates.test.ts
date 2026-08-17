@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hasSource, hasParts, isMultiShadow } from '../../src/tokens/predicates';
-import type { TokenValue, BoxShadowPart } from '../../src/tokens/types';
+import type { TokenValue, ShadowPart } from '../../src/tokens/types';
 
 describe('hasSource', () => {
   it('is true for a primitive value', () => {
@@ -25,14 +25,14 @@ describe('hasSource', () => {
 describe('hasParts', () => {
   it('is true for a composite expressed as parts', () => {
     const v: TokenValue = {
-      type: 'border',
+      type: 'stroke',
       parts: { color: '#000', width: '1px', style: 'solid' },
     };
     expect(hasParts(v)).toBe(true);
   });
 
   it('is false for a composite expressed as source', () => {
-    const v: TokenValue = { type: 'border', source: '{borders.thin}' };
+    const v: TokenValue = { type: 'stroke', source: '{borders.thin}' };
     expect(hasParts(v)).toBe(false);
   });
 
@@ -43,7 +43,7 @@ describe('hasParts', () => {
 });
 
 describe('isMultiShadow', () => {
-  const single: BoxShadowPart = {
+  const single: ShadowPart = {
     type: 'dropShadow',
     color: '#000',
     x: '0',

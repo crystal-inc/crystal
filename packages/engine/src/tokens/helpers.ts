@@ -53,7 +53,7 @@ export function isCompositeType(type: TokenType): type is CompositeTokenType {
 export const DIMENSION_SUBTYPES = [
   'dimension',
   'sizing', 'spacing',
-  'borderRadius', 'borderWidth',
+  'borderRadius', 'strokeWidth',
   'fontSize', 'lineHeight', 'letterSpacing',
   'paragraphSpacing', 'paragraphIndent',
 ] as const;

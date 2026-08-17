@@ -75,7 +75,7 @@ describe('internalToDtcgType', () => {
 
   it('passes a type with no ecosystem alias straight through', () => {
     expect(internalToDtcgType('color')).toBe('color');
-    expect(internalToDtcgType('boxShadow')).toBe('boxShadow');
+    expect(internalToDtcgType('shadow')).toBe('shadow');
   });
 });
 

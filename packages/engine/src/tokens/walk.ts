@@ -5,7 +5,7 @@ import { hasParts, hasSource } from './predicates';
  * Visit every source string inside a token value:
  *  - primitive `source`,
  *  - color modifier `value` and `color` strings,
- *  - composite `parts` (string-valued fields, recursing into arrays for boxShadow).
+ *  - composite `parts` (string-valued fields, recursing into arrays for shadow).
  *
  * Read-only — used by reference extraction (`usage.collectReferencedPaths`).
  */
@@ -31,7 +31,7 @@ function visitParts(parts: unknown, visit: (src: string) => void): void {
     return;
   }
   for (const [key, val] of Object.entries(parts as Record<string, unknown>)) {
-    if (key === 'type') continue; // discriminant on boxShadow parts
+    if (key === 'type') continue; // discriminant on shadow parts
     if (typeof val === 'string') visit(val);
   }
 }

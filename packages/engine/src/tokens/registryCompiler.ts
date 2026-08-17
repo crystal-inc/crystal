@@ -25,7 +25,7 @@ type UntrustedTokenValueSchema =
   | Exclude<TokenValueSchema, { readonly kind: 'composite' }>
   | {
       readonly kind: 'composite';
-      readonly resolvedKind: 'typography' | 'boxShadow' | 'border';
+      readonly resolvedKind: 'typography' | 'shadow' | 'stroke';
       readonly cardinality: 'one' | 'one-or-many';
       readonly fields: readonly {
         readonly key: string;
@@ -471,8 +471,8 @@ export function compileTokenTypeRegistry(
       }
       if (
         (resolvedKind === 'typography' ||
-          resolvedKind === 'boxShadow' ||
-          resolvedKind === 'border') &&
+          resolvedKind === 'shadow' ||
+          resolvedKind === 'stroke') &&
         contract.source?.kind !== 'composite'
       ) {
         fail(

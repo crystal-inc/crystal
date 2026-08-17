@@ -12,7 +12,7 @@ import { applyToken, removeToken, isTokenApplied } from '@/features/editor/core/
 import { setTestToken } from '../../../_tokenTestUtils';
 
 /**
- * Integration test for the FLAGGED edge: binding a `borderWidth` token to a
+ * Integration test for the FLAGGED edge: binding a `strokeWidth` token to a
  * node with ≥2 UNSTAMPED strokes must fan out through the product apply path
  * (`apply.ts` → writeValueSourceEntries + a per-target resolveAndWriteSource
  * loop) and bind EACH stroke DISTINCTLY, writing the resolved width to BOTH.
@@ -42,7 +42,7 @@ async function setup(): Promise<{ doc: WorkspaceDoc; graph: SceneGraph }> {
   return { doc, graph: page.sceneGraph };
 }
 
-describe('applyToken — borderWidth fan-out over 2 UNSTAMPED strokes', () => {
+describe('applyToken — strokeWidth fan-out over 2 UNSTAMPED strokes', () => {
   it('binds each stroke distinctly and writes the resolved width to BOTH', async () => {
     const { doc, graph } = await setup();
     // Two strokes with NO referenceId (fresh strokes, widths 1 and 3).
@@ -56,13 +56,13 @@ describe('applyToken — borderWidth fan-out over 2 UNSTAMPED strokes', () => {
       doc.tokenStore.addSet({ id: 'b', name: 'b', tokens: {} });
       setTestToken(doc.tokenStore, 'b', 'border.w', {
         name: 'border.w',
-        type: 'borderWidth',
-        value: { type: 'borderWidth', source: '5' } as Token['value'],
+        type: 'strokeWidth',
+        value: { type: 'strokeWidth', source: '5' } as Token['value'],
       });
     });
 
     await doc.atomic('bind', () =>
-      expect(applyToken(node.id, { name: 'border.w', type: 'borderWidth' }, { tokenStore: doc.tokenStore })).toBe(
+      expect(applyToken(node.id, { name: 'border.w', type: 'strokeWidth' }, { tokenStore: doc.tokenStore })).toBe(
         true,
       ),
     );
@@ -85,7 +85,7 @@ describe('applyToken — borderWidth fan-out over 2 UNSTAMPED strokes', () => {
     expect(asPureReference(sources[`stroke:${ref1}:width`]?.source ?? '')).toBe('border.w');
 
     // Toggle predicate sees BOTH slots bound → "applied".
-    expect(isTokenApplied(node.id, { name: 'border.w', type: 'borderWidth' })).toBe(true);
+    expect(isTokenApplied(node.id, { name: 'border.w', type: 'strokeWidth' })).toBe(true);
   });
 
   it('removeToken clears EVERY stroke binding, not just the first', async () => {
@@ -99,11 +99,11 @@ describe('applyToken — borderWidth fan-out over 2 UNSTAMPED strokes', () => {
       doc.tokenStore.addSet({ id: 'b', name: 'b', tokens: {} });
       setTestToken(doc.tokenStore, 'b', 'border.w', {
         name: 'border.w',
-        type: 'borderWidth',
-        value: { type: 'borderWidth', source: '5' } as Token['value'],
+        type: 'strokeWidth',
+        value: { type: 'strokeWidth', source: '5' } as Token['value'],
       });
     });
-    const ref = { name: 'border.w', type: 'borderWidth' } as const;
+    const ref = { name: 'border.w', type: 'strokeWidth' } as const;
 
     await doc.atomic('bind', () => applyToken(node.id, ref, { tokenStore: doc.tokenStore }));
     expect(isTokenApplied(node.id, ref)).toBe(true);

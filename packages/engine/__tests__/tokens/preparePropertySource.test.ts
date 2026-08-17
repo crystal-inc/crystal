@@ -65,7 +65,7 @@ const NUMERIC_TYPES = [
   'sizing',
   'spacing',
   'borderRadius',
-  'borderWidth',
+  'strokeWidth',
   'fontSize',
   'lineHeight',
   'letterSpacing',

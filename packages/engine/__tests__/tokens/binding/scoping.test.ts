@@ -123,16 +123,16 @@ describe('canBindToken', () => {
       }),
     ).toBe(false);
   });
-  it('borderWidth token binds to stroke width but not to transform width', () => {
+  it('strokeWidth token binds to stroke width but not to transform width', () => {
     expect(
-      canBindToken(makeVar('borderWidth'), {
+      canBindToken(makeVar('strokeWidth'), {
         kind: 'stroke',
         strokeKey: 's1',
         field: 'width',
       }),
     ).toBe(true);
     expect(
-      canBindToken(makeVar('borderWidth'), {
+      canBindToken(makeVar('strokeWidth'), {
         kind: 'transform',
         field: 'width',
       }),
@@ -279,13 +279,13 @@ describe('expectedTypeForTarget — dimension subtypes', () => {
     const t: BindingTarget = { kind: 'cornerRadius', field: 'all' };
     expect(expectedTypeForTarget(t)).toBe('borderRadius');
   });
-  it('stroke.width → borderWidth', () => {
+  it('stroke.width → strokeWidth', () => {
     const t: BindingTarget = {
       kind: 'stroke',
       strokeKey: 's1',
       field: 'width',
     };
-    expect(expectedTypeForTarget(t)).toBe('borderWidth');
+    expect(expectedTypeForTarget(t)).toBe('strokeWidth');
   });
   it('transform.width → sizing', () => {
     const t: BindingTarget = { kind: 'transform', field: 'width' };

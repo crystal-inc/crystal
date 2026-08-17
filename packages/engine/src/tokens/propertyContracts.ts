@@ -7,8 +7,8 @@ export type TokenResolvedKind =
   | 'boolean'
   | 'string'
   | 'typography'
-  | 'boxShadow'
-  | 'border';
+  | 'shadow'
+  | 'stroke';
 
 export type NumericPropertyUnit = 'unitless' | 'px' | 'rem' | 'em' | '%';
 
@@ -209,7 +209,7 @@ export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
     ]),
   },
   'effect.boxShadow': {
-    resolvedKind: 'boxShadow',
+    resolvedKind: 'shadow',
     source: composite([
       { key: 'type', property: 'effect.type' },
       { key: 'color', property: 'effect.color' },
@@ -221,7 +221,7 @@ export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
     ]),
   },
   'border.all': {
-    resolvedKind: 'border',
+    resolvedKind: 'stroke',
     source: composite([
       { key: 'color', property: 'stroke.paint' },
       { key: 'width', property: 'stroke.width' },

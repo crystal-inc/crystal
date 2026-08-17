@@ -190,7 +190,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
   numeric('sizing', 'Sizing', GEOMETRY_SIZE),
   numeric('spacing', 'Spacing', SPACING),
   numeric('borderRadius', 'Border radius', CORNERS),
-  numeric('borderWidth', 'Border width', ['stroke.width', 'border.width']),
+  numeric('strokeWidth', 'Stroke width', ['stroke.width', 'border.width']),
   numeric('fontSize', 'Font size', ['text.fontSize'], {
     standard: { dtcgType: 'fontSizes' },
   }),
@@ -281,12 +281,12 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
     standard: { dtcgType: 'typography' },
   },
   {
-    type: 'boxShadow',
-    label: 'Box shadow',
-    iconKey: 'boxShadow',
+    type: 'shadow',
+    label: 'Shadow',
+    iconKey: 'shadow',
     value: {
       kind: 'composite',
-      resolvedKind: 'boxShadow',
+      resolvedKind: 'shadow',
       cardinality: 'one-or-many',
       fields: [
         {
@@ -315,7 +315,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
     },
     appliesTo: ['effect.boxShadow'],
     defaultValue: {
-      type: 'boxShadow',
+      type: 'shadow',
       parts: {
         type: 'dropShadow',
         color: '#00000040',
@@ -325,19 +325,19 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
         spread: '0',
       },
     },
-    standard: { dtcgType: 'boxShadow' },
+    standard: { dtcgType: 'shadow' },
   },
   {
-    type: 'border',
-    label: 'Border',
-    iconKey: 'border',
+    type: 'stroke',
+    label: 'Stroke',
+    iconKey: 'stroke',
     value: {
       kind: 'composite',
-      resolvedKind: 'border',
+      resolvedKind: 'stroke',
       cardinality: 'one',
       fields: [
         { key: 'color', type: 'color', required: true },
-        { key: 'width', type: 'borderWidth', required: true },
+        { key: 'width', type: 'strokeWidth', required: true },
         {
           key: 'style',
           type: 'string',
@@ -353,10 +353,10 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
     },
     appliesTo: ['border.all'],
     defaultValue: {
-      type: 'border',
+      type: 'stroke',
       parts: { color: '#000000ff', width: '1', style: 'solid' },
     },
-    standard: { dtcgType: 'border' },
+    standard: { dtcgType: 'stroke' },
   },
 ] as const satisfies readonly TokenRegistryDefinitionFor<TokenType>[];
 

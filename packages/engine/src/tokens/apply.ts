@@ -12,7 +12,7 @@ import { canBindToken } from './binding/scoping';
  * mirrors Tokens Studio's behaviour:
  *
  *   - `sizing`      → both `transform.width` AND `transform.height` (TS "all")
- *   - `borderWidth` → every stroke's `width` (TS "all sides" — one binding per stroke)
+ *   - `strokeWidth` → every stroke's `width` (TS "all sides" — one binding per stroke)
  *   - everything else → a single-element array carrying the heuristic default
  *     (or `[]` when no compatible target exists on this node)
  *
@@ -30,7 +30,7 @@ export function defaultTargetsForToken(
       { kind: 'transform', field: 'height' },
     ];
   }
-  if (tokenType === 'borderWidth') {
+  if (tokenType === 'strokeWidth') {
     return compatibleTargetsForToken(node, tokenType).filter(
       (target) => target.kind === 'stroke' && target.field === 'width',
     );
@@ -142,7 +142,7 @@ function collectAvailableTargets(node: BaseNode): BindingTarget[] {
     );
   }
 
-  // Border width — one entry per stroke. `itemIndex` pins each target to its
+  // Stroke width — one entry per stroke. `itemIndex` pins each target to its
   // exact stroke so a fan-out over several UNSTAMPED strokes stamps each item
   // correctly (see `ensureCollectionReferenceId`).
   if (strokes) {

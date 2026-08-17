@@ -7,7 +7,7 @@ import {
   resolveTokenValue as resolveTokenValueResult,
   resolveCompositeTokenValue as resolveCompositeTokenValueResult,
 } from '../../../src/tokens/resolution';
-import type { Token, TokenValue, BoxShadowPart } from '../../../src/tokens/types';
+import type { Token, TokenValue, ShadowPart } from '../../../src/tokens/types';
 import { resolvedValue } from './_resultTestUtils';
 
 const resolveTokenValue = (...args: Parameters<typeof resolveTokenValueResult>) =>
@@ -63,12 +63,12 @@ describe('$path coverage', () => {
   it('composite source ($path reference)', () => {
     const target: Token = {
       name: 'sm',
-      type: 'border',
-      value: { type: 'border', parts: { color: '#000', width: '1', style: 'solid' } },
+      type: 'stroke',
+      value: { type: 'stroke', parts: { color: '#000', width: '1', style: 'solid' } },
     };
     const result = resolveCompositeTokenValue(
-      { type: 'border', source: '$sm' } as TokenValue,
-      'border',
+      { type: 'stroke', source: '$sm' } as TokenValue,
+      'stroke',
       ctx({ sm: target }),
       new Set(),
     );
@@ -78,10 +78,10 @@ describe('$path coverage', () => {
   it('composite parts: $path in a part value', () => {
     const result = resolveCompositeTokenValue(
       {
-        type: 'border',
+        type: 'stroke',
         parts: { color: '#000', width: '$w', style: 'solid' },
       } as TokenValue,
-      'border',
+      'stroke',
       ctx({ w: dim('w', 4) }),
       new Set(),
     );
@@ -91,18 +91,18 @@ describe('$path coverage', () => {
   it('composite parts: $path inside an expression in a part value', () => {
     const result = resolveCompositeTokenValue(
       {
-        type: 'border',
+        type: 'stroke',
         parts: { color: '#000', width: '$w * 2', style: 'solid' },
       } as TokenValue,
-      'border',
+      'stroke',
       ctx({ w: dim('w', 3) }),
       new Set(),
     );
     expect(result).toMatchObject({ width: 6 });
   });
 
-  it('boxShadow parts: $path in array element', () => {
-    const part: BoxShadowPart = {
+  it('shadow parts: $path in array element', () => {
+    const part: ShadowPart = {
       type: 'dropShadow',
       color: '#000000',
       x: '0',
@@ -111,8 +111,8 @@ describe('$path coverage', () => {
       spread: '0',
     };
     const result = resolveCompositeTokenValue(
-      { type: 'boxShadow', parts: [part] } as TokenValue,
-      'boxShadow',
+      { type: 'shadow', parts: [part] } as TokenValue,
+      'shadow',
       ctx({ y: dim('y', 8) }),
       new Set(),
     );

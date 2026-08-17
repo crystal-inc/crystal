@@ -5,7 +5,7 @@ import { isWellFormedUtf16 } from './validation';
 import { TOKEN_DESCRIPTION, TOKEN_PATH, TOKEN_TYPE, TOKEN_VALUE } from './keys';
 import type {
   TokenValue,
-  BoxShadowPart,
+  ShadowPart,
   ColorModifier,
   Token,
   TokenType,
@@ -25,7 +25,7 @@ const TYPOGRAPHY_FIELDS = new Set([
   'textCase',
   'textDecoration',
 ]);
-const BORDER_FIELDS = new Set(['color', 'width', 'style']);
+const STROKE_FIELDS = new Set(['color', 'width', 'style']);
 const SHADOW_FIELDS = new Set(['type', 'color', 'x', 'y', 'blur', 'spread', 'blendMode']);
 const COLOR_SPACES = new Set(['srgb', 'hsl', 'lch', 'p3']);
 
@@ -152,7 +152,7 @@ function parseId(value: string) {
 function validateTokenValueShape(type: TokenType, value: unknown): void {
   const object = requirePlainObject(value, 'value');
   requireExactString(object, 'type', type);
-  if (type === 'typography' || type === 'border' || type === 'boxShadow') {
+  if (type === 'typography' || type === 'stroke' || type === 'shadow') {
     validateCompositeValue(type, object);
   } else {
     validatePrimitiveValue(type, object);
@@ -185,7 +185,7 @@ function validateColorModifier(value: unknown): asserts value is ColorModifier {
 }
 
 function validateCompositeValue(
-  type: 'typography' | 'border' | 'boxShadow',
+  type: 'typography' | 'stroke' | 'shadow',
   value: Record<string, unknown>,
 ): void {
   const hasSource = Object.prototype.hasOwnProperty.call(value, 'source');
@@ -197,8 +197,8 @@ function validateCompositeValue(
     return;
   }
   if (type === 'typography') validateStringParts(value.parts, TYPOGRAPHY_FIELDS, 'typography');
-  else if (type === 'border') validateStringParts(value.parts, BORDER_FIELDS, 'border');
-  else validateBoxShadowParts(value.parts);
+  else if (type === 'stroke') validateStringParts(value.parts, STROKE_FIELDS, 'stroke');
+  else validateShadowParts(value.parts);
 }
 
 function validateStringParts(value: unknown, allowed: ReadonlySet<string>, label: string): void {
@@ -207,13 +207,13 @@ function validateStringParts(value: unknown, allowed: ReadonlySet<string>, label
   for (const part of Object.values(parts)) requireString(part, `${label} part`);
 }
 
-function validateBoxShadowParts(value: unknown): void {
+function validateShadowParts(value: unknown): void {
   const parts = Array.isArray(value) ? value : [value];
   if (parts.length === 0) fail('empty box shadow parts');
-  for (const part of parts) validateBoxShadowPart(part);
+  for (const part of parts) validateShadowPart(part);
 }
 
-function validateBoxShadowPart(value: unknown): asserts value is BoxShadowPart {
+function validateShadowPart(value: unknown): asserts value is ShadowPart {
   const part = requirePlainObject(value, 'box shadow part');
   requireExactKeys(part, SHADOW_FIELDS);
   if (part.type !== 'innerShadow' && part.type !== 'dropShadow') {

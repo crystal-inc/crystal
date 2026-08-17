@@ -41,9 +41,9 @@ describe('setPropertySource composite lifecycle', () => {
         setId: 'tokens',
         path: 'shadow.card',
         name: 'shadow.card',
-        type: 'boxShadow' as const,
+        type: 'shadow' as const,
         value: {
-          type: 'boxShadow' as const,
+          type: 'shadow' as const,
           parts: [
             {
               type: 'innerShadow' as const,
@@ -114,7 +114,7 @@ describe('setPropertySource composite lifecycle', () => {
         mutation.tokens().setToken('tokens', tokenId, {
           ...shadow('9', '12'),
           value: {
-            type: 'boxShadow',
+            type: 'shadow',
             parts: [
               {
                 type: 'dropShadow',
@@ -193,9 +193,9 @@ describe('setPropertySource composite lifecycle', () => {
         setId: 'tokens',
         path: 'border.deleted',
         name: 'border.deleted',
-        type: 'border',
+        type: 'stroke',
         value: {
-          type: 'border',
+          type: 'stroke',
           parts: { color: '#ff0000ff', width: '3', style: 'solid' },
         },
       });
@@ -299,9 +299,9 @@ describe('setPropertySource composite lifecycle', () => {
         setId: 'tokens',
         path: 'border.card',
         name: 'border.card',
-        type: 'border',
+        type: 'stroke',
         value: {
-          type: 'border',
+          type: 'stroke',
           parts: { color: '#ff0000ff', width: '3', style: 'solid' },
         },
       });
@@ -433,7 +433,7 @@ describe('setPropertySource composite lifecycle', () => {
                 [
                   'border.invalid',
                   {
-                    type: 'border',
+                    type: 'stroke',
                     parts: {
                       color: '{missing.color}',
                       width: '8',
@@ -508,9 +508,9 @@ describe('setPropertySource composite lifecycle', () => {
         setId: 'tokens',
         path: 'shadow.base',
         name: 'shadow.base',
-        type: 'boxShadow',
+        type: 'shadow',
         value: {
-          type: 'boxShadow',
+          type: 'shadow',
           parts: {
             type: 'dropShadow',
             color: '{shadow.color}',
@@ -526,8 +526,8 @@ describe('setPropertySource composite lifecycle', () => {
         setId: 'tokens',
         path: 'shadow.alias',
         name: 'shadow.alias',
-        type: 'boxShadow',
-        value: { type: 'boxShadow', source: '{shadow.base}' },
+        type: 'shadow',
+        value: { type: 'shadow', source: '{shadow.base}' },
       });
       await doc.atomic('Add parity targets', () => {
         graph.addNode(existing);
@@ -636,7 +636,7 @@ describe('setPropertySource composite lifecycle', () => {
               [
                 'shadow.orphan',
                 {
-                  type: 'boxShadow',
+                  type: 'shadow',
                   parts: {
                     type: 'dropShadow',
                     color: '#000000ff',

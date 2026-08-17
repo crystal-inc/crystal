@@ -37,7 +37,7 @@ function valueFor(
       },
     };
   }
-  if (definition.type === 'boxShadow') {
+  if (definition.type === 'shadow') {
     const first = {
       type: 'dropShadow' as const,
       color: '#00000040',
@@ -48,7 +48,7 @@ function valueFor(
       blendMode: 'multiply',
     };
     return {
-      type: 'boxShadow',
+      type: 'shadow',
       parts:
         seed % 2 === 0
           ? [
@@ -65,9 +65,9 @@ function valueFor(
           : first,
     };
   }
-  if (definition.type === 'border') {
+  if (definition.type === 'stroke') {
     return {
-      type: 'border',
+      type: 'stroke',
       parts: {
         color: seed % 2 === 0 ? '#123456ff' : '{border.color}',
         width: `${1 + Math.abs(seed % 4)}px`,

@@ -22,7 +22,7 @@ export type ApplyMenuNode =
  * Build the "Apply to..." menu for a token + the set of compatible
  * targets on the active selection. For dimension/number umbrellas the
  * resulting tree groups related targets under submenus (Sizing, Spacing,
- * Border radius, Border width). All other types render as a flat list.
+ * Border radius, Stroke width). All other types render as a flat list.
  */
 export function buildApplyMenu(
   type: TokenType,
@@ -255,11 +255,11 @@ function buildUmbrellaMenu(
   }
 
   if (strokeWidths.length === 1) {
-    out.push({ kind: 'item', label: 'Border width', target: strokeWidths[0]! });
+    out.push({ kind: 'item', label: 'Stroke width', target: strokeWidths[0]! });
   } else if (strokeWidths.length > 1) {
     out.push({
       kind: 'sub',
-      label: 'Border width',
+      label: 'Stroke width',
       children: strokeWidths.map((t, i) => ({
         kind: 'item' as const,
         label: `Stroke ${i + 1} width`,

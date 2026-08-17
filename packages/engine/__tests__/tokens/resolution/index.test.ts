@@ -4,7 +4,7 @@ import {
   resolveFromContext as resolveFromContextResult,
   resolveCompositeTokenValue as resolveCompositeTokenValueResult,
 } from '../../../src/tokens/resolution';
-import type { Token, TypographyParts, BoxShadowPart, BorderParts, TokenType, TokenValue } from '../../../src/tokens/types';
+import type { Token, TypographyParts, ShadowPart, StrokeParts, TokenType, TokenValue } from '../../../src/tokens/types';
 import { resolvedValue } from './_resultTestUtils';
 
 const resolveTokenValue = (...args: Parameters<typeof resolveTokenValueResult>) =>
@@ -192,9 +192,9 @@ describe('resolveCompositeTokenValue — typography', () => {
   });
 });
 
-describe('resolveCompositeTokenValue — boxShadow', () => {
+describe('resolveCompositeTokenValue — shadow', () => {
   it('resolves single shadow', () => {
-    const part: BoxShadowPart = {
+    const part: ShadowPart = {
       type: 'dropShadow',
       x: '0',
       y: '4',
@@ -202,8 +202,8 @@ describe('resolveCompositeTokenValue — boxShadow', () => {
       spread: '0',
       color: '#00000033',
     };
-    const token: TokenValue = { type: 'boxShadow', parts: part };
-    const result = resolveCompositeTokenValue(token, 'boxShadow', new Map(), new Set());
+    const token: TokenValue = { type: 'shadow', parts: part };
+    const result = resolveCompositeTokenValue(token, 'shadow', new Map(), new Set());
     expect(result).toMatchObject({
       x: 0, y: 4, blur: 8, spread: 0, type: 'dropShadow',
     });
@@ -211,12 +211,12 @@ describe('resolveCompositeTokenValue — boxShadow', () => {
   });
 
   it('resolves shadow array', () => {
-    const parts: BoxShadowPart[] = [
+    const parts: ShadowPart[] = [
       { type: 'dropShadow', x: '0', y: '2', blur: '4', spread: '0', color: '#0000001a' },
       { type: 'dropShadow', x: '0', y: '4', blur: '8', spread: '0', color: '#00000033' },
     ];
-    const token: TokenValue = { type: 'boxShadow', parts };
-    const result = resolveCompositeTokenValue(token, 'boxShadow', new Map(), new Set());
+    const token: TokenValue = { type: 'shadow', parts };
+    const result = resolveCompositeTokenValue(token, 'shadow', new Map(), new Set());
     expect(Array.isArray(result)).toBe(true);
     expect((result as unknown[]).length).toBe(2);
   });
@@ -224,13 +224,13 @@ describe('resolveCompositeTokenValue — boxShadow', () => {
 
 describe('resolveCompositeTokenValue — border', () => {
   it('resolves border', () => {
-    const parts: BorderParts = {
+    const parts: StrokeParts = {
       color: '#000000ff',
       width: '1',
       style: 'solid',
     };
-    const token: TokenValue = { type: 'border', parts };
-    const result = resolveCompositeTokenValue(token, 'border', new Map(), new Set());
+    const token: TokenValue = { type: 'stroke', parts };
+    const result = resolveCompositeTokenValue(token, 'stroke', new Map(), new Set());
     expect(result).toMatchObject({ width: 1, style: 'solid' });
     expect((result as any).color).toMatchObject({ r: 0, g: 0, b: 0, a: 1 });
   });
@@ -263,16 +263,16 @@ describe('cycle-detection is per-branch, not per-tree', () => {
     });
   });
 
-  it('boxShadow array with multiple shadows sharing the same color resolves all', () => {
+  it('shadow array with multiple shadows sharing the same color resolves all', () => {
     const ctx = makeContext({
       'brand.red': colorVar('brand.red', { r: 1, g: 0, b: 0, a: 1 }),
     });
-    const parts: BoxShadowPart[] = [
+    const parts: ShadowPart[] = [
       { type: 'dropShadow', x: '0', y: '2', blur: '4', spread: '0', color: '{brand.red}' },
       { type: 'dropShadow', x: '0', y: '8', blur: '16', spread: '0', color: '{brand.red}' },
     ];
-    const token: TokenValue = { type: 'boxShadow', parts };
-    const result = resolveCompositeTokenValue(token, 'boxShadow', ctx, new Set()) as Array<{ color: { r: number } }>;
+    const token: TokenValue = { type: 'shadow', parts };
+    const result = resolveCompositeTokenValue(token, 'shadow', ctx, new Set()) as Array<{ color: { r: number } }>;
     expect(result).toHaveLength(2);
     expect(result[0]!.color.r).toBeCloseTo(1, 2);
     expect(result[1]!.color.r).toBeCloseTo(1, 2);

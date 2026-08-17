@@ -242,9 +242,9 @@ describe('NativeSceneResourceBundleV2', () => {
       'Border style option',
       {
         name: 'Border',
-        type: 'border',
+        type: 'stroke',
         value: {
-          type: 'border',
+          type: 'stroke',
           parts: { color: '#000000', width: '1px', style: 'double' },
         },
       },
@@ -253,9 +253,9 @@ describe('NativeSceneResourceBundleV2', () => {
       'Shadow blend mode option',
       {
         name: 'Shadow',
-        type: 'boxShadow',
+        type: 'shadow',
         value: {
-          type: 'boxShadow',
+          type: 'shadow',
           parts: {
             type: 'dropShadow',
             color: '#000000',

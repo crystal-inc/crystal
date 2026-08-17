@@ -34,7 +34,7 @@ export function expectedTypeForTarget(target: BindingTarget): string {
       return target.field === 'paint' ? 'color' : 'opacity';
     case 'stroke':
       if (target.field === 'paint') return 'color';
-      if (target.field === 'width') return 'borderWidth';
+      if (target.field === 'width') return 'strokeWidth';
       if (target.field === 'style') return 'string';
       return 'opacity';
     case 'effect':
@@ -50,7 +50,7 @@ export function expectedTypeForTarget(target: BindingTarget): string {
     case 'layout':
       return 'spacing';
     case 'borderSide':
-      return target.aspect === 'color' ? 'color' : 'borderWidth';
+      return target.aspect === 'color' ? 'color' : 'strokeWidth';
   }
 }
 

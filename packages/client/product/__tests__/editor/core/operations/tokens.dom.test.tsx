@@ -135,9 +135,9 @@ describe('tokens canonical ops', () => {
       doc.tokenStore.addSet({ id: setId, name: 'shadows', tokens: {} });
       setTestToken(doc.tokenStore, setId, 'shadow.card', {
         name: 'shadow.card',
-        type: 'boxShadow',
+        type: 'shadow',
         value: {
-          type: 'boxShadow',
+          type: 'shadow',
           parts: [
             {
               type: 'innerShadow',

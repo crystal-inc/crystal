@@ -2,7 +2,7 @@
  * Single source of truth for dimension-resolution test cases.
  *
  * Every dimension-family token type ("sizing", "spacing", "fontSize",
- * "borderRadius", "borderWidth", "lineHeight", "letterSpacing",
+ * "borderRadius", "strokeWidth", "lineHeight", "letterSpacing",
  * "paragraphSpacing", "paragraphIndent", "dimension") parses the same
  * unit grammar and resolves to a px number with the same rules:
  *
@@ -47,7 +47,7 @@ export const DIMENSION_CASES: readonly DimensionCase[] = [
 /** Every token type that resolves through the dimension pipeline. */
 export const DIMENSION_FAMILY: readonly TokenType[] = [
   'dimension', 'sizing', 'spacing',
-  'borderRadius', 'borderWidth',
+  'borderRadius', 'strokeWidth',
   'fontSize', 'lineHeight', 'letterSpacing',
   'paragraphSpacing', 'paragraphIndent',
 ];

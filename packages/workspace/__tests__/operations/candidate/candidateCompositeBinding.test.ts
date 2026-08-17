@@ -41,9 +41,9 @@ describe('applyCandidateOperations — canonical composite Property sources', ()
               path: 'shadow.card',
               definition: {
                 name: 'shadow.card',
-                type: 'boxShadow',
+                type: 'shadow',
                 value: {
-                  type: 'boxShadow',
+                  type: 'shadow',
                   parts: [
                     {
                       type: 'innerShadow',

@@ -1,5 +1,5 @@
 /**
- * Composite parts (typography fontSize/lineHeight, border width, boxShadow
+ * Composite parts (typography fontSize/lineHeight, border width, shadow
  * x/y/blur) flow through `resolvePartAsNumber` — must apply the same unit
  * conversion as primitive resolution. Sources from the shared
  * `_dimensionCases` matrix so every unit shape is exercised.
@@ -8,10 +8,10 @@ import { describe, expect, it } from 'vitest';
 import { resolveCompositeTokenValue as resolveCompositeTokenValueResult } from '../../../src/tokens/resolution';
 import type {
   TokenValue,
-  BoxShadowPart,
+  ShadowPart,
   ResolvedTypographyValue,
-  ResolvedBoxShadowValue,
-  ResolvedBorderValue,
+  ResolvedShadowValue,
+  ResolvedStrokeValue,
 } from '../../../src/tokens/types';
 import { DIMENSION_CASES } from '../_dimensionCases';
 import { resolvedValue } from './_resultTestUtils';
@@ -61,21 +61,21 @@ describe('border width applies unit conversion', () => {
   for (const { source, expectedPx } of DIMENSION_CASES) {
     it(`width "${source}" resolves to ${expectedPx}`, () => {
       const value: TokenValue = {
-        type: 'border',
+        type: 'stroke',
         parts: { color: '#000', width: source, style: 'solid' },
       };
       const result = resolveCompositeTokenValue(
-        value, 'border', new Map(), new Set(),
-      ) as ResolvedBorderValue | undefined;
+        value, 'stroke', new Map(), new Set(),
+      ) as ResolvedStrokeValue | undefined;
       expect(result?.width).toBe(expectedPx);
     });
   }
 });
 
-describe('boxShadow parts apply unit conversion', () => {
+describe('shadow parts apply unit conversion', () => {
   for (const { source, expectedPx } of DIMENSION_CASES) {
     it(`x "${source}" resolves to ${expectedPx}`, () => {
-      const part: BoxShadowPart = {
+      const part: ShadowPart = {
         type: 'dropShadow',
         color: '#000000',
         x: source,
@@ -84,14 +84,14 @@ describe('boxShadow parts apply unit conversion', () => {
         spread: '0',
       };
       const result = resolveCompositeTokenValue(
-        { type: 'boxShadow', parts: part } as TokenValue,
-        'boxShadow', new Map(), new Set(),
-      ) as ResolvedBoxShadowValue | undefined;
+        { type: 'shadow', parts: part } as TokenValue,
+        'shadow', new Map(), new Set(),
+      ) as ResolvedShadowValue | undefined;
       expect(result?.x).toBe(expectedPx);
     });
 
     it(`blur "${source}" resolves to ${expectedPx}`, () => {
-      const part: BoxShadowPart = {
+      const part: ShadowPart = {
         type: 'dropShadow',
         color: '#000000',
         x: '0',
@@ -100,9 +100,9 @@ describe('boxShadow parts apply unit conversion', () => {
         spread: '0',
       };
       const result = resolveCompositeTokenValue(
-        { type: 'boxShadow', parts: part } as TokenValue,
-        'boxShadow', new Map(), new Set(),
-      ) as ResolvedBoxShadowValue | undefined;
+        { type: 'shadow', parts: part } as TokenValue,
+        'shadow', new Map(), new Set(),
+      ) as ResolvedShadowValue | undefined;
       expect(result?.blur).toBe(expectedPx);
     });
   }

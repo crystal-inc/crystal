@@ -365,8 +365,8 @@ function prepareAtomic(
     | 'boolean'
     | 'string'
     | 'typography'
-    | 'boxShadow'
-    | 'border',
+    | 'shadow'
+    | 'stroke',
   options: readonly string[] | undefined,
   dependencies: readonly string[],
   initialLiteral: ParsedLiteral,
@@ -477,8 +477,8 @@ function prepareComposite(
     propertyTarget === 'text.typography'
       ? 'typography'
       : propertyTarget === 'effect.boxShadow'
-        ? 'boxShadow'
-        : 'border';
+        ? 'shadow'
+        : 'stroke';
   const value = referencedCompositeValue(input, expectedType);
   if (!value || !('parts' in value) || value.parts === undefined) {
     return failure(
@@ -487,7 +487,7 @@ function prepareComposite(
       `Cannot resolve '${input.authoredSource}' for '${propertyTarget}'`,
     );
   }
-  if (expectedType === 'border') {
+  if (expectedType === 'stroke') {
     return prepareBorder(
       input,
       propertyTarget,
@@ -496,8 +496,8 @@ function prepareComposite(
       policy,
     );
   }
-  if (expectedType === 'boxShadow') {
-    return prepareBoxShadow(
+  if (expectedType === 'shadow') {
+    return prepareShadow(
       input,
       propertyTarget,
       dependencies,
@@ -640,7 +640,7 @@ function prepareBorder(
         ) ?? [],
       ),
     );
-  const definition = compositeSchemaForType('border');
+  const definition = compositeSchemaForType('stroke');
   if (!definition) {
     return failure(propertyTarget, 'invalid-source', 'Missing Border schema');
   }
@@ -737,7 +737,7 @@ function prepareBorder(
   );
 }
 
-function prepareBoxShadow(
+function prepareShadow(
   input: PreparePropertySourceInput,
   propertyTarget: TokenPropertyTarget,
   dependencies: readonly string[],
@@ -780,7 +780,7 @@ function prepareBoxShadow(
   const resolved: Record<string, unknown>[] = [];
   const nextShadows: Effect[] = [];
   const sourceIntents: EditIntent[] = [];
-  const definition = compositeSchemaForType('boxShadow');
+  const definition = compositeSchemaForType('shadow');
   if (!definition) {
     return failure(
       propertyTarget,
@@ -928,7 +928,7 @@ function materializedOnly(intents: readonly EditIntent[]): EditIntent[] {
 }
 
 function compositeSchemaForType(
-  type: 'typography' | 'boxShadow' | 'border',
+  type: 'typography' | 'shadow' | 'stroke',
 ): TokenCompositeValueSchema | null {
   const definition = TOKEN_DOMAIN.types.find(
     (candidate) => candidate.type === type,
@@ -1149,7 +1149,7 @@ function clearBindingFor(
 
 function referencedCompositeValue(
   input: PreparePropertySourceInput,
-  expectedType: 'typography' | 'boxShadow' | 'border',
+  expectedType: 'typography' | 'shadow' | 'stroke',
 ): TokenValue | null {
   const first = asPureReference(input.authoredSource ?? '');
   if (first === null) return null;

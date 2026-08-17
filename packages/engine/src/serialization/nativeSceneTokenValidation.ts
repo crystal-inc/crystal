@@ -118,14 +118,14 @@ export function validateToken(value: unknown, label: string): void {
     validateRegistryValue(tokenValue, tokenType, `${label}.value`);
     return;
   }
-  if (value.type === 'boxShadow') {
+  if (value.type === 'shadow') {
     const shadows = Array.isArray(tokenValue.parts)
       ? tokenValue.parts
       : [tokenValue.parts];
     if (shadows.length > 128)
       throw new Error(`${label}.value.parts has too many shadows`);
     shadows.forEach((shadow, index) =>
-      validateBoxShadowPart(shadow, `${label}.value.parts[${index}]`),
+      validateShadowPart(shadow, `${label}.value.parts[${index}]`),
     );
     validateRegistryValue(tokenValue, tokenType, `${label}.value`);
     return;
@@ -159,7 +159,7 @@ export function validateToken(value: unknown, label: string): void {
           textCase: 'textCase',
           textDecoration: 'textDecoration',
         }
-      : { color: 'color', width: 'borderWidth', style: 'string' };
+      : { color: 'color', width: 'strokeWidth', style: 'string' };
   for (const [part, source] of Object.entries(tokenValue.parts))
     validateSource(source, partTypes[part]!, `${label}.value.parts.${part}`);
   validateRegistryValue(tokenValue, tokenType, `${label}.value`);
@@ -183,7 +183,7 @@ function validateColorModifier(value: unknown, label: string): void {
     validateSource(value.color, 'color', `${label}.color`);
 }
 
-function validateBoxShadowPart(value: unknown, label: string): void {
+function validateShadowPart(value: unknown, label: string): void {
   object(value, label);
   allowedKeys(
     value,
