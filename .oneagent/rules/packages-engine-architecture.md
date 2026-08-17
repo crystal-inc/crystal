@@ -69,7 +69,8 @@ src/
 │   ├── keys.ts                — Y.Map key constants (sys:*, transform:*, fills, …)
 │   ├── componentHelpers.ts    — resolveChildrenIds, deepCloneSubtree, …
 │   ├── hierarchy.ts           — findFrameAtPoint, findDropTargetContainer, resolveDropPoint
-│   ├── shapeHit.ts            — nodeShapeDistance: how far a world point is from
+│   ├── shapeHit.ts            — nodeHitContour: THE contour a node draws, or null;
+│   │                              nodeShapeDistance: how far a world point is from
 │   │                              the shape a node DRAWS, not from its box
 │   └── traversal.ts           — hitTest, nodeHitDistance
 ├── variables/             — VariableStore + types + resolver + serialization
@@ -580,6 +581,14 @@ overlapsFrame(item, frame, threshold); // drop-target helper
 transformBoxesCoincide(childBox, parentBox); // the two are the SAME rectangle
 ```
 
+`contourVerticesFromAffine(subPaths, localToWorld)` carries a contour out of a
+node's own space into the world: anchors mapped through the complete affine and
+bezier handles resolved from OFFSETS into ABSOLUTE endpoints, with the ring
+boundaries kept (`startsSubPath`) so a compound shape's hole does not get joined
+to its outer ring. Nothing is flattened — an affine maps a cubic to a cubic, and
+the consumer that draws it knows the zoom it is drawing at. `pathEditVerticesFromAffine`
+is the same walk for the path-edit overlay, which ignores the ring boundaries.
+
 `WorldTransformCache` memoizes world transforms per graph version — reset by the renderer between frames.
 
 `transformBoxesCoincide(child, parent)` takes two placed boxes — a
@@ -990,11 +999,14 @@ band its visible strokes paint OUTSIDE that contour:
   rectangle, the only shape the product gives a per-side border — and generous
   where it does not.
 
-`nodeShapeDistance` returns `null` for a node that draws no contour of its own,
-and the caller keeps the box rule it always had: TEXT selects from anywhere in
-its box including the gaps between letters, a GROUP is reached through its
-children, a SLICE keeps its outline-only rule, and an INSTANCE is answered by
-the layers resolved inside it rather than by its own frame.
+`nodeHitContour(node)` is the gate underneath: THE contour a node draws, in its
+own local space, or `null` where it draws none and the caller keeps the box rule
+it always had — TEXT selects from anywhere in its box including the gaps between
+letters, a GROUP is reached through its children, a SLICE keeps its outline-only
+rule, and an INSTANCE is answered by the layers resolved inside it rather than
+by its own frame. `nodeShapeDistance` measures through it, and the renderer's
+hover outline DRAWS what it returns, so the shape a click lands on and the shape
+the outline traces are one shape rather than two lists of types kept in step.
 
 ### The allowance
 

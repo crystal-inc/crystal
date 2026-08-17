@@ -13,13 +13,13 @@
  * consumers just draw/project a point.
  */
 import type { PathComponent } from '../nodes';
-import { mapAffinePoint, transformAffine, type Affine2D } from './affine';
+import { transformAffine, type Affine2D } from './affine';
+import {
+  contourVerticesFromAffine,
+  type WorldPoint,
+} from './contourGeometry';
 
-/** A world-space point. */
-export interface WorldPoint {
-  x: number;
-  y: number;
-}
+export type { WorldPoint };
 
 /** One vertex's world geometry: anchor + the two optional handle endpoints. */
 export interface PathEditVertexWorld {
@@ -66,27 +66,17 @@ export function pathEditVerticesWorld(
   );
 }
 
-/** Map path anchors and absolute handle endpoints through a complete affine. */
+/**
+ * Map path anchors and absolute handle endpoints through a complete affine.
+ *
+ * This is `contourVerticesFromAffine` over the path component's own subpaths —
+ * the overlay draws a handle per vertex and never joins two of them, so it has
+ * no use for the ring boundaries the contour walk also reports, and simply
+ * ignores that field.
+ */
 export function pathEditVerticesFromAffine(
   path: PathComponent,
   localToWorld: Affine2D,
 ): PathEditVertexWorld[] {
-  const toWorld = (x: number, y: number): WorldPoint =>
-    mapAffinePoint(localToWorld, { x, y });
-
-  const out: PathEditVertexWorld[] = [];
-  for (const subPath of path.subPaths) {
-    for (const v of subPath.vertices) {
-      out.push({
-        anchor: toWorld(v.x, v.y),
-        handleIn: v.handleIn
-          ? toWorld(v.x + v.handleIn.x, v.y + v.handleIn.y)
-          : null,
-        handleOut: v.handleOut
-          ? toWorld(v.x + v.handleOut.x, v.y + v.handleOut.y)
-          : null,
-      });
-    }
-  }
-  return out;
+  return contourVerticesFromAffine(path.subPaths, localToWorld);
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { nodeShapeDistance } from '../../src/scene/shapeHit';
+import { nodeHitContour, nodeShapeDistance } from '../../src/scene/shapeHit';
 import { createNode } from '../../src/nodes/factory';
 import { nodeLocalAffine } from '../../src/geometry/affine';
 import { perSideValue, uniformValue } from '@repo/shared';
@@ -311,6 +311,96 @@ describe('nodeShapeDistance — nodes that draw no contour of their own', () => 
     };
     expect(hitAt(frame, 50, 50)?.hit).toBe(true);
     expect(hitAt(instance, 50, 50)).toBeNull();
+  });
+});
+
+/**
+ * `nodeHitContour` is the ONE gate. `nodeShapeDistance` measures through it and
+ * the hover outline draws what it returns, so the shape a click lands on and
+ * the shape the outline traces are the same shape by construction rather than
+ * by two lists of types staying in step. These readings hold the two together:
+ * wherever the distance has nothing to say, the contour is absent as well.
+ */
+describe('nodeHitContour — the one gate both the click and the outline read', () => {
+  it('is the shape as drawn, in the node own space', () => {
+    const rect = createNode('rect', { transform: SQUARE });
+    const contour = nodeHitContour(rect)!;
+    expect(contour.subPaths).toHaveLength(1);
+    expect(
+      contour.subPaths[0]!.vertices.map((v) => [v.x, v.y]),
+    ).toEqual([
+      [0, 0],
+      [100, 0],
+      [100, 100],
+      [0, 100],
+    ]);
+    expect(contour.bounds).toEqual({
+      minX: 0,
+      minY: 0,
+      maxX: 100,
+      maxY: 100,
+    });
+  });
+
+  it('rounds a corner where the node asks for one', () => {
+    const rounded = createNode('rect', {
+      transform: SQUARE,
+      cornerRadius: { cornerRadius: uniformValue(20) },
+    });
+    const vertices = nodeHitContour(rounded)!.subPaths[0]!.vertices;
+    expect(vertices).toHaveLength(8);
+    expect(vertices.some((v) => v.x === 0 && v.y === 0)).toBe(false);
+  });
+
+  it('is absent when the shape cannot be measured at all', () => {
+    // An authored or imported path can carry a coordinate that is not a number.
+    // There is no contour there to measure a click against or to trace an
+    // outline along, and both consumers need the same answer.
+    const broken = createNode('path', {
+      transform: SQUARE,
+      path: {
+        subPaths: [
+          {
+            closed: true,
+            vertices: [
+              { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+              { x: Number.NaN, y: 10, handleIn: null, handleOut: null, vertexType: 'straight' },
+              { x: 10, y: 10, handleIn: null, handleOut: null, vertexType: 'straight' },
+            ],
+          },
+        ],
+        fillRule: 'nonzero',
+      },
+    });
+    expect(nodeHitContour(broken)).toBeNull();
+    expect(distanceAt(broken, 5, 5)).toBeNull();
+  });
+
+  it('is absent exactly where the distance has nothing to say', () => {
+    const frame = createNode('frame', { transform: SQUARE });
+    const instance: BaseNode = {
+      ...frame,
+      components: {
+        ...frame.components,
+        instance: { componentSetId: 'set-1', variantId: 'variant-1' },
+      },
+    };
+    const nodes: BaseNode[] = [
+      createNode('rect', { transform: SQUARE }),
+      createNode('ellipse', { transform: SQUARE }),
+      createNode('star', { transform: SQUARE }),
+      createNode('text', { transform: SQUARE }),
+      createNode('slice', { transform: SQUARE }),
+      createNode('group', { transform: SQUARE }),
+      frame,
+      instance,
+    ];
+    for (const node of nodes) {
+      expect([node.type, nodeHitContour(node) === null]).toEqual([
+        node.type,
+        distanceAt(node, 50, 50) === null,
+      ]);
+    }
   });
 });
 
