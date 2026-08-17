@@ -79,7 +79,7 @@ import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeComponentOverride } from '../../../core/PresenceProvider';
 import { effectiveSceneGraph } from '../../../rendering/helpers/effectiveSceneGraph';
 import {
-  liveGestureCandidates,
+  drawnScene,
   presenceSceneGraph,
 } from '../../../rendering/helpers/presenceSceneGraph';
 import type { CanvasInteraction } from '../../CanvasInteraction';
@@ -208,11 +208,10 @@ export class NodeDragInteraction implements CanvasInteraction {
     if (activeTool !== 'move') return false;
 
     const state = this.context.state;
-    const presence = this.context.presence.getLocalPresence();
-    const graph = presenceSceneGraph(
+    const { graph, unindexed } = drawnScene(
       state.getGraph(),
       this.context.worldTransformCache,
-      presence,
+      this.context.presence.getLocalPresence(),
     );
 
     const viewport = this.context.state.getViewport();
@@ -231,7 +230,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       // offered the same block a click is — otherwise a resized source makes the
       // element selectable in one place and draggable in another.
       instanceEffectiveHitBox(this.resolvedSceneRead()),
-      liveGestureCandidates(graph, presence),
+      unindexed,
     );
     if (!rawHitId) return false;
 

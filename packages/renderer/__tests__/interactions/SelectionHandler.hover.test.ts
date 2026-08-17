@@ -19,6 +19,7 @@ import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandl
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
+import { boxGesturePresence, dragPresence } from '../_gesturePresence';
 import {
   createStandaloneSceneGraph,
   createTestNode,
@@ -532,23 +533,6 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     return graph;
   }
 
-  /** The drag transport: x/y are true WORLD positions, the rest committed. */
-  function dragTo(
-    graph: ReturnType<typeof createStandaloneSceneGraph>,
-    id: string,
-    x: number,
-    y: number,
-  ): GesturePresence {
-    return {
-      gestureId: 'g',
-      kind: 'drag',
-      nodeIds: [id],
-      overrides: new Map([
-        [id, { transform: { ...graph.getNode(id)!.components.transform, x, y } }],
-      ]),
-    };
-  }
-
   it('hovers the dragged element where it is DRAWN, not where it was committed', () => {
     const graph = twoRects();
     const h = makeHarness(graph);
@@ -556,7 +540,7 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     const canvas = makeCanvas();
 
     // 'a' is being dragged 150 to the right: drawn over 150..250, committed 0..100.
-    h.setPresence(dragTo(graph, 'a', 150, 0));
+    h.setPresence(dragPresence(graph, 'a', 150, 0));
 
     handler.onPointerMove(move(200, 50), canvas);
 
@@ -569,7 +553,7 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     handler.init(h.ctx);
     const canvas = makeCanvas();
 
-    h.setPresence(dragTo(graph, 'a', 150, 0));
+    h.setPresence(dragPresence(graph, 'a', 150, 0));
 
     handler.onPointerMove(move(50, 50), canvas);
 
@@ -582,7 +566,7 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     handler.init(h.ctx);
     const canvas = makeCanvas();
 
-    h.setPresence(dragTo(graph, 'a', 150, 0));
+    h.setPresence(dragPresence(graph, 'a', 150, 0));
 
     handler.onPointerMove(move(350, 50), canvas);
 
@@ -597,7 +581,7 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     handler.init(h.ctx);
     const canvas = makeCanvas();
 
-    h.setPresence(dragTo(graph, 'a', 300, 0));
+    h.setPresence(dragPresence(graph, 'a', 300, 0));
 
     handler.onPointerMove(move(350, 50), canvas);
 
@@ -610,16 +594,15 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     handler.init(h.ctx);
     const canvas = makeCanvas();
 
-    // Resize transport: x/y are parent-local + the committed parent offset (0
-    // at the root), rotation is the committed world angle, width/height local.
-    h.setPresence({
-      gestureId: 'g',
-      kind: 'resize',
-      nodeIds: ['a'],
-      overrides: new Map([
-        ['a', { transform: { x: 0, y: 0, width: 250, height: 100, rotation: 0 } }],
-      ]),
-    });
+    h.setPresence(
+      boxGesturePresence('resize', 'a', {
+        x: 0,
+        y: 0,
+        width: 250,
+        height: 100,
+        rotation: 0,
+      }),
+    );
 
     // 180 is outside the committed 0..100 box and inside the live 0..250 one.
     handler.onPointerMove(move(180, 50), canvas);
@@ -639,14 +622,15 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     handler.init(h.ctx);
     const canvas = makeCanvas();
 
-    h.setPresence({
-      gestureId: 'g',
-      kind: 'rotate',
-      nodeIds: ['a'],
-      overrides: new Map([
-        ['a', { transform: { x: 0, y: 0, width: 200, height: 40, rotation: 90 } }],
-      ]),
-    });
+    h.setPresence(
+      boxGesturePresence('rotate', 'a', {
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 40,
+        rotation: 90,
+      }),
+    );
 
     // A turn is about the box's CENTRE, here (100, 20), so the bar stands up
     // over x 80..120, y -80..120. (100, 100) is on the turned bar and well
@@ -681,7 +665,7 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     const canvas = makeCanvas();
 
     // A top-level frame is open, so its child is the hover answer.
-    h.setPresence(dragTo(graph, 'f', 300, 0));
+    h.setPresence(dragPresence(graph, 'f', 300, 0));
 
     // The child is drawn at 350..450; its committed place is 50..150.
     handler.onPointerMove(move(400, 100), canvas);
@@ -704,7 +688,7 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     handler.init(h.ctx);
     const canvas = makeCanvas();
 
-    h.setPresence(dragTo(graph, 'a', 150, 0));
+    h.setPresence(dragPresence(graph, 'a', 150, 0));
 
     handler.onPointerDown(down(200, 50), canvas);
 
@@ -739,7 +723,7 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     handler.init(h.ctx);
     const canvas = makeCanvas();
 
-    h.setPresence(dragTo(graph, 'g', 300, 0));
+    h.setPresence(dragPresence(graph, 'g', 300, 0));
 
     // The child is drawn at 350..450; its committed place is 50..150. A plain
     // press there would take the group, which is the atomic unit; Alt is what

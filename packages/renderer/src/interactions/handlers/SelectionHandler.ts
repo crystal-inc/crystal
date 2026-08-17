@@ -1,7 +1,6 @@
 import {
   screenDistanceToWorld,
   screenToWorld,
-  type Bounds,
   type Point,
 } from '@repo/engine/geometry';
 import {
@@ -11,7 +10,6 @@ import {
   sceneTargetKey,
   type ResolvedInstanceTree,
   type ResolvedSceneTarget,
-  type SceneGraphLike,
   type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
@@ -57,8 +55,9 @@ import {
 } from '../../selection/projectSceneSelection';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 import {
-  liveGestureCandidates,
+  drawnScene,
   presenceSceneGraph,
+  type DrawnScene,
 } from '../../rendering/helpers/presenceSceneGraph';
 
 /**
@@ -165,35 +164,21 @@ export class SelectionHandler extends BaseInputHandler {
   private pendingGuardedEntry: SceneTarget | null = null;
 
   /**
-   * The scene as it is currently DRAWN — the committed graph with the local
-   * gesture's in-flight values merged in — together with the search that finds
-   * the nodes the gesture has carried away from where the spatial index files
-   * them.
+   * The scene as it is currently DRAWN, and the search for what a gesture has
+   * carried away from where the spatial index files it — see `drawnScene`.
    *
    * Every pointing question this handler asks goes through here, so what the
    * pointer is over and what the canvas outlines are one picture rather than
    * two. Without the merge the hit test answers about where a dragged element
    * WAS, while the outline is drawn where it IS, and the two agree only until
    * the pointer leaves the element's pre-gesture footprint.
-   *
-   * The two come back together from ONE reading of presence, because a graph
-   * projected from one gesture frame and a candidate set built from another
-   * would be two pictures again in miniature.
-   *
-   * With nothing in flight the graph IS the committed graph and the search is
-   * absent, so pointing costs and answers exactly what it did before.
    */
-  private drawnScene(): {
-    graph: SceneGraphLike;
-    unindexed: ((rect: Bounds) => readonly string[]) | undefined;
-  } {
-    const presence = this.context.presence.getLocalPresence();
-    const graph = presenceSceneGraph(
+  private pointingScene(): DrawnScene {
+    return drawnScene(
       this.context.state.getGraph(),
       this.context.worldTransformCache,
-      presence,
+      this.context.presence.getLocalPresence(),
     );
-    return { graph, unindexed: liveGestureCandidates(graph, presence) };
   }
 
   private resolvedSceneRead() {
@@ -321,7 +306,7 @@ export class SelectionHandler extends BaseInputHandler {
     //    from its interior instead of falling through to the node underneath.
     //    Asked of the scene as DRAWN, so a press lands on what the user can see
     //    even while a gesture holds an element away from its committed place.
-    const { graph, unindexed } = this.drawnScene();
+    const { graph, unindexed } = this.pointingScene();
     const selectedIds = selectedNodeIds(this.context.state.getSelection());
     const rawHitId = hitTestGrab(
       graph,
@@ -695,10 +680,10 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
-    // The scene as DRAWN — see `drawnScene`. Hover is the reason it exists: the
-    // outline is built from the live gesture, so the question of what is under
-    // the pointer has to be asked of the same picture.
-    const { graph, unindexed } = this.drawnScene();
+    // The scene as DRAWN — see `pointingScene`. Hover is the reason it exists:
+    // the outline is built from the live gesture, so the question of what is
+    // under the pointer has to be asked of the same picture.
+    const { graph, unindexed } = this.pointingScene();
 
     // 1. Label hit (screen-space) — priority over body hit. Lets the user grab
     //    a parent frame / section by its name even when hovering over a child.

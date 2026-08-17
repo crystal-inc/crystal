@@ -1,6 +1,5 @@
 import {
   screenDistanceToWorld,
-  type Bounds,
   type Point,
   type ViewportState,
   type SpatialIndex,
@@ -11,6 +10,7 @@ import {
   type EffectiveNodeBox,
   type SceneGraphLike,
 } from '@repo/engine/scene';
+import type { UnindexedNodeSearch } from '../../rendering/helpers/liveGestureCandidates';
 import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../config';
 
 /**
@@ -65,7 +65,7 @@ export function hitTestGrab(
   spatialIndex: SpatialIndex,
   selectedIds: ReadonlySet<string>,
   effectiveBox?: (id: string) => EffectiveNodeBox | null,
-  searchUnindexed?: (rect: Bounds) => readonly string[],
+  searchUnindexed?: UnindexedNodeSearch,
 ): string | null {
   const pad = screenDistanceToWorld(GRAB_HIT_PADDING, viewport);
   const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);

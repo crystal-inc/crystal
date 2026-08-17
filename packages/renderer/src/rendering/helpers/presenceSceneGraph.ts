@@ -1,18 +1,16 @@
-import {
-  getNodeRotatedVisualBounds,
-  type Bounds,
-  type WorldTransformCache,
-} from '@repo/engine/geometry';
+import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { GesturePresence } from '../../core/PresenceProvider';
 import {
   createEffectiveTransformFrame,
   projectAuthoredEditNode,
-  type EffectiveTransformFrame,
 } from '../../core/effectiveTransform';
-
-const EMPTY_IDS: ReadonlySet<string> = new Set<string>();
+import {
+  liveGestureCandidates,
+  type UnindexedNodeSearch,
+} from './liveGestureCandidates';
+import { projectedSceneGraph } from './projectedSceneGraph';
 
 /**
  * Read-only SceneGraph projection of the LOCAL gesture in flight — the scene as
@@ -42,9 +40,22 @@ const EMPTY_IDS: ReadonlySet<string> = new Set<string>();
  * `resolveEffectiveWorldAffine` term for term.
  *
  * Topology is untouched — presence overrides components of nodes that already
- * exist, and never adds, removes or reparents one. (Preview hierarchy is
- * `LocalScene`'s business; compose `effectiveSceneGraph` underneath this when
- * both are wanted.)
+ * exist, and never adds, removes or reparents one. Preview HIERARCHY is
+ * `LocalScene`'s business, so a consumer that wants both composes
+ * `effectiveSceneGraph` underneath this. Pointing deliberately does NOT: a hit
+ * test over the overlay would return ghost ids, and a ghost has no identity
+ * outside the overlay for a selection to hold or an outline to be measured
+ * from. That boundary predates this change and is unmoved by it.
+ *
+ * LOCAL, and only local, because local is all that is DRAWN. Remote presence
+ * reaches nothing that paints: `collectHoverChrome`, the selection collectors
+ * and `PresenceModifierBridge` all read `getLocalPresence()`, while
+ * `getRemotePresences()` feeds only dirty-marking. A collaborator's gesture is
+ * therefore invisible on this client, and answering the pointer about a
+ * position nothing draws would re-open the very split this closes — pointing at
+ * an element the user cannot see. When remote gestures start being drawn they
+ * arrive through the same reader the local one does, and the pointer follows
+ * with no decision of its own to make.
  *
  * With NO gesture in flight the input graph is returned VERBATIM, so a consumer
  * that adopts this cannot change what it answers on an idle canvas — that
@@ -54,10 +65,10 @@ export function presenceSceneGraph(
   graph: SceneGraphLike,
   worldTransformCache: WorldTransformCache,
   presence: GesturePresence | null,
-  frame: EffectiveTransformFrame = createEffectiveTransformFrame(presence),
 ): SceneGraphLike {
   if (presence === null || presence.overrides.size === 0) return graph;
 
+  const frame = createEffectiveTransformFrame(presence);
   // A node the gesture does not name is returned untouched, and the check for
   // that is one lookup in the gesture's own small map. It matters because every
   // reader here walks the WHOLE scene through `getNode` — a hit test visits
@@ -65,11 +76,11 @@ export function presenceSceneGraph(
   // overwhelming majority of these calls must cost nothing above the graph's
   // own read.
   //
-  // The few that ARE named are memoized, which keeps the projection to one per
-  // node per view and so guarantees that two reads of the same node cannot come
-  // back as two different boxes.
+  // The few that ARE named are memoized, which is what makes this projection
+  // idempotent per id as `projectedSceneGraph` requires: two reads of the same
+  // node cannot come back as two different boxes.
   const projected = new Map<string, BaseNode>();
-  const getNode = (id: string): BaseNode | undefined => {
+  return projectedSceneGraph(graph, (id) => {
     const node = graph.getNode(id);
     if (node === undefined || !presence.overrides.has(id)) return node;
     const cached = projected.get(id);
@@ -83,125 +94,34 @@ export function presenceSceneGraph(
     );
     projected.set(id, live);
     return live;
-  };
-
-  const getChildren = (parentId: string): BaseNode[] =>
-    graph
-      .getChildIds(parentId)
-      .map(getNode)
-      .filter((node): node is BaseNode => node !== undefined);
-  const getParent = (id: string): BaseNode | null => {
-    const parentId = getNode(id)?.parentId;
-    return parentId ? (getNode(parentId) ?? null) : null;
-  };
-  const getAncestors = (id: string): BaseNode[] => {
-    const ancestors: BaseNode[] = [];
-    let current = getParent(id);
-    while (current) {
-      ancestors.push(current);
-      current = getParent(current.id);
-    }
-    return ancestors;
-  };
-  const getDescendants = (id: string): BaseNode[] => {
-    const descendants: BaseNode[] = [];
-    const visit = (parentId: string): void => {
-      for (const child of getChildren(parentId)) {
-        descendants.push(child);
-        visit(child.id);
-      }
-    };
-    visit(id);
-    return descendants;
-  };
-
-  return Object.assign(Object.create(graph) as SceneGraphLike, {
-    getNode,
-    getNodeLive: getNode,
-    getParent,
-    getChildren,
-    getAncestors,
-    getDescendants,
-    getAllNodes: () =>
-      new Map(
-        [...graph.getAllNodes()].flatMap(([id]) => {
-          const live = getNode(id);
-          return live ? [[id, live] as const] : [];
-        }),
-      ),
   });
 }
 
-/**
- * The ids a gesture has MOVED: the overridden nodes AND their descendants,
- * because a container carries its subtree — a child of a dragged frame has no
- * override of its own and still moves the full distance its parent does.
- */
-function liveGestureNodeIds(
-  graph: SceneGraphLike,
-  presence: GesturePresence | null,
-): ReadonlySet<string> {
-  if (presence === null || presence.overrides.size === 0) return EMPTY_IDS;
-  const ids = new Set<string>();
-  for (const id of presence.overrides.keys()) {
-    if (graph.getNode(id) === undefined) continue;
-    ids.add(id);
-    for (const descendant of graph.getDescendants(id)) ids.add(descendant.id);
-  }
-  return ids;
+/** The scene as drawn, plus the search that finds what the index misfiles. */
+export interface DrawnScene {
+  readonly graph: SceneGraphLike;
+  readonly unindexed: UnindexedNodeSearch | undefined;
 }
 
 /**
- * A stand-in index for the nodes the real one is WRONG about, searched the same
- * way: give it a rect, it names the moved nodes near it.
+ * Everything a pointing question needs in order to be asked of the scene as it
+ * is DRAWN: the graph above, and the stand-in index for the nodes a gesture has
+ * carried away from where the real one files them.
  *
- * The renderer's `SpatialIndex` is built from committed bounds and is not
- * rebuilt mid-gesture, so an element a gesture has moved is still filed where it
- * started. A hit test that pre-filters candidates through that index therefore
- * never even OFFERS the moved element at the place it is drawn, and no amount of
- * exact measurement downstream can recover it — the element is simply not in the
- * list. This is what puts it back.
+ * The two come back TOGETHER, from ONE reading of presence, because a graph
+ * projected from one gesture frame and a candidate set built from another would
+ * be the same two-pictures fault again in miniature. They are also useless
+ * apart: the projection alone is never OFFERED the moved node, and the search
+ * alone has nowhere to measure it.
  *
- * The rect filter is the point, not a refinement of it. Handing the whole moved
- * subtree over as candidates is correct but not affordable: dragging a frame of
- * 400 children would put 400 contour solves on every pointer move, and 399 of
- * them are nowhere near the pointer. Their live AABB answers that for a fraction
- * of the cost — the same bargain the spatial index strikes for the rest of the
- * scene, which is why the moved nodes need their own version of it rather than
- * an exemption from it.
- *
- * It is a linear scan of the moved subtree, not a tree: a gesture moves a
- * handful of nodes, and the one case where it moves hundreds — a container
- * carrying its descendants — is bounded by that container and pays about 0.6 µs
- * a node. If that ever needs to be cheaper, the sharper answer is not a second
- * R-tree but the observation that a node WITHOUT an override of its own is
- * carried rigidly by its nearest overridden ancestor, so the committed index can
- * be asked the search rect mapped BACK through that one matrix.
- *
- * `undefined` when no gesture is in flight, so an idle canvas does no work and
- * takes no branch it did not take before.
+ * With nothing in flight the graph IS the input graph and the search is absent,
+ * so pointing costs and answers exactly what it did before.
  */
-export function liveGestureCandidates(
+export function drawnScene(
   graph: SceneGraphLike,
+  worldTransformCache: WorldTransformCache,
   presence: GesturePresence | null,
-): ((rect: Bounds) => readonly string[]) | undefined {
-  const ids = liveGestureNodeIds(graph, presence);
-  if (ids.size === 0) return undefined;
-  return (rect) => {
-    const maxX = rect.x + rect.width;
-    const maxY = rect.y + rect.height;
-    const near: string[] = [];
-    for (const id of ids) {
-      const bounds = getNodeRotatedVisualBounds(graph, id);
-      if (
-        bounds.x <= maxX &&
-        bounds.x + bounds.width >= rect.x &&
-        bounds.y <= maxY &&
-        bounds.y + bounds.height >= rect.y
-      ) {
-        near.push(id);
-      }
-    }
-    return near;
-  };
+): DrawnScene {
+  const drawn = presenceSceneGraph(graph, worldTransformCache, presence);
+  return { graph: drawn, unindexed: liveGestureCandidates(drawn, presence) };
 }
