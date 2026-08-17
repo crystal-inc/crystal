@@ -15,28 +15,29 @@ import type { SceneGraphLike } from '@repo/engine/scene';
  * to a node.
  *
  * TOPOLOGY IS THE INPUT GRAPH'S. Child order, parent links and the root list
- * are read straight through, so this is for views that change what a node IS,
- * not where it sits. A view that also moves nodes about (preview reparenting,
- * ghosts) passes its own `getChildIds` / `getRootIds` in `topology` and keeps
- * the same node-projection guarantee.
+ * read straight through, so this is for a view that changes what a node IS, not
+ * where it sits.
  *
  * `project` must be idempotent-per-id within one view: it is called on demand,
  * not eagerly, so a projection that answered differently on two calls would let
  * two readers of the same node see two different nodes. Cache inside it if the
  * work is not cheap.
+ *
+ * TWO OLDER COPIES OF THIS SHAPE REMAIN. `effectiveSceneGraph` and
+ * `effectiveInstanceRootGraph` next door each restate the five derived readers
+ * by hand. Neither is migrated here because both would need the topology
+ * override this deliberately does not take — `effectiveSceneGraph` reads child
+ * order out of the `LocalScene` rather than the graph — and because rewriting
+ * files a change did not otherwise touch is a decision to be asked for rather
+ * than taken. Whoever adds that override should bring both across with it.
  */
 export function projectedSceneGraph(
   graph: SceneGraphLike,
   project: (id: string) => BaseNode | undefined,
-  topology?: Partial<
-    Pick<SceneGraphLike, 'getChildIds' | 'getChildEntries' | 'getRootIds'>
-  >,
 ): SceneGraphLike {
-  const childIds =
-    topology?.getChildIds ??
-    ((parentId: string | null) => graph.getChildIds(parentId));
   const getChildren = (parentId: string): BaseNode[] =>
-    childIds(parentId)
+    graph
+      .getChildIds(parentId)
       .map(project)
       .filter((node): node is BaseNode => node !== undefined);
   const getParent = (id: string): BaseNode | null => {
@@ -78,6 +79,5 @@ export function projectedSceneGraph(
           return node ? [[id, node] as const] : [];
         }),
       ),
-    ...topology,
   });
 }

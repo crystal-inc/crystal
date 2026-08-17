@@ -1,7 +1,4 @@
-import {
-  getNodeRotatedVisualBounds,
-  type Bounds,
-} from '@repo/engine/geometry';
+import { getNodeRotatedVisualBounds, type Bounds } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { GesturePresence } from '../../core/PresenceProvider';
 

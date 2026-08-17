@@ -27,7 +27,9 @@ export function dragPresence(
     gestureId: 'test-gesture',
     kind: 'drag',
     nodeIds: [nodeId],
-    overrides: new Map([[nodeId, { transform: { ...transform, x, y } as TransformComponent }]]),
+    overrides: new Map([
+      [nodeId, { transform: { ...transform, x, y } as TransformComponent }],
+    ]),
   };
 }
 
@@ -46,6 +48,8 @@ export function boxGesturePresence(
     gestureId: 'test-gesture',
     kind,
     nodeIds: [nodeId],
-    overrides: new Map([[nodeId, { transform: transform as TransformComponent }]]),
+    overrides: new Map([
+      [nodeId, { transform: transform as TransformComponent }],
+    ]),
   };
 }
