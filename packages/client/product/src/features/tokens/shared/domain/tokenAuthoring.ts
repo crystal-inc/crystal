@@ -86,8 +86,7 @@ export type CompositeFieldControl =
   | { readonly kind: 'select'; readonly options: readonly string[] }
   | { readonly kind: 'color' }
   | { readonly kind: 'number' }
-  | { readonly kind: 'text' }
-  | { readonly kind: 'toggle' };
+  | { readonly kind: 'text' };
 
 /**
  * The control for one composite field, taken from the field's own declaration
@@ -109,14 +108,14 @@ export function compositeFieldControl(
   field: TokenCompositeField,
 ): CompositeFieldControl {
   if (field.options) return { kind: 'select', options: field.options };
-  const { authoring } = tokenTypeSummary(field.type);
+  // A part with neither options nor a Token type is rejected at registry
+  // compile time, so this branch only ever sees a typed part.
+  const { authoring } = tokenTypeSummary(field.type!);
   switch (authoring.kind) {
     case 'color':
       return { kind: 'color' };
     case 'number-source':
       return { kind: 'number' };
-    case 'toggle':
-      return { kind: 'toggle' };
     case 'select':
       return { kind: 'select', options: authoring.options };
     case 'text':
@@ -144,7 +143,7 @@ export function defaultCompositeFieldSource(
 ): string {
   if (!field.required) return '';
   if (control.kind === 'select') return control.options[0] ?? '';
-  const value = getDefaultTokenValue(field.type);
+  const value = getDefaultTokenValue(field.type!);
   return 'source' in value && typeof value.source === 'string'
     ? value.source
     : '';

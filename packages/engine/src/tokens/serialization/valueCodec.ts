@@ -10,6 +10,7 @@ import {
   type ColorModifier,
 } from '../types';
 import { isCompositeType } from '../helpers';
+import type { TokenSourceGrammar } from '../source/literalParsers';
 import { asPureReference } from '../source/references';
 
 // --- DTCG/TS ↔ internal type mapping ---
@@ -27,7 +28,6 @@ import { asPureReference } from '../source/references';
 /** Our internal TokenType → DTCG/TS $type. */
 const INTERNAL_TO_DTCG: Partial<Record<TokenType, string>> = {
   fontSize: 'fontSizes',
-  lineHeight: 'lineHeights',
   fontFamily: 'fontFamilies',
   fontWeight: 'fontWeights',
 };
@@ -85,13 +85,6 @@ export function serializeTokenValue(value: TokenValue, type: TokenType): unknown
     return source; // expression or reference — pass through
   }
 
-  // Boolean
-  if (type === 'boolean') {
-    if (source === 'true') return true;
-    if (source === 'false') return false;
-    return source;
-  }
-
   return source;
 }
 
@@ -100,10 +93,7 @@ function isNumericType(type: TokenType): boolean {
     type === 'number' ||
     type === 'opacity' ||
     type === 'fontSize' ||
-    type === 'lineHeight' ||
     type === 'letterSpacing' ||
-    type === 'paragraphSpacing' ||
-    type === 'paragraphIndent' ||
     type === 'dimension' ||
     type === 'sizing' ||
     type === 'spacing' ||
@@ -210,7 +200,7 @@ function parsePrimitiveTokenValue(value: unknown, type: TokenType): TokenValue {
   return { type, source } as TokenValue;
 }
 
-function valueToSource(value: unknown, _type: TokenType): string {
+function valueToSource(value: unknown, _type: TokenSourceGrammar): string {
   if (typeof value === 'string') return value; // reference, expression, or string literal
   if (typeof value === 'number') return String(value);
   if (typeof value === 'boolean') return String(value);
@@ -252,13 +242,13 @@ function parseTypographyParts(obj: Record<string, unknown>): TypographyParts {
   if (obj.fontFamily !== undefined) parts.fontFamily = valueToSource(obj.fontFamily, 'fontFamily');
   if (obj.fontSize !== undefined) parts.fontSize = valueToSource(obj.fontSize, 'fontSize');
   if (obj.fontWeight !== undefined) parts.fontWeight = valueToSource(obj.fontWeight, 'fontWeight');
-  if (obj.lineHeight !== undefined) parts.lineHeight = valueToSource(obj.lineHeight, 'lineHeight');
+  if (obj.lineHeight !== undefined) parts.lineHeight = valueToSource(obj.lineHeight, 'dimension');
   if (obj.letterSpacing !== undefined)
     parts.letterSpacing = valueToSource(obj.letterSpacing, 'letterSpacing');
   if (obj.paragraphSpacing !== undefined)
-    parts.paragraphSpacing = valueToSource(obj.paragraphSpacing, 'paragraphSpacing');
+    parts.paragraphSpacing = valueToSource(obj.paragraphSpacing, 'dimension');
   if (obj.paragraphIndent !== undefined)
-    parts.paragraphIndent = valueToSource(obj.paragraphIndent, 'paragraphIndent');
+    parts.paragraphIndent = valueToSource(obj.paragraphIndent, 'dimension');
   if (obj.textCase !== undefined) parts.textCase = valueToSource(obj.textCase, 'textCase');
   if (obj.textDecoration !== undefined)
     parts.textDecoration = valueToSource(obj.textDecoration, 'textDecoration');
@@ -277,7 +267,7 @@ function parseSingleShadowPart(obj: Record<string, unknown>): ShadowPart {
     y: valueToSource(obj.y, 'dimension'),
     blur: valueToSource(obj.blur, 'dimension'),
     spread: valueToSource(obj.spread, 'dimension'),
-    ...(obj.blendMode !== undefined ? { blendMode: valueToSource(obj.blendMode, 'string') } : {}),
+    ...(obj.blendMode !== undefined ? { blendMode: valueToSource(obj.blendMode, 'keyword') } : {}),
   };
 }
 
@@ -292,7 +282,7 @@ function parseStrokeParts(obj: Record<string, unknown>): StrokeParts {
   const parts: { -readonly [Key in keyof StrokeParts]: StrokeParts[Key] } = {};
   if (obj.color !== undefined) parts.color = valueToSource(obj.color, 'color');
   if (obj.width !== undefined) parts.width = valueToSource(obj.width, 'strokeWidth');
-  if (obj.style !== undefined) parts.style = valueToSource(obj.style, 'string');
+  if (obj.style !== undefined) parts.style = valueToSource(obj.style, 'keyword');
   return parts;
 }
 

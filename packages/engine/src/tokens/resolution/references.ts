@@ -141,8 +141,6 @@ export function resolvePrimitiveSourceLiteralResult(
 function isModifierAwareAtomicType(type: TokenType): boolean {
   return (
     type === 'color' ||
-    type === 'boolean' ||
-    type === 'string' ||
     type === 'fontFamily' ||
     type === 'textCase' ||
     type === 'textDecoration'

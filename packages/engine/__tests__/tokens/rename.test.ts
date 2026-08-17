@@ -197,16 +197,16 @@ describe('rewriteRefsInTokenValue', () => {
 
   describe('identity stability', () => {
     it('returns exact same reference object when no refs are touched', () => {
-      const value: TokenValue = { type: 'string', source: 'Hello' };
+      const value: TokenValue = { type: 'fontFamily', source: 'Hello' };
       const result = rewriteRefsInTokenValue(value, 'a.b', 'x.y');
       expect(result).toBe(value);
     });
 
     it('returns a new object when a ref is rewritten', () => {
-      const value: TokenValue = { type: 'string', source: '{a.b}' };
+      const value: TokenValue = { type: 'fontFamily', source: '{a.b}' };
       const result = rewriteRefsInTokenValue(value, 'a.b', 'x.y');
       expect(result).not.toBe(value);
-      expect(result).toEqual({ type: 'string', source: '{x.y}' });
+      expect(result).toEqual({ type: 'fontFamily', source: '{x.y}' });
     });
   });
 });

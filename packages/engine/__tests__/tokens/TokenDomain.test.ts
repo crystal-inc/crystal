@@ -9,8 +9,6 @@ import {
 const EXPECTED_TYPES = [
   'color',
   'number',
-  'boolean',
-  'string',
   'dimension',
   'opacity',
   'sizing',
@@ -18,16 +16,11 @@ const EXPECTED_TYPES = [
   'borderRadius',
   'strokeWidth',
   'fontSize',
-  'lineHeight',
   'letterSpacing',
-  'paragraphSpacing',
-  'paragraphIndent',
   'fontFamily',
   'fontWeight',
   'textCase',
   'textDecoration',
-  'asset',
-  'other',
   'typography',
   'shadow',
   'stroke',
@@ -36,7 +29,7 @@ const EXPECTED_TYPES = [
 describe('TokenDomain', () => {
   it('exposes the complete concrete catalog once in stable product order', () => {
     expect(TOKEN_DOMAIN.types.map(({ type }) => type)).toEqual(EXPECTED_TYPES);
-    expect(new Set(TOKEN_DOMAIN.types.map(({ type }) => type)).size).toBe(24);
+    expect(new Set(TOKEN_DOMAIN.types.map(({ type }) => type)).size).toBe(17);
     expect(TOKEN_DOMAIN.types.every(({ label }) => label.length > 0)).toBe(
       true,
     );
@@ -112,7 +105,7 @@ describe('TokenDomain', () => {
         { type: 'number', value: { type: 'number', source: '{scale} + 1' } },
         {
           values: new Map([
-            ['scale', { type: 'string' as const, source: '2' }],
+            ['scale', { type: 'fontFamily' as const, source: '2' }],
           ]),
         },
       ).ok,
@@ -124,7 +117,7 @@ describe('TokenDomain', () => {
         {
           values: new Map([
             ['alias', { type: 'number' as const, source: '{raw}' }],
-            ['raw', { type: 'string' as const, source: '2' }],
+            ['raw', { type: 'fontFamily' as const, source: '2' }],
           ]),
         },
       ).ok,
@@ -138,7 +131,7 @@ describe('TokenDomain', () => {
         },
         {
           values: new Map([
-            ['choice', { type: 'string' as const, source: 'sideways' }],
+            ['choice', { type: 'fontFamily' as const, source: 'sideways' }],
           ]),
         },
       ).ok,
@@ -162,7 +155,7 @@ describe('TokenDomain', () => {
         },
         {
           values: new Map([
-            ['choice', { type: 'string' as const, source: 'sideways' }],
+            ['choice', { type: 'fontFamily' as const, source: 'sideways' }],
           ]),
         },
       ).ok,
@@ -186,7 +179,11 @@ describe('TokenDomain', () => {
       'dimension',
       'sizing',
     ]);
-    expect(TOKEN_DOMAIN.forProperty('text.content')?.types).toEqual(['string']);
+    // `text.content` still has an executable source policy — a literal is
+    // authorable — but no Token type applies to it since `string` left the
+    // model, so the reference lane is empty rather than absent.
+    expect(TOKEN_DOMAIN.forProperty('text.content')?.types).toEqual([]);
+    expect(TOKEN_DOMAIN.forProperty('appearance.visible')?.types).toEqual([]);
     expect(
       TOKEN_DOMAIN.forProperty('unknown.property' as TokenPropertyTarget),
     ).toBeNull();
@@ -204,10 +201,6 @@ describe('TokenDomain', () => {
     expect(byType.get('sizing')?.authoring).toMatchObject({
       kind: 'number-source',
       units: ['unitless', 'px', 'rem', 'em', '%'],
-    });
-    expect(byType.get('boolean')?.authoring).toEqual({
-      kind: 'toggle',
-      functions: ['reference'],
     });
     expect(byType.get('textCase')?.authoring).toEqual({
       kind: 'select',

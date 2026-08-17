@@ -163,9 +163,9 @@ describe('NativeSceneResourceBundleV2', () => {
         name: 'Late',
         tokens: {
           shared: {
-            name: 'Late string',
-            type: 'string' as const,
-            value: { type: 'string' as const, source: 'text' },
+            name: 'Late text',
+            type: 'fontFamily' as const,
+            value: { type: 'fontFamily' as const, source: 'text' },
           },
         },
       } satisfies TokenSetInput;
@@ -694,7 +694,7 @@ describe('NativeSceneResourceBundleV2', () => {
 
   it('preserves JSON-owned __proto__ token paths and rejects malformed tokens', () => {
     const tokens = JSON.parse(
-      '{"__proto__":{"name":"Safe","type":"string","value":{"type":"string","source":"safe"}}}',
+      '{"__proto__":{"name":"Safe","type":"fontFamily","value":{"type":"fontFamily","source":"safe"}}}',
     );
     const value = createNativeSceneResourceBundle({
       schemaVersion: 2,
@@ -880,8 +880,8 @@ describe('NativeSceneResourceBundleV2', () => {
             tokens: {
               text: {
                 name: 'Text',
-                type: 'string',
-                value: { type: 'string', source: 'hello' },
+                type: 'fontFamily',
+                value: { type: 'fontFamily', source: 'hello' },
               },
               numberAlias: {
                 name: 'Number alias',

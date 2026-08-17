@@ -127,6 +127,7 @@ export { parseSource, type ParsedSource } from './source/parseSource';
 export {
   formatNumberLiteral,
   type ParsedLiteral,
+  type TokenSourceGrammar,
 } from './source/literalParsers';
 export {
   findReferences,

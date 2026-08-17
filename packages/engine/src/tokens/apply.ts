@@ -2,7 +2,7 @@ import { generateId } from '@repo/shared';
 import type { TokenType } from './types';
 import type { BaseNode } from '../nodes/types';
 import type { BindingTarget } from './binding/targets';
-import { TEXT_FIELD_FOR_TOKEN_TYPE } from './binding/textFields';
+import { TYPOGRAPHY_FIELDS } from './binding/textFields';
 import { hasComponent } from '../nodes/guards';
 import { canBindToken } from './binding/scoping';
 
@@ -164,9 +164,8 @@ function collectAvailableTargets(node: BaseNode): BindingTarget[] {
   );
 
   if (hasComponent(node, 'text')) {
-    for (const field of Object.keys(TEXT_FIELD_FOR_TOKEN_TYPE)) {
-      const textField = TEXT_FIELD_FOR_TOKEN_TYPE[field as TokenType];
-      if (textField) targets.push({ kind: 'text', field: textField });
+    for (const { field } of TYPOGRAPHY_FIELDS) {
+      targets.push({ kind: 'text', field });
     }
     targets.push({ kind: 'text', field: 'content' });
   }

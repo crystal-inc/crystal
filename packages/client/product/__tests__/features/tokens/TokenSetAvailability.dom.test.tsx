@@ -27,8 +27,8 @@ function seedStatuses(doc: WorkspaceDoc) {
         'cascade.token': sizingToken('cascade.token'),
         'shadowed.token': {
           name: 'shadowed.token',
-          type: 'string' as const,
-          value: { type: 'string' as const, source: 'winner' },
+          type: 'fontFamily' as const,
+          value: { type: 'fontFamily' as const, source: 'winner' },
         },
       },
       'reference-only',

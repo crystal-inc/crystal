@@ -341,15 +341,16 @@ export function canBindTokenToTextMark(
     case 'color':
     case 'textDecorationColor':
       return token.type === 'color';
+    // Free text, keyword styles and flags have no Token type in the model, so
+    // nothing can be bound to them — only a literal reaches these marks.
     case 'fontStyle':
     case 'textDecorationStyle':
     case 'hyperlink':
-      return token.type === 'string';
+    case 'textDecorationSkipInk':
+      return false;
     case 'textDecorationOffset':
     case 'textDecorationThickness':
       return token.type === 'number';
-    case 'textDecorationSkipInk':
-      return token.type === 'boolean';
   }
 }
 

@@ -47,7 +47,7 @@ export const TEXT_FIELD_SCHEMA = {
     storage: 'mark',
   },
   lineHeight: {
-    tokenType: 'lineHeight',
+    tokenType: 'dimension',
     inTypography: true,
     storage: 'mark',
     units: ['auto', 'px', 'percent'] as const,
@@ -59,12 +59,12 @@ export const TEXT_FIELD_SCHEMA = {
     units: ['px', 'percent'] as const,
   },
   paragraphSpacing: {
-    tokenType: 'paragraphSpacing',
+    tokenType: 'dimension',
     inTypography: true,
     storage: 'paragraph-attr',
   },
   paragraphIndent: {
-    tokenType: 'paragraphIndent',
+    tokenType: 'dimension',
     inTypography: true,
     storage: 'paragraph-attr',
   },
@@ -74,11 +74,12 @@ export const TEXT_FIELD_SCHEMA = {
     inTypography: true,
     storage: 'mark',
   },
-  content: { tokenType: 'string', inTypography: false, storage: 'content' },
+  // Text content is not bindable: no Token type carries free text.
+  content: { tokenType: null, inTypography: false, storage: 'content' },
 } as const satisfies Record<
   string,
   {
-    tokenType: TokenType;
+    tokenType: TokenType | null;
     inTypography: boolean;
     storage: 'mark' | 'paragraph-attr' | 'container' | 'content';
     units?: readonly UnitKind[];
@@ -102,32 +103,10 @@ const SCHEMA_ENTRIES = Object.entries(TEXT_FIELD_SCHEMA) as ReadonlyArray<
  * }
  */
 export const EXPECTED_TYPE_FOR_TEXT_FIELD: Readonly<
-  Record<TextField, TokenType>
+  Record<TextField, TokenType | null>
 > = Object.fromEntries(
   SCHEMA_ENTRIES.map(([field, meta]) => [field, meta.tokenType]),
-) as Record<TextField, TokenType>;
-
-/**
- * Inverse lookup: token type → text field that accepts it. Only typography
- * fields participate — `content` (tokenType `string`) is intentionally
- * absent so generic string tokens don't auto-bind to text content via the
- * "Apply as…" heuristic.
- *
- * @example
- * TEXT_FIELD_FOR_TOKEN_TYPE = {
- *   fontSize:    'fontSize',
- *   lineHeight:  'lineHeight',
- *   // ...
- *   // string is intentionally absent.
- * }
- */
-export const TEXT_FIELD_FOR_TOKEN_TYPE: Readonly<
-  Partial<Record<TokenType, TextField>>
-> = Object.fromEntries(
-  SCHEMA_ENTRIES.filter(([, meta]) => meta.inTypography).map(
-    ([field, meta]) => [meta.tokenType, field],
-  ),
-);
+) as Record<TextField, TokenType | null>;
 
 /**
  * Sub-fields a composite `typography` token fans out to.

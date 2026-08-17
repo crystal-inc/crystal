@@ -50,15 +50,9 @@ describe('resolveTokenValue', () => {
     expect(result).toMatchObject({ r: 1, g: 0, b: 0, a: 1 });
   });
 
-  it('resolves boolean literal', () => {
-    const token: TokenValue = { type: 'boolean', source: 'true' };
-    const result = resolveTokenValue(token, 'boolean', new Map());
-    expect(result).toBe(true);
-  });
-
-  it('resolves string literal', () => {
-    const token: TokenValue = { type: 'string', source: 'Inter' };
-    const result = resolveTokenValue(token, 'string', new Map());
+  it('resolves a text literal', () => {
+    const token: TokenValue = { type: 'fontFamily', source: 'Inter' };
+    const result = resolveTokenValue(token, 'fontFamily', new Map());
     expect(result).toBe('Inter');
   });
 });

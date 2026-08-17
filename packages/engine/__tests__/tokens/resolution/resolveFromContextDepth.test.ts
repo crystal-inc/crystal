@@ -123,8 +123,6 @@ describe('resolveFromContext — memo equivalence', () => {
     ['fontSize', '50%'],
     ['opacity', '0.5'],
     ['color', '#336699'],
-    ['boolean', 'true'],
-    ['string', 'hello'],
     ['fontFamily', 'Inter'],
     ['fontWeight', '700'],
     ['textCase', 'upper'],
@@ -138,7 +136,7 @@ describe('resolveFromContext — memo equivalence', () => {
   it('agrees when the alias types differ from the referenced type', () => {
     // The memo was computed under `base`'s declared type, so a mismatched
     // request must fall back to the uncached walk rather than replay it.
-    const { cold, warm } = bothWays(literal('string', '12'), alias('number'));
+    const { cold, warm } = bothWays(literal('fontFamily', '12'), alias('number'));
     expect(warm).toEqual(cold);
   });
 
@@ -215,13 +213,12 @@ describe('resolveFromContext — memo replay is structurally identical', () => {
 
   it.each([
     ['2rem', 'dimension'],
-    ['1.5em', 'lineHeight'],
-    ['120%', 'lineHeight'],
+    ['1.5em', 'dimension'],
+    ['120%', 'dimension'],
     ['-0.5%', 'letterSpacing'],
     ['16px', 'fontSize'],
     ['24', 'spacing'],
     ['#336699', 'color'],
-    ['true', 'boolean'],
     ['Inter', 'fontFamily'],
     ['700', 'fontWeight'],
     ['bold', 'fontWeight'],
@@ -347,7 +344,7 @@ describe('resolveFromContext — memo through composite values', () => {
           letterSpacing: '0',
         }),
       ],
-      ['alias', { name: 'alias', type: 'string', value: { type: 'string', source: '{typo}' } }],
+      ['alias', { name: 'alias', type: 'fontFamily', value: { type: 'fontFamily', source: '{typo}' } }],
     ]);
     const memo: TokenResolutionMemo = new Map();
     resolveFromContext('typo', context, undefined, memo);

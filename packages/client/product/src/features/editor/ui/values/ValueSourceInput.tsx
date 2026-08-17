@@ -8,7 +8,7 @@ import {
   useTokenVersion,
 } from '@/features/editor/core/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import type { TokenType } from '@repo/engine/tokens';
+import type { TokenType, TokenSourceGrammar } from '@repo/engine/tokens';
 import { filterTokens } from '@/features/editor/core/values/autocomplete/filterTokens';
 import { resolveRawTextToDisplay } from '@/features/editor/core/values/resolve/resolveSourceForDisplay';
 import { extractPartialRef } from '@/features/editor/core/values/autocomplete/extractPartialRef';
@@ -29,7 +29,7 @@ interface ValueSourceInputProps {
   /** Restrict suggestions to Tokens eligible for direct Property binding. */
   directBindingOnly?: boolean;
   /** Token type for parsing and resolving. Used for the preview hint. */
-  tokenType?: TokenType;
+  tokenType?: TokenSourceGrammar;
   /** Path of the token being edited — excluded from suggestions to prevent self-reference. */
   excludePath?: string;
   className?: string;
@@ -65,7 +65,7 @@ export function ValueSourceInput({
   onCommit,
   compatibleTypes,
   directBindingOnly = false,
-  tokenType = 'string',
+  tokenType = 'keyword',
   excludePath,
   className,
   containerClassName,

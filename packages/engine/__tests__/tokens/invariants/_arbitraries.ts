@@ -69,7 +69,6 @@ export const arbTokenValue: fc.Arbitrary<TokenValue> = fc.oneof(
   // Primitive (representative subset of types)
   arbSource.map((source): TokenValue => ({ type: 'dimension', source })),
   arbSource.map((source): TokenValue => ({ type: 'number', source })),
-  arbSource.map((source): TokenValue => ({ type: 'string', source })),
   arbSource.map((source): TokenValue => ({ type: 'fontFamily', source })),
   // Color with optional modifier
   fc.tuple(arbSource, fc.option(arbColorModifier, { nil: undefined })).map(

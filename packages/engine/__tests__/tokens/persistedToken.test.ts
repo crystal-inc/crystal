@@ -11,8 +11,6 @@ import { rebuildSetShadow } from '../../src/tokens/shadow';
 const PRIMITIVE_TYPES: readonly TokenType[] = [
   'color',
   'number',
-  'boolean',
-  'string',
   'dimension',
   'opacity',
   'sizing',
@@ -20,16 +18,11 @@ const PRIMITIVE_TYPES: readonly TokenType[] = [
   'borderRadius',
   'strokeWidth',
   'fontSize',
-  'lineHeight',
   'letterSpacing',
-  'paragraphSpacing',
-  'paragraphIndent',
   'fontFamily',
   'fontWeight',
   'textCase',
   'textDecoration',
-  'asset',
-  'other',
 ];
 
 function record(type: TokenType, value: unknown, attach = true): Y.Map<unknown> {
@@ -80,7 +73,7 @@ describe('persisted token decoder', () => {
   });
 
   it.each(PRIMITIVE_TYPES)('accepts the declared primitive type %s', (type) => {
-    const value = { type, source: type === 'boolean' ? 'true' : 'literal' };
+    const value = { type, source: 'literal' };
     expect(decode(type, value).value).toEqual(value);
   });
 
@@ -168,12 +161,12 @@ describe('persisted token decoder', () => {
   });
 
   it.each([
-    ['empty id', 'string', { type: 'string', source: 'x' }, { tokenId: '' }],
-    ['non-string path', 'string', { type: 'string', source: 'x' }, { path: 1 }],
-    ['unknown record field', 'string', { type: 'string', source: 'x' }, { unknown: true }],
+    ['empty id', 'fontFamily', { type: 'fontFamily', source: 'x' }, { tokenId: '' }],
+    ['non-string path', 'fontFamily', { type: 'fontFamily', source: 'x' }, { path: 1 }],
+    ['unknown record field', 'fontFamily', { type: 'fontFamily', source: 'x' }, { unknown: true }],
     ['null composite parts', 'shadow', { type: 'shadow', parts: null }, {}],
-    ['unknown value field', 'string', { type: 'string', source: 'x', extra: true }, {}],
-    ['wrong primitive source', 'string', { type: 'string', source: 1 }, {}],
+    ['unknown value field', 'fontFamily', { type: 'fontFamily', source: 'x', extra: true }, {}],
+    ['wrong primitive source', 'fontFamily', { type: 'fontFamily', source: 1 }, {}],
     [
       'wrong modifier type',
       'color',
@@ -229,7 +222,7 @@ describe('persisted token decoder', () => {
       },
       {},
     ],
-    ['non-string scopes', 'string', { type: 'string', source: 'x' }, { scopes: ['ok', 1] }],
+    ['non-string scopes', 'fontFamily', { type: 'fontFamily', source: 'x' }, { scopes: ['ok', 1] }],
   ] as const)('rejects %s', (_label, type, value, mutation) => {
     const yRecord = record(type, value);
     const options = { setId: 'set', tokenId: 'var_id' };
@@ -245,27 +238,27 @@ describe('persisted token decoder', () => {
   it.each(['cyclic', 'shared', 'accessor', 'Yjs'] as const)('rejects hostile %s values', (kind) => {
     let value: unknown;
     if (kind === 'cyclic') {
-      const cyclic: Record<string, unknown> = { type: 'string', source: 'x' };
+      const cyclic: Record<string, unknown> = { type: 'fontFamily', source: 'x' };
       cyclic.self = cyclic;
       value = cyclic;
     } else if (kind === 'shared') {
       const shared = { nested: true };
-      value = { type: 'string', source: 'x', a: shared, b: shared };
+      value = { type: 'fontFamily', source: 'x', a: shared, b: shared };
     } else if (kind === 'accessor') {
-      value = Object.defineProperty({ type: 'string' }, 'source', {
+      value = Object.defineProperty({ type: 'fontFamily' }, 'source', {
         get: () => 'x',
       });
     } else {
       value = new Y.Map<unknown>();
     }
-    expect(() => decode('string', value)).toThrow(PersistedTokenDecodeError);
+    expect(() => decode('fontFamily', value)).toThrow(PersistedTokenDecodeError);
   });
 
   it('exposes a closed frozen typed decode failure without freezing caller input', () => {
-    const callerValue = { type: 'string', source: 'x', unsupported: true };
+    const callerValue = { type: 'fontFamily', source: 'x', unsupported: true };
     let caught: unknown;
     try {
-      decode('string', callerValue);
+      decode('fontFamily', callerValue);
     } catch (error) {
       caught = error;
     }
@@ -286,7 +279,7 @@ describe('persisted token decoder', () => {
   });
 
   it('rejects sparse arrays instead of silently accepting missing scope entries', () => {
-    const yRecord = record('string', { type: 'string', source: 'x' });
+    const yRecord = record('fontFamily', { type: 'fontFamily', source: 'x' });
     yRecord.set('scopes', new Array<string>(1));
 
     expect(() =>
@@ -309,7 +302,7 @@ describe('persisted token decoder', () => {
       },
     });
     scopes.length = 1;
-    const yRecord = record('string', { type: 'string', source: 'x' });
+    const yRecord = record('fontFamily', { type: 'fontFamily', source: 'x' });
     yRecord.set('scopes', scopes);
 
     expect(() =>

@@ -563,7 +563,7 @@ function prepareComposite(
         authoredSource: authoredPart,
         modifier: undefined,
       },
-      [field.type],
+      field.type === undefined ? [] : [field.type],
     );
     if (!preparedPart.ok) {
       return failure(
@@ -684,7 +684,7 @@ function prepareBorder(
             ? input.modifier
             : undefined,
       },
-      [field.type],
+      field.type === undefined ? [] : [field.type],
     );
     if (!result.ok) {
       return compositePartFailure(propertyTarget, field.key, result);
@@ -829,7 +829,7 @@ function prepareShadow(
               ? input.modifier
               : undefined,
         },
-        [field.type],
+        field.type === undefined ? [] : [field.type],
       );
       if (!result.ok) {
         return compositePartFailure(

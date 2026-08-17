@@ -79,14 +79,6 @@ export function ValuePreview({ token }: ValuePreviewProps) {
       }
     }
 
-    if (type === 'boolean') {
-      return (
-        <span className="text-caption text-[var(--foreground-muted)]">
-          {src === 'true' ? 'true' : 'false'}
-        </span>
-      );
-    }
-
     const num = parseFloat(src);
     if (!Number.isNaN(num) && (type === 'dimension' || type === 'number' || type === 'opacity')) {
       return <span className="text-caption font-mono text-[var(--foreground-muted)]">{src}</span>;

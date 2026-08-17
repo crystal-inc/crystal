@@ -189,7 +189,7 @@ describe('propagateValueSources', () => {
 
     doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
     setToken(doc, 's', 'lh.tight', {
-      name: 'tight', type: 'lineHeight', value: { type: 'lineHeight', source: '120%' },
+      name: 'tight', type: 'dimension', value: { type: 'dimension', source: '120%' },
     });
 
     const text: BaseNode = {

@@ -9,8 +9,12 @@ import { filterTokens } from '@/features/editor/core/values/autocomplete/filterT
 interface ReferenceInputProps {
   /** Current reference path, or null if in raw mode */
   referencePath: string | null;
-  /** Expected token type for filtering autocomplete */
-  expectedType: TokenType;
+  /**
+   * The Token type a reference here must have, for autocomplete filtering.
+   * `undefined` when the slot has no Token type at all — a composite KEYWORD
+   * part — so nothing is ever suggested and no reference can be made.
+   */
+  expectedType: TokenType | undefined;
   /** Called when user selects a reference */
   onSetReference: (path: string) => void;
   /** Called when user clears the reference (back to raw) */
@@ -37,7 +41,7 @@ export function ReferenceInput({
     if (!editing) return [];
     return filterTokens(sets, {
       query,
-      compatibleTypes: [expectedType],
+      compatibleTypes: expectedType === undefined ? [] : [expectedType],
       limit: MAX_AUTOCOMPLETE_SUGGESTIONS,
     });
   }, [editing, query, sets, expectedType]);

@@ -152,20 +152,6 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
   numeric('number', 'Number', NUMBER_PROPERTIES, {
     standard: { dtcgType: 'number', disambiguation: 'crystal-type' },
   }),
-  {
-    type: 'boolean',
-    label: 'Boolean',
-    iconKey: 'boolean',
-    value: { kind: 'atomic', resolvedKind: 'boolean' },
-    authoring: { kind: 'toggle', functions: REFERENCE_FUNCTION },
-    appliesTo: ['appearance.visible'],
-    defaultValue: { type: 'boolean', source: 'false' },
-    standard: { dtcgType: 'boolean' },
-  },
-  text('string', 'String', ['text.content'], {
-    source: '',
-    standard: { dtcgType: 'string', disambiguation: 'crystal-type' },
-  }),
   numeric('dimension', 'Dimension', [
     ...GEOMETRY_SIZE,
     ...SPACING,
@@ -194,12 +180,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
   numeric('fontSize', 'Font size', ['text.fontSize'], {
     standard: { dtcgType: 'fontSizes' },
   }),
-  numeric('lineHeight', 'Line height', ['text.lineHeight'], {
-    standard: { dtcgType: 'lineHeights' },
-  }),
   numeric('letterSpacing', 'Letter spacing', ['text.letterSpacing']),
-  numeric('paragraphSpacing', 'Paragraph spacing', ['text.paragraphSpacing']),
-  numeric('paragraphIndent', 'Paragraph indent', ['text.paragraphIndent']),
   text('fontFamily', 'Font family', ['text.fontFamily'], {
     source: '',
     standard: { dtcgType: 'fontFamilies' },
@@ -227,11 +208,6 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
       functions: REFERENCE_FUNCTION,
     },
   }),
-  text('asset', 'Asset', [], { source: '', standard: { dtcgType: 'asset' } }),
-  text('other', 'Other', [], {
-    source: '',
-    standard: { dtcgType: 'string', disambiguation: 'crystal-type' },
-  }),
   {
     type: 'typography',
     label: 'Typography',
@@ -244,10 +220,10 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
         { key: 'fontFamily', type: 'fontFamily', required: true },
         { key: 'fontSize', type: 'fontSize', required: true },
         { key: 'fontWeight', type: 'fontWeight', required: true },
-        { key: 'lineHeight', type: 'lineHeight', required: true },
+        { key: 'lineHeight', type: 'dimension', required: true },
         { key: 'letterSpacing', type: 'letterSpacing', required: true },
-        { key: 'paragraphSpacing', type: 'paragraphSpacing', required: false },
-        { key: 'paragraphIndent', type: 'paragraphIndent', required: false },
+        { key: 'paragraphSpacing', type: 'dimension', required: false },
+        { key: 'paragraphIndent', type: 'dimension', required: false },
         {
           key: 'textCase',
           type: 'textCase',
@@ -291,7 +267,6 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
       fields: [
         {
           key: 'type',
-          type: 'string',
           required: true,
           options: ['dropShadow', 'innerShadow'],
         },
@@ -302,7 +277,6 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
         { key: 'spread', type: 'dimension', required: true },
         {
           key: 'blendMode',
-          type: 'string',
           required: false,
           options: BLEND_MODES,
         },
@@ -340,7 +314,6 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
         { key: 'width', type: 'strokeWidth', required: true },
         {
           key: 'style',
-          type: 'string',
           required: true,
           options: ['solid', 'dashed', 'dotted'],
         },

@@ -310,8 +310,8 @@ describe('Native scene serialization properties', () => {
                       tokens: {
                         [ids[0]!]: {
                           name: ids[0]!,
-                          type: 'string' as const,
-                          value: { type: 'string' as const, source: ids[0]! },
+                          type: 'fontFamily' as const,
+                          value: { type: 'fontFamily' as const, source: ids[0]! },
                         },
                       },
                     },

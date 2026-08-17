@@ -65,7 +65,6 @@ describe('defaultTargetsForToken', () => {
   it('returns [] when no target exists (e.g. fontSize on a non-text node)', () => {
     const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
     expect(defaultTargetsForToken(rect, 'fontSize')).toEqual([]);
-    expect(defaultTargetsForToken(rect, 'lineHeight')).toEqual([]);
     expect(defaultTargetsForToken(rect, 'letterSpacing')).toEqual([]);
   });
 

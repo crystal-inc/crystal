@@ -241,6 +241,19 @@ function validateCompositeWireValue(
     for (const field of fields) {
       const fieldValue = part[field.key];
       if (fieldValue === undefined) continue;
+      if (field.type === undefined) {
+        // A keyword part carries its own enumeration and no Token type, so the
+        // wire value is a bare string and nothing else.
+        if (typeof fieldValue !== 'string') {
+          addDiagnostic(
+            diagnostics,
+            'malformed-value',
+            [...partPath, field.key],
+            `Expected a keyword for '${field.key}'`,
+          );
+        }
+        continue;
+      }
       const fieldDefinition = COMPILED_TOKEN_REGISTRY.byType.get(field.type);
       if (
         !fieldDefinition ||

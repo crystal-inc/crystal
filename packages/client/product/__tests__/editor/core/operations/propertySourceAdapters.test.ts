@@ -197,22 +197,6 @@ describe('Property-source adapters', () => {
 
   it.each([
     [
-      'boolean',
-      'atomic.visible',
-      'false',
-      'rect',
-      { kind: 'appearance-visibility' },
-      false,
-    ],
-    [
-      'string',
-      'atomic.content',
-      'Hello',
-      'text',
-      { kind: 'text', field: 'content' },
-      'Hello',
-    ],
-    [
       'fontFamily',
       'atomic.family',
       'Inter',
@@ -260,12 +244,6 @@ describe('Property-source adapters', () => {
       });
       let token: Token;
       switch (type) {
-        case 'boolean':
-          token = { name: path, type, value: { type, source } };
-          break;
-        case 'string':
-          token = { name: path, type, value: { type, source } };
-          break;
         case 'fontFamily':
           token = { name: path, type, value: { type, source } };
           break;

@@ -10,8 +10,8 @@ describe('buildTokensTree', () => {
       setId: 'product/buttons',
       path: 'button.label.primary',
       name: 'button.label.primary',
-      type: 'string',
-      value: { type: 'string', source: 'Continue' },
+      type: 'fontFamily',
+      value: { type: 'fontFamily', source: 'Continue' },
     };
 
     expect(buildTokensTree([[id, 'button.label.primary', token]])).toEqual([

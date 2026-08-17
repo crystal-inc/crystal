@@ -30,8 +30,6 @@ export interface TokenStoreWorkStats {
 export type AtomicTokenType =
   | 'color'
   | 'number'
-  | 'boolean'
-  | 'string'
   | 'dimension'
   | 'opacity'
   | 'sizing'
@@ -39,16 +37,11 @@ export type AtomicTokenType =
   | 'borderRadius'
   | 'strokeWidth'
   | 'fontSize'
-  | 'lineHeight'
   | 'letterSpacing'
-  | 'paragraphSpacing'
-  | 'paragraphIndent'
   | 'fontFamily'
   | 'fontWeight'
   | 'textCase'
-  | 'textDecoration'
-  | 'asset'
-  | 'other';
+  | 'textDecoration';
 
 export type CompositeTokenType = 'typography' | 'shadow' | 'stroke';
 
@@ -213,20 +206,13 @@ export type TokenValue =
   | PrimitiveTokenValue<'borderRadius'>
   | PrimitiveTokenValue<'strokeWidth'>
   | PrimitiveTokenValue<'fontSize'>
-  | PrimitiveTokenValue<'lineHeight'>
   | PrimitiveTokenValue<'letterSpacing'>
-  | PrimitiveTokenValue<'paragraphSpacing'>
-  | PrimitiveTokenValue<'paragraphIndent'>
   | PrimitiveTokenValue<'fontFamily'>
   | PrimitiveTokenValue<'fontWeight'>
   | PrimitiveTokenValue<'textCase'>
   | PrimitiveTokenValue<'textDecoration'>
   | PrimitiveTokenValue<'opacity'>
   | PrimitiveTokenValue<'number'>
-  | PrimitiveTokenValue<'boolean'>
-  | PrimitiveTokenValue<'string'>
-  | PrimitiveTokenValue<'asset'>
-  | PrimitiveTokenValue<'other'>
   | CompositeTokenValue<'typography'>
   | CompositeTokenValue<'stroke'>
   | CompositeTokenValue<'shadow'>;

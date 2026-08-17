@@ -3,6 +3,18 @@ import { parseUnitValue } from '../resolution/units';
 import { cssToRgba } from '@repo/paint';
 import type { RGBA } from '@repo/paint';
 
+/**
+ * The literal grammar a source string is read with.
+ *
+ * Deliberately WIDER than `TokenType`. A Property leg and a composite KEYWORD
+ * part each have a literal grammar without being a Token type anybody can
+ * author: `appearance.visible` reads `true`/`false`, and Shadow's `blendMode`
+ * reads a bare keyword. Parsing is a grammar question, not a model question,
+ * and conflating the two is what made `string` and `boolean` look like Token
+ * types in the first place.
+ */
+export type TokenSourceGrammar = TokenType | 'boolean' | 'keyword';
+
 export type ParsedLiteral =
   | { type: 'dimension'; value: number; unit: 'px' | 'rem' | 'em' | '%' | null }
   | { type: 'color'; rgba: RGBA }
@@ -22,15 +34,17 @@ const FONT_WEIGHT_KEYWORDS: Record<string, number> = {
   black: 900, heavy: 900,
 };
 
-const DIMENSION_TYPES = new Set<TokenType>([
+const DIMENSION_TYPES = new Set<TokenSourceGrammar>([
   'dimension', 'sizing', 'spacing',
   'borderRadius', 'strokeWidth',
-  'fontSize', 'lineHeight', 'letterSpacing',
-  'paragraphSpacing', 'paragraphIndent',
+  'fontSize', 'letterSpacing',
   'opacity', 'number',
 ]);
 
-export function parseLiteral(source: string, type: TokenType): ParsedLiteral | null {
+export function parseLiteral(
+  source: string,
+  type: TokenSourceGrammar,
+): ParsedLiteral | null {
   if (DIMENSION_TYPES.has(type)) {
     const u = parseUnitValue(source);
     if (!u) return null;
@@ -60,7 +74,9 @@ export function parseLiteral(source: string, type: TokenType): ParsedLiteral | n
     return null;
   }
 
-  // string-like types (asset, other, fontFamily, textCase, textDecoration, string, ...)
+  // string-like parts and types (fontFamily, textCase, textDecoration, and the
+  // enumerated keyword parts of a composite, which have no Token type of their
+  // own and therefore reach this grammar without one).
   return { type: 'string', value: source };
 }
 

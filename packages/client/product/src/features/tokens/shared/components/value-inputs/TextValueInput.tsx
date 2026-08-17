@@ -1,4 +1,8 @@
-import type { TokenValue, TokenType } from '@repo/engine/tokens';
+import type {
+  TokenValue,
+  TokenType,
+  TokenSourceGrammar,
+} from '@repo/engine/tokens';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
 import { useSyncedText } from '@/features/editor/core/values/hooks';
 import { tokenValueToSourceText } from '@/features/editor/core/values/resolve/format';
@@ -10,7 +14,7 @@ interface TextValueInputProps {
   value: TokenValue;
   onChange: (value: TokenValue) => void;
   /** Actual token type -- used for expectedType on references. */
-  tokenType?: TokenType;
+  tokenType?: TokenSourceGrammar;
   /** Path of the token being edited -- excluded from autocomplete. */
   excludePath?: string;
   /** When true, commits parse as numeric (fallback 0). When false, commits as string. */
@@ -25,7 +29,7 @@ export function TextValueInput({
   numeric = false,
 }: TextValueInputProps) {
   const { text, setText, setEditing } = useSyncedText(tokenValueToSourceText(value));
-  const effectiveType = tokenType ?? (numeric ? 'number' : 'string');
+  const effectiveType = tokenType ?? (numeric ? 'number' : 'keyword');
 
   function handleCommit(committed: string) {
     const trimmed = committed.trim();
