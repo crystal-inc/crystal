@@ -65,8 +65,10 @@ export function TokensView({ onClose, onOpenAdvanced }: TokensViewProps) {
   return (
     // `flex-1` so the panel fills its scroll host even when the list is short —
     // that is what lets the tools rail's `mt-auto` sit on the panel's bottom
-    // edge rather than trailing the last row.
-    <div className="flex min-h-0 flex-1 flex-col">
+    // edge rather than trailing the last row. Deliberately NO `min-h-0`: the
+    // flex item's automatic content minimum is what makes a long list grow the
+    // host's scroll content instead of being squeezed to the visible height.
+    <div className="flex flex-1 flex-col">
       {/* Mini header — flat chrome (no gradient). Title on the left; pop-out +
        *  close on the right. */}
       <header className="flex items-center gap-1 px-3 py-2">
