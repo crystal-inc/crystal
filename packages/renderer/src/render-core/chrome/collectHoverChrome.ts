@@ -4,9 +4,9 @@
  * effective (presence-aware) geometry and emits world geometry for the hover
  * outline.
  *
- * A hover outline is emitted only
- * when the move tool is active, something is hovered, and the node exists. Null
- * in every other case.
+ * A hover outline is emitted only when the move tool is active, something is
+ * hovered, the node exists, and it has measurable geometry. Null in every other
+ * case.
  *
  * Being SELECTED is not one of those conditions, and the collector is not told
  * the selection at all. It used to be: while both were the same rectangle, the
