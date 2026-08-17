@@ -1008,6 +1008,18 @@ by its own frame. `nodeShapeDistance` measures through it, and the renderer's
 hover outline DRAWS what it returns, so the shape a click lands on and the shape
 the outline traces are one shape rather than two lists of types kept in step.
 
+Where there is no contour the BOX takes over, and it is the box the node is
+DRAWN in: `nodeBoxDistance(node, worldAffine, worldPoint)` measures in the node's
+own space, so rotation, skew, mirroring and every ancestor's contribution are
+carried, and `onNodeOutlineBand` puts a slice's band along that same turned
+outline. An axis-aligned world rectangle cannot state either — it can report a
+size and a projected origin and nothing else, which is why both take an affine
+rather than a `Bounds`. A 200 × 40 block turned 45° is drawn as a diamond twice
+as tall as the upright rectangle its origin and size describe, and shares only a
+sliver with it. The renderer's `hitTestInstanceTree` reads the same two
+functions, so a layer inside an instance is measured exactly as the same layer
+outside one.
+
 ### The allowance
 
 Exact geometry alone makes thin and pointy things hard to grab, so a pointer is
@@ -1027,8 +1039,8 @@ one rule rather than a rule per type:
 - a SLICE is the exception, and deliberately: its band is its own
   `sliceOutlineTolerance` and no grab allowance widens it, in either direction.
 
-`nodeHitDistance(graph, id, worldPoint, getWorldBounds, sliceOutlineTolerance?,
-fullHitIds?, maxDistance?)` is that measurement for a node IN A GRAPH — the
+`nodeHitDistance(graph, id, worldPoint, sliceOutlineTolerance?, fullHitIds?,
+maxDistance?, effectiveBox?)` is that measurement for a node IN A GRAPH — the
 smallest `grabTolerance` at which `hitTest` would take the point for it, and
 `Infinity` when no tolerance ever will. `hitTest` is exactly that number
 compared against the tolerance in force, so a caller that must order candidates
@@ -1036,17 +1048,18 @@ by nearness (the renderer's `hitTestGrab`) asks the same question and cannot
 drift from the answer the traversal will give.
 
 ```ts
-hitTest(graph, worldPoint, getWorldBounds, sliceOutlineTolerance?, fullHitIds?, candidateIds?, grabTolerance?)
+hitTest(graph, worldPoint, sliceOutlineTolerance?, fullHitIds?, candidateIds?, grabTolerance?, effectiveBox?)
   // depth-first; respects isInertContainer. When candidateIds is supplied, ALL
-  // per-node work — the bounds read AND the contour solve — is skipped for
+  // per-node work — the affine walk AND the contour solve — is skipped for
   // non-candidates (sub-linear hit-test — feed the spatial index's hit at the
   // point). Recursion is UNCHANGED: children of a non-candidate frame are still
   // visited (a child can lie outside its parent's AABB).
   //
-  // `getWorldBounds` is the box rule for a node that draws NO contour of its
-  // own, and the outline a slice is grabbed along. It is no longer a grab
-  // affordance the caller widens — `grabTolerance` is, and it is a distance.
-nodeHitDistance(graph, id, worldPoint, getWorldBounds, sliceOutlineTolerance?, fullHitIds?, maxDistance?)
+  // `effectiveBox` is asked, per node, for the box that node is DRAWN in when
+  // its own transform does not say — an INSTANCE, whose box follows the
+  // component it renders. `null` (or no callback) means the node's own size and
+  // placement are the truth, which is every node but an instance.
+nodeHitDistance(graph, id, worldPoint, sliceOutlineTolerance?, fullHitIds?, maxDistance?, effectiveBox?)
   // the smallest grabTolerance at which hitTest would take the point for this
   // node; 0 when the pointer is on it, Infinity when no tolerance ever will.
 findFrameAtPoint(graph, worldX, worldY)

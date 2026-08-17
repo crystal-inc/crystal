@@ -1,12 +1,15 @@
 import {
   screenDistanceToWorld,
-  getNodeVisualBounds,
   type Point,
-  type Bounds,
   type ViewportState,
   type SpatialIndex,
 } from '@repo/engine/geometry';
-import { hitTest, nodeHitDistance, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  hitTest,
+  nodeHitDistance,
+  type EffectiveNodeBox,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../config';
 
 /**
@@ -52,7 +55,7 @@ export function hitTestGrab(
   viewport: ViewportState,
   spatialIndex: SpatialIndex,
   selectedIds: ReadonlySet<string>,
-  nodeBounds: (id: string) => Bounds = (id) => getNodeVisualBounds(graph, id),
+  effectiveBox?: (id: string) => EffectiveNodeBox | null,
 ): string | null {
   const pad = screenDistanceToWorld(GRAB_HIT_PADDING, viewport);
   const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
@@ -71,28 +74,22 @@ export function hitTestGrab(
     }),
   );
 
-  // Cache each candidate's visual bounds — the box rule for a node that draws
-  // no contour, read by the distance AND by the hit-test, so the two can never
-  // diverge.
-  const boundsById = new Map<string, Bounds>();
-  const boundsOf = (id: string): Bounds => {
-    let b = boundsById.get(id);
-    if (b === undefined) {
-      b = nodeBounds(id);
-      boundsById.set(id, b);
-    }
-    return b;
-  };
-
   // Probe at each candidate's distance, closest first, and take the first hit —
   // so the nearest GRABBABLE element wins and a nearer non-grabbable one is
   // skipped rather than blocking the grab. Cost is one hit-test walk per
-  // DISTINCT distance (usually 1–3, and `boundsOf` memoizes the expensive
-  // per-candidate bounds); only a dense cluster of tiny overlapping candidates
-  // runs meaningfully more than one walk.
+  // DISTINCT distance (usually 1–3); only a dense cluster of tiny overlapping
+  // candidates runs meaningfully more than one walk.
   const distances = [...candidateIds]
     .map((id) =>
-      nodeHitDistance(graph, id, worldPoint, boundsOf, sliceTolerance, selectedIds, pad),
+      nodeHitDistance(
+        graph,
+        id,
+        worldPoint,
+        sliceTolerance,
+        selectedIds,
+        pad,
+        effectiveBox,
+      ),
     )
     .filter((reach) => reach <= pad)
     .sort((a, b) => a - b);
@@ -104,11 +101,11 @@ export function hitTestGrab(
     const hit = hitTest(
       graph,
       worldPoint,
-      boundsOf,
       sliceTolerance,
       selectedIds,
       candidateIds,
       reach,
+      effectiveBox,
     );
     if (hit !== null) return hit;
   }

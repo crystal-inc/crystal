@@ -24,8 +24,6 @@ import { it, fc } from '@fast-check/vitest';
 import { createStandaloneSceneGraph } from '../../../src/testing';
 import { createNode } from '../../../src/nodes/factory';
 import { hitTest, nodeHitDistance } from '../../../src/scene/traversal';
-import { getNodeVisualBounds } from '../../../src/geometry/bounds';
-import type { Bounds } from '../../../src/geometry/types';
 import type { NodeType } from '../../../src/nodes/types';
 
 /** Every node type that answers with a contour, plus the two that do not. */
@@ -72,20 +70,18 @@ function sceneWith(
     transform: { x: 0, y: 0, ...placement },
   });
   graph.addNode(node);
-  const worldBox = (id: string): Bounds => getNodeVisualBounds(graph, id);
-  return { graph, id: node.id, worldBox };
+  return { graph, id: node.id };
 }
 
 describe('the allowance — measuring a node and admitting it are one question', () => {
   it.prop([arbNodeType, arbPlacement, arbPoint], RUNS)(
     'a node found at some distance is admitted at exactly that distance',
     (type, placement, point) => {
-      const { graph, id, worldBox } = sceneWith(type, placement);
+      const { graph, id } = sceneWith(type, placement);
       const measured = nodeHitDistance(
         graph,
         id,
         point,
-        worldBox,
         SLICE_BAND,
         undefined,
         CEILING,
@@ -93,7 +89,7 @@ describe('the allowance — measuring a node and admitting it are one question',
       if (!Number.isFinite(measured)) return;
       expect(measured).toBeLessThanOrEqual(CEILING);
       expect(
-        hitTest(graph, point, worldBox, SLICE_BAND, undefined, undefined, measured),
+        hitTest(graph, point, SLICE_BAND, undefined, undefined, measured),
       ).toBe(id);
     },
   );
@@ -101,19 +97,18 @@ describe('the allowance — measuring a node and admitting it are one question',
   it.prop([arbNodeType, arbPlacement, arbPoint], RUNS)(
     'and a node NOT found within the reach is not admitted at that reach either',
     (type, placement, point) => {
-      const { graph, id, worldBox } = sceneWith(type, placement);
+      const { graph, id } = sceneWith(type, placement);
       const measured = nodeHitDistance(
         graph,
         id,
         point,
-        worldBox,
         SLICE_BAND,
         undefined,
         CEILING,
       );
       if (Number.isFinite(measured)) return;
       expect(
-        hitTest(graph, point, worldBox, SLICE_BAND, undefined, undefined, CEILING),
+        hitTest(graph, point, SLICE_BAND, undefined, undefined, CEILING),
       ).toBeNull();
     },
   );
@@ -121,11 +116,10 @@ describe('the allowance — measuring a node and admitting it are one question',
   it.prop([arbNodeType, arbPlacement, arbPoint], RUNS)(
     'and asking for less reach never finds more',
     (type, placement, point) => {
-      const { graph, worldBox } = sceneWith(type, placement);
+      const { graph } = sceneWith(type, placement);
       const near = hitTest(
         graph,
         point,
-        worldBox,
         SLICE_BAND,
         undefined,
         undefined,
@@ -133,7 +127,7 @@ describe('the allowance — measuring a node and admitting it are one question',
       );
       if (near === null) return;
       expect(
-        hitTest(graph, point, worldBox, SLICE_BAND, undefined, undefined, CEILING),
+        hitTest(graph, point, SLICE_BAND, undefined, undefined, CEILING),
       ).toBe(near);
     },
   );

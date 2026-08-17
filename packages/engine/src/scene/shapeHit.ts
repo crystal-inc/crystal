@@ -135,13 +135,9 @@ export function nodeShapeDistance(
     maxY: local.maxY + perSide.bottom,
   };
 
-  let localPoint: Point;
-  try {
-    localPoint = mapAffinePoint(invertAffine(worldAffine), worldPoint);
-  } catch {
-    // A singular placement draws nothing anyone can point at.
-    return Infinity;
-  }
+  // A singular placement draws nothing anyone can point at.
+  const localPoint = toLocalPoint(worldAffine, worldPoint);
+  if (localPoint === null) return Infinity;
 
   // The floor is also the CHEAP REJECT, and it is deliberately the same
   // quantity the answer is built from rather than a second measurement of the
@@ -167,6 +163,111 @@ export function nodeShapeDistance(
     ),
     floor,
   );
+}
+
+/**
+ * How far a world point is from the BOX a node occupies — the rule for a node
+ * that draws no contour of its own, and the twin of {@link nodeShapeDistance}
+ * for everything {@link nodeHitContour} answers `null` about. `0` means the
+ * point is ON the box.
+ *
+ * The box is the one the node is DRAWN in. It is measured in the node's OWN
+ * space, so the node's `width × height` is carried by its complete affine —
+ * rotation, skew, mirroring and every ancestor's contribution included — rather
+ * than by a projection of where its origin lands. An axis-aligned world
+ * rectangle cannot express a turned block AT ALL: it can report the size and the
+ * projected origin and nothing else, which is why this takes an affine and not
+ * a `Bounds`. That difference is the whole of it — a 200 × 40 block turned 45°
+ * is drawn as a diamond twice as tall as the upright rectangle its origin and
+ * size describe, and shares only a sliver with it.
+ *
+ * A visible stroke's outward reach is credited PER SIDE, in the local space
+ * where "top" still means something — the same widening `getNodeVisualBounds`
+ * applies, and the same one {@link nodeShapeDistance} floors its answer with.
+ *
+ * `Infinity` for a singular placement, which draws nothing anyone can point at.
+ */
+export function nodeBoxDistance(
+  node: BaseNode,
+  worldAffine: Affine2D,
+  worldPoint: Point,
+): number {
+  const localPoint = toLocalPoint(worldAffine, worldPoint);
+  if (localPoint === null) return Infinity;
+  return distanceToLocalBox(localPoint, localHitBox(node));
+}
+
+/**
+ * Whether a world point lies on the BAND along the outline of that same box:
+ * within `tolerance` of the border on either side of it, and click-through
+ * everywhere inside. A slice's rule, and the reason a slice answers `0` or
+ * `Infinity` and nothing between.
+ *
+ * Measured in the node's own space for the reason {@link nodeBoxDistance} is, so
+ * the band follows the outline the slice is DRAWN with rather than tracing an
+ * upright rectangle somewhere beside it.
+ *
+ * `tolerance` is a WORLD distance and the band is a local one, so each axis
+ * converts it through that axis's own length. Those lengths are 1 for any chain
+ * of rotations, mirrors and single skews — they stop being 1 only when skews
+ * nest, which genuinely stretches an axis — so the conversion is identity in
+ * every case a slice can currently be in (it is `rootOnly`), and correct if that
+ * ever stops being true.
+ */
+export function onNodeOutlineBand(
+  node: BaseNode,
+  worldAffine: Affine2D,
+  worldPoint: Point,
+  tolerance: number,
+): boolean {
+  const localPoint = toLocalPoint(worldAffine, worldPoint);
+  if (localPoint === null) return false;
+
+  const scaleX = Math.hypot(worldAffine.a, worldAffine.b);
+  const scaleY = Math.hypot(worldAffine.c, worldAffine.d);
+  if (scaleX === 0 || scaleY === 0) return false;
+  const toleranceX = tolerance / scaleX;
+  const toleranceY = tolerance / scaleY;
+
+  const box = localHitBox(node);
+  const inOuter =
+    localPoint.x >= box.minX - toleranceX &&
+    localPoint.x <= box.maxX + toleranceX &&
+    localPoint.y >= box.minY - toleranceY &&
+    localPoint.y <= box.maxY + toleranceY;
+  if (!inOuter) return false;
+  const inInterior =
+    localPoint.x > box.minX + toleranceX &&
+    localPoint.x < box.maxX - toleranceX &&
+    localPoint.y > box.minY + toleranceY &&
+    localPoint.y < box.maxY - toleranceY;
+  return !inInterior;
+}
+
+/**
+ * The node's box as the hit test measures it, in the node's LOCAL space:
+ * `[0, width] × [0, height]` widened per side by whatever a visible stroke
+ * paints outside it. Written once so the box rule and the outline band cannot
+ * come to describe two different rectangles.
+ */
+function localHitBox(node: BaseNode): LocalBox {
+  const { width, height } = node.components.transform;
+  const perSide = getNodeStrokeOutsetPerSide(node);
+  return {
+    minX: -perSide.left,
+    minY: -perSide.top,
+    maxX: width + perSide.right,
+    maxY: height + perSide.bottom,
+  };
+}
+
+/** The point in the node's own space, or `null` for a singular placement. */
+function toLocalPoint(worldAffine: Affine2D, worldPoint: Point): Point | null {
+  try {
+    return mapAffinePoint(invertAffine(worldAffine), worldPoint);
+  } catch {
+    return null;
+  }
 }
 
 /** A local box, as `computeSubPathsBounds` reports one, widened or not. */

@@ -1,5 +1,4 @@
 import {
-  getNodeVisualBounds,
   screenDistanceToWorld,
   screenToWorld,
   type Point,
@@ -49,7 +48,7 @@ import {
 } from '../../config';
 import { SelectionRotationSession } from '../SelectionRotationSession';
 import {
-  instanceAwareNodeBounds,
+  instanceEffectiveHitBox,
   resolvedInstanceRootTargets,
   resolveSelectedTargets,
   selectedNodeIds,
@@ -170,11 +169,8 @@ export class SelectionHandler extends BaseInputHandler {
     };
   }
 
-  private instanceNodeBounds() {
-    const read = this.resolvedSceneRead();
-    return instanceAwareNodeBounds(read, (id) =>
-      getNodeVisualBounds(read.graph, id),
-    );
+  private instanceEffectiveBox() {
+    return instanceEffectiveHitBox(this.resolvedSceneRead());
   }
 
   isActiveInMode(mode: InteractionMode): boolean {
@@ -289,7 +285,7 @@ export class SelectionHandler extends BaseInputHandler {
       viewport,
       this.context.spatialIndex,
       selectedIds,
-      this.instanceNodeBounds(),
+      this.instanceEffectiveBox(),
     );
 
     // 3. Label hit short-circuits drill: clicking a container's name label
@@ -685,7 +681,7 @@ export class SelectionHandler extends BaseInputHandler {
       state.getViewport(),
       this.context.spatialIndex,
       selectedIds,
-      this.instanceNodeBounds(),
+      this.instanceEffectiveBox(),
     );
     const ordinaryId = rawId
       ? findClickTarget(graph, rawId, selectedIds)

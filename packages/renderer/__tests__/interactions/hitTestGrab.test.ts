@@ -8,9 +8,14 @@
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import { SpatialIndex, type ViewportState } from '@repo/engine/geometry';
+import {
+  nodeWorldAffine,
+  SpatialIndex,
+  type ViewportState,
+} from '@repo/engine/geometry';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import { hitTestGrab } from '../../src/interactions/helpers/hitTestGrab';
+import { hoverContourVertices } from '../../src/render-core/chrome/hoverContour';
 import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../src/config';
 
 function setup() {
@@ -267,6 +272,55 @@ describe('hitTestGrab — a node that draws no contour keeps its box', () => {
     expect(
       hitTestGrab(graph, { x: 100 + diagonal, y: 40 + diagonal }, vp1, spatialIndex, none),
     ).toBeNull();
+  });
+
+  /**
+   * …and the box is the one it is DRAWN in. A 200 × 40 block at (100, 100)
+   * turned 45° is a diamond with these corners; the upright rectangle
+   * (100, 100)–(300, 140) that its origin and size describe is somewhere else
+   * and almost entirely empty.
+   *
+   * The corners are worked out from the placement by hand rather than read back
+   * out of the renderer, so this pins the outline against a fixed answer instead
+   * of against whatever the code currently computes.
+   */
+  it('grabs a turned block on the block, and outlines the same block on hover', () => {
+    const drawnCorners = [
+      [143.4314575050762, 35.14718625761429],
+      [284.8528137423857, 176.5685424949238],
+      [256.5685424949238, 204.8528137423857],
+      [115.14718625761429, 63.4314575050762],
+    ] as const;
+
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('text', {
+        transform: { x: 100, y: 100, width: 200, height: 40, rotation: 45 },
+      }),
+      id: 't',
+    });
+    const spatialIndex = new SpatialIndex();
+    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+
+    // What hover traces.
+    const outline = hoverContourVertices(
+      graph.getNode('t')!,
+      nodeWorldAffine(graph, 't'),
+    );
+    expect(outline).not.toBeNull();
+    for (const [index, [x, y]] of drawnCorners.entries()) {
+      expect(outline![index]!.ax).toBeCloseTo(x, 6);
+      expect(outline![index]!.ay).toBeCloseTo(y, 6);
+    }
+
+    // What a click takes: those same corners, and nothing in the empty upright
+    // rectangle the box rule used to hand out.
+    for (const [x, y] of drawnCorners) {
+      expect(hitTestGrab(graph, { x, y }, vp1, spatialIndex, none)).toBe('t');
+    }
+    expect(hitTestGrab(graph, { x: 200, y: 120 }, vp1, spatialIndex, none)).toBe('t');
+    expect(hitTestGrab(graph, { x: 299, y: 101 }, vp1, spatialIndex, none)).toBeNull();
+    expect(hitTestGrab(graph, { x: 110, y: 105 }, vp1, spatialIndex, none)).toBeNull();
   });
 });
 

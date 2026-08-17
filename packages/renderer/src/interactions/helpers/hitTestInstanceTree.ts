@@ -8,7 +8,9 @@ import {
   isInertContainer,
 } from '@repo/engine/nodes';
 import {
+  nodeBoxDistance,
   nodeShapeDistance,
+  onNodeOutlineBand,
   sceneTargetKey,
   type ResolvedClipRegion,
   type ResolvedInstanceTree,
@@ -18,12 +20,15 @@ import {
 } from '@repo/engine/scene';
 
 /**
- * Straight-line distance from the point to a box given in some frame's local
- * space — `0` anywhere inside it. The same measure `distanceToBounds` applies to
- * a node's world box, taken here through an affine because a logical layer has
- * no world box of its own to read.
+ * Straight-line distance from the point to a clip region's rectangle, in that
+ * region's own local space — `0` anywhere inside it.
+ *
+ * This is the CLIP's rectangle and not a node's hit box: a clip is its bare
+ * `width × height` with no stroke reach credited, which is why it does not go
+ * through `nodeBoxDistance`. The clipping ancestor may not even be a target in
+ * this tree.
  */
-function distanceToLocalBox(
+function distanceToClipRegion(
   worldAffine: ResolvedClipRegion['worldAffine'],
   width: number,
   height: number,
@@ -45,8 +50,12 @@ function survivesClips(
 ): boolean {
   return target.clipChain.every(
     (clip) =>
-      distanceToLocalBox(clip.worldAffine, clip.width, clip.height, worldPoint) ===
-      0,
+      distanceToClipRegion(
+        clip.worldAffine,
+        clip.width,
+        clip.height,
+        worldPoint,
+      ) === 0,
   );
 }
 
@@ -58,9 +67,11 @@ function survivesClips(
  * and so cannot be asked through it. A layer inside an instance is measured
  * where it is DRAWN, through the same `nodeShapeDistance` the concrete graph
  * goes through — so a rotated rectangle, a star's notch, a hole and a stroke's
- * reach all mean here exactly what they mean outside an instance. The box rule
- * survives only where that function has nothing to say (text, groups, a nested
- * instance), and is measured the same way: a straight line to the box.
+ * reach all mean here exactly what they mean outside an instance. Where that
+ * function has nothing to say (text, groups, a nested instance) the box rule
+ * takes over, and it is the same statement of it too — `nodeBoxDistance`, a
+ * straight line to the box the layer is drawn in, taken through the layer's own
+ * affine. There is nothing left for these two paths to disagree about.
  *
  * Clipping stays RECTANGULAR and is a GATE rather than a distance: an ancestor's
  * clip is its own `width × height` in its own local space, which already handles
@@ -82,33 +93,18 @@ function layerDistance(
   }
   if (!survivesClips(target, worldPoint)) return Infinity;
 
-  const { width, height } = node.components.transform;
   if (getHitTestConfig(node).outlineOnly) {
     // A slice's band is its own, on both sides of its outline, and no grab
-    // allowance widens it — the same exception `nodeHitDistance` makes.
-    let local: Point;
-    try {
-      local = mapAffinePoint(invertAffine(target.worldAffine), worldPoint);
-    } catch {
-      return Infinity;
-    }
-    const scaleX = Math.hypot(target.worldAffine.a, target.worldAffine.b);
-    const scaleY = Math.hypot(target.worldAffine.c, target.worldAffine.d);
-    if (scaleX === 0 || scaleY === 0) return Infinity;
-    const toleranceX = outlineTolerance / scaleX;
-    const toleranceY = outlineTolerance / scaleY;
-    const inOuter =
-      local.x >= -toleranceX &&
-      local.x <= width + toleranceX &&
-      local.y >= -toleranceY &&
-      local.y <= height + toleranceY;
-    if (!inOuter) return Infinity;
-    const inInterior =
-      local.x > toleranceX &&
-      local.x < width - toleranceX &&
-      local.y > toleranceY &&
-      local.y < height - toleranceY;
-    return inInterior ? Infinity : 0;
+    // allowance widens it — the same exception `nodeHitDistance` makes, through
+    // the same statement of it.
+    return onNodeOutlineBand(
+      node,
+      target.worldAffine,
+      worldPoint,
+      outlineTolerance,
+    )
+      ? 0
+      : Infinity;
   }
 
   const shape = nodeShapeDistance(
@@ -118,7 +114,7 @@ function layerDistance(
     maxDistance,
   );
   if (shape !== null) return shape;
-  return distanceToLocalBox(target.worldAffine, width, height, worldPoint);
+  return nodeBoxDistance(node, target.worldAffine, worldPoint);
 }
 
 /**

@@ -1,10 +1,31 @@
 import type { SceneGraphLike } from "./SceneGraphLike";
-import { nodeWorldAffine } from '../geometry/affine';
-import { distanceToBounds } from '../geometry/bounds';
-import type { Point, Bounds } from '../geometry/types';
+import { nodeWorldAffine, type Affine2D } from '../geometry/affine';
+import type { Point } from '../geometry/types';
 import { hasComponent } from '../nodes/guards';
+import type { BaseNode } from '../nodes/types';
 import { getHitTestConfig, isInertContainer } from '../nodes/typeConfig';
-import { nodeShapeDistance } from './shapeHit';
+import {
+  nodeBoxDistance,
+  nodeShapeDistance,
+  onNodeOutlineBand,
+} from './shapeHit';
+
+/**
+ * The box a node is DRAWN in, for a node whose own transform is not the whole
+ * story — today an INSTANCE, whose box follows the component it renders rather
+ * than the frame that references it, and so changes size when its source does
+ * while the frame's own `width`/`height` sit still.
+ *
+ * A `node` for the size and a `worldAffine` for the placement, because those are
+ * the two halves of a box and neither is recoverable from the other. It is
+ * structurally what a `ResolvedSceneTarget` already carries, and what the hover
+ * outline is already drawn from — so a caller that supplies this to the hit test
+ * hands both of them the same box by construction.
+ */
+export interface EffectiveNodeBox {
+  readonly node: BaseNode;
+  readonly worldAffine: Affine2D;
+}
 
 /**
  * Depth-first hit test. Returns the deepest visible node at the given point.
@@ -14,8 +35,11 @@ import { nodeShapeDistance } from './shapeHit';
  * against the node's own contour — through `nodeShapeDistance`, which honours
  * rotation, skew, corner radii, a path's fill rule and its holes, and the band
  * a visible stroke paints outside the outline. A node that draws no contour of
- * its own (text, groups, instances) is measured against the box the caller
- * reports for it; a slice keeps its outline-only rule.
+ * its own (text, groups, instances) is measured against its BOX instead, and a
+ * slice against the band along that box's outline — both through the node's own
+ * affine (`nodeBoxDistance`, `onNodeOutlineBand`), so a block that is turned,
+ * skewed, mirrored or carried by a turned ancestor is grabbed where it is drawn
+ * and not in an upright rectangle beside it.
  *
  * `grabTolerance` (world space, default 0) is how far OUTSIDE that region the
  * pointer may still be and count as on it — the small forgiveness a canvas owes
@@ -33,27 +57,32 @@ import { nodeShapeDistance } from './shapeHit';
  * starts a drag inside its interior (lets them move it from anywhere).
  *
  * `candidateIds` (optional): when provided, ALL of a node's own per-node work —
- * the `getWorldBounds(id)` read AND the contour solve — is performed only for
- * nodes in this set. Recursion is NOT pruned — a child can lie outside its
- * parent's AABB, so we still walk every node in z-order — but a non-candidate
- * can never be the hit (its AABB doesn't contain the point by construction of
- * the candidate set), so none of that work runs for it. Feed the spatial index's
- * hit at the point to make the per-node cost O(candidates) while preserving
- * exact behavior. Omitting it checks every node (legacy).
+ * its world affine AND the contour solve — is performed only for nodes in this
+ * set. Recursion is NOT pruned — a child can lie outside its parent's AABB, so
+ * we still walk every node in z-order — but a non-candidate can never be the hit
+ * (its AABB doesn't contain the point by construction of the candidate set), so
+ * none of that work runs for it. Feed the spatial index's hit at the point to
+ * make the per-node cost O(candidates) while preserving exact behavior. Omitting
+ * it checks every node (legacy).
+ *
+ * `effectiveBox` (optional): asked, per node, for the box that node is actually
+ * drawn in when its own transform does not say — see {@link EffectiveNodeBox}.
+ * `null` (or an absent callback) means the node's own size and placement are the
+ * truth, which is every node but an instance.
  */
 export function hitTest(
   graph: SceneGraphLike,
   worldPoint: Point,
-  getWorldBounds: (id: string) => Bounds,
   sliceOutlineTolerance = 0,
   fullHitIds?: ReadonlySet<string>,
   candidateIds?: ReadonlySet<string>,
   grabTolerance = 0,
+  effectiveBox?: (id: string) => EffectiveNodeBox | null,
 ): string | null {
   const rootIds = graph.getRootIds();
 
   for (let i = rootIds.length - 1; i >= 0; i--) {
-    const hit = hitTestNode(graph, rootIds[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance, fullHitIds, candidateIds, grabTolerance);
+    const hit = hitTestNode(graph, rootIds[i]!, worldPoint, sliceOutlineTolerance, fullHitIds, candidateIds, grabTolerance, effectiveBox);
     if (hit) return hit;
   }
   return null;
@@ -85,52 +114,50 @@ export function nodeHitDistance(
   graph: SceneGraphLike,
   id: string,
   worldPoint: Point,
-  getWorldBounds: (id: string) => Bounds,
   sliceOutlineTolerance = 0,
   fullHitIds?: ReadonlySet<string>,
   maxDistance = Infinity,
+  effectiveBox?: (id: string) => EffectiveNodeBox | null,
 ): number {
   const node = graph.getNode(id);
   if (!node) return Infinity;
 
+  // ONE placement, read once and used by whichever rule this node falls under —
+  // so the box a click takes and the contour it takes are placed by the same
+  // matrix, and neither can be measured in a frame the other doesn't know about.
+  const worldAffine = nodeWorldAffine(graph, id);
+  // The box may be somebody else's; the contour is always this node's own.
+  // Whether the node has a contour AT ALL is likewise its own question, so a
+  // node standing in for an instance cannot lend the instance a shape the
+  // instance does not draw.
+  const box = effectiveBox?.(id) ?? { node, worldAffine };
+
   if (getHitTestConfig(node).outlineOnly && !fullHitIds?.has(id)) {
-    return onSliceOutline(getWorldBounds(id), worldPoint, sliceOutlineTolerance)
+    return onNodeOutlineBand(
+      box.node,
+      box.worldAffine,
+      worldPoint,
+      sliceOutlineTolerance,
+    )
       ? 0
       : Infinity;
   }
 
-  const shape = nodeShapeDistance(node, nodeWorldAffine(graph, id), worldPoint, maxDistance);
+  const shape = nodeShapeDistance(node, worldAffine, worldPoint, maxDistance);
   if (shape !== null) return shape;
-  const box = distanceToBounds(getWorldBounds(id), worldPoint);
-  return box > maxDistance ? Infinity : box;
-}
-
-/**
- * A slice is grabbed on its dashed outline and nowhere else: within `tolerance`
- * of the border on either side of it, and click-through everywhere inside.
- */
-function onSliceOutline(bounds: Bounds, point: Point, tolerance: number): boolean {
-  const { x, y } = point;
-  const t = tolerance;
-  const inOuter =
-    x >= bounds.x - t && x <= bounds.x + bounds.width + t &&
-    y >= bounds.y - t && y <= bounds.y + bounds.height + t;
-  if (!inOuter) return false;
-  const inInterior =
-    x > bounds.x + t && x < bounds.x + bounds.width - t &&
-    y > bounds.y + t && y < bounds.y + bounds.height - t;
-  return !inInterior;
+  const distance = nodeBoxDistance(box.node, box.worldAffine, worldPoint);
+  return distance > maxDistance ? Infinity : distance;
 }
 
 function hitTestNode(
   graph: SceneGraphLike,
   id: string,
   worldPoint: Point,
-  getWorldBounds: (id: string) => Bounds,
   sliceOutlineTolerance: number,
   fullHitIds: ReadonlySet<string> | undefined,
   candidateIds: ReadonlySet<string> | undefined,
   grabTolerance: number,
+  effectiveBox: ((id: string) => EffectiveNodeBox | null) | undefined,
 ): string | null {
   const node = graph.getNode(id);
   if (!node || !node.components.appearance.visible) return null;
@@ -138,14 +165,14 @@ function hitTestNode(
   if (hasComponent(node, 'children')) {
     const children = graph.getChildIds(id);
     for (let i = children.length - 1; i >= 0; i--) {
-      const hit = hitTestNode(graph, children[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance, fullHitIds, candidateIds, grabTolerance);
+      const hit = hitTestNode(graph, children[i]!, worldPoint, sliceOutlineTolerance, fullHitIds, candidateIds, grabTolerance, effectiveBox);
       if (hit) return hit;
     }
   }
 
   if (isInertContainer(node)) return null;
 
-  // Skip this node's own work for a non-candidate — its bounds read AND its
+  // Skip this node's own work for a non-candidate — its affine walk AND its
   // contour solve. A node outside the candidate set can't contain the point, so
   // it can't be the hit. Recursion into children already happened above, so this
   // only short-circuits THIS node.
@@ -155,10 +182,10 @@ function hitTestNode(
     graph,
     id,
     worldPoint,
-    getWorldBounds,
     sliceOutlineTolerance,
     fullHitIds,
     grabTolerance,
+    effectiveBox,
   );
   return distance <= grabTolerance ? id : null;
 }

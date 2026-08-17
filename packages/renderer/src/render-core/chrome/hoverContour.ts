@@ -80,9 +80,15 @@ export function hoverContourVertices(
 ): FlatChromeContourVertex[] | null {
   // "There is no contour, so use the box" is the CALLER's rule, not the
   // engine's: `nodeHitContour` deliberately answers `null` rather than a box,
-  // because the hit test's box rule is the caller's bounds — its own, the
-  // spatial index's, or a slice's band — and each caller keeps the one it had.
-  // Chrome's is the element's transform box, and it is built here.
+  // because a box is not a contour and each caller states its own.
+  //
+  // The box is the SAME one either way — the element's `width × height` from
+  // its local origin, carried by the affine it is passed. That is what is built
+  // below, and it is what the hit test's `nodeBoxDistance` measures against
+  // (widened by a visible stroke's reach, exactly as a contour's is). So the
+  // block a click takes and the block this outlines are one block, and a turned
+  // element is grabbed where it is drawn rather than in an upright rectangle
+  // beside it.
   const { width, height } = node.components.transform;
   const boxContour = (): SubPath[] => [
     rectToSubPath({ x: 0, y: 0, width, height }),
