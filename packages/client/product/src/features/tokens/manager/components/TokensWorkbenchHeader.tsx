@@ -1,11 +1,9 @@
-import { useRef, type ChangeEvent, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { Braces, Download, Replace, Upload } from '@repo/ui-kit/icons';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { ThemeSelector } from '../../themes/components/ThemeSelector';
-import {
-  exportTokens,
-  importTokens,
-} from '../../shared/operations/importExport';
+import { exportTokens } from '../../shared/operations/importExport';
+import { useTokenImportPicker } from '../../shared/hooks';
 import {
   BaseFontSizeInput,
   TokensToolbarButton,
@@ -33,16 +31,9 @@ export function TokensWorkbenchHeader({
   onActiveTabChange,
   onBulkRemap,
 }: TokensWorkbenchHeaderProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const handleImport = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-
-    const result = await importTokens(doc, file);
-    if (!result.ok) alert(result.error);
-  };
+  // The SAME import unit the panel's tools menu drives — one file picker
+  // behaviour, one trust boundary, whichever surface the user reaches it from.
+  const importPicker = useTokenImportPicker();
 
   return (
     // `data-dialog-header` is the drag handle `Dialog` looks for. The workbench
@@ -79,17 +70,8 @@ export function TokensWorkbenchHeader({
 
       <span className='mx-1 h-4 w-px bg-[var(--panel-separator)]' aria-hidden />
 
-      <input
-        ref={fileInputRef}
-        type='file'
-        accept='.json,.tokens,.tokens.json'
-        className='hidden'
-        onChange={(event) => void handleImport(event)}
-      />
-      <TokensToolbarButton
-        title='Import'
-        onClick={() => fileInputRef.current?.click()}
-      >
+      <input {...importPicker.inputProps} />
+      <TokensToolbarButton title='Import' onClick={importPicker.open}>
         <Upload aria-hidden='true' size={14} />
       </TokensToolbarButton>
       <TokensToolbarButton
