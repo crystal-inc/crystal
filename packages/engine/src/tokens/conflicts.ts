@@ -42,8 +42,8 @@ export type TokenNameConflictState =
 
 export interface TokenConflictSource {
   readonly sets: ReadonlyMap<string, MaterializedTokenSet>;
-  readonly modes: ReadonlyMap<string, Theme>;
-  readonly collections: ReadonlyMap<string, ThemeGroup>;
+  readonly themes: ReadonlyMap<string, Theme>;
+  readonly themeGroups: ReadonlyMap<string, ThemeGroup>;
 }
 
 export interface NameConflictFailure<
@@ -129,15 +129,21 @@ export interface MissingEntityFailure {
 }
 
 /**
- * The one canonical conflict derivation. It consumes immutable store shadows,
- * returns context-only values, and never persists a competing source of truth.
+ * Derive every name conflict from a set of store shadows, in one pass, with no
+ * incremental state.
+ *
+ * Production reads conflicts from `NameOwnershipIndex`, which maintains them
+ * incrementally as the store changes; this is the same answer computed the
+ * expensive way. Its remaining callers are the tests that hold the index to
+ * that equivalence, which is the property worth having — an incremental index
+ * that silently drifts from a full rebuild is the failure mode here.
  */
 export function deriveNameConflicts(
   source: TokenConflictSource,
 ): readonly TokenNameConflictState[] {
   const index = new NameOwnershipIndex();
   index.rebuildSets(source.sets);
-  index.rebuildThemes(source.modes);
-  index.rebuildThemeGroups(source.collections);
+  index.rebuildThemes(source.themes);
+  index.rebuildThemeGroups(source.themeGroups);
   return index.getConflicts();
 }

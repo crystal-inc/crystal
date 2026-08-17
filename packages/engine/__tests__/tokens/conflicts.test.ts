@@ -749,11 +749,11 @@ describe('deterministic conflict derivation', () => {
         ['z', duplicateTokens('z')],
         ['aa', duplicateTokens('aa')],
       ]),
-      collections: new Map([
+      themeGroups: new Map([
         ['collection-z', { id: 'collection-z', name: 'Same collection', themeIds: [] }],
         ['collection-a', { id: 'collection-a', name: 'Same collection', themeIds: [] }],
       ]),
-      modes: new Map([
+      themes: new Map([
         ['mode-z', { id: 'mode-z', groupId: 'z', name: 'Same mode', sets: [] }],
         ['mode-a', { id: 'mode-a', groupId: 'z', name: 'Same mode', sets: [] }],
         ['mode-b', { id: 'mode-b', groupId: 'aa', name: 'Same mode', sets: [] }],
@@ -762,8 +762,8 @@ describe('deterministic conflict derivation', () => {
     };
     const index = new NameOwnershipIndex();
     index.rebuildSets(source.sets);
-    index.rebuildThemeGroups(source.collections);
-    index.rebuildThemes(source.modes);
+    index.rebuildThemeGroups(source.themeGroups);
+    index.rebuildThemes(source.themes);
 
     expect(index.getConflicts()).toEqual(deriveNameConflicts(source));
     expect(new Set(index.getConflicts().map(({ kind }) => kind))).toEqual(
@@ -877,7 +877,7 @@ describe('deterministic conflict derivation', () => {
             ['mode-b', { id: 'mode-b', groupId: 'z', name: 'Same mode', sets: [] }],
             ['mode-c', { id: 'mode-c', groupId: 'z', name: 'Same mode', sets: [] }],
           ]);
-          const source: TokenConflictSource = { sets, collections, modes };
+          const source: TokenConflictSource = { sets, themeGroups: collections, themes: modes };
           const index = new NameOwnershipIndex();
           index.rebuildSets(sets);
           index.rebuildThemeGroups(collections);
@@ -962,13 +962,13 @@ describe('deterministic conflict derivation', () => {
 
           const first = deriveNameConflicts({
             sets: makeSets(order(firstKeys)),
-            modes: new Map(),
-            collections: new Map(),
+            themes: new Map(),
+            themeGroups: new Map(),
           });
           const second = deriveNameConflicts({
             sets: makeSets(order(secondKeys)),
-            modes: new Map(),
-            collections: new Map(),
+            themes: new Map(),
+            themeGroups: new Map(),
           });
           expect(first).toEqual(second);
           expect(first).toEqual([
@@ -1026,7 +1026,7 @@ describe('deterministic conflict derivation', () => {
         ['z', { id: 'z', name, tokens: new Map() }],
         ['a', { id: 'a', name, tokens: new Map() }],
       ]);
-      expect(deriveNameConflicts({ sets, modes: new Map(), collections: new Map() })).toEqual([
+      expect(deriveNameConflicts({ sets, themes: new Map(), themeGroups: new Map() })).toEqual([
         {
           kind: 'TokenSetNameConflict',
           name,
@@ -1052,8 +1052,8 @@ describe('deterministic conflict derivation', () => {
         ['a', first],
         ['z', second],
       ]),
-      modes: new Map(),
-      collections: new Map(),
+      themes: new Map(),
+      themeGroups: new Map(),
     });
 
     expect(Object.isFrozen(conflicts)).toBe(true);

@@ -2,8 +2,8 @@
  * Token-set CRUD ops for `TokenStore` — create / update / remove /
  * reorder a set, plus the manual per-set status override. Free functions over
  * `TokenStoreInternals`; the facade keeps thin public delegators. Also holds
- * the two set-scoped helpers (`lastSetIndex`, `findSetNameConflict`) shared with
- * the import path.
+ * `lastSetIndex`, which the import apply lane in `storeOps` shares, and
+ * `findSetNameConflict`, which stays local to this file.
  */
 
 import * as Y from 'yjs';

@@ -9,7 +9,7 @@
  * identity contract `writeResolvedValue` relies on for collection lookups.
  */
 
-import type { CollectionKey, SceneGraphLike } from '../../scene/SceneGraphLike';
+import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import { hasComponent } from '../../nodes/guards';
 import type { ValueSource } from '../../nodes/types';
 import type { ColorModifier } from '../types';
@@ -19,11 +19,7 @@ import {
   parseBindingTargetKey,
   type BindingTarget,
 } from './targets';
-import {
-  bindingTargetCollection,
-  targetCollectionLocator,
-  readCollection,
-} from './collection';
+import { targetCollectionLocator, readCollection } from './collection';
 
 export interface ValueSourceWrite {
   target: BindingTarget;
@@ -142,24 +138,6 @@ export function clearValueSourceEntries(
   for (const key of targetKeys) {
     clearOrphanReferenceId(graph, nodeId, key, rest);
   }
-}
-
-/** Remove every value source whose target is owned by one collection. */
-export function clearCollectionValueSourceEntries(
-  graph: SceneGraphLike,
-  nodeId: string,
-  collection: CollectionKey,
-): void {
-  const node = graph.getNodeLive(nodeId);
-  if (!node || !hasComponent(node, 'valueSources')) return;
-
-  const targetKeys = Object.keys(node.components.valueSources.sources).filter(
-    (key) => {
-      const target = safeParse(key);
-      return target !== null && bindingTargetCollection(target) === collection;
-    },
-  );
-  clearValueSourceEntries(graph, nodeId, targetKeys);
 }
 
 // --- internals ---

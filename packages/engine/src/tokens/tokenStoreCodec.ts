@@ -651,9 +651,9 @@ function parseTokenStore(
       sourceVersion: store.getStoreVersion(),
       plan: {
         sets,
-        modes: [...themes.values()],
-        collections: [...groups.values()],
-        activeModes: activeThemes,
+        themes: [...themes.values()],
+        themeGroups: [...groups.values()],
+        activeThemes,
         setStatuses: plannedStatuses,
         baseFontSize,
       },

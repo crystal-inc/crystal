@@ -133,11 +133,6 @@ export type PropertySourceResult =
   | { readonly ok: true; readonly value: PreparedPropertySource }
   | { readonly ok: false; readonly error: PropertySourceError };
 
-/** True when a binding target has an executable numeric Property policy. */
-export function isNumericPropertySourceTarget(target: BindingTarget): boolean {
-  return propertyContractForSourceTarget(target).source?.kind === 'numeric';
-}
-
 /** True when a binding target is executable by the canonical Property pipeline. */
 export function isPropertySourceTarget(target: PropertySourceTarget): boolean {
   return propertyContractForSourceTarget(target).source !== undefined;

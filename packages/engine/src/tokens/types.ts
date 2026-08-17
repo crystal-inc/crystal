@@ -636,16 +636,14 @@ export {
   COMPOSITE_TOKEN_TYPES,
   isCompositeType,
   DIMENSION_SUBTYPES,
-  isDimensionSubtype,
-  type DimensionSubtype,
 } from './helpers';
 
 /** Fully validated graph passed to the store's non-branching import apply lane. */
 export interface TokenImportPlan {
   readonly sets: readonly TokenSet[];
-  readonly modes: readonly Theme[];
-  readonly collections: readonly ThemeGroup[];
-  readonly activeModes: ReadonlyMap<string, string>;
+  readonly themes: readonly Theme[];
+  readonly themeGroups: readonly ThemeGroup[];
+  readonly activeThemes: ReadonlyMap<string, string>;
   readonly setStatuses: ReadonlyMap<string, TokenSetStatus>;
   readonly baseFontSize: number;
 }

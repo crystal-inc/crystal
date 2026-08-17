@@ -1,11 +1,12 @@
 /**
  * Yjs-backed TokenStore adapter. Backing: five top-level Y.Maps —
- * `sets`, `modes`, `collections`,
- * `activeModes` (themeGroupId → themeId), and `setStatuses` (setId → status).
+ * `tokenSets`, `themes`, `themeGroups`,
+ * `activeThemes` (themeGroupId → themeId), and `tokenSetStatuses`
+ * (setId → status).
  * Each record is a shallow Y.Map with `sys:*` identity + one bare JSON body
  * field per domain concept (see §3.7 of the spec).
  *
- * `activeModes` and `setStatuses` live inside the Y.Doc (shared across
+ * `activeThemes` and `tokenSetStatuses` live inside the Y.Doc (shared across
  * clients) — theme context is part of the document, not per-user UI state.
  *
  * Resolver cache: `flatContext` + `enabledPaths` are lazily rebuilt and
@@ -562,7 +563,7 @@ export class TokenStore {
     removeThemeGroup(this.internals, id);
   }
 
-  // --- Active modes (shared in Y.Doc) ---
+  // --- Active Themes (shared in Y.Doc) ---
 
   getActiveThemes(): ReadonlyMap<string, string> {
     return this.activeThemesShadow;

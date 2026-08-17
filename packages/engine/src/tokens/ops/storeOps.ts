@@ -47,8 +47,8 @@ export function commitImportPlan(
   plan: TokenImportPlan,
   replaceExisting: boolean,
 ): void {
-  const preparedModes = plan.modes.map((mode) => prepareTheme(mode));
-  const preparedCollections = plan.collections.map((collection) =>
+  const preparedModes = plan.themes.map((theme) => prepareTheme(theme));
+  const preparedCollections = plan.themeGroups.map((collection) =>
     prepareThemeGroup(collection),
   );
   for (const set of plan.sets) {
@@ -59,7 +59,7 @@ export function commitImportPlan(
       assertOptionalMatchingIdentityString(token.setId, set.id, 'token.setId');
     }
   }
-  for (const [themeGroupId, themeId] of plan.activeModes) {
+  for (const [themeGroupId, themeId] of plan.activeThemes) {
     assertValidIdentityString(themeGroupId, 'activeModes.collection');
     assertValidIdentityString(themeId, 'activeModes.mode');
   }
@@ -129,7 +129,7 @@ export function commitImportPlan(
       for (const [id, yMode] of modeRecords) internals.yThemes.set(id, yMode);
       for (const [id, yCollection] of collectionRecords)
         internals.yThemeGroups.set(id, yCollection);
-      syncStringMap(internals.yActiveThemes, plan.activeModes);
+      syncStringMap(internals.yActiveThemes, plan.activeThemes);
       writeSetStatuses(internals.ySetStatuses, plan.setStatuses);
     });
 

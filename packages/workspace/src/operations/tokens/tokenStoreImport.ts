@@ -32,10 +32,10 @@ function danglingNodeThemeOverrides(
 ): readonly TokenStoreDiagnostic[] {
   if (prepared.mode !== 'replace') return [];
   const groups = new Map(
-    prepared.plan.collections.map((group) => [group.id, group] as const),
+    prepared.plan.themeGroups.map((group) => [group.id, group] as const),
   );
   const themes = new Map(
-    prepared.plan.modes.map((theme) => [theme.id, theme] as const),
+    prepared.plan.themes.map((theme) => [theme.id, theme] as const),
   );
   const diagnostics: TokenStoreDiagnostic[] = [];
 
