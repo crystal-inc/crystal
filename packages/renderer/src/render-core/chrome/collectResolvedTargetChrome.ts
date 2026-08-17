@@ -2,6 +2,7 @@ import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import { resolvedTargetCornerGeometry } from '../../selection/cornerGeometry';
 import { resolvedTargetSelectionBox } from '../../selection/resolvedSelectionGeometry';
 import { cornerGeometryToChrome } from './collectCornerHandlesChrome';
+import { hoverContourVertices } from './hoverContour';
 import {
   type FlatChromeBox,
   type FlatCornerHandles,
@@ -47,10 +48,17 @@ export function resolvedTargetSelectionChrome(
   };
 }
 
+/**
+ * A resolved target's hover outline — the same contour rule the concrete graph
+ * gets, so a star inside an instance is outlined as a star exactly as one
+ * outside it is. The layer carries its own world affine, which is what places
+ * the contour through the instance's whole chain.
+ */
 export function resolvedTargetHoverChrome(
   target: ResolvedSceneTarget,
   selected: boolean,
 ): FlatChromeHover | null {
   if (selected || !target.node.components.appearance.visible) return null;
-  return { ...resolvedTargetBox(target), usesComponentAccent: true };
+  const contour = hoverContourVertices(target.node, target.worldAffine);
+  return contour === null ? null : { contour, usesComponentAccent: true };
 }

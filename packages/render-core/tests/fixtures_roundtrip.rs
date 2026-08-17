@@ -20,9 +20,9 @@ use render_core::scene::paint_data::{
     TextAlign, TextDecoration, VerticalAlign,
 };
 use render_core::scene::{
-    apply_delta_v2, decode_chrome, dump_json_v2, ChromeCornerHandles, ChromeLayoutGrid,
-    ChromeMeasureLine, ChromePathVertex, ChromePenGuide, ChromeRemoteSelection, ChromeStateBox,
-    Kind, PropValue, ShapesPool, SnapLine,
+    apply_delta_v2, decode_chrome, dump_json_v2, ChromeContourVertex, ChromeCornerHandles,
+    ChromeLayoutGrid, ChromeMeasureLine, ChromePathVertex, ChromePenGuide, ChromeRemoteSelection,
+    ChromeStateBox, Kind, PropValue, ShapesPool, SnapLine,
 };
 
 fn fixtures_dir() -> PathBuf {
@@ -294,9 +294,7 @@ fn chrome_roundtrip() {
         ]
     );
 
-    // Marquee present (rotation forced to 0), hover present (a rotated world box —
-    // exercises the hover record POPULATED across the wire, the one offset-drift
-    // blind spot previously only tested via its absence).
+    // Marquee present (rotation forced to 0).
     assert_eq!(
         chrome.marquee,
         Some(ChromeStateBox {
@@ -310,14 +308,49 @@ fn chrome_roundtrip() {
             skew: 0.0,
         })
     );
-    let hover = chrome.hover.expect("hover box present");
-    let hover_eps = 1e-4_f32;
-    assert!((hover.x - 11.0).abs() <= hover_eps);
-    assert!((hover.y - 22.0).abs() <= hover_eps);
-    assert!((hover.w - 33.0).abs() <= hover_eps);
-    assert!((hover.h - 44.0).abs() <= hover_eps);
-    assert!((hover.rotation - std::f32::consts::FRAC_PI_6).abs() <= hover_eps);
-    assert!((hover.skew - 0.125).abs() <= hover_eps);
+
+    // The hover outline is a variable-length CONTOUR, and this pins the whole
+    // of it cross-language: the ring boundary (two sub-paths), the per-vertex
+    // handle flags, and the handle ENDPOINTS as absolute world points rather
+    // than offsets from their anchor.
+    assert_eq!(
+        chrome.hover,
+        vec![
+            ChromeContourVertex {
+                ax: 11.0,
+                ay: 22.0,
+                in_x: 5.0,
+                in_y: 20.0,
+                out_x: 17.0,
+                out_y: 24.0,
+                has_in: true,
+                has_out: true,
+                starts_sub_path: true,
+            },
+            ChromeContourVertex {
+                ax: 44.0,
+                ay: 66.0,
+                in_x: 38.0,
+                in_y: 64.0,
+                out_x: 0.0,
+                out_y: 0.0,
+                has_in: true,
+                has_out: false,
+                starts_sub_path: false,
+            },
+            ChromeContourVertex {
+                ax: 20.0,
+                ay: 30.0,
+                starts_sub_path: true,
+                ..ChromeContourVertex::default()
+            },
+            ChromeContourVertex {
+                ax: 30.0,
+                ay: 40.0,
+                ..ChromeContourVertex::default()
+            },
+        ]
+    );
 
     // Label text + flags from the trailing blob.
     assert_eq!(chrome.labels.len(), 1);

@@ -24,7 +24,7 @@ import type { CollectedSelectionChrome } from './collectSelectionChrome';
  * SCOPE, each with its own size badge, all precomputed by
  * `collectSelectionChrome` (graph-walking, presence-aware) and handed in so this
  * function stays a pure transform. 7b.2
- * adds the HOVER outline (the world box precomputed by `collectHoverChrome`,
+ * adds the HOVER outline (the world CONTOUR precomputed by `collectHoverChrome`,
  * which owns the move-tool / not-selected gating). 7f.3 fills the REMOTE channel:
  * `remoteCursors` (the eased positions from `RemoteCursorInterpolator`) onto the
  * `cursors` wire array, and `remoteSelections` (each peer's box in their color)
@@ -47,8 +47,9 @@ export interface ChromeStateInputs {
    */
   selection: CollectedSelectionChrome | null;
   /**
-   * Precomputed hover outline (world box) from `collectHoverChrome`, which owns
-   * the gating (move tool, hovered, not in selection). `null` when no outline.
+   * Precomputed hover outline (the hovered element's world CONTOUR) from
+   * `collectHoverChrome`, which owns the gating (move tool, hovered, not in
+   * selection). `null` when no outline.
    */
   hover: FlatChromeHover | null;
   /**

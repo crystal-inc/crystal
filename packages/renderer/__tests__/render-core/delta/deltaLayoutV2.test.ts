@@ -38,7 +38,7 @@ import {
   CHROME_SELECTION_RECORD_SIZE,
   CHROME_SNAP_LINE_RECORD_SIZE,
   CHROME_MARQUEE_RECT_SIZE,
-  CHROME_HOVER_RECT_SIZE,
+  CHROME_HOVER_VERTEX_RECORD_SIZE,
   CHROME_LABEL_RECORD_SIZE,
   CHROME_CURSOR_RECORD_SIZE,
   CHROME_CORNER_HANDLE_RECORD_SIZE,
@@ -48,7 +48,8 @@ import {
   CHROME_PEN_GUIDE_RECORD_SIZE,
   CHROME_HEADER_OFFSETS,
   CHROME_SELECTION_OFFSETS,
-  CHROME_HOVER_OFFSETS,
+  CHROME_HOVER_VERTEX_OFFSETS,
+  CHROME_HOVER_VERTEX_FLAGS,
   CHROME_SNAP_LINE_OFFSETS,
   CHROME_LABEL_OFFSETS,
   CHROME_CURSOR_OFFSETS,
@@ -190,11 +191,11 @@ describe('delta layout v2', () => {
     expect(SNAP_AXES).toEqual({ x: 0, y: 1 });
     // Fixed-record sizes — the trailing UTF-8 blob (label texts + cursor names)
     // is variable and hand-walked, indexed by each record's *ByteLen.
-    expect(CHROME_HEADER_SIZE).toBe(34);
+    expect(CHROME_HEADER_SIZE).toBe(36);
     expect(CHROME_SELECTION_RECORD_SIZE).toBe(28);
     expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(8);
     expect(CHROME_MARQUEE_RECT_SIZE).toBe(16);
-    expect(CHROME_HOVER_RECT_SIZE).toBe(24);
+    expect(CHROME_HOVER_VERTEX_RECORD_SIZE).toBe(28);
     expect(CHROME_LABEL_RECORD_SIZE).toBe(32);
     expect(CHROME_CURSOR_RECORD_SIZE).toBe(16);
     expect(CHROME_CORNER_HANDLE_RECORD_SIZE).toBe(40);
@@ -210,6 +211,9 @@ describe('delta layout v2', () => {
     expect(CHROME_HEADER_OFFSETS.measureLineCount).toBe(24);
     expect(CHROME_HEADER_OFFSETS.remoteSelectionCount).toBe(26);
     expect(CHROME_HEADER_OFFSETS.penGuideCount).toBe(28);
+    // The hover outline is a variable-length CONTOUR now, so its length rides
+    // the header rather than its geometry riding a fixed record.
+    expect(CHROME_HEADER_OFFSETS.hoverVertexCount).toBe(34);
     expect(CHROME_PEN_GUIDE_OFFSETS.x1).toBe(0);
     expect(CHROME_PEN_GUIDE_OFFSETS.x2).toBe(8);
     expect(CHROME_PEN_GUIDE_OFFSETS.flags).toBe(16);
@@ -238,7 +242,15 @@ describe('delta layout v2', () => {
     expect(CHROME_SELECTION_OFFSETS.skew).toBe(20);
     expect(CHROME_SELECTION_OFFSETS.flags).toBe(24);
     expect(CHROME_SELECTION_OFFSETS.handleMask).toBe(25);
-    expect(CHROME_HOVER_OFFSETS.skew).toBe(20);
+    expect(CHROME_HOVER_VERTEX_OFFSETS.ax).toBe(0);
+    expect(CHROME_HOVER_VERTEX_OFFSETS.inX).toBe(8);
+    expect(CHROME_HOVER_VERTEX_OFFSETS.outY).toBe(20);
+    expect(CHROME_HOVER_VERTEX_OFFSETS.flags).toBe(24);
+    expect(CHROME_HOVER_VERTEX_FLAGS).toEqual({
+      HAS_IN: 0x01,
+      HAS_OUT: 0x02,
+      STARTS_SUB_PATH: 0x04,
+    });
     expect(CHROME_SNAP_LINE_OFFSETS.value).toBe(4);
     expect(CHROME_LABEL_OFFSETS.color).toBe(24);
     expect(CHROME_LABEL_OFFSETS.textByteLen).toBe(30);

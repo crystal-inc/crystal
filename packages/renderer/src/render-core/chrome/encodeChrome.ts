@@ -8,8 +8,9 @@ import {
   CHROME_HEADER_FLAGS,
   CHROME_HEADER_OFFSETS,
   CHROME_HEADER_SIZE,
-  CHROME_HOVER_OFFSETS,
-  CHROME_HOVER_RECT_SIZE,
+  CHROME_HOVER_VERTEX_FLAGS,
+  CHROME_HOVER_VERTEX_OFFSETS,
+  CHROME_HOVER_VERTEX_RECORD_SIZE,
   CHROME_LABEL_FLAGS,
   CHROME_LABEL_OFFSETS,
   CHROME_LABEL_RECORD_SIZE,
@@ -47,7 +48,8 @@ import { assertU16Count } from '../delta/encodeSections';
  *
  * WIRE ORDER (the encode/decode contract): header, then `selectionCount`
  * selection records, `snapLineCount` snap-line records, marquee rect IF
- * `flags.hasMarquee`, hover rect IF `flags.hasHover`, `labelCount` label records,
+ * `flags.hasMarquee`, `hoverVertexCount` hover-contour vertex records,
+ * `labelCount` label records,
  * `cursorCount` cursor records, `cornerHandleCount` corner-handle records,
  * `pathVertexCount` path-vertex records, `measureLineCount` measure-line records,
  * `remoteSelectionCount` remote-selection records, `penGuideCount` pen-guide
@@ -96,7 +98,47 @@ export interface FlatChromeBox {
   skew: number;
 }
 
-export interface FlatChromeHover extends FlatChromeBox {
+/**
+ * One vertex of a chrome contour: a world-space anchor plus the ABSOLUTE world
+ * endpoints of its two bezier handles (not offsets — the producer has already
+ * mapped them through the node's effective world affine, so render-core only
+ * projects). A handle that is absent leaves its endpoint fields at zero and its
+ * flag clear; the reader substitutes the anchor, which is the degenerate cubic
+ * the engine's own contour walk uses for the same case.
+ *
+ * `startsSubPath` marks the first vertex of each ring. A shape with a hole is
+ * two rings, and a flat list that lost the boundary would draw a line joining
+ * them.
+ */
+export interface FlatChromeContourVertex {
+  ax: number;
+  ay: number;
+  inX: number;
+  inY: number;
+  outX: number;
+  outY: number;
+  hasIn: boolean;
+  hasOut: boolean;
+  startsSubPath: boolean;
+}
+
+/**
+ * The hover outline: the CONTOUR of the element the pointer is over, in world
+ * space, plus which accent to draw it in.
+ *
+ * It is a contour rather than a box because hover promises "this is what one
+ * click will select", and since a click lands on the shape as drawn, an outline
+ * that followed the box would be showing the wrong promise. An element the hit
+ * test has no contour for — text, a slice, a group, an instance — hands over
+ * the four corners of its box through this same field, so there is one shape on
+ * the wire and one thing to draw rather than a list of types.
+ *
+ * Every ring is drawn CLOSED. The hit test closes an open subpath implicitly
+ * (a fill closes what the outline leaves open), so the closing edge is a real
+ * boundary of the region a click takes even where no stroke is painted on it.
+ */
+export interface FlatChromeHover {
+  contour: readonly FlatChromeContourVertex[];
   usesComponentAccent: boolean;
 }
 
@@ -298,7 +340,7 @@ export interface FlatChromeState {
   snapLines: FlatChromeSnapLine[];
   /** Marquee rectangle, or null for no marquee. */
   marquee: FlatChromeMarquee | null;
-  /** Hover outline box, or null for nothing hovered. */
+  /** Hover outline contour, or null for nothing hovered. */
   hover: FlatChromeHover | null;
   labels: FlatChromeLabel[];
   cursors: FlatChromeCursor[];
@@ -335,7 +377,8 @@ export function measureChrome(state: FlatChromeState): number {
   size += state.selection.length * CHROME_SELECTION_RECORD_SIZE;
   size += state.snapLines.length * CHROME_SNAP_LINE_RECORD_SIZE;
   if (state.marquee !== null) size += CHROME_MARQUEE_RECT_SIZE;
-  if (state.hover !== null) size += CHROME_HOVER_RECT_SIZE;
+  if (state.hover !== null)
+    size += state.hover.contour.length * CHROME_HOVER_VERTEX_RECORD_SIZE;
   size += state.labels.length * CHROME_LABEL_RECORD_SIZE;
   size += state.cursors.length * CHROME_CURSOR_RECORD_SIZE;
   size += state.cornerHandles.length * CHROME_CORNER_HANDLE_RECORD_SIZE;
@@ -423,6 +466,11 @@ export function encodeChrome(
     ),
     true,
   );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.hoverVertexCount,
+    assertU16Count(state.hover?.contour.length ?? 0, 'chrome hover vertex'),
+    true,
+  );
   let flags = 0;
   if (state.marquee !== null) flags |= CHROME_HEADER_FLAGS.HAS_MARQUEE;
   if (state.hover !== null) flags |= CHROME_HEADER_FLAGS.HAS_HOVER;
@@ -487,19 +535,22 @@ export function encodeChrome(
     off += CHROME_MARQUEE_RECT_SIZE;
   }
 
-  // -- hover rect (gated on flag) ----------------------------------------
-  if (state.hover !== null) {
-    view.setFloat32(off + CHROME_HOVER_OFFSETS.x, state.hover.x, true);
-    view.setFloat32(off + CHROME_HOVER_OFFSETS.y, state.hover.y, true);
-    view.setFloat32(off + CHROME_HOVER_OFFSETS.w, state.hover.w, true);
-    view.setFloat32(off + CHROME_HOVER_OFFSETS.h, state.hover.h, true);
-    view.setFloat32(
-      off + CHROME_HOVER_OFFSETS.rotation,
-      state.hover.rotation,
-      true,
-    );
-    view.setFloat32(off + CHROME_HOVER_OFFSETS.skew, state.hover.skew, true);
-    off += CHROME_HOVER_RECT_SIZE;
+  // -- hover contour vertices (count in the header, gated on flag) -------
+  for (const vertex of state.hover?.contour ?? []) {
+    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.ax, vertex.ax, true);
+    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.ay, vertex.ay, true);
+    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.inX, vertex.inX, true);
+    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.inY, vertex.inY, true);
+    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.outX, vertex.outX, true);
+    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.outY, vertex.outY, true);
+    let recFlags = 0;
+    if (vertex.hasIn) recFlags |= CHROME_HOVER_VERTEX_FLAGS.HAS_IN;
+    if (vertex.hasOut) recFlags |= CHROME_HOVER_VERTEX_FLAGS.HAS_OUT;
+    if (vertex.startsSubPath)
+      recFlags |= CHROME_HOVER_VERTEX_FLAGS.STARTS_SUB_PATH;
+    view.setUint8(off + CHROME_HOVER_VERTEX_OFFSETS.flags, recFlags);
+    // _pad u8x3 stays zero.
+    off += CHROME_HOVER_VERTEX_RECORD_SIZE;
   }
 
   // -- label records (text goes in the trailing blob) --------------------

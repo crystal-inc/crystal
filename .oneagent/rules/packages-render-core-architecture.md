@@ -112,6 +112,7 @@ The core handles all engine node kinds and the shared paint model, including:
 - solid and gradient fills, per-side strokes, dashes, blend modes, and group opacity;
 - Bézier paths, even-odd holes, arrows, rounded corners, and squircles;
 - clipping containers, slices, layout/grid chrome, selections, labels, and guides;
+- the hover outline, which is a variable-length world-space CONTOUR on the chrome wire (anchors plus absolute bezier handle endpoints, grouped into rings) rather than a box, and is stroked as one closed Skia path per ring;
 - drop/inner shadows, layer blur, and background blur;
 - image fit/crop/tile/adjustment behavior and mipmapped assets;
 - component instance snapshots;
