@@ -192,7 +192,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
   }),
   text('textCase', 'Text case', ['text.textCase'], {
     source: 'none',
-    standard: { dtcgType: 'string', disambiguation: 'crystal-type' },
+    standard: { dtcgType: 'textCase' },
     authoring: {
       kind: 'select',
       options: TEXT_CASE_OPTIONS,
@@ -201,7 +201,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
   }),
   text('textDecoration', 'Text decoration', ['text.textDecoration'], {
     source: 'none',
-    standard: { dtcgType: 'string', disambiguation: 'crystal-type' },
+    standard: { dtcgType: 'textDecoration' },
     authoring: {
       kind: 'select',
       options: TEXT_DECORATION_OPTIONS,

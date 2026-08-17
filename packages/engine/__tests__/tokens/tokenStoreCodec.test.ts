@@ -168,7 +168,7 @@ describe('canonical TokenStore persistence', () => {
     expect(serializeTokenStore(restored)).toEqual(serialized);
   });
 
-  it('uses registry standard metadata and requires exact Crystal type metadata for ambiguous types', () => {
+  it('uses registry standard metadata and falls back to the same-named type when exactness metadata is absent', () => {
     const source = createStandaloneTokenStore();
     source.addSet({
       id: 'set',
@@ -198,26 +198,28 @@ describe('canonical TokenStore persistence', () => {
     });
     expect(JSON.stringify(standard)).not.toContain('scopes');
 
-    const ambiguous = structuredClone(standard);
-    const ambiguousMetadata = standardEntryAt(
-      ambiguous.tokenSets.set!.tokens,
+    // Several Crystal types share `$type: 'number'` (Number and Opacity), and
+    // our own export pins the exact one in the extension. Stripping that
+    // metadata is what a FOREIGN file looks like, and the reading that makes
+    // such a file importable is the type the spelling itself names — `number`.
+    // Failing here instead would reject every plain DTCG document.
+    const withoutExactness = structuredClone(standard);
+    const strippedMetadata = standardEntryAt(
+      withoutExactness.tokenSets.set!.tokens,
       ['metric', 'value'],
     ).$extensions![CRYSTAL_TOKEN_EXTENSION_KEY]!;
-    Reflect.deleteProperty(ambiguousMetadata as object, 'type');
-    const rejected = prepareStandardTokenStoreImport(
+    Reflect.deleteProperty(strippedMetadata as object, 'type');
+    const foreign = prepareStandardTokenStoreImport(
       createStandaloneTokenStore(),
-      ambiguous,
+      withoutExactness,
       'replace',
     );
-    expect(rejected).toEqual({
-      ok: false,
-      diagnostics: [
-        expect.objectContaining({
-          code: 'ambiguous-type',
-          path: ['tokenSets', 'set', 'tokens', 'metric', 'value', '$type'],
-        }),
-      ],
-    });
+    expect(foreign.ok).toBe(true);
+    expect(
+      foreign.ok
+        ? foreign.value.plan.sets[0]?.tokens['number']?.type
+        : undefined,
+    ).toBe('number');
 
     const withForeignScopes = structuredClone(standard);
     Object.assign(
