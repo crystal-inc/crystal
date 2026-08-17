@@ -85,14 +85,28 @@ function seedThemes(doc: WorkspaceDoc) {
   });
 }
 
-/** Pick `option` from the `Select` whose accessible name is `name`. */
-async function chooseFromSelect(
+/** The one Themes control — a grouped multi-select over every Theme Group. */
+function themesControl(): HTMLElement {
+  return screen.getByRole('combobox', { name: 'Active themes' });
+}
+
+/**
+ * Toggle the Theme named `theme`. The control stays OPEN across picks (that is
+ * the multi-select's whole point), so this opens it only when it is closed.
+ */
+async function toggleTheme(
   user: ReturnType<typeof userEvent.setup>,
-  name: string,
-  option: string,
+  theme: string,
 ) {
-  await user.click(screen.getByRole('combobox', { name }));
-  await user.click(await screen.findByRole('option', { name: option }));
+  const control = themesControl();
+  if (control.getAttribute('aria-expanded') !== 'true') await user.click(control);
+  await user.click(await screen.findByRole('option', { name: theme }));
+}
+
+/** Dismiss the Themes menu so the rest of the panel is reachable again. */
+async function closeThemes(user: ReturnType<typeof userEvent.setup>) {
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
 }
 
 /**
@@ -129,25 +143,26 @@ describe('Tokens panel — no Team affordance', () => {
   });
 
   it('opens on Theme Groups as its top level', async () => {
-    await renderTokensPanel({ setup: seedThemes });
+    const { user } = await renderTokensPanel({ setup: seedThemes });
 
-    // The first control of the panel body belongs to the Themes section.
-    expect(
-      screen.getByRole('button', { name: 'Theme group: Appearance' }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('combobox', { name: 'Appearance theme' }),
-    ).toBeTruthy();
+    // The first control of the panel body belongs to the Themes section, and
+    // Theme Groups are how it organises what is inside.
+    await user.click(themesControl());
+
+    expect(screen.getByText('Appearance')).toBeTruthy();
+    expect(screen.getByText('Density')).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Light' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Compact' })).toBeTruthy();
   });
 });
 
 describe('Tokens panel — Themes', () => {
   afterEach(() => cleanup());
 
-  it('presents Themes per Theme Group with the active selection', async () => {
+  it('activates a Theme from the one grouped control', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seedThemes });
 
-    await chooseFromSelect(user, 'Appearance theme', 'Dark');
+    await toggleTheme(user, 'Dark');
 
     await waitFor(() =>
       expect(doc.themeStore.getActiveThemes().get('group-appearance')).toBe(
@@ -159,8 +174,8 @@ describe('Tokens panel — Themes', () => {
   it('unions selections across Theme Groups and leaves each group its own', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seedThemes });
 
-    await chooseFromSelect(user, 'Appearance theme', 'Light');
-    await chooseFromSelect(user, 'Density theme', 'Compact');
+    await toggleTheme(user, 'Light');
+    await toggleTheme(user, 'Compact');
 
     await waitFor(() => {
       const active = doc.themeStore.getActiveThemes();
@@ -169,25 +184,81 @@ describe('Tokens panel — Themes', () => {
     });
   });
 
-  it('leaves a Group without an active Theme when its selection is removed', async () => {
+  /**
+   * The rule most at risk from collapsing the per-Group rows into ONE control:
+   * a Theme replaces only ITS OWN Group's active Theme. One control must not
+   * become one shared selection — a Group is still the unit of exclusivity, and
+   * the union across Groups is what §10.3 resolves Set statuses from.
+   */
+  it('replaces only the acted-on Group when a second Theme is activated', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seedThemes });
 
-    await chooseFromSelect(user, 'Appearance theme', 'Light');
+    await toggleTheme(user, 'Light');
+    await toggleTheme(user, 'Compact');
+    await waitFor(() =>
+      expect(doc.themeStore.getActiveThemes().get('group-density')).toBe(
+        'theme-compact',
+      ),
+    );
+
+    await toggleTheme(user, 'Dark');
+
+    await waitFor(() => {
+      const active = doc.themeStore.getActiveThemes();
+      // Its own Group swapped…
+      expect(active.get('group-appearance')).toBe('theme-dark');
+      // …and the neighbouring Group is untouched.
+      expect(active.get('group-density')).toBe('theme-compact');
+    });
+    // Never two Themes from one Group.
+    expect(doc.themeStore.getActiveThemes().size).toBe(2);
+  });
+
+  it('leaves a Group without an active Theme when its Theme is toggled off', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seedThemes });
+
+    await toggleTheme(user, 'Light');
     await waitFor(() =>
       expect(doc.themeStore.getActiveThemes().has('group-appearance')).toBe(true),
     );
 
-    await chooseFromSelect(user, 'Appearance theme', 'None');
+    await toggleTheme(user, 'Light');
 
     await waitFor(() =>
       expect(doc.themeStore.getActiveThemes().has('group-appearance')).toBe(false),
     );
   });
 
-  it('creates a Theme in a new Theme Group from the section action', async () => {
+  it('summarises what is active on the closed control', async () => {
+    const { user } = await renderTokensPanel({ setup: seedThemes });
+
+    expect(themesControl().textContent).toContain('No active Themes');
+
+    await toggleTheme(user, 'Light');
+    await closeThemes(user);
+    // One active Theme reads as itself — a count would say less than the name.
+    await waitFor(() => expect(themesControl().textContent).toContain('Light'));
+
+    await toggleTheme(user, 'Compact');
+    await closeThemes(user);
+    await waitFor(() =>
+      expect(themesControl().textContent).toContain('2 active Themes'),
+    );
+  });
+
+  it('says so when the document has no Theme Groups at all', async () => {
+    await renderTokensPanel({ setup: seedTwoSets });
+
+    expect(screen.getByText('No Theme Groups yet')).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Active themes' })).toBeNull();
+    // Edit is still the way in — it is where the first Theme gets created.
+    expect(screen.getByRole('button', { name: 'Edit themes' })).toBeTruthy();
+  });
+
+  it('creates a Theme in a new Theme Group from the Edit action', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
 
-    await user.click(screen.getByRole('button', { name: 'Manage themes' }));
+    await user.click(screen.getByRole('button', { name: 'Edit themes' }));
     await user.click(await screen.findByRole('button', { name: /New Theme/i }));
     await user.click(await screen.findByLabelText('Theme Group'));
     await user.keyboard('Appearance');
@@ -203,15 +274,41 @@ describe('Tokens panel — Themes', () => {
     });
   });
 
-  it('offers Theme Group CRUD from the group row', async () => {
+  /**
+   * Theme Group rename/delete moved WITH the rows that used to carry it: the
+   * panel now shows one summary control, so the Group-level verbs live in the
+   * management modal the Edit action opens, next to the Themes they contain.
+   */
+  it('offers Theme Group CRUD from the management modal', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seedThemes });
 
-    const groupRow = screen.getByRole('button', { name: 'Theme group: Density' });
+    await user.click(screen.getByRole('button', { name: 'Edit themes' }));
+    const groupRow = await screen.findByRole('button', {
+      name: 'Theme group: Density',
+    });
     await user.pointer({ keys: '[MouseRight]', target: groupRow });
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
 
     await waitFor(() =>
       expect(doc.themeStore.getGroup('group-density')).toBeUndefined(),
+    );
+  });
+
+  it('renames a Theme Group from the management modal', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seedThemes });
+
+    await user.click(screen.getByRole('button', { name: 'Edit themes' }));
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: await screen.findByRole('button', { name: 'Theme group: Density' }),
+    });
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    const field = await screen.findByLabelText('Theme group name');
+    await user.clear(field);
+    await user.type(field, 'Spacing{Enter}');
+
+    await waitFor(() =>
+      expect(doc.themeStore.getGroup('group-density')?.name).toBe('Spacing'),
     );
   });
 });
@@ -263,10 +360,11 @@ describe('Tokens panel — Token Sets', () => {
   it('clears active Themes when a status is changed by hand', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seedThemes });
 
-    await chooseFromSelect(user, 'Appearance theme', 'Light');
+    await toggleTheme(user, 'Light');
     await waitFor(() =>
       expect(doc.themeStore.getActiveThemes().size).toBeGreaterThan(0),
     );
+    await closeThemes(user);
 
     await user.click(screen.getAllByRole('button', { name: /^Set status:/ })[0]!);
 
@@ -379,8 +477,9 @@ describe('Tokens panel — effective Set status union', () => {
   }
 
   async function activateBoth(user: ReturnType<typeof userEvent.setup>) {
-    await chooseFromSelect(user, 'Appearance theme', 'Light');
-    await chooseFromSelect(user, 'Density theme', 'Compact');
+    await toggleTheme(user, 'Light');
+    await toggleTheme(user, 'Compact');
+    await closeThemes(user);
   }
 
   it('shows enabled when any active Theme enables the Set', async () => {

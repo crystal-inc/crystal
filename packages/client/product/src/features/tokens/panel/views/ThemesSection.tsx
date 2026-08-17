@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Section } from '@repo/ui-kit/layout/Section';
-import { Select } from '@repo/ui-kit/inputs/Select';
-import { ContextMenu } from '@repo/ui-kit/overlays';
+import { Select, type SelectNode } from '@repo/ui-kit/inputs/Select';
 import {
   useActiveThemes,
   useThemeGroups,
@@ -9,127 +8,99 @@ import {
   useTokenActions,
 } from '@/features/editor/core/tokens';
 import { ManageThemesModal } from '@/features/tokens/themes/components/ManageThemesModal';
-import { InlineRenameInput } from '../../shared/components/InlineRenameInput';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
-/** Sentinel for "this Theme Group has no active Theme". */
-const NO_THEME = '';
-
 /**
- * Themes, presented per Theme Group.
+ * Themes: ONE control summarising what is active, plus the way in to editing.
  *
- * One active Theme per Group, and Groups are independent — selecting in one
- * never disturbs another, which is what makes the effective Set statuses the
- * UNION of the active Themes. Every write goes through the canonical Theme
- * commands, so each lands as a single labeled undo entry.
+ * The control is a grouped multi-select — Theme Groups are its groups, their
+ * Themes its leaves — because that is the shape of the domain: at most one
+ * active Theme per Group, several Groups active at once, and the UNION of those
+ * Themes is what resolves the effective Set statuses (§10.3).
+ *
+ * The exclusivity is NOT enforced here. Every toggle goes through the canonical
+ * `selectTheme` / `unselectTheme` commands, which already replace only their own
+ * Group's active Theme and land as a single labeled undo entry; a second copy of
+ * that rule in the panel is a second place for it to drift.
  */
 export function ThemesSection() {
   const groups = useThemeGroups();
   const themes = useThemes();
   const activeThemes = useActiveThemes();
-  const { selectTheme, unselectTheme, renameThemeGroup, deleteThemeGroup } =
-    useTokenActions();
-  const [manageOpen, setManageOpen] = useState(false);
-  const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null);
+  const { selectTheme, unselectTheme } = useTokenActions();
+  const [editOpen, setEditOpen] = useState(false);
+
+  const groupList = [...groups.values()];
+
+  const options: SelectNode[] = groupList.map((group) => ({
+    label: group.name,
+    options: group.themeIds.flatMap((themeId) => {
+      const theme = themes.get(themeId);
+      return theme ? [{ value: theme.id, label: theme.name }] : [];
+    }),
+  }));
+
+  /** Which Group a Theme belongs to — whose active slot a toggle acts on. */
+  const groupIdByTheme = new Map<string, string>();
+  for (const group of groupList) {
+    for (const themeId of group.themeIds) groupIdByTheme.set(themeId, group.id);
+  }
+
+  // Read in Group order, and only for Themes that still exist, so a stale
+  // active entry can never light up an option the control does not render.
+  const activeNames = groupList.flatMap((group) => {
+    const themeId = activeThemes.get(group.id);
+    const theme = themeId === undefined ? undefined : themes.get(themeId);
+    return theme ? [{ id: theme.id, name: theme.name }] : [];
+  });
+
+  const [firstActive] = activeNames;
+  const summary =
+    firstActive === undefined
+      ? 'No active Themes'
+      : activeNames.length === 1
+        // A lone Theme reads as itself — a count would say less than its name.
+        ? firstActive.name
+        : `${activeNames.length} active Themes`;
+
+  const toggleTheme = (themeId: string) => {
+    const groupId = groupIdByTheme.get(themeId);
+    if (groupId === undefined) return;
+    void (activeThemes.get(groupId) === themeId
+      ? runNotifiedAction('clear the Theme', () => unselectTheme(groupId))
+      : runNotifiedAction('switch Theme', () => selectTheme(groupId, themeId)));
+  };
 
   return (
-    <Section
-      label='Themes'
-      bodyClassName='px-3 pb-2 flex flex-col gap-1'
-      action={
-        // A TEXT action, not an add: this modal is where a Theme is created,
-        // edited and deleted, so a `+` would name only a third of it.
+    <Section label='Themes' bodyClassName='px-3 pb-2'>
+      <div className='flex items-center gap-2'>
+        {groupList.length === 0 ? (
+          <p className='flex-1 min-w-0 py-1 text-caption text-[var(--foreground-muted)]'>
+            No Theme Groups yet
+          </p>
+        ) : (
+          <Select
+            multiple
+            values={activeNames.map((theme) => theme.id)}
+            onToggle={toggleTheme}
+            options={options}
+            summary={summary}
+            aria-label='Active themes'
+            className='flex-1 min-w-0'
+          />
+        )}
         <button
           type='button'
-          aria-label='Manage themes'
-          title='Manage themes'
-          className='h-5 px-1.5 rounded-md cursor-pointer text-caption text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors'
-          onClick={() => setManageOpen(true)}
+          aria-label='Edit themes'
+          title='Edit themes'
+          className='shrink-0 h-7 px-2 rounded-md cursor-pointer text-caption text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors'
+          onClick={() => setEditOpen(true)}
         >
-          Manage
+          Edit
         </button>
-      }
-    >
-      {groups.size === 0 ? (
-        <p className='py-1 text-caption text-[var(--foreground-muted)]'>
-          No Theme Groups yet
-        </p>
-      ) : (
-        [...groups.values()].map((group) => {
-          const groupThemes = group.themeIds.flatMap((themeId) => {
-            const theme = themes.get(themeId);
-            return theme ? [{ value: theme.id, label: theme.name }] : [];
-          });
+      </div>
 
-          if (renamingGroupId === group.id) {
-            return (
-              <InlineRenameInput
-                key={`rename:${group.id}`}
-                aria-label='Theme group name'
-                name={group.name}
-                onCommit={async (next) => {
-                  if (next && next !== group.name) {
-                    await runNotifiedAction('rename the Theme Group', () =>
-                      renameThemeGroup(group.id, next),
-                    );
-                  }
-                  setRenamingGroupId(null);
-                }}
-              />
-            );
-          }
-
-          return (
-            <div key={group.id} className='flex items-center gap-2'>
-              <ContextMenu>
-                <ContextMenu.Trigger>
-                  <button
-                    type='button'
-                    aria-label={`Theme group: ${group.name}`}
-                    className='shrink-0 max-w-[40%] truncate text-left text-caption text-[var(--foreground-muted)] hover:text-[var(--foreground)] transition-colors'
-                  >
-                    {group.name}
-                  </button>
-                </ContextMenu.Trigger>
-                <ContextMenu.Content>
-                  <ContextMenu.Item
-                    onSelect={() => setRenamingGroupId(group.id)}
-                  >
-                    Rename
-                  </ContextMenu.Item>
-                  <ContextMenu.Separator />
-                  <ContextMenu.Item
-                    destructive
-                    onSelect={() =>
-                      void runNotifiedAction('delete the Theme Group', () =>
-                        deleteThemeGroup(group.id),
-                      )
-                    }
-                  >
-                    Delete
-                  </ContextMenu.Item>
-                </ContextMenu.Content>
-              </ContextMenu>
-
-              <Select
-                value={activeThemes.get(group.id) ?? NO_THEME}
-                onChange={(next) =>
-                  void runNotifiedAction('switch Theme', () =>
-                    next === NO_THEME
-                      ? unselectTheme(group.id)
-                      : selectTheme(group.id, next),
-                  )
-                }
-                options={[{ value: NO_THEME, label: 'None' }, ...groupThemes]}
-                aria-label={`${group.name} theme`}
-                className='flex-1 min-w-0'
-              />
-            </div>
-          );
-        })
-      )}
-
-      <ManageThemesModal open={manageOpen} onClose={() => setManageOpen(false)} />
+      <ManageThemesModal open={editOpen} onClose={() => setEditOpen(false)} />
     </Section>
   );
 }
