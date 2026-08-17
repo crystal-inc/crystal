@@ -142,9 +142,9 @@ describe('TokenStore change events', () => {
           },
         },
       ],
-      modes: [],
-      collections: [],
-      activeModes: new Map(),
+      themes: [],
+      themeGroups: [],
+      activeThemes: new Map(),
       setStatuses: new Map(),
     });
 

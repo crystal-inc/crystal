@@ -49,9 +49,13 @@ export type ThemeCreateResult =
 export type ThemeMutationResult = { readonly ok: true } | ThemeStoreFailure;
 
 /**
- * Canonical Theme API over the existing mode/collection storage boundary.
- * No Theme state is duplicated: every read maps the current TokenStore
- * shadows and every write lands in those same Yjs-backed records.
+ * Theme and Theme Group API over the TokenStore's records.
+ *
+ * No Theme state is duplicated: every read maps the current TokenStore shadow
+ * and every write lands in those same Yjs-backed records. What this class adds
+ * over reading the shadow directly is the INVARIANTS — that a Theme's Group
+ * exists, that a Group's membership and its Themes' `groupId` agree — which is
+ * why callers should reach for it rather than the raw store.
  */
 export class ThemeStore {
   private readonly tokens: TokenStore;

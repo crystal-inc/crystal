@@ -56,7 +56,6 @@ export {
 } from './propertyContracts';
 export {
   isPropertySourceTarget,
-  isNumericPropertySourceTarget,
   preparePropertySource,
   type PreparePropertySourceInput,
   type PreparedPropertySource,

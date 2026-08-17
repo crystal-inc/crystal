@@ -57,9 +57,3 @@ export const DIMENSION_SUBTYPES = [
   'fontSize', 'lineHeight', 'letterSpacing',
   'paragraphSpacing', 'paragraphIndent',
 ] as const;
-
-export type DimensionSubtype = typeof DIMENSION_SUBTYPES[number];
-
-export function isDimensionSubtype(type: string): type is DimensionSubtype {
-  return (DIMENSION_SUBTYPES as readonly string[]).includes(type);
-}

@@ -1,5 +1,5 @@
 /**
- * Y.Map → POJO rebuild for token sets / modes / collections.
+ * Y.Map → POJO rebuild for Token Sets / Themes / Theme Groups.
  *
  * Token Sets hold a nested `tokens: Y.Map<tokenId, Y.Map>`; each Token is
  * stored with its path and plain JSON fields. Theme records use canonical

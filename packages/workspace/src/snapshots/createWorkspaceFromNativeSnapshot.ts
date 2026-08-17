@@ -11,6 +11,7 @@ import { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import type { WorkspacePage } from '../doc/WorkspacePage';
 import {
   findReferences,
+  TokenDataValidationError,
   type TokenSetStatus,
   type Token,
 } from '@repo/engine/tokens';
@@ -77,13 +78,18 @@ export async function createWorkspaceFromNativeSnapshot(
         workspace.addImage(image.id, Uint8Array.from(image.bytes));
       }
       // The bundle validator guarantees a status per Set, so a missing one is
-      // a broken invariant rather than a default to fall back on.
+      // a broken invariant rather than a default to fall back on. It is the
+      // bundle's own relation that failed, so it is reported in the engine's
+      // structured vocabulary for that — a caller can discriminate on
+      // `failure.reason` instead of matching a message.
       const requireStatus = (setId: string): TokenSetStatus => {
         const status = resources.tokenSetStatuses[setId];
         if (status === undefined) {
-          throw new Error(
-            `Native snapshot resource bundle has no status for Token Set "${setId}"`,
-          );
+          throw new TokenDataValidationError({
+            reason: 'InvalidRelation',
+            field: 'resourceBundle.tokenSetStatuses',
+            value: setId,
+          });
         }
         return status;
       };

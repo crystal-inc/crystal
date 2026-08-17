@@ -441,10 +441,10 @@ function createGlazeSurface(
         : { ok: false, error: result.error };
     },
     createVariable: async ({ setId, name, value }) => {
-      const variableId = createTokenId();
+      const tokenId = createTokenId();
       const result = await getActions().setToken({
         setId,
-        tokenId: variableId,
+        tokenId,
         path: name,
         token: {
           name,
@@ -453,7 +453,9 @@ function createGlazeSurface(
         },
       });
       return result.ok
-        ? { ok: true, data: { variableId: String(variableId) } }
+        // `variableId` is the SDK's response field, not ours — the
+        // `createVariable` contract is the universal plugin API's.
+        ? { ok: true, data: { variableId: String(tokenId) } }
         : { ok: false, error: result.error };
     },
     insertNode: (input) => {
