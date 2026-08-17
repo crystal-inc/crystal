@@ -246,9 +246,11 @@ describe('distanceToSubPaths — the measurement itself', () => {
       6,
     );
     expect(distanceToSubPaths([diagonal], { x: 100, y: 0 }, 'nonzero', 0, 5)).toBe(Infinity);
-    // Zero reach and no stroke: nothing outside the outline can qualify, so
-    // there is nothing worth measuring.
+    // Zero reach and no stroke: nothing outside the outline qualifies.
     expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 0)).toBe(Infinity);
+    // But a point ON the outline is at distance zero, and zero is within zero —
+    // the ceiling decides the ANSWER and never whether to look.
+    expect(distanceToSubPaths([BOX], { x: 100, y: 50 }, 'nonzero', 0, 0)).toBe(0);
     // Asked without a ceiling, it measures.
     expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero')).toBeCloseTo(3, 6);
   });

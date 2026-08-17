@@ -1106,19 +1106,24 @@ point is from the region the contour paints, `0` when it is on it. The interior
 is SOLVED rather than sampled: each cubic is split at its y-extrema and the
 resulting monotone pieces are bisected, so the boundary is resolved to
 floating-point precision and no chord cuts a corner. Only the distance OUTSIDE
-the outline flattens, and to a tolerance derived from the reach in play —
-`outset` plus what the caller is prepared to forgive — so its error stays a
-fixed small fraction of the distance that decides the answer instead of a fixed
-distance on the canvas. The subdivision count is capped, so a pathologically
-curved authored path is flattened more coarsely rather than spending unbounded
-time inside a pointer move.
+the outline flattens, to a tolerance of a hundredth of the stroke a segment
+carries or — where there is no stroke to scale by — a ten-thousandth of the
+curve's own bend, so the error stays a fixed small fraction of the thing being
+measured rather than a fixed distance on the canvas. The relative floor also
+bounds the subdivision at 87 pieces whatever the curve, so no authored path can
+spend unbounded time inside a pointer move.
 
-`maxDistance` is how far the caller cares to look, and it is what keeps the cost
-where it was: anything farther may be reported as `Infinity` rather than
-measured, whole segments are skipped by their own boxes, and with no stroke and
-no reach to give nothing outside the outline can qualify, so the walk is skipped
-entirely. Every caller on a pointer path passes one; omitting it asks for the
-most precise answer and is therefore the most expensive.
+**`maxDistance` decides the ANSWER, never how the answer is reached.** Anything
+farther comes back as `Infinity`, and that is all it does: it does not set the
+flattening tolerance, it does not seed the bound that skips a segment by its own
+box, and it does not decide whether to look at all. That restraint is
+load-bearing rather than tidy. The grab resolver measures a node and then probes
+at exactly the number it got back, so the second measurement has to BE the
+first, bit for bit — and every shortcut that once keyed on the ceiling produced
+the same bug in a different disguise: a shape the pointer was demonstrably near,
+measured at some distance, then refused at exactly that distance. The rule is
+pinned over the whole plane by
+`__tests__/scene/invariants/hit-distance.invariants.test.ts`.
 
 ## Snapping (`@repo/engine/snapping`)
 
