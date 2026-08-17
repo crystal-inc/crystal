@@ -220,14 +220,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       // An instance's box follows the component it renders, so a drag has to be
       // offered the same block a click is — otherwise a resized source makes the
       // element selectable in one place and draggable in another.
-      instanceEffectiveHitBox({
-        pageId: this.context.state.getActivePageId(),
-        graph: effectiveSceneGraph(
-          this.context.state.getGraph(),
-          this.context.localScene,
-        ),
-        components: this.context.state.getComponentIndex(),
-      }),
+      instanceEffectiveHitBox(this.resolvedSceneRead()),
     );
     if (!rawHitId) return false;
 
@@ -263,17 +256,22 @@ export class NodeDragInteraction implements CanvasInteraction {
     return true;
   }
 
-  /** Canvas movement follows the same Engine property decision as every edit path. */
-  private canMoveSelection(): boolean {
-    const selection = this.context.state.getSelection();
-    const targets = resolveSelectedTargets(selection, {
+  /** The scene as every resolver here reads it — previews merged in. */
+  private resolvedSceneRead() {
+    return {
       pageId: this.context.state.getActivePageId(),
       graph: effectiveSceneGraph(
         this.context.state.getGraph(),
         this.context.localScene,
       ),
       components: this.context.state.getComponentIndex(),
-    });
+    };
+  }
+
+  /** Canvas movement follows the same Engine property decision as every edit path. */
+  private canMoveSelection(): boolean {
+    const selection = this.context.state.getSelection();
+    const targets = resolveSelectedTargets(selection, this.resolvedSceneRead());
     if (targets.length !== selection.targets.size) return false;
     return resolveEditDecision({
       property: MOVE_PROPERTY,
