@@ -44,6 +44,11 @@ import {
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
 import { ThemeSwitcher } from '@/features/tokens/theme-switcher/components/ThemeSwitcher';
+import { TokensManager } from '@/features/tokens/manager/components/TokensManager';
+import {
+  TokensManagerVisibilityProvider,
+  useTokensManagerVisibilityValue,
+} from '@/features/tokens/manager/hooks/useTokensManagerVisibility';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
@@ -138,14 +143,20 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   );
 }
 
-/** Inner component — only mounts after the doc is ready. The advanced Token
- *  manager is the DOCKED workbench rendered inside the workspace panel below,
- *  so nothing floating is mounted here. */
+/** Inner component — only mounts after the doc is ready. It owns the advanced
+ *  Token manager's visibility, above every control that can summon it, and
+ *  renders `<TokensManager />` once: a portal-mounted dialog, so its position
+ *  is independent of where in this tree it is written. */
 function PrimaryEditor({ back, forward }: NavigationActions) {
+  const tokensManager = useTokensManagerVisibilityValue();
+
   return (
-    <PrimaryNavProvider>
-      <PrimaryEditorBody back={back} forward={forward} />
-    </PrimaryNavProvider>
+    <TokensManagerVisibilityProvider value={tokensManager}>
+      <PrimaryNavProvider>
+        <PrimaryEditorBody back={back} forward={forward} />
+        <TokensManager />
+      </PrimaryNavProvider>
+    </TokensManagerVisibilityProvider>
   );
 }
 

@@ -1,33 +1,28 @@
 import { TokensView } from '@/features/tokens/panel';
-import { TokensSpace } from '@/features/tokens/space';
+import { useTokensManagerVisibility } from '@/features/tokens/manager/hooks/useTokensManagerVisibility';
 import { useWorkSpace } from './WorkSpaceContext';
 
 /**
  * The Tokens work-space region.
  *
  * The BASIC panel is what the left aside shows — it is the surface a designer
- * arrives on, and the one the workspace-actions Tokens button opens. The
- * ADVANCED workbench is that panel EXPANDED: reachable only from the panel's
- * "Open in manager" control, so there is one way in and one way deeper.
+ * arrives on, the one the workspace-actions Tokens button opens, and it STAYS
+ * there. The ADVANCED manager is that panel expanded: reachable only from the
+ * panel's "Open in manager" control, and it opens as a floating modal beside
+ * the aside rather than replacing it (spec §10.5).
  *
- * The wiring lives here rather than in `features/tokens/` because both
- * callbacks are work-space verbs — collapse the aside, expand the surface —
- * and the Tokens feature must not reach up into the editor template to learn
- * them.
+ * The wiring lives here rather than in `features/tokens/` because closing the
+ * aside is a work-space verb, and because the manager is mounted once at the
+ * editor root — the panel must not reach up to either. The trigger element it
+ * hands over is what the manager measures its anchor from.
  */
 export function WorkSpaceTokens() {
-  const { view, showTokens, showAdvancedTokens } = useWorkSpace();
-
-  if (view.kind === 'tokens' && view.surface === 'advanced') {
-    return <TokensSpace />;
-  }
+  const { showTokens } = useWorkSpace();
+  const { toggle } = useTokensManagerVisibility();
 
   return (
     <div className='flex min-h-0 flex-1 flex-col overflow-y-auto'>
-      <TokensView
-        onClose={showTokens}
-        onOpenAdvanced={showAdvancedTokens}
-      />
+      <TokensView onClose={showTokens} onOpenAdvanced={toggle} />
     </div>
   );
 }

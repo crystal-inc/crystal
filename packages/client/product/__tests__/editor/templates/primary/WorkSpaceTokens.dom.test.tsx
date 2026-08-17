@@ -1,20 +1,27 @@
 /**
- * The Tokens work-space region: which surface it shows, and how a designer
- * moves between them.
+ * The Tokens work-space region: what the aside shows, and how a designer
+ * reaches the advanced surface.
  *
- * The basic panel IS the aside — it is what opening Tokens lands on. The
- * advanced workbench is that panel expanded, reached only from its "Open in
- * manager" control. These cases pin both halves against a REAL workspace-panel
- * model, so a click is asserted against resulting state rather than a spy.
+ * The basic panel IS the aside, and it STAYS there (spec §10.5). "Open in
+ * manager" no longer swaps the aside's contents for a docked workbench — it
+ * summons the floating manager beside the panel, so both are on screen at once
+ * and the control that opened it never goes away. These cases pin that against
+ * a REAL workspace-panel model and the real manager, so a click is asserted
+ * against resulting UI rather than a spy.
  */
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import {
   useWorkSpaceValue,
   WorkSpaceContext,
 } from '@/features/editor/templates/primary/WorkSpaceContext';
 import { WorkSpaceTokens } from '@/features/editor/templates/primary/WorkSpaceTokens';
+import { TokensManager } from '@/features/tokens/manager/components/TokensManager';
+import {
+  TokensManagerVisibilityProvider,
+  useTokensManagerVisibilityValue,
+} from '@/features/tokens/manager/hooks/useTokensManagerVisibility';
 import { renderWithDoc } from '../../../_test-utils';
 
 afterEach(cleanup);
@@ -25,111 +32,98 @@ function Harness({ startOpen = true }: { startOpen?: boolean }) {
     open,
     toggle: () => setOpen((current) => !current),
   });
+  const visibility = useTokensManagerVisibilityValue();
 
   return (
     <WorkSpaceContext value={workSpace}>
-      <output aria-label='Workspace panel open'>{String(workSpace.open)}</output>
-      <output aria-label='Workspace view'>{workSpace.view.kind}</output>
-      <output aria-label='Tokens surface'>
-        {workSpace.view.kind === 'tokens' ? workSpace.view.surface : 'none'}
-      </output>
-      <button type='button' onClick={workSpace.showTokens}>
-        Tokens
-      </button>
-      <WorkSpaceTokens />
+      <TokensManagerVisibilityProvider value={visibility}>
+        <output aria-label='Workspace panel open'>
+          {String(workSpace.open)}
+        </output>
+        <output aria-label='Workspace view'>{workSpace.view.kind}</output>
+        <button type='button' onClick={workSpace.showTokens}>
+          Tokens
+        </button>
+        <WorkSpaceTokens />
+        <TokensManager />
+      </TokensManagerVisibilityProvider>
     </WorkSpaceContext>
   );
 }
 
 describe('the Tokens work space', () => {
-  /**
-   * The mount this whole region exists for. Before it, the basic panel was
-   * composed but nothing rendered it: the aside went straight to the advanced
-   * workbench, so the panel shipped unreachable.
-   */
-  it('shows the basic panel, not the workbench, when Tokens opens', async () => {
+  it('shows the basic panel, and no advanced surface until asked', async () => {
     await renderWithDoc(<Harness />);
 
-    expect(screen.getByLabelText('Tokens surface').textContent).toBe('basic');
-    // The panel's own sections, and the control that expands it.
+    // The panel's own control, the one that leads deeper.
     expect(screen.getByRole('button', { name: 'Open in manager' })).toBeTruthy();
-    // The workbench's search box belongs to the EXPANDED surface only.
-    expect(screen.queryByRole('searchbox', { name: 'Search Tokens' })).toBeNull();
+    // Nothing advanced is mounted — neither floating nor in the aside.
+    expect(screen.queryByRole('dialog', { name: 'Tokens manager' })).toBeNull();
+    expect(
+      screen.queryByRole('searchbox', { name: 'Search Tokens' }),
+    ).toBeNull();
   });
 
-  it('lands back on the basic panel after the workbench, not on the workbench', async () => {
+  it('opens the manager as a floating modal and keeps the panel beneath it', async () => {
     const { user } = await renderWithDoc(<Harness />);
 
-    await user.click(screen.getByRole('button', { name: 'Open in manager' }));
+    const openInManager = screen.getByRole('button', {
+      name: 'Open in manager',
+    });
+    await user.click(openInManager);
+
     await waitFor(() =>
-      expect(screen.getByLabelText('Tokens surface').textContent).toBe(
-        'advanced',
-      ),
+      expect(
+        screen.getByRole('dialog', { name: 'Tokens manager' }),
+      ).toBeTruthy(),
     );
-
-    // Collapse, then re-open through the workspace-actions verb.
-    await user.click(screen.getByRole('button', { name: 'Tokens' }));
-    expect(screen.getByLabelText('Workspace panel open').textContent).toBe(
-      'false',
-    );
-    await user.click(screen.getByRole('button', { name: 'Tokens' }));
-
+    expect(screen.getByRole('searchbox', { name: 'Search Tokens' })).toBeTruthy();
+    // The aside was not replaced: its control is still mounted, in place.
+    expect(openInManager.isConnected).toBe(true);
     expect(screen.getByLabelText('Workspace panel open').textContent).toBe(
       'true',
     );
-    expect(screen.getByLabelText('Tokens surface').textContent).toBe('basic');
-  });
-
-  it('opens the DOCKED workbench, not a floating copy of it', async () => {
-    const { user } = await renderWithDoc(<Harness startOpen={false} />);
-
-    expect(screen.getByLabelText('Workspace panel open').textContent).toBe(
-      'false',
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Open in manager' }));
-
-    await waitFor(() =>
-      expect(screen.getByLabelText('Workspace panel open').textContent).toBe(
-        'true',
-      ),
-    );
-    expect(screen.getByLabelText('Workspace view').textContent).toBe(
-      'tokens',
-    );
-    expect(screen.getByLabelText('Tokens surface').textContent).toBe('advanced');
-    // No floating manager dialog is mounted anywhere.
-    expect(screen.queryByRole('dialog', { name: /manager/i })).toBeNull();
+    expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
   });
 
   /**
    * "Open in manager" states an outcome, so pressing it while the manager is
-   * already docked open must leave it open — the workspace model's own
-   * `showTokens` is a TOGGLE, which is right for the toolbar button that
-   * owns it and wrong for this one.
+   * already open must leave it open — unlike the workspace-actions Tokens
+   * button, whose verb is a toggle.
    */
-  /**
-   * The control that leads here is on the BASIC panel, so once the workbench
-   * is showing there is nothing left to press — the panel has unmounted. The
-   * verb behind it is idempotent all the same, and `WorkSpaceContext`'s own
-   * suite exercises that directly; what this case can observe is that the
-   * control really does go away rather than lingering detached.
-   */
-  it('replaces the panel with the workbench, control and all', async () => {
-    const { user } = await renderWithDoc(<Harness startOpen={false} />);
+  it('keeps the manager open when its control is pressed again', async () => {
+    const { user } = await renderWithDoc(<Harness />);
 
-    const popOut = screen.getByRole('button', { name: 'Open in manager' });
-    await user.click(popOut);
+    const openInManager = screen.getByRole('button', {
+      name: 'Open in manager',
+    });
+    await user.click(openInManager);
     await waitFor(() =>
-      expect(screen.getByLabelText('Tokens surface').textContent).toBe(
-        'advanced',
-      ),
+      expect(
+        screen.getByRole('dialog', { name: 'Tokens manager' }),
+      ).toBeTruthy(),
     );
 
-    expect(popOut.isConnected).toBe(false);
-    expect(screen.queryByRole('button', { name: 'Open in manager' })).toBeNull();
-    expect(screen.getByLabelText('Workspace panel open').textContent).toBe(
-      'true',
+    await user.click(openInManager);
+
+    expect(screen.getByRole('dialog', { name: 'Tokens manager' })).toBeTruthy();
+  });
+
+  it('closing the manager leaves the panel showing, ready to open it again', async () => {
+    const { user } = await renderWithDoc(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: 'Open in manager' }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('dialog', { name: 'Tokens manager' }),
+      ).toBeTruthy(),
     );
+
+    // Scoped to the modal: the panel has a Close of its own (leave Tokens).
+    const dialog = screen.getByRole('dialog', { name: 'Tokens manager' });
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Tokens manager' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open in manager' })).toBeTruthy();
   });
 });

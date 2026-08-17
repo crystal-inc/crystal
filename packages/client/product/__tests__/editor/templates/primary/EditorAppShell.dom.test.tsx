@@ -85,10 +85,6 @@ vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
   PrimaryPropertiesPanel: () => <div>Inspector content</div>,
 }));
 
-vi.mock('@/features/tokens/space', () => ({
-  TokensSpace: () => <div>Tokens content</div>,
-}));
-
 vi.mock('@/features/tokens/panel', () => ({
   TokensView: () => <div>Tokens panel</div>,
 }));

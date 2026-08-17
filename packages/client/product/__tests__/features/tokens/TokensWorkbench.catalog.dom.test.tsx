@@ -1,12 +1,13 @@
 /**
- * `TokensSpace` — the docked workbench that IS the advanced Token manager,
- * and the product's one advanced Tokens surface.
+ * `TokensWorkbench` — the product's ONE advanced Tokens surface, the thing the
+ * floating `TokensManager` frames.
  *
  * Its contract is not "a second panel": it is the SAME registry catalog, the
  * SAME Store commands and the SAME value editors as the basic panel, wearing
  * the advanced chrome (JSON view, import/export, bulk remap, search, unused
- * filter). These cases pin the shared half; `TokensSpace.dom.test.tsx` pins
- * the chrome only this surface has.
+ * filter). These cases pin the shared half; `TokensWorkbench.dom.test.tsx`
+ * pins the chrome only this surface has, and `TokensManager.dom.test.tsx` the
+ * hosting around it.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
@@ -16,7 +17,7 @@ import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import type { SceneGraph } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { TokensSpace } from '@/features/tokens/space';
+import { TokensWorkbench } from '@/features/tokens/manager/components/TokensWorkbench';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { renderWithDoc } from '../../_test-utils';
@@ -124,7 +125,7 @@ function renderManager(setup: (doc: WorkspaceDoc) => void = seedOneSet) {
   // The composite cases fill a dozen registry fields between them, and every
   // keystroke re-renders the draft — so the per-key wait, not the assertions,
   // is what makes this file the slowest in the suite.
-  return renderWithDoc(<TokensSpace />, {
+  return renderWithDoc(<TokensWorkbench />, {
     setup,
     userEventOptions: { delay: null },
   });

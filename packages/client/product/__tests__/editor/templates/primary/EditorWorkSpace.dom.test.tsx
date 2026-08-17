@@ -123,14 +123,9 @@ vi.mock('@/features/tokens/theme-switcher/components/ThemeSwitcher', () => ({
   ThemeSwitcher: () => null,
 }));
 
-// This suite tests the work row's structure and switching behavior. The deep
-// Tokens surface reads a `WorkspaceDoc` off the provider this file stubs
-// out, so only that content is mocked; the real chat surface stays integrated.
-vi.mock('@/features/tokens/space', () => ({
-  TokensSpace: () => <div>Tokens surface</div>,
-}));
-
-// Same reason for the BASIC panel, which is what the aside shows by default.
+// This suite tests the work row's structure and switching behavior. The Tokens
+// panel reads a `WorkspaceDoc` off the provider this file stubs out, so only
+// that content is mocked; the real chat surface stays integrated.
 vi.mock('@/features/tokens/panel', () => ({
   TokensView: () => <div>Tokens panel</div>,
 }));
