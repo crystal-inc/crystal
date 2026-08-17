@@ -20,6 +20,7 @@ import {
   contourCornerRadii,
   roundedCornerVertices,
   roundContourCorners,
+  shareOfEdge,
 } from '../../src/geometry/cornerKernel';
 import { buildRadialContour } from '../../src/geometry/radialShape';
 import { rectToSubPath } from '../../src/paths/conversion';
@@ -572,6 +573,39 @@ describe('roundContourCorners — a corner never outgrows its share of an edge',
         expect(vertex.y).toBeLessThanOrEqual(55 + 1e-9);
       }
     }
+  });
+
+  it('publishes how ONE edge is shared, so a second reader need not restate it', () => {
+    // The whole rule, in isolation: the two corners of an edge split it in
+    // proportion to what they ask for, and halve it when neither asks.
+    expect(shareOfEdge(100, 30, 90)).toBe(25);
+    expect(shareOfEdge(100, 0, 0)).toBe(50);
+    expect(shareOfEdge(100, 7, 7)).toBe(50);
+
+    // A corner whose neighbour asks nothing may take the whole edge — the
+    // reading that a half-of-the-span clamp cannot produce.
+    expect(shareOfEdge(100, 5, 0)).toBe(100);
+    expect(shareOfEdge(100, 0, 5)).toBe(0);
+
+    // The far end's portion is the REMAINDER, so the two are complementary
+    // however the division rounds and the corners can never overlap.
+    for (const [near, far] of [
+      [30, 70],
+      [1, 3],
+      [1e-9, 1],
+      [1e6, 7],
+    ] as const) {
+      expect(shareOfEdge(100, near, far) + (100 - shareOfEdge(100, near, far))).toBe(100);
+    }
+
+    // It is the same rule the whole-ring allocator applies: a lone 100 on a
+    // 100-long edge is the ring's answer too.
+    expect(shareOfEdge(100, 100, 0)).toBe(
+      contourCornerRadii(
+        [P(0, 0), P(100, 0), P(100, 300), P(0, 300)],
+        [100, 0, 0, 0],
+      )[0],
+    );
   });
 
   it('publishes the radius each corner actually gets, so a caller need not restate the rule', () => {

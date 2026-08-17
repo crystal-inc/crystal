@@ -7,6 +7,7 @@ import {
   type CornerRadii,
   type PerCornerEllipse,
 } from '../../src/geometry/borderGeometry';
+import { contourCornerRadii } from '../../src/geometry/cornerKernel';
 import type { SubPath } from '../../src/nodes/types';
 import { rectToSubPath } from '../../src/paths/conversion';
 
@@ -184,6 +185,197 @@ describe('roundedRectContour', () => {
   });
 });
 
+// -- the shared edge budget: a border turns where its fill turns --------------
+
+/** The box's four corner points, clockwise from the top-left. */
+function boxRing(width: number, height: number) {
+  return [
+    { x: 0, y: 0 },
+    { x: width, y: 0 },
+    { x: width, y: height },
+    { x: 0, y: height },
+  ];
+}
+
+/**
+ * The radius the FILL gives each corner. Asked of the corner kernel rather than
+ * worked out here, because working it out here would be a second statement of
+ * the very rule the border is being pinned to.
+ */
+function fillRadii(width: number, height: number, radii: readonly number[]) {
+  return contourCornerRadii(boxRing(width, height), radii);
+}
+
+describe('roundedRectContour edge budget', () => {
+  it('a corner whose neighbour asks nothing takes the WHOLE edge, as the fill does', () => {
+    // CRY-127, measured: 100 wide × 300 tall, radius 100 on the top-left corner
+    // only. The fill sweeps a full quarter circle across the whole top edge; the
+    // border used to turn at the halfway point, 50 across, and the two visibly
+    // parted company.
+    const width = 100;
+    const height = 300;
+    const [fillTopLeft] = fillRadii(width, height, [100, 0, 0, 0]);
+    expect(fillTopLeft).toBe(100);
+
+    const sub = roundedRectContour({
+      width,
+      height,
+      cornerRadii: {
+        topLeft: corner(100),
+        topRight: corner(0),
+        bottomRight: corner(0),
+        bottomLeft: corner(0),
+      },
+      insets: zeroInsets,
+    });
+
+    // The top-left corner's top-edge tangent sits `rx` along the top edge.
+    expect(sub.vertices[1]!.x).toBe(fillTopLeft);
+    expect(sub.vertices[1]!.x).toBe(100);
+    // …and its left-edge tangent `ry` down the left edge, which always fitted.
+    expect(sub.vertices[0]!.y).toBe(100);
+  });
+
+  it('two corners over-asking one edge split it in proportion and meet at most exactly', () => {
+    // 100 wide: the top-left asks 3× what the top-right does, so the top edge
+    // divides 75 / 25 and the two tangents land on the same point.
+    const sub = roundedRectContour({
+      width: 100,
+      height: 300,
+      cornerRadii: {
+        topLeft: corner(300),
+        topRight: corner(100),
+        bottomRight: corner(0),
+        bottomLeft: corner(0),
+      },
+      insets: zeroInsets,
+    });
+
+    expect(fillRadii(100, 300, [300, 100, 0, 0]).slice(0, 2)).toEqual([75, 25]);
+    expect(sub.vertices[1]!.x).toBe(75); // top-left's reach along the top edge
+    expect(sub.vertices[2]!.x).toBe(75); // top-right's, measured back from 100
+  });
+
+  it("a corner's HORIZONTAL reach is budgeted on its horizontal edge alone", () => {
+    // 300 × 100, top-left elliptical (rx 200, ry 50), every other corner sharp.
+    // The top edge is 300 long and the top-right asks nothing of it, so rx = 200
+    // fits comfortably — the much shorter vertical edge must not cut it down.
+    const sub = roundedRectContour({
+      width: 300,
+      height: 100,
+      cornerRadii: {
+        topLeft: { rx: 200, ry: 50 },
+        topRight: corner(0),
+        bottomRight: corner(0),
+        bottomLeft: corner(0),
+      },
+      insets: zeroInsets,
+    });
+
+    expect(sub.vertices[0]!.y).toBe(50); // ry, down the 100-long left edge
+    expect(sub.vertices[1]!.x).toBe(200); // rx, along the 300-long top edge
+  });
+
+  it('the sharing is decided on the INSET working rect, not on the box', () => {
+    // 100 × 300 inset by 8 left / 4 right: the working top span is 88, and a
+    // lone top-left corner asking 92 gets all 88 of it — not 44.
+    const sub = roundedRectContour({
+      width: 100,
+      height: 300,
+      cornerRadii: {
+        topLeft: corner(92),
+        topRight: corner(0),
+        bottomRight: corner(0),
+        bottomLeft: corner(0),
+      },
+      insets: { top: 10, right: 4, bottom: 6, left: 8 },
+    });
+
+    expect(sub.vertices[1]!.x).toBe(8 + 88); // L + the whole working top span
+  });
+
+  it('radii that already fit come back EXACTLY as asked', () => {
+    // "Fits" is the shared rule's own reading: the two corners of an edge want
+    // no more between them than the edge is long. Every one of these is
+    // asymmetric, and none of them may be reduced by so much as an ulp.
+    const cases: ReadonlyArray<{
+      width: number;
+      height: number;
+      radii: CornerRadii;
+    }> = [
+      { width: 100, height: 60, radii: uniformRadii(12) },
+      {
+        width: 100,
+        height: 100,
+        radii: {
+          topLeft: corner(60),
+          topRight: corner(30),
+          bottomRight: corner(10),
+          bottomLeft: corner(20),
+        },
+      },
+      {
+        width: 200,
+        height: 120,
+        radii: {
+          topLeft: { rx: 150, ry: 20 },
+          topRight: { rx: 40, ry: 90 },
+          bottomRight: { rx: 30, ry: 25 },
+          bottomLeft: { rx: 70, ry: 5 },
+        },
+      },
+      {
+        // Exactly filling both spans on every edge: the knife edge of "fits".
+        width: 100,
+        height: 100,
+        radii: {
+          topLeft: { rx: 30, ry: 70 },
+          topRight: { rx: 70, ry: 30 },
+          bottomRight: { rx: 30, ry: 70 },
+          bottomLeft: { rx: 70, ry: 30 },
+        },
+      },
+    ];
+
+    for (const { width, height, radii } of cases) {
+      const sub = roundedRectContour({
+        width,
+        height,
+        cornerRadii: radii,
+        insets: zeroInsets,
+      });
+      expect(sub.vertices).toHaveLength(8);
+      const got = innerCornerRadii(sub, 0, 0, width, height);
+      expect(got).toEqual({
+        topLeft: { ...radii.topLeft },
+        topRight: { ...radii.topRight },
+        bottomRight: { ...radii.bottomRight },
+        bottomLeft: { ...radii.bottomLeft },
+      });
+    }
+  });
+
+  it('a negative or non-finite reach reads as sharp, as the kernel reads it', () => {
+    const sub = roundedRectContour({
+      width: 100,
+      height: 100,
+      cornerRadii: {
+        topLeft: { rx: Number.NaN, ry: -5 },
+        topRight: corner(10),
+        bottomRight: corner(10),
+        bottomLeft: corner(10),
+      },
+      insets: zeroInsets,
+    });
+
+    expect(sub.vertices[0]!.vertexType).toBe('straight');
+    expect(sub.vertices[0]!.x).toBe(0);
+    expect(sub.vertices[0]!.y).toBe(0);
+    // …and the neighbours it asks nothing of are unharmed.
+    expect(sub.vertices.every((v) => Number.isFinite(v.x) && Number.isFinite(v.y))).toBe(true);
+  });
+});
+
 // -- borderRegion: alignment split + CSS elliptical inner corners -------------
 
 /** Per-corner scalar (circular) radii — the rect's own corner radii. */
@@ -351,6 +543,53 @@ describe('borderRegion', () => {
     // bottom: inner inset by 8 ⇒ edges diverge (60 vs 52).
     expect(ob.maxY).toBeCloseTo(60);
     expect(ib.maxY).toBeCloseTo(52);
+  });
+
+  it('a per-side border traces the same corner its fill is drawn with', () => {
+    // CRY-127's reproduction end to end: 100 × 300, radius 100 on the top-left
+    // corner only, and a PER-SIDE stroke — which is what makes this a border
+    // ring rather than an ordinary outline. The fill sweeps a quarter circle
+    // across the whole top edge; the border must turn in the same place.
+    const box = { width: 100, height: 300 };
+    const radii = { topLeft: 100, topRight: 0, bottomRight: 0, bottomLeft: 0 };
+    const weight = perSideValue({ top: 10, right: 4, bottom: 6, left: 8 });
+    const [outer, inner] = borderRegion(box, radii, weight, 'inside');
+
+    const [fillTopLeft] = fillRadii(box.width, box.height, [100, 0, 0, 0]);
+
+    // `inside` leaves the outer contour on the box itself, so it is the fill's
+    // own silhouette and must turn exactly where the fill turns.
+    expect(outer!.vertices[1]!.x).toBe(fillTopLeft);
+    expect(outer!.vertices[1]!.x).toBe(100);
+
+    // The inner contour is inset to [8..96] × [10..294]; the top-left asks
+    // 100 - 8 = 92 of an 88-long working span its neighbour asks nothing of, so
+    // it takes all 88 rather than stopping at 44.
+    expect(inner!.vertices[1]!.x).toBe(96);
+  });
+
+  it('a ROUND corner the box cuts is cut for the border too, on both its edges', () => {
+    // 300 wide but only 100 tall, radius 200 on the top-left. The corner is
+    // round, so its one radius is bounded by BOTH edges it sits on and the
+    // short left edge wins: the fill draws a circle of 100. Budgeting each axis
+    // on its own edge cannot see that coupling on its own — the long top edge
+    // would let rx reach 200 and the corner would come out an ellipse.
+    const box = { width: 300, height: 100 };
+    const weight = perSideValue({ top: 10, right: 4, bottom: 6, left: 8 });
+    const [outer] = borderRegion(
+      box,
+      { topLeft: 200, topRight: 0, bottomRight: 0, bottomLeft: 0 },
+      weight,
+      'inside',
+    );
+
+    const [fillTopLeft] = fillRadii(box.width, box.height, [200, 0, 0, 0]);
+    expect(fillTopLeft).toBe(100);
+
+    // `inside` leaves the outer contour on the box, so it IS the fill's
+    // silhouette: the same circle, not an ellipse reaching 200 across the top.
+    expect(outer!.vertices[0]!.y).toBe(fillTopLeft); // ry down the left edge
+    expect(outer!.vertices[1]!.x).toBe(fillTopLeft); // rx along the top edge
   });
 
   it('all sides zero ⇒ [] (the stroke paints nothing)', () => {

@@ -285,14 +285,40 @@ export function roundedCornerVertices(spec: CornerSpec): PathVertex[] | null {
 }
 
 /**
+ * How ONE edge is divided between the two corners at its ends: the portion
+ * belonging to the corner at the NEAR end. The two split the edge in proportion
+ * to what they ASK for — so a corner whose neighbour asks nothing may take the
+ * whole edge — and halve it when neither asks.
+ *
+ * The far end's portion is deliberately left to the caller as the REMAINDER,
+ * `length - shareOfEdge(length, near, far)`, rather than published as a second
+ * call: computed that way the two portions add up to the edge exactly however
+ * the division rounds, which is what stops two corners overlapping by an ulp.
+ *
+ * This is the single statement of the rule, and it is exported because it has a
+ * second reader. `allocateContourEdges` applies it around a whole ring, where a
+ * corner has one radius and is bounded by the smaller of its two shares.
+ * `roundedRectContour` applies it once per AXIS on the working rectangle, where
+ * a corner is an ellipse spending its horizontal reach on its horizontal edge
+ * and its vertical reach on its vertical one. Restating it there instead would
+ * be a third policy, and a border would leave the edge its own fill traces.
+ *
+ * `near` and `far` must be finite and non-negative — what a corner asks for,
+ * after the reading that turns a negative or non-finite request into `0`.
+ */
+export function shareOfEdge(length: number, near: number, far: number): number {
+  const total = near + far;
+  return total > 0 ? (near / total) * length : length / 2;
+}
+
+/**
  * How each corner of a closed ring is allowed to spend the edges it sits on:
  * what it ASKS for along each edge, and the most it MAY have there.
  *
- * Edge `i` runs from corner `i` to corner `i + 1`; the two split it in
- * proportion to what they ask for, and share it evenly when neither asks. A
- * corner's own budget is the smaller of its two shares, so it can never
- * outgrow either edge it sits on. A ring too short to have corners (fewer than
- * three points) asks for and budgets nothing.
+ * Edge `i` runs from corner `i` to corner `i + 1` and is divided by
+ * {@link shareOfEdge}. A corner's own budget is the smaller of its two shares,
+ * so it can never outgrow either edge it sits on. A ring too short to have
+ * corners (fewer than three points) asks for and budgets nothing.
  */
 function allocateContourEdges(
   points: readonly Point[],
@@ -318,8 +344,7 @@ function allocateContourEdges(
   for (let index = 0; index < count; index++) {
     const here = demands[index]!;
     const there = demands[(index + 1) % count]!;
-    const total = here + there;
-    shares.push(total > 0 ? (here / total) * edgeLengths[index]! : edgeLengths[index]! / 2);
+    shares.push(shareOfEdge(edgeLengths[index]!, here, there));
   }
 
   const budgets: number[] = [];

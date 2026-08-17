@@ -9,21 +9,28 @@
  *   I-B4: a uniform weight and an all-equal per-side weight produce byte-equal
  *         contours for any box / radii / alignment;
  *   I-B5: an all-zero weight paints nothing ([]); any non-zero weight yields
- *         exactly the [outer, inner] pair.
+ *         exactly the [outer, inner] pair;
+ *   I-B6: an inside-aligned border's OUTER contour is the fill's own silhouette
+ *         — every corner exactly the radius the corner kernel draws it with, at
+ *         every radius, however the four of them divide their edges (CRY-127).
  */
 import { uniformValue, perSideValue } from '@repo/shared';
 import { describe, expect } from 'vitest';
 import { it } from '@fast-check/vitest';
 import { borderRegion } from '../../../src/geometry/borderGeometry';
+import { contourCornerRadii } from '../../../src/geometry/cornerKernel';
 import {
   arbBorderCase,
   arbStrokeWidth,
+  arbSideWidths,
   radiiFromCase,
   allWidthsZero,
   flattenContour,
   hasProperSelfIntersection,
   pointsFinite,
   handlesFinite,
+  cornerReaches,
+  sameLength,
 } from './_borderArbitraries';
 
 describe('borderRegion invariants', () => {
@@ -67,6 +74,45 @@ describe('borderRegion invariants', () => {
         c.position,
       );
       expect(per).toEqual(uni);
+    },
+  );
+
+  it.prop([arbBorderCase, arbSideWidths])(
+    'I-B6: an inside border traces the corner the fill is drawn with',
+    (c, widths) => {
+      // `inside` puts the whole stroke within the box, so the outer contour IS
+      // the shape's own silhouette and must turn exactly where the fill turns.
+      // The expected corner is asked of the kernel rather than restated here.
+      if (allWidthsZero(widths)) return;
+      const box = { width: c.width, height: c.height };
+      const radii = radiiFromCase(c);
+      const [outer] = borderRegion(box, radii, perSideValue(widths), 'inside');
+
+      const [topLeft = 0, topRight = 0, bottomRight = 0, bottomLeft = 0] = contourCornerRadii(
+        [
+          { x: 0, y: 0 },
+          { x: box.width, y: 0 },
+          { x: box.width, y: box.height },
+          { x: 0, y: box.height },
+        ],
+        [radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft],
+      );
+
+      // Read off the contour's own vertices rather than rebuilt and compared:
+      // a contour checked against another call of the same builder would agree
+      // with itself however that builder divided its edges.
+      const drawn = cornerReaches(outer!, 0, 0, box.width, box.height);
+      const expected = {
+        topLeft,
+        topRight,
+        bottomRight,
+        bottomLeft,
+      };
+      for (const key of ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'] as const) {
+        // A round corner reaches the same distance on both axes.
+        expect(sameLength(drawn[key].rx, expected[key])).toBe(true);
+        expect(sameLength(drawn[key].ry, expected[key])).toBe(true);
+      }
     },
   );
 });
