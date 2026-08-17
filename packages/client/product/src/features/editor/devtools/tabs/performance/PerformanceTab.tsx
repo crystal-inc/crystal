@@ -7,6 +7,7 @@ import { BudgetBar, BudgetLegend } from './components/BudgetBar';
 import { StackedBar, PassLegend, TsStackedBar, TsLegend } from './components/PassBreakdown';
 import { MainLane, WorkerLaneRow, GpuLane, LoafLane } from './components/Lanes';
 import { TileHealth } from './components/TileHealth';
+import { GeometryFixpoint } from './components/GeometryFixpoint';
 import { CountersStrip } from './components/CountersStrip';
 import { PaintBreakdownPanel } from './components/PaintBreakdownPanel';
 
@@ -57,6 +58,8 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
             p95={view.p95}
             max={view.max}
             budgetMs={thresholdMs}
+            ticks={view.ticks}
+            renderedTicks={view.renderedTicks}
           />
 
           {/* 1b — frame-time sparkline (click a bar → paint-breakdown drill-down) */}
@@ -108,6 +111,12 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
               stretchNow={view.blitStretch}
               stretchPeak={view.blitStretchPeak}
             />
+          </section>
+
+          {/* 1d — GEOMETRY FIXPOINT: what the systems pass wrote, not how long it took */}
+          <section className="mb-3 border-t border-border pt-2">
+            <div className="mb-1 font-semibold">geometry (fixpoint)</div>
+            <GeometryFixpoint readout={view.geometry} />
           </section>
 
           {/* 2 — BUDGET split (the key new view) */}

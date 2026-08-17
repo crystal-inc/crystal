@@ -12,9 +12,14 @@ import {
 } from "@repo/shared";
 import { useMountEffect } from "@repo/shared/react";
 import {
+  setEditorTraceEnabled,
+  subscribeEditorTrace,
+} from "../../installEditorDevtools";
+import {
   createTraceRecorder,
   filterBackgroundSnapshot,
   type BackgroundTraceSnapshot,
+  type TraceRecorder,
   type TraceRecorderLifecycleSnapshot,
   type TraceRecording,
 } from "./traceRecorder";
@@ -33,7 +38,10 @@ export type LogsCopyState =
   | { readonly status: "error"; readonly message: string };
 
 export interface LogsTabState {
+  /** Is the trace store installed — i.e. is anything being collected at all? */
   readonly available: boolean;
+  /** Flip collection on or off for this tab. Off is the default every session. */
+  readonly setTraceEnabled: (enabled: boolean) => void;
   readonly selectedChannels: readonly DevTraceChannel[];
   readonly isRecording: boolean;
   readonly activeCount: number;
@@ -66,11 +74,21 @@ function copyErrorMessage(error: unknown): string {
     : "Unable to copy trace JSON";
 }
 
+/** Build a recorder over the installed store, or `null` while the trace is off. */
+function recorderForInstalledStore(): TraceRecorder | null {
+  const store = getDevTraceStore();
+  return store ? createTraceRecorder(store) : null;
+}
+
 export function useLogsTab(isVisible: () => boolean): LogsTabState {
-  const [recorder] = useState(() => {
-    const store = getDevTraceStore();
-    return store ? createTraceRecorder(store) : null;
-  });
+  // The trace store can be installed and disposed at runtime, and a recorder is
+  // bound to ONE store instance — a recorder over a disposed store subscribes to
+  // a publisher nothing writes to any more. So the recorder is state that is
+  // swapped (and re-attached) whenever collection is turned on or off.
+  const [recorder, setRecorder] = useState<TraceRecorder | null>(
+    recorderForInstalledStore,
+  );
+  const detachRef = useRef<(() => void) | null>(null);
   const [selectedChannels, setSelectedChannels] = useState<
     readonly DevTraceChannel[]
   >(() => [...DEV_TRACE_CHANNELS]);
@@ -101,7 +119,25 @@ export function useLogsTab(isVisible: () => boolean): LogsTabState {
     setActiveCount(recorder?.getActiveCount() ?? 0);
   }, [recorder]);
 
-  useMountEffect(() => recorder?.attach());
+  // Attach the current recorder, and re-attach whenever collection is toggled —
+  // by this tab or by anything else holding the switch.
+  useMountEffect(() => {
+    const bind = (next: TraceRecorder | null): void => {
+      detachRef.current?.();
+      detachRef.current = next?.attach() ?? null;
+    };
+    bind(recorder);
+    const unsubscribe = subscribeEditorTrace(() => {
+      const next = recorderForInstalledStore();
+      bind(next);
+      setRecorder(next);
+    });
+    return () => {
+      unsubscribe();
+      detachRef.current?.();
+      detachRef.current = null;
+    };
+  });
 
   useMountEffect(() => {
     const interval = setInterval(() => {
@@ -268,6 +304,7 @@ export function useLogsTab(isVisible: () => boolean): LogsTabState {
 
   return {
     available: recorder !== null,
+    setTraceEnabled: setEditorTraceEnabled,
     selectedChannels,
     isRecording: lifecycle.isRecording,
     activeCount,

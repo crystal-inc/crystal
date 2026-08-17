@@ -55,6 +55,7 @@ import {
   registerDebugTilesHandler,
   registerPhantomCheckHandler,
 } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
+import { profilerFrameFromSample } from '@/features/editor/devtools/tabs/performance/profilerReducers';
 import { getClientHost, type NativeRenderCoreHost } from '@/platform';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
@@ -347,12 +348,7 @@ export function useCanvasEngine(
               );
               setProfilerBackend('render-core');
               renderEngine.setFrameMetricsSink((sample) =>
-                publishFrameMetrics({
-                  snapshot: sample.snapshot,
-                  timestampMs: sample.timestampMs,
-                  deltaMs: sample.deltaMs,
-                  tsEngine: sample.tsEngine,
-                }),
+                publishFrameMetrics(profilerFrameFromSample(sample)),
               );
               registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
               registerPhantomCheckHandler((on) =>
@@ -423,12 +419,7 @@ export function useCanvasEngine(
           // (IPC), while the dev sampler hook is synchronous.
           setProfilerBackend('render-core');
           renderEngine.setFrameMetricsSink((sample) =>
-            publishFrameMetrics({
-              snapshot: sample.snapshot,
-              timestampMs: sample.timestampMs,
-              deltaMs: sample.deltaMs,
-              tsEngine: sample.tsEngine,
-            }),
+            publishFrameMetrics(profilerFrameFromSample(sample)),
           );
           registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
           registerPhantomCheckHandler((on) => renderEngine.setPhantomCheck(on));

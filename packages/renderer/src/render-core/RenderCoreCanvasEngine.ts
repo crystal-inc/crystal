@@ -16,7 +16,17 @@ import {
   type ExportChannel,
 } from './readback/ExportChannel';
 import type { RenderCoreHost } from './RenderCoreHost';
-import { type TsEngineTiming, type FrameMetricsSink } from './readback/renderCoreFrameMetrics';
+import {
+  IN_PROCESS_FRAME_METRICS,
+  ZERO_TS_ENGINE_COUNTERS,
+  type TsEngineCounters,
+  type TsEngineTiming,
+  type FrameMetricsSink,
+} from './readback/renderCoreFrameMetrics';
+import {
+  SCENE_GEOMETRY_SYSTEM_NAME,
+  SceneGeometrySystem,
+} from '../systems/SceneGeometryProjection';
 import { installCanvasDensityWatcher, type CanvasDensityWatcher } from './canvasDensityWatcher';
 import { buildEngineContext } from './buildEngineContext';
 import { wireInputAndWakeSources } from './wireInputAndWakeSources';
@@ -26,7 +36,13 @@ import { RenderCoreFrameDriver, type RenderCoreFrameResult } from './engine/Rend
 // Re-exported so consumers importing these from `RenderCoreCanvasEngine` (its
 // frozen public surface) need no change — the definitions live in the
 // frame-metrics module now.
-export type { TsEngineTiming, FrameMetricsSample, FrameMetricsSink } from './readback/renderCoreFrameMetrics';
+export type {
+  TsEngineTiming,
+  TsEngineCounters,
+  FrameMetricsCapabilities,
+  FrameMetricsSample,
+  FrameMetricsSink,
+} from './readback/renderCoreFrameMetrics';
 
 /**
  * @deprecated Renamed to {@link RenderCoreHost} (promoted to its own module,
@@ -159,6 +175,8 @@ export class RenderCoreCanvasEngine {
       const read = core?.readFrameMetrics;
       return core && read ? read.call(core) : null;
     },
+    frameMetricsCapabilities: () =>
+      this.core?.frameMetrics ?? IN_PROCESS_FRAME_METRICS,
   });
 
   readonly systems = new SystemLayer();
@@ -424,6 +442,25 @@ export class RenderCoreCanvasEngine {
       rendered: true,
       partial: result.code === RENDER_PARTIAL,
       tsEngine: result.tsEngine,
+      tsCounters: this.takeTsCounters(),
+    };
+  }
+
+  /**
+   * Drain this frame's TS-engine counters from the systems that produce them.
+   *
+   * Unconditional, and not gated on a registered metrics sink: these are three
+   * integers a system already computed, so reading them costs nothing, and the
+   * drain is what keeps the next frame's numbers its own.
+   */
+  private takeTsCounters(): TsEngineCounters {
+    const geometry = this.plugins.get(SCENE_GEOMETRY_SYSTEM_NAME);
+    if (!(geometry instanceof SceneGeometrySystem)) return ZERO_TS_ENGINE_COUNTERS;
+    const stats = geometry.takeFrameStats();
+    return {
+      geometryPatches: stats.patches,
+      geometryPasses: stats.passes,
+      geometryNonConvergence: stats.nonConvergence,
     };
   }
 

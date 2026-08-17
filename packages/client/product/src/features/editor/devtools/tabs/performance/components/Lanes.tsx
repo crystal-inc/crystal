@@ -48,7 +48,15 @@ export function MainLane({ summary }: { summary: CurrentFrameSummary | null }) {
   return (
     <LaneRow label="main">
       <Metric name="ts" value={`${summary ? summary.tsEngineMs.toFixed(2) : '0.00'}ms`} />
-      <Metric name="wasm" value={`${summary ? summary.renderCostMs.toFixed(2) : '0.00'}ms`} strong />
+      <Metric
+        name="wasm"
+        // `n/a` where the host does not measure the renderer — a lane reading
+        // 0.00ms says the renderer did nothing, which is a different claim.
+        value={
+          summary?.renderCostMs != null ? `${summary.renderCostMs.toFixed(2)}ms` : summary ? 'n/a' : '0.00ms'
+        }
+        strong
+      />
     </LaneRow>
   );
 }
