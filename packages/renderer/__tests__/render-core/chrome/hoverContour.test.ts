@@ -6,6 +6,11 @@ import {
   HOVER_CONTOUR_MAX_VERTICES,
   hoverContourVertices,
 } from '../../../src/render-core/chrome/hoverContour';
+import { CHROME_HOVER_VERTEX_RECORD_SIZE } from '../../../src/render-core/generated/deltaLayoutV2';
+import {
+  measureChrome,
+  type FlatChromeState,
+} from '../../../src/render-core/chrome/encodeChrome';
 
 function pathNode(subPaths: SubPath[], width = 100, height = 100): BaseNode {
   return createTestNode('path', {
@@ -71,6 +76,51 @@ describe('hoverContourVertices', () => {
     expect(hoverContourVertices(large, IDENTITY_AFFINE)).toHaveLength(
       HOVER_CONTOUR_MAX_VERTICES,
     );
+  });
+
+  /**
+   * What a hover COSTS is bounded, and by a number rather than by a hope. The
+   * outline is re-encoded whenever the pointer moves onto something new, so the
+   * ceiling on its vertices is also the ceiling on the bytes that move — and
+   * this reads it off the wire's own record size rather than restating it.
+   */
+  it('bounds what one hover can cost, in bytes off the wire', () => {
+    const huge = pathNode([ring(HOVER_CONTOUR_MAX_VERTICES + 1)], 80, 60);
+    const worst = pathNode([ring(HOVER_CONTOUR_MAX_VERTICES)], 80, 60);
+    const budget =
+      HOVER_CONTOUR_MAX_VERTICES * CHROME_HOVER_VERTEX_RECORD_SIZE;
+    const empty: FlatChromeState = {
+      selection: [],
+      snapLines: [],
+      marquee: null,
+      hover: null,
+      labels: [],
+      cursors: [],
+      cornerHandles: [],
+      pathVertices: [],
+      measureLines: [],
+      remoteSelections: [],
+      penGuides: [],
+      layoutGrids: [],
+      componentSetOutlines: [],
+      selectionColor: 0,
+      componentSelectionColor: 0,
+      theme: 'light',
+    };
+    const cost = (node: BaseNode): number =>
+      measureChrome({
+        ...empty,
+        hover: {
+          contour: hoverContourVertices(node, IDENTITY_AFFINE)!,
+          usesComponentAccent: false,
+        },
+      }) - measureChrome(empty);
+
+    // 114 KiB is the worst a hover can put on the wire…
+    expect(budget).toBe(114688);
+    expect(cost(worst)).toBe(budget);
+    // …and a path past the ceiling costs a box, not more.
+    expect(cost(huge)).toBe(4 * CHROME_HOVER_VERTEX_RECORD_SIZE);
   });
 
   it('answers null when the geometry cannot be measured', () => {

@@ -19,8 +19,6 @@ import {
   type WorldPoint,
 } from './contourGeometry';
 
-export type { WorldPoint };
-
 /** One vertex's world geometry: anchor + the two optional handle endpoints. */
 export interface PathEditVertexWorld {
   anchor: WorldPoint;
