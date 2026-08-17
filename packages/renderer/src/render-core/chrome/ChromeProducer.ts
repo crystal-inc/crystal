@@ -55,7 +55,10 @@ import {
   effectiveSceneGraph,
 } from '../../rendering/helpers/effectiveSceneGraph';
 import { presenceSceneGraph } from '../../rendering/helpers/presenceSceneGraph';
-import { CREATION_SELECTION_VISIBILITY } from '../../selection/selectionAffordances';
+import {
+  CREATION_SELECTION_VISIBILITY,
+  MOVE_SELECTION_VISIBILITY,
+} from '../../selection/selectionAffordances';
 
 /** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
 interface MarqueeSource {
@@ -270,6 +273,28 @@ export class ChromeProducer {
         local.kind === 'rotate' ||
         local.kind === 'scale');
     const creationActive = local?.kind === 'creation';
+    /**
+     * A MOVE gets out of its own way: for as long as one runs, the chrome that
+     * describes the element being carried is not drawn — the selection frame,
+     * its handles, the corner knobs, the size badge and the hover outline. All
+     * of it says what is being held, which is under the pointer where the user
+     * can already see it; hiding it leaves the screen to say the thing the user
+     * is actually watching for, which is where the element will land.
+     *
+     * So the destination chrome is untouched by this: the snap guides, the
+     * measurements between elements, and the drop-target highlight (which
+     * `collectSelectionChrome` emits from `dropTargetFrameId`, outside the
+     * visibility profile) all keep drawing exactly as they did.
+     *
+     * A resize, a rotate or a scale is NOT a move and keeps everything, because
+     * each is performed by grabbing one of these very handles.
+     *
+     * It is read from presence every frame rather than latched, so both endings
+     * of a move restore the chrome by the same route: committed or cancelled,
+     * the gesture releases its presence (`NodeLiveEditSession.release`) and the
+     * next frame simply finds nothing in flight.
+     */
+    const moveActive = local?.kind === 'drag';
     const sceneRead = {
       pageId: ctx.state.getActivePageId(),
       graph: resolvedGraph,
@@ -295,9 +320,11 @@ export class ChromeProducer {
             hoveredId,
             targetContexts,
             resolvedNodeTargets,
-            visibility: creationActive
-              ? CREATION_SELECTION_VISIBILITY
-              : undefined,
+            visibility: moveActive
+              ? MOVE_SELECTION_VISIBILITY
+              : creationActive
+                ? CREATION_SELECTION_VISIBILITY
+                : undefined,
           })
         : null;
     const resolvedSelectionTargets = resolvedTargets.filter(
@@ -307,12 +334,19 @@ export class ChromeProducer {
         readonly target: { readonly kind: 'instance-layer' };
       } => resolved.target.kind === 'instance-layer',
     );
-    const resolvedSelections = resolvedSelectionTargets.map((resolved) =>
-      resolvedTargetSelectionChrome(
-        resolved,
-        sceneSelection.primaryKey === sceneTargetKey(resolved.target),
-      ),
-    );
+    // A layer selected inside an instance reaches the selection frame through
+    // this second collector, which takes no visibility profile. It obeys the
+    // move rule anyway: an instance whose frame stayed put while a plain
+    // rectangle's went away would be two products either side of a boundary the
+    // user cannot see.
+    const resolvedSelections = moveActive
+      ? []
+      : resolvedSelectionTargets.map((resolved) =>
+          resolvedTargetSelectionChrome(
+            resolved,
+            sceneSelection.primaryKey === sceneTargetKey(resolved.target),
+          ),
+        );
     const selection =
       concreteSelection !== null || resolvedSelections.length > 0
         ? {
@@ -351,8 +385,9 @@ export class ChromeProducer {
       resolvedHover !== undefined &&
       (resolvedHover.target.kind === 'instance-layer' ||
         resolvedHover.rootInstance !== undefined);
-    const hover =
-      resolvedHoverUsesComponentGeometry && activeTool === 'move'
+    const hover = moveActive
+      ? null
+      : resolvedHoverUsesComponentGeometry && activeTool === 'move'
         ? resolvedTargetHoverChrome(resolvedHover)
         : collectHoverChrome({
             hoveredId,
@@ -368,7 +403,12 @@ export class ChromeProducer {
         resolvedTargets[0]!.rootInstance !== undefined)
         ? resolvedTargets[0]!
         : undefined;
-    const cornerHandle = creationActive
+    // Drag creation and a move both take the corner knobs away outright. A
+    // resize / rotate / scale takes them away too, but through `transformActive`
+    // in the chain below — which the concrete collector reads for itself, so the
+    // two gates cannot be merged into one without changing what it is told.
+    const gestureHidesCornerHandles = creationActive || moveActive;
+    const cornerHandle = gestureHidesCornerHandles
       ? null
       : !transformActive &&
           sceneSelection.targets.size === 1 &&
