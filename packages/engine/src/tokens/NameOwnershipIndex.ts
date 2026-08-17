@@ -581,6 +581,14 @@ function compareConflicts(
         TokenNameConflictState,
         { kind: 'ThemeNameConflict' }
       >;
+      // Scope id first, then the human-visible name — the same shape as
+      // `TokenNameConflict` above, which orders by `setId` then `path`.
+      //
+      // A Theme names its Group by ID, so ordering by the Group's NAME would
+      // mean denormalizing that name onto the conflict record. These records
+      // are rebuilt from THEME changes; renaming a Group does not rebuild
+      // them, so the copy would go stale and the list would sort by a name no
+      // longer on screen. Sorting by the stable id keeps the order defined.
       return (
         compareCodeUnits(left.groupId, narrowed.groupId) || compareCodeUnits(left.name, narrowed.name)
       );
