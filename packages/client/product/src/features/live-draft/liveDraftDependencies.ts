@@ -53,9 +53,9 @@ function buildLiveDraftDependencies(): LiveDraftDependenciesV1 {
 let shared: LiveDraftDependenciesV1 | null = null;
 
 /**
- * Memoised because `createDraftGateway()` builds an oRPC client, and the composer's default prop is
- * evaluated on every render. Everything else in the bag is a stable module reference, so one shared
- * instance is also the honest shape: two composers would be two views of one product wiring.
+ * Memoised because `createDraftGateway()` builds an oRPC client and this is called from a render.
+ * Everything else in the bag is a stable module reference, so one shared instance is also the
+ * honest shape: two callers would be two views of one product wiring.
  */
 export function liveDraftDependencies(): LiveDraftDependenciesV1 {
   return (shared ??= buildLiveDraftDependencies());

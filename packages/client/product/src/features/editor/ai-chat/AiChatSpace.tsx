@@ -1,20 +1,39 @@
 import { useRef, useState } from 'react';
 import type { AiTask } from '@/features/editor/templates/primary/WorkSpaceContext';
 import { AiChatInput } from '@/features/editor/ui/ai';
+import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
 import { AiChatTranscript } from './AiChatTranscript';
 
 export interface AiChatSpaceProps {
   task: AiTask;
   onSendMessage(content: string): void;
+  /**
+   * The live draft, when this build can run one. Absent means the panel is chat only — the draft
+   * route answers 403 outside development, so a production surface that offered generation would be
+   * promising something that cannot happen.
+   *
+   * Passed in rather than started here: the run must outlive both this component (which is keyed by
+   * task id, so switching tasks remounts it) and the panel being closed. A draft projects onto the
+   * CANVAS, so it has to keep going while the user looks at their document.
+   */
+  readonly draft?: Readonly<{
+    state: LiveDraftStateV1;
+    start(prompt: string): void;
+    cancel(): void;
+  }>;
 }
 
-export function AiChatSpace({ task, onSendMessage }: AiChatSpaceProps) {
-  const [draft, setDraft] = useState('');
+export function AiChatSpace({ task, onSendMessage, draft }: AiChatSpaceProps) {
+  const [value, setValue] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const handleSubmit = (content: string) => {
     onSendMessage(content);
-    setDraft('');
+    // The transcript records what was asked; the draft is what acts on it. Both, because a prompt
+    // that vanished from the conversation the moment it started working would leave the panel with
+    // no record of the request.
+    draft?.start(content);
+    setValue('');
     requestAnimationFrame(() => {
       bottomRef.current?.scrollIntoView?.({ block: 'end' });
     });
@@ -24,10 +43,19 @@ export function AiChatSpace({ task, onSendMessage }: AiChatSpaceProps) {
     <div className='flex h-full min-h-0 flex-col bg-app-surface'>
       <AiChatTranscript messages={task.messages} endRef={bottomRef} />
       <div className='shrink-0 px-3 pb-3 pt-2'>
+        {/* `import.meta.env.DEV` and not the prop alone: a runtime prop keeps the
+            reference live, so the status UI would ship to production even though it
+            could never render. As a build-time constant the branch is unreachable
+            and Rollup drops the component. */}
+        {import.meta.env.DEV && draft ? (
+          <div className='pb-2'>
+            <LiveDraftStatus state={draft.state} onCancel={draft.cancel} />
+          </div>
+        ) : null}
         <AiChatInput
           id='editor-ai-chat-composer'
-          value={draft}
-          onValueChange={setDraft}
+          value={value}
+          onValueChange={setValue}
           onSubmit={handleSubmit}
           autoFocus
         />
