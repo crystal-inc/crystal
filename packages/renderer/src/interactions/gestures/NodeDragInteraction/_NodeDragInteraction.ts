@@ -78,6 +78,10 @@ import {
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeComponentOverride } from '../../../core/PresenceProvider';
 import { effectiveSceneGraph } from '../../../rendering/helpers/effectiveSceneGraph';
+import {
+  liveGestureCandidates,
+  presenceSceneGraph,
+} from '../../../rendering/helpers/presenceSceneGraph';
 import type { CanvasInteraction } from '../../CanvasInteraction';
 import { NodeLiveEditSession } from '../../NodeLiveEditSession';
 import { FrameEnterDwell } from './FrameEnterDwell';
@@ -204,12 +208,18 @@ export class NodeDragInteraction implements CanvasInteraction {
     if (activeTool !== 'move') return false;
 
     const state = this.context.state;
-    const graph = state.getGraph();
+    const presence = this.context.presence.getLocalPresence();
+    const graph = presenceSceneGraph(
+      state.getGraph(),
+      this.context.worldTransformCache,
+      presence,
+    );
 
     const viewport = this.context.state.getViewport();
     // Body grab resolver: a selected slice is grabbable from its interior and
     // every element is grabbable from within GRAB_HIT_PADDING of the shape it
-    // draws.
+    // draws — of the shape as DRAWN, so a press agrees with the hover outline
+    // it was aiming at.
     const selectedIds = selectedNodeIds(state.getSelection());
     const rawHitId = hitTestGrab(
       graph,
@@ -221,6 +231,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       // offered the same block a click is — otherwise a resized source makes the
       // element selectable in one place and draggable in another.
       instanceEffectiveHitBox(this.resolvedSceneRead()),
+      liveGestureCandidates(graph, presence),
     );
     if (!rawHitId) return false;
 
@@ -256,13 +267,22 @@ export class NodeDragInteraction implements CanvasInteraction {
     return true;
   }
 
-  /** The scene as every resolver here reads it — previews merged in. */
+  /**
+   * The scene as every resolver here reads it — previews merged in, and the
+   * local gesture's in-flight values on top, so a press resolves against what
+   * is DRAWN rather than what was last committed. Identical to the committed
+   * read whenever nothing is in flight, which is every ordinary press.
+   */
   private resolvedSceneRead() {
     return {
       pageId: this.context.state.getActivePageId(),
-      graph: effectiveSceneGraph(
-        this.context.state.getGraph(),
-        this.context.localScene,
+      graph: presenceSceneGraph(
+        effectiveSceneGraph(
+          this.context.state.getGraph(),
+          this.context.localScene,
+        ),
+        this.context.worldTransformCache,
+        this.context.presence.getLocalPresence(),
       ),
       components: this.context.state.getComponentIndex(),
     };

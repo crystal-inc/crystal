@@ -11,11 +11,18 @@ import { createNode } from '@repo/engine/nodes';
 import {
   nodeWorldAffine,
   SpatialIndex,
+  WorldTransformCache,
   type ViewportState,
 } from '@repo/engine/geometry';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import { hitTestGrab } from '../../src/interactions/helpers/hitTestGrab';
 import { hoverContourVertices } from '../../src/render-core/chrome/hoverContour';
+import { collectHoverChrome } from '../../src/render-core/chrome/collectHoverChrome';
+import {
+  liveGestureCandidates,
+  presenceSceneGraph,
+} from '../../src/rendering/helpers/presenceSceneGraph';
+import type { GesturePresence } from '../../src/core/PresenceProvider';
 import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../src/config';
 
 function setup() {
@@ -252,6 +259,19 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
 });
 
 describe('hitTestGrab — a node that draws no contour keeps its box', () => {
+  /**
+   * The four world corners a 200 × 40 block at (100, 100) turned 45° is drawn
+   * with. Worked out from the placement by hand rather than read back out of
+   * the renderer, so the tests below pin a fixed answer instead of whatever the
+   * code currently computes.
+   */
+  const drawnCorners = [
+    [143.4314575050762, 35.14718625761429],
+    [284.8528137423857, 176.5685424949238],
+    [256.5685424949238, 204.8528137423857],
+    [115.14718625761429, 63.4314575050762],
+  ] as const;
+
   it('gives a text block the same allowance, measured the same way', () => {
     // Text has no contour of its own: its BOX is its shape, gaps between the
     // letters included. The allowance around it is the one distance everything
@@ -275,23 +295,12 @@ describe('hitTestGrab — a node that draws no contour keeps its box', () => {
   });
 
   /**
-   * …and the box is the one it is DRAWN in. A 200 × 40 block at (100, 100)
-   * turned 45° is a diamond with these corners; the upright rectangle
-   * (100, 100)–(300, 140) that its origin and size describe is somewhere else
-   * and almost entirely empty.
-   *
-   * The corners are worked out from the placement by hand rather than read back
-   * out of the renderer, so this pins the outline against a fixed answer instead
-   * of against whatever the code currently computes.
+   * …and the box is the one it is DRAWN in. That 200 × 40 block turned 45° is a
+   * diamond with the corners above; the upright rectangle (100, 100)–(300, 140)
+   * that its origin and size describe is somewhere else and almost entirely
+   * empty.
    */
   it('grabs a turned block on the block, and outlines the same block on hover', () => {
-    const drawnCorners = [
-      [143.4314575050762, 35.14718625761429],
-      [284.8528137423857, 176.5685424949238],
-      [256.5685424949238, 204.8528137423857],
-      [115.14718625761429, 63.4314575050762],
-    ] as const;
-
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('text', {
@@ -321,6 +330,86 @@ describe('hitTestGrab — a node that draws no contour keeps its box', () => {
     expect(hitTestGrab(graph, { x: 200, y: 120 }, vp1, spatialIndex, none)).toBe('t');
     expect(hitTestGrab(graph, { x: 299, y: 101 }, vp1, spatialIndex, none)).toBeNull();
     expect(hitTestGrab(graph, { x: 110, y: 105 }, vp1, spatialIndex, none)).toBeNull();
+  });
+
+  /**
+   * …and it stays the same block while a gesture is HOLDING it somewhere else.
+   *
+   * The outline has always been drawn from the live gesture and the grab used to
+   * be measured against the committed document, so the two agreed only inside
+   * the element's pre-gesture footprint. Both now read the scene as drawn, so
+   * the block the outline traces is the block the pointer takes — and the
+   * committed footprint, where nothing is painted any more, takes nothing.
+   *
+   * The corners are the SAME diamond as above, carried 400 to the right: a drag
+   * is a translation, so it moves each of them by exactly that and no more.
+   */
+  it('grabs the block where a live drag is holding it, and outlines it there', () => {
+    const heldCorners = [
+      [543.4314575050762, 35.14718625761429],
+      [684.8528137423857, 176.5685424949238],
+      [656.5685424949238, 204.8528137423857],
+      [515.14718625761429, 63.4314575050762],
+    ] as const;
+
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('text', {
+        transform: { x: 100, y: 100, width: 200, height: 40, rotation: 45 },
+      }),
+      id: 't',
+    });
+    const spatialIndex = new SpatialIndex();
+    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+
+    const presence: GesturePresence = {
+      gestureId: 'g',
+      kind: 'drag',
+      nodeIds: ['t'],
+      // Drag transport: x/y are true WORLD positions.
+      overrides: new Map([
+        [
+          't',
+          {
+            transform: {
+              ...graph.getNode('t')!.components.transform,
+              x: 500,
+              y: 100,
+            },
+          },
+        ],
+      ]),
+    };
+    const wtc = new WorldTransformCache();
+
+    // What hover traces — the production collector, not a re-derivation of it.
+    const outline = collectHoverChrome({
+      hoveredId: 't',
+      tool: 'move',
+      graph,
+      presence: { getLocalPresence: () => presence } as never,
+      worldTransformCache: wtc,
+    });
+    expect(outline).not.toBeNull();
+    for (const [index, [x, y]] of heldCorners.entries()) {
+      expect(outline!.contour[index]!.ax).toBeCloseTo(x, 6);
+      expect(outline!.contour[index]!.ay).toBeCloseTo(y, 6);
+    }
+
+    // What a click takes: the very same corners.
+    const live = presenceSceneGraph(graph, wtc, presence);
+    const moved = liveGestureCandidates(live, presence);
+    for (const [x, y] of heldCorners) {
+      expect(
+        hitTestGrab(live, { x, y }, vp1, spatialIndex, none, undefined, moved),
+      ).toBe('t');
+    }
+    // And the place it was committed, where nothing is drawn any more.
+    for (const [x, y] of drawnCorners) {
+      expect(
+        hitTestGrab(live, { x, y }, vp1, spatialIndex, none, undefined, moved),
+      ).toBeNull();
+    }
   });
 });
 

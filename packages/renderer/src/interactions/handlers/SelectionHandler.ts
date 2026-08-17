@@ -1,6 +1,7 @@
 import {
   screenDistanceToWorld,
   screenToWorld,
+  type Bounds,
   type Point,
 } from '@repo/engine/geometry';
 import {
@@ -10,6 +11,7 @@ import {
   sceneTargetKey,
   type ResolvedInstanceTree,
   type ResolvedSceneTarget,
+  type SceneGraphLike,
   type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
@@ -54,6 +56,10 @@ import {
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import {
+  liveGestureCandidates,
+  presenceSceneGraph,
+} from '../../rendering/helpers/presenceSceneGraph';
 
 /**
  * What a press inside the selection box owes its release.
@@ -158,12 +164,48 @@ export class SelectionHandler extends BaseInputHandler {
    */
   private pendingGuardedEntry: SceneTarget | null = null;
 
+  /**
+   * The scene as it is currently DRAWN — the committed graph with the local
+   * gesture's in-flight values merged in — together with the search that finds
+   * the nodes the gesture has carried away from where the spatial index files
+   * them.
+   *
+   * Every pointing question this handler asks goes through here, so what the
+   * pointer is over and what the canvas outlines are one picture rather than
+   * two. Without the merge the hit test answers about where a dragged element
+   * WAS, while the outline is drawn where it IS, and the two agree only until
+   * the pointer leaves the element's pre-gesture footprint.
+   *
+   * The two come back together from ONE reading of presence, because a graph
+   * projected from one gesture frame and a candidate set built from another
+   * would be two pictures again in miniature.
+   *
+   * With nothing in flight the graph IS the committed graph and the search is
+   * absent, so pointing costs and answers exactly what it did before.
+   */
+  private drawnScene(): {
+    graph: SceneGraphLike;
+    unindexed: ((rect: Bounds) => readonly string[]) | undefined;
+  } {
+    const presence = this.context.presence.getLocalPresence();
+    const graph = presenceSceneGraph(
+      this.context.state.getGraph(),
+      this.context.worldTransformCache,
+      presence,
+    );
+    return { graph, unindexed: liveGestureCandidates(graph, presence) };
+  }
+
   private resolvedSceneRead() {
     return {
       pageId: this.context.state.getActivePageId(),
-      graph: effectiveSceneGraph(
-        this.context.state.getGraph(),
-        this.context.localScene,
+      graph: presenceSceneGraph(
+        effectiveSceneGraph(
+          this.context.state.getGraph(),
+          this.context.localScene,
+        ),
+        this.context.worldTransformCache,
+        this.context.presence.getLocalPresence(),
       ),
       components: this.context.state.getComponentIndex(),
     };
@@ -277,7 +319,9 @@ export class SelectionHandler extends BaseInputHandler {
     //    grabbable from within GRAB_HIT_PADDING of the shape it draws; the
     //    current selection is passed so an already-selected slice is grabbable
     //    from its interior instead of falling through to the node underneath.
-    const graph = this.context.state.getGraph();
+    //    Asked of the scene as DRAWN, so a press lands on what the user can see
+    //    even while a gesture holds an element away from its committed place.
+    const { graph, unindexed } = this.drawnScene();
     const selectedIds = selectedNodeIds(this.context.state.getSelection());
     const rawHitId = hitTestGrab(
       graph,
@@ -286,6 +330,7 @@ export class SelectionHandler extends BaseInputHandler {
       this.context.spatialIndex,
       selectedIds,
       this.instanceEffectiveBox(),
+      unindexed,
     );
 
     // 3. Label hit short-circuits drill: clicking a container's name label
@@ -650,7 +695,10 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
-    const graph = state.getGraph();
+    // The scene as DRAWN — see `drawnScene`. Hover is the reason it exists: the
+    // outline is built from the live gesture, so the question of what is under
+    // the pointer has to be asked of the same picture.
+    const { graph, unindexed } = this.drawnScene();
 
     // 1. Label hit (screen-space) — priority over body hit. Lets the user grab
     //    a parent frame / section by its name even when hovering over a child.
@@ -682,6 +730,7 @@ export class SelectionHandler extends BaseInputHandler {
       this.context.spatialIndex,
       selectedIds,
       this.instanceEffectiveBox(),
+      unindexed,
     );
     const ordinaryId = rawId
       ? findClickTarget(graph, rawId, selectedIds)
