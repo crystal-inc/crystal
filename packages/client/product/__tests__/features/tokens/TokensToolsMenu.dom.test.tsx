@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
 import { renderTokensPanel } from './_tokensPanelHarness';
 import { addTestSet } from '../../_tokenTestUtils';
 
@@ -58,6 +59,7 @@ describe('Tokens panel — tools menu', () => {
 
   afterEach(() => {
     cleanup();
+    clearAllToasts();
     vi.restoreAllMocks();
     vi.mocked(saveFile).mockReset();
   });
@@ -137,5 +139,34 @@ describe('Tokens panel — tools menu', () => {
     );
 
     await waitFor(() => expect(doc.tokenStore.getSetOrder()).toEqual(['imported']));
+  });
+
+  /**
+   * A rejected import reports through the editor's own notification channel,
+   * like every other failed action here — not through `alert()`, which blocks
+   * the tab, cannot be styled or dismissed with the rest of the UI, and is the
+   * one failure surface the product does not otherwise use.
+   */
+  it('reports a rejected import as a toast, leaving the store alone', async () => {
+    const alerted = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    const { user, container, doc } = await openToolsMenu();
+
+    await user.click(menuItem('Import'));
+
+    const picker = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!picker) throw new Error('The panel renders no file picker for Import');
+    await userEvent.upload(
+      picker,
+      new File(['{ not json'], 'broken.json', { type: 'application/json' }),
+    );
+
+    await waitFor(() => {
+      const [toast] = getToastsSnapshot();
+      expect(toast?.error).toBe(true);
+      expect(toast?.message).toContain('broken.json');
+    });
+    expect(alerted).not.toHaveBeenCalled();
+    // The rejection left the seeded Set exactly where it was.
+    expect(doc.tokenStore.getSetOrder()).toEqual(['core']);
   });
 });

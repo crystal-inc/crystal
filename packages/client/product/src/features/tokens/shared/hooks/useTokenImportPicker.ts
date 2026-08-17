@@ -1,4 +1,5 @@
 import { useCallback, useRef, type ChangeEvent, type Ref } from 'react';
+import { notify } from '@repo/ui-kit/feedback/notify';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { importTokens } from '../operations/importExport';
 
@@ -51,7 +52,10 @@ export function useTokenImportPicker(): TokenImportPicker {
       if (!file) return;
 
       void importTokens(doc, file).then((result) => {
-        if (!result.ok) alert(result.error);
+        // The editor's own notification channel, like every other failed
+        // action here — `alert()` blocks the tab and is the one failure
+        // surface the product does not otherwise use.
+        if (!result.ok) notify(result.error, { error: true });
       });
     },
     [doc],
