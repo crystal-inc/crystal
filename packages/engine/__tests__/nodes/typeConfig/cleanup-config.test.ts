@@ -63,6 +63,7 @@ describe('text typeConfig overrides', () => {
       drag: {
         geometry: 'bounds',
         autoResize: 'fixed',
+        captureContainedSiblings: false,
       },
     });
   });

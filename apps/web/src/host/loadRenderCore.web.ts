@@ -87,6 +87,8 @@ export interface RenderCoreModule {
     w: number,
     h: number,
     rotation: number,
+    skew: number,
+    flipHorizontal: number,
   ) => void;
   _set_modifier_corner: (
     id: number,
@@ -102,7 +104,13 @@ export interface RenderCoreModule {
   // Off-thread-decode twin (the perf fix): raw RGBA8888 pixels (w·h·4 bytes,
   // UNPREMULTIPLIED, row-major) decoded in TS off the render thread — render-core
   // wraps them with NO `from_encoded` decode (`decodeUs` ≈ 0). Same channel id space.
-  _register_asset_rgba: (id: number, ptr: number, len: number, w: number, h: number) => void;
+  _register_asset_rgba: (
+    id: number,
+    ptr: number,
+    len: number,
+    w: number,
+    h: number,
+  ) => void;
   _unregister_asset: (id: number) => void;
   // Font channel — TTF bytes cross here, not in the scene
   // delta (the serializer emits only the per-span `fontId`). The core keys the
@@ -111,7 +119,8 @@ export interface RenderCoreModule {
   // push used the serializer's fontId for that `(family, weight, italic)` tuple.
   // `style`: 0 = normal, 1 = italic. `flags` bit 0 = fallback, bit 1 = emoji.
   _register_font: (
-    id: number,
+    familyId: number,
+    faceId: number,
     ptr: number,
     len: number,
     weight: number,
@@ -152,15 +161,28 @@ export interface RenderCoreModule {
   _text_layout_snapshot_len: (id: number) => number;
   _text_extents: (id: number) => number;
   _measure_label: (ptr: number, len: number, fontSize: number) => number;
-  // Offscreen raster-export channel. `_export_node` renders
-  // node `id`'s subtree at `scale`× its world visual bounds, encodes it
-  // (`format` 0 = PNG, 1 = JPEG @ `quality`), stashes the bytes in a static
-  // buffer, and returns its pointer; `_export_node_len` reports that buffer's
-  // length (call AFTER — the same order contract as `_sample_pixels` / the text
-  // snapshots). A zero pointer / zero length signals "no export" (unknown id /
-  // non-positive scale / over-cap size).
-  _export_node: (id: number, scale: number, format: number, quality: number, contentsOnly: number) => number;
-  _export_node_len: () => number;
+  // Addressed, resumable raster-export channel.
+  _export_node: (
+    id: number,
+    scale: number,
+    format: number,
+    quality: number,
+    contentsOnly: number,
+  ) => number;
+  _export_region: (
+    viewportX: number,
+    viewportY: number,
+    scale: number,
+    width: number,
+    height: number,
+    dpr: number,
+    background: number,
+  ) => number;
+  _export_step: () => number;
+  _export_status: (id: number) => number;
+  _export_cancel: (id: number) => void;
+  _export_take: (id: number) => number;
+  _export_take_len: () => number;
   // Vector PDF export (`export_node_pdf`). Emits node `id`'s subtree as
   // a resolution-independent PDF via krilla (no scale/format/quality), stashes the
   // bytes in a static buffer, and returns its pointer; `_export_node_pdf_len`
@@ -168,12 +190,23 @@ export interface RenderCoreModule {
   // A zero pointer / zero length signals a hard `PdfExportError` (unknown / hidden /
   // degenerate root).
   _export_node_pdf: (id: number, contentsOnly: number) => number;
+  _export_node_pdf_begin: (id: number, contentsOnly: number) => number;
+  _export_node_pdf_job_status: (id: number) => number;
+  _export_node_pdf_take: (id: number) => number;
+  _export_node_pdf_cancel: (id: number) => void;
+  _export_node_pdf_status: () => number;
   _export_node_pdf_len: () => number;
+  _export_node_pdf_report: () => number;
+  _export_node_pdf_report_len: () => number;
   /** Embedded lowercase SHA-256 build-input identity (pointer + byte length). */
   _renderer_build_id: () => number;
   _renderer_build_id_len: () => number;
   /** Four signed LE i32s: device left, top, width, height. */
-  _node_export_geometry: (id: number, scale: number, contentsOnly: number) => number;
+  _node_export_geometry: (
+    id: number,
+    scale: number,
+    contentsOnly: number,
+  ) => number;
 }
 
 export interface NodeExportGeometry {
@@ -197,7 +230,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    * The raster-export functions export the
    * `RenderCoreCanvasEngine` builds its `ExportChannel` from (`getExportChannel`).
    * Identical to `module` (which satisfies `RenderCoreExportExports` via
-   * `_export_node` / `_export_node_len` / `HEAPU8`); exposed under the typed name
+   * `_export_node` / `_export_step` / `_export_take` / `HEAPU8`); exposed under the typed name
    * the engine's `RenderCoreHandle.rasterExport` expects.
    */
   rasterExport: RenderCoreModule;
@@ -228,9 +261,8 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   /** Set a per-node drag override (interned id, world-space translation). */
   setModifier: (internedId: number, tx: number, ty: number) => void;
   /**
-   * Set a per-node full-box override (interned id, LOCAL x/y/w/h + rotation in
-   * degrees) — the resize/rotate/scale gesture in flight. REPLACES the
-   * committed box until `cleanModifiers` drops it.
+   * Set a per-node full-box override (interned id, LOCAL box + rotation and
+   * shear in degrees + mirror bit) for the gesture in flight.
    */
   setModifierBox: (
     internedId: number,
@@ -239,6 +271,8 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
     w: number,
     h: number,
     rotation: number,
+    skew: number,
+    flipHorizontal: boolean,
   ) => void;
   /**
    * Set a per-node corner-radius override (interned id, `[tl, tr, br, bl]`) —
@@ -282,7 +316,12 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    * RGBA (`width·height·4` bytes, row-major, top-left origin); render-core wraps
    * them with NO decode (`decodeUs` ≈ 0). A re-register replaces the asset.
    */
-  registerAssetRgba: (assetId: number, rgba: Uint8Array, width: number, height: number) => void;
+  registerAssetRgba: (
+    assetId: number,
+    rgba: Uint8Array,
+    width: number,
+    height: number,
+  ) => void;
   /** Drop a registered image asset (nodes referencing it show a placeholder). */
   unregisterAsset: (assetId: number) => void;
   /**
@@ -294,9 +333,15 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    * every tile of every text node using the family (stale-fallback recovery).
    */
   registerFont: (
-    fontId: number,
+    familyId: number,
+    faceId: number,
     bytes: Uint8Array,
-    opts: { weight: number; italic: boolean; isFallback?: boolean; isEmoji?: boolean },
+    opts: {
+      weight: number;
+      italic: boolean;
+      isFallback?: boolean;
+      isEmoji?: boolean;
+    },
   ) => void;
   /** Drop a registered font face (a re-register replaces; this is API symmetry). */
   unregisterFont: (fontId: number, weight: number, italic: boolean) => void;
@@ -326,7 +371,10 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    * Returns `null` on an out-of-bounds / failed read. Used by the eyedropper for
    * color-picking from render-core.
    */
-  samplePixel: (x: number, y: number) => { r: number; g: number; b: number; a: number } | null;
+  samplePixel: (
+    x: number,
+    y: number,
+  ) => { r: number; g: number; b: number; a: number } | null;
   /**
    * Host-owned text extents read-back. Rendered `{ width, height }`
    * of a text node BY ITS INTERNED numeric id, decoded from the `_text_extents`
@@ -388,9 +436,10 @@ export async function loadRenderCore(
   canvas: HTMLCanvasElement,
   callbacks: WebRenderCoreLoadCallbacksV1 = {},
 ): Promise<LoadedRenderCore> {
-  const createModule = (
-    await import('@repo/render-core/dist/render_core.js')
-  ).default as unknown as (arg?: Record<string, unknown>) => Promise<RenderCoreModule>;
+  const createModule = (await import('@repo/render-core/dist/render_core.js'))
+    .default as unknown as (
+    arg?: Record<string, unknown>,
+  ) => Promise<RenderCoreModule>;
 
   const module = await createModule();
   const buildIdPtr = module._renderer_build_id();
@@ -426,7 +475,10 @@ export async function loadRenderCore(
     released: boolean;
   }
   const ownedContexts: OwnedContext[] = [];
-  const ownedContextByIdentity = new WeakMap<WebGL2RenderingContext, OwnedContext>();
+  const ownedContextByIdentity = new WeakMap<
+    WebGL2RenderingContext,
+    OwnedContext
+  >();
   const listenerCleanups: Array<() => void> = [];
   let disposed = false;
 
@@ -459,7 +511,9 @@ export async function loadRenderCore(
    * the first boot or `'reinit_gl'` after a context loss (the latter drops the
    * dead `RenderState` first). Throws on a missing context or non-zero init code.
    */
-  const acquireAndInit = (fn: 'init_gl' | 'reinit_gl'): WebGL2RenderingContext => {
+  const acquireAndInit = (
+    fn: 'init_gl' | 'reinit_gl',
+  ): WebGL2RenderingContext => {
     const ctx = canvas.getContext('webgl2', GL_ATTRS);
     if (!ctx) {
       throw new Error('Failed to acquire a WebGL2 context (stencil required).');
@@ -473,7 +527,9 @@ export async function loadRenderCore(
     try {
       const handle = module.GL.registerContext(ctx, { majorVersion: 2 });
       if (!Number.isFinite(handle) || handle <= 0) {
-        throw new Error(`GL.registerContext returned invalid handle ${handle}.`);
+        throw new Error(
+          `GL.registerContext returned invalid handle ${handle}.`,
+        );
       }
       module.GL.makeContextCurrent(handle);
       const rc = module.ccall(
@@ -561,7 +617,9 @@ export async function loadRenderCore(
     listener: EventListener,
   ): void => {
     target.addEventListener(type, listener, false);
-    listenerCleanups.push(() => target.removeEventListener(type, listener, false));
+    listenerCleanups.push(() =>
+      target.removeEventListener(type, listener, false),
+    );
   };
 
   try {
@@ -601,7 +659,7 @@ export async function loadRenderCore(
     },
     // The raster-export exports the engine builds its `ExportChannel` from (X2).
     // `module` satisfies `RenderCoreExportExports` structurally (`_export_node` /
-    // `_export_node_len` / `HEAPU8`) — same object, different typed name.
+    // `_export_step` / `_export_take` / `HEAPU8`) — same object, different typed name.
     rasterExport: module,
     isContextLost: () => contextLost,
     teardown,
@@ -617,9 +675,19 @@ export async function loadRenderCore(
       module._set_viewport(x, y, scale, w, h, dpr),
     resizeSurface: (width, height) => module._resize_surface(width, height),
     render: (nowMs, budgetMs) => module._render(nowMs, budgetMs),
-    setModifier: (internedId, tx, ty) => module._set_modifier(internedId, tx, ty),
-    setModifierBox: (internedId, x, y, w, h, rotation) =>
-      module._set_modifier_box(internedId, x, y, w, h, rotation),
+    setModifier: (internedId, tx, ty) =>
+      module._set_modifier(internedId, tx, ty),
+    setModifierBox: (internedId, x, y, w, h, rotation, skew, flipHorizontal) =>
+      module._set_modifier_box(
+        internedId,
+        x,
+        y,
+        w,
+        h,
+        rotation,
+        skew,
+        flipHorizontal ? 1 : 0,
+      ),
     setModifierCorner: (internedId, r0, r1, r2, r3) =>
       module._set_modifier_corner(internedId, r0, r1, r2, r3),
     cleanModifiers: () => module._clean_modifiers(),
@@ -646,7 +714,8 @@ export async function loadRenderCore(
       module._free(ptr);
     },
     unregisterAsset: (assetId) => module._unregister_asset(assetId),
-    registerFont: (fontId, bytes, opts) => pushFont(module, fontId, bytes, opts),
+    registerFont: (familyId, faceId, bytes, opts) =>
+      pushFont(module, familyId, faceId, bytes, opts),
     unregisterFont: (fontId, weight, italic) =>
       module._unregister_font(fontId, weight, italic ? 1 : 0),
     setChrome: (bytes: Uint8Array) => {
@@ -717,7 +786,9 @@ export async function loadRenderCore(
       // Copy off the live heap into a standalone Uint8ClampedArray — the static
       // wasm buffer is overwritten by the next sample_pixels, and HEAPU8.buffer
       // can detach on a later memory grow.
-      const data = new Uint8ClampedArray(module.HEAPU8.slice(ptr, ptr + expected));
+      const data = new Uint8ClampedArray(
+        module.HEAPU8.slice(ptr, ptr + expected),
+      );
       return { data, width, height };
     },
   };

@@ -8,6 +8,7 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { resolveScenePageId } from '@/features/editor/core/engine/scenePage';
+import { useAuthoredEditProjection } from './useAuthoredEditProjection';
 import { useSceneSelection } from './useSelection';
 
 /** Active scene graph behind the editor's domain-hook boundary. */
@@ -33,7 +34,7 @@ export function useResolvedSceneTargets(targets: readonly SceneTarget[]) {
     ? resolveScenePageId(doc, graph, pageId)
     : undefined;
   const targetKey = targets.map(sceneTargetKey).join('\n');
-  const resolved = useMemo(() => {
+  const canonicalTargets = useMemo(() => {
     if (!graph) return [];
     return targets.flatMap((target) => {
       if (target.kind === 'instance-layer' && !resolvedPageId) return [];
@@ -49,7 +50,8 @@ export function useResolvedSceneTargets(targets: readonly SceneTarget[]) {
     // stays stable; `targetKey` avoids depending on transient Map identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, graph, resolvedPageId, targetKey, version]);
-  return { targets: resolved, graph, pageId: resolvedPageId } as const;
+  const resolvedTargets = useAuthoredEditProjection(graph, canonicalTargets);
+  return { targets: resolvedTargets, graph, pageId: resolvedPageId } as const;
 }
 
 /** One coherent reactive snapshot of exact selected scene targets. */

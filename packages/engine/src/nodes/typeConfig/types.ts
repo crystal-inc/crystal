@@ -68,14 +68,16 @@ export interface ParentingConfig {
    *  any auto-fitting component's pad — the numeric twin of
    *  `isAutoFittingContainer`. Default: 0. */
   autoFitPadding: number;
-  /** When this node is placed in a new location — creation (draw, programmatic
-   *  insert, paste, duplicate) or move (canvas drag-end, layer-panel reparent)
-   *  — the engine sweeps its new siblings and absorbs any that pass the
+  /** When a placement path requests post-place absorption for this node —
+   *  programmatic insert, paste, duplicate, canvas drag-end, or layer-panel
+   *  reparent — the engine sweeps its new siblings and absorbs any that pass the
    *  `overlapsFrame(siblingBounds, thisBounds, DROP_OVERLAP_THRESHOLD)` check
    *  AND fit inside this node in both width and height (dropping the
    *  container onto a larger element leaves it alone — that's "placed
    *  over/under", not "dropped into").
-   *  Used by section to capture content the user drew/dropped over. */
+   *  Direct click creation is discrete and never requests absorption; direct
+   *  drag creation uses `creation.interaction.drag.captureContainedSiblings`.
+   *  Used by section to capture content on non-direct placement paths. */
   absorbsSiblingsOnPlace: boolean;
   /** Right-click "Ungroup" / Cmd+Backspace shortcut removes this node and
    *  promotes its children to the grandparent (positions preserved). True
@@ -184,6 +186,8 @@ export type DirectCreationInteraction<Type extends NodeType = NodeType> =
       };
       drag: {
         geometry: 'bounds';
+        /** Capture eligible direct siblings fully contained by the drawn box. */
+        captureContainedSiblings: boolean;
       };
     }
   | {
@@ -195,6 +199,7 @@ export type DirectCreationInteraction<Type extends NodeType = NodeType> =
       };
       drag: {
         geometry: 'endpoints';
+        captureContainedSiblings: boolean;
       };
     }
   | {
@@ -206,6 +211,7 @@ export type DirectCreationInteraction<Type extends NodeType = NodeType> =
       drag: {
         geometry: 'bounds';
         autoResize: 'fixed';
+        captureContainedSiblings: boolean;
       };
     }
   | {

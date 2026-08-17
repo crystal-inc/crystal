@@ -8,6 +8,13 @@ import type {
   NativeSessionStorageValue,
 } from "./runtimeProtocol.ts";
 
+export interface NativeRendererPixel {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+  readonly a: number;
+}
+
 export interface NativeRuntimeCommands {
   glazeGetNativeRuntimeIdentity(): Promise<NativeRuntimeIdentity>;
   glazeReloadMainWebview(): Promise<NativeRuntimeAck>;
@@ -27,6 +34,7 @@ export interface NativeRuntimeCommands {
     faults: NativeSessionStorageFaultRequest,
   ): Promise<NativeSessionStorageFaults>;
   glazeRestoreSessionStorageFaults(): Promise<NativeSessionStorageFaults>;
+  glazeSampleRendererPixel(x: number, y: number): Promise<NativeRendererPixel>;
 }
 
 export function requireNativeRuntimeCommand<

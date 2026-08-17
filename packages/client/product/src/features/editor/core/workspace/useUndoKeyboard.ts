@@ -1,8 +1,9 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import { hasMod } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { isTypingInInput } from '@/shared/utils/keyboard';
+import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
 
 /**
  * Installs Cmd/Ctrl+Z / Cmd/Ctrl+Shift+Z / Ctrl+Y global listeners that call
@@ -13,17 +14,51 @@ import { isTypingInInput } from '@/shared/utils/keyboard';
  * text editor (a contentEditable), Cmd+Z is rebound via the PM keymap
  * (text-editor/keymap.ts) so workspace undo still fires — the keymap path
  * runs before this listener and routes to the same `doc.undo.undo()`.
+ * Canvas history waits for the active interaction to settle first, so a
+ * threshold-authored creation can amend its exact history item before undo.
  */
 export function useUndoKeyboard(doc: WorkspaceDoc): void {
+  const historyPending = useRef(false);
+  const runAfterInteractionSettlement = useCallback(
+    (action: () => Promise<void>) => {
+      // Presses arriving while one is still settling are DROPPED, deliberately,
+      // and not queued. Under lag the canvas has not visibly moved yet, so
+      // someone pressing twenty times has seen nothing come back — queueing
+      // would answer with twenty steps at once, far past what they were asking
+      // to reach. One press, one step they can see, is the honest response.
+      if (historyPending.current) return;
+      const engine = getCurrentCanvasEngine();
+      if (!engine) {
+        void action().catch((error: unknown) => {
+          console.error('[product] history action failed', error);
+        });
+        return;
+      }
+
+      historyPending.current = true;
+      void engine
+        .beginReset()
+        .then(action)
+        .catch((error: unknown) => {
+          console.error('[product] history settlement failed', error);
+        })
+        .finally(() => {
+          engine.endReset();
+          historyPending.current = false;
+        });
+    },
+    [],
+  );
+
   useKeyDown(useCallback((e: KeyboardEvent) => {
     if (isTypingInInput(e.target)) return;
     if (!hasMod(e)) return;
     if (e.key === 'z' && !e.shiftKey) {
       e.preventDefault();
-      doc.undo.undo();
+      runAfterInteractionSettlement(() => doc.undo.undoAsync());
     } else if ((e.key === 'z' && e.shiftKey) || e.key === 'y') {
       e.preventDefault();
-      doc.undo.redo();
+      runAfterInteractionSettlement(() => doc.undo.redoAsync());
     }
-  }, [doc]));
+  }, [doc, runAfterInteractionSettlement]));
 }

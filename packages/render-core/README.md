@@ -110,6 +110,21 @@ The core handles all engine node kinds and the shared paint model, including:
 - glyph-run text, wrapping, lists, case, decoration, selection geometry, and layout readbacks;
 - raster node export and vector PDF export.
 
+PDF effect/instance islands are planned once from an export-owned effective
+instance projection. Bounds and island paint consume that same projection. One
+island remains capped at 4096×4096 pixels. A shared 192 MiB checked image budget
+covers the complete PDF export: regular assets and islands, effective-instance
+projection payload, vector/chunk/final-output allowance, and embedded-font
+allowance derived from positioned glyph runs and sfnt table sizes. Encoded
+dimensions are probed and reserved before pixel decode; failed decode reservations
+are refunded, and the serialized document is checked before publication. Image
+materialization is cached once per asset. Effectively hidden physical and virtual
+subtrees are pruned before their children, assets, or targets consume work. Rejected
+assets preserve artwork/report honesty through a distinct budget degradation;
+hard scene/projection limits and the byte ceiling fail atomically instead of
+returning partial bytes. The public terminal status distinguishes the byte ceiling
+from scene-work exhaustion.
+
 ## Browser host
 
 `scripts/build-wasm.sh` builds `render_core.js` and `render_core.wasm` for `wasm32-unknown-emscripten`. JavaScript creates and registers the WebGL context; Rust wraps the active context in a Ganesh surface.

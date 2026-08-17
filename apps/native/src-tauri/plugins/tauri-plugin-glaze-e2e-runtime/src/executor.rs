@@ -159,6 +159,27 @@ where
             ));
         }
 
+        self.perform_validated(request).await
+    }
+
+    pub(crate) async fn begin_held(
+        &self,
+        request: PointerProgramRequest,
+    ) -> Result<PerformSuccess, InputError> {
+        if let Err(validation) = request.validate_held() {
+            return Err(InputError::from_validation(
+                Some(request.program_id),
+                validation,
+            ));
+        }
+
+        self.perform_validated(request).await
+    }
+
+    async fn perform_validated(
+        &self,
+        request: PointerProgramRequest,
+    ) -> Result<PerformSuccess, InputError> {
         self.sink.reset_diagnostics();
         let mut state = self.state.lock().await;
         state.coordinate_space = Some(request.coordinate_space);

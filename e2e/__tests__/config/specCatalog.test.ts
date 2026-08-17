@@ -20,9 +20,13 @@ import {
 import {
   MACOS_EMBEDDED_PROFILE,
   MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
 } from "../../harness/core/runtime/automationProfile.ts";
-import { MACOS_TARGET } from "../../harness/core/runtime/target.ts";
-import { ALL_PRODUCT_SPECS } from './_expectedProductSpecs.ts';
+import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
+import {
+  ALL_PRODUCT_SPECS,
+  HELD_FRAME_CAPTURE_SPEC,
+} from "./_expectedProductSpecs.ts";
 
 test("target eligibility is independent of the automation profile", () => {
   assert.equal(
@@ -91,6 +95,41 @@ test("shape and container creation stays on the embedded macOS profile", () => {
       spec,
     );
   }
+});
+
+test("held frame capture uses the embedded pointer profile on macOS", () => {
+  assert.deepEqual(automationProfilesForSpec(HELD_FRAME_CAPTURE_SPEC), [
+    "web-chromium",
+    "macos-embedded",
+  ]);
+  assert.equal(
+    isSpecProfileEligible(
+      WEB_TARGET,
+      WEB_CHROMIUM_PROFILE,
+      HELD_FRAME_CAPTURE_SPEC,
+    ),
+    true,
+  );
+  assert.equal(
+    isSpecTargetEligible(MACOS_TARGET, HELD_FRAME_CAPTURE_SPEC),
+    true,
+  );
+  assert.equal(
+    isSpecProfileEligible(
+      MACOS_TARGET,
+      MACOS_EMBEDDED_PROFILE,
+      HELD_FRAME_CAPTURE_SPEC,
+    ),
+    true,
+  );
+  assert.equal(
+    isSpecProfileEligible(
+      MACOS_TARGET,
+      MACOS_MAC2_PROFILE,
+      HELD_FRAME_CAPTURE_SPEC,
+    ),
+    false,
+  );
 });
 
 test("requirementsForSpec combines primary and spec eligibility metadata", () => {
