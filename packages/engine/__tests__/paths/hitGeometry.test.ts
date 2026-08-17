@@ -234,6 +234,18 @@ describe('distanceToSubPaths — the measurement itself', () => {
   it('reports Infinity beyond the distance it was asked to look', () => {
     expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 4)).toBeCloseTo(3, 6);
     expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 2)).toBe(Infinity);
+    // A segment whose own BOX holds the point though the segment is nowhere
+    // near it: nothing can be skipped, so the ceiling itself is what refuses
+    // the answer rather than a number nobody asked for.
+    const diagonal = lineToSubPath([
+      [0, 0],
+      [100, 100],
+    ]);
+    expect(distanceToSubPaths([diagonal], { x: 100, y: 0 }, 'nonzero', 0, 200)).toBeCloseTo(
+      50 * Math.SQRT2,
+      6,
+    );
+    expect(distanceToSubPaths([diagonal], { x: 100, y: 0 }, 'nonzero', 0, 5)).toBe(Infinity);
     // Zero reach and no stroke: nothing outside the outline can qualify, so
     // there is nothing worth measuring.
     expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 0)).toBe(Infinity);
