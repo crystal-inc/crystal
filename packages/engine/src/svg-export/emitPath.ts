@@ -1,5 +1,6 @@
 import type { SubPath } from '../nodes/types';
 import type { CornerValues } from '@repo/shared';
+import { contourCornerRadii } from '../geometry/cornerKernel';
 import { fmt } from './format';
 
 /**
@@ -53,9 +54,15 @@ export function subPathsToPathD(subPaths: readonly SubPath[], precision = 3): st
 
 /**
  * Build a rounded-rect path `d` with independent named corner radii. Used when
- * a rect's corner radius isn't uniform (SVG `<rect rx>` can only
- * express a single radius). Each radius is clamped to half the smaller
- * dimension; a zero radius degenerates to a sharp corner (the arc is dropped).
+ * a rect's corner radius isn't uniform (SVG `<rect rx>` can only express a
+ * single radius). A zero radius degenerates to a sharp corner (the arc is
+ * dropped).
+ *
+ * The radius each corner actually gets is asked of the corner kernel, the one
+ * statement of how an edge is shared between the two corners on it. Clamping
+ * each corner here to half the smaller dimension instead would be a second
+ * reading, and the exported fill would leave the shape the canvas draws — and
+ * the border exported around it, which reads the same kernel.
  */
 export function roundedRectPathD(
   width: number,
@@ -64,12 +71,15 @@ export function roundedRectPathD(
   precision = 3,
 ): string {
   const f = (n: number) => fmt(n, precision);
-  const max = Math.min(width, height) / 2;
-  const clamp = (r: number) => Math.min(Math.max(r, 0), max);
-  const tl = clamp(radii.topLeft);
-  const tr = clamp(radii.topRight);
-  const br = clamp(radii.bottomRight);
-  const bl = clamp(radii.bottomLeft);
+  const [tl = 0, tr = 0, br = 0, bl = 0] = contourCornerRadii(
+    [
+      { x: 0, y: 0 },
+      { x: width, y: 0 },
+      { x: width, y: height },
+      { x: 0, y: height },
+    ],
+    [radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft],
+  );
 
   return [
     `M ${f(tl)} 0`,

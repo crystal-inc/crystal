@@ -112,7 +112,6 @@ export {
   roundContourCorners,
   contourCornerRadii,
   cornerSetbackDemand,
-  shareOfEdge,
   type CornerSpec,
 } from './cornerKernel';
 export {

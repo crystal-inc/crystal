@@ -285,10 +285,13 @@ function drawnCornerRadii(
  * outer contour pushes out by `o` with radii grown to `r + o`; the inner pushes
  * in by `i` with the CSS elliptical rule — at each corner the horizontal radius
  * loses the horizontally-adjacent side's inward inset and the vertical radius
- * the vertically-adjacent side's, each clamped at 0. Growing and shrinking a
- * corner that already fits the box keeps it fitting the grown or shrunk working
- * rect, so `roundedRectContour`'s own per-axis budget is a floor here rather
- * than a second reduction. A uniform weight makes all `o`/`i` equal, so the
+ * the vertically-adjacent side's, each clamped at 0. Growing a corner that fits
+ * the box keeps it fitting the grown ring, so `roundedRectContour`'s per-axis
+ * budget never reduces the outer contour. It can still bind on the INNER one:
+ * the clamp at 0 means a corner asking nothing buys no headroom for the inset
+ * taken off its side, so a neighbour that filled its edge can end up asking
+ * more than the shrunken ring is long, and the budget is what holds it inside.
+ * A uniform weight makes all `o`/`i` equal, so the
  * pair collapses to a plain rounded ring identical to a scalar stroke. A
  * zero-width side leaves outer and inner coincident there (no border on that
  * edge); an all-zero weight paints nothing and returns `[]`.

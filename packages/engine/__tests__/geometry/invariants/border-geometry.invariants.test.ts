@@ -29,9 +29,8 @@ import {
   hasProperSelfIntersection,
   pointsFinite,
   handlesFinite,
-  cornerReaches,
-  sameLength,
 } from './_borderArbitraries';
+import { cornerReaches, sameLength } from '../_borderReadback';
 
 describe('borderRegion invariants', () => {
   it.prop([arbBorderCase])(
