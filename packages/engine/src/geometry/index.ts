@@ -102,6 +102,7 @@ export {
 export {
   roundedRectContour,
   borderRegion,
+  drawnCornerRadii,
   strokeOutwardExtents,
   type PerCornerEllipse,
   type CornerRadii,

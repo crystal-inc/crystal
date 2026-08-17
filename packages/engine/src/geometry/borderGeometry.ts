@@ -69,6 +69,14 @@ function askedReach(value: number): number {
  * drawn with. The division is decided on the WORKING rectangle, after the
  * insets, because that is the rectangle these corners actually sit on.
  *
+ * Each axis is budgeted on its own edge, with none of the kernel's
+ * min-of-two-shares coupling, because the `(rx, ry)` this receives are already
+ * two independent reaches. A caller holding a ROUND corner — one radius, which
+ * has to fit both edges — must reduce it with {@link drawnCornerRadii} FIRST,
+ * or a box far wider than it is tall will hand back an ellipse stretched along
+ * the long edge where the fill draws a circle cut by the short one. That is
+ * what `borderRegion` does before it grows or shrinks anything.
+ *
  * A corner whose clamped `rx` and `ry` are BOTH `0` collapses to a single sharp
  * `straight` vertex; otherwise it emits its two edge-tangent vertices
  * (`asymmetric`), connected to the neighbors by straight segments. The contour
@@ -244,19 +252,20 @@ export function strokeOutwardExtents(
 }
 
 /**
- * The corner each of `box`'s four corners is actually DRAWN with — the author's
+ * The corner each of a box's four corners is actually DRAWN with — the author's
  * radii reduced to what the box affords, asked of the corner kernel rather than
  * worked out here.
  *
- * The border has to start here rather than from the raw request, because a
- * round corner's single radius is bounded by BOTH edges it sits on and only the
- * kernel, holding the whole ring, can see that: on a box far wider than it is
- * tall, a corner asking more than the short edge allows is a circle cut by that
- * edge, not an ellipse stretched along the long one. Growing and shrinking THIS
- * corner per side is then what makes the border trace the corner its own fill
- * is drawn with.
+ * Every reader that has a rectangle and its requested radii, and needs to know
+ * what the shape ACTUALLY has, starts here: the border ring below, and the SVG
+ * exporter's two rounded-rect writers. A round corner's single radius is
+ * bounded by BOTH edges it sits on and only the kernel, holding the whole ring,
+ * can see that — on a box far wider than it is tall, a corner asking more than
+ * the short edge allows is a circle cut by that edge, not an ellipse stretched
+ * along the long one. Reducing here once is what keeps every one of those
+ * readers drawing the same corner.
  */
-function drawnCornerRadii(
+export function drawnCornerRadii(
   box: { width: number; height: number },
   radii: RectCornerRadii,
 ): RectCornerRadii {

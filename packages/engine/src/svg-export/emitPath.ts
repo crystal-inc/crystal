@@ -1,6 +1,6 @@
 import type { SubPath } from '../nodes/types';
 import type { CornerValues } from '@repo/shared';
-import { contourCornerRadii } from '../geometry/cornerKernel';
+import { drawnCornerRadii } from '../geometry/borderGeometry';
 import { fmt } from './format';
 
 /**
@@ -58,11 +58,10 @@ export function subPathsToPathD(subPaths: readonly SubPath[], precision = 3): st
  * single radius). A zero radius degenerates to a sharp corner (the arc is
  * dropped).
  *
- * The radius each corner actually gets is asked of the corner kernel, the one
- * statement of how an edge is shared between the two corners on it. Clamping
- * each corner here to half the smaller dimension instead would be a second
- * reading, and the exported fill would leave the shape the canvas draws — and
- * the border exported around it, which reads the same kernel.
+ * The radius each corner actually gets comes from `drawnCornerRadii`, the same
+ * reduction the canvas fill and the exported border read. Clamping each corner
+ * here to half the smaller dimension instead would be a second reading, and the
+ * exported fill would leave the shape the canvas draws.
  */
 export function roundedRectPathD(
   width: number,
@@ -71,15 +70,12 @@ export function roundedRectPathD(
   precision = 3,
 ): string {
   const f = (n: number) => fmt(n, precision);
-  const [tl = 0, tr = 0, br = 0, bl = 0] = contourCornerRadii(
-    [
-      { x: 0, y: 0 },
-      { x: width, y: 0 },
-      { x: width, y: height },
-      { x: 0, y: height },
-    ],
-    [radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft],
-  );
+  const {
+    topLeft: tl,
+    topRight: tr,
+    bottomRight: br,
+    bottomLeft: bl,
+  } = drawnCornerRadii({ width, height }, radii);
 
   return [
     `M ${f(tl)} 0`,
