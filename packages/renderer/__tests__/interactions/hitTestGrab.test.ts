@@ -189,6 +189,11 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
 
     expect(hitTestGrab(graph, { x: 100, y: -(GRAB_HIT_PADDING - 1) }, vp1, spatialIndex, none)).toBe('a');
     expect(hitTestGrab(graph, { x: 100, y: -(GRAB_HIT_PADDING + 2) }, vp1, spatialIndex, none)).toBeNull();
+    // Diagonally off the tip, the reach is the straight line to it — the same
+    // rounded corner an edge gets, on a vertex the shape narrows to.
+    const diagonal = (GRAB_HIT_PADDING * 1.1) / Math.SQRT2;
+    expect(diagonal).toBeLessThan(GRAB_HIT_PADDING);
+    expect(hitTestGrab(graph, { x: 100 + diagonal, y: -diagonal }, vp1, spatialIndex, none)).toBeNull();
     // Beside the arm, where the star is not, the allowance does not fill the notch.
     expect(hitTestGrab(graph, { x: 60, y: 20 }, vp1, spatialIndex, none)).toBeNull();
   });
