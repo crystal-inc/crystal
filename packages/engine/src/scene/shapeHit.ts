@@ -10,11 +10,10 @@
 
 import { type Affine2D, invertAffine, mapAffinePoint } from '../geometry/affine';
 import {
-  distanceToBounds,
   getNodeStrokeOutset,
   getNodeStrokeOutsetPerSide,
 } from '../geometry/bounds';
-import type { Bounds, Point } from '../geometry/types';
+import type { Point } from '../geometry/types';
 import { hasComponent } from '../nodes/guards';
 import type { BaseNode } from '../nodes/types';
 import { computeSubPathsBounds, nodeToSubPaths } from '../paths/geometry';
@@ -92,13 +91,6 @@ export function nodeShapeDistance(
     maxX: local.maxX + perSide.right,
     maxY: local.maxY + perSide.bottom,
   };
-  // The world box of everything the shape could claim. Its distance can only
-  // UNDER-state the distance to the shape inside it, so anything already
-  // farther than the caller looks is farther for good, and there is nothing to
-  // solve.
-  if (distanceToBounds(worldExtent(reach, worldAffine), worldPoint) > maxDistance) {
-    return Infinity;
-  }
 
   let localPoint: Point;
   try {
@@ -107,6 +99,16 @@ export function nodeShapeDistance(
     // A singular placement draws nothing anyone can point at.
     return Infinity;
   }
+
+  // The floor is also the CHEAP REJECT, and it is deliberately the same
+  // quantity the answer is built from rather than a second measurement of the
+  // shape's world box. Two routes to "how far is this box" agree only to within
+  // the last few ulps, and a caller that measures a distance and then probes at
+  // exactly that distance stands on the knife-edge every time: the same node,
+  // asked twice, must not answer 3.9999999999999925 and then refuse a ceiling
+  // of 3.9999999999999925.
+  const floor = distanceToLocalBox(localPoint, reach);
+  if (floor > maxDistance) return Infinity;
 
   const fillRule = hasComponent(node, 'path')
     ? node.components.path.fillRule
@@ -120,7 +122,7 @@ export function nodeShapeDistance(
       getNodeStrokeOutset(node),
       maxDistance,
     ),
-    distanceToLocalBox(localPoint, reach),
+    floor,
   );
 }
 
@@ -136,29 +138,4 @@ function distanceToLocalBox(point: Point, box: LocalBox): number {
   const dx = Math.max(box.minX - point.x, 0, point.x - box.maxX);
   const dy = Math.max(box.minY - point.y, 0, point.y - box.maxY);
   return Math.hypot(dx, dy);
-}
-
-/**
- * Where a local box lands in world space, axis-aligned.
- *
- * Callers pass the contour's control hull widened by the stroke. The hull is a
- * guaranteed upper bound on where the curves go, so mapping its four corners
- * and taking their span can only ever be generous — never tight enough to cut
- * off part of the shape.
- */
-function worldExtent(local: LocalBox, worldAffine: Affine2D): Bounds {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const x of [local.minX, local.maxX]) {
-    for (const y of [local.minY, local.maxY]) {
-      const world = mapAffinePoint(worldAffine, { x, y });
-      minX = Math.min(minX, world.x);
-      minY = Math.min(minY, world.y);
-      maxX = Math.max(maxX, world.x);
-      maxY = Math.max(maxY, world.y);
-    }
-  }
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }

@@ -164,6 +164,19 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
     ).toBeNull();
   });
 
+  it('a turned element is grabbable from just past its CORNER too', () => {
+    // A 100×100 square turned 45° about (50,50) reaches its topmost point at
+    // (50, 50 − 50·√2) — a corner with nothing behind it, like a star's tip.
+    const { graph, spatialIndex } = turned(45, 100, 100);
+    const tip = 50 - 50 * Math.SQRT2;
+    expect(
+      hitTestGrab(graph, { x: 50, y: tip - (GRAB_HIT_PADDING - 1) }, vp1, spatialIndex, none),
+    ).toBe('a');
+    expect(
+      hitTestGrab(graph, { x: 50, y: tip - (GRAB_HIT_PADDING + 2) }, vp1, spatialIndex, none),
+    ).toBeNull();
+  });
+
   it('the allowance around a turned element is constant SCREEN px', () => {
     // The same reading as the axis-aligned zoom case, but through the CONTOUR:
     // it is the viewport that turns 5 screen px into a world reach, wherever
