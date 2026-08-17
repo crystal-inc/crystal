@@ -107,6 +107,13 @@ fn read_box(
 /// corrupted buffer out of the path builder. Handle endpoints are checked even
 /// when their flag is clear, because a cleared flag is not a promise about the
 /// bytes beside it.
+///
+/// This is the THIRD of three finite checks the outline passes, and it is not a
+/// third copy of the other two: `@repo/engine`'s `nodeHitContour` guards the
+/// contour's own local box before anything is placed, and the renderer's
+/// `hoverContour.ts` guards the vertices once an affine has placed them. Both
+/// run in the producer, which this side does not get to trust — a decoder
+/// checks the bytes it is handed, whatever was true where they were written.
 fn hover_vertex_is_finite(v: &ChromeContourVertex) -> bool {
     [v.ax, v.ay, v.in_x, v.in_y, v.out_x, v.out_y]
         .iter()
