@@ -64,6 +64,17 @@ export interface UndoEvent {
   type: 'undo' | 'redo';
 }
 
+/** Opaque identity for one exact undo/redo stack item owned by this document. */
+export interface HistoryReceipt {
+  amend(amendment: HistoryAmendment): void;
+}
+
+/** A late, untracked effect whose inverse travels with one history item. */
+export interface HistoryAmendment {
+  readonly apply: () => void;
+  readonly revert: () => void;
+}
+
 export type UndoEventHandler = (event: UndoEvent) => void;
 
 interface ManagerInternals {
@@ -71,6 +82,11 @@ interface ManagerInternals {
 }
 
 type NativeUndoStackItem = Y.UndoManager['redoStack'][number];
+
+interface HistoryReceiptState {
+  currentItem: NativeUndoStackItem;
+  readonly amendments: HistoryAmendment[];
+}
 
 /** @internal Redo history detached for one atomic action. */
 export interface AtomicRedoScope {
@@ -107,6 +123,20 @@ export class Undo {
    * the upstream plugin.
    */
   readonly manager: Y.UndoManager;
+  private readonly receiptStates = new WeakMap<
+    HistoryReceipt,
+    HistoryReceiptState
+  >();
+  private readonly sidecars = new WeakMap<
+    NativeUndoStackItem,
+    HistoryReceiptState
+  >();
+  private readonly receiptsByItem = new WeakMap<
+    NativeUndoStackItem,
+    HistoryReceipt
+  >();
+  private pendingHistoryError: unknown;
+  private hasPendingHistoryError = false;
   private currentHistoryAction: UndoHistoryAction | null = null;
   private currentAtomicScope: AtomicRedoScope | null = null;
   private readonly atomicLifecycleHandlers =
@@ -133,12 +163,28 @@ export class Undo {
         // stack with origin=UndoManager itself. Carry the label from the
         // currently-being-popped item (`manager.currStackItem`) so redoing
         // later still surfaces the original label in the UI.
-        const inferred = (
-          this.manager as unknown as ManagerInternals
-        ).currStackItem?.meta.get('label');
+        const popped = (this.manager as unknown as ManagerInternals)
+          .currStackItem as NativeUndoStackItem | null;
+        const inferred = popped?.meta.get('label');
         const fromPopped = typeof inferred === 'string' ? inferred : undefined;
         const label = extractLabel(event.origin) ?? fromPopped;
         if (label) event.stackItem.meta.set('label', label);
+
+        // Preserve exact receipt ownership as Yjs replaces the popped item
+        // with its undo/redo counterpart on the opposite stack.
+        const historyOrigin = popped?.meta.get('origin');
+        if (historyOrigin !== undefined) {
+          event.stackItem.meta.set('origin', historyOrigin);
+        }
+        const sidecar = popped ? this.sidecars.get(popped) : undefined;
+        if (popped && sidecar) {
+          const nextItem = event.stackItem as NativeUndoStackItem;
+          sidecar.currentItem = nextItem;
+          this.sidecars.set(nextItem, sidecar);
+          const receipt = this.receiptsByItem.get(popped);
+          if (receipt) this.receiptsByItem.set(nextItem, receipt);
+        }
+
         // Trim undoStack to prevent unbounded growth (§7.5). Splice is O(n)
         // vs `while shift()` which is O(n²) amortized across a burst.
         const stack = this.manager.undoStack;
@@ -147,6 +193,78 @@ export class Undo {
         }
       },
     );
+    this.manager.on('stack-item-popped', (event: UndoEvent) => {
+      const sidecar = this.sidecars.get(
+        event.stackItem as NativeUndoStackItem,
+      );
+      if (!sidecar) return;
+      const amendments =
+        event.type === 'undo'
+          ? [...sidecar.amendments].reverse()
+          : sidecar.amendments;
+      for (const amendment of amendments) {
+        try {
+          if (event.type === 'undo') amendment.revert();
+          else amendment.apply();
+        } catch (error) {
+          if (!this.hasPendingHistoryError) {
+            this.pendingHistoryError = error;
+            this.hasPendingHistoryError = true;
+          }
+        }
+      }
+    });
+  }
+
+  /**
+   * Mint a receipt for the stack item produced by one exact atomic origin.
+   * Origin identity, rather than stack position, makes delayed attachment safe
+   * even when another local action has since landed above it.
+   */
+  createHistoryReceipt(
+    origin: object,
+    runUntracked: (effect: () => void) => void,
+  ): HistoryReceipt {
+    const matches = this.manager.undoStack.filter(
+      (candidate) => candidate.meta.get('origin') === origin,
+    );
+    if (matches.length !== 1) {
+      throw new Error(
+        `Expected exactly one undo item for the supplied action origin, found ${matches.length}`,
+      );
+    }
+    const item = matches[0]!;
+    const existing = this.receiptsByItem.get(item);
+    if (existing) return existing;
+    const receipt: HistoryReceipt = Object.freeze({
+      amend: (amendment: HistoryAmendment) =>
+        this.amendHistory(receipt, {
+          apply: () => runUntracked(amendment.apply),
+          revert: () => runUntracked(amendment.revert),
+        }),
+    });
+    const state: HistoryReceiptState = {
+      currentItem: item,
+      amendments: [],
+    };
+    this.receiptStates.set(receipt, state);
+    this.sidecars.set(item, state);
+    this.receiptsByItem.set(item, receipt);
+    return receipt;
+  }
+
+  /** Apply and attach a reversible late effect to an exact history receipt. */
+  private amendHistory(
+    receipt: HistoryReceipt,
+    amendment: HistoryAmendment,
+  ): void {
+    const state = this.receiptStates.get(receipt);
+    if (!state) throw new Error('History receipt is not owned by this document');
+    if (!this.manager.undoStack.includes(state.currentItem)) {
+      throw new Error('History receipt does not refer to an applied undo item');
+    }
+    state.amendments.push(amendment);
+    amendment.apply();
   }
 
   /** Register a transient origin with the UndoManager so a transaction using
@@ -212,11 +330,19 @@ export class Undo {
 
   private runHistoryAction(action: UndoHistoryAction): void {
     this.currentHistoryAction = action;
+    this.pendingHistoryError = undefined;
+    this.hasPendingHistoryError = false;
     try {
       if (action === 'undo' || action === 'rollback') this.manager.undo();
       else this.manager.redo();
+
+      // Sidecar effects run from Yjs' synchronous `stack-item-popped` event.
+      // Surface the first failure only after Yjs has cleared `currStackItem`.
+      if (this.hasPendingHistoryError) throw this.pendingHistoryError;
     } finally {
       this.currentHistoryAction = null;
+      this.pendingHistoryError = undefined;
+      this.hasPendingHistoryError = false;
     }
   }
 

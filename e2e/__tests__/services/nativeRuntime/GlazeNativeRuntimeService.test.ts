@@ -298,6 +298,8 @@ const RUNTIME_COMMAND_NAMES = [
   "glazeRemoveSessionStorageItem",
   "glazeEnableSessionStorageFaults",
   "glazeRestoreSessionStorageFaults",
+  "glazeSampleRendererPixel",
+  "glazeBeginNativePointer",
   "glazePerformNativePointer",
   "glazeReleaseNativePointer",
 ] as const;
@@ -309,6 +311,25 @@ test("before registers the exact typed native runtime without invoking Tauri", a
 
   assert.deepEqual(browser.registeredNames, RUNTIME_COMMAND_NAMES);
   assert.deepEqual(browser.invokeCalls, []);
+});
+
+test("embedded service samples the native renderer instead of the transparent WebView", async () => {
+  const browser = new FakeBrowser();
+  browser.resolve([250, 251, 252, 255]);
+  await register(browser);
+
+  assert.deepEqual(await browser.call("glazeSampleRendererPixel", 20, 30), {
+    r: 250,
+    g: 251,
+    b: 252,
+    a: 255,
+  });
+  assert.deepEqual(browser.invokeCalls, [
+    {
+      command: "sample_pixels",
+      payload: { x: 20, y: 30, w: 1, h: 1 },
+    },
+  ]);
 });
 
 test("embedded service activates the packaged application once before registering input commands", async () => {
@@ -384,10 +405,7 @@ test("runtime commands validate, invoke, and parse one exact native boundary", a
     runtimeAck("activate_accessible_control"),
   );
   assert.deepEqual(
-    await browser.call(
-      "glazeReadAccessibleControlValue",
-      "Font family",
-    ),
+    await browser.call("glazeReadAccessibleControlValue", "Font family"),
     {
       ...runtimeBase,
       command: "read_accessible_control_value",
@@ -617,8 +635,7 @@ test("concurrent first calls share one capability handshake", async () => {
   await Promise.all([first, second]);
   assert.equal(
     browser.invokeCalls.filter(
-      ({ command }) =>
-        command === "plugin:glaze-e2e-runtime|capabilities",
+      ({ command }) => command === "plugin:glaze-e2e-runtime|capabilities",
     ).length,
     1,
   );
@@ -646,8 +663,7 @@ test("a failed capability handshake is shared, then a later call retries it", as
   );
   assert.equal(
     browser.invokeCalls.filter(
-      ({ command }) =>
-        command === "plugin:glaze-e2e-runtime|capabilities",
+      ({ command }) => command === "plugin:glaze-e2e-runtime|capabilities",
     ).length,
     2,
   );
@@ -684,8 +700,7 @@ test("concurrent callers observe one failed handshake and the same parsed failur
   assert.ok(settled[0].reason instanceof NativePointerCommandError);
   assert.equal(
     browser.invokeCalls.filter(
-      ({ command }) =>
-        command === "plugin:glaze-e2e-runtime|capabilities",
+      ({ command }) => command === "plugin:glaze-e2e-runtime|capabilities",
     ).length,
     1,
   );

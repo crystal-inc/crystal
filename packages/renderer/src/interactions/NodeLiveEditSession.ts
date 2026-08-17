@@ -14,6 +14,10 @@ import type {
   PresenceProvider,
   GestureKind,
 } from '../core/PresenceProvider';
+import {
+  createAuthoredEditProjectionPublisher,
+  type AuthoredEditProjectionPublisher,
+} from '../core/AuthoredEditProjection';
 import type { CanvasStateProvider } from '../types';
 import { LiveEditSession, type LiveEditProjection } from './LiveEditSession';
 
@@ -47,6 +51,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
   private readonly overlay: OverlayBackend | undefined;
   private readonly gestureId: string;
   private readonly kind: GestureKind;
+  private readonly authoredEditPublisher: AuthoredEditProjectionPublisher | null;
   private overrides = new Map<string, NodeComponentOverride>();
   private transformSpaces = new Map<string, 'world' | 'local'>();
   private usedPresence = false;
@@ -59,12 +64,19 @@ class NodeLiveEditProjection implements LiveEditProjection<
     readonly overlay?: OverlayBackend;
     readonly gestureId?: string;
     readonly kind?: GestureKind;
+    /** Publish this authored edit even when LocalScene renders its preview. */
+    readonly publishAuthoredEdit?: boolean;
   }) {
     this.presence = options.presence;
     this.localScene = options.localScene;
     this.overlay = options.overlay;
     this.gestureId = options.gestureId ?? generateId();
     this.kind = options.kind ?? 'drag';
+    const publishAuthoredEdit =
+      options.publishAuthoredEdit ?? options.overlay === 'presence';
+    this.authoredEditPublisher = publishAuthoredEdit
+      ? createAuthoredEditProjectionPublisher(this.presence, this.gestureId)
+      : null;
     devTrace('node-projection.created', () => ({
       projectionId: this.debugId,
       overlay: this.overlay ?? 'routed',
@@ -105,7 +117,16 @@ class NodeLiveEditProjection implements LiveEditProjection<
     }));
     if (this.seedNodeIds !== undefined && this.overlay === 'presence') {
       this.usedPresence = true;
-      this.presence.setLocalPresence({
+      const snapshot = {
+        gestureId: this.gestureId,
+        kind: this.kind,
+        nodeIds: this.seedNodeIds,
+        overrides: new Map(),
+      };
+      this.presence.setLocalPresence(snapshot);
+      this.authoredEditPublisher?.publish(snapshot);
+    } else if (this.seedNodeIds !== undefined && this.authoredEditPublisher) {
+      this.authoredEditPublisher.publish({
         gestureId: this.gestureId,
         kind: this.kind,
         nodeIds: this.seedNodeIds,
@@ -127,14 +148,20 @@ class NodeLiveEditProjection implements LiveEditProjection<
       overrideCount: this.overrides.size,
       backend: this.backendFor(intent.patch),
     }));
+    const snapshot = {
+      gestureId: this.gestureId,
+      kind: this.kind,
+      nodeIds: [...this.overrides.keys()],
+      overrides: new Map(this.overrides),
+    };
+    // Published BEFORE the routing decision, and deliberately so: the authored
+    // edit is what the gesture means, which is independent of whether this
+    // patch happens to render through presence or LocalScene. See the test
+    // named for exactly this ("independently of its LocalScene render backend").
+    this.authoredEditPublisher?.publish(snapshot);
     if (this.backendFor(intent.patch) === 'presence') {
       this.usedPresence = true;
-      this.presence.setLocalPresence({
-        gestureId: this.gestureId,
-        kind: this.kind,
-        nodeIds: [...this.overrides.keys()],
-        overrides: new Map(this.overrides),
-      });
+      this.presence.setLocalPresence(snapshot);
       return;
     }
     this.localScene.overrideNode(intent.id, intent.patch);
@@ -178,6 +205,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
     ) {
       this.presence.setLocalPresence(null);
     }
+    this.authoredEditPublisher?.clear();
     this.localScene.clear();
     this.overrides.clear();
     this.transformSpaces.clear();
@@ -211,7 +239,10 @@ class NodeLiveEditProjection implements LiveEditProjection<
     transformSpaces: Map<string, 'world' | 'local'>,
   ): void {
     if (intent.patch.transform === undefined) return;
-    const expected = this.kind === 'local-transform' ? 'local' : 'world';
+    const expected =
+      this.kind === 'creation' || this.kind === 'local-transform'
+        ? 'local'
+        : 'world';
     const space = intent.transformSpace ?? 'world';
     if (space !== expected) {
       throw new Error(
@@ -247,6 +278,8 @@ export class NodeLiveEditSession {
     readonly overlay?: OverlayBackend;
     readonly gestureId?: string;
     readonly kind?: GestureKind;
+    /** Publish this authored edit even when LocalScene renders its preview. */
+    readonly publishAuthoredEdit?: boolean;
     readonly owner?: OverlayOwner;
   }) {
     this.projection = new NodeLiveEditProjection(options);

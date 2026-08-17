@@ -609,12 +609,10 @@ export class DeltaSerializerV2 {
       this.refreshBlockedConsumers(graphChanged);
       const committedChanged = this.withDependentInstances(graphChanged);
       const result = serializeOverlayIncremental({
-        registry: this.registry,
-        graph: this.graph,
+        encodeContext: this.encodeCtx(),
         localScene: this.localScene,
         overlayPrev: this.overlayPrev,
         committedChanged,
-        coreBlendMode,
       });
       this.overlayPrev = result.overlayPrev;
       this.overlayWasActive = result.overlayWasActive;

@@ -28,7 +28,10 @@ function installBrowser(matches: readonly unknown[]): void {
     "browser",
     {
       async $$(selector: string) {
-        assert.equal(selector, "aria/Canvas");
+        assert.equal(
+          selector,
+          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+        );
         return [canvasRoot];
       },
       async getElementRect(elementId: string) {
@@ -92,7 +95,10 @@ test("a handle re-resolves bounds once for every shared physical action", async 
     "browser",
     {
       async $$(selector: string) {
-        assert.equal(selector, "aria/Canvas");
+        assert.equal(
+          selector,
+          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+        );
         return [canvasRoot];
       },
       async getElementRect(elementId: string) {

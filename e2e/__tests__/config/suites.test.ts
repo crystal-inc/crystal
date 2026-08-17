@@ -75,6 +75,7 @@ test("creation profile metadata and explicit native gates are registered", () =>
   assert.deepEqual(EXPLICIT_ONLY_SPECS, NATIVE_GATES);
   assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), [
     'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts',
+    'specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts',
     "specs/editor/creation/create-ellipse.e2e.ts",
     "specs/editor/creation/create-frame.e2e.ts",
     "specs/editor/creation/create-polygon.e2e.ts",
@@ -82,6 +83,7 @@ test("creation profile metadata and explicit native gates are registered", () =>
     "specs/editor/creation/create-section.e2e.ts",
     "specs/editor/creation/create-slice.e2e.ts",
     "specs/editor/creation/create-star.e2e.ts",
+    "specs/editor/creation/frame-held-capture.e2e.ts",
     ...NATIVE_GATES,
     'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
     ...TRANSFORM_SPECS,

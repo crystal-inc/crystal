@@ -63,11 +63,11 @@ import {
   resolveEditDecision,
 } from '@repo/engine/nodes';
 import {
-  applyPreparedSiblingAbsorption,
+  applyPreparedSiblingReparent,
   maybeAbsorbAfterPlace,
   prepareSiblingAbsorption,
   pruneEmptyAncestors,
-  type PreparedSiblingAbsorption,
+  type PreparedSiblingReparent,
 } from '@repo/engine/operations';
 import {
   resolveAutoLayout,
@@ -550,7 +550,7 @@ export class NodeDragInteraction implements CanvasInteraction {
         ? { primaryIndex: stagedPrimaryIndex }
         : {}),
     };
-    const preparedAbsorptions: PreparedSiblingAbsorption[] = [];
+    const preparedAbsorptions: PreparedSiblingReparent[] = [];
     if (stagedRootIds.length > 0) {
       const terminalGraph = this.effectiveGraph(stagedRootTransforms);
       const unavailableChildIds = new Set([
@@ -626,7 +626,7 @@ export class NodeDragInteraction implements CanvasInteraction {
         //    roots use plans captured from the final merged preview because the
         //    materialized nodes are not readable through the transaction shadow.
         for (const prepared of preparedAbsorptions) {
-          applyPreparedSiblingAbsorption(graph, prepared);
+          applyPreparedSiblingReparent(graph, prepared);
         }
         if (stagedRootIds.length === 0) maybeAbsorbAfterPlace(graph, nodeId);
       });

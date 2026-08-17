@@ -5,6 +5,9 @@ import type {
 } from "./pointerProtocol.ts";
 
 export interface NativePointerCommands {
+  glazeBeginNativePointer(
+    request: NativePointerProgramRequest,
+  ): Promise<NativePerformSuccess>;
   glazePerformNativePointer(
     request: NativePointerProgramRequest,
   ): Promise<NativePerformSuccess>;

@@ -2,6 +2,7 @@ const COMMANDS: &[&str] = &[
     "runtime_identity",
     "capabilities",
     "perform",
+    "begin_held",
     "release_all",
 ];
 

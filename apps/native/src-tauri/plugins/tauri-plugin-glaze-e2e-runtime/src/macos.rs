@@ -104,6 +104,14 @@ impl<R: Runtime> ExecutorRegistry<R> {
         self.executor(webview).await.perform(request).await
     }
 
+    pub(crate) async fn begin_held(
+        &self,
+        webview: &Webview<R>,
+        request: PointerProgramRequest,
+    ) -> Result<PerformSuccess, InputError> {
+        self.executor(webview).await.begin_held(request).await
+    }
+
     pub(crate) async fn release_all(
         &self,
         webview: &Webview<R>,

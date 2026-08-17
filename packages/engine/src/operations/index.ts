@@ -4,11 +4,22 @@ export { unwrapContainer } from './unwrapContainer';
 export { pruneEmptyAncestors } from './pruneEmptyAncestors';
 export {
   absorbOverlappingNodes,
-  applyPreparedSiblingAbsorption,
   maybeAbsorbAfterPlace,
   prepareSiblingAbsorption,
-  type PreparedSiblingAbsorption,
 } from './absorbOverlappingNodes';
+export {
+  prepareContainedSiblingCapture,
+  resolveContainedSiblingCaptureActivation,
+  type ContainedSiblingCaptureActivation,
+} from './captureContainedSiblings';
+export {
+  applyPreparedSiblingReparent,
+  applyReversibleSiblingReparent,
+  prepareReversibleSiblingReparent,
+  revertReversibleSiblingReparent,
+  type PreparedSiblingReparent,
+  type ReversibleSiblingReparent,
+} from './reparentSiblings';
 export { convertNodeType, canConvertNodeType } from './convertNodeType';
 export { shouldCleanupNode, maybeCleanupNode } from './cleanup';
 export {

@@ -43,4 +43,5 @@ export {
   useScenePageId,
   useSelectedScene,
 } from './useSelectedScene';
+export { useAuthoredEditProjection } from './useAuthoredEditProjection';
 export { useSceneRootIds } from './useSceneRootIds';

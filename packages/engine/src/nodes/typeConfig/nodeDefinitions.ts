@@ -34,9 +34,13 @@ import type {
   NodeTypeDefinitionMap,
 } from './types';
 
-function viewportBoxCreation(
-  maxSize: CreationSize = { width: 100, height: 100 },
-) {
+function viewportBoxCreation({
+  maxSize = { width: 100, height: 100 },
+  captureContainedSiblings = false,
+}: {
+  readonly maxSize?: CreationSize;
+  readonly captureContainedSiblings?: boolean;
+} = {}) {
   return {
     kind: 'viewport-box',
     click: {
@@ -46,7 +50,7 @@ function viewportBoxCreation(
       },
       anchor: 'center',
     },
-    drag: { geometry: 'bounds' },
+    drag: { geometry: 'bounds', captureContainedSiblings },
   } as const;
 }
 
@@ -58,7 +62,7 @@ function linearSegmentCreation() {
       direction: 'horizontal',
       anchor: 'center',
     },
-    drag: { geometry: 'endpoints' },
+    drag: { geometry: 'endpoints', captureContainedSiblings: false },
   } as const;
 }
 
@@ -71,6 +75,7 @@ const textBoxCreation: DirectCreationInteraction = {
   drag: {
     geometry: 'bounds',
     autoResize: 'fixed',
+    captureContainedSiblings: false,
   },
 };
 
@@ -84,7 +89,7 @@ export const NODE_TYPE_DEFINITIONS = {
           size: { kind: 'creation-properties' },
           anchor: 'center',
         },
-        drag: { geometry: 'bounds' },
+        drag: { geometry: 'bounds', captureContainedSiblings: true },
       },
       propertyMemory: {
         kind: 'session-sticky',
@@ -217,7 +222,10 @@ export const NODE_TYPE_DEFINITIONS = {
   ),
   section: defineNodeTypeWithoutCreationProperties(
     SECTION_DEFAULTS,
-    viewportBoxCreation({ width: 500, height: 500 }),
+    viewportBoxCreation({
+      maxSize: { width: 500, height: 500 },
+      captureContainedSiblings: true,
+    }),
     {
       accessibility: {
         role: 'group',

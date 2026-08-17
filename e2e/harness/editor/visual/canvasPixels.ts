@@ -43,7 +43,9 @@ export function createContourSettlementObserver(
   }>,
 ): ContourSettlementObserver {
   if (!Number.isFinite(options.maxMismatch) || options.maxMismatch < 0) {
-    throw new Error('Contour settlement mismatch must be finite and non-negative');
+    throw new Error(
+      'Contour settlement mismatch must be finite and non-negative',
+    );
   }
   if (
     !Number.isSafeInteger(options.requiredMatchingCaptures) ||
@@ -55,7 +57,9 @@ export function createContourSettlementObserver(
   return Object.freeze({
     observe(mismatch: number): boolean {
       if (!Number.isFinite(mismatch) || mismatch < 0) {
-        throw new Error('Observed contour mismatch must be finite and non-negative');
+        throw new Error(
+          'Observed contour mismatch must be finite and non-negative',
+        );
       }
       if (mismatch > options.maxMismatch) {
         throw new Error(
@@ -114,6 +118,39 @@ export function readCanvasPixel(
     g: image.data[offset + 1] ?? 0,
     b: image.data[offset + 2] ?? 0,
     a: image.data[offset + 3] ?? 0,
+  });
+}
+
+/**
+ * The renderer background actually visible across most of a canvas capture.
+ * Floating shell surfaces can cover the requested corner even though the
+ * canvas continues underneath them, so a single screen coordinate is not a
+ * reliable bare-canvas reference. The modal rendered RGB value is: it remains
+ * sourced from the screenshot while ignoring smaller panels, shadows and
+ * authored nodes.
+ */
+export function readDominantCanvasPixel(png: Buffer): CanvasPixel {
+  const image = decodeRgbaImage(png, 'Canvas background capture');
+  const counts = new Map<number, number>();
+  let dominant = 0;
+  let dominantCount = 0;
+  for (let offset = 0; offset < image.data.length; offset += 4) {
+    const packed =
+      ((image.data[offset] ?? 0) << 16) |
+      ((image.data[offset + 1] ?? 0) << 8) |
+      (image.data[offset + 2] ?? 0);
+    const count = (counts.get(packed) ?? 0) + 1;
+    counts.set(packed, count);
+    if (count > dominantCount) {
+      dominant = packed;
+      dominantCount = count;
+    }
+  }
+  return Object.freeze({
+    r: (dominant >> 16) & 0xff,
+    g: (dominant >> 8) & 0xff,
+    b: dominant & 0xff,
+    a: 255,
   });
 }
 
@@ -204,9 +241,7 @@ function hasForegroundWithinOnePixel(
   const right = Math.min(width - 1, x + 1);
   for (let neighbourY = top; neighbourY <= bottom; neighbourY += 1) {
     for (let neighbourX = left; neighbourX <= right; neighbourX += 1) {
-      if (
-        mask[neighbourY * width + neighbourX] === MASK_FOREGROUND
-      )
+      if (mask[neighbourY * width + neighbourX] === MASK_FOREGROUND)
         return true;
     }
   }

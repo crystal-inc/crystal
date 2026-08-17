@@ -113,6 +113,8 @@ export {
   type UndoEventHandler,
   type UndoEventType,
   type UndoStackItem,
+  type HistoryAmendment,
+  type HistoryReceipt,
 } from './undo/Undo';
 export { Persistence } from './persistence/Persistence';
 export { AtomicError } from './atomic/AtomicError';

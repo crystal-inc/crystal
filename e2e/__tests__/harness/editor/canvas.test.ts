@@ -4,8 +4,14 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 import { encode } from "fast-png";
 
-import { WEB_CHROMIUM_PROFILE } from "../../../harness/core/runtime/automationProfile.ts";
-import { WEB_TARGET } from "../../../harness/core/runtime/target.ts";
+import {
+  MACOS_EMBEDDED_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../harness/core/runtime/automationProfile.ts";
+import {
+  MACOS_TARGET,
+  WEB_TARGET,
+} from "../../../harness/core/runtime/target.ts";
 import {
   createEditorCanvas,
   parseCanvasVisibleRect,
@@ -13,6 +19,7 @@ import {
 } from "../../../harness/editor/canvas.ts";
 import { decodeRgbaImage } from "../../../harness/editor/visual/pngComparison.ts";
 import { recordingPointerInput } from "../core/input/_fakeInput.ts";
+import { createInput } from "../../../harness/core/input/input.ts";
 import { testExecution } from "../../support/executionTestUtils.ts";
 
 test("visible canvas geometry requires a positive finite rectangle", () => {
@@ -39,7 +46,10 @@ test("canvas root waits through a transient empty accessibility snapshot", async
     "browser",
     {
       async $$(selector: string) {
-        assert.equal(selector, "aria/Canvas");
+        assert.equal(
+          selector,
+          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+        );
         attempts += 1;
         return attempts === 1 ? [] : [canvas];
       },
@@ -77,7 +87,10 @@ test("captureRectPng crops one fixed screen-space region from the canvas root", 
     "browser",
     {
       async $$(selector: string) {
-        assert.equal(selector, "aria/Canvas");
+        assert.equal(
+          selector,
+          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+        );
         return [{ elementId: "canvas-root" }];
       },
       async getElementRect(elementId: string) {
@@ -112,4 +125,161 @@ test("captureRectPng crops one fixed screen-space region from the canvas root", 
   assert.equal(cropped.width, 2);
   assert.equal(cropped.height, 2);
   assert.deepEqual([...cropped.data.slice(0, 4)], [20, 30, 100, 255]);
+});
+
+test("macOS node pixels read the native renderer beneath the transparent WebView", async () => {
+  const root = { elementId: "canvas-root" };
+  const node = {
+    elementId: "rectangle",
+    async getAttribute(name: string) {
+      assert.equal(name, "aria-label");
+      return "Rectangle";
+    },
+  };
+  const samples: Array<readonly [number, number]> = [];
+  _setGlobal(
+    "browser",
+    {
+      async $$(selector: string) {
+        if (
+          selector ===
+          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]'
+        ) {
+          return [root];
+        }
+        assert.equal(
+          selector,
+          '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+        );
+        return [node];
+      },
+      async getElementRect(elementId: string) {
+        return elementId === "canvas-root"
+          ? { x: 10, y: 20, width: 100, height: 80 }
+          : { x: 30, y: 40, width: 20, height: 10 };
+      },
+      async execute() {
+        return 2;
+      },
+      async glazeSampleRendererPixel(x: number, y: number) {
+        samples.push([x, y]);
+        return { r: 12, g: 34, b: 56, a: 255 };
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const canvas = createEditorCanvas(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    recordingPointerInput().input,
+    testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+  );
+
+  assert.deepEqual(await canvas.nodePixel("Rectangle"), {
+    r: 12,
+    g: 34,
+    b: 56,
+    a: 255,
+  });
+  assert.deepEqual(samples, [[60, 50]]);
+});
+
+test("macOS held creation pixels use the live drag bounds while the authored mirror is still at threshold size", async () => {
+  const root = { elementId: "canvas-root" };
+  const node = {
+    elementId: "frame",
+    async getAttribute(name: string) {
+      assert.equal(name, "aria-label");
+      return "Frame";
+    },
+  };
+  const samples: Array<readonly [number, number]> = [];
+  _setGlobal(
+    "browser",
+    {
+      async $$(selector: string) {
+        if (
+          selector ===
+          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]'
+        ) {
+          return [root];
+        }
+        assert.equal(
+          selector,
+          '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+        );
+        return [node];
+      },
+      async getElementRect(elementId: string) {
+        return elementId === "canvas-root"
+          ? { x: 0, y: 0, width: 1200, height: 800 }
+          : { x: 519, y: 298, width: 3, height: 3 };
+      },
+      async execute() {
+        return 2;
+      },
+      async glazeBeginNativePointer() {
+        return {
+          status: "success",
+          protocolVersion: 1,
+          command: "perform",
+          programId: "held-drag",
+          executedEventCount: 3,
+          elapsedDurationMs: 120,
+          finalPointerState: {
+            position: { x: 799, y: 538 },
+            pressedButtons: ["primary"],
+            pressedModifiers: [],
+          },
+          nativeDispatchLog: [],
+        };
+      },
+      async glazeReleaseNativePointer() {
+        return {
+          status: "success",
+          protocolVersion: 1,
+          command: "release_all",
+          executedEventCount: 1,
+          elapsedDurationMs: 0,
+          finalPointerState: {
+            position: { x: 799, y: 538 },
+            pressedButtons: [],
+            pressedModifiers: [],
+          },
+        };
+      },
+      async glazeSampleRendererPixel(x: number, y: number) {
+        samples.push([x, y]);
+        return { r: 217, g: 217, b: 217, a: 255 };
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const input = createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
+  const canvas = createEditorCanvas(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    input,
+    testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+  );
+  const held = await input.beginDragBoundsBy(
+    { x: 518, y: 297, width: 2, height: 2 },
+    { x: 280, y: 240 },
+  );
+
+  try {
+    await canvas.nodePixel("Frame");
+  } finally {
+    await held.release();
+  }
+
+  assert.deepEqual(samples, [[1318, 836]]);
 });
