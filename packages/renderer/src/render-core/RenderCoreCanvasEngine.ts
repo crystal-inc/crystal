@@ -22,8 +22,13 @@ import {
   type TsEngineCounters,
   type TsEngineTiming,
   type FrameMetricsSink,
+  type WakeSource,
 } from './readback/renderCoreFrameMetrics';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
+import type { GpuFrameTiming } from './gpu';
+
+/** The empty GPU drain — shared so a host without a probe allocates nothing. */
+const NO_GPU_TIMINGS: readonly GpuFrameTiming[] = Object.freeze([]);
 import {
   SCENE_GEOMETRY_SYSTEM_NAME,
   SceneGeometrySystem,
@@ -37,6 +42,7 @@ import { RenderCoreFrameDriver, type RenderCoreFrameResult } from './engine/Rend
 // Re-exported so consumers importing these from `RenderCoreCanvasEngine` (its
 // frozen public surface) need no change — the definitions live in the
 // frame-metrics module now.
+export type { GpuFrameTiming, GpuTimingProbe, GpuTimingReader } from './gpu';
 export type {
   StageTiming,
   TsEngineTiming,
@@ -44,6 +50,15 @@ export type {
   FrameMetricsCapabilities,
   FrameMetricsSample,
   FrameMetricsSink,
+  WakeSource,
+  WakeSourceCounts,
+  WakeAttribution,
+} from './readback/renderCoreFrameMetrics';
+// Values, so the overlay can order its rows off the vocabulary itself and a
+// consumer can default a frame that carried no attribution.
+export {
+  WAKE_SOURCES,
+  ZERO_WAKE_ATTRIBUTION,
 } from './readback/renderCoreFrameMetrics';
 
 /**
@@ -185,7 +200,11 @@ export class RenderCoreCanvasEngine {
     getCore: () => this.core,
     isDestroyed: () => this.destroyed,
     isReloadRequired: () => this.reloadRequired,
-    markDirty: () => this.markDirty(),
+    // One literal for the binding's four `markDirty` call sites — the font push,
+    // the asset push, the delta-apply recovery wake and the serializer's own.
+    // They share this single dep, so splitting them further is a change in
+    // `RenderCoreGraphBinding`, not here.
+    markDirty: () => this.markDirty('resource-push'),
     resetPushMemory: () => this.viewportPublisher.reset(),
     signalReloadRequired: (code, reason) => this.signalReloadRequired(code, reason),
   });
@@ -200,6 +219,20 @@ export class RenderCoreCanvasEngine {
     },
     frameMetricsCapabilities: () =>
       this.core?.frameMetrics ?? IN_PROCESS_FRAME_METRICS,
+    noteGpuLoopEntry: () => this.core?.gpuTiming?.noteLoopEntry?.(),
+    takeGpuTimings: () => {
+      const probe = this.core?.gpuTiming;
+      if (!probe) return NO_GPU_TIMINGS;
+      // Drain rather than take one: a query answers a frame or two late, so
+      // more than one can become ready on the same tick. Each sample carries
+      // the id of the frame it timed, so the reader attributes them backwards.
+      const drained: GpuFrameTiming[] = [];
+      for (;;) {
+        const timing = probe.takeFrameTiming();
+        if (!timing) return drained;
+        drained.push(timing);
+      }
+    },
   });
 
   readonly systems = new SystemLayer();
@@ -257,9 +290,11 @@ export class RenderCoreCanvasEngine {
     const applyDensity = (): void => {
       syncSurfaceSize();
       // A resize changes the screen size the poll reads — signal it (7f.2).
-      this.frameDriver.signalStateChange(false);
+      // Signal WITHOUT arming: this path drives its own frame right away, and
+      // only then re-arms the loop (credited to the same source).
+      this.frameDriver.signalStateChange('surface-resize', false);
       this.frameDriver.renderImmediately();
-      this.frameDriver.wake();
+      this.frameDriver.wake('surface-resize');
     };
     // Initial host synchronization is required independently of whether the DOM
     // canvas attributes already equal the container's physical dimensions.
@@ -271,14 +306,20 @@ export class RenderCoreCanvasEngine {
     // upscaling the whole frame: uniform blur on every node kind).
     this.densityWatcher = installCanvasDensityWatcher(container, applyDensity);
 
-    this.dirtyTracker = new DirtyTracker(stateProvider, presence);
+    // The reporter routes every whole-scene resync — including `LodSystem`'s,
+    // which reaches the tracker directly from inside the systems pass and never
+    // touches `markDirty` — into the frame's wake attribution.
+    this.dirtyTracker = new DirtyTracker(stateProvider, presence, (source) =>
+      this.frameDriver.noteFullResync(source),
+    );
 
-    // The push-path wake shared by `ctx.requestRender` AND every wake-source
-    // subscription (both had identical bodies): signal a state change so the
-    // next frame re-diffs (7f.2).
-    const requestRender = (): void => {
-      this.frameDriver.signalStateChange();
+    // The push-path signal behind `ctx.requestRender` AND every wake-source
+    // subscription: signal a state change so the next frame re-diffs (7f.2).
+    // Each caller names itself, so a frame records which of them ran it.
+    const signal = (source: WakeSource): void => {
+      this.frameDriver.signalStateChange(source);
     };
+    const requestRender = (): void => signal('request-render');
 
     // Assemble the render-agnostic context (keyboard, world-transform cache,
     // spatial index, overlay LocalScene, text-editing shim, lodFlags) out of
@@ -337,11 +378,11 @@ export class RenderCoreCanvasEngine {
       onPointerMove: this.onPointer,
       onPointerUp: this.onPointerUp,
       onPointerLeave: this.onPointerLeave,
-      wake: requestRender,
+      wake: signal,
     });
 
-    this.dirtyTracker.markAll();
-    this.frameDriver.signalStateChange();
+    this.dirtyTracker.markAll('init');
+    this.frameDriver.signalStateChange('init');
   }
 
   private onPointerDown = (e: PointerEvent): void => {
@@ -841,20 +882,30 @@ export class RenderCoreCanvasEngine {
   /** DEV-TOOLS: toggle render-core's tile-boundary debug overlay + repaint. */
   public setDebugTiles(on: boolean): void {
     this.core?.setDebugTiles?.(on);
-    this.markDirty();
+    this.markDirty('debug-toggle');
   }
 
   /** DEV-TOOLS: toggle render-core's phantom-pixel correctness probe + repaint. */
   public setPhantomCheck(on: boolean): void {
     this.core?.setPhantomCheck?.(on);
-    this.markDirty();
+    this.markDirty('debug-toggle');
   }
 
-  public markDirty(): void {
-    this.dirtyTracker?.markAll();
+  /**
+   * Queue a WHOLE-SCENE resync and signal the loop.
+   *
+   * @param source who is asking — see {@link WakeSource}. The profiler counts
+   *   the callers separately because they are not equivalent: a context restore
+   *   has nothing narrower to ask for, while a `local-scene` overlay change
+   *   already carries the ids it touched. The default exists so a caller outside
+   *   this package keeps compiling; a non-zero `unattributed` count in a
+   *   recording means a call site still owes a literal.
+   */
+  public markDirty(source: WakeSource = 'unattributed'): void {
+    this.dirtyTracker?.markAll(source);
     // markAll already queues tracker work (hasPending → true), but signal the
     // poll too so the diff runs and clears the latch consistently (7f.2).
-    this.frameDriver.signalStateChange();
+    this.frameDriver.signalStateChange(source);
   }
 
   /**
@@ -880,7 +931,10 @@ export class RenderCoreCanvasEngine {
     // until the next page switch rebinds the graph. Re-push BOTH now (each
     // channel no-ops if there's no live serializer).
     this.graphBinding.armRestore();
-    this.markDirty();
+    // A whole-scene resync is the RIGHT request here — the fresh `RenderState`
+    // has empty pools, so there is nothing narrower to ask for. Named so a
+    // recording can tell it apart from the resyncs that could have been narrow.
+    this.markDirty('context-restore');
   }
 
   destroy(): void {

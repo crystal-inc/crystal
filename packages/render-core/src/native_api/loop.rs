@@ -15,6 +15,7 @@ use super::host::{
     RenderSettleEvidence, RenderSettleStatus, ResizeFn,
 };
 use super::messages::{Msg, PdfExportOutcome};
+use super::present_metrics::{PresentRecorder, NATIVE_PRESENT_METRICS_BYTES};
 
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
@@ -41,6 +42,42 @@ pub(crate) fn receive_strategy(
     }
 }
 
+/// ONE turn of the render thread's cycle, timed end to end.
+///
+/// Every frame this thread produces goes through here — the autonomous canvas
+/// loop, the read-back drain, and the explicit settle — so the canvas's own frame
+/// rate is measured wherever a frame is actually produced rather than only on the
+/// path someone remembered to instrument.
+///
+/// The timed region deliberately spans `begin_frame` and `end_frame` and not just
+/// `RenderState::render`. `nextDrawable()` blocks on swapchain backpressure and
+/// lives inside `begin_frame`; `flush_and_submit` + `present_drawable` live inside
+/// `end_frame`. Timing only the middle reports a fast renderer on a thread that is
+/// spending its frame waiting for the display, which is the defect this replaces.
+///
+/// Returns `None` when no drawable was available — the frame did not happen, and
+/// the caller keeps its work armed.
+fn present_one_frame(
+    target: &mut dyn FrameTarget,
+    ctx: &mut DirectContext,
+    state: &mut RenderState,
+    budget_ms: f64,
+    clock: &InstantClock,
+    recorder: &mut PresentRecorder,
+) -> Option<FrameType> {
+    recorder.cycle_started(clock.now_ms());
+    if !target.begin_frame(ctx, state) {
+        recorder.drawable_missed();
+        return None;
+    }
+    recorder.drawable_acquired(clock.now_ms());
+    let frame_type = state.render(budget_ms, clock);
+    recorder.render_returned(clock.now_ms());
+    target.end_frame(ctx);
+    recorder.presented(clock.now_ms());
+    Some(frame_type)
+}
+
 pub(crate) fn run_thread(
     mut state: RenderState,
     mut ctx: DirectContext,
@@ -53,6 +90,7 @@ pub(crate) fn run_thread(
     control: Arc<RenderHostControl>,
 ) {
     let clock = InstantClock::new();
+    let mut present = PresentRecorder::new();
     let mut dirty = false;
     let mut retry_after_missing_drawable = false;
     let mut export_replies = ExportReplies::new();
@@ -100,6 +138,7 @@ pub(crate) fn run_thread(
                     max_frames,
                     max_wall_time_ms,
                     &clock,
+                    &mut present,
                     &control,
                     render_drive,
                 );
@@ -122,7 +161,14 @@ pub(crate) fn run_thread(
                     && message.is_readback()
                     && dirty
                     && state.has_background()
-                    && render_until_full(&mut *target, &mut ctx, &mut state, budget_ms, &clock)
+                    && render_until_full(
+                        &mut *target,
+                        &mut ctx,
+                        &mut state,
+                        budget_ms,
+                        &clock,
+                        &mut present,
+                    )
                 {
                     dirty = false;
                 }
@@ -132,6 +178,7 @@ pub(crate) fn run_thread(
                     &mut resize,
                     &mut export_replies,
                     registration_ack.as_deref(),
+                    &present,
                 ) {
                     dirty = true;
                 }
@@ -140,14 +187,21 @@ pub(crate) fn run_thread(
             None => {
                 if dirty && render_drive == RenderDrivePolicy::Autonomous {
                     debug_assert!(state.has_background());
-                    if target.begin_frame(&mut ctx, &mut state) {
-                        retry_after_missing_drawable = false;
-                        if state.render(budget_ms, &clock) == FrameType::Full {
-                            dirty = false;
+                    match present_one_frame(
+                        &mut *target,
+                        &mut ctx,
+                        &mut state,
+                        budget_ms,
+                        &clock,
+                        &mut present,
+                    ) {
+                        Some(frame_type) => {
+                            retry_after_missing_drawable = false;
+                            if frame_type == FrameType::Full {
+                                dirty = false;
+                            }
                         }
-                        target.end_frame(&mut ctx);
-                    } else {
-                        retry_after_missing_drawable = true;
+                        None => retry_after_missing_drawable = true,
                     }
                 }
                 if export_replies.has_pending() {
@@ -206,13 +260,13 @@ pub(crate) fn render_until_full(
     state: &mut RenderState,
     budget_ms: f64,
     clock: &InstantClock,
+    recorder: &mut PresentRecorder,
 ) -> bool {
     loop {
-        if !target.begin_frame(ctx, state) {
+        let Some(frame_type) = present_one_frame(target, ctx, state, budget_ms, clock, recorder)
+        else {
             return false;
-        }
-        let frame_type = state.render(budget_ms, clock);
-        target.end_frame(ctx);
+        };
         if frame_type == FrameType::Full {
             return true;
         }
@@ -225,6 +279,7 @@ fn handle(
     resize: &mut ResizeFn,
     export_replies: &mut ExportReplies,
     registration_ack: Option<&(dyn Fn() + Send + Sync)>,
+    present: &PresentRecorder,
 ) -> bool {
     match message {
         Msg::FrameCommit { buf, reply } => {
@@ -377,7 +432,17 @@ fn handle(
             let vram = state.vram_report();
             let mut buf = [0u8; crate::render::engine::FRAME_METRICS_BYTES];
             crate::render::engine::pack_frame_metrics(&metrics, &vram, &mut buf);
-            let _ = reply.send(buf.to_vec());
+            // The shared block describes the last frame render-core COMPLETED; the
+            // appended one describes the cycle this thread ran to get it onto the
+            // screen. They ride together because the reader wants them together and
+            // the transport already exists — the shared TypeScript decoder is
+            // length-tolerant and ignores what follows its own layout.
+            let mut present_buf = [0u8; NATIVE_PRESENT_METRICS_BYTES];
+            present.snapshot().pack(&mut present_buf);
+            let mut out = Vec::with_capacity(buf.len() + present_buf.len());
+            out.extend_from_slice(&buf);
+            out.extend_from_slice(&present_buf);
+            let _ = reply.send(out);
             false
         }
         Msg::CaretRectFor { id, pm_pos, reply } => {
@@ -502,6 +567,7 @@ fn wait_explicit_until_full(
     max_frames: u32,
     max_wall_time_ms: f64,
     clock: &InstantClock,
+    recorder: &mut PresentRecorder,
     control: &RenderHostControl,
     render_drive: RenderDrivePolicy,
 ) -> Result<RenderSettleEvidence, RenderSettleError> {
@@ -544,15 +610,20 @@ fn wait_explicit_until_full(
                 elapsed_ms: elapsed_ms.min(max_wall_time_ms),
             });
         }
-        if !target.begin_frame(ctx, state) {
+        let Some(frame_type) = present_one_frame(
+            target,
+            ctx,
+            state,
+            frame_budget_ms.min(max_wall_time_ms - elapsed_ms),
+            clock,
+            recorder,
+        ) else {
             return Ok(RenderSettleEvidence {
                 status: RenderSettleStatus::Exhausted,
                 frames,
                 elapsed_ms: elapsed_ms.min(max_wall_time_ms),
             });
-        }
-        let frame_type = state.render(frame_budget_ms.min(max_wall_time_ms - elapsed_ms), clock);
-        target.end_frame(ctx);
+        };
         frames += 1;
         let elapsed_ms = (clock.now_ms() - started).max(0.0);
         if frame_type == FrameType::Full {

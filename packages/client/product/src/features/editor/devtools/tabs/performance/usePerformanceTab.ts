@@ -20,6 +20,11 @@ import {
   computeGeometryReadout,
   computeGeometryStageBreakdown,
   computeSystemBreakdown,
+  computeFrameAttribution,
+  computeGpuReadout,
+  EMPTY_GPU_READOUT,
+  computeWakeRows,
+  computeWakeTotals,
   EMPTY_GEOMETRY_READOUT,
   lastRenderedFrame,
   renderedFrames,
@@ -36,8 +41,11 @@ import {
   type TsStageBreakdown,
   type CurrentFrameSummary,
   type GeometryReadout,
+  type FrameAttribution,
+  type GpuReadout,
   type LaneReadout,
   type NamedStageRow,
+  type WakeRow,
   type LoafStats,
   type TimedLoafEntry,
 } from './profilerReducers';
@@ -87,6 +95,14 @@ export interface OverlayView {
   systems: NamedStageRow[];
   /** Per-fixpoint-stage ms over the avg window — the split of `sceneGeometry`. */
   geometryStages: NamedStageRow[];
+  /** How much of the newest rendered frame the pass list accounts for. */
+  attribution: FrameAttribution | null;
+  /** The newest GPU timing in the window, and what kind of number it is. */
+  gpu: GpuReadout;
+  /** Why the frames in the window ran, by source. */
+  wakeRows: WakeRow[];
+  /** Window totals for the wake rows. */
+  wakeTotals: { signalled: number; woke: number; markAll: number };
   lanes: LaneReadout[];
   /** The GPU-submit proxy (ms) — `flushSubmitUs / 1000` of the latest frame. */
   gpuSubmitMs: number;
@@ -124,6 +140,10 @@ const EMPTY_VIEW: OverlayView = {
   geometry: EMPTY_GEOMETRY_READOUT,
   systems: [],
   geometryStages: [],
+  attribution: null,
+  gpu: EMPTY_GPU_READOUT,
+  wakeRows: [],
+  wakeTotals: { signalled: 0, woke: 0, markAll: 0 },
   lanes: [],
   gpuSubmitMs: 0,
   loaf: { count: 0, maxDurationMs: 0, totalBlockingMs: 0 },
@@ -346,6 +366,10 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
         geometry: computeGeometryReadout(frames),
         systems: computeSystemBreakdown(avgFrames),
         geometryStages: computeGeometryStageBreakdown(avgFrames),
+        attribution: lastRendered ? computeFrameAttribution(lastRendered.snapshot) : null,
+        gpu: computeGpuReadout(frames),
+        wakeRows: computeWakeRows(frames),
+        wakeTotals: computeWakeTotals(frames),
         lanes: [laneReadout('image-decode', instr.imageDecode)],
         gpuSubmitMs: flushSubmitMs,
         loaf: loafStats(loafRef.current),

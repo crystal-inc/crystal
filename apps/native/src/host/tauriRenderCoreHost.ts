@@ -118,6 +118,9 @@
  *   textExtents         | text_extents        | { id } → [w, h] — world-units extents
  *   layoutSnapshot      | text_layout_snapshot| { id } → ArrayBuffer
  *   readFrameMetrics    | read_frame_metrics  | (none) → fixed-layout metrics buffer
+ *                       |                     |   ++ the appended native present block
+ *                       |                     |   (nativePresentMetrics.ts) — this host's
+ *                       |                     |   own render-thread frame timing
  *   samplePixel         | sample_pixels       | { x, y, w:1, h:1 } → 4 RGBA bytes
  *                       |                     |   x,y = DEVICE px, top-left origin
  *   exportNode          | begin_export_node   | { id, scale, format, quality, contentsOnly }
@@ -144,7 +147,10 @@ import type { RGBA } from '@repo/paint';
 import { NativeExportTransport } from '@repo/renderer';
 import type { NativeRenderCoreHost } from '@repo/product/platform';
 import { NativeInvokeQueue, type NativeInvoke } from './render-core/NativeInvokeQueue';
-import { NativeReadCache } from './render-core/NativeReadCache';
+import {
+  NativeReadCache,
+  type NativeFrameMetricsSnapshot,
+} from './render-core/NativeReadCache';
 import {
   decodeNativeBytes,
   encodeFrame,
@@ -334,8 +340,13 @@ export function createTauriRenderCoreHost(
     // snapshot until the first reply lands. Attributing either to this tick's
     // budget is what made the renderer look free on the platform where the
     // shell never times it. The gap between samples is likewise the cadence at
-    // which the shell COMMITS a frame, not the rate the canvas presents at —
-    // the canvas's own frame interval is measured nowhere yet (CRY-132 T11).
+    // which the shell COMMITS a frame, not the rate the canvas presents at.
+    //
+    // The rate the canvas DOES present at is measured by the render thread
+    // itself and rides on `readFrameMetrics().nativePresent` — see
+    // `nativePresentMetrics.ts`. `presentToPresentMs` there is the analogue of
+    // the web host's `dt` and the honest denominator for a frame budget here.
+    // These two flags describe the SHARED block only, and are unchanged by it.
     frameMetrics: {
       rendererCostMeasured: false,
       frameIntervalMeaning: 'commit-cadence',
@@ -434,7 +445,14 @@ export function createTauriRenderCoreHost(
     layoutSnapshot(nodeId): Uint8Array | null {
       return readCache.layoutSnapshot(nodeId);
     },
-    readFrameMetrics() {
+    /**
+     * The shared render-core snapshot WITH this host's own frame timing attached
+     * as `nativePresent` (see {@link NativeFrameMetricsSnapshot}). The extra key
+     * rides on the value rather than on the `RenderCoreHost` contract because the
+     * in-process host has nothing to put there: its `render()` paints, so the
+     * shell's own clock already measures the canvas's frame.
+     */
+    readFrameMetrics(): NativeFrameMetricsSnapshot {
       return readCache.readFrameMetrics();
     },
     samplePixel(x, y): Promise<RGBA | null> | null {

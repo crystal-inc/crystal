@@ -1411,11 +1411,17 @@ describe('RenderCoreCanvasEngine', () => {
         decodeUs: 0,
         instanceSnapshotUs: 0,
         textLayoutUs: 0,
+        overrideTextUs: 0,
         tilePaintUs: 0,
         blitVisibleUs: 0,
         blitChromeUs: 0,
         flushSubmitUs: 0,
+        assetUpgradeUs: 0,
+        housekeepingUs: 0,
+        evictionUs: 0,
+        stalenessUs: 0,
         totalFrameUs: 0,
+        unattributedFrameUs: 0,
         imageUploads: 0,
         blankVisibleTiles: 0,
         blitStretchMilli: 1000,
@@ -1725,6 +1731,248 @@ describe('RenderCoreCanvasEngine', () => {
       expect(samples.length).toBe(0);
 
       engine.destroy();
+    });
+
+    describe('wake attribution — WHY this frame ran', () => {
+      /**
+       * A state provider whose variable store is present and subscribable, so
+       * the fourth wake subscription actually has something to subscribe to
+       * (`makeStateProvider` returns `null` there). `fireVariables` fires it.
+       */
+      function withVariableStore(provider: CanvasStateProvider): {
+        fireVariables: () => void;
+      } {
+        const subs = new Set<() => void>();
+        (
+          provider as unknown as { getVariableStore: () => unknown }
+        ).getVariableStore = () => ({
+          getVersion: () => 0,
+          subscribe: (cb: () => void) => {
+            subs.add(cb);
+            return () => subs.delete(cb);
+          },
+        });
+        return {
+          fireVariables: () => {
+            for (const cb of [...subs]) cb();
+          },
+        };
+      }
+
+      /** One awake engine with a registered sink, settled and ready to observe. */
+      function settledEngine(): {
+        engine: RenderCoreCanvasEngine;
+        graph: SceneGraph;
+        samples: FrameMetricsSample[];
+        sp: ReturnType<typeof makeStateProvider>;
+        presence: PresenceProvider;
+        fireVariables: () => void;
+        /** Run `trigger`, tick once, and return the wake counts of THAT tick. */
+        drive: (trigger: () => void) => FrameMetricsSample['wake'];
+      } {
+        const { core } = metricsCore();
+        const graph = seedGraph();
+        const sp = makeStateProvider(graph);
+        const { fireVariables } = withVariableStore(sp.provider);
+        const presence = makePresence();
+        const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+        engine.systems.register(new SpatialIndexSystem());
+        engine.systems.register(new SceneGeometrySystem());
+        engine.init(document.createElement('div'), sp.provider, presence);
+        flushFrames(4); // drain the init frames — the loop goes back to sleep
+
+        const samples: FrameMetricsSample[] = [];
+        engine.setFrameMetricsSink((s) => samples.push(s));
+
+        const drive = (trigger: () => void): FrameMetricsSample['wake'] => {
+          const before = samples.length;
+          trigger();
+          flushFrames(1);
+          expect(
+            samples.length,
+            'the trigger must have produced a tick to attribute',
+          ).toBeGreaterThan(before);
+          return samples[before]!.wake;
+        };
+
+        return { engine, graph, samples, sp, presence, fireVariables, drive };
+      }
+
+      it('names the subscription behind each pushed signal', () => {
+        // Four wake sources subscribe in `wireInputAndWakeSources` and they
+        // behave nothing alike — a presence gesture fires per pointer move, a
+        // variable edit is rare. One shared `wake()` made every frame say only
+        // "something changed"; each now says which.
+        const { engine, sp, presence, fireVariables, drive } = settledEngine();
+
+        expect(drive(() => sp.fire()).signalled.state).toBe(1);
+        expect(
+          drive(() => presence.setLocalPresence(null)).signalled.presence,
+        ).toBe(1);
+        expect(
+          drive(() =>
+            presence.setLocalKey(CANVAS_BACKGROUND_GESTURE_SLOT, {
+              color: '#ff0000',
+              pattern: 'plain',
+            }),
+          ).signalled['canvas-background'],
+        ).toBe(1);
+        expect(drive(() => fireVariables()).signalled.variables).toBe(1);
+
+        engine.destroy();
+      });
+
+      it('attributes the init and surface-resize signals to their own call sites', () => {
+        // These two never reach `markDirty`, so they would otherwise be
+        // invisible: init arms the very first frame, and a resize signals
+        // WITHOUT arming (it drives its own frame, then re-arms).
+        const { core } = metricsCore();
+        const sp = makeStateProvider(seedGraph());
+        const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+        engine.systems.register(new SpatialIndexSystem());
+
+        const samples: FrameMetricsSample[] = [];
+        engine.setFrameMetricsSink((s) => samples.push(s));
+
+        const container = document.createElement('div');
+        let containerWidth = 800;
+        Object.defineProperty(container, 'clientWidth', {
+          get: () => containerWidth,
+        });
+        Object.defineProperty(container, 'clientHeight', { value: 600 });
+        engine.init(container, sp.provider, makePresence());
+        flushFrames(1);
+
+        expect(samples.length).toBeGreaterThan(0);
+        expect(samples[0]!.wake.signalled.init).toBe(1);
+        expect(samples[0]!.wake.markAll.init).toBe(1);
+
+        const before = samples.length;
+        containerWidth = 400;
+        resizeObserverCallback?.([], {} as ResizeObserver);
+
+        // The resize drives a frame synchronously, so its sample is emitted
+        // before any further tick.
+        expect(samples.length).toBeGreaterThan(before);
+        const resize = samples[before]!.wake;
+        expect(resize.signalled['surface-resize']).toBe(1);
+        // It signalled without arming — the arming happens after the immediate
+        // drive, so nothing is credited with WAKING the loop on this tick.
+        expect(resize.woke['surface-resize']).toBeUndefined();
+
+        engine.destroy();
+      });
+
+      it('reports the whole-scene resync callers apart from one another', () => {
+        // R10: the `markAll` callers are not equivalent. A context restore has
+        // nothing narrower to ask for; the LocalScene overlay change already
+        // carries the ids it touched. Merging them into one number would claim
+        // four equivalent problems where there is at most one.
+        const { engine, drive } = settledEngine();
+
+        const overlay = drive(() => engine.markDirty('local-scene'));
+        expect(overlay.markAll['local-scene']).toBe(1);
+        expect(overlay.signalled['local-scene']).toBe(1);
+        expect(overlay.markAll['context-restore']).toBeUndefined();
+        expect(overlay.markAll['fonts']).toBeUndefined();
+
+        const restore = drive(() => engine.reapplyAfterRestore());
+        expect(restore.markAll['context-restore']).toBe(1);
+        expect(restore.markAll['local-scene']).toBeUndefined();
+
+        const fonts = drive(() => engine.markDirty('fonts'));
+        expect(fonts.markAll['fonts']).toBe(1);
+        expect(fonts.markAllTotal).toBe(1);
+
+        engine.destroy();
+      });
+
+      it('files a caller that named no source under `unattributed`', () => {
+        // Not a category — a missing literal. A non-zero count here in a real
+        // recording means some call site still owes one.
+        const { engine, drive } = settledEngine();
+        const wake = drive(() => engine.markDirty());
+        expect(wake.markAll.unattributed).toBe(1);
+        expect(wake.signalled.unattributed).toBe(1);
+        engine.destroy();
+      });
+
+      it('separates the signal that WOKE the loop from the ones that kept it awake', () => {
+        // Counting both as "wakes" over-reports: a source that signals an
+        // already-running loop did not wake the canvas, and the fix for the two
+        // cases is not the same one.
+        const { engine, samples, drive } = settledEngine();
+
+        const first = drive(() => {
+          engine.markDirty('local-scene');
+          engine.markDirty('local-scene'); // the loop is already armed now
+          engine.markDirty('local-scene');
+        });
+        expect(first.signalled['local-scene']).toBe(3);
+        expect(first.woke['local-scene']).toBe(1);
+        expect(first.signalledTotal).toBe(3);
+        expect(first.wokeTotal).toBe(1);
+
+        expect(samples.length).toBeGreaterThan(0);
+        engine.destroy();
+      });
+
+      it('starts the count at the moment the sink is registered', () => {
+        // Counting runs whether or not anyone is watching (an increment costs
+        // nothing), so without a reset the first sample after the overlay opens
+        // would report the whole session's wakes as one frame's.
+        const { core } = metricsCore();
+        const sp = makeStateProvider(seedGraph());
+        const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+        engine.systems.register(new SpatialIndexSystem());
+        engine.init(document.createElement('div'), sp.provider, makePresence());
+        flushFrames(4);
+
+        engine.markDirty('local-scene');
+        engine.markDirty('local-scene');
+
+        const samples: FrameMetricsSample[] = [];
+        engine.setFrameMetricsSink((s) => samples.push(s));
+        flushFrames(1);
+
+        expect(samples.length).toBeGreaterThan(0);
+        expect(samples[0]!.wake.signalledTotal).toBe(0);
+        expect(samples[0]!.wake.markAllTotal).toBe(0);
+
+        engine.destroy();
+      });
+
+      it('a static scene stops ticking — and a tick that happens anyway names its source', () => {
+        // The verification the plan asks for: on a scene nobody is touching,
+        // either the loop sleeps (no further samples at all) or some source is
+        // firing every frame. Both outcomes are readable from here — the
+        // failure message lists what each surviving tick was signalled by.
+        const { engine, graph, samples } = settledEngine();
+
+        // Settle: one real edit, driven to quiescence.
+        graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 7 });
+        engine.markDirty('state');
+        flushFrames(6);
+
+        const idleFrom = samples.length;
+        expect(idleFrom).toBeGreaterThan(0);
+
+        // Ten idle ticks' worth of animation frames, with nothing touched.
+        flushFrames(10);
+
+        const describeWake = (sample: FrameMetricsSample): string => {
+          const entries = Object.entries(sample.wake.signalled);
+          return entries.length === 0
+            ? 'ticked with no signal at all'
+            : entries.map(([source, n]) => `${source}×${n}`).join(', ');
+        };
+        expect(
+          samples.slice(idleFrom).map(describeWake),
+          'a static scene must let the loop sleep',
+        ).toEqual([]);
+
+        engine.destroy();
+      });
     });
   });
 

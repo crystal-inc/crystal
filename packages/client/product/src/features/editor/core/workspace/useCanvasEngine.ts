@@ -56,6 +56,7 @@ import {
   registerPhantomCheckHandler,
 } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
 import { profilerFrameFromSample } from '@/features/editor/devtools/tabs/performance/profilerReducers';
+import type { WakeSource } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import { getClientHost, type NativeRenderCoreHost } from '@/platform';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
@@ -64,7 +65,7 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
  * the preview consumer) depends on.
  */
 interface LiveEngine {
-  markDirty(): void;
+  markDirty(source?: WakeSource): void;
   getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
   getExportChannel(): ReturnType<RenderCoreCanvasEngine['getExportChannel']>;
   beginReset(): Promise<void>;
@@ -163,7 +164,7 @@ export function useCanvasEngine(
       // measured before the face arrives renders in a fallback. Re-sync the
       // whole scene whenever any font finishes loading so glyphs reflow into the
       // real typeface.
-      const onFontsLoaded = (): void => live.markDirty();
+      const onFontsLoaded = (): void => live.markDirty('fonts');
       document.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
 
       // Wire the preview consumer for the active page; re-install on page switch.
@@ -208,7 +209,7 @@ export function useCanvasEngine(
         });
 
         // LocalScene mutations are visible to the renderer only via dirty pull.
-        const offLocalScene = localScene.subscribe(() => live.markDirty());
+        const offLocalScene = localScene.subscribe(() => live.markDirty('local-scene'));
         previewCtrl.signal.addEventListener('abort', offLocalScene, {
           once: true,
         });

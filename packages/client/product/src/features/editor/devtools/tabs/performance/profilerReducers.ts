@@ -13,12 +13,19 @@
  */
 
 import type { FrameMetricsSnapshot, PaintBreakdown } from '@repo/renderer';
+import {
+  WAKE_SOURCES,
+  ZERO_WAKE_ATTRIBUTION,
+} from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import type {
   FrameMetricsCapabilities,
   FrameMetricsSample,
   StageTiming,
+  GpuFrameTiming,
   TsEngineCounters,
   TsEngineTiming,
+  WakeAttribution,
+  WakeSource,
 } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import type { WorkerLaneSnapshot } from '@repo/renderer/render-core/instrumentation/renderInstrumentation';
 import {
@@ -56,6 +63,17 @@ export interface ProfilerFrame {
    * synthetic frame, and read as the in-process meaning.
    */
   frameMetrics?: FrameMetricsCapabilities;
+  /**
+   * GPU timings that became ready during this tick. Each carries the id of the
+   * frame it timed, which is NOT this one — a query answers late.
+   */
+  gpu?: readonly GpuFrameTiming[];
+  /**
+   * WHY this frame ran, by source. The question the canvas's failure to sleep
+   * could not be asked before: six wake channels exist and nothing recorded
+   * which one fired.
+   */
+  wake?: WakeAttribution;
   /**
    * The long-animation-frame entries that started in this sample's interval —
    * the browser's own account of what blocked the main thread, joined to the
@@ -132,6 +150,11 @@ export function frameMetricsCapabilities(
   return frame.frameMetrics ?? IN_PROCESS_METRICS;
 }
 
+/** Read a frame's wake attribution, defaulting to all-zero when absent. */
+export function frameWake(frame: ProfilerFrame): WakeAttribution {
+  return frame.wake ?? ZERO_WAKE_ATTRIBUTION;
+}
+
 /** Did this sample's tick produce a frame? A frame without the flag did. */
 export function frameRendered(frame: ProfilerFrame): boolean {
   return frame.rendered !== false;
@@ -184,10 +207,18 @@ export const PASS_DESCRIPTORS: readonly PassDescriptor[] = [
   { key: 'decodeUs', label: 'decode', color: '#5fb3b3' },
   { key: 'instanceSnapshotUs', label: 'instance', color: '#6699cc' },
   { key: 'textLayoutUs', label: 'text', color: '#9b59b6' },
+  // The instance `characters`-override text pass. DISJOINT from `text` since the
+  // Rust side split them — listing only `text` would lose this one entirely.
+  { key: 'overrideTextUs', label: 'text_override', color: '#8e6bb0' },
   { key: 'tilePaintUs', label: 'tile_paint', color: '#e74c3c' },
   { key: 'blitVisibleUs', label: 'blit_visible', color: '#2ecc71' },
   { key: 'blitChromeUs', label: 'blit_chrome', color: '#16a085' },
   { key: 'flushSubmitUs', label: 'flush_submit', color: '#f1c40f' },
+  // The four post-frame steps the audit flagged and nobody timed.
+  { key: 'assetUpgradeUs', label: 'asset_upgrade', color: '#d98880' },
+  { key: 'evictionUs', label: 'eviction', color: '#af7ac5' },
+  { key: 'housekeepingUs', label: 'housekeeping', color: '#85929e' },
+  { key: 'stalenessUs', label: 'staleness', color: '#5d6d7e' },
   // Opt-in phantom-pixel probe — its own pass so enabling it never inflates
   // `tile_paint`. 0 (a no-width segment) when the toggle is off.
   { key: 'phantomUs', label: 'phantom', color: '#e84393' },
@@ -460,8 +491,13 @@ export interface FrameBudgetSplit {
   tsEngineMs: number;
   /** Unexplained remainder (ms, clamped ≥0) — browser / event / GPU-wait. */
   browserGapMs: number;
-  /** What `dtMs` describes on the host this frame came from. */
-  intervalMeaning: 'paint-interval' | 'commit-cadence';
+  /**
+   * What `dtMs` describes on the host this frame came from. `'commit-cadence'`
+   * is the honest-but-unhelpful case: a host with its own render thread that has
+   * not reported its frame interval yet. Once it does, the bar switches to
+   * `'present-to-present'` — the canvas's real frame.
+   */
+  intervalMeaning: 'paint-interval' | 'commit-cadence' | 'present-to-present';
 }
 
 /**
@@ -472,8 +508,15 @@ export interface FrameBudgetSplit {
  * rather than dividing by zero.
  */
 export function computeFrameBudgetSplit(frame: ProfilerFrame): FrameBudgetSplit {
-  const dtMs = Math.max(0, frame.deltaMs);
   const capabilities = frameMetricsCapabilities(frame);
+  // On a host whose render loop is a thread of its own, the shell's inter-tick
+  // delta is the COMMIT CADENCE, and normalizing a bar against it would compare
+  // the shell's work to a budget that is not the canvas's. Present-to-present is
+  // that host's real frame interval, so it is the denominator wherever it exists.
+  const present = frame.snapshot.nativePresent?.presentToPresentMs ?? 0;
+  const useCanvasFrame =
+    capabilities.frameIntervalMeaning === 'commit-cadence' && present > 0;
+  const dtMs = useCanvasFrame ? present : Math.max(0, frame.deltaMs);
   // A tick that rendered nothing spent nothing in render-core, whatever its
   // (previous frame's) snapshot still says. A host that does not measure the
   // renderer at all reports null, not zero.
@@ -489,7 +532,9 @@ export function computeFrameBudgetSplit(frame: ProfilerFrame): FrameBudgetSplit 
     wasmRenderMs,
     tsEngineMs,
     browserGapMs,
-    intervalMeaning: capabilities.frameIntervalMeaning,
+    intervalMeaning: useCanvasFrame
+      ? 'present-to-present'
+      : capabilities.frameIntervalMeaning,
   };
 }
 
@@ -661,6 +706,158 @@ export function computeGeometryStageBreakdown(
   frames: readonly ProfilerFrame[],
 ): NamedStageRow[] {
   return stageRows(frames, (timing) => timing.geometryStages);
+}
+
+// ── frame attribution (how much of the frame the pass list explains) ─────────
+
+/**
+ * How much of render-core's frame the pass list actually accounts for.
+ *
+ * `unattributedFrameUs` is stamped by Rust as `total_frame_us − Σ(pass timers)`.
+ * It is NOT a pass and must never join `PASS_DESCRIPTORS`: it is derived from
+ * `totalFrameUs`, so adding it would count the frame twice AND re-import that
+ * timer's idle-wake inflation into `renderCostUs`, which exists to avoid it.
+ *
+ * A large share here is the profiler admitting its own pass list is incomplete —
+ * the drift defence, made visible instead of absorbed.
+ */
+export interface FrameAttribution {
+  /** Σ of the measured passes (µs). */
+  attributedUs: number;
+  /** What no pass claimed (µs), as stamped by render-core. */
+  unattributedUs: number;
+  /** `totalFrameUs` (µs) — the wall-to-wall frame timer. */
+  totalUs: number;
+  /** Unattributed share in [0, 1] (0 when the frame took no time). */
+  fraction: number;
+}
+
+/** Reduce one snapshot to its attributed / unattributed split. */
+export function computeFrameAttribution(
+  snapshot: FrameMetricsSnapshot,
+): FrameAttribution {
+  const attributedUs = renderCostUs(snapshot);
+  const unattributedUs = snapshot.unattributedFrameUs;
+  const totalUs = snapshot.totalFrameUs;
+  return {
+    attributedUs,
+    unattributedUs,
+    totalUs,
+    fraction: totalUs > 0 ? unattributedUs / totalUs : 0,
+  };
+}
+
+// ── GPU timing ───────────────────────────────────────────────────────────────
+
+/**
+ * The newest GPU timing a window carries, with what it actually is.
+ *
+ * A timer query answers a frame or two after the frame it timed, so these
+ * arrive on a later sample than the work they describe — `frameId` and
+ * `lagFrames` on the sample say which frame each belongs to. For a headline the
+ * newest one is what you want; do NOT read it as "this frame's GPU cost".
+ *
+ * `measured` separates a real `EXT_disjoint_timer_query_webgl2` reading from the
+ * submit-to-next-loop-entry BOUND taken where the extension is missing. The
+ * bound contains GPU plus compositor plus idle, so calling it a measurement
+ * would overstate the GPU every time the canvas is quiet.
+ */
+export interface GpuReadout {
+  /** Milliseconds, or `null` when nothing has resolved. */
+  gpuMs: number | null;
+  /** `true` only for a real timer-query reading. */
+  measured: boolean;
+  /** How far behind the current frame this sample is. */
+  lagFrames: number;
+  /** Samples that resolved across the window. */
+  samples: number;
+}
+
+/** The all-quiet readout — no GPU timing in this window. */
+export const EMPTY_GPU_READOUT: GpuReadout = {
+  gpuMs: null,
+  measured: false,
+  lagFrames: 0,
+  samples: 0,
+};
+
+/** Reduce a window's GPU samples to the newest reading plus a sample count. */
+export function computeGpuReadout(frames: readonly ProfilerFrame[]): GpuReadout {
+  let newest: GpuFrameTiming | null = null;
+  let samples = 0;
+  for (const frame of frames) {
+    for (const timing of frame.gpu ?? []) {
+      samples += 1;
+      if (!newest || timing.frameId >= newest.frameId) newest = timing;
+    }
+  }
+  if (!newest) return { ...EMPTY_GPU_READOUT, samples };
+  return {
+    gpuMs: newest.gpuMs,
+    measured: newest.kind === 'measured',
+    lagFrames: newest.lagFrames,
+    samples,
+  };
+}
+
+// ── wake attribution (why this frame ran) ────────────────────────────────────
+
+/** One wake source's counts for a window: who signalled, who woke, who resynced. */
+export interface WakeRow {
+  source: WakeSource;
+  /** `signalStateChange` calls — the loop re-diffed. */
+  signalled: number;
+  /** Calls that ARMED a new frame — the loop was asleep and this started it. */
+  woke: number;
+  /** Whole-scene `markAll()` resyncs — O(scene), unlike a signal. */
+  markAll: number;
+}
+
+/**
+ * Sum wake attribution over a window into one row per source that did anything,
+ * ordered by the renderer's own `WAKE_SOURCES` vocabulary so a source added
+ * later appears here without this file being edited.
+ *
+ * The three counts stay apart on purpose. A source that signals an
+ * already-running loop kept it awake; it did not wake it, and one number cannot
+ * say both. A `markAll` is not comparable to either — it re-derives every node
+ * where a signal re-runs a diff.
+ */
+export function computeWakeRows(frames: readonly ProfilerFrame[]): WakeRow[] {
+  const rows = new Map<WakeSource, WakeRow>();
+  for (const frame of frames) {
+    const wake = frameWake(frame);
+    for (const source of WAKE_SOURCES) {
+      const signalled = wake.signalled[source] ?? 0;
+      const woke = wake.woke[source] ?? 0;
+      const markAll = wake.markAll[source] ?? 0;
+      if (signalled === 0 && woke === 0 && markAll === 0) continue;
+      const row = rows.get(source) ?? { source, signalled: 0, woke: 0, markAll: 0 };
+      row.signalled += signalled;
+      row.woke += woke;
+      row.markAll += markAll;
+      rows.set(source, row);
+    }
+  }
+  return WAKE_SOURCES.filter((source) => rows.has(source)).map((source) => rows.get(source)!);
+}
+
+/** Window totals across every source — the headline above the rows. */
+export function computeWakeTotals(frames: readonly ProfilerFrame[]): {
+  signalled: number;
+  woke: number;
+  markAll: number;
+} {
+  let signalled = 0;
+  let woke = 0;
+  let markAll = 0;
+  for (const frame of frames) {
+    const wake = frameWake(frame);
+    signalled += wake.signalledTotal;
+    woke += wake.wokeTotal;
+    markAll += wake.markAllTotal;
+  }
+  return { signalled, woke, markAll };
 }
 
 // ── geometry fixpoint readout ────────────────────────────────────────────────

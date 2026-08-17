@@ -15,7 +15,7 @@ use super::tile_space::visible_interest_rects;
 /// both sides — the TS parser throws on a buffer shorter than this, and the
 /// round-trip test pins the layout. Fields are ADDED at the END; existing
 /// offsets never move.
-pub const FRAME_METRICS_BYTES: usize = 304;
+pub const FRAME_METRICS_BYTES: usize = 328;
 
 /// Serialize a frame's `FrameMetrics` + a `VramReport` into the fixed
 /// wire layout (little-endian; field order + widths are LOAD-BEARING — the TS
@@ -127,6 +127,14 @@ pub fn pack_frame_metrics(
     put_u32(out, o, m.retained_tiles);
     // RETAINED-GENERATION VRAM ATTRIBUTION (FIX #18), appended at END. From `v`.
     put_f64(out, o, v.retained_est as f64);
+    // FRAME-TIMING RESIDUAL CLOSURE (CRY-132), appended at END. The five passes the
+    // renderer audit flagged as untimed, then the leftover made explicit.
+    put_u32(out, o, m.override_text_us);
+    put_u32(out, o, m.asset_upgrade_us);
+    put_u32(out, o, m.eviction_us);
+    put_u32(out, o, m.housekeeping_us);
+    put_u32(out, o, m.staleness_us);
+    put_u32(out, o, m.unattributed_frame_us);
     debug_assert_eq!(*o, FRAME_METRICS_BYTES);
 }
 
@@ -354,7 +362,14 @@ mod tests {
             tiles_painted: 42,      // off 4
             image_decodes: 7,       // off 48
             tile_paint_us: 1234,    // off 124 (mid-buffer u32)
-            total_frame_us: 9999,   // off 144
+            total_frame_us: 9999,   // off 140
+            // The CRY-132 residual-closure block, appended after the final f64.
+            override_text_us: 11,       // off 304
+            asset_upgrade_us: 22,       // off 308
+            eviction_us: 33,            // off 312
+            housekeeping_us: 44,        // off 316
+            staleness_us: 55,           // off 320
+            unattributed_frame_us: 66,  // off 324
             ..Default::default()
         };
         let v = VramReport {
@@ -380,5 +395,11 @@ mod tests {
         assert_eq!(u32_at(124), 1234, "tile_paint_us @124");
         assert_eq!(u32_at(140), 9999, "total_frame_us @140");
         assert_eq!(f64_at(296), big_bytes as f64, "vram_retained_est @296");
+        assert_eq!(u32_at(304), 11, "override_text_us @304");
+        assert_eq!(u32_at(308), 22, "asset_upgrade_us @308");
+        assert_eq!(u32_at(312), 33, "eviction_us @312");
+        assert_eq!(u32_at(316), 44, "housekeeping_us @316");
+        assert_eq!(u32_at(320), 55, "staleness_us @320");
+        assert_eq!(u32_at(324), 66, "unattributed_frame_us @324");
     }
 }

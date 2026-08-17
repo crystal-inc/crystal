@@ -9,7 +9,14 @@ const BUDGET_COLORS = {
 
 /** What `dt` describes, spelled out — it is not the same thing on both hosts. */
 function intervalLabel(split: FrameBudgetSplit): string {
-  return split.intervalMeaning === 'commit-cadence' ? 'commit cadence' : 'paint interval';
+  switch (split.intervalMeaning) {
+    case 'commit-cadence':
+      return 'commit cadence';
+    case 'present-to-present':
+      return 'present-to-present';
+    default:
+      return 'paint interval';
+  }
 }
 
 /**
@@ -87,6 +94,9 @@ export function BudgetLegend({ split }: { split: FrameBudgetSplit }) {
         bar total = {intervalLabel(split)}
         {split.intervalMeaning === 'commit-cadence'
           ? ' — how often this shell ships a frame, NOT the rate the canvas presents at'
+          : ''}
+        {split.intervalMeaning === 'present-to-present'
+          ? ' — the canvas\u2019s own frame, measured on the render thread'
           : ''}
       </div>
     </>
