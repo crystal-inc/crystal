@@ -1547,6 +1547,88 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
+    it('times the WHOLE ts frame — the pre-push phases and every system by name', () => {
+      // The defect this closes: `totalMs` used to cover the push sequence only,
+      // so the dirty poll, the systems pass and the geometry fixpoint landed in
+      // a remainder the overlay attributed to the browser.
+      const { core } = metricsCore();
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.systems.register(new SceneGeometrySystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+
+      const samples: FrameMetricsSample[] = [];
+      engine.setFrameMetricsSink((s) => samples.push(s));
+
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 1 });
+      engine.markDirty();
+      flushFrames(1);
+
+      const ts = samples[0]!.tsEngine;
+      // Every system that ran is named — the list comes from the registry, so a
+      // system added tomorrow appears without anyone editing a type.
+      expect(ts.systems.map((s) => s.name)).toEqual(['spatialIndex', 'sceneGeometry']);
+      // The phase covers the whole pass; the per-system brackets sum to a
+      // little less, because the loop and the clock reads belong to the frame
+      // and to no system.
+      expect(ts.systems.reduce((sum, s) => sum + s.ms, 0)).toBeLessThanOrEqual(
+        ts.systemsMs + 1e-6,
+      );
+      // `totalMs` spans the frame: the four pre-push phases plus the push
+      // sequence, and nothing else.
+      expect(ts.totalMs).toBeCloseTo(
+        ts.graphBindMs +
+          ts.pollMs +
+          ts.flushMs +
+          ts.systemsMs +
+          ts.serializeMs +
+          ts.viewportMs +
+          ts.chromeMs +
+          ts.presenceMs +
+          ts.backgroundMs,
+        10,
+      );
+      // The fixpoint's stages are a SPLIT of its entry in `systems`, never an
+      // addition to it.
+      const geometryMs = ts.systems.find((s) => s.name === 'sceneGeometry')!.ms;
+      const stagesMs = ts.geometryStages.reduce((sum, s) => sum + s.ms, 0);
+      expect(ts.geometryStages.length).toBeGreaterThan(0);
+      expect(stagesMs).toBeLessThanOrEqual(geometryMs + 1e-6);
+
+      engine.destroy();
+    });
+
+    it('takes no clock reading for the ts frame when no sink is registered', () => {
+      const { core } = metricsCore();
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.systems.register(new SceneGeometrySystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+
+      const nowSpy = vi.spyOn(performance, 'now');
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 3 });
+      engine.markDirty();
+      flushFrames(1);
+      const callsWithoutSink = nowSpy.mock.calls.length;
+
+      engine.setFrameMetricsSink(() => {});
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 4 });
+      engine.markDirty();
+      flushFrames(1);
+      const callsWithSink = nowSpy.mock.calls.length - callsWithoutSink;
+      nowSpy.mockRestore();
+
+      // Not "zero readings" — the drive pass stamps one `now` for `core.render`
+      // either way. The claim is that profiling is what adds the rest.
+      expect(callsWithSink).toBeGreaterThan(callsWithoutSink);
+
+      engine.destroy();
+    });
+
     it('a frame after the loop slept reports deltaMs 0 — an idle pause is not a stall', () => {
       // Render-on-demand: the loop sleeps when drained. Without a baseline
       // reset at the sleep point, the FIRST frame after wake reported

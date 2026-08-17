@@ -34,6 +34,7 @@ import {
   patchedGeometryRead,
   writeGeometryPlan,
 } from './sceneGeometry/readPlan';
+import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
 import { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
 import type {
   GeometryFrameStats,
@@ -62,6 +63,16 @@ export type {
 } from './sceneGeometry/types';
 
 const ALL_SENTINEL = '__all__';
+
+/** Freeze an accumulated per-stage map into the result's stage list. */
+function collectStageDurations(
+  stageMs: ReadonlyMap<string, number> | null,
+): readonly StageTiming[] {
+  if (!stageMs) return NO_STAGE_TIMINGS;
+  return Object.freeze(
+    [...stageMs].map(([name, ms]) => Object.freeze({ name, ms })),
+  );
+}
 
 /** Pure coordinator for geometry derived from an effective scene read. */
 export class SceneGeometryProjection {
@@ -99,6 +110,9 @@ export class SceneGeometryProjection {
     let patches: SceneGeometryPlan = new Map();
     let passes = 0;
     let changingStages: string[] = [];
+    // Per-stage wall time, accumulated across passes. `null` on an unmeasured
+    // frame so the loop below takes no clock reading at all.
+    const stageMs = options.measureStages ? new Map<string, number>() : null;
 
     for (let pass = 1; pass <= this.maxPasses; pass += 1) {
       passes = pass;
@@ -106,6 +120,7 @@ export class SceneGeometryProjection {
       changingStages = [];
       for (const stage of this.stages) {
         const beforeStage = patches;
+        const start = stageMs ? performance.now() : 0;
         const desired = stage.project({
           baseRead: read,
           read: patchedGeometryRead(read, patches),
@@ -115,11 +130,22 @@ export class SceneGeometryProjection {
           activeTextCreationProperties: options.activeTextCreationProperties,
         });
         patches = mergeDesiredGeometry(read, patches, desired);
+        if (stageMs) {
+          stageMs.set(
+            stage.name,
+            (stageMs.get(stage.name) ?? 0) + (performance.now() - start),
+          );
+        }
         if (!geometryPlansEqual(beforeStage, patches))
           changingStages.push(stage.name);
       }
       if (geometryPlansEqual(beforePass, patches)) {
-        return { patches, passes, diagnostics: [] };
+        return {
+          patches,
+          passes,
+          diagnostics: [],
+          stageDurations: collectStageDurations(stageMs),
+        };
       }
     }
 
@@ -136,6 +162,7 @@ export class SceneGeometryProjection {
           ),
         },
       ],
+      stageDurations: collectStageDurations(stageMs),
     };
   }
 }
@@ -164,6 +191,13 @@ export class SceneGeometrySystem implements EngineSystem {
    * of the previous frame's numbers.
    */
   private frameStats: GeometryFrameStats = ZERO_GEOMETRY_FRAME_STATS;
+  /**
+   * Whether to bracket the fixpoint's stages this frame. Set by the engine from
+   * "is a profiler sink registered", per frame — so the measurement follows the
+   * profiler being open rather than a build flag, and costs nothing when it is
+   * not.
+   */
+  private measureStages = false;
 
   constructor(
     projection: SceneGeometryProjection = new SceneGeometryProjection(),
@@ -198,6 +232,7 @@ export class SceneGeometrySystem implements EngineSystem {
     const result = this.projection.project(graphGeometryRead(graph), {
       invalidatedIds,
       previousContainerSizes: previousSizes,
+      measureStages: this.measureStages,
       ...(editingNodeId
         ? {
             activeTextCreationProperties: {
@@ -212,6 +247,7 @@ export class SceneGeometrySystem implements EngineSystem {
       patches: result.patches.size,
       passes: result.passes,
       nonConvergence: result.diagnostics.length,
+      stages: result.stageDurations,
     };
 
     if (result.diagnostics.length === 0 && result.patches.size > 0) {
@@ -226,6 +262,14 @@ export class SceneGeometrySystem implements EngineSystem {
 
   getDiagnostics(): readonly GeometryProjectionDiagnostic[] {
     return this.diagnostics;
+  }
+
+  /**
+   * Bracket the fixpoint's stages on subsequent frames (or stop). The engine
+   * mirrors its profiler-sink state here every frame.
+   */
+  setMeasureStages(measure: boolean): void {
+    this.measureStages = measure;
   }
 
   /**
@@ -245,6 +289,7 @@ export class SceneGeometrySystem implements EngineSystem {
     this.constraintTokens.clear();
     this.diagnostics = [];
     this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
+    this.measureStages = false;
   }
 
   private rebind(graph: SceneGraphLike): void {

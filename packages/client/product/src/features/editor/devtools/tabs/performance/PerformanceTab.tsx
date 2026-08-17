@@ -8,6 +8,7 @@ import { StackedBar, PassLegend, TsStackedBar, TsLegend } from './components/Pas
 import { MainLane, WorkerLaneRow, GpuLane, LoafLane } from './components/Lanes';
 import { TileHealth } from './components/TileHealth';
 import { GeometryFixpoint } from './components/GeometryFixpoint';
+import { NamedStageRows } from './components/NamedStageRows';
 import { CountersStrip } from './components/CountersStrip';
 import { PaintBreakdownPanel } from './components/PaintBreakdownPanel';
 
@@ -117,6 +118,13 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
           <section className="mb-3 border-t border-border pt-2">
             <div className="mb-1 font-semibold">geometry (fixpoint)</div>
             <GeometryFixpoint readout={view.geometry} />
+            <div className="mb-1 mt-2 text-foreground-muted">
+              stages, avg {AVG_FRAMES}f
+            </div>
+            <NamedStageRows
+              rows={view.geometryStages}
+              empty="the fixpoint did not run in this window"
+            />
           </section>
 
           {/* 2 — BUDGET split (the key new view) */}
@@ -140,6 +148,13 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
             <div className="mb-1 mt-1 text-foreground-muted">avg {AVG_FRAMES}f</div>
             <TsStackedBar breakdown={view.tsAvg} />
             <TsLegend breakdown={view.tsAvg} />
+
+            {/* The `systems` segment, split by system. Without this the bar can
+                only report that the systems pass is slow. */}
+            <div className="mb-1 mt-2 text-foreground-muted">
+              systems, avg {AVG_FRAMES}f
+            </div>
+            <NamedStageRows rows={view.systems} empty="no system ran in this window" />
           </section>
 
           {/* 4 — threads / workers / GPU / LoAF lanes */}

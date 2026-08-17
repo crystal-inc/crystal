@@ -94,6 +94,12 @@ function emitTs(
     timestampMs,
     deltaMs,
     tsEngine: {
+      graphBindMs: 0,
+      pollMs: 0,
+      flushMs: 0,
+      systemsMs: 0,
+      systems: [],
+      geometryStages: [],
       serializeMs,
       viewportMs,
       chromeMs,

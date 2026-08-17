@@ -16,6 +16,7 @@ import type { FrameMetricsSnapshot, PaintBreakdown } from '@repo/renderer';
 import type {
   FrameMetricsCapabilities,
   FrameMetricsSample,
+  StageTiming,
   TsEngineCounters,
   TsEngineTiming,
 } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
@@ -87,6 +88,12 @@ export function profilerFrameFromSample(sample: FrameMetricsSample): ProfilerFra
 
 /** The all-zero TS-engine timing — used when a frame carries no `tsEngine`. */
 const ZERO_TS_ENGINE: TsEngineTiming = {
+  graphBindMs: 0,
+  pollMs: 0,
+  flushMs: 0,
+  systemsMs: 0,
+  systems: [],
+  geometryStages: [],
   serializeMs: 0,
   viewportMs: 0,
   chromeMs: 0,
@@ -528,18 +535,35 @@ export const EMPTY_BUDGET_SPLIT: FrameBudgetSplit = {
 
 // ── v2: ts-engine per-stage breakdown ────────────────────────────────────────
 
+/** The `TsEngineTiming` fields that are a millisecond number, minus the total. */
+export type TsStageKey = Exclude<
+  {
+    [K in keyof TsEngineTiming]: TsEngineTiming[K] extends number ? K : never;
+  }[keyof TsEngineTiming],
+  'totalMs'
+>;
+
 /** A `TsEngineTiming` stage that maps to a labelled, coloured bucket. */
 export interface TsStageDescriptor {
   /** The `TsEngineTiming` ms field this stage reads. */
-  key: keyof Omit<TsEngineTiming, 'totalMs'>;
+  key: TsStageKey;
   /** Short label for the breakdown bar + legend. */
   label: string;
   /** Stable hue for the stacked segment + legend swatch. */
   color: string;
 }
 
-/** The five TS-engine stages, in push order, with stable colours. */
+/**
+ * The TS-engine stages, in the order the frame runs them: the four that happen
+ * BEFORE the push sequence, then the push sequence itself. `systems` is one
+ * segment here and drills down through {@link computeSystemBreakdown} — the bar
+ * is a decomposition of the frame, and the systems pass is one phase of it.
+ */
 export const TS_STAGE_DESCRIPTORS: readonly TsStageDescriptor[] = [
+  { key: 'graphBindMs', label: 'graph-bind', color: '#c0392b' },
+  { key: 'pollMs', label: 'poll', color: '#e67e22' },
+  { key: 'flushMs', label: 'flush', color: '#f39c12' },
+  { key: 'systemsMs', label: 'systems', color: '#27ae60' },
   { key: 'serializeMs', label: 'serialize', color: '#8e44ad' },
   { key: 'viewportMs', label: 'viewport', color: '#2980b9' },
   { key: 'chromeMs', label: 'chrome', color: '#16a085' },
@@ -581,6 +605,62 @@ export function computeTsStageBreakdown(frames: readonly ProfilerFrame[]): TsSta
     fraction: totalMs > 0 ? ms[i]! / totalMs : 0,
   }));
   return { segments, totalMs };
+}
+
+/**
+ * A named sub-stage summed over a window: a registered system, or one stage of
+ * the geometry fixpoint.
+ *
+ * Rows rather than coloured segments, because the set is not fixed — the systems
+ * are whatever the composition root registered, and a palette keyed by position
+ * would recolour every row the day one is added.
+ */
+export interface NamedStageRow {
+  name: string;
+  /** Summed milliseconds over the frames. */
+  ms: number;
+  /** Fraction in [0, 1] of the rows' total (0 when the total is 0). */
+  fraction: number;
+}
+
+/** Sum a per-frame stage list over a window into descending named rows. */
+function stageRows(
+  frames: readonly ProfilerFrame[],
+  read: (timing: TsEngineTiming) => readonly StageTiming[],
+): NamedStageRow[] {
+  const totals = new Map<string, number>();
+  for (const frame of frames) {
+    for (const stage of read(frameTsEngine(frame))) {
+      totals.set(stage.name, (totals.get(stage.name) ?? 0) + stage.ms);
+    }
+  }
+  let total = 0;
+  for (const ms of totals.values()) total += ms;
+  return [...totals]
+    .map(([name, ms]) => ({ name, ms, fraction: total > 0 ? ms / total : 0 }))
+    .sort((a, b) => b.ms - a.ms);
+}
+
+/**
+ * Per-system milliseconds over a window, descending. This is the drill-down
+ * behind the `systems` segment — without it the bar can only say the systems
+ * pass is slow, which is where the previous investigation into this frame ran
+ * out of data.
+ */
+export function computeSystemBreakdown(
+  frames: readonly ProfilerFrame[],
+): NamedStageRow[] {
+  return stageRows(frames, (timing) => timing.systems);
+}
+
+/**
+ * Per-stage milliseconds of the geometry fixpoint over a window, descending —
+ * the split of the largest system on a document with text.
+ */
+export function computeGeometryStageBreakdown(
+  frames: readonly ProfilerFrame[],
+): NamedStageRow[] {
+  return stageRows(frames, (timing) => timing.geometryStages);
 }
 
 // ── geometry fixpoint readout ────────────────────────────────────────────────
