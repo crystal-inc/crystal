@@ -11,7 +11,6 @@ import { assertValidIdentityString, validateTokenPath } from '../validation';
 import type {
   TokenBatchDuplicateInput,
   TokenBatchDuplicateResult,
-  TokenDuplicateInput,
   TokenDuplicateResult,
   TokenId,
   TokenLocation,
@@ -95,7 +94,7 @@ export function moveToken(
 
 export function duplicateTokenAsNew(
   internals: TokenStoreInternals,
-  input: TokenDuplicateInput,
+  input: TokenBatchDuplicateInput,
 ): TokenDuplicateResult {
   assertValidIdentityString(input.tokenId, 'token.id');
   assertValidIdentityString(input.destination.setId, 'sets.id');

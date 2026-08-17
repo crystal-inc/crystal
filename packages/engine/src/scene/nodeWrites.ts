@@ -98,7 +98,7 @@ import {
   LAYOUT_GRIDS_PRESENT,
   LAYOUT_GRID_ORDER_PREFIX,
   LAYOUT_GRID_ROW_PREFIX,
-  MODE_OVERRIDES,
+  THEME_OVERRIDES,
   PATH,
   POINTS,
   RADIAL_SHAPE_INNER_RATIO,
@@ -697,7 +697,7 @@ export function clearComponent(
       yNode.delete(VALUE_SOURCES);
       return;
     case 'themeOverrides':
-      yNode.delete(MODE_OVERRIDES);
+      yNode.delete(THEME_OVERRIDES);
       return;
     default: {
       const _exhaustive: never = key;
@@ -808,10 +808,10 @@ function writeModeOverrides(
   m: Partial<ThemeOverridesComponent>,
 ): void {
   if (!m.overrides) return;
-  let yMap = yNode.get(MODE_OVERRIDES) as Y.Map<string> | undefined;
+  let yMap = yNode.get(THEME_OVERRIDES) as Y.Map<string> | undefined;
   if (!yMap) {
     yMap = new Y.Map<string>();
-    yNode.set(MODE_OVERRIDES, yMap);
+    yNode.set(THEME_OVERRIDES, yMap);
   }
   // Diff-based update — wipe-and-refill loses concurrent edits in yjs.
   const nextKeys = new Set(Object.keys(m.overrides));
@@ -876,7 +876,7 @@ function writeRadialShape(
 
 /**
  * Nested `Y.Map<defId, value>` — mirrors `writeModeOverrides`'s CRDT-friendly
- * per-key write, but is ADDITIVE: unlike modeOverrides (which treats the
+ * per-key write, but is ADDITIVE: unlike themeOverrides (which treats the
  * partial as the full desired set and deletes absent keys), this NEVER deletes
  * keys absent from the incoming partial. Each `setInstanceProperty` writes ONE
  * defId, so a second write on a different defId must not clobber the first —

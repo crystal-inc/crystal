@@ -21,7 +21,7 @@ describe("candidate id safety", () => {
       [
         {
           kind: "createThemeGroup",
-          collection: { id: "prototype", name: "c" },
+          themeGroup: { id: "prototype", name: "c" },
         },
       ],
     ]) {

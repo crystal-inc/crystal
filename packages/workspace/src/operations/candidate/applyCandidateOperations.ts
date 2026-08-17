@@ -965,12 +965,12 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         );
         validateResolvedBindingValue(operation.binding.target, resolved, index);
         if (isPropertySourceTarget(operation.binding.target)) {
-          const modeOverrides = collectNearestThemeOverridesFromNodeLookup(
+          const themeOverrides = collectNearestThemeOverridesFromNodeLookup(
             (nodeId) => createdNodes.get(nodeId) ?? graph.getNode(nodeId),
             operation.nodeId,
           );
           const targetSnapshot = store.getResolutionSnapshot({
-            ...(modeOverrides ? { modeOverrides } : {}),
+            ...(themeOverrides ? { themeOverrides } : {}),
             themeProjection: finalThemeProjection,
           });
           const targetValues = new Map(
@@ -1121,18 +1121,18 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
       }
       case "createThemeGroup":
         if (
-          createdCollections.has(operation.collection.id) ||
-          store.getThemeGroup(operation.collection.id)
+          createdCollections.has(operation.themeGroup.id) ||
+          store.getThemeGroup(operation.themeGroup.id)
         ) {
           throw new CandidateSemanticError(
             "duplicate-id",
             index,
-            `Duplicate token collection "${operation.collection.id}"`,
+            `Duplicate token collection "${operation.themeGroup.id}"`,
           );
         }
-        createdCollections.add(operation.collection.id);
-        finalCollectionModeIds.set(operation.collection.id, []);
-        operationNativeIds.push([operation.collection.id]);
+        createdCollections.add(operation.themeGroup.id);
+        finalCollectionModeIds.set(operation.themeGroup.id, []);
+        operationNativeIds.push([operation.themeGroup.id]);
         break;
       case "addTheme": {
         if (!createdCollections.has(operation.themeGroupId)) {
@@ -1148,16 +1148,16 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           );
         }
         if (
-          createdModes.has(operation.mode.id) ||
-          store.getTheme(operation.mode.id)
+          createdModes.has(operation.theme.id) ||
+          store.getTheme(operation.theme.id)
         ) {
           throw new CandidateSemanticError(
             "duplicate-id",
             index,
-            `Duplicate token mode "${operation.mode.id}"`,
+            `Duplicate token mode "${operation.theme.id}"`,
           );
         }
-        for (const selected of operation.mode.sets) {
+        for (const selected of operation.theme.sets) {
           if (
             !createdSets.has(selected.setId) &&
             !resources.tokenSetIds.has(selected.setId)
@@ -1169,11 +1169,11 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
             );
           }
         }
-        createdModes.add(operation.mode.id);
+        createdModes.add(operation.theme.id);
         finalCollectionModeIds
           .get(operation.themeGroupId)!
-          .push(operation.mode.id);
-        operationNativeIds.push([operation.mode.id]);
+          .push(operation.theme.id);
+        operationNativeIds.push([operation.theme.id]);
         break;
       }
       case "setActiveTheme":
@@ -1305,10 +1305,10 @@ function failureFrom(cause: unknown): CandidateApplyFailure {
 function collectFinalCandidateThemeProjection(
   operations: readonly CandidateOperation[],
 ) {
-  const modes = new Map<string, Extract<CandidateOperation, { kind: 'addTheme' }>['mode']>();
+  const modes = new Map<string, Extract<CandidateOperation, { kind: 'addTheme' }>['theme']>();
   const collections = new Map<
     string,
-    Extract<CandidateOperation, { kind: 'createThemeGroup' }>['collection'] & {
+    Extract<CandidateOperation, { kind: 'createThemeGroup' }>['themeGroup'] & {
       readonly themeIds: readonly string[];
     }
   >();
@@ -1320,15 +1320,15 @@ function collectFinalCandidateThemeProjection(
         additionalSetIds.push(operation.set.id);
         break;
       case 'createThemeGroup':
-        collections.set(operation.collection.id, { ...operation.collection, themeIds: [] });
+        collections.set(operation.themeGroup.id, { ...operation.themeGroup, themeIds: [] });
         break;
       case 'addTheme': {
-        modes.set(operation.mode.id, operation.mode);
+        modes.set(operation.theme.id, operation.theme);
         const collection = collections.get(operation.themeGroupId);
         if (collection) {
           collections.set(operation.themeGroupId, {
             ...collection,
-            themeIds: [...collection.themeIds, operation.mode.id],
+            themeIds: [...collection.themeIds, operation.theme.id],
           });
         }
         break;

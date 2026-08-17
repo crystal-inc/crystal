@@ -39,7 +39,10 @@ describe('sceneKeys', () => {
       expect(componentPrefixOf('points')).toBe('points');
       expect(componentPrefixOf('path')).toBe('path');
       expect(componentPrefixOf('valueSources')).toBe('valueSources');
-      expect(componentPrefixOf('modeOverrides')).toBe('themeOverrides');
+      expect(componentPrefixOf('themeOverrides')).toBe('themeOverrides');
+      // The legacy key is not a component prefix any more.
+      expect(componentPrefixOf('modeOverrides')).toBeNull();
+      expect(componentPrefixOf('variableModeOverrides')).toBeNull();
       expect(componentPrefixOf('cornerRadius')).toBe('cornerRadius');
     });
 

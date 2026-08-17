@@ -236,12 +236,12 @@ describe('applyCandidateOperations', () => {
         },
         {
           kind: 'createThemeGroup',
-          collection: { id: 'candidate-collection', name: 'Theme' },
+          themeGroup: { id: 'candidate-collection', name: 'Theme' },
         },
         {
           kind: 'addTheme',
           themeGroupId: 'candidate-collection',
-          mode: {
+          theme: {
             id: 'candidate-mode',
             name: 'Default',
             groupId: 'theme',

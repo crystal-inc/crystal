@@ -255,10 +255,10 @@ describe('TokenPreviewStore', () => {
     });
 
     const first = store.getResolutionSnapshot({
-      modeOverrides: { 'collection-b': 'mode-b', 'collection-a': 'mode-a' },
+      themeOverrides: { 'collection-b': 'mode-b', 'collection-a': 'mode-a' },
     });
     const sameEffectiveContext = store.getResolutionSnapshot({
-      modeOverrides: { 'collection-a': 'mode-a', 'collection-b': 'mode-b' },
+      themeOverrides: { 'collection-a': 'mode-a', 'collection-b': 'mode-b' },
     });
     expect(sameEffectiveContext).toBe(first);
 
@@ -267,7 +267,7 @@ describe('TokenPreviewStore', () => {
       .forOwner(Symbol('preview'))
       .set(numberToken(id, 'primitive', '8'));
     const projected = store.getResolutionSnapshot({
-      modeOverrides: { 'collection-a': 'mode-a', 'collection-b': 'mode-b' },
+      themeOverrides: { 'collection-a': 'mode-a', 'collection-b': 'mode-b' },
     });
     expect(projected).not.toBe(first);
     expect(projected.revision).toMatchObject({

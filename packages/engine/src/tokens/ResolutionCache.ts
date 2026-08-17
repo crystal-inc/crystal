@@ -43,7 +43,7 @@ import {
 import { deriveActiveThemeSetStatuses } from './themeStatus';
 
 export interface TokenResolutionSnapshotOptions {
-  readonly modeOverrides?: Readonly<Record<string, string>>;
+  readonly themeOverrides?: Readonly<Record<string, string>>;
   readonly excludePreviewOwner?: TokenPreviewOwner;
   readonly themeProjection?: {
     readonly modes: ReadonlyMap<string, Theme>;
@@ -129,16 +129,16 @@ export class ResolutionCache {
   getResolutionSnapshot(
     options: TokenResolutionSnapshotOptions = {},
   ): TokenResolutionSnapshot {
-    const scope = options.modeOverrides || options.themeProjection ? 'scoped' : 'global';
+    const scope = options.themeOverrides || options.themeProjection ? 'scoped' : 'global';
     const effectiveModeMap = new Map(this.source.getActiveModes());
     if (options.themeProjection) {
       for (const [themeGroupId, themeId] of options.themeProjection.activeModes) {
         effectiveModeMap.set(themeGroupId, themeId);
       }
     }
-    if (options.modeOverrides) {
+    if (options.themeOverrides) {
       for (const [themeGroupId, themeId] of Object.entries(
-        options.modeOverrides,
+        options.themeOverrides,
       )) {
         effectiveModeMap.set(themeGroupId, themeId);
       }
@@ -167,9 +167,9 @@ export class ResolutionCache {
           options.excludePreviewOwner,
           options.themeProjection.additionalSetIds,
         )
-      : options.modeOverrides
+      : options.themeOverrides
       ? this.getContextWithOverrides(
-          { ...options.modeOverrides },
+          { ...options.themeOverrides },
           options.excludePreviewOwner,
         )
       : options.excludePreviewOwner

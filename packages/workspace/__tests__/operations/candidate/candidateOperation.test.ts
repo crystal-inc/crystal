@@ -97,12 +97,12 @@ function validOperations(): CandidateOperation[] {
     },
     {
       kind: "createThemeGroup",
-      collection: { id: "collection-1", name: "Theme" },
+      themeGroup: { id: "collection-1", name: "Theme" },
     },
     {
       kind: "addTheme",
       themeGroupId: "collection-1",
-      mode: {
+      theme: {
         id: "mode-1",
         name: "Light",
         groupId: "theme",
@@ -538,7 +538,7 @@ describe("CandidateOperation parser", () => {
       },
     ],
     [
-      "createThemeGroup.collection",
+      "createThemeGroup.themeGroup",
       () => {
         const operation = validOperations()[13] as Extract<
           CandidateOperation,
@@ -547,13 +547,13 @@ describe("CandidateOperation parser", () => {
         return [
           {
             ...operation,
-            collection: { ...operation.collection, future: true },
+            collection: { ...operation.themeGroup, future: true },
           },
         ];
       },
     ],
     [
-      "addTheme.mode.sets",
+      "addTheme.theme.sets",
       () => {
         const operation = validOperations()[14] as Extract<
           CandidateOperation,
@@ -563,9 +563,9 @@ describe("CandidateOperation parser", () => {
           {
             ...operation,
             mode: {
-              ...operation.mode,
+              ...operation.theme,
               sets: [
-                { ...operation.mode.sets[0], future: true },
+                { ...operation.theme.sets[0], future: true },
               ],
             },
           },
@@ -654,7 +654,7 @@ describe("CandidateOperation parser", () => {
         {
           kind: "addTheme",
           themeGroupId: "collection-1",
-          mode: {
+          theme: {
             id: "mode-1",
             name: "Light",
             groupId: "theme",

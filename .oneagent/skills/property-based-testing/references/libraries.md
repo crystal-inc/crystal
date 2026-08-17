@@ -36,7 +36,7 @@ the sugar simplifies the call site.
 
 Reach for `fc.commands` + `fc.modelRun` when:
 
-- The thing under test is **stateful** (mutable `SceneGraph`, `VariableStore`, observer pipeline)
+- The thing under test is **stateful** (mutable `SceneGraph`, `TokenStore`, observer pipeline)
 - Bugs surface **mid-sequence**, not just on final state
 - You want a lightweight `Model` that tracks only enough to *know* which ops are legal, letting the shrinker work effectively
 

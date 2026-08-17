@@ -103,7 +103,7 @@ export interface SceneSnapshot {
   rootIds: readonly NodeId[];
 }
 export interface TokenView { tokenId: TokenId; setId: string; path: string; name: string; type: string; value: unknown }
-export interface ModeView { id: string; themeGroupId: string; name: string }
+export interface ThemeView { id: string; themeGroupId: string; name: string }
 export interface PageMeta { id: string; name: string }
 export interface WorkspaceMeta { workspaceId: string; workspaceName: string; baseFontSize: number }
 
@@ -131,8 +131,8 @@ export interface WorkspaceReads {
   getRenderedBounds(id: NodeId): Promise<Bounds | null>;
   getTokens(setId?: string): Promise<TokenView[]>;
   getToken(setId: string, path: string): Promise<TokenView | null>;
-  getModes(): Promise<ModeView[]>;
-  getActiveModes(): Promise<Record<string, string>>;
+  getThemes(): Promise<ThemeView[]>;
+  getActiveThemes(): Promise<Record<string, string>>;
   getSelection(): Promise<NodeId[]>;
   getHovered(): Promise<NodeId | null>;
   getViewport(): Promise<ViewportState>;

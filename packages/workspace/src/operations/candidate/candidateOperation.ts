@@ -294,12 +294,12 @@ export type CandidateOperation =
   | { readonly kind: "setToken"; readonly token: CandidateTokenInput }
   | {
       readonly kind: "createThemeGroup";
-      readonly collection: CandidateThemeGroupInput;
+      readonly themeGroup: CandidateThemeGroupInput;
     }
   | {
       readonly kind: "addTheme";
       readonly themeGroupId: string;
-      readonly mode: CandidateThemeInput;
+      readonly theme: CandidateThemeInput;
     }
   | {
       readonly kind: "setActiveTheme";
@@ -685,17 +685,17 @@ function parseOperation(input: unknown, index: number): CandidateOperation {
         token: parseToken(value.token, `${label}.token`),
       };
     case "createThemeGroup":
-      exact(value, ["kind", "collection"], label);
+      exact(value, ["kind", "themeGroup"], label);
       return {
         kind: value.kind,
-        collection: parseNamedId(value.collection, `${label}.collection`),
+        themeGroup: parseNamedId(value.themeGroup, `${label}.themeGroup`),
       };
     case "addTheme":
-      exact(value, ["kind", "themeGroupId", "mode"], label);
+      exact(value, ["kind", "themeGroupId", "theme"], label);
       return {
         kind: value.kind,
         themeGroupId: declaredId(value.themeGroupId, `${label}.themeGroupId`),
-        mode: parseTheme(value.mode, `${label}.mode`),
+        theme: parseTheme(value.theme, `${label}.theme`),
       };
     case "setActiveTheme":
       exact(value, ["kind", "themeGroupId", "themeId"], label);

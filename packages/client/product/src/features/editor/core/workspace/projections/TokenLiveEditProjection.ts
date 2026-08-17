@@ -162,7 +162,7 @@ class TokenDependentNodeProjection implements TokenDependentProjection {
     const graph = new ProjectedNodeWritePort(base);
     const overrides = this.collectModeOverrides(base.id);
     const snapshot = this.doc.tokenStore.getResolutionSnapshot(
-      overrides ? { modeOverrides: overrides } : undefined,
+      overrides ? { themeOverrides: overrides } : undefined,
     );
     const sources = Object.fromEntries(
       Object.entries(base.components.valueSources!.sources).map(

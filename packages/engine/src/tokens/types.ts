@@ -376,7 +376,6 @@ export interface TokenBatchDuplicateInput {
   readonly destination: TokenLocation;
 }
 
-export type TokenDuplicateInput = TokenBatchDuplicateInput;
 
 export type TokenDuplicateFailure =
   | TokenNameConflictFailure

@@ -77,7 +77,7 @@ import {
   INSTANCE_VARIANT_ID,
   INSTANCE_COMPONENT_SET_ID,
   INSTANCE_OVERRIDES_PROPERTIES,
-  MODE_OVERRIDES,
+  THEME_OVERRIDES,
   PATH,
   POINTS,
   RADIAL_SHAPE_INNER_RATIO,
@@ -623,7 +623,7 @@ function readValueSources(
 function readModeOverrides(
   yNode: Y.Map<unknown>,
 ): ThemeOverridesComponent | undefined {
-  const yMap = yNode.get(MODE_OVERRIDES) as Y.Map<string> | undefined;
+  const yMap = yNode.get(THEME_OVERRIDES) as Y.Map<string> | undefined;
   if (!yMap || yMap.size === 0) return undefined;
   const overrides: Record<string, string> = {};
   yMap.forEach((value, key) => {
