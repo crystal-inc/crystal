@@ -219,7 +219,7 @@ interface SchemaV2 {
     selectionRecord: Field[];
     snapLineRecord: Field[];
     marqueeRect: Field[];
-    hoverRect: Field[];
+    hoverVertexRecord: Field[];
     labelRecord: Field[];
     cursorRecord: Field[];
     cornerHandleRecord: Field[];
@@ -279,7 +279,7 @@ const chromeHeader = layout(schemaV2.chromeLayout.chromeHeader);
 const chromeSelectionRecord = layout(schemaV2.chromeLayout.selectionRecord);
 const chromeSnapLineRecord = layout(schemaV2.chromeLayout.snapLineRecord);
 const chromeMarqueeRect = layout(schemaV2.chromeLayout.marqueeRect);
-const chromeHoverRect = layout(schemaV2.chromeLayout.hoverRect);
+const chromeHoverVertexRecord = layout(schemaV2.chromeLayout.hoverVertexRecord);
 const chromeLabelRecord = layout(schemaV2.chromeLayout.labelRecord);
 const chromeCursorRecord = layout(schemaV2.chromeLayout.cursorRecord);
 const chromeCornerHandleRecord = layout(schemaV2.chromeLayout.cornerHandleRecord);
@@ -296,7 +296,7 @@ const CHROME_HEADER_SIZE = chromeHeader.size;
 const CHROME_SELECTION_RECORD_SIZE = chromeSelectionRecord.size;
 const CHROME_SNAP_LINE_RECORD_SIZE = chromeSnapLineRecord.size;
 const CHROME_MARQUEE_RECT_SIZE = chromeMarqueeRect.size;
-const CHROME_HOVER_RECT_SIZE = chromeHoverRect.size;
+const CHROME_HOVER_VERTEX_RECORD_SIZE = chromeHoverVertexRecord.size;
 const CHROME_LABEL_RECORD_SIZE = chromeLabelRecord.size;
 const CHROME_CURSOR_RECORD_SIZE = chromeCursorRecord.size;
 const CHROME_CORNER_HANDLE_RECORD_SIZE = chromeCornerHandleRecord.size;
@@ -399,7 +399,7 @@ function emitTsV2(): string {
   const chromeSelectionOffsets = chromeOffsetsBlock(chromeSelectionRecord);
   const chromeSnapLineOffsets = chromeOffsetsBlock(chromeSnapLineRecord);
   const chromeMarqueeOffsets = chromeOffsetsBlock(chromeMarqueeRect);
-  const chromeHoverOffsets = chromeOffsetsBlock(chromeHoverRect);
+  const chromeHoverVertexOffsets = chromeOffsetsBlock(chromeHoverVertexRecord);
   const chromeLabelOffsets = chromeOffsetsBlock(chromeLabelRecord);
   const chromeCursorOffsets = chromeOffsetsBlock(chromeCursorRecord);
   const chromeCornerHandleOffsets = chromeOffsetsBlock(chromeCornerHandleRecord);
@@ -423,6 +423,10 @@ function emitTsV2(): string {
   const chromeLabelFlagConsts = tsFlagConsts(
     "CHROME_LABEL",
     schemaV2.chromeLayout.labelRecord,
+  );
+  const chromeHoverVertexFlagConsts = tsFlagConsts(
+    "CHROME_HOVER_VERTEX",
+    schemaV2.chromeLayout.hoverVertexRecord,
   );
   const chromePathVertexFlagConsts = tsFlagConsts(
     "CHROME_PATH_VERTEX",
@@ -587,8 +591,8 @@ ${tsDictEntries(schemaV2.snapAxes)}
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
-// optional marquee rect (flags.hasMarquee), an optional hover rect
-// (flags.hasHover), labelCount label records, cursorCount cursor records,
+// optional marquee rect (flags.hasMarquee), hoverVertexCount hover-CONTOUR
+// vertex records (flags.hasHover), labelCount label records, cursorCount cursor records,
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
 // records, penGuideCount pen-guide records, layoutGridCount layout-grid records,
@@ -599,7 +603,7 @@ export const CHROME_HEADER_SIZE = ${CHROME_HEADER_SIZE};
 export const CHROME_SELECTION_RECORD_SIZE = ${CHROME_SELECTION_RECORD_SIZE};
 export const CHROME_SNAP_LINE_RECORD_SIZE = ${CHROME_SNAP_LINE_RECORD_SIZE};
 export const CHROME_MARQUEE_RECT_SIZE = ${CHROME_MARQUEE_RECT_SIZE};
-export const CHROME_HOVER_RECT_SIZE = ${CHROME_HOVER_RECT_SIZE};
+export const CHROME_HOVER_VERTEX_RECORD_SIZE = ${CHROME_HOVER_VERTEX_RECORD_SIZE};
 export const CHROME_LABEL_RECORD_SIZE = ${CHROME_LABEL_RECORD_SIZE};
 export const CHROME_CURSOR_RECORD_SIZE = ${CHROME_CURSOR_RECORD_SIZE};
 export const CHROME_CORNER_HANDLE_RECORD_SIZE = ${CHROME_CORNER_HANDLE_RECORD_SIZE};
@@ -626,8 +630,8 @@ export const CHROME_MARQUEE_OFFSETS = {
 ${chromeMarqueeOffsets}
 } as const;
 
-export const CHROME_HOVER_OFFSETS = {
-${chromeHoverOffsets}
+export const CHROME_HOVER_VERTEX_OFFSETS = {
+${chromeHoverVertexOffsets}
 } as const;
 
 export const CHROME_LABEL_OFFSETS = {
@@ -670,6 +674,7 @@ ${chromeComponentSetOutlineOffsets}
 ${chromeHeaderFlagConsts}
 ${chromeSelectionFlagConsts}
 ${chromeLabelFlagConsts}
+${chromeHoverVertexFlagConsts}
 ${chromePathVertexFlagConsts}
 ${chromeMeasureLineFlagConsts}
 ${chromePenGuideFlagConsts}
@@ -778,7 +783,10 @@ function emitRustV2(): string {
     chromeSnapLineRecord,
   );
   const chromeMarqueeOffsetConsts = chromeOffsetConsts("MARQUEE", chromeMarqueeRect);
-  const chromeHoverOffsetConsts = chromeOffsetConsts("HOVER", chromeHoverRect);
+  const chromeHoverVertexOffsetConsts = chromeOffsetConsts(
+    "HOVER_VERTEX",
+    chromeHoverVertexRecord,
+  );
   const chromeLabelOffsetConsts = chromeOffsetConsts("LABEL", chromeLabelRecord);
   const chromeCursorOffsetConsts = chromeOffsetConsts("CURSOR", chromeCursorRecord);
   const chromeCornerHandleOffsetConsts = chromeOffsetConsts(
@@ -821,6 +829,10 @@ function emitRustV2(): string {
   const chromeLabelFlagConsts = rustFlagConsts(
     "CHROME_LABEL",
     schemaV2.chromeLayout.labelRecord,
+  );
+  const chromeHoverVertexFlagConsts = rustFlagConsts(
+    "CHROME_HOVER_VERTEX",
+    schemaV2.chromeLayout.hoverVertexRecord,
   );
   const chromePathVertexFlagConsts = rustFlagConsts(
     "CHROME_PATH_VERTEX",
@@ -928,8 +940,8 @@ ${rustDictConsts("SNAP_AXIS", schemaV2.snapAxes, "u8")}
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
-// optional marquee rect (flags.hasMarquee), an optional hover rect
-// (flags.hasHover), labelCount label records, cursorCount cursor records,
+// optional marquee rect (flags.hasMarquee), hoverVertexCount hover-CONTOUR
+// vertex records (flags.hasHover), labelCount label records, cursorCount cursor records,
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
 // records, penGuideCount pen-guide records, layoutGridCount layout-grid records,
@@ -940,7 +952,7 @@ pub const CHROME_HEADER_SIZE: usize = ${CHROME_HEADER_SIZE};
 pub const CHROME_SELECTION_RECORD_SIZE: usize = ${CHROME_SELECTION_RECORD_SIZE};
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = ${CHROME_SNAP_LINE_RECORD_SIZE};
 pub const CHROME_MARQUEE_RECT_SIZE: usize = ${CHROME_MARQUEE_RECT_SIZE};
-pub const CHROME_HOVER_RECT_SIZE: usize = ${CHROME_HOVER_RECT_SIZE};
+pub const CHROME_HOVER_VERTEX_RECORD_SIZE: usize = ${CHROME_HOVER_VERTEX_RECORD_SIZE};
 pub const CHROME_LABEL_RECORD_SIZE: usize = ${CHROME_LABEL_RECORD_SIZE};
 pub const CHROME_CURSOR_RECORD_SIZE: usize = ${CHROME_CURSOR_RECORD_SIZE};
 pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = ${CHROME_CORNER_HANDLE_RECORD_SIZE};
@@ -959,7 +971,7 @@ ${chromeSnapLineOffsetConsts}
 
 ${chromeMarqueeOffsetConsts}
 
-${chromeHoverOffsetConsts}
+${chromeHoverVertexOffsetConsts}
 
 ${chromeLabelOffsetConsts}
 
@@ -983,6 +995,7 @@ ${chromeComponentSetOutlineOffsetConsts}
 ${chromeHeaderFlagConsts}
 ${chromeSelectionFlagConsts}
 ${chromeLabelFlagConsts}
+${chromeHoverVertexFlagConsts}
 ${chromePathVertexFlagConsts}
 ${chromeMeasureLineFlagConsts}
 ${chromePenGuideFlagConsts}
@@ -1071,11 +1084,11 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 34);
+        assert_eq!(CHROME_HEADER_SIZE, 36);
         assert_eq!(CHROME_SELECTION_RECORD_SIZE, 28);
         assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
-        assert_eq!(CHROME_HOVER_RECT_SIZE, 24);
+        assert_eq!(CHROME_HOVER_VERTEX_RECORD_SIZE, 28);
         assert_eq!(CHROME_LABEL_RECORD_SIZE, 32);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
         assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 40);
@@ -1120,7 +1133,15 @@ mod tests {
         assert_eq!(CHROME_SELECTION_OFFSET_SKEW, 20);
         assert_eq!(CHROME_SELECTION_OFFSET_FLAGS, 24);
         assert_eq!(CHROME_SELECTION_OFFSET_HANDLEMASK, 25);
-        assert_eq!(CHROME_HOVER_OFFSET_SKEW, 20);
+        // The hover outline is a variable-length CONTOUR: one vertex record
+        // per anchor, its count appended to the header at offset 34.
+        assert_eq!(CHROME_HEADER_OFFSET_HOVERVERTEXCOUNT, 34);
+        assert_eq!(CHROME_HOVER_VERTEX_OFFSET_AX, 0);
+        assert_eq!(CHROME_HOVER_VERTEX_OFFSET_OUTY, 20);
+        assert_eq!(CHROME_HOVER_VERTEX_OFFSET_FLAGS, 24);
+        assert_eq!(CHROME_HOVER_VERTEX_FLAG_HAS_IN, 0x01);
+        assert_eq!(CHROME_HOVER_VERTEX_FLAG_HAS_OUT, 0x02);
+        assert_eq!(CHROME_HOVER_VERTEX_FLAG_STARTS_SUB_PATH, 0x04);
         assert_eq!(CHROME_SNAP_LINE_OFFSET_VALUE, 4);
         assert_eq!(CHROME_LABEL_OFFSET_COLOR, 24);
         assert_eq!(CHROME_LABEL_OFFSET_TEXTBYTELEN, 30);

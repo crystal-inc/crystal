@@ -10,6 +10,39 @@ pub fn golden_update_requested() -> bool {
     matches!(std::env::var("UPDATE_GOLDEN").as_deref(), Ok(v) if !v.is_empty() && v != "0")
 }
 
+/// The four world corners of an upright-or-rotated chrome box, as the hover
+/// CONTOUR the wire now carries.
+///
+/// The hover outline stopped being a box: it traces the hovered element's own
+/// shape, and an element the hit test has no contour for hands over the corners
+/// of its box through the same field. These fixtures outline plain rectangles,
+/// so this is what the producer would send for one — the same rotate-about-the-
+/// centre placement `device_corners` did when the record was a box.
+pub fn hover_box_contour(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    rotation: f32,
+) -> Vec<crate::scene::chrome_state::ChromeContourVertex> {
+    use crate::scene::chrome_state::ChromeContourVertex;
+    let (cx, cy) = (x + w * 0.5, y + h * 0.5);
+    let (sin, cos) = rotation.sin_cos();
+    [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (px, py))| {
+            let (ox, oy) = (px - cx, py - cy);
+            ChromeContourVertex {
+                ax: cx + ox * cos - oy * sin,
+                ay: cy + ox * sin + oy * cos,
+                starts_sub_path: index == 0,
+                ..ChromeContourVertex::default()
+            }
+        })
+        .collect()
+}
+
 /// The deterministic reference frame shared by the `metal_window` example and
 /// the `golden_metal` offscreen test (vertical gradient + 3 proportional rects;
 /// no text — text is phase 5). ONE drawing routine so the interactive example
@@ -1185,14 +1218,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             skew: 0.0,
         }),
         // A hover outline on a second box.
-        hover: Some(ChromeBox {
-            x: 20.0,
-            y: 8.0,
-            w: 36.0,
-            h: 24.0,
-            rotation: 0.0,
-            skew: 0.0,
-        }),
+        hover: hover_box_contour(20.0, 8.0, 36.0, 24.0, 0.0),
         hover_uses_component_accent: false,
         labels: vec![ChromeLabel {
             // Anchored above the selection box.
@@ -1267,7 +1293,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             SnapLine { axis: 1, value: 70.0 },
         ],
         marquee: None,
-        hover: None,
+        hover: vec![],
         hover_uses_component_accent: false,
         labels: vec![],
         cursors: vec![],
@@ -1363,7 +1389,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         component_set_outlines: vec![],
         snap_lines: vec![],
         marquee: None,
-        hover: None,
+        hover: vec![],
         hover_uses_component_accent: false,
         // The size badge below the scope box: "200 × 130" reads in CSS px in
         // production; here we pass the combined world size so the badge text is
@@ -1409,7 +1435,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
 pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
     use crate::render::Viewport;
-    use crate::scene::chrome_state::{ChromeBox, ChromeState};
+    use crate::scene::chrome_state::ChromeState;
     use crate::text::fonts::FontStore;
 
     canvas.clear(skia_safe::Color::WHITE);
@@ -1432,7 +1458,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         selection: vec![],
         snap_lines: vec![],
         marquee: None,
-        hover: Some(ChromeBox { x: 16.0, y: 16.0, w: 64.0, h: 40.0, rotation: 0.0, skew: 0.0 }),
+        hover: hover_box_contour(16.0, 16.0, 64.0, 40.0, 0.0),
         hover_uses_component_accent: false,
         labels: vec![],
         cursors: vec![],
@@ -1453,7 +1479,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         selection: vec![],
         snap_lines: vec![],
         marquee: None,
-        hover: Some(ChromeBox { x: 60.0, y: 70.0, w: 56.0, h: 34.0, rotation: 0.52, skew: 0.0 }),
+        hover: hover_box_contour(60.0, 70.0, 56.0, 34.0, 0.52),
         hover_uses_component_accent: false,
         labels: vec![],
         cursors: vec![],

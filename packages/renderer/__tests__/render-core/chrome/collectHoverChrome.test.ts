@@ -2,13 +2,20 @@ import { describe, it, expect } from 'vitest';
 import { collectHoverChrome } from '../../../src/render-core/chrome/collectHoverChrome';
 import {
   getNodeWorldCorners,
-  getRotatedCornersWorld,
+  nodeWorldAffine,
   WorldTransformCache,
   type Point,
 } from '@repo/engine/geometry';
-import type { SceneGraphLike } from '@repo/engine/scene';
-import type { BaseNode } from '@repo/engine/nodes';
-import type { PresenceProvider } from '../../../src/core/PresenceProvider';
+import { nodeShapeDistance, type SceneGraphLike } from '@repo/engine/scene';
+import type { BaseNode, SubPath } from '@repo/engine/nodes';
+import { distanceToSubPaths } from '@repo/engine/paths';
+import { createTestNode } from '@repo/engine/testing';
+import { uniformValue } from '@repo/shared';
+import type { FlatChromeContourVertex } from '../../../src/render-core/chrome/encodeChrome';
+import type {
+  GesturePresence,
+  PresenceProvider,
+} from '../../../src/core/PresenceProvider';
 
 function makeNode(
   id: string,
@@ -31,6 +38,17 @@ function makeNode(
       ...components,
     },
   } as unknown as BaseNode;
+}
+
+function typedNode(
+  id: string,
+  type: Parameters<typeof createTestNode>[0],
+  init: Parameters<typeof createTestNode>[1] = {},
+): BaseNode {
+  const node = createTestNode(type, init);
+  node.id = id;
+  node.name = id;
+  return node;
 }
 
 function makeGraph(nodes: Record<string, BaseNode>): SceneGraphLike {
@@ -64,6 +82,13 @@ const noPresence: PresenceProvider = {
   subscribe: () => () => {},
 } as unknown as PresenceProvider;
 
+function presenceWith(presence: GesturePresence): PresenceProvider {
+  return {
+    ...noPresence,
+    getLocalPresence: () => presence,
+  } as unknown as PresenceProvider;
+}
+
 function inputs(over: Partial<Parameters<typeof collectHoverChrome>[0]>) {
   return {
     hoveredId: null,
@@ -74,6 +99,12 @@ function inputs(over: Partial<Parameters<typeof collectHoverChrome>[0]>) {
     worldTransformCache: new WorldTransformCache(),
     ...over,
   };
+}
+
+function anchors(
+  hover: NonNullable<ReturnType<typeof collectHoverChrome>>,
+): Point[] {
+  return hover.contour.map((vertex) => ({ x: vertex.ax, y: vertex.ay }));
 }
 
 function maxCornerDrift(
@@ -91,17 +122,33 @@ function maxCornerDrift(
   );
 }
 
-function hoverCorners(
-  box: NonNullable<ReturnType<typeof collectHoverChrome>>,
-): Point[] {
-  return getRotatedCornersWorld(
-    box.x,
-    box.y,
-    box.w,
-    box.h,
-    (box.rotation * 180) / Math.PI,
-    (box.skew * 180) / Math.PI,
-  );
+/**
+ * Read the wire vertices back as the contour they describe. Handle endpoints
+ * ride the wire ABSOLUTE, so this un-does that to the offsets the engine's own
+ * contour model stores — which is what lets a probe be asked of the SHIPPED
+ * outline and of the hit test in the same units.
+ */
+function contourFromWire(
+  vertices: readonly FlatChromeContourVertex[],
+): SubPath[] {
+  const subPaths: SubPath[] = [];
+  for (const vertex of vertices) {
+    if (vertex.startsSubPath || subPaths.length === 0) {
+      subPaths.push({ vertices: [], closed: true });
+    }
+    subPaths[subPaths.length - 1]!.vertices.push({
+      x: vertex.ax,
+      y: vertex.ay,
+      handleIn: vertex.hasIn
+        ? { x: vertex.inX - vertex.ax, y: vertex.inY - vertex.ay }
+        : null,
+      handleOut: vertex.hasOut
+        ? { x: vertex.outX - vertex.ax, y: vertex.outY - vertex.ay }
+        : null,
+      vertexType: 'straight',
+    });
+  }
+  return subPaths;
 }
 
 describe('collectHoverChrome', () => {
@@ -109,20 +156,27 @@ describe('collectHoverChrome', () => {
     expect(collectHoverChrome(inputs({ hoveredId: null }))).toBeNull();
   });
 
-  it('returns the hovered node world box under the move tool', () => {
+  it('traces the hovered node world contour under the move tool', () => {
     const graph = makeGraph({
       a: makeNode('a', { x: 10, y: 20, width: 80, height: 40 }),
     });
-    const box = collectHoverChrome(inputs({ hoveredId: 'a', graph }));
-    expect(box).toEqual({
-      x: 10,
-      y: 20,
-      w: 80,
-      h: 40,
-      rotation: 0,
-      skew: 0,
-      usesComponentAccent: false,
-    });
+    const hover = collectHoverChrome(inputs({ hoveredId: 'a', graph }))!;
+
+    expect(hover.usesComponentAccent).toBe(false);
+    // A plain rectangle's contour IS its four corners, clockwise from top-left.
+    expect(anchors(hover)).toEqual([
+      { x: 10, y: 20 },
+      { x: 90, y: 20 },
+      { x: 90, y: 60 },
+      { x: 10, y: 60 },
+    ]);
+    expect(hover.contour.map((v) => v.startsSubPath)).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(hover.contour.every((v) => !v.hasIn && !v.hasOut)).toBe(true);
   });
 
   it.each([
@@ -164,36 +218,140 @@ describe('collectHoverChrome', () => {
     },
   );
 
-  it('converts the hovered node rotation from engine degrees to wire radians', () => {
+  /**
+   * The whole point of the change: a turned rectangle is outlined on its own
+   * four corners, and the empty corners of the box it would occupy unturned are
+   * not part of the outline — which is exactly where a click already falls
+   * through to whatever is behind it.
+   */
+  it('outlines a rotated rectangle on its true corners, not on its bounding box', () => {
     const graph = makeGraph({
       a: makeNode('a', { x: 0, y: 0, width: 60, height: 30, rotation: 45 }),
     });
-    const box = collectHoverChrome(inputs({ hoveredId: 'a', graph }));
-    expect(box).not.toBeNull();
-    // The engine speaks degrees; the chrome wire + Rust paint pass consume radians.
-    expect(box!.rotation).toBeCloseTo(Math.PI / 4, 6);
+    const hover = collectHoverChrome(inputs({ hoveredId: 'a', graph }))!;
+    const expected = getNodeWorldCorners(graph, 'a')!;
+
+    expect(hover.contour).toHaveLength(4);
+    expect(maxCornerDrift(anchors(hover), expected)).toBeLessThan(1e-9);
+
+    const bounds = {
+      minX: Math.min(...expected.map((p) => p.x)),
+      minY: Math.min(...expected.map((p) => p.y)),
+    };
+    // The AABB's own top-left corner is not on the outline — the shape has
+    // turned away from it.
+    expect(
+      Math.min(
+        ...anchors(hover).map((p) =>
+          Math.hypot(p.x - bounds.minX, p.y - bounds.minY),
+        ),
+      ),
+    ).toBeGreaterThan(5);
+  });
+
+  it('outlines a star on its own arms rather than on four box corners', () => {
+    const star = typedNode('a', 'star', {
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+    });
+    const graph = makeGraph({ a: star });
+    const hover = collectHoverChrome(inputs({ hoveredId: 'a', graph }))!;
+
+    // A five-pointed star alternates outer tips and inner notches.
+    expect(hover.contour).toHaveLength(10);
+    // Every anchor is a point on the star, so exactly one ring, and the notches
+    // sit well inside the box the four-corner outline would have drawn.
+    expect(hover.contour.filter((v) => v.startsSubPath)).toHaveLength(1);
+    const radii = anchors(hover).map((p) => Math.hypot(p.x - 50, p.y - 50));
+    expect(Math.min(...radii)).toBeLessThan(Math.max(...radii) * 0.75);
+  });
+
+  it('carries a path hole as its own ring rather than joining it to the outer one', () => {
+    const ring = (size: number, offset: number): SubPath => ({
+      closed: true,
+      vertices: [
+        [offset, offset],
+        [offset + size, offset],
+        [offset + size, offset + size],
+        [offset, offset + size],
+      ].map(([x, y]) => ({
+        x: x!,
+        y: y!,
+        handleIn: null,
+        handleOut: null,
+        vertexType: 'straight' as const,
+      })),
+    });
+    const node = typedNode('a', 'path', {
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+      path: { subPaths: [ring(100, 0), ring(40, 30)], fillRule: 'evenodd' },
+    });
+    const graph = makeGraph({ a: node });
+    const hover = collectHoverChrome(inputs({ hoveredId: 'a', graph }))!;
+
+    expect(hover.contour).toHaveLength(8);
+    expect(hover.contour.map((v) => v.startsSubPath)).toEqual([
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+    ]);
   });
 
   /**
-   * A hovered node the model sheared is a parallelogram, and its outline has to
-   * hug it — the same reason the selection record carries a shear. Rotation and
-   * shear differ in magnitude and sign so a producer sending one twice reads
-   * back wrong.
+   * The outline includes the rounded corners, and it is the SAME region the hit
+   * test measures: a point tucked into the square corner a plain box outline
+   * would have drawn is outside both.
    */
-  it('converts the hovered node shear to wire radians alongside its rotation', () => {
-    const graph = makeGraph({
-      a: makeNode('a', {
-        x: 0,
-        y: 0,
-        width: 60,
-        height: 30,
-        rotation: 30,
-        skew: -18,
-      }),
+  it('rounds the corners the shape rounds, and agrees with the hit test about them', () => {
+    const node = typedNode('a', 'rect', {
+      transform: { x: 0, y: 0, width: 100, height: 60 },
+      cornerRadius: { cornerRadius: uniformValue(20) },
     });
-    const box = collectHoverChrome(inputs({ hoveredId: 'a', graph }))!;
-    expect(box.rotation).toBeCloseTo((30 * Math.PI) / 180, 9);
-    expect(box.skew).toBeCloseTo((-18 * Math.PI) / 180, 9);
+    const graph = makeGraph({ a: node });
+    const hover = collectHoverChrome(inputs({ hoveredId: 'a', graph }))!;
+
+    // Two anchors per rounded corner, each carrying the arc's handle.
+    expect(hover.contour).toHaveLength(8);
+    expect(hover.contour.some((v) => v.hasIn || v.hasOut)).toBe(true);
+    expect(anchors(hover).some((p) => p.x === 0 && p.y === 0)).toBe(false);
+
+    const outline = contourFromWire(hover.contour);
+    const affine = nodeWorldAffine(graph, 'a');
+    const probes: readonly [Point, boolean][] = [
+      // In the square corner the radius cuts away: off the shape, and off the
+      // drawn outline too.
+      [{ x: 2, y: 2 }, false],
+      // Deep inside, and on the straight middle of the left edge: on both.
+      [{ x: 50, y: 30 }, true],
+      [{ x: 1, y: 30 }, true],
+    ];
+    for (const [point, inside] of probes) {
+      expect(nodeShapeDistance(node, affine, point) === 0).toBe(inside);
+      expect(distanceToSubPaths(outline, point, 'nonzero') === 0).toBe(inside);
+    }
+  });
+
+  it('keeps a text block on its box, which is the shape the hit test uses for it', () => {
+    const node = typedNode('a', 'text', {
+      transform: { x: 5, y: 7, width: 80, height: 40 },
+    });
+    const graph = makeGraph({ a: node });
+    const hover = collectHoverChrome(inputs({ hoveredId: 'a', graph }))!;
+
+    // The hit test has no contour for text, so the outline is the box — and
+    // nothing here had to name "text" to get that.
+    expect(nodeShapeDistance(node, nodeWorldAffine(graph, 'a'), { x: 6, y: 8 }))
+      .toBeNull();
+    expect(anchors(hover)).toEqual([
+      { x: 5, y: 7 },
+      { x: 85, y: 7 },
+      { x: 85, y: 47 },
+      { x: 5, y: 47 },
+    ]);
   });
 
   it('keeps a nested skewed and mirrored hover outline on all four world corners', () => {
@@ -220,48 +378,68 @@ describe('collectHoverChrome', () => {
     const graph = makeGraph({ parent, child });
     const worldTransformCache = new WorldTransformCache();
 
-    const box = collectHoverChrome(
+    const hover = collectHoverChrome(
       inputs({ hoveredId: child.id, graph, worldTransformCache }),
-    );
+    )!;
     const expected = getNodeWorldCorners(graph, child.id)!;
 
-    expect(box).not.toBeNull();
-    expect(maxCornerDrift(hoverCorners(box!), expected)).toBeLessThan(1e-9);
+    expect(maxCornerDrift(anchors(hover), expected)).toBeLessThan(1e-9);
+  });
 
-    // The former projected-world-transform + local-size box missed these
-    // nested affine corners by more than 9 px on this fixture.
-    const projected = worldTransformCache.get(graph, child.id);
-    const legacyCorners = getRotatedCornersWorld(
-      projected.x,
-      projected.y,
-      child.components.transform.width,
-      child.components.transform.height,
-      projected.rotation,
-      projected.skew,
-    );
-    expect(maxCornerDrift(legacyCorners, expected)).toBeGreaterThan(9);
+  /**
+   * The outline is built from the node AS THE GESTURE HAS IT. A live resize
+   * changes the size the contour is built at, so reading the committed node
+   * would leave the outline behind the shape it is outlining.
+   */
+  it('follows a live resize rather than the committed size', () => {
+    const graph = makeGraph({
+      a: makeNode('a', { x: 0, y: 0, width: 80, height: 40 }),
+    });
+    const presence = presenceWith({
+      kind: 'local-transform',
+      overrides: new Map([
+        ['a', { transform: { x: 0, y: 0, width: 200, height: 100 } }],
+      ]),
+    } as unknown as GesturePresence);
+
+    const hover = collectHoverChrome(
+      inputs({ hoveredId: 'a', graph, presence }),
+    )!;
+    expect(anchors(hover)).toEqual([
+      { x: 0, y: 0 },
+      { x: 200, y: 0 },
+      { x: 200, y: 100 },
+      { x: 0, y: 100 },
+    ]);
   });
 
   it('returns null when the hovered node is also selected (selection box wins)', () => {
     const graph = makeGraph({ a: makeNode('a') });
-    const box = collectHoverChrome(
+    const hover = collectHoverChrome(
       inputs({ hoveredId: 'a', selectedIds: new Set(['a']), graph }),
     );
-    expect(box).toBeNull();
+    expect(hover).toBeNull();
   });
 
   it('returns null when the active tool is not move', () => {
     const graph = makeGraph({ a: makeNode('a') });
-    const box = collectHoverChrome(
+    const hover = collectHoverChrome(
       inputs({ hoveredId: 'a', tool: 'rectangle', graph }),
     );
-    expect(box).toBeNull();
+    expect(hover).toBeNull();
   });
 
   it('returns null when the hovered id has no node in the graph', () => {
-    const box = collectHoverChrome(
+    const hover = collectHoverChrome(
       inputs({ hoveredId: 'ghost', graph: makeGraph({}) }),
     );
-    expect(box).toBeNull();
+    expect(hover).toBeNull();
+  });
+
+  it('returns null when the hovered node has no measurable geometry', () => {
+    const graph = makeGraph({
+      a: makeNode('a', { width: Number.NaN, height: 40 }),
+    });
+    expect(collectHoverChrome(inputs({ hoveredId: 'a', graph }))).toBeNull();
   });
 });

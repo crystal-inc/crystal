@@ -93,6 +93,48 @@ describe('resolved instance target chrome', () => {
     expect(resolvedTargetHoverChrome(target, true)).toBeNull();
   });
 
+  /**
+   * A layer INSIDE an instance is outlined by the same rule as one outside it:
+   * its own shape, carried through the affine the instance chain gives it. A
+   * star inside an instance that hovered as a box would be a different product
+   * on either side of a boundary the user cannot see.
+   */
+  it('traces a star layer inside an instance on its own arms', () => {
+    const target = resolvedLayer();
+    const star = createTestNode('star', {
+      transform: { x: 0, y: 0, width: 40, height: 20 },
+    });
+    const hover = resolvedTargetHoverChrome(
+      { ...target, node: star },
+      false,
+    )!;
+
+    expect(hover.usesComponentAccent).toBe(true);
+    expect(hover.contour).toHaveLength(10);
+    const centre = mapAffinePoint(target.worldAffine, { x: 20, y: 10 });
+    const radii = hover.contour.map((v) =>
+      Math.hypot(v.ax - centre.x, v.ay - centre.y),
+    );
+    expect(Math.min(...radii)).toBeLessThan(Math.max(...radii) * 0.75);
+  });
+
+  it('gives a layer the hit test has no contour for the four corners of its box', () => {
+    const target = resolvedLayer();
+    const hover = resolvedTargetHoverChrome(target, false)!;
+    const expected = [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 20 },
+      { x: 0, y: 20 },
+    ].map((point) => mapAffinePoint(target.worldAffine, point));
+
+    expect(hover.contour).toHaveLength(4);
+    hover.contour.forEach((vertex, index) => {
+      expect(vertex.ax).toBeCloseTo(expected[index]!.x, 9);
+      expect(vertex.ay).toBeCloseTo(expected[index]!.y, 9);
+    });
+  });
+
   it('projects a mirrored and skewed resolved layer without losing its flip geometry', () => {
     const affine = transformAffine({
       x: 120,

@@ -95,7 +95,7 @@
   "chromeTheme": { "light": 0, "dark": 1 },
   "snapAxes": { "x": 0, "y": 1 },
   "chromeLayout": {
-    "_comment": "Separate per-frame chrome channel (NOT a node section — no sectionBit). Pushed each frame the chrome changes. All coords are WORLD-space and render-core projects them to screen. Buffer order: chromeHeader, selection records, snap-line records, optional marquee, optional hover, label records, cursor records, corner-handle records, path-vertex records, measure-line records, remote-selection records, pen-guide records, layout-grid records, Component Set outline records, then one trailing UTF-8 blob holding label texts and cursor names in record order. Record groups after cursors carry no blob content. Measure lines are live-drag dimension segments; their labels reuse labelRecord. Remote selections carry each collaborator's color. Pen guides are pen-creation affordances. Layout grids are axis-aligned world-space bands with their own RGBA color. Component Set outlines are axis-aligned world-space rectangles whose visual stroke style is owned by render-core. This ordering is the encoder/decoder contract.",
+    "_comment": "Separate per-frame chrome channel (NOT a node section — no sectionBit). Pushed each frame the chrome changes. All coords are WORLD-space and render-core projects them to screen. Buffer order: chromeHeader, selection records, snap-line records, optional marquee, hoverVertexCount hover-contour vertex records, label records, cursor records, corner-handle records, path-vertex records, measure-line records, remote-selection records, pen-guide records, layout-grid records, Component Set outline records, then one trailing UTF-8 blob holding label texts and cursor names in record order. Record groups after cursors carry no blob content. Measure lines are live-drag dimension segments; their labels reuse labelRecord. Remote selections carry each collaborator's color. Pen guides are pen-creation affordances. Layout grids are axis-aligned world-space bands with their own RGBA color. Component Set outlines are axis-aligned world-space rectangles whose visual stroke style is owned by render-core. The hover outline is a CONTOUR, not a box: its vertices are world-space anchors plus absolute bezier handle endpoints, grouped into rings by the startsSubPath flag, and every ring is drawn closed. This ordering is the encoder/decoder contract.",
     "chromeHeader": [
       { "name": "selectionCount", "type": "u16" },
       { "name": "snapLineCount", "type": "u16" },
@@ -112,7 +112,8 @@
       { "name": "remoteSelectionCount", "type": "u16" },
       { "name": "penGuideCount", "type": "u16" },
       { "name": "layoutGridCount", "type": "u16" },
-      { "name": "componentSetOutlineCount", "type": "u16" }
+      { "name": "componentSetOutlineCount", "type": "u16" },
+      { "name": "hoverVertexCount", "type": "u16" }
     ],
     "selectionRecord": [
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
@@ -130,10 +131,12 @@
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
       { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" }
     ],
-    "hoverRect": [
-      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
-      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
-      { "name": "rotation", "type": "f32" }, { "name": "skew", "type": "f32" }
+    "hoverVertexRecord": [
+      { "name": "ax", "type": "f32" }, { "name": "ay", "type": "f32" },
+      { "name": "inX", "type": "f32" }, { "name": "inY", "type": "f32" },
+      { "name": "outX", "type": "f32" }, { "name": "outY", "type": "f32" },
+      { "name": "flags", "type": "u8", "bits": ["hasIn", "hasOut", "startsSubPath"] },
+      { "name": "_pad", "type": "u8x3" }
     ],
     "labelRecord": [
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
