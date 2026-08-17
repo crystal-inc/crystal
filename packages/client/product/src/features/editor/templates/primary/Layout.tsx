@@ -65,7 +65,6 @@ import {
   PageTabWorkSurfaceBridge,
 } from './page-tabs/PageTabWorkSurfaceBridge';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
-import { LiveDraftComposer } from '@/features/live-draft';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -332,27 +331,16 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                           }}
                         >
                           {/*
-                            The live-draft composer stacks directly above the toolbar, inside the
-                            same centred column: a draft is a canvas action, and its slots land on
-                            the canvas the moment the plan arrives, so the user is already looking
-                            here. Stacking INSIDE the toolbar's own wrapper rather than beside it
-                            keeps the toolbar's bottom-edge anchoring the one thing that positions
-                            the pair — the toolbar's height changes when its menus open, so an
-                            independently-anchored composer would need a hardcoded offset that is
-                            wrong the moment it does.
+                            The column takes no pointer events; each child claims them. As a single
+                            `pointer-events-auto` box it would size to its widest child, so the gap
+                            band and the flanks either side of the narrower toolbar became invisible
+                            surface swallowing canvas clicks.
 
-                            The column itself takes no pointer events; each child claims them. As a
-                            single `pointer-events-auto` box it would size to its widest child, so
-                            the gap band and the flanks either side of the narrower toolbar became
-                            invisible surface swallowing canvas clicks.
-
-                            DEV-only, like the editor devtools in `CanvasRoot`: the draft route
-                            answers 403 outside development by design, so shipping a control that
-                            cannot possibly work would be a claim as empty as a fabricated progress
-                            bar. Stripped from production by the build's dead-code elimination.
+                            Prompt entry does NOT belong here. The editor already has two: the
+                            toolbar's AI input and the left panel's AI surface, which is where
+                            generation lives. A third floating box over the canvas duplicated both.
                           */}
                           <div className='pointer-events-none flex flex-col items-center gap-2 [&>*]:pointer-events-auto'>
-                            {import.meta.env.DEV && <LiveDraftComposer />}
                             <PrimaryToolbar
                               key={activePageId ?? 'no-active-page'}
                               forceAiOpen={showEmptyCanvasIntro}
