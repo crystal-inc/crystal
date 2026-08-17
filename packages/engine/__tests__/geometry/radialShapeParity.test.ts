@@ -11,7 +11,6 @@
  *   UPDATE_FIXTURES=1  -> write the deterministic committed corpus.
  *   default            -> fail when the committed corpus is missing or drifts.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +19,17 @@ import {
   buildRadialContour,
   type RadialContourSpec,
 } from '../../src/geometry/radialShape';
-import type { PathVertex, SubPath } from '../../src/nodes/types';
+import type { PathVertex } from '../../src/nodes/types';
+import {
+  asymmetricVertex as asymmetric,
+  CORPUS_EPS_ABS,
+  CORPUS_EPS_REL,
+  expectVertexClose,
+  stableContour,
+  straightVertex as straight,
+  writeOrDriftCheck,
+  type ExpectedContour,
+} from './_cornerCorpus';
 
 type NumberToken = number | 'NaN' | '+Infinity' | '-Infinity';
 
@@ -32,11 +41,6 @@ interface CorpusInput {
   cornerRadius: NumberToken;
   cornerSmoothing: NumberToken;
   pathAreaThreshold: number;
-}
-
-interface ExpectedContour {
-  closed: true;
-  vertices: PathVertex[];
 }
 
 interface CorpusCase {
@@ -63,23 +67,6 @@ const FIXTURE_PATH = resolve(
   dirname(fileURLToPath(import.meta.url)),
   '../../../render-core/tests/fixtures/radial_geometry_corpus.json',
 );
-const UPDATE = process.env.UPDATE_FIXTURES === '1';
-const EPS_ABS = 1e-4;
-const EPS_REL = 1e-5;
-
-function straight(x: number, y: number): PathVertex {
-  return { x, y, handleIn: null, handleOut: null, vertexType: 'straight' };
-}
-
-function asymmetric(
-  x: number,
-  y: number,
-  handleIn: { x: number; y: number } | null,
-  handleOut: { x: number; y: number } | null,
-): PathVertex {
-  return { x, y, handleIn, handleOut, vertexType: 'asymmetric' };
-}
-
 function sharp(vertices: PathVertex[]): ExpectedContour {
   return { closed: true, vertices };
 }
@@ -302,35 +289,6 @@ function toSpec(input: CorpusInput): RadialContourSpec {
   };
 }
 
-function stableNumber(value: number): number {
-  if (Object.is(value, -0)) return 0;
-  return Math.round(value * 1e9) / 1e9;
-}
-
-function stablePoint(point: { x: number; y: number }): {
-  x: number;
-  y: number;
-} {
-  return { x: stableNumber(point.x), y: stableNumber(point.y) };
-}
-
-function stableVertex(vertex: PathVertex): PathVertex {
-  return {
-    x: stableNumber(vertex.x),
-    y: stableNumber(vertex.y),
-    handleIn: vertex.handleIn === null ? null : stablePoint(vertex.handleIn),
-    handleOut: vertex.handleOut === null ? null : stablePoint(vertex.handleOut),
-    vertexType: vertex.vertexType,
-  };
-}
-
-function stableContour(contour: SubPath): ExpectedContour {
-  return {
-    closed: true,
-    vertices: contour.vertices.map(stableVertex),
-  };
-}
-
 function generatedCase(
   name: string,
   input: CorpusInput,
@@ -514,8 +472,8 @@ function generateCorpus(): Corpus {
   const casesJson = JSON.stringify(cases);
   return {
     meta: {
-      epsAbs: EPS_ABS,
-      epsRel: EPS_REL,
+      epsAbs: CORPUS_EPS_ABS,
+      epsRel: CORPUS_EPS_REL,
       caseCount: cases.length,
       sha256OfCases: createHash('sha256').update(casesJson).digest('hex'),
       simplifyMinVertices: 100,
@@ -525,31 +483,6 @@ function generateCorpus(): Corpus {
     },
     cases,
   };
-}
-
-function expectClose(actual: number, expected: number): void {
-  const tolerance = EPS_ABS + Math.abs(expected) * EPS_REL;
-  expect(Math.abs(actual - expected)).toBeLessThanOrEqual(tolerance);
-}
-
-function expectVertexClose(actual: PathVertex, expected: PathVertex): void {
-  expectClose(actual.x, expected.x);
-  expectClose(actual.y, expected.y);
-  expect(actual.vertexType).toBe(expected.vertexType);
-  if (expected.handleIn === null) {
-    expect(actual.handleIn).toBeNull();
-  } else {
-    expect(actual.handleIn).not.toBeNull();
-    expectClose(actual.handleIn!.x, expected.handleIn.x);
-    expectClose(actual.handleIn!.y, expected.handleIn.y);
-  }
-  if (expected.handleOut === null) {
-    expect(actual.handleOut).toBeNull();
-  } else {
-    expect(actual.handleOut).not.toBeNull();
-    expectClose(actual.handleOut!.x, expected.handleOut.x);
-    expectClose(actual.handleOut!.y, expected.handleOut.y);
-  }
 }
 
 describe('radial geometry TypeScript/Rust parity corpus', () => {
@@ -570,7 +503,11 @@ describe('radial geometry TypeScript/Rust parity corpus', () => {
         testCase.expected.vertices.length,
       );
       actual!.vertices.forEach((vertex, index) => {
-        expectVertexClose(vertex, testCase.expected!.vertices[index]!);
+        expectVertexClose(
+          vertex,
+          testCase.expected!.vertices[index]!,
+          `${testCase.name}[${index}]`,
+        );
       });
     }
   });
@@ -633,16 +570,6 @@ describe('radial geometry TypeScript/Rust parity corpus', () => {
   });
 
   it('writes or drift-checks the committed shared corpus', () => {
-    const json = JSON.stringify(corpus, null, 2);
-    if (UPDATE) {
-      mkdirSync(dirname(FIXTURE_PATH), { recursive: true });
-      writeFileSync(FIXTURE_PATH, `${json}\n`);
-      return;
-    }
-    expect(
-      existsSync(FIXTURE_PATH),
-      'missing radial_geometry_corpus.json; regenerate with UPDATE_FIXTURES=1',
-    ).toBe(true);
-    expect(readFileSync(FIXTURE_PATH, 'utf8').trim()).toBe(json);
+    writeOrDriftCheck(FIXTURE_PATH, corpus);
   });
 });

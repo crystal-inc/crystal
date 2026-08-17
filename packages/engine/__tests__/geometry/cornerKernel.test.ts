@@ -17,7 +17,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  contourCornerBudgets,
+  contourCornerRadii,
   roundedCornerVertices,
   roundContourCorners,
 } from '../../src/geometry/cornerKernel';
@@ -574,33 +574,45 @@ describe('roundContourCorners — a corner never outgrows its share of an edge',
     }
   });
 
-  it('publishes the same allocation it rounds with, so a caller can ask what a corner may have', () => {
-    // The allocation is not a private step of the rounding: a consumer that
-    // needs the effective radius rather than the contour — the renderer's
-    // rounded-rect clamp — asks for it here rather than restating the rule.
-    // Stadium, every corner over budget: the 40-tall edge splits evenly, so 20
-    // per corner even though the 100-long edge would allow 50.
-    expect(contourCornerBudgets(stadium, [1000, 1000, 1000, 1000])).toEqual([
+  it('publishes the radius each corner actually gets, so a caller need not restate the rule', () => {
+    // A consumer that needs the effective RADIUS rather than the contour — the
+    // renderer, which paints an unsmoothed box as an RRect carrying per-corner
+    // radii — asks the kernel for it. Stadium, every corner over budget: the
+    // 40-tall edge splits evenly, so 20 per corner even though the 100-long
+    // edge would allow 50.
+    expect(contourCornerRadii(stadium, [1000, 1000, 1000, 1000])).toEqual([
       20, 20, 20, 20,
     ]);
 
     // Both top corners over their share of a 100-long edge that binds before
     // the 200-tall ones do: 30 and 90 split it 25 / 75.
     const tall: Point[] = [P(0, 0), P(100, 0), P(100, 200), P(0, 200)];
-    expect(contourCornerBudgets(tall, [30, 90, 90, 30])).toEqual([25, 75, 75, 25]);
+    expect(contourCornerRadii(tall, [30, 90, 90, 30])).toEqual([25, 75, 75, 25]);
 
     // A zero-radius corner claims nothing, so its neighbour may take the WHOLE
     // edge they share — bounded only by the other edge each one sits on.
-    expect(contourCornerBudgets(stadium, [0, 1000, 1000, 0])).toEqual([
+    expect(contourCornerRadii(stadium, [0, 1000, 1000, 0])).toEqual([
       0, 20, 20, 0,
     ]);
 
+    // A radius that fits comes back untouched.
+    expect(contourCornerRadii(stadium, [5, 7, 0, 3])).toEqual([5, 7, 0, 3]);
+
+    // Off a right angle the answer is a RADIUS, not a setback: an equilateral
+    // triangle's 60° corner reaching 20 along each edge is a radius of
+    // 20 · tan(30°) = 11.547, not 20.
+    const triangle: Point[] = [P(0, 0), P(40, 0), P(20, 20 * Math.sqrt(3))];
+    expect(contourCornerRadii(triangle, [1e6, 1e6, 1e6])[0]).toBeCloseTo(
+      20 * Math.tan(Math.PI / 6),
+      9,
+    );
+
     // And what it publishes is what the rounding uses: every corner's anchors
-    // sit exactly its budget back from the vertex when the radius exceeds it.
-    const budgets = contourCornerBudgets(stadium, [1000, 1000, 1000, 1000]);
+    // sit exactly that radius back from the vertex, at a right angle.
+    const effective = contourCornerRadii(stadium, [1000, 1000, 1000, 1000]);
     const vertices = roundContourCorners(stadium, [1000, 1000, 1000, 1000], 0);
-    expect(vertices[0]!.y).toBeCloseTo(budgets[0]!, 9);
-    expect(vertices[1]!.x).toBeCloseTo(budgets[0]!, 9);
+    expect(vertices[0]!.y).toBeCloseTo(effective[0]!, 9);
+    expect(vertices[1]!.x).toBeCloseTo(effective[0]!, 9);
   });
 
   it('keeps a zero-radius corner sharp and hands the whole edge to its neighbour', () => {

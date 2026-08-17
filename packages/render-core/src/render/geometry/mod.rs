@@ -61,7 +61,7 @@ mod radial_benchmark;
 #[cfg(test)]
 mod tests;
 
-pub use boxes::{clamp_radii, ellipse_path, rounded_rect_path, rrect_with_radii};
+pub use boxes::{budgeted_corner_radii, ellipse_path, rounded_rect_path, rrect_with_radii};
 pub use cache::{SilhouetteCache, SilhouetteKey};
 pub use paths::{bezier_path, polyline_path};
 pub use radial::radial_path;

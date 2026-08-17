@@ -110,22 +110,22 @@ fn radii_budget_reduces_two_greedy_neighbours_to_their_shares_of_the_edge() {
     // 300-tall side edges would allow 150. Equal demands split it evenly, so
     // 50/50 — the two arcs meet exactly and neither runs past the edge.
     assert_eq!(
-        clamp_radii(100.0, 300.0, [60.0, 60.0, 60.0, 60.0]),
+        budgeted_corner_radii(100.0, 300.0, [60.0, 60.0, 60.0, 60.0]),
         [50.0; 4]
     );
     // Unequal demands split it in PROPORTION rather than each being cut to
     // half: 30 and 90 over a 100-long edge become 25 and 75.
     assert_eq!(
-        clamp_radii(100.0, 200.0, [30.0, 90.0, 90.0, 30.0]),
+        budgeted_corner_radii(100.0, 200.0, [30.0, 90.0, 90.0, 30.0]),
         [25.0, 75.0, 75.0, 25.0]
     );
     // Radii that fit pass through untouched.
     assert_eq!(
-        clamp_radii(200.0, 100.0, [10.0, 20.0, 30.0, 40.0]),
+        budgeted_corner_radii(200.0, 100.0, [10.0, 20.0, 30.0, 40.0]),
         [10.0, 20.0, 30.0, 40.0]
     );
     // Negative radii floor to 0.
-    assert_eq!(clamp_radii(100.0, 100.0, [-5.0, 0.0, 10.0, 0.0])[0], 0.0);
+    assert_eq!(budgeted_corner_radii(100.0, 100.0, [-5.0, 0.0, 10.0, 0.0])[0], 0.0);
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn radii_budget_lets_a_lone_radius_take_an_edge_its_neighbour_does_not_want() {
     // is what the properties panel's radius field now means; the renderer's
     // older independent clamp cut this corner to min(100, w/2, h/2) = 50.
     assert_eq!(
-        clamp_radii(100.0, 300.0, [100.0, 0.0, 0.0, 0.0]),
+        budgeted_corner_radii(100.0, 300.0, [100.0, 0.0, 0.0, 0.0]),
         [100.0, 0.0, 0.0, 0.0]
     );
 }
