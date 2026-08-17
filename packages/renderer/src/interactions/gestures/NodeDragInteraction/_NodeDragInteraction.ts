@@ -51,6 +51,7 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import {
+  instanceEffectiveHitBox,
   resolvedTargetContexts,
   resolveSelectedTargets,
   selectedNodeIds,
@@ -77,6 +78,8 @@ import {
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeComponentOverride } from '../../../core/PresenceProvider';
 import { effectiveSceneGraph } from '../../../rendering/helpers/effectiveSceneGraph';
+import { drawnScene } from '../../../rendering/helpers/presenceSceneGraph';
+import { drawnSceneRead } from '../../helpers/drawnSceneRead';
 import type { CanvasInteraction } from '../../CanvasInteraction';
 import { NodeLiveEditSession } from '../../NodeLiveEditSession';
 import { FrameEnterDwell } from './FrameEnterDwell';
@@ -203,11 +206,17 @@ export class NodeDragInteraction implements CanvasInteraction {
     if (activeTool !== 'move') return false;
 
     const state = this.context.state;
-    const graph = state.getGraph();
+    const { graph, unindexed } = drawnScene(
+      state.getGraph(),
+      this.context.worldTransformCache,
+      this.context.presence.getLocalPresence(),
+    );
 
     const viewport = this.context.state.getViewport();
     // Body grab resolver: a selected slice is grabbable from its interior and
-    // every element's hit region is widened by GRAB_HIT_PADDING.
+    // every element is grabbable from within GRAB_HIT_PADDING of the shape it
+    // draws — of the shape as DRAWN, so a press agrees with the hover outline
+    // it was aiming at.
     const selectedIds = selectedNodeIds(state.getSelection());
     const rawHitId = hitTestGrab(
       graph,
@@ -215,6 +224,11 @@ export class NodeDragInteraction implements CanvasInteraction {
       viewport,
       this.context.spatialIndex,
       selectedIds,
+      // An instance's box follows the component it renders, so a drag has to be
+      // offered the same block a click is — otherwise a resized source makes the
+      // element selectable in one place and draggable in another.
+      instanceEffectiveHitBox(drawnSceneRead(this.context)),
+      unindexed,
     );
     if (!rawHitId) return false;
 
@@ -253,14 +267,10 @@ export class NodeDragInteraction implements CanvasInteraction {
   /** Canvas movement follows the same Engine property decision as every edit path. */
   private canMoveSelection(): boolean {
     const selection = this.context.state.getSelection();
-    const targets = resolveSelectedTargets(selection, {
-      pageId: this.context.state.getActivePageId(),
-      graph: effectiveSceneGraph(
-        this.context.state.getGraph(),
-        this.context.localScene,
-      ),
-      components: this.context.state.getComponentIndex(),
-    });
+    const targets = resolveSelectedTargets(
+      selection,
+      drawnSceneRead(this.context),
+    );
     if (targets.length !== selection.targets.size) return false;
     return resolveEditDecision({
       property: MOVE_PROPERTY,
@@ -987,8 +997,8 @@ export class NodeDragInteraction implements CanvasInteraction {
     // no press on a selected element resolves to something else. The interior of
     // a selected element is normally claimed before this by `SelectionHandler`'s
     // selection-box grab; what still arrives here is the reach OUTSIDE the drawn
-    // box that `hitTestGrab` covers — the grab padding, and the stroke or effect
-    // spill a node's visual bounds carry past its transform box.
+    // shape that `hitTestGrab` forgives — the grab allowance, and the band a
+    // visible stroke paints past the transform box.
     const nodeId: string | null = selectedIds.has(rawHitId)
       ? rawHitId
       : findClickTarget(graph, rawHitId, selectedIds);

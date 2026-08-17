@@ -1,38 +1,17 @@
 import {
   screenDistanceToWorld,
-  getNodeVisualBounds,
   type Point,
-  type Bounds,
   type ViewportState,
   type SpatialIndex,
 } from '@repo/engine/geometry';
-import { hitTest, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  hitTest,
+  nodeHitDistance,
+  type EffectiveNodeBox,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
+import type { UnindexedNodeSearch } from '../../rendering/helpers/liveGestureCandidates';
 import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../config';
-
-/** Inflate an axis-aligned box by `pad` world units on every side. */
-function inflate(b: Bounds, pad: number): Bounds {
-  return {
-    x: b.x - pad,
-    y: b.y - pad,
-    width: b.width + pad * 2,
-    height: b.height + pad * 2,
-  };
-}
-
-/**
- * How far a box must be INFLATED to just reach the point — the per-axis (Chebyshev)
- * distance `max(dx, dy)`, or 0 when the point is inside. Deliberately NOT Euclidean:
- * `inflate` grows the box on each axis, so the box contains the point exactly once
- * it's inflated by `max(dx, dy)`. Using this metric keeps the `<= pad` filter, the
- * probe ordering, and the hit-test's AABB containment all in agreement — Euclidean
- * over-measures a corner point, which would drop it from the padded rectangle and
- * mis-order near-corner candidates.
- */
-function distanceToBounds(p: Point, b: Bounds): number {
-  const dx = Math.max(b.x - p.x, 0, p.x - (b.x + b.width));
-  const dy = Math.max(b.y - p.y, 0, p.y - (b.y + b.height));
-  return Math.max(dx, dy);
-}
 
 /**
  * The BODY grab resolver — the counterpart to a container's `hitTestLabel`.
@@ -41,28 +20,40 @@ function distanceToBounds(p: Point, b: Bounds): number {
  * funnels through here, so the grab affordance lives in ONE place. (The drawn
  * selection box is the one grab that does not ask this question: its interior
  * moves the whole selection whatever lies under the pointer, so it is claimed
- * from its own geometry — see `hitTestSelectionScopeBoxes`.) It widens
- * each element's visual bounds by `GRAB_HIT_PADDING` SCREEN px (converted to
- * world via the viewport scale, so the reach is constant at any zoom): a
- * pointer within that reach of an element still grabs it, which keeps thin
- * strokes and small shapes easy to hit in OPEN canvas — a pointer already over
- * another element's body resolves to that element, interior-first (see NEAREST
- * WINS below), so the padding never lets you grab past what you're on top of.
- * The spatial-index candidate pre-filter
- * is widened by the same padding so a near-miss node still surfaces as a
- * candidate.
+ * from its own geometry — see `hitTestSelectionScopeBoxes`.)
  *
- * NEAREST GRABBABLE WINS. When elements sit close together their padding haloes
- * overlap; a plain padded hit-test would return whichever is topmost in z-order,
- * so a pointer in the gap could grab the FARTHER element. Instead we probe
- * `hitTest` at each candidate's REAL-bounds distance in ASCENDING order (capped at
- * the pad) and return the first that resolves — the CLOSEST element, with
- * `hitTest`'s own z-order / inert / slice rules intact. Because each probe only
- * inflates far enough to reach that distance, a nearer NON-grabbable thing (an
- * inert component-set, an invisible node) is transparently SKIPPED and the probe
- * advances to the next distance, rather than blocking the grab. A pointer INSIDE
- * an element has distance 0, so interior hits behave exactly like a plain
- * hit-test on the first probe.
+ * An element is grabbable from within `GRAB_HIT_PADDING` SCREEN px OF THE SHAPE
+ * IT DRAWS (converted to world units via the viewport scale, so the reach is
+ * constant at any zoom). It is a DISTANCE to the outline, not a box around it,
+ * which is what makes the allowance the same everywhere: a hairline path, the
+ * tip of a star and the turned edge of a rectangle each stay grabbable from the
+ * same short reach, and none of them needs a rule of its own. A pointer already
+ * over another element's body resolves to that element, interior-first (see
+ * NEAREST WINS below), so the allowance never lets you grab past what you are
+ * on top of. The spatial-index candidate pre-filter is widened by the same
+ * reach so a near-miss node still surfaces as a candidate.
+ *
+ * NEAREST GRABBABLE WINS. When elements sit close together their allowances
+ * overlap; a plain padded hit-test would return whichever is topmost in
+ * z-order, so a pointer in the gap could grab the FARTHER element. Instead we
+ * ask each candidate how near it is — `nodeHitDistance`, the same measurement
+ * `hitTest` compares against its tolerance, so the two can never disagree — and
+ * probe `hitTest` at those distances in ASCENDING order, returning the first
+ * that resolves. That is the CLOSEST element, with `hitTest`'s own z-order /
+ * inert / slice rules intact, and an exact tie still goes to the topmost.
+ * Because each probe only forgives as far as that distance, a nearer
+ * NON-grabbable thing (an inert component-set, an invisible node) is
+ * transparently SKIPPED and the probe advances, rather than blocking the grab.
+ * A pointer ON an element measures 0, so interior hits are decided by the first,
+ * exact probe.
+ *
+ * `searchUnindexed` is a second index for the nodes the first one is WRONG
+ * about. `spatialIndex` is built from committed bounds and is not rebuilt
+ * mid-gesture, so an element a gesture has MOVED is still filed where it
+ * started: the search below would not list it at the place it is drawn, and
+ * nothing downstream could then recover it. It is asked the SAME rect, its
+ * answers join the same candidate set and are measured by the same rules, so a
+ * moved element is neither privileged nor exempt — it is simply findable.
  *
  * Returns the raw deepest-visible hit id (callers apply their own drill via
  * `findClickTarget`), or `null` when nothing is within reach.
@@ -73,44 +64,60 @@ export function hitTestGrab(
   viewport: ViewportState,
   spatialIndex: SpatialIndex,
   selectedIds: ReadonlySet<string>,
-  nodeBounds: (id: string) => Bounds = (id) => getNodeVisualBounds(graph, id),
+  effectiveBox?: (id: string) => EffectiveNodeBox | null,
+  searchUnindexed?: UnindexedNodeSearch,
 ): string | null {
   const pad = screenDistanceToWorld(GRAB_HIT_PADDING, viewport);
   const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
-  // Widen the candidate pre-filter by the grab padding: a point up to `pad`
-  // world units OUTSIDE a node's AABB must still list it as a candidate, or the
-  // padded bounds check below never gets the chance to hit it.
-  const candidateIds = new Set(
-    spatialIndex.search({
-      x: worldPoint.x - pad,
-      y: worldPoint.y - pad,
-      width: pad * 2,
-      height: pad * 2,
-    }),
-  );
-
-  // Cache each candidate's REAL visual bounds — used both to measure the nearest
-  // distance AND as the base the hit-test inflates, so the two can never diverge.
-  const boundsById = new Map<string, Bounds>();
-  const boundsOf = (id: string): Bounds => {
-    let b = boundsById.get(id);
-    if (b === undefined) {
-      b = nodeBounds(id);
-      boundsById.set(id, b);
-    }
-    return b;
+  // Widen the candidate pre-filter by the WIDEST allowance any node can be
+  // granted: a point that far OUTSIDE a node's AABB must still list it as a
+  // candidate, or the distance below never gets the chance to forgive it. A
+  // slice's band is its own and is wider than the body allowance, so sizing
+  // this by the body allowance alone would quietly clip the outer edge of it.
+  const window = Math.max(pad, sliceTolerance);
+  const searchRect = {
+    x: worldPoint.x - window,
+    y: worldPoint.y - window,
+    width: window * 2,
+    height: window * 2,
   };
+  const candidateIds = new Set(spatialIndex.search(searchRect));
+  if (searchUnindexed) {
+    for (const id of searchUnindexed(searchRect)) candidateIds.add(id);
+  }
 
-  // Probe hit-test at each candidate's distance, closest first (capped at the
-  // pad), and take the first hit — so the nearest GRABBABLE element wins and a
-  // nearer non-grabbable one is skipped rather than blocking the grab. Distance 0
-  // (pointer inside a box) is the first probe → an exact, un-padded hit-test.
-  // Cost is one hit-test walk per DISTINCT candidate distance (usually 1–3, and
-  // `boundsOf` memoizes the expensive per-candidate bounds); only a dense cluster
-  // of tiny overlapping candidates runs meaningfully more than one walk.
+  // Cache each candidate's effective box — resolving an instance's root is a
+  // graph walk, and the measurement below and every probe after it ask the same
+  // question of the same node. Memoizing also guarantees they get the same
+  // ANSWER: two walks that resolved independently could disagree, and the whole
+  // point of measuring first and probing after is that they cannot.
+  const boxById = new Map<string, EffectiveNodeBox | null>();
+  const boxOf =
+    effectiveBox === undefined
+      ? undefined
+      : (id: string): EffectiveNodeBox | null => {
+          if (!boxById.has(id)) boxById.set(id, effectiveBox(id));
+          return boxById.get(id) ?? null;
+        };
+
+  // Probe at each candidate's distance, closest first, and take the first hit —
+  // so the nearest GRABBABLE element wins and a nearer non-grabbable one is
+  // skipped rather than blocking the grab. Cost is one hit-test walk per
+  // DISTINCT distance (usually 1–3); only a dense cluster of tiny overlapping
+  // candidates runs meaningfully more than one walk.
   const distances = [...candidateIds]
-    .map((id) => distanceToBounds(worldPoint, boundsOf(id)))
-    .filter((d) => d <= pad)
+    .map((id) =>
+      nodeHitDistance(
+        graph,
+        id,
+        worldPoint,
+        sliceTolerance,
+        selectedIds,
+        pad,
+        boxOf,
+      ),
+    )
+    .filter((reach) => reach <= pad)
     .sort((a, b) => a - b);
 
   let probed = -1;
@@ -120,10 +127,11 @@ export function hitTestGrab(
     const hit = hitTest(
       graph,
       worldPoint,
-      (id) => inflate(boundsOf(id), reach),
       sliceTolerance,
       selectedIds,
       candidateIds,
+      reach,
+      boxOf,
     );
     if (hit !== null) return hit;
   }

@@ -16,7 +16,9 @@
  *         requested radius, however large;
  *   I-R9: corner smoothing in [0, 1] keeps every anchor + handle coordinate finite.
  *   I-R10: every finite signed/zero box keeps anchors inside that signed box
- *          and handles finite; non-finite dimensions fail closed.
+ *          and handles finite; a smoothed corner's controls stay in the box
+ *          because it leaves each straight edge along that edge; non-finite
+ *          dimensions fail closed.
  */
 import { describe, expect } from 'vitest';
 import { it, fc } from '@fast-check/vitest';
@@ -305,7 +307,12 @@ describe('buildRadialContour corner radius + smoothing invariants', () => {
     },
   );
 
-  it('I-R10: smoothing may place finite Bézier controls outside the anchor box', () => {
+  it('I-R10: a smoothed corner leaves the straight edge along it, so its controls stay in the box', () => {
+    // The retired approximation drew the arc and LENGTHENED its handles by
+    // (1 + smoothing), which aimed them at the corner apex and pushed a control
+    // past the box edge (this very case reached y = -0.739). The shared kernel
+    // leaves each straight edge with zero curvature instead, so the first
+    // control lies ON that edge and nothing escapes the box.
     const sub = buildRadialContour({
       pointCount: 4,
       width: 100,
@@ -315,9 +322,24 @@ describe('buildRadialContour corner radius + smoothing invariants', () => {
     });
     expect(sub).not.toBeNull();
     expect(handlesFinite(sub!.vertices)).toBe(true);
-    const first = sub!.vertices[0]!;
-    expect(first.handleOut).not.toBeNull();
-    expect(first.y + first.handleOut!.y).toBeCloseTo(-0.739418023, 8);
+    for (const vertex of sub!.vertices) {
+      for (const handle of [vertex.handleIn, vertex.handleOut]) {
+        if (handle === null) continue;
+        expect(vertex.x + handle.x).toBeGreaterThanOrEqual(-EPS);
+        expect(vertex.x + handle.x).toBeLessThanOrEqual(100 + EPS);
+        expect(vertex.y + handle.y).toBeGreaterThanOrEqual(-EPS);
+        expect(vertex.y + handle.y).toBeLessThanOrEqual(100 + EPS);
+      }
+    }
+
+    // The onset's control is collinear with the edge running to the top vertex.
+    const onset = sub!.vertices[0]!;
+    expect(onset.handleOut).not.toBeNull();
+    const edgeX = 50 - onset.x;
+    const edgeY = 0 - onset.y;
+    expect(
+      edgeX * onset.handleOut!.y - edgeY * onset.handleOut!.x,
+    ).toBeCloseTo(0, 9);
   });
 
   it('I-R10: non-finite dimensions fail closed', () => {

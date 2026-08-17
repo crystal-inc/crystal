@@ -5,7 +5,7 @@
 
 use skia_safe::{Canvas, Color, Paint, PathBuilder, PathDirection, Rect};
 
-use crate::render::geometry::{clamp_radii, rrect_with_radii};
+use crate::render::geometry::{budgeted_corner_radii, rrect_with_radii};
 use crate::render::strokes::{set_stroke_geometry, DashPattern};
 use crate::scene::paint_data::StrokeCap;
 
@@ -42,7 +42,7 @@ pub(crate) fn draw_dashed_rounded_rect(canvas: &Canvas, props: &DashedRoundedRec
     }
 
     let radius = props.corner_radius.max(0.0);
-    let radii = clamp_radii(rect.width(), rect.height(), [radius; 4]);
+    let radii = budgeted_corner_radii(rect.width(), rect.height(), [radius; 4]);
     let rrect = rrect_with_radii(rect, radii);
     let path = PathBuilder::new()
         .add_rrect(rrect, PathDirection::CW, Some(0))

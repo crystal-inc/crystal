@@ -3,8 +3,8 @@
 //! pixels (no drift).
 
 use crate::render::Viewport;
-use crate::scene::chrome_state::ChromeBox;
-use skia_safe::{Canvas, Paint};
+use crate::scene::chrome_state::{ChromeBox, ChromeContourVertex};
+use skia_safe::{Canvas, Paint, Path, PathBuilder};
 
 /// Project a WORLD point to SCREEN DEVICE px using the SAME mapping
 /// `blit_visible` uses for content: `device = (world + pan) * factor`, where
@@ -69,4 +69,63 @@ pub(super) fn stroke_corner_quad(canvas: &Canvas, corners: &[(f32, f32); 4], pai
     for ((x0, y0), (x1, y1)) in [(tl, tr), (tr, br), (br, bl), (bl, tl)] {
         canvas.draw_line((x0, y0), (x1, y1), paint);
     }
+}
+
+/// Build the device-space path for a world-space chrome CONTOUR.
+///
+/// Rings are the runs between `starts_sub_path` marks (the first vertex always
+/// opens one, whatever its flag says, so a malformed buffer still yields a
+/// well-formed path). Each ring is walked segment by segment and CLOSED: the
+/// wrap-around edge from the last anchor back to the first is drawn like any
+/// other, which is what the region the hit test measures does too.
+///
+/// A segment is a cubic when either of its endpoints carries a handle, and a
+/// straight line otherwise. An absent handle stands at its own anchor — the
+/// same degenerate cubic the engine's contour walk uses — so the two agree
+/// segment for segment. Control points are projected individually, which is
+/// exact: the projection is affine, and an affine maps a cubic to a cubic.
+///
+/// A ring of one vertex is skipped. It encloses nothing and a stroked
+/// zero-length contour paints nothing under the default butt cap, so drawing it
+/// would only add a moveTo the rasterizer has to walk.
+pub(super) fn contour_device_path(vertices: &[ChromeContourVertex], vp: &Viewport) -> Path {
+    let mut pb = PathBuilder::new();
+    let device = |x: f32, y: f32| world_to_device(x, y, vp);
+
+    let mut start = 0usize;
+    while start < vertices.len() {
+        let mut end = start + 1;
+        while end < vertices.len() && !vertices[end].starts_sub_path {
+            end += 1;
+        }
+        let ring = &vertices[start..end];
+        start = end;
+        if ring.len() < 2 {
+            continue;
+        }
+
+        let first = ring[0];
+        pb.move_to(device(first.ax, first.ay));
+        for (index, from) in ring.iter().enumerate() {
+            let to = ring[(index + 1) % ring.len()];
+            let anchor = device(to.ax, to.ay);
+            if from.has_out || to.has_in {
+                let c1 = if from.has_out {
+                    device(from.out_x, from.out_y)
+                } else {
+                    device(from.ax, from.ay)
+                };
+                let c2 = if to.has_in {
+                    device(to.in_x, to.in_y)
+                } else {
+                    device(to.ax, to.ay)
+                };
+                pb.cubic_to(c1, c2, anchor);
+            } else {
+                pb.line_to(anchor);
+            }
+        }
+        pb.close();
+    }
+    pb.detach()
 }

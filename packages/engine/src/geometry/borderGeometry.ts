@@ -6,6 +6,7 @@ import {
 } from '@repo/shared';
 import type { StrokeWeight } from '@repo/paint';
 import type { PathVertex, SubPath } from '../nodes/types';
+import { contourCornerRadii, shareOfEdge } from './cornerKernel';
 
 /**
  * Border geometry — the ONE generic rounded-rectangle contour builder that
@@ -45,15 +46,41 @@ function clampRadius(value: number, max: number): number {
 }
 
 /**
+ * What a corner asks for along one axis: a negative or non-finite request reads
+ * as `0`, exactly as the corner kernel reads `CornerSpec.radius`. This is also
+ * what makes the value safe to hand to `shareOfEdge`, whose proportional
+ * division is only meaningful over finite, non-negative demands.
+ */
+function askedReach(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
+/**
  * Build a closed rounded-rectangle contour with per-corner (possibly elliptical)
  * radii and per-side signed insets.
  *
- * Each corner's `rx` is clamped to half the working rect's width and `ry` to
- * half its height, so neighboring corners sharing an edge can never overlap →
- * the contour never self-crosses. A corner whose clamped `rx` and `ry` are BOTH
- * `0` collapses to a single sharp `straight` vertex; otherwise it emits its two
- * edge-tangent vertices (`asymmetric`), connected to the neighbors by straight
- * segments. The contour is emitted clockwise starting at the top-left corner.
+ * Each corner spends its horizontal reach on the horizontal edge it sits on and
+ * its vertical reach on the vertical one, and each edge is divided between its
+ * two corners by the ONE rule that says how — `shareOfEdge`, the same statement
+ * the fill's corner kernel applies around a whole ring. So two corners sharing
+ * an edge meet at most exactly (the contour never self-crosses), while a corner
+ * whose neighbour asks nothing may take the WHOLE edge rather than stopping at
+ * half of it — which is what keeps a border tracing the corner its own fill is
+ * drawn with. The division is decided on the WORKING rectangle, after the
+ * insets, because that is the rectangle these corners actually sit on.
+ *
+ * Each axis is budgeted on its own edge, with none of the kernel's
+ * min-of-two-shares coupling, because the `(rx, ry)` this receives are already
+ * two independent reaches. A caller holding a ROUND corner — one radius, which
+ * has to fit both edges — must reduce it with {@link drawnCornerRadii} FIRST,
+ * or a box far wider than it is tall will hand back an ellipse stretched along
+ * the long edge where the fill draws a circle cut by the short one. That is
+ * what `borderRegion` does before it grows or shrinks anything.
+ *
+ * A corner whose clamped `rx` and `ry` are BOTH `0` collapses to a single sharp
+ * `straight` vertex; otherwise it emits its two edge-tangent vertices
+ * (`asymmetric`), connected to the neighbors by straight segments. The contour
+ * is emitted clockwise starting at the top-left corner.
  */
 export function roundedRectContour(input: {
   width: number;
@@ -69,19 +96,38 @@ export function roundedRectContour(input: {
   const R = width - insets.right;
   const B = height - insets.bottom;
 
-  // Each corner's radius is clamped to half the span it shares with its
-  // neighbor, so two corners on the same edge never overlap (no self-cross).
-  const halfW = Math.max(0, (R - L) / 2);
-  const halfH = Math.max(0, (B - T) / 2);
+  // The working rect's two spans. Every edge of it is one or the other, so the
+  // horizontal edges are shared in `rx` and the vertical ones in `ry`.
+  const spanW = Math.max(0, R - L);
+  const spanH = Math.max(0, B - T);
 
-  const tlrx = clampRadius(cornerRadii.topLeft.rx, halfW);
-  const tlry = clampRadius(cornerRadii.topLeft.ry, halfH);
-  const trrx = clampRadius(cornerRadii.topRight.rx, halfW);
-  const trry = clampRadius(cornerRadii.topRight.ry, halfH);
-  const brrx = clampRadius(cornerRadii.bottomRight.rx, halfW);
-  const brry = clampRadius(cornerRadii.bottomRight.ry, halfH);
-  const blrx = clampRadius(cornerRadii.bottomLeft.rx, halfW);
-  const blry = clampRadius(cornerRadii.bottomLeft.ry, halfH);
+  const tl = { rx: askedReach(cornerRadii.topLeft.rx), ry: askedReach(cornerRadii.topLeft.ry) };
+  const tr = { rx: askedReach(cornerRadii.topRight.rx), ry: askedReach(cornerRadii.topRight.ry) };
+  const br = {
+    rx: askedReach(cornerRadii.bottomRight.rx),
+    ry: askedReach(cornerRadii.bottomRight.ry),
+  };
+  const bl = {
+    rx: askedReach(cornerRadii.bottomLeft.rx),
+    ry: askedReach(cornerRadii.bottomLeft.ry),
+  };
+
+  // One division per edge, clockwise from the top. Each names the corner at its
+  // NEAR end; the corner at the far end takes the remainder, so the two add up
+  // to the edge exactly and can never overlap.
+  const topShare = shareOfEdge(spanW, tl.rx, tr.rx);
+  const rightShare = shareOfEdge(spanH, tr.ry, br.ry);
+  const bottomShare = shareOfEdge(spanW, br.rx, bl.rx);
+  const leftShare = shareOfEdge(spanH, bl.ry, tl.ry);
+
+  const tlrx = clampRadius(tl.rx, topShare);
+  const tlry = clampRadius(tl.ry, spanH - leftShare);
+  const trrx = clampRadius(tr.rx, spanW - topShare);
+  const trry = clampRadius(tr.ry, rightShare);
+  const brrx = clampRadius(br.rx, bottomShare);
+  const brry = clampRadius(br.ry, spanH - rightShare);
+  const blrx = clampRadius(bl.rx, spanW - bottomShare);
+  const blry = clampRadius(bl.ry, leftShare);
 
   const vertices: PathVertex[] = [];
 
@@ -206,27 +252,69 @@ export function strokeOutwardExtents(
 }
 
 /**
+ * The corner each of a box's four corners is actually DRAWN with — the author's
+ * radii reduced to what the box affords, asked of the corner kernel rather than
+ * worked out here.
+ *
+ * Every reader that has a rectangle and its requested radii, and needs to know
+ * what the shape ACTUALLY has, starts here: the border ring below, and the SVG
+ * exporter's two rounded-rect writers. A round corner's single radius is
+ * bounded by BOTH edges it sits on and only the kernel, holding the whole ring,
+ * can see that — on a box far wider than it is tall, a corner asking more than
+ * the short edge allows is a circle cut by that edge, not an ellipse stretched
+ * along the long one. Reducing here once is what keeps every one of those
+ * readers drawing the same corner.
+ */
+export function drawnCornerRadii(
+  box: { width: number; height: number },
+  radii: RectCornerRadii,
+): RectCornerRadii {
+  const [topLeft = 0, topRight = 0, bottomRight = 0, bottomLeft = 0] = contourCornerRadii(
+    [
+      { x: 0, y: 0 },
+      { x: box.width, y: 0 },
+      { x: box.width, y: box.height },
+      { x: 0, y: box.height },
+    ],
+    [radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft],
+  );
+  return { topLeft, topRight, bottomRight, bottomLeft };
+}
+
+/**
  * Build the `[outer, inner]` contour pair whose even-odd fill IS a rectangle's
  * per-side (or uniform) stroke border.
+ *
+ * The corner each side is grown or shrunk from is the corner the FILL draws
+ * ({@link drawnCornerRadii}), not the raw request, so the border can never
+ * trace a corner the shape itself does not have.
  *
  * Each side's width is split by `position` into an outward portion `o` (grows
  * the outer contour) and an inward portion `i` (shrinks the inner one). The
  * outer contour pushes out by `o` with radii grown to `r + o`; the inner pushes
  * in by `i` with the CSS elliptical rule — at each corner the horizontal radius
  * loses the horizontally-adjacent side's inward inset and the vertical radius
- * the vertically-adjacent side's, each clamped at 0. A uniform weight makes all
- * `o`/`i` equal, so the pair collapses to a plain rounded ring identical to a
- * scalar stroke. A zero-width side leaves outer and inner coincident there (no
- * border on that edge); an all-zero weight paints nothing and returns `[]`.
+ * the vertically-adjacent side's, each clamped at 0. Growing a corner that fits
+ * the box keeps it fitting the grown ring, so `roundedRectContour`'s per-axis
+ * budget never reduces the outer contour. It can still bind on the INNER one:
+ * the clamp at 0 means a corner asking nothing buys no headroom for the inset
+ * taken off its side, so a neighbour that filled its edge can end up asking
+ * more than the shrunken ring is long, and the budget is what holds it inside.
+ * A uniform weight makes all `o`/`i` equal, so the
+ * pair collapses to a plain rounded ring identical to a scalar stroke. A
+ * zero-width side leaves outer and inner coincident there (no border on that
+ * edge); an all-zero weight paints nothing and returns `[]`.
  */
 export function borderRegion(
   box: { width: number; height: number },
-  radii: RectCornerRadii,
+  requested: RectCornerRadii,
   weight: StrokeWeight,
   position: 'inside' | 'outside' | 'center',
 ): SubPath[] {
   const w = expandSideValue(weight);
   if (w.top === 0 && w.right === 0 && w.bottom === 0 && w.left === 0) return [];
+
+  const radii = drawnCornerRadii(box, requested);
 
   const top = splitByPosition(w.top, position);
   const right = splitByPosition(w.right, position);

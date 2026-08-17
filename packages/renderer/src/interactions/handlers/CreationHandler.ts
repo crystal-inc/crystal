@@ -1,12 +1,12 @@
 import {
   canonicalLinearSegment,
-  getNodeVisualBounds,
   screenToWorld,
   getParentWorldOffset,
   type Point,
 } from '@repo/engine/geometry';
 import {
   findFrameAtPoint,
+  nodeHitDistance,
   nodeSceneTarget,
   type SceneGraphLike,
   type SceneTargetKey,
@@ -940,18 +940,13 @@ export class CreationHandler extends BaseInputHandler {
     );
     if (!hitNodeId || !isTextEditable(graph.getNode(hitNodeId))) return null;
 
-    // Creation-tool entry is intentional only over the node's real bounds.
-    // The shared grab resolver also has a small accessibility padding halo;
-    // that halo must not turn an empty-canvas creation click into editing.
-    const bounds = getNodeVisualBounds(graph, hitNodeId);
-    if (
-      worldPoint.x < bounds.x ||
-      worldPoint.x > bounds.x + bounds.width ||
-      worldPoint.y < bounds.y ||
-      worldPoint.y > bounds.y + bounds.height
-    ) {
-      return null;
-    }
+    // Creation-tool entry is intentional only ON the block itself. The shared
+    // grab resolver also has a small accessibility padding halo; that halo must
+    // not turn an empty-canvas creation click into editing. So the question is
+    // the grab resolver's own measurement asked with NO allowance at all —
+    // rather than a second description of where the block is, which is how this
+    // and the grab came to disagree the moment one of them learned to turn.
+    if (nodeHitDistance(graph, hitNodeId, worldPoint) !== 0) return null;
 
     return {
       nodeId: hitNodeId,

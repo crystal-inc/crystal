@@ -265,14 +265,32 @@ describe('buildChromeState', () => {
     expect(state.labels).toEqual([]);
   });
 
-  it('forwards a precomputed hover box onto the state', () => {
+  it('forwards a precomputed hover contour onto the state', () => {
     const hover = {
-      x: 5,
-      y: 7,
-      w: 80,
-      h: 40,
-      rotation: 0,
-      skew: 0,
+      contour: [
+        {
+          ax: 5,
+          ay: 7,
+          inX: 0,
+          inY: 0,
+          outX: 0,
+          outY: 0,
+          hasIn: false,
+          hasOut: false,
+          startsSubPath: true,
+        },
+        {
+          ax: 85,
+          ay: 47,
+          inX: 0,
+          inY: 0,
+          outX: 0,
+          outY: 0,
+          hasIn: false,
+          hasOut: false,
+          startsSubPath: false,
+        },
+      ],
       usesComponentAccent: false,
     };
     const state = buildChromeState({
@@ -287,14 +305,21 @@ describe('buildChromeState', () => {
     expect(state.hover).toEqual(hover);
   });
 
-  it('forwards a rotated hover box (rotation preserved)', () => {
+  it('forwards a curved hover contour without resolving it to points', () => {
     const hover = {
-      x: 100,
-      y: 100,
-      w: 60,
-      h: 30,
-      rotation: 0.52,
-      skew: 0,
+      contour: [
+        {
+          ax: 100,
+          ay: 100,
+          inX: 90,
+          inY: 100,
+          outX: 110,
+          outY: 100,
+          hasIn: true,
+          hasOut: true,
+          startsSubPath: true,
+        },
+      ],
       usesComponentAccent: true,
     };
     const state = buildChromeState({
