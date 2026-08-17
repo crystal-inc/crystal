@@ -18,7 +18,7 @@ use crate::scene::shape::{Kind, Shape};
 /// such as `[multiply, normal]` and change the composite.
 ///
 /// GEOMETRY: one `silhouette` path per shape (geometry.rs — the single LOCAL
-/// outline source: per-edge corner clamp, squircle, ellipse, bezier), shared by
+/// outline source: the shared corner budget, squircle, ellipse, bezier), shared by
 /// all its fills. Built fresh per shape per tile — threading the mutable
 /// `SilhouetteCache` through the walk is deferred perf work (C.8), noted
 /// there. Kinds without fillable data (a line without points) yield no path

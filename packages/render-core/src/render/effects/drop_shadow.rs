@@ -70,7 +70,7 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
                 }
                 // CSS box-shadow corner rule: rounded
                 // corners grow by the spread, sharp corners stay sharp. The
-                // grown radii go through the normal per-edge clamp
+                // grown radii go through the normal corner budget
                 // inside `rounded_rect_path`, against the OUTSET box.
                 let radii = eff
                     .corner_radius
