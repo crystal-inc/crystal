@@ -78,10 +78,8 @@ import {
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeComponentOverride } from '../../../core/PresenceProvider';
 import { effectiveSceneGraph } from '../../../rendering/helpers/effectiveSceneGraph';
-import {
-  drawnScene,
-  presenceSceneGraph,
-} from '../../../rendering/helpers/presenceSceneGraph';
+import { drawnScene } from '../../../rendering/helpers/presenceSceneGraph';
+import { drawnSceneRead } from '../../helpers/drawnSceneRead';
 import type { CanvasInteraction } from '../../CanvasInteraction';
 import { NodeLiveEditSession } from '../../NodeLiveEditSession';
 import { FrameEnterDwell } from './FrameEnterDwell';
@@ -229,7 +227,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       // An instance's box follows the component it renders, so a drag has to be
       // offered the same block a click is — otherwise a resized source makes the
       // element selectable in one place and draggable in another.
-      instanceEffectiveHitBox(this.resolvedSceneRead()),
+      instanceEffectiveHitBox(drawnSceneRead(this.context)),
       unindexed,
     );
     if (!rawHitId) return false;
@@ -266,31 +264,13 @@ export class NodeDragInteraction implements CanvasInteraction {
     return true;
   }
 
-  /**
-   * The scene as every resolver here reads it — previews merged in, and the
-   * local gesture's in-flight values on top, so a press resolves against what
-   * is DRAWN rather than what was last committed. Identical to the committed
-   * read whenever nothing is in flight, which is every ordinary press.
-   */
-  private resolvedSceneRead() {
-    return {
-      pageId: this.context.state.getActivePageId(),
-      graph: presenceSceneGraph(
-        effectiveSceneGraph(
-          this.context.state.getGraph(),
-          this.context.localScene,
-        ),
-        this.context.worldTransformCache,
-        this.context.presence.getLocalPresence(),
-      ),
-      components: this.context.state.getComponentIndex(),
-    };
-  }
-
   /** Canvas movement follows the same Engine property decision as every edit path. */
   private canMoveSelection(): boolean {
     const selection = this.context.state.getSelection();
-    const targets = resolveSelectedTargets(selection, this.resolvedSceneRead());
+    const targets = resolveSelectedTargets(
+      selection,
+      drawnSceneRead(this.context),
+    );
     if (targets.length !== selection.targets.size) return false;
     return resolveEditDecision({
       property: MOVE_PROPERTY,

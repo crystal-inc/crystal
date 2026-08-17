@@ -681,6 +681,16 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
    *
    * This one settles through the drag interaction's own grab, which is the
    * press path an ordinary click takes.
+   *
+   * NOTHING IN THE PRODUCT REACHES THIS TODAY, and the two press cases here say
+   * so deliberately. Every producer of a gesture presence is a canvas pointer
+   * gesture holding capture (`NodeDragInteraction`, `TransformInteraction`,
+   * `CornerRadiusInteraction`, `CreationHandler`) — the property panel's live
+   * edit runs on `LocalScene`, not presence — so a press ARRIVING while one is
+   * in flight needs a second pointer. They are pinned anyway because the
+   * alternative is worse than an unexercised path: leaving the press on the
+   * committed picture while hover reads the drawn one is a handler that answers
+   * one question two ways, which is the fault this suite exists about.
    */
   it('takes a press on the dragged element where it is drawn', () => {
     const graph = twoRects();

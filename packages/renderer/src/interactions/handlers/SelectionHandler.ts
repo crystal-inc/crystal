@@ -53,12 +53,11 @@ import {
   resolveSelectedTargets,
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
-import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 import {
   drawnScene,
-  presenceSceneGraph,
   type DrawnScene,
 } from '../../rendering/helpers/presenceSceneGraph';
+import { drawnSceneRead } from '../helpers/drawnSceneRead';
 
 /**
  * What a press inside the selection box owes its release.
@@ -181,23 +180,8 @@ export class SelectionHandler extends BaseInputHandler {
     );
   }
 
-  private resolvedSceneRead() {
-    return {
-      pageId: this.context.state.getActivePageId(),
-      graph: presenceSceneGraph(
-        effectiveSceneGraph(
-          this.context.state.getGraph(),
-          this.context.localScene,
-        ),
-        this.context.worldTransformCache,
-        this.context.presence.getLocalPresence(),
-      ),
-      components: this.context.state.getComponentIndex(),
-    };
-  }
-
   private instanceEffectiveBox() {
-    return instanceEffectiveHitBox(this.resolvedSceneRead());
+    return instanceEffectiveHitBox(drawnSceneRead(this.context));
   }
 
   isActiveInMode(mode: InteractionMode): boolean {
@@ -381,7 +365,7 @@ export class SelectionHandler extends BaseInputHandler {
     const guarded =
       drilledTarget === null
         ? null
-        : resolveGuardedBodyTarget(drilledTarget, this.resolvedSceneRead());
+        : resolveGuardedBodyTarget(drilledTarget, drawnSceneRead(this.context));
     const hitTarget = guarded?.target ?? null;
     const hitNodeId = hitTarget?.kind === 'node' ? hitTarget.nodeId : null;
     const hitKey = hitTarget === null ? null : sceneTargetKey(hitTarget);
@@ -582,7 +566,7 @@ export class SelectionHandler extends BaseInputHandler {
     const selection = this.context.state.getSelection();
     const resolvedTargets = resolveSelectedTargets(
       selection,
-      this.resolvedSceneRead(),
+      drawnSceneRead(this.context),
     );
     const scopes = selectionScopeBoxes({
       selectedIds,
@@ -736,7 +720,8 @@ export class SelectionHandler extends BaseInputHandler {
     const next =
       drilled === null
         ? null
-        : resolveGuardedBodyTarget(drilled, this.resolvedSceneRead()).target;
+        : resolveGuardedBodyTarget(drilled, drawnSceneRead(this.context))
+            .target;
     const current = state.getSelection().hoveredTarget;
     const unchanged =
       (current === null && next === null) ||
