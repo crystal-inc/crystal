@@ -327,19 +327,15 @@ export class ChromeProducer {
     const resolvedHover = hoveredTarget
       ? resolveSceneTarget({ ...sceneRead, target: hoveredTarget })
       : undefined;
-    const resolvedHoverSelected =
-      hoveredTarget !== null &&
-      sceneSelection.targets.has(sceneTargetKey(hoveredTarget));
     const resolvedHoverUsesComponentGeometry =
       resolvedHover !== undefined &&
       (resolvedHover.target.kind === 'instance-layer' ||
         resolvedHover.rootInstance !== undefined);
     const hover =
       resolvedHoverUsesComponentGeometry && activeTool === 'move'
-        ? resolvedTargetHoverChrome(resolvedHover, resolvedHoverSelected)
+        ? resolvedTargetHoverChrome(resolvedHover)
         : collectHoverChrome({
             hoveredId,
-            selectedIds,
             tool: activeTool,
             graph,
             presence,

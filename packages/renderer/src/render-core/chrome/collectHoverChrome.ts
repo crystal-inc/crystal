@@ -5,9 +5,15 @@
  * outline.
  *
  * A hover outline is emitted only
- * when the move tool is active, something is hovered, the hovered node is NOT in
- * the selection (the selection box already outlines it), and the node exists.
- * Null in every other case.
+ * when the move tool is active, something is hovered, and the node exists. Null
+ * in every other case.
+ *
+ * Being SELECTED is not one of those conditions, and the collector is not told
+ * the selection at all. It used to be: while both were the same rectangle, the
+ * selection box simply covered the hover outline and drawing it was waste. They
+ * are no longer the same shape — the selection frame is a rectangle with
+ * handles, this is the element's own contour — so suppressing hover on a
+ * selected element threw away the only thing on screen showing its shape.
  *
  * The wire record carries the shape's own contour in world space — see
  * `hoverContour.ts` for why it is a contour rather than a box, and why the
@@ -29,7 +35,6 @@ import type { FlatChromeHover } from './encodeChrome';
 
 export interface CollectHoverChromeInputs {
   hoveredId: string | null;
-  selectedIds: Set<string>;
   /** The active tool — hover only shows under 'move' (other tools own their UX). */
   tool: string;
   graph: SceneGraphLike;
@@ -44,12 +49,9 @@ export interface CollectHoverChromeInputs {
 export function collectHoverChrome(
   inputs: CollectHoverChromeInputs,
 ): FlatChromeHover | null {
-  const { hoveredId, selectedIds, tool, graph, presence, worldTransformCache } =
-    inputs;
+  const { hoveredId, tool, graph, presence, worldTransformCache } = inputs;
 
-  if (hoveredId === null || selectedIds.has(hoveredId) || tool !== 'move') {
-    return null;
-  }
+  if (hoveredId === null || tool !== 'move') return null;
 
   const node = graph.getNode(hoveredId);
   if (!node) return null;

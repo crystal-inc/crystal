@@ -696,9 +696,9 @@ export class SelectionHandler extends BaseInputHandler {
     // Hover promises what a click delivers, so it goes through the SAME guard
     // the press does. For a coinciding pair the outline lands on the identical
     // box either way — but the node behind it decides the component accent the
-    // outline is drawn in, whether the container's name lights up, and whether
-    // the outline is suppressed as already-selected. Naming the child there
-    // would advertise all three for an element the click is not going to take.
+    // outline is drawn in, and whether the container's name lights up. Naming
+    // the child there would advertise both for an element the click is not
+    // going to take.
     const next =
       drilled === null
         ? null

@@ -53,12 +53,17 @@ export function resolvedTargetSelectionChrome(
  * gets, so a star inside an instance is outlined as a star exactly as one
  * outside it is. The layer carries its own world affine, which is what places
  * the contour through the instance's whole chain.
+ *
+ * Selection is not one of the conditions here either, for the reason it is not
+ * one in `collectHoverChrome`: an instance that fell silent once picked, while
+ * a plain rectangle kept its outline, would be two products on either side of a
+ * boundary the user cannot see. An invisible layer still draws nothing — that
+ * is a different rule and it survives.
  */
 export function resolvedTargetHoverChrome(
   target: ResolvedSceneTarget,
-  selected: boolean,
 ): FlatChromeHover | null {
-  if (selected || !target.node.components.appearance.visible) return null;
+  if (!target.node.components.appearance.visible) return null;
   const contour = hoverContourVertices(target.node, target.worldAffine);
   return contour === null ? null : { contour, usesComponentAccent: true };
 }

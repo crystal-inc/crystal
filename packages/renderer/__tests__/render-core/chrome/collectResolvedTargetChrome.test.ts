@@ -86,11 +86,28 @@ describe('resolved instance target chrome', () => {
     });
   });
 
-  it('suppresses hover when the same logical target is selected', () => {
+  /**
+   * Selection is no longer a condition on the hover outline, and it is not a
+   * parameter here any more — a selected instance keeps its outline exactly as
+   * a selected rectangle does (pinned in `ChromeProducer.test.ts`, 'hover
+   * outline over a selected element'). What did NOT go is the visibility rule:
+   * a hidden layer draws nothing.
+   */
+  it('suppresses hover for a layer that is not visible', () => {
     const target = resolvedLayer();
+    const hidden = {
+      ...target,
+      node: {
+        ...target.node,
+        components: {
+          ...target.node.components,
+          appearance: { ...target.node.components.appearance, visible: false },
+        },
+      },
+    };
 
-    expect(resolvedTargetHoverChrome(target, false)).not.toBeNull();
-    expect(resolvedTargetHoverChrome(target, true)).toBeNull();
+    expect(resolvedTargetHoverChrome(target)).not.toBeNull();
+    expect(resolvedTargetHoverChrome(hidden)).toBeNull();
   });
 
   /**
@@ -104,10 +121,7 @@ describe('resolved instance target chrome', () => {
     const star = createTestNode('star', {
       transform: { x: 0, y: 0, width: 40, height: 20 },
     });
-    const hover = resolvedTargetHoverChrome(
-      { ...target, node: star },
-      false,
-    )!;
+    const hover = resolvedTargetHoverChrome({ ...target, node: star })!;
 
     expect(hover.usesComponentAccent).toBe(true);
     expect(hover.contour).toHaveLength(10);
@@ -120,7 +134,7 @@ describe('resolved instance target chrome', () => {
 
   it('gives a layer the hit test has no contour for the four corners of its box', () => {
     const target = resolvedLayer();
-    const hover = resolvedTargetHoverChrome(target, false)!;
+    const hover = resolvedTargetHoverChrome(target)!;
     const expected = [
       { x: 0, y: 0 },
       { x: 40, y: 0 },

@@ -92,7 +92,6 @@ function presenceWith(presence: GesturePresence): PresenceProvider {
 function inputs(over: Partial<Parameters<typeof collectHoverChrome>[0]>) {
   return {
     hoveredId: null,
-    selectedIds: new Set<string>(),
     tool: 'move',
     graph: makeGraph({}),
     presence: noPresence,
@@ -419,12 +418,11 @@ describe('collectHoverChrome', () => {
    * element at, not by the one the graph still records.
    *
    * The state is reachable, and not exotically. `SelectionHandler.updateHover`
-   * keeps updating hover through every gesture but marquee, and the only thing
-   * `collectHoverChrome` suppresses is the hovered node being ITSELF selected —
-   * so an unselected child of a frame the user is dragging hovers, and its
-   * world affine is displaced through its parent while its own transform never
-   * moves. Reading the committed affine leaves that child's outline behind at
-   * the place the frame used to be.
+   * keeps updating hover through every gesture but marquee, so a child of a
+   * frame the user is dragging hovers, and its world affine is displaced
+   * through its parent while its own transform never moves. Reading the
+   * committed affine leaves that child's outline behind at the place the frame
+   * used to be.
    */
   it('follows a live drag of the hovered element ancestor, not the committed place', () => {
     const parent = makeNode('parent', { x: 0, y: 0, width: 200, height: 200 });
@@ -442,10 +440,8 @@ describe('collectHoverChrome', () => {
 
     const hover = collectHoverChrome(
       inputs({
+        // The PARENT is what the user grabbed; the child rides along under it.
         hoveredId: 'child',
-        // The PARENT is what the user grabbed; the child is not selected, which
-        // is exactly why its outline is drawn at all.
-        selectedIds: new Set(['parent']),
         graph,
         presence,
       }),
@@ -459,14 +455,13 @@ describe('collectHoverChrome', () => {
     ]);
   });
 
-  it('returns null when the hovered node is also selected (selection box wins)', () => {
-    const graph = makeGraph({ a: makeNode('a') });
-    const hover = collectHoverChrome(
-      inputs({ hoveredId: 'a', selectedIds: new Set(['a']), graph }),
-    );
-    expect(hover).toBeNull();
-  });
-
+  /**
+   * A selected element keeps its hover outline, and this file cannot say so:
+   * the collector is no longer told the selection, which is the strongest form
+   * the rule can take here. The behaviour it produces is pinned where a live
+   * selection and a live hover actually meet — `ChromeProducer.test.ts`,
+   * 'hover outline over a selected element'.
+   */
   it('returns null when the active tool is not move', () => {
     const graph = makeGraph({ a: makeNode('a') });
     const hover = collectHoverChrome(
