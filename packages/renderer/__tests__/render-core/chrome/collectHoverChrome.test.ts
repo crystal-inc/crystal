@@ -1,5 +1,16 @@
+/**
+ * The gates on the hover outline, and the shape it traces once they pass.
+ *
+ * One rule is deliberately absent, and its absence is the point: a SELECTED
+ * element keeps its outline, and this file cannot say so, because the collector
+ * is no longer told the selection. That is the strongest form the rule can take
+ * here — there is no argument left to re-gate on. The behaviour it produces is
+ * pinned where a live selection and a live hover actually meet:
+ * `ChromeProducer.test.ts`, 'hover outline over a selected element'.
+ */
 import { describe, it, expect } from 'vitest';
 import { collectHoverChrome } from '../../../src/render-core/chrome/collectHoverChrome';
+import { contourAnchors } from './_chromeContour';
 import {
   getNodeWorldCorners,
   nodeWorldAffine,
@@ -103,7 +114,7 @@ function inputs(over: Partial<Parameters<typeof collectHoverChrome>[0]>) {
 function anchors(
   hover: NonNullable<ReturnType<typeof collectHoverChrome>>,
 ): Point[] {
-  return hover.contour.map((vertex) => ({ x: vertex.ax, y: vertex.ay }));
+  return contourAnchors(hover.contour);
 }
 
 function maxCornerDrift(
@@ -455,13 +466,6 @@ describe('collectHoverChrome', () => {
     ]);
   });
 
-  /**
-   * A selected element keeps its hover outline, and this file cannot say so:
-   * the collector is no longer told the selection, which is the strongest form
-   * the rule can take here. The behaviour it produces is pinned where a live
-   * selection and a live hover actually meet — `ChromeProducer.test.ts`,
-   * 'hover outline over a selected element'.
-   */
   it('returns null when the active tool is not move', () => {
     const graph = makeGraph({ a: makeNode('a') });
     const hover = collectHoverChrome(
