@@ -55,6 +55,8 @@ interface ContextOptions {
   componentIndex?: ComponentIndexReader;
   selectedIds?: Set<string>;
   hoveredId?: string | null;
+  /** The active tool, as the state provider reports it. Defaults to 'move'. */
+  activeTool?: string;
   lodFlags?: SharedEngineContext['lodFlags'];
   /** A live viewport getter so a test can mutate pan / scale between builds. */
   getViewport?: () => { x: number; y: number; scale: number };
@@ -88,7 +90,10 @@ function makeContext(
     getComponentIndex: () => opts.componentIndex ?? EMPTY_COMPONENT_INDEX,
     getSelection: () => nodeSelection(opts.selectedIds, opts.hoveredId ?? null),
     getViewport: opts.getViewport ?? (() => ({ x: 0, y: 0, scale: 1 })),
-    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+    getActiveTool: () => ({
+      activeTool: opts.activeTool ?? 'move',
+      activeSubTool: opts.activeTool ?? 'move',
+    }),
     getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff }),
     getEditingPathId: () => null,
     getEditingState: () => ({ nodeId: null }),
@@ -180,6 +185,146 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
     // One rubber-band guide: last vertex (40,0) → cursor (80,30).
     const rubber = chrome.penGuides.find((g) => g.isRubberBand);
     expect(rubber).toMatchObject({ x1: 40, y1: 0, x2: 80, y2: 30 });
+  });
+});
+
+/**
+ * Selecting an element does NOT take its hover outline away. That rule made
+ * sense while the two were the same rectangle and one simply covered the other;
+ * the selection frame is now a rectangle with handles and the hover outline
+ * traces the element's real contour, so suppressing hover threw away the only
+ * thing on screen showing the shape itself.
+ *
+ * The rule is pinned HERE, not on `collectHoverChrome`, because the collector
+ * no longer receives the selection at all — there is nothing left to assert
+ * about it in isolation. What has to stay true is that the producer, reading a
+ * live selection and a live hover off the state provider, emits the outline
+ * anyway; a re-introduced gate would most naturally land at this call site.
+ */
+describe('ChromeProducer — hover outline over a selected element', () => {
+  function addRect(
+    graph: SceneGraph,
+    transform: { x: number; y: number; width: number; height: number },
+  ): string {
+    const node = createTestNode('rect', {
+      transform: { ...transform, rotation: 0 },
+    });
+    graph.addNode(node);
+    return node.id;
+  }
+
+  function anchors(
+    chrome: ReturnType<ChromeProducer['build']>,
+  ): { x: number; y: number }[] {
+    return (chrome.hover?.contour ?? []).map((vertex) => ({
+      x: vertex.ax,
+      y: vertex.ay,
+    }));
+  }
+
+  it('outlines a selected element the pointer is still resting on', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addRect(graph, { x: 10, y: 20, width: 80, height: 40 });
+
+    const chrome = new ChromeProducer(
+      makeContext({}, { graph, selectedIds: new Set([id]), hoveredId: id }),
+    ).build();
+
+    expect(chrome.hover).not.toBeNull();
+    expect(anchors(chrome)).toEqual([
+      { x: 10, y: 20 },
+      { x: 90, y: 20 },
+      { x: 90, y: 60 },
+      { x: 10, y: 60 },
+    ]);
+    // …alongside the selection frame, which is untouched: both are on screen.
+    expect(chrome.selection).toHaveLength(1);
+    expect(chrome.selection[0]).toMatchObject({
+      bbox: { x: 10, y: 20, w: 80, h: 40 },
+      showHandles: true,
+    });
+  });
+
+  it('outlines the element under the pointer, not the rest of the selection', () => {
+    const graph = createStandaloneSceneGraph();
+    const hovered = addRect(graph, { x: 0, y: 0, width: 40, height: 20 });
+    const other = addRect(graph, { x: 200, y: 100, width: 60, height: 30 });
+
+    const chrome = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          selectedIds: new Set([hovered, other]),
+          hoveredId: hovered,
+        },
+      ),
+    ).build();
+
+    expect(anchors(chrome)).toEqual([
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 20 },
+      { x: 0, y: 20 },
+    ]);
+  });
+
+  /**
+   * The component families reach the outline through a second collector
+   * (`resolvedTargetHoverChrome`, chosen whenever the hovered target resolves
+   * with a root instance). It carried the same suppression, and an instance
+   * that kept quiet while a plain rectangle spoke would be two products either
+   * side of a boundary the user cannot see.
+   */
+  it('outlines a selected instance the pointer is still resting on', () => {
+    const graph = createStandaloneSceneGraph();
+    const instance = createTestNode('frame', {
+      transform: { x: 10, y: 20, width: 80, height: 40, rotation: 0 },
+      instance: { componentSetId: 'set', variantId: 'variant' },
+    });
+    graph.addNode(instance);
+
+    const chrome = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          selectedIds: new Set([instance.id]),
+          hoveredId: instance.id,
+        },
+      ),
+    ).build();
+
+    expect(chrome.hover).not.toBeNull();
+    expect(anchors(chrome)).toEqual([
+      { x: 10, y: 20 },
+      { x: 90, y: 20 },
+      { x: 90, y: 60 },
+      { x: 10, y: 60 },
+    ]);
+  });
+
+  /**
+   * The tool condition is the one that stays. A selected, hovered element under
+   * a creation tool is still silent — only the "unless selected" clause went.
+   */
+  it('still says nothing under a tool other than move', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addRect(graph, { x: 10, y: 20, width: 80, height: 40 });
+
+    const chrome = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          selectedIds: new Set([id]),
+          hoveredId: id,
+          activeTool: 'rectangle',
+        },
+      ),
+    ).build();
+
+    expect(chrome.hover).toBeNull();
   });
 });
 
