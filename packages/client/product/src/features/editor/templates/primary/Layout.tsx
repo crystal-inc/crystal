@@ -278,25 +278,34 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                       >
                         <TopBarWorkspace panelCloseVisible={workSpace.open} />
                         {/* The pages column takes the row's free space, which is
-                          what pushes everything after it to the right edge. The
-                          trailing cluster used to claim that space with `ml-auto`
-                          — but an auto margin would have parked the Theme
-                          switcher back beside the pages, and moving `ml-auto`
-                          onto the switcher instead would lose the push entirely
-                          whenever the switcher renders nothing. Growing a column
-                          that is ALWAYS here says it once, for both. */}
+                          what pushes the trailing cluster to the right edge.
+                          `ml-auto` on the cluster would say the same thing, but
+                          it would say it from the side that can disappear:
+                          growing a column that is ALWAYS here keeps the push
+                          independent of what the cluster happens to contain. */}
                         <div className='pointer-events-none ml-3 flex h-full min-w-0 grow items-center'>
                           <div className='pointer-events-auto max-w-[50vw]'>
                             <TopBarPages />
                           </div>
                         </div>
-                        <ThemeSwitcher />
-                        {/* Trailing cluster, sized to the properties-panel column so
-                          it lines up with the inspector below. Play closes the bar. */}
+                        {/* Trailing cluster, sized to the properties-panel column
+                          so it lines up with the inspector below. Play closes the
+                          bar.
+
+                          The column is FIXED, so its three children have to agree
+                          on who gives when it is tight: the resource chips and
+                          Play are `shrink-0` and keep their icon metrics, and the
+                          Theme switcher is the one that yields — it already
+                          truncates its summary rather than resizing the row.
+                          Today the row measures 160 (switcher) + 6 + 28 (Play)
+                          = 194 of 264 with the chips empty, so nothing is asked
+                          to give yet; the policy is what keeps the column's width
+                          — and the alignment that width buys — true later. */}
                         <div
                           className='pointer-events-auto mr-3 flex h-full shrink-0 items-center justify-end gap-1.5'
                           style={{ width: PROPERTIES_PANEL_DEFAULT_WIDTH }}
                         >
+                          <ThemeSwitcher />
                           <TopBarResources />
                           <TopBarPlay />
                         </div>
