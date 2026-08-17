@@ -32,8 +32,6 @@ export interface WorkSpaceValue {
   selectTask(taskId: string): void;
   /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
   showTokens(): void;
-  /** SHOW the basic Tokens panel, idempotently — a "go here" control's verb. */
-  ensureTokens(): void;
   /** SHOW the advanced workbench — the panel's "Open in manager" control. */
   showAdvancedTokens(): void;
   renameTask(taskId: string, title: string): void;
@@ -94,10 +92,6 @@ export function useWorkSpaceValue({
     ensureOpen();
   }, [ensureOpen, open, toggle, view.kind]);
 
-  const ensureTokens = useCallback(() => {
-    setView({ kind: 'tokens', surface: 'basic' });
-    ensureOpen();
-  }, [ensureOpen]);
 
   const showAdvancedTokens = useCallback(() => {
     setView({ kind: 'tokens', surface: 'advanced' });
@@ -177,7 +171,6 @@ export function useWorkSpaceValue({
       createTask,
       selectTask,
       showTokens,
-      ensureTokens,
       showAdvancedTokens,
       renameTask,
       duplicateTask,
@@ -191,7 +184,6 @@ export function useWorkSpaceValue({
       createTask,
       selectTask,
       showTokens,
-      ensureTokens,
       showAdvancedTokens,
       renameTask,
       duplicateTask,

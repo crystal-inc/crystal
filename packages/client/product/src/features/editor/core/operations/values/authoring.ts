@@ -244,7 +244,7 @@ async function _createThemeGroup(
   input: CreateThemeGroupInput,
 ): Promise<TokenAuthoringResult> {
   try {
-    const result = store.addThemeGroup(input.collection);
+    const result = store.addThemeGroup(input.themeGroup);
     if (!result.ok) return mutationFailure('create-collection-failed', result);
     return { ok: true };
   } catch (e) {
@@ -270,7 +270,7 @@ async function _addTheme(
   input: AddThemeInput,
 ): Promise<TokenAuthoringResult> {
   try {
-    const result = store.addTheme(input.mode);
+    const result = store.addTheme(input.theme);
     if (!result.ok) return mutationFailure('add-mode-failed', result);
     return { ok: true };
   } catch (e) {

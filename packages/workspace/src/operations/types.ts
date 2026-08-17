@@ -342,11 +342,11 @@ export interface RenameTokenInput {
 }
 
 export interface CreateThemeGroupInput {
-  collection: ThemeGroup;
+  themeGroup: ThemeGroup;
 }
 
 export interface AddThemeInput {
-  mode: Theme;
+  theme: Theme;
 }
 
 export interface SetActiveThemeInput {

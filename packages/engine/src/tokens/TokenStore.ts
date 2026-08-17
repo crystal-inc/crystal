@@ -24,7 +24,6 @@ import type {
   TokenBatchDuplicateResult,
   TokenBatchRemoveInput,
   TokenBatchRemoveResult,
-  TokenDuplicateInput,
   TokenDuplicateResult,
   TokenId,
   TokenIdentityPolicy,
@@ -503,7 +502,7 @@ export class TokenStore {
     return allocateTokenIdentities(this.internals, count);
   }
 
-  duplicateTokenAsNew(input: TokenDuplicateInput): TokenDuplicateResult {
+  duplicateTokenAsNew(input: TokenBatchDuplicateInput): TokenDuplicateResult {
     return duplicateTokenAsNew(this.internals, input);
   }
 

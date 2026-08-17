@@ -1,5 +1,5 @@
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { TokenView, ModeView } from '@repo/workspace/surface';
+import type { TokenView, ThemeView } from '@repo/workspace/surface';
 
 export function createTokenReads(doc: WorkspaceDoc) {
   const store = () => doc.tokenStore;
@@ -59,7 +59,7 @@ export function createTokenReads(doc: WorkspaceDoc) {
       };
     },
 
-    async getModes(): Promise<ModeView[]> {
+    async getThemes(): Promise<ThemeView[]> {
       // A Theme names the Group that owns it. Deriving that by scanning every
       // Group's `themeIds` would silently DROP a Theme whose two sides
       // disagree — which is the one state `groupId` exists to make visible.
@@ -70,7 +70,7 @@ export function createTokenReads(doc: WorkspaceDoc) {
       }));
     },
 
-    async getActiveModes(): Promise<Record<string, string>> {
+    async getActiveThemes(): Promise<Record<string, string>> {
       const activeModes = store().getActiveThemes();
       const result: Record<string, string> = {};
       for (const [themeGroupId, themeId] of activeModes) {

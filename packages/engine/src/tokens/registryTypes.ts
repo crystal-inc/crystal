@@ -1,6 +1,5 @@
 import type {
   AtomicTokenType,
-  BoxShadowPart,
   CompositeTokenType,
   TokenSetStatus,
   TokenType,
@@ -23,7 +22,6 @@ export type TokenValueFor<Type extends TokenType> = Extract<
   TokenValue,
   { type: Type }
 >;
-export type TokenBoxShadowPart = BoxShadowPart;
 export type {
   AtomicTokenType,
   CompositeTokenType,

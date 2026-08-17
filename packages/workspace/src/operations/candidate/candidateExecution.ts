@@ -210,15 +210,15 @@ export function executePlan(
       }
       case "createThemeGroup":
         workspace.tokenStore.addThemeGroup({
-          ...operation.collection,
+          ...operation.themeGroup,
           themeIds: [
-            ...(plan.finalCollectionModeIds.get(operation.collection.id) ?? []),
+            ...(plan.finalCollectionModeIds.get(operation.themeGroup.id) ?? []),
           ],
         });
         break;
       case "addTheme":
         workspace.tokenStore.addTheme(
-          structuredClone(operation.mode),
+          structuredClone(operation.theme),
         );
         break;
       case "setActiveTheme":

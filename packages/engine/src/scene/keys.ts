@@ -107,7 +107,7 @@ export const COMPONENT_PROPERTY_REF_VISIBLE = 'componentPropertyRefs:visible';
 export const COMPONENT_PROPERTY_REF_CHARACTERS = 'componentPropertyRefs:characters';
 export const COMPONENT_PROPERTY_REF_MAIN_COMPONENT = 'componentPropertyRefs:mainComponent';
 /** Resolved per-property values on the instance — nested `Y.Map<defId, value>`
- *  (per-property merge, like `modeOverrides`). */
+ *  (per-property merge, like `themeOverrides`). */
 export const COMPONENT_PROPERTIES = 'componentProperties';
 
 // --- Line / arrow ---
@@ -140,7 +140,7 @@ export const EFFECTS = 'effects';
 // --- Token bindings / mode overrides ---
 
 export const VALUE_SOURCES = 'valueSources';
-export const MODE_OVERRIDES = 'modeOverrides';
+export const THEME_OVERRIDES = 'themeOverrides';
 
 // --- Helpers ---
 
@@ -196,7 +196,7 @@ export function componentPrefixOf(key: string): keyof NodeComponents | null {
   if (key === COMPONENT_PROPERTY_DEFS_PRESENT) return 'componentPropertyDefs';
   if (key === COMPONENT_PROPERTIES) return 'componentProperties';
   if (key === VALUE_SOURCES) return 'valueSources';
-  if (key === MODE_OVERRIDES) return 'themeOverrides';
+  if (key === THEME_OVERRIDES) return 'themeOverrides';
   if (key === CORNER_RADIUS) return 'cornerRadius';
   if (key === LAYOUT_CHILD) return 'layoutChild';
   if (key === CONSTRAINTS_PRESENT) return 'constraints';

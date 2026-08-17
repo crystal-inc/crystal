@@ -108,25 +108,28 @@ describe('the Tokens work space', () => {
    * `showTokens` is a TOGGLE, which is right for the toolbar button that
    * owns it and wrong for this one.
    */
-  it('leaves the manager open when it is already showing', async () => {
+  /**
+   * The control that leads here is on the BASIC panel, so once the workbench
+   * is showing there is nothing left to press — the panel has unmounted. The
+   * verb behind it is idempotent all the same, and `WorkSpaceContext`'s own
+   * suite exercises that directly; what this case can observe is that the
+   * control really does go away rather than lingering detached.
+   */
+  it('replaces the panel with the workbench, control and all', async () => {
     const { user } = await renderWithDoc(<Harness startOpen={false} />);
 
     const popOut = screen.getByRole('button', { name: 'Open in manager' });
     await user.click(popOut);
     await waitFor(() =>
-      expect(screen.getByLabelText('Workspace panel open').textContent).toBe(
-        'true',
+      expect(screen.getByLabelText('Tokens surface').textContent).toBe(
+        'advanced',
       ),
     );
 
-    await user.click(popOut);
-
+    expect(popOut.isConnected).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Open in manager' })).toBeNull();
     expect(screen.getByLabelText('Workspace panel open').textContent).toBe(
       'true',
     );
-    expect(screen.getByLabelText('Workspace view').textContent).toBe(
-      'tokens',
-    );
-    expect(screen.getByLabelText('Tokens surface').textContent).toBe('advanced');
   });
 });

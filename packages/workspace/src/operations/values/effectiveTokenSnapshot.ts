@@ -19,7 +19,7 @@ export function getNodeAwareResolutionSnapshot(
   const overrides = graph ? collectNearestThemeOverrides(graph, ownerId) : null;
   return doc.tokenStore.getResolutionSnapshot({
     ...options,
-    ...(overrides ? { modeOverrides: overrides } : {}),
+    ...(overrides ? { themeOverrides: overrides } : {}),
   });
 }
 

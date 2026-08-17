@@ -150,12 +150,12 @@ export function candidateOperationExamples(): CandidateOperation[] {
     },
     {
       kind: "createThemeGroup",
-      collection: { id: "collection-1", name: "Theme" },
+      themeGroup: { id: "collection-1", name: "Theme" },
     },
     {
       kind: "addTheme",
       themeGroupId: "collection-1",
-      mode: {
+      theme: {
         id: "mode-1",
         name: "Light",
         groupId: "theme",

@@ -41,8 +41,8 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           operations: [
             { kind: 'insertNode', node: candidateNode('copy', 'text') },
             { kind: 'setTextContent', nodeId: 'copy', document: { paragraphs: [{ id: 'p-1', text: 'Before' }] } },
-            { kind: 'createThemeGroup', collection: { id: 'group', name: 'Group' } },
-            { kind: 'addTheme', themeGroupId: 'group', mode: {
+            { kind: 'createThemeGroup', themeGroup: { id: 'group', name: 'Group' } },
+            { kind: 'addTheme', themeGroupId: 'group', theme: {
               id: 'theme', name: 'Theme', groupId: 'group',
               sets: [{ setId: 'existing', status: themeStatus }],
             } },
@@ -77,8 +77,8 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           { kind: 'setToken', token: { setId: 'set', path: 'copy', definition: {
             name: 'copy', type: 'string', value: { type: 'string', source: 'After' },
           } } },
-          { kind: 'createThemeGroup', collection: { id: 'group', name: 'Group' } },
-          { kind: 'addTheme', themeGroupId: 'group', mode: {
+          { kind: 'createThemeGroup', themeGroup: { id: 'group', name: 'Group' } },
+          { kind: 'addTheme', themeGroupId: 'group', theme: {
             id: 'theme', name: 'Theme', groupId: 'group',
             sets: [{ setId: 'set', status: 'disabled' }],
           } },
@@ -117,8 +117,8 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           { kind: 'setToken', token: { setId: 'consumer', path: 'copy', definition: {
             name: 'copy', type: 'string', value: { type: 'string', source: '{base}' },
           } } },
-          { kind: 'createThemeGroup', collection: { id: 'group', name: 'Group' } },
-          { kind: 'addTheme', themeGroupId: 'group', mode: {
+          { kind: 'createThemeGroup', themeGroup: { id: 'group', name: 'Group' } },
+          { kind: 'addTheme', themeGroupId: 'group', theme: {
             id: 'theme', name: 'Theme', groupId: 'group',
             sets: [
               { setId: 'base', status: 'disabled' },
@@ -155,12 +155,12 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
           { kind: 'setToken', token: { setId: 'set', path: 'copy', definition: {
             name: 'copy', type: 'string', value: { type: 'string', source: 'After' },
           } } },
-          { kind: 'createThemeGroup', collection: { id: 'group', name: 'Group' } },
-          { kind: 'addTheme', themeGroupId: 'group', mode: {
+          { kind: 'createThemeGroup', themeGroup: { id: 'group', name: 'Group' } },
+          { kind: 'addTheme', themeGroupId: 'group', theme: {
             id: 'enabled', name: 'Enabled', groupId: 'group',
             sets: [{ setId: 'set', status: 'enabled' }],
           } },
-          { kind: 'addTheme', themeGroupId: 'group', mode: {
+          { kind: 'addTheme', themeGroupId: 'group', theme: {
             id: 'disabled', name: 'Disabled', groupId: 'group',
             sets: [{ setId: 'set', status: 'disabled' }],
           } },
