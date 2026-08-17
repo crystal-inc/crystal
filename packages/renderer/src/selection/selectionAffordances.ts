@@ -5,6 +5,7 @@ import {
   type SelectionCapabilityVisibility,
 } from '@repo/engine/nodes';
 import { nodeSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
+import type { GestureKind } from '../core/PresenceProvider';
 import {
   ALL_HANDLES_MASK,
   handleMaskForNode,
@@ -65,6 +66,28 @@ export const MOVE_SELECTION_VISIBILITY = {
   cornerRadius: false,
   sizeBadge: false,
 } as const satisfies Readonly<Record<SelectionControl, boolean>>;
+
+/**
+ * Which profile each gesture selects, stated once and exhaustively.
+ *
+ * The two profiles above are exhaustive over `SelectionControl`, so a new
+ * CONTROL cannot be added without deciding what each gesture does with it. This
+ * is the dual: exhaustive over `GestureKind`, so a new GESTURE cannot be added
+ * without deciding which controls it shows. `undefined` is the answer for the
+ * gestures that change nothing — and it is now a stated answer rather than a
+ * fall-through nobody chose.
+ */
+export const SELECTION_VISIBILITY_BY_GESTURE = {
+  drag: MOVE_SELECTION_VISIBILITY,
+  creation: CREATION_SELECTION_VISIBILITY,
+  resize: undefined,
+  rotate: undefined,
+  scale: undefined,
+  'local-transform': undefined,
+  'corner-radius': undefined,
+} as const satisfies Readonly<
+  Record<GestureKind, SelectionVisibility | undefined>
+>;
 
 /**
  * Does a gesture profile draw the selection frame at all?

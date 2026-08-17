@@ -21,6 +21,8 @@ import {
 import {
   componentLayerId,
   LocalScene,
+  nodeSceneTarget,
+  resolveSceneTarget,
   type ComponentIndexReader,
   type SceneGraph,
 } from '@repo/engine/scene';
@@ -44,10 +46,16 @@ import type {
   FlatChromeState,
 } from '../../../src/render-core/chrome/encodeChrome';
 import { ChromeProducer } from '../../../src/render-core/chrome/ChromeProducer';
+import { resolvedTargetHoverChrome } from '../../../src/render-core/chrome/collectResolvedTargetChrome';
+import { presenceSceneGraph } from '../../../src/rendering/helpers/presenceSceneGraph';
 import { contourAnchors } from './_chromeContour';
 import { nodeSelection, targetSelection } from '../../_sceneSelection';
 import type { RendererSceneSelection } from '../../../src/selection/projectSceneSelection';
-import { boxGesturePresence, dragPresence } from '../../_gesturePresence';
+import {
+  boxGesturePresence,
+  dragPresence,
+  dragPresenceMany,
+} from '../../_gesturePresence';
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
   CONTAINER_LABEL_COLOR_LIGHT,
@@ -336,10 +344,17 @@ describe('ChromeProducer — hover outline over a selected element', () => {
    *
    * The gesture here is a RESIZE rather than the move it was first written as,
    * because a move no longer draws a hover outline at all (see "chrome a move
-   * gets out of the way of" below) and there would be nothing left to read.
-   * What is being pinned is the producer wiring — that the resolved-hover path
-   * resolves its target against the scene as DRAWN — and a resize exercises
-   * that wiring exactly as a move did.
+   * gets out of the way of" below) and there would be nothing left to read
+   * through `build()`. What is being pinned is the producer wiring — that the
+   * resolved-hover path resolves its target against the scene as DRAWN.
+   *
+   * A resize is NOT the same transport as a drag, so this does not stand in for
+   * the drag case: presence x/y are true world positions for a drag and
+   * parent-local plus the committed parent offset for a box gesture, decoded by
+   * different branches of `effectiveTransform`. The drag half is pinned in the
+   * test below, under the collectors rather than through `build()`, so it
+   * survives this ticket hiding the outline and would still be there if this
+   * ticket were reverted.
    */
   it('follows a resized instance to the size the gesture is holding it at', () => {
     const graph = createStandaloneSceneGraph();
@@ -371,6 +386,51 @@ describe('ChromeProducer — hover outline over a selected element', () => {
       { x: 170, y: 20 },
       { x: 170, y: 100 },
       { x: 10, y: 100 },
+    ]);
+  });
+
+  /**
+   * The DRAG half of the rule above, asked of the three pieces the producer
+   * composes rather than of the producer.
+   *
+   * This is where CRY-125's fault lived: a resolved instance's outline measured
+   * from the committed document sat around empty canvas while the drag carried
+   * the instance away. CRY-126 stops DRAWING that outline, which is a decision
+   * about what to show — so the geometry underneath it is pinned here, below the
+   * gate, where hiding the outline cannot take the proof away with it. Reverting
+   * CRY-126 therefore cannot silently re-expose the bug.
+   *
+   * A drag's presence x/y are true WORLD positions, decoded by a different
+   * branch of `effectiveTransform` than a box gesture's parent-local pair, so
+   * the resize case above genuinely does not cover this one.
+   */
+  it('places a dragged instance layer outline where the drag is holding it', () => {
+    const graph = createStandaloneSceneGraph();
+    const instance = createTestNode('frame', {
+      transform: { x: 10, y: 20, width: 80, height: 40, rotation: 0 },
+      instance: { componentSetId: 'set', variantId: 'variant' },
+    });
+    graph.addNode(instance);
+
+    const wtc = new WorldTransformCache();
+    const drawn = presenceSceneGraph(
+      graph,
+      wtc,
+      dragPresence(graph, instance.id, 210, 120),
+    );
+    const resolved = resolveSceneTarget({
+      pageId: 'page',
+      graph: drawn,
+      components: EMPTY_COMPONENT_INDEX,
+      target: nodeSceneTarget(instance.id),
+    })!;
+
+    const hover = resolvedTargetHoverChrome(resolved)!;
+    expect(contourAnchors(hover.contour)).toEqual([
+      { x: 210, y: 120 },
+      { x: 290, y: 120 },
+      { x: 290, y: 160 },
+      { x: 210, y: 160 },
     ]);
   });
 
@@ -415,31 +475,6 @@ describe('ChromeProducer — hover outline over a selected element', () => {
  * clutter it removed.
  */
 describe('ChromeProducer — chrome a move gets out of the way of', () => {
-  /** A drag holding every one of `nodeIds` at `+ (dx, dy)` from where it sits. */
-  function dragPresenceMany(
-    graph: SceneGraph,
-    nodeIds: readonly string[],
-    dx: number,
-    dy: number,
-  ): GesturePresence {
-    const overrides = new Map<
-      string,
-      { transform: NodeComponents['transform'] }
-    >();
-    for (const id of nodeIds) {
-      const committed = graph.getNode(id)!.components.transform;
-      overrides.set(id, {
-        transform: { ...committed, x: committed.x + dx, y: committed.y + dy },
-      });
-    }
-    return {
-      gestureId: 'test-gesture',
-      kind: 'drag',
-      nodeIds: [...nodeIds],
-      overrides,
-    };
-  }
-
   /** The size badges this frame — the labels a selection contributes. */
   function sizeBadges(chrome: FlatChromeState): readonly FlatChromeLabel[] {
     return chrome.labels.filter((label) => label.sizeBadge);
@@ -637,7 +672,13 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     const moving = new ChromeProducer(
       makeContext(
         {},
-        { ...opts, localPresence: dragPresenceMany(graph, [a, b], 30, 15) },
+        {
+          ...opts,
+          localPresence: dragPresenceMany(graph, [
+            { nodeId: a, x: 30, y: 15 },
+            { nodeId: b, x: 230, y: 115 },
+          ]),
+        },
       ),
     ).build();
 
