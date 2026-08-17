@@ -1,4 +1,10 @@
-import { useCallback, useDeferredValue, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useDeferredValue,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   useTokenActions,
   useTokenSets,
@@ -16,21 +22,30 @@ import {
   type TokensWorkbenchTab,
 } from './TokensWorkbenchHeader';
 
-/** The one opaque surface the docked workbench paints on. */
+/** The one opaque surface the workbench paints on. */
 const WORKBENCH_BACKGROUND = 'var(--app-surface-bg)';
 
+interface TokensWorkbenchProps {
+  /**
+   * Host chrome appended to the toolbar — the floating host's minimize/close
+   * buttons. A SLOT, not a variant: the workbench neither knows nor branches on
+   * what goes in it.
+   */
+  toolbarEnd?: ReactNode;
+}
+
 /**
- * The advanced Token manager: the DOCKED workbench, the product's ONE advanced
- * Tokens surface.
+ * The advanced Token manager: the product's ONE advanced Tokens surface.
  *
- * It is hosted exactly one way, so it takes no props. It used to be hosted two
- * ways — docked, and inside a floating draggable Dialog — behind a `variant`
- * seam and a `toolbarEnd` slot each host filled with its own chrome. Removing
- * the floating host without removing that seam would have left a callerless
- * `'dialog'` configuration reading as supported — a second, partially
- * independent implementation of the surface that is supposed to be singular.
+ * It is hosted exactly one way — inside `TokensManager`'s floating draggable
+ * Dialog — so it carries no `variant` seam. It once had one, back when a docked
+ * host existed too, and a callerless second configuration reads as supported: a
+ * partially independent implementation of a surface that is meant to be
+ * singular. `toolbarEnd` is the opposite kind of prop. It hands the host a place
+ * to put its own chrome without teaching this component that hosts differ, so
+ * the surface stays one shape however it is framed.
  */
-export function TokensWorkbench() {
+export function TokensWorkbench({ toolbarEnd }: TokensWorkbenchProps) {
   const doc = useWorkspaceDoc();
   const [activeSetId, setActiveSetId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -119,6 +134,7 @@ export function TokensWorkbench() {
         activeSetId={activeSetId}
         activeTab={activeTab}
         surfaceBackground={WORKBENCH_BACKGROUND}
+        trailingActions={toolbarEnd}
         onActiveTabChange={setActiveTab}
         onBulkRemap={() => setShowBulkRemap(true)}
       />

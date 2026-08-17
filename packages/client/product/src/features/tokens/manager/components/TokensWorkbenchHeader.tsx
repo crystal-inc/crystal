@@ -1,4 +1,4 @@
-import { useRef, type ChangeEvent } from 'react';
+import { useRef, type ChangeEvent, type ReactNode } from 'react';
 import { Braces, Download, Replace, Upload } from '@repo/ui-kit/icons';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { ThemeSelector } from '../../themes/components/ThemeSelector';
@@ -18,6 +18,8 @@ interface TokensWorkbenchHeaderProps {
   activeSetId: string | null;
   activeTab: TokensWorkbenchTab;
   surfaceBackground: string;
+  /** The host's own chrome, appended after the surface's own actions. */
+  trailingActions?: ReactNode;
   onActiveTabChange: (tab: TokensWorkbenchTab) => void;
   onBulkRemap: () => void;
 }
@@ -27,6 +29,7 @@ export function TokensWorkbenchHeader({
   activeSetId,
   activeTab,
   surfaceBackground,
+  trailingActions,
   onActiveTabChange,
   onBulkRemap,
 }: TokensWorkbenchHeaderProps) {
@@ -42,8 +45,12 @@ export function TokensWorkbenchHeader({
   };
 
   return (
+    // `data-dialog-header` is the drag handle `Dialog` looks for. The workbench
+    // has exactly one host and that host floats, so the header is always the
+    // grab area — no per-host flag to keep in step with the host list.
     <div
-      className='flex shrink-0 items-center gap-2 border-b border-[var(--panel-separator)] px-4 py-2.5'
+      data-dialog-header
+      className='flex shrink-0 cursor-grab items-center gap-2 rounded-t-xl border-b border-[var(--panel-separator)] px-4 py-2.5 active:cursor-grabbing'
       style={{ background: surfaceBackground }}
     >
       <span className='flex-1 text-title font-medium text-[var(--foreground)]'>
@@ -91,6 +98,7 @@ export function TokensWorkbenchHeader({
       >
         <Download aria-hidden='true' size={14} />
       </TokensToolbarButton>
+      {trailingActions}
     </div>
   );
 }
