@@ -1,19 +1,26 @@
 /**
- * There is ONE advanced surface. The workbench used to be hosted two ways —
- * docked, and inside a floating draggable Dialog — and carried a `variant` seam
- * plus a `toolbarEnd` slot so each host could supply its own chrome.
+ * There is ONE advanced surface, and it is hosted ONE way — inside the floating
+ * `TokensManager` dialog (spec §10.5).
  *
- * Deleting the floating host does not by itself delete that seam, and a
- * callerless `'dialog'` branch is a second, partially independent
- * implementation of a surface meant to be singular: it reads as supported. This
- * pins that the workbench has one shape, at compile time — which is the only
- * place the claim is expressible.
+ * `variant` was the seam that let the workbench be two surfaces wearing one
+ * name, and a second configuration reads as supported whether or not anyone
+ * calls it. Its ABSENCE is the guarantee, and a type is the only place that
+ * claim is expressible: no runtime test can observe a prop nobody passes.
+ *
+ * `toolbarEnd` is deliberately not that. A host filling a chrome slot does not
+ * make the surface branch — the workbench renders whatever it is handed and
+ * never learns that hosts differ. Pinning the parameter's EXACT shape keeps
+ * both halves honest at once: the slot is allowed, and anything else — a
+ * `variant` above all — is not.
  */
+import type { ReactNode } from 'react';
 import { describe, expectTypeOf, it } from 'vitest';
 import { TokensWorkbench } from '@/features/tokens/manager/components/TokensWorkbench';
 
 describe('TokensWorkbench', () => {
-  it('is hosted exactly one way, so it takes no host-shaped props', () => {
-    expectTypeOf(TokensWorkbench).parameters.toEqualTypeOf<[]>();
+  it('takes a host chrome slot and nothing else, so it still has one host', () => {
+    expectTypeOf(TokensWorkbench).parameters.toEqualTypeOf<
+      [{ toolbarEnd?: ReactNode }]
+    >();
   });
 });
