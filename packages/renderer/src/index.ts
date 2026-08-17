@@ -163,6 +163,7 @@ export {
   FRAME_METRICS_BYTES,
   PAINT_BREAKDOWN_ZERO,
   type FrameMetricsSnapshot,
+  type NativePresentMetrics,
   type PaintBreakdown,
 } from './render-core/readback/FrameMetricsSnapshot';
 export { ChromeProducer } from './render-core/chrome/ChromeProducer';

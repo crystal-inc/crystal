@@ -17,6 +17,20 @@ import {
  */
 export const ALL_SENTINEL = '__all__';
 
+/**
+ * Told, per call, who asked for a whole-scene resync — the string a
+ * {@link DirtyTracker.markAll} caller passed.
+ *
+ * Typed as a plain string rather than the renderer's `WakeSource` union so this
+ * module keeps its place at the bottom of the package: `core/` is imported by
+ * `render-core/`, not the other way round. The reporting side narrows the value
+ * and files anything it does not recognize under `unattributed`.
+ */
+export type FullResyncReporter = (source: string) => void;
+
+/** What `markAll()` records when its caller named no source. */
+export const UNATTRIBUTED_RESYNC_SOURCE = 'unattributed';
+
 function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
   if (a.size !== b.size) return false;
   for (const item of a) {
@@ -76,10 +90,21 @@ export class DirtyTracker {
   private lastBgOverride: unknown = undefined;
   private readonly state: CanvasStateProvider;
   private readonly presenceProvider: PresenceProvider | null;
+  private readonly reportFullResync: FullResyncReporter | null;
 
-  constructor(state: CanvasStateProvider, presence?: PresenceProvider) {
+  /**
+   * @param reportFullResync optional observer told who asked for each
+   *   whole-scene resync. The profiler's wake attribution is its only consumer;
+   *   without it `markAll` behaves exactly as before.
+   */
+  constructor(
+    state: CanvasStateProvider,
+    presence?: PresenceProvider,
+    reportFullResync?: FullResyncReporter,
+  ) {
     this.state = state;
     this.presenceProvider = presence ?? null;
+    this.reportFullResync = reportFullResync ?? null;
     this.snapshot();
   }
 
@@ -279,7 +304,17 @@ export class DirtyTracker {
     this._nodes.add(id);
   }
 
-  markAll(): void {
+  /**
+   * Queue a WHOLE-SCENE resync.
+   *
+   * @param source who asked, for the profiler's wake attribution — the callers
+   *   are not equivalent (a context restore has nothing narrower to ask for; an
+   *   overlay change that already holds its affected ids does). Callers that
+   *   name nothing land in `unattributed`, which is a missing literal rather
+   *   than a category.
+   */
+  markAll(source: string = UNATTRIBUTED_RESYNC_SOURCE): void {
+    this.reportFullResync?.(source);
     this._nodes.add(ALL_SENTINEL);
     this._viewport = true;
     this._selection = true;

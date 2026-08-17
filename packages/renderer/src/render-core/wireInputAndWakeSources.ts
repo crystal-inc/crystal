@@ -14,6 +14,7 @@ import {
   CANVAS_BACKGROUND_GESTURE_SLOT,
   type PresenceProvider,
 } from '../core/PresenceProvider';
+import type { WakeSource } from './readback/renderCoreFrameMetrics';
 
 /**
  * What the engine hands the input/wake wiring. The four pointer handlers are the
@@ -37,8 +38,14 @@ export interface WireInputAndWakeSourcesDeps {
   onPointerUp: (e: PointerEvent) => void;
   /** Engine's `pointerleave` handler (clears hover). */
   onPointerLeave: (e: PointerEvent) => void;
-  /** Push a change signal (state-dirty latch + invalidate + wake). */
-  wake: () => void;
+  /**
+   * Push a change signal (state-dirty latch + invalidate + wake), naming the
+   * subscription it came from. Four sources subscribe here and they behave
+   * differently — a presence gesture fires per pointer move, a variable-store
+   * change is rare — so the frame that runs records WHICH one ran it rather
+   * than only that something did.
+   */
+  wake: (source: WakeSource) => void;
 }
 
 /**
@@ -75,12 +82,16 @@ export function wireInputAndWakeSources(
   // Wake sources — the JS shell PUSHES a change signal (7f.2) so the loop polls
   // only on a real change, not on every woken (e.g. drain) frame.
   const unsubs: Array<() => void> = [];
-  unsubs.push(state.subscribe(wake));
-  unsubs.push(presence.subscribe(wake));
-  unsubs.push(presence.subscribeKeyed(CANVAS_BACKGROUND_GESTURE_SLOT, wake));
+  unsubs.push(state.subscribe(() => wake('state')));
+  unsubs.push(presence.subscribe(() => wake('presence')));
+  unsubs.push(
+    presence.subscribeKeyed(CANVAS_BACKGROUND_GESTURE_SLOT, () =>
+      wake('canvas-background'),
+    ),
+  );
   const varStore = state.getVariableStore?.();
   if (varStore?.subscribe) {
-    unsubs.push(varStore.subscribe(wake));
+    unsubs.push(varStore.subscribe(() => wake('variables')));
   }
 
   return (): void => {

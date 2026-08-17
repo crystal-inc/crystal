@@ -83,6 +83,12 @@ function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
     textNodesScanned: 0,
     textNodesLaidOut: 0,
     retainedTiles: 0,
+    overrideTextUs: 0,
+    assetUpgradeUs: 0,
+    evictionUs: 0,
+    housekeepingUs: 0,
+    stalenessUs: 0,
+    unattributedFrameUs: 0,
     paint: { ...PAINT_BREAKDOWN_ZERO },
   } satisfies FrameMetricsSnapshot;
   return { ...zero, ...over };

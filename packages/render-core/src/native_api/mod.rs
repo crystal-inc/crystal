@@ -6,8 +6,12 @@ mod frame_target;
 mod host;
 mod r#loop;
 mod messages;
+mod present_metrics;
 
 pub use frame_target::{FrameTarget, OffscreenTarget};
+pub use present_metrics::{
+    NativePresentMetrics, NATIVE_PRESENT_METRICS_BYTES, NATIVE_PRESENT_METRICS_MAGIC,
+};
 pub use host::{
     BuiltTarget, ExportTicket, HostConfig, HostDead, RenderDrivePolicy, RenderHost,
     RenderHostCancellation, RenderSettleError, RenderSettleEvidence, RenderSettleStatus, ResizeFn,
@@ -23,6 +27,8 @@ use crate::render::engine::{ExportOutcome, NodeExportRequest, RegionExportReques
 use crate::render::InstantClock;
 #[cfg(test)]
 use messages::Msg;
+#[cfg(test)]
+use present_metrics::PresentRecorder;
 #[cfg(test)]
 use r#loop::{
     receive_strategy, render_until_full, reply_empty_to_unready_readback, run_thread,
@@ -229,19 +235,37 @@ mod metal_tests {
         assert!(state.apply_deltas(&crate::testing::tiny_scene_delta_v2().0) >= 0);
         let clock = InstantClock::new();
 
+        let mut recorder = PresentRecorder::new();
+
         // begin_frame bails on the first call → no Full frame reached → false,
         // and the scene is still unrendered (must stay dirty).
         let mut bailing = FlakyTarget { fail: 1 };
         assert!(
-            !render_until_full(&mut bailing, &mut ctx, &mut state, 16.0, &clock),
+            !render_until_full(&mut bailing, &mut ctx, &mut state, 16.0, &clock, &mut recorder),
             "a no-drawable bail must report Full NOT reached",
+        );
+        assert_eq!(
+            recorder.snapshot().missed_drawables,
+            1,
+            "the bail is a frame that did not happen, and the instrument says so",
         );
 
         // A presenting target drains the schedule to Full → true.
         let mut presenting = FlakyTarget { fail: 0 };
         assert!(
-            render_until_full(&mut presenting, &mut ctx, &mut state, 16.0, &clock),
+            render_until_full(
+                &mut presenting,
+                &mut ctx,
+                &mut state,
+                16.0,
+                &clock,
+                &mut recorder,
+            ),
             "a presenting target drains to Full",
+        );
+        assert!(
+            recorder.snapshot().presented_frames >= 1,
+            "the read-back drain produces real frames and must be measured like any other",
         );
     }
 
@@ -406,6 +430,97 @@ mod metal_tests {
             },
         )
         .ok()
+    }
+
+    /// Decode the present block appended to a `read_frame_metrics` reply.
+    /// Written out by hand rather than shared with the packer so this test pins
+    /// the WIRE, the way the TypeScript decoder in `apps/native` reads it.
+    fn decode_present_block(buf: &[u8]) -> NativePresentMetrics {
+        let base = crate::render::engine::FRAME_METRICS_BYTES;
+        assert_eq!(
+            buf.len(),
+            base + NATIVE_PRESENT_METRICS_BYTES,
+            "the reply carries the shared block plus the appended present block",
+        );
+        let at = |index: usize| -> u32 {
+            let off = base + index * 4;
+            u32::from_le_bytes(buf[off..off + 4].try_into().expect("4 bytes"))
+        };
+        assert_eq!(at(0), NATIVE_PRESENT_METRICS_MAGIC, "present block magic");
+        NativePresentMetrics {
+            present_to_present_us: at(1),
+            between_frames_us: at(2),
+            next_drawable_us: at(3),
+            render_us: at(4),
+            present_us: at(5),
+            presented_frames: at(6),
+            missed_drawables: at(7),
+        }
+    }
+
+    /// THE CANVAS'S OWN FRAME, measured through the real loop.
+    ///
+    /// The shell's `render()` on this host posts a commit and returns, so nothing
+    /// on the TypeScript side can see how often the canvas actually presents. This
+    /// walks the whole chain from outside the render thread: pan the camera a few
+    /// times, then read the metrics buffer and find a frame interval in it.
+    ///
+    /// The assertions are direction-only — a frame happened, an interval exists,
+    /// and the phases TILE that interval. How many microseconds any of them takes
+    /// is the machine's business, and pinning it would make this a benchmark that
+    /// fails on a loaded CI box.
+    #[test]
+    fn the_render_thread_reports_its_own_present_to_present_interval() {
+        let frames = Arc::new(AtomicUsize::new(0));
+        let Some(host) = spawn_counting_host(Arc::clone(&frames)) else {
+            eprintln!(
+                "the_render_thread_reports_its_own_present_to_present_interval: \
+                 no Metal device; skipping"
+            );
+            return;
+        };
+        assert!(host
+            .apply_deltas(crate::testing::tiny_scene_delta_v2().0)
+            .unwrap()
+            >= 0);
+        host.set_background(0x00FA_FAFA, 0x00E0_E0E0, 1).unwrap();
+
+        // Each pan dirties the scene; the read-back that follows drains it to
+        // Full, so every turn of this loop presents at least one real frame.
+        let mut present = decode_present_block(&host.read_frame_metrics().unwrap());
+        for step in 1..=4 {
+            host.set_viewport(
+                step as f32 * 8.0,
+                0.0,
+                1.0,
+                HOST_SIZE as f32,
+                HOST_SIZE as f32,
+                1.0,
+            )
+            .unwrap();
+            std::thread::sleep(Duration::from_millis(4));
+            present = decode_present_block(&host.read_frame_metrics().unwrap());
+        }
+        host.shutdown();
+
+        assert!(
+            present.presented_frames >= 2,
+            "the loop presented {} frames; the interval below needs a predecessor",
+            present.presented_frames,
+        );
+        assert!(
+            present.present_to_present_us > 0,
+            "present-to-present is the headline and must be a real number",
+        );
+        assert_eq!(
+            present.between_frames_us
+                + present.next_drawable_us
+                + present.render_us
+                + present.present_us,
+            present.present_to_present_us,
+            "the phases must TILE the interval — an unmeasured remainder is exactly \
+             where a blocking drawable acquisition used to hide",
+        );
     }
 
     #[test]

@@ -127,8 +127,22 @@ export interface FrameMetricsSnapshot {
   decodeUs: number;
   /** µs baking referenced variant snapshots in the pre-pass. */
   instanceSnapshotUs: number;
-  /** µs laying out text nodes in the pre-pass. */
+  /**
+   * µs laying out text nodes in the pre-pass (`layout_text_nodes`). DISJOINT from
+   * {@link overrideTextUs} — the instance-override text pass is timed separately, so
+   * the two never double-count.
+   */
   textLayoutUs: number;
+  /**
+   * µs laying out INSTANCE-OVERRIDE text (`layout_override_text_nodes`) — the
+   * `characters` override an instance applies to a text node inside its variant
+   * subtree. Split out of {@link textLayoutUs} because the pass walks every
+   * instance's variant subtree with no viewport cull and no budget: its cost scales
+   * with the instance count, not with layout work actually done, and folded into the
+   * base text timer that was indistinguishable from real text layout. ~0 in a
+   * document with no overrides.
+   */
+  overrideTextUs: number;
   /** µs in the per-tile paint loop (the BIG pass; ~0 on a pure pan). */
   tilePaintUs: number;
   /** µs composing cached tiles onto the screen (incl. canvas background). */
@@ -137,8 +151,55 @@ export interface FrameMetricsSnapshot {
   blitChromeUs: number;
   /** µs in the GPU flush_and_submit (command-buffer submit). */
   flushSubmitUs: number;
-  /** µs for the WHOLE render() call (≈ Σ per-pass µs + glue slop). */
+  /**
+   * µs upgrading DEFERRED image assets after submit (`upgrade_deferred_assets`).
+   * The placeholder-then-upgrade path decodes a never-decoded asset AFTER the visible
+   * frame is submitted, and the FIRST such decode is budget-exempt — so this pass
+   * alone can run into the hundreds of milliseconds on the frame that introduces a
+   * heavy image, while every other timer stays small. ~0 once the referenced assets
+   * are resident.
+   */
+  assetUpgradeUs: number;
+  /**
+   * µs in POST-FRAME CACHE HOUSEKEEPING: the CPU decoded-raster budget sweep, the
+   * bake-factor / content-version prune back to the live texture pool, the ghost-tile
+   * prune, and the retained-previous-generation coverage drain. Four full-map sweeps
+   * that run unconditionally every frame, whose cost grows with the CACHE rather than
+   * with the work the frame did.
+   */
+  housekeepingUs: number;
+  /**
+   * µs in the CROSS-POOL PRIORITY EVICTION. Near-free under the soft VRAM target
+   * (one resource-cache read); once over it, a whole-pool walk plus GPU
+   * synchronisation. Its own pass so "the frame went long because we were over the
+   * VRAM target" is legible instead of appearing as unattributed time.
+   */
+  evictionUs: number;
+  /**
+   * µs in the CONTENT-STALENESS diagnostic scan that produces
+   * {@link staleContentTiles} / {@link visibleCachedTiles}. Pure observability work
+   * charged to every frame — measured so the instrument's own cost is visible rather
+   * than hidden inside the frame total.
+   */
+  stalenessUs: number;
+  /** µs for the WHOLE render() call (≈ Σ per-pass µs + {@link unattributedFrameUs}). */
   totalFrameUs: number;
+  /**
+   * µs of {@link totalFrameUs} that NO pass timer accounts for: `totalFrameUs − Σ(per-pass
+   * timers inside render())`, saturating at 0.
+   *
+   * The honesty field. The pass list has never spanned the whole frame, and a step
+   * nobody timed used to vanish into the frame total with no counter naming it. Small
+   * = the passes explain the frame; LARGE = the pass list is incomplete and the
+   * profiler now says so instead of hiding it.
+   *
+   * TWO THINGS IT IS NOT. It does not subtract {@link deltaApplyUs}, which times work
+   * between frames, outside the `render()` bracket. And it is NOT a pass: it is
+   * derived from `totalFrameUs`, so summing it alongside the passes (e.g. adding it to
+   * the profiler's `renderCostUs`) would double-count the frame and re-import
+   * `totalFrameUs`'s idle-wake inflation into a number chosen to avoid it.
+   */
+  unattributedFrameUs: number;
   /**
    * Image GPU-texture (re)uploads this frame (8e.2). Distinct from
    * {@link imageDecodes}: a re-upload after eviction / a zoom-band crossing
@@ -249,6 +310,75 @@ export interface FrameMetricsSnapshot {
    * stale wasm without this code).
    */
   retainedTiles: number;
+  /**
+   * The render thread's OWN frame, on a host that has one. Present only on the
+   * native host, where `render()` posts a frame to a self-scheduling thread and
+   * returns — so nothing in this snapshot's other fields describes the rate the
+   * canvas presents at.
+   *
+   * `null`/absent means "this host does not produce it", which is deliberately
+   * distinguishable from a zero frame time: the same distinction the host
+   * capability flags draw between "not measured here" and "free".
+   *
+   * The values ride as a self-identifying appendix on the same
+   * `read_frame_metrics` reply and are decoded by the native host, which then
+   * attaches them here. This decoder ignores trailing bytes, so neither side
+   * needs to know the other's layout.
+   */
+  nativePresent?: NativePresentMetrics | null;
+}
+
+/**
+ * One completed render-thread cycle on the native host, in milliseconds.
+ *
+ * ```text
+ *  ── previous end_frame returned ──┐
+ *                                   │  betweenFramesMs
+ *            begin_frame entry ─────┤
+ *                                   │  nextDrawableMs   (BLOCKS on backpressure)
+ *            begin_frame returned ──┤
+ *                                   │  renderMs
+ *                 render returned ──┤
+ *                                   │  presentMs
+ *              end_frame returned ──┘
+ *  └──────────── presentToPresentMs ─────────────────────────────────────────┘
+ * ```
+ *
+ * The four phases TILE the interval exactly — `betweenFrames + nextDrawable +
+ * render + present === presentToPresent`. Three of them would not: the loop
+ * spends real time between frames applying commits and deltas, and a split that
+ * omitted it would leave the largest bucket on a busy canvas unnamed.
+ *
+ * Declared here rather than in the native app because this is the renderer's
+ * metrics vocabulary; the native app produces the values and attaches them.
+ */
+export interface NativePresentMetrics {
+  /**
+   * Previous present → this present. THE headline: the analogue of the web
+   * host's `dt`, and the only number here describing what reaches the screen.
+   * `0` until a second frame presents.
+   */
+  readonly presentToPresentMs: number;
+  /**
+   * Previous present → this cycle's `begin_frame` entry: applying frame commits,
+   * chrome and deltas, stepping exports, failed drawable attempts, and idle. The
+   * loop's other life — not renderer work.
+   */
+  readonly betweenFramesMs: number;
+  /**
+   * The drawable acquisition, which Apple documents as BLOCKING on swapchain
+   * backpressure. This is what separates "we are slow" from "we are being paced
+   * by the display", and the two have completely different fixes.
+   */
+  readonly nextDrawableMs: number;
+  /** `RenderState::render` — decode, text layout, tile paint, blit. */
+  readonly renderMs: number;
+  /** `end_frame` — `flush_and_submit` plus presenting the drawable. */
+  readonly presentMs: number;
+  /** Cycles that reached `end_frame` since the render thread started. */
+  readonly presentedFrames: number;
+  /** Cycles where `begin_frame` returned with no drawable. */
+  readonly missedDrawables: number;
 }
 
 /**
@@ -259,7 +389,15 @@ export interface FrameMetricsSnapshot {
  * commit); the length-gate constants below guard a short buffer, they are NOT a
  * cross-version compatibility scheme.
  */
-export const FRAME_METRICS_BYTES = 304;
+export const FRAME_METRICS_BYTES = 328;
+
+/**
+ * Layout size through the retained-VRAM f64 — everything that existed before the
+ * frame-timing residual-closure block (`overrideTextUs` … `unattributedFrameUs`).
+ * A buffer this long but shorter than {@link FRAME_METRICS_BYTES} is an older wasm:
+ * the six residual fields read 0.
+ */
+export const FRAME_METRICS_PRE_RESIDUAL_BYTES = 304;
 
 /**
  * Layout size through the paint-breakdown block (text pre-pass counters follow).
@@ -371,7 +509,15 @@ export const FRAME_METRICS_BASE_BYTES = 156;
  *   284  u32   textNodesScanned
  *   288  u32   textNodesLaidOut
  *   292  u32   retainedTiles
- *   296  f64   vramRetainedEst      (not parsed here; 304 = FRAME_METRICS_BYTES)
+ *   296  f64   vramRetainedEst      (not parsed here)
+ *   ── frame-timing residual closure (CRY-132): the five passes the renderer audit
+ *      flagged as untimed, then the leftover made explicit ──
+ *   304  u32   overrideTextUs       (layout_override_text_nodes — no cull, no budget)
+ *   308  u32   assetUpgradeUs       (upgrade_deferred_assets — first decode budget-exempt)
+ *   312  u32   evictionUs           (cross-pool eviction — GPU sync + whole-pool walk)
+ *   316  u32   housekeepingUs       (post-frame cache sweeps)
+ *   320  u32   stalenessUs          (count_content_staleness — the diagnostic's own cost)
+ *   324  u32   unattributedFrameUs  (totalFrameUs − Σ passes; 328 = FRAME_METRICS_BYTES)
  *
  * Length-tolerant by design (append-only readback): a buffer at least
  * {@link FRAME_METRICS_BASE_BYTES} long is parsed; the bake-together snapshot
@@ -394,6 +540,7 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
   const hasPaint = buf.byteLength >= FRAME_METRICS_PAINT_BYTES;
   const hasTextInstr = buf.byteLength >= FRAME_METRICS_TEXT_BYTES;
   const hasRetain = buf.byteLength >= 296; // through retainedTiles (the final f64 is not parsed)
+  const hasResidual = buf.byteLength >= FRAME_METRICS_BYTES;
   return {
     frameType: view.getUint32(0, true),
     tilesPainted: view.getUint32(4, true),
@@ -420,11 +567,17 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     decodeUs: view.getUint32(112, true),
     instanceSnapshotUs: view.getUint32(116, true),
     textLayoutUs: view.getUint32(120, true),
+    overrideTextUs: hasResidual ? view.getUint32(304, true) : 0,
     tilePaintUs: view.getUint32(124, true),
     blitVisibleUs: view.getUint32(128, true),
     blitChromeUs: view.getUint32(132, true),
     flushSubmitUs: view.getUint32(136, true),
+    assetUpgradeUs: hasResidual ? view.getUint32(308, true) : 0,
+    housekeepingUs: hasResidual ? view.getUint32(316, true) : 0,
+    evictionUs: hasResidual ? view.getUint32(312, true) : 0,
+    stalenessUs: hasResidual ? view.getUint32(320, true) : 0,
     totalFrameUs: view.getUint32(140, true),
+    unattributedFrameUs: hasResidual ? view.getUint32(324, true) : 0,
     imageUploads: view.getUint32(144, true),
     blankVisibleTiles: view.getUint32(148, true),
     blitStretchMilli: view.getUint32(152, true),

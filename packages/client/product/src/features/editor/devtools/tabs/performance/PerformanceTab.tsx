@@ -5,10 +5,12 @@ import { AVG_FRAMES, type PerformanceTabState } from './usePerformanceTab';
 import { CurrentFramePanel } from './components/CurrentFramePanel';
 import { BudgetBar, BudgetLegend } from './components/BudgetBar';
 import { StackedBar, PassLegend, TsStackedBar, TsLegend } from './components/PassBreakdown';
-import { MainLane, WorkerLaneRow, GpuLane, LoafLane } from './components/Lanes';
+import { MainLane, WorkerLaneRow, GpuLane, GpuTimingLane, LoafLane } from './components/Lanes';
 import { TileHealth } from './components/TileHealth';
 import { GeometryFixpoint } from './components/GeometryFixpoint';
 import { NamedStageRows } from './components/NamedStageRows';
+import { WakeAttributionPanel } from './components/WakeAttributionPanel';
+import { NativePresentPanel } from './components/NativePresentPanel';
 import { CountersStrip } from './components/CountersStrip';
 import { PaintBreakdownPanel } from './components/PaintBreakdownPanel';
 
@@ -127,6 +129,24 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
             />
           </section>
 
+          {/* 1e — WHY these frames ran */}
+          <section className="mb-3 border-t border-border pt-2">
+            <div className="mb-1 font-semibold">wake attribution</div>
+            <WakeAttributionPanel
+              rows={view.wakeRows}
+              totals={view.wakeTotals}
+              frames={view.ticks}
+            />
+          </section>
+
+          {/* 1f — the canvas's OWN frame, where the host has a render thread */}
+          {view.last?.snapshot.nativePresent && (
+            <section className="mb-3 border-t border-border pt-2">
+              <div className="mb-1 font-semibold">canvas frame (render thread)</div>
+              <NativePresentPanel present={view.last.snapshot.nativePresent} />
+            </section>
+          )}
+
           {/* 2 — BUDGET split (the key new view) */}
           <section className="mb-3 border-t border-border pt-2">
             <div className="mb-1 font-semibold">frame budget (dt split)</div>
@@ -142,6 +162,24 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
             <div className="mb-1 mt-1 text-foreground-muted">avg {AVG_FRAMES}f</div>
             <StackedBar breakdown={view.avg} />
             <PassLegend breakdown={view.avg} />
+
+            {/* What no pass claimed. Rust stamps it as total − Σ(passes), so a
+                large share is the profiler saying its own pass list is
+                incomplete rather than absorbing the gap. */}
+            {view.attribution && (
+              <div
+                className={`mt-1 text-caption ${
+                  view.attribution.fraction > 0.25 ? 'text-amber-400' : 'text-foreground-muted'
+                }`}
+              >
+                unattributed {(view.attribution.unattributedUs / 1000).toFixed(2)}ms of{' '}
+                {(view.attribution.totalUs / 1000).toFixed(2)}ms (
+                {Math.round(view.attribution.fraction * 100)}%)
+                {view.attribution.fraction > 0.25
+                  ? ' — the pass list does not explain this frame'
+                  : ''}
+              </div>
+            )}
 
             <div className="mb-1 mt-2 font-semibold">ts-engine stages</div>
             <TsStackedBar breakdown={view.tsCurrent} />
@@ -165,6 +203,7 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
               <WorkerLaneRow key={l.label} readout={l} />
             ))}
             <GpuLane submitMs={view.gpuSubmitMs} uploads={view.last?.snapshot.imageUploads ?? 0} />
+            <GpuTimingLane readout={view.gpu} />
             <LoafLane stats={view.loaf} recent={view.recentLoaf} />
           </section>
 

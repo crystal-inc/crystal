@@ -57,6 +57,12 @@ function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
     textNodesScanned: 0,
     textNodesLaidOut: 0,
     retainedTiles: 0,
+    overrideTextUs: 0,
+    assetUpgradeUs: 0,
+    evictionUs: 0,
+    housekeepingUs: 0,
+    stalenessUs: 0,
+    unattributedFrameUs: 0,
     paint: { ...PAINT_BREAKDOWN_ZERO },
   } satisfies FrameMetricsSnapshot;
   return { ...zero, ...over };
@@ -327,6 +333,9 @@ describe('PerformanceTab', () => {
     expect(screen.getByText(/threads \/ lanes/)).toBeTruthy();
     expect(screen.getByText(/^main$/)).toBeTruthy();
     expect(screen.getByText(/image-decode/)).toBeTruthy();
+    // Two distinct lanes: the CPU submit cost and the GPU's own time. They were
+    // one lane called "gpu" showing `flush_submit`, which is not GPU time.
+    expect(screen.getByText(/^submit$/)).toBeTruthy();
     expect(screen.getByText(/^gpu$/)).toBeTruthy();
     expect(screen.getByText(/^loaf$/)).toBeTruthy();
   });

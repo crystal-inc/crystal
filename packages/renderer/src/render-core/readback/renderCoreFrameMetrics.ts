@@ -7,6 +7,7 @@
 // from `RenderCoreCanvasEngine` see no change. The render-core snapshot decode
 // itself lives in `./FrameMetricsSnapshot` (`parseFrameMetrics`).
 import type { FrameMetricsSnapshot } from './FrameMetricsSnapshot';
+import type { GpuFrameTiming } from '../gpu';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../../core/frameTiming';
 
 export { NO_STAGE_TIMINGS, totalStageMs, type StageTiming } from '../../core/frameTiming';
@@ -135,6 +136,183 @@ export const ZERO_TS_ENGINE_COUNTERS: TsEngineCounters = {
 };
 
 /**
+ * WHY a frame ran.
+ *
+ * The render-on-demand loop has several independent wake sources and, until
+ * this existed, a frame carried no record of which one fired. That is what made
+ * "the canvas never sleeps" unattributable: the loop was demonstrably awake and
+ * nothing said on whose behalf.
+ *
+ * Every literal below names ONE call site (or, where noted, one narrow bundle of
+ * them). They are deliberately not equal to each other — see the per-source
+ * notes: `context-restore` asking for a whole-scene resync is CORRECT, while
+ * `local-scene` asking for one is a known over-invalidation that has the node
+ * ids to be precise with. Reporting them as one number would imply four
+ * equivalent problems where there is at most one.
+ */
+export type WakeSource =
+  /** Engine `init` — the first frame's arming. Fires exactly once per engine. */
+  | 'init'
+  /** `CanvasStateProvider.subscribe` — the host's store said something moved. */
+  | 'state'
+  /** `PresenceProvider.subscribe` — a local or remote gesture overlay changed. */
+  | 'presence'
+  /** The keyed `gesture/canvasBackground` presence slot (a background scrub). */
+  | 'canvas-background'
+  /** The variable store's own subscription. */
+  | 'variables'
+  /** `ctx.requestRender` — a system, interaction or plugin asked for a repaint. */
+  | 'request-render'
+  /** Container resize / device-pixel-ratio change. Signals; does not wake. */
+  | 'surface-resize'
+  /**
+   * WebGL context restore. Requests a whole-scene resync, and CORRECTLY so —
+   * the fresh `RenderState` has empty pools, so there is nothing narrower to
+   * ask for.
+   */
+  | 'context-restore'
+  /**
+   * The graph binding's resource paths: font bytes registered, asset bytes
+   * decoded and pushed, and the delta-apply recovery ladder's re-bulk wake.
+   * A BUNDLE — those three share one `markDirty` dep on `RenderCoreGraphBinding`,
+   * and splitting them needs a change in that file.
+   */
+  | 'resource-push'
+  /** `setDebugTiles` / `setPhantomCheck` — a dev-tools toggle repaint. */
+  | 'debug-toggle'
+  /**
+   * The product's `LocalScene` overlay subscription. Requests a whole-scene
+   * resync today even though the change it reacts to already carries
+   * `affectedIds` and `DirtyTracker` already has `markNode` — the narrow path
+   * exists and is unused. Measured here, deliberately NOT fixed here.
+   */
+  | 'local-scene'
+  /**
+   * The product's `document.fonts` `loadingdone` listener. Also a whole-scene
+   * resync, but genuinely harder to narrow: the event carries a font family,
+   * not the ids of the text nodes that use it.
+   */
+  | 'fonts'
+  /**
+   * `LodSystem` crossing a level-of-detail threshold, from INSIDE the systems
+   * pass. Requests a whole-scene resync without signalling, so it shows up as a
+   * full resync with no matching signal — the frame it causes runs on pending
+   * dirty work rather than on a wake.
+   */
+  | 'lod-flags'
+  /** A caller that passed no source. A non-zero count here is a missing literal. */
+  | 'unattributed';
+
+/**
+ * Every {@link WakeSource}, in a stable order. The overlay iterates THIS rather
+ * than a hand-written row list, so a source added here appears without anyone
+ * editing the overlay.
+ */
+export const WAKE_SOURCES: readonly WakeSource[] = Object.freeze([
+  'init',
+  'state',
+  'presence',
+  'canvas-background',
+  'variables',
+  'request-render',
+  'surface-resize',
+  'context-restore',
+  'resource-push',
+  'debug-toggle',
+  'local-scene',
+  'fonts',
+  'lod-flags',
+  'unattributed',
+] as const);
+
+const WAKE_SOURCE_SET: ReadonlySet<string> = new Set<string>(WAKE_SOURCES);
+
+/** Narrow an arbitrary string to a known {@link WakeSource}. */
+export function isWakeSource(value: string): value is WakeSource {
+  return WAKE_SOURCE_SET.has(value);
+}
+
+/**
+ * Per-source counts for one frame. SPARSE — a source that did nothing is
+ * absent rather than present as `0`, so an exported line stays proportional to
+ * what actually happened instead of carrying the whole vocabulary every tick.
+ */
+export type WakeSourceCounts = Readonly<Partial<Record<WakeSource, number>>>;
+
+/**
+ * The dense, mutable counter the frame driver accumulates into. Preallocated
+ * once per driver so counting a wake is a property increment and never an
+ * allocation — that is what lets the counting stay on the production path.
+ */
+export type WakeSourceCounter = Record<WakeSource, number>;
+
+/** A fresh all-zero {@link WakeSourceCounter}. */
+export function createWakeSourceCounter(): WakeSourceCounter {
+  const counter = {} as WakeSourceCounter;
+  for (const source of WAKE_SOURCES) counter[source] = 0;
+  return counter;
+}
+
+/** Read a counter into its sparse per-frame form and zero it. */
+export function drainWakeSourceCounter(counter: WakeSourceCounter): {
+  counts: WakeSourceCounts;
+  total: number;
+} {
+  const counts: Partial<Record<WakeSource, number>> = {};
+  let total = 0;
+  for (const source of WAKE_SOURCES) {
+    const n = counter[source];
+    if (n === 0) continue;
+    counts[source] = n;
+    total += n;
+    counter[source] = 0;
+  }
+  return { counts, total };
+}
+
+/**
+ * Why this frame ran, by source, since the previous emitted sample.
+ *
+ * Three counts, because they answer three different questions and collapsing
+ * them over-reports:
+ *
+ *  - {@link signalled} — who told the driver state moved. This is the "why did
+ *    this frame re-diff" number, and it counts the `wake: false` signals too.
+ *  - {@link woke} — who actually ARMED a new animation frame, i.e. found the
+ *    loop asleep and started it. A source that signals every frame of an
+ *    already-running loop shows a high `signalled` and a near-zero `woke`;
+ *    counting the two as one would credit it with waking a canvas it merely
+ *    kept awake.
+ *  - {@link markAll} — who asked for a WHOLE-SCENE resync. Separate again,
+ *    because a signal is cheap and a full resync is O(scene): the same source
+ *    can appear in both, and which of the two it is decides what a fix would be.
+ */
+export interface WakeAttribution {
+  /** Per-source `signalStateChange` calls (including `wake: false` signals). */
+  readonly signalled: WakeSourceCounts;
+  /** Per-source calls that armed a NEW animation frame (the loop was asleep). */
+  readonly woke: WakeSourceCounts;
+  /** Per-source whole-scene `DirtyTracker.markAll()` requests. */
+  readonly markAll: WakeSourceCounts;
+  /** Σ {@link signalled}. */
+  readonly signalledTotal: number;
+  /** Σ {@link woke}. */
+  readonly wokeTotal: number;
+  /** Σ {@link markAll}. */
+  readonly markAllTotal: number;
+}
+
+/** Nothing signalled, nothing woke, nothing asked for a resync. */
+export const ZERO_WAKE_ATTRIBUTION: WakeAttribution = Object.freeze({
+  signalled: Object.freeze({}),
+  woke: Object.freeze({}),
+  markAll: Object.freeze({}),
+  signalledTotal: 0,
+  wokeTotal: 0,
+  markAllTotal: 0,
+});
+
+/**
  * One per-frame metrics sample handed to a registered {@link FrameMetricsSink}.
  * The render-core snapshot plus the JS-side timings the dev-tools profiler needs
  * but render-core can't know: the `performance.now()` timestamp the frame was
@@ -168,6 +346,23 @@ export interface FrameMetricsSample {
    * without being told out of band.
    */
   frameMetrics: FrameMetricsCapabilities;
+  /**
+   * GPU timings that became READY during this tick — empty when the host offers
+   * no GPU timing, or when nothing resolved yet.
+   *
+   * A list rather than one value, and not this tick's own frame: a timer query
+   * answers a frame or two after the frame it timed, so each sample carries the
+   * id of the frame it belongs to and a reader attributes it backwards. Reading
+   * these as "the GPU cost of this tick" is the one wrong way to use them.
+   */
+  gpu: readonly GpuFrameTiming[];
+  /**
+   * WHY this tick ran — the per-source wake counts accumulated since the
+   * previous sample. On an idle document this is the whole question: either
+   * every source reads zero (the loop is asleep and the samples stop), or one
+   * of them is named and firing every frame.
+   */
+  wake: WakeAttribution;
 }
 
 /** A registered per-frame metrics consumer (the dev-tools profiler overlay). */

@@ -2,6 +2,7 @@
 import type { RGBA } from '@repo/paint';
 import type { FrameMetricsSnapshot } from './readback/FrameMetricsSnapshot';
 import type { FrameMetricsCapabilities } from './readback/renderCoreFrameMetrics';
+import type { GpuTimingProbe } from './gpu';
 import type { ExportTransport, RenderCoreExportExports } from './readback/ExportChannel';
 
 /**
@@ -24,6 +25,16 @@ import type { ExportTransport, RenderCoreExportExports } from './readback/Export
  * the next frame (see `RenderCoreCanvasEngine.applyDeltaWithRecovery`).
  */
 export interface RenderCoreHost {
+  /**
+   * GPU timing, where the host can offer it. Absent on a host that cannot
+   * measure the GPU at all — which is not the same as a GPU that costs nothing,
+   * the distinction this whole metrics surface is built around.
+   *
+   * The PROBE, not the channel: the engine drains ready samples and reports the
+   * start of an animation frame, while beginning and ending the queries stays
+   * with the host, which owns the GL context.
+   */
+  readonly gpuTiming?: GpuTimingProbe;
   /**
    * What this host's frame metrics mean (see {@link FrameMetricsCapabilities}).
    * Optional; absent is read as {@link IN_PROCESS_FRAME_METRICS}, so an existing
