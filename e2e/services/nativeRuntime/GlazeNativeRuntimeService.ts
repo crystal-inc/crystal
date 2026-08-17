@@ -6,8 +6,10 @@ import type { Capabilities, Options, Services } from "@wdio/types";
 import {
   createInputReleaseFailureAttempt,
   performAndReleaseInputActions,
+  type InputReleaseFailureAttempt,
 } from "../../harness/core/input/transport/lifecycle.ts";
 import {
+  parseNativeHeldPointerProgramRequest,
   parseNativePointerCapabilities,
   parseNativePointerError,
   parseNativePerformSuccess,
@@ -46,6 +48,7 @@ import {
   type NativeSessionStorageFaults,
   type NativeSessionStorageValue,
 } from "./runtimeProtocol.ts";
+import type { NativeRendererPixel } from "./runtimeCommands.ts";
 
 type RegisteredCommand = (...args: never[]) => unknown;
 
@@ -76,6 +79,46 @@ function invokeEnvelopeRecord(value: unknown): UnknownRecord {
   if (!isUnknownRecord(value)) {
     throw new Error(
       "Invalid native runtime invoke envelope: expected an object",
+    );
+  }
+  return value;
+}
+
+function nativeRendererPixel(value: unknown): NativeRendererPixel {
+  const bytes =
+    value instanceof Uint8Array
+      ? value
+      : value instanceof ArrayBuffer
+        ? new Uint8Array(value)
+        : ArrayBuffer.isView(value)
+          ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+          : Array.isArray(value) &&
+              value.every(
+                (entry) =>
+                  typeof entry === "number" &&
+                  Number.isInteger(entry) &&
+                  entry >= 0 &&
+                  entry <= 255,
+              )
+            ? Uint8Array.from(value)
+            : null;
+  if (bytes === null || bytes.length < 4) {
+    throw new Error(
+      "Native renderer pixel read must return at least four RGBA bytes",
+    );
+  }
+  return Object.freeze({
+    r: bytes[0]!,
+    g: bytes[1]!,
+    b: bytes[2]!,
+    a: bytes[3]!,
+  });
+}
+
+function nativePixelCoordinate(value: unknown, axis: string): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(
+      `Native renderer pixel ${axis} must be a non-negative safe integer`,
     );
   }
   return value;
@@ -423,6 +466,38 @@ function parseResolvedRelease(value: unknown): NativeReleaseSuccess {
   return parseNativeReleaseSuccess(value);
 }
 
+function throwNativePointerFailure(
+  attempt: InputReleaseFailureAttempt,
+  error: unknown,
+): never {
+  const evidence = attempt.consume(error);
+  if (evidence === undefined) {
+    if (hasReferenceIdentity(error)) {
+      CLEANUP_EVIDENCE.delete(error);
+    }
+    throw error;
+  }
+  const serviceEvidence: NativePointerCleanupEvidence = {
+    performFailure: evidence.performFailure,
+    cleanupFailure: evidence.releaseFailure,
+  };
+  if (hasReferenceIdentity(evidence.performFailure)) {
+    if (!hasReferenceIdentity(error)) {
+      throw new Error(
+        "Native pointer lifecycle lost the perform failure identity",
+      );
+    }
+    CLEANUP_EVIDENCE.set(error, serviceEvidence);
+    throw error;
+  }
+  const combined = new NativePointerPerformAndCleanupError(
+    evidence.performFailure,
+    evidence.releaseFailure,
+  );
+  CLEANUP_EVIDENCE.set(combined, serviceEvidence);
+  throw combined;
+}
+
 function requireTauriExecutor(
   browser: NativeRuntimeServiceBrowser,
 ): NativeTauriExecutor {
@@ -433,14 +508,29 @@ function requireTauriExecutor(
   return { execute };
 }
 
+const JSON_SAFE_INVOKE_VALUE_SCRIPT = `
+const jsonSafeInvokeValue = (value) => {
+  if (value instanceof ArrayBuffer) {
+    return Array.from(new Uint8Array(value));
+  }
+  if (ArrayBuffer.isView(value)) {
+    return Array.from(
+      new Uint8Array(value.buffer, value.byteOffset, value.byteLength),
+    );
+  }
+  return value;
+};
+`;
+
 const INVOKE_WITHOUT_PAYLOAD_SCRIPT = `
+${JSON_SAFE_INVOKE_VALUE_SCRIPT}
 const command = arguments[0];
 const resolvedKind = arguments[1];
 const rejectedKind = arguments[2];
 try {
   return {
     kind: resolvedKind,
-    value: await window.__TAURI__.core.invoke(command),
+    value: jsonSafeInvokeValue(await window.__TAURI__.core.invoke(command)),
   };
 } catch (reason) {
   return { kind: rejectedKind, reason };
@@ -448,6 +538,7 @@ try {
 `;
 
 const INVOKE_WITH_PAYLOAD_SCRIPT = `
+${JSON_SAFE_INVOKE_VALUE_SCRIPT}
 const command = arguments[0];
 const payload = arguments[1];
 const resolvedKind = arguments[2];
@@ -455,7 +546,9 @@ const rejectedKind = arguments[3];
 try {
   return {
     kind: resolvedKind,
-    value: await window.__TAURI__.core.invoke(command, payload),
+    value: jsonSafeInvokeValue(
+      await window.__TAURI__.core.invoke(command, payload),
+    ),
   };
 } catch (reason) {
   return { kind: rejectedKind, reason };
@@ -543,6 +636,22 @@ async function invokePerform(
   let envelope: unknown;
   try {
     envelope = await invoker.invoke("plugin:glaze-e2e-runtime|perform", {
+      request,
+    });
+  } catch (reason: unknown) {
+    throwParsedRejection(reason, "perform", request.programId);
+  }
+  const value = unwrapInvokeEnvelope(envelope, "perform", request.programId);
+  return parseResolvedPerform(value, request.programId);
+}
+
+async function invokeBeginHeld(
+  invoker: NativeRuntimeInvoker,
+  request: NativePointerProgramRequest,
+): Promise<NativePerformSuccess> {
+  let envelope: unknown;
+  try {
+    envelope = await invoker.invoke("plugin:glaze-e2e-runtime|begin_held", {
       request,
     });
   } catch (reason: unknown) {
@@ -838,6 +947,25 @@ export class GlazeNativeRuntimeService implements Services.ServiceInstance {
       },
     );
     browser.addCommand(
+      "glazeSampleRendererPixel",
+      async (rawX: unknown, rawY: unknown): Promise<NativeRendererPixel> => {
+        const x = nativePixelCoordinate(rawX, "x");
+        const y = nativePixelCoordinate(rawY, "y");
+        const envelope = parseNativeRuntimeInvokeEnvelope(
+          await invoker.invoke("sample_pixels", { x, y, w: 1, h: 1 }),
+        );
+        if (envelope.kind === NATIVE_RUNTIME_INVOKE_REJECTED) {
+          throw envelope.reason;
+        }
+        return nativeRendererPixel(envelope.value);
+      },
+    );
+    browser.addCommand(
+      "glazeBeginNativePointer",
+      async (request: unknown): Promise<NativePerformSuccess> =>
+        await this.begin(invoker, request),
+    );
+    browser.addCommand(
       "glazePerformNativePointer",
       async (request: unknown): Promise<NativePerformSuccess> =>
         await this.perform(invoker, request),
@@ -886,38 +1014,41 @@ export class GlazeNativeRuntimeService implements Services.ServiceInstance {
         attempt,
       );
     } catch (error: unknown) {
-      const evidence = attempt.consume(error);
-      if (evidence === undefined) {
-        if (hasReferenceIdentity(error)) {
-          CLEANUP_EVIDENCE.delete(error);
-        }
-        throw error;
-      }
-      const serviceEvidence: NativePointerCleanupEvidence = {
-        performFailure: evidence.performFailure,
-        cleanupFailure: evidence.releaseFailure,
-      };
-      if (hasReferenceIdentity(evidence.performFailure)) {
-        if (!hasReferenceIdentity(error)) {
-          throw new Error(
-            "Native pointer lifecycle lost the perform failure identity",
-          );
-        }
-        CLEANUP_EVIDENCE.set(error, serviceEvidence);
-        throw error;
-      }
-      const combined = new NativePointerPerformAndCleanupError(
-        evidence.performFailure,
-        evidence.releaseFailure,
-      );
-      CLEANUP_EVIDENCE.set(combined, serviceEvidence);
-      throw combined;
+      throwNativePointerFailure(attempt, error);
     }
 
     if (result === undefined) {
       throw new Error("Native pointer perform completed without a result");
     }
     return result;
+  }
+
+  private async begin(
+    invoker: NativeRuntimeInvoker,
+    rawRequest: unknown,
+  ): Promise<NativePerformSuccess> {
+    const request = parseNativeHeldPointerProgramRequest(rawRequest);
+    await this.negotiateCapabilities(invoker);
+
+    try {
+      return await invokeBeginHeld(invoker, request);
+    } catch (performFailure: unknown) {
+      const attempt = createInputReleaseFailureAttempt();
+      try {
+        await performAndReleaseInputActions(
+          async () => {
+            throw performFailure;
+          },
+          async () => {
+            await invokeRelease(invoker);
+          },
+          attempt,
+        );
+      } catch (error: unknown) {
+        throwNativePointerFailure(attempt, error);
+      }
+      throw new Error("Native held pointer cleanup unexpectedly recovered");
+    }
   }
 
   private async release(

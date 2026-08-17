@@ -107,6 +107,17 @@ fn safe_non_negative(value: u64) -> bool {
 
 impl PointerProgramRequest {
     pub fn validate(&self) -> Result<(), RequestValidationError> {
+        self.validate_with_completion(true)
+    }
+
+    pub fn validate_held(&self) -> Result<(), RequestValidationError> {
+        self.validate_with_completion(false)
+    }
+
+    fn validate_with_completion(
+        &self,
+        require_released: bool,
+    ) -> Result<(), RequestValidationError> {
         if self.protocol_version != PROTOCOL_VERSION {
             return Err(RequestValidationError::version_mismatch());
         }
@@ -210,15 +221,17 @@ impl PointerProgramRequest {
                 "ticks must contain at least one pointer action",
             ));
         }
-        if let Some(button) = pressed_buttons.iter().next() {
-            return Err(RequestValidationError::request(format!(
-                "{button:?} remains pressed at program end"
-            )));
-        }
-        if let Some(modifier) = pressed_modifiers.iter().next() {
-            return Err(RequestValidationError::request(format!(
-                "{modifier:?} remains pressed at program end"
-            )));
+        if require_released {
+            if let Some(button) = pressed_buttons.iter().next() {
+                return Err(RequestValidationError::request(format!(
+                    "{button:?} remains pressed at program end"
+                )));
+            }
+            if let Some(modifier) = pressed_modifiers.iter().next() {
+                return Err(RequestValidationError::request(format!(
+                    "{modifier:?} remains pressed at program end"
+                )));
+            }
         }
         Ok(())
     }
@@ -231,6 +244,16 @@ pub fn parse_request(
         RequestValidationError::request(format!("request shape is invalid: {error}"))
     })?;
     request.validate()?;
+    Ok(request)
+}
+
+pub fn parse_held_request(
+    value: serde_json::Value,
+) -> Result<PointerProgramRequest, RequestValidationError> {
+    let request: PointerProgramRequest = serde_json::from_value(value).map_err(|error| {
+        RequestValidationError::request(format!("request shape is invalid: {error}"))
+    })?;
+    request.validate_held()?;
     Ok(request)
 }
 

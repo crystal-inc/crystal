@@ -1,4 +1,5 @@
 use super::state::{with_state, with_state_mut};
+use render_core::renderer_build_id as compiled_renderer_build_id;
 
 static mut TEXT_CARET_BUF: [f32; 3] = [0.0; 3];
 static mut TEXT_SELECTION_BUF: Vec<u8> = Vec::new();
@@ -9,12 +10,12 @@ static mut NODE_EXPORT_GEOMETRY_BUF: [i32; 4] = [0; 4];
 
 #[no_mangle]
 pub extern "C" fn renderer_build_id() -> *const u8 {
-    render_core::renderer_build_id().as_ptr()
+    compiled_renderer_build_id().as_ptr()
 }
 
 #[no_mangle]
 pub extern "C" fn renderer_build_id_len() -> usize {
-    render_core::renderer_build_id().len()
+    compiled_renderer_build_id().len()
 }
 
 #[no_mangle]

@@ -14,6 +14,8 @@ import { describe, it, expect } from 'vitest';
 import { WorkspaceTesting } from '../src/testing';
 import { AtomicError } from '../src/atomic/AtomicError';
 import type { BaseNode } from '@repo/engine/nodes';
+import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
+import { WorkspaceActionRunner } from '../src/mutations';
 
 // ---------------------------------------------------------------------------
 // Shared fixture helper
@@ -21,11 +23,27 @@ import type { BaseNode } from '@repo/engine/nodes';
 
 function rect(id: string): BaseNode {
   return {
-    id, type: 'rect', name: 'R', parentId: null,
+    id,
+    type: 'rect',
+    name: 'R',
+    parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
+  };
+}
+
+function section(id: string): BaseNode {
+  return {
+    ...rect(id),
+    type: 'section',
+    name: 'Section',
   };
 }
 
@@ -34,7 +52,6 @@ function rect(id: string): BaseNode {
 // ---------------------------------------------------------------------------
 
 describe('doc.atomic — Category A: Deep nesting', () => {
-
   it('A1: N=10 sync-nested reentrant atomics produce exactly 1 stack item labeled "A"', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-a1' });
     const page = doc.getPages()[0]!;
@@ -125,7 +142,6 @@ describe('doc.atomic — Category A: Deep nesting', () => {
 // ---------------------------------------------------------------------------
 
 describe('doc.atomic — Category B: Error paths', () => {
-
   it('B4: inner throws (not caught by outer) — all writes from outer AND inner are reverted', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-b4' });
     const page = doc.getPages()[0]!;
@@ -281,7 +297,9 @@ describe('doc.atomic — Category B: Error paths', () => {
 
     let caught: unknown;
     try {
-      await doc.atomic('labeled', () => { throw originalError; });
+      await doc.atomic('labeled', () => {
+        throw originalError;
+      });
     } catch (e) {
       caught = e;
     }
@@ -299,17 +317,26 @@ describe('doc.atomic — Category B: Error paths', () => {
 // ---------------------------------------------------------------------------
 
 describe('doc.atomic — Category C: Queue serialization', () => {
-
   it('C9: Promise.all with N=5 atomics — all complete, each its own stack item, undoStackLength === 5', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-c9' });
     const page = doc.getPages()[0]!;
 
     await Promise.all([
-      doc.atomic('c9-A', async () => { page.sceneGraph.addNode(rect('c9-a')); }),
-      doc.atomic('c9-B', async () => { page.sceneGraph.addNode(rect('c9-b')); }),
-      doc.atomic('c9-C', async () => { page.sceneGraph.addNode(rect('c9-c')); }),
-      doc.atomic('c9-D', async () => { page.sceneGraph.addNode(rect('c9-d')); }),
-      doc.atomic('c9-E', async () => { page.sceneGraph.addNode(rect('c9-e')); }),
+      doc.atomic('c9-A', async () => {
+        page.sceneGraph.addNode(rect('c9-a'));
+      }),
+      doc.atomic('c9-B', async () => {
+        page.sceneGraph.addNode(rect('c9-b'));
+      }),
+      doc.atomic('c9-C', async () => {
+        page.sceneGraph.addNode(rect('c9-c'));
+      }),
+      doc.atomic('c9-D', async () => {
+        page.sceneGraph.addNode(rect('c9-d'));
+      }),
+      doc.atomic('c9-E', async () => {
+        page.sceneGraph.addNode(rect('c9-e'));
+      }),
     ]);
 
     expect(doc.undo.undoStackLength).toBe(5);
@@ -350,9 +377,13 @@ describe('doc.atomic — Category C: Queue serialization', () => {
     });
 
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let started!: () => void;
-    const startedPromise = new Promise<void>((resolve) => { started = resolve; });
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
     const atomicPromise = doc.atomic('cancelled', async () => {
       page.sceneGraph.addNode(rect('c10b-cancelled'));
       started();
@@ -390,7 +421,7 @@ describe('doc.atomic — Category C: Queue serialization', () => {
     expect(doc.undo.undoStackLength).toBe(1);
     expect(doc.undo.peekUndoLabel()).toBe('succeeds');
     expect(page.sceneGraph.getNode('c11-a')).toBeUndefined(); // rolled back
-    expect(page.sceneGraph.getNode('c11-b')).toBeDefined();   // committed
+    expect(page.sceneGraph.getNode('c11-b')).toBeDefined(); // committed
     await doc.destroy();
   });
 });
@@ -400,7 +431,6 @@ describe('doc.atomic — Category C: Queue serialization', () => {
 // ---------------------------------------------------------------------------
 
 describe('doc.atomic — Category D: Observer / subscriber behavior', () => {
-
   it('D12: stack-item-added fires once per top-level atomic (DOCUMENTED CURRENT BEHAVIOR)', async () => {
     /**
      * DOCUMENTED CURRENT BEHAVIOR:
@@ -421,7 +451,9 @@ describe('doc.atomic — Category D: Observer / subscriber behavior', () => {
     const page = doc.getPages()[0]!;
 
     let addedCount = 0;
-    const unsub = doc.undo.on('stack-item-added', () => { addedCount++; });
+    const unsub = doc.undo.on('stack-item-added', () => {
+      addedCount++;
+    });
 
     // Single sync write: should fire exactly 1 event
     await doc.atomic('sync-write', () => {
@@ -462,13 +494,21 @@ describe('doc.atomic — Category D: Observer / subscriber behavior', () => {
     const labelsInsideHandler: Array<string | undefined> = [];
     const stackItems: Map<string, unknown>[] = [];
     const unsub = doc.undo.on('stack-item-added', (event) => {
-      labelsInsideHandler.push(event.stackItem.meta.get('label') as string | undefined);
+      labelsInsideHandler.push(
+        event.stackItem.meta.get('label') as string | undefined,
+      );
       stackItems.push(event.stackItem.meta);
     });
 
-    await doc.atomic('first', () => { page.sceneGraph.addNode(rect('d13-a')); });
-    await doc.atomic('second', () => { page.sceneGraph.addNode(rect('d13-b')); });
-    await doc.atomic('third', () => { page.sceneGraph.addNode(rect('d13-c')); });
+    await doc.atomic('first', () => {
+      page.sceneGraph.addNode(rect('d13-a'));
+    });
+    await doc.atomic('second', () => {
+      page.sceneGraph.addNode(rect('d13-b'));
+    });
+    await doc.atomic('third', () => {
+      page.sceneGraph.addNode(rect('d13-c'));
+    });
 
     // Inside-handler labels are empty (AtomicContext hasn't stamped yet when handler runs)
     // Each is undefined (the built-in Undo handler didn't find a LocalOrigin label)
@@ -490,10 +530,14 @@ describe('doc.atomic — Category D: Observer / subscriber behavior', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-d14' });
 
     let addedCount = 0;
-    const unsub = doc.undo.on('stack-item-added', () => { addedCount++; });
+    const unsub = doc.undo.on('stack-item-added', () => {
+      addedCount++;
+    });
 
     // No writes — no stack item should be created
-    await doc.atomic('empty', () => { /* no writes */ });
+    await doc.atomic('empty', () => {
+      /* no writes */
+    });
 
     expect(addedCount).toBe(0);
     expect(doc.undo.undoStackLength).toBe(0);
@@ -507,15 +551,20 @@ describe('doc.atomic — Category D: Observer / subscriber behavior', () => {
 // ---------------------------------------------------------------------------
 
 describe('doc.atomic — Category E: Rollback fidelity', () => {
-
   it('E15: rollback restores exact prior state — pre-existing nodes remain, added nodes gone', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-e15' });
     const page = doc.getPages()[0]!;
 
     // Seed 3 nodes via 3 prior atomics
-    await doc.atomic('pre1', () => { page.sceneGraph.addNode(rect('e15-prior1')); });
-    await doc.atomic('pre2', () => { page.sceneGraph.addNode(rect('e15-prior2')); });
-    await doc.atomic('pre3', () => { page.sceneGraph.addNode(rect('e15-prior3')); });
+    await doc.atomic('pre1', () => {
+      page.sceneGraph.addNode(rect('e15-prior1'));
+    });
+    await doc.atomic('pre2', () => {
+      page.sceneGraph.addNode(rect('e15-prior2'));
+    });
+    await doc.atomic('pre3', () => {
+      page.sceneGraph.addNode(rect('e15-prior3'));
+    });
     expect(doc.undo.undoStackLength).toBe(3);
 
     // Failing atomic adds 2 more then throws
@@ -566,7 +615,9 @@ describe('doc.atomic — Category E: Rollback fidelity', () => {
     const page = doc.getPages()[0]!;
 
     // Seed a prior item
-    await doc.atomic('pre', () => { page.sceneGraph.addNode(rect('e17-pre')); });
+    await doc.atomic('pre', () => {
+      page.sceneGraph.addNode(rect('e17-pre'));
+    });
     expect(doc.undo.undoStackLength).toBe(1);
 
     // Atomic reads but does not write, then throws
@@ -589,12 +640,16 @@ describe('doc.atomic — Category E: Rollback fidelity', () => {
     const page = doc.getPages()[0]!;
 
     // Seed and undo so there is a redo entry
-    await doc.atomic('add', () => { page.sceneGraph.addNode(rect('e18-node')); });
+    await doc.atomic('add', () => {
+      page.sceneGraph.addNode(rect('e18-node'));
+    });
     doc.undo.undo();
     expect(doc.undo.canRedo()).toBe(true);
 
     await expect(
-      doc.atomic('failing', () => { throw new Error('boom'); }),
+      doc.atomic('failing', () => {
+        throw new Error('boom');
+      }),
     ).rejects.toBeInstanceOf(AtomicError);
 
     expect(doc.undo.canRedo()).toBe(true);
@@ -606,7 +661,9 @@ describe('doc.atomic — Category E: Rollback fidelity', () => {
   it('E18b: rollback after writes restores unrelated redo history', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-e18b' });
     const page = doc.getPages()[0]!;
-    await doc.atomic('add', () => { page.sceneGraph.addNode(rect('e18b-prior')); });
+    await doc.atomic('add', () => {
+      page.sceneGraph.addNode(rect('e18b-prior'));
+    });
     await doc.undo.undoAsync();
 
     await expect(
@@ -629,7 +686,6 @@ describe('doc.atomic — Category E: Rollback fidelity', () => {
 // ---------------------------------------------------------------------------
 
 describe('doc.atomic — Category F: ActionQueue stress', () => {
-
   it('F19: 100 sequential atomics complete without deadlock', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-f19' });
     const page = doc.getPages()[0]!;
@@ -682,10 +738,14 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     const promises = Array.from({ length: N }, (_, i) => {
       if (i % 2 === 0) {
         // Even: fails
-        return doc.atomic(`fail-${i}`, async () => {
-          page.sceneGraph.addNode(rect(`f21-fail-${i}`));
-          throw new Error(`fail ${i}`);
-        }).catch(() => { /* expected */ });
+        return doc
+          .atomic(`fail-${i}`, async () => {
+            page.sceneGraph.addNode(rect(`f21-fail-${i}`));
+            throw new Error(`fail ${i}`);
+          })
+          .catch(() => {
+            /* expected */
+          });
       } else {
         // Odd: succeeds
         return doc.atomic(`ok-${i}`, async () => {
@@ -739,10 +799,22 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
 
     // Two atomic commits back-to-back.
     await doc.atomic('Move', () =>
-      page.sceneGraph.updateComponent('m1', 'transform', { x: 100, y: 0, width: 10, height: 10, rotation: 0 }),
+      page.sceneGraph.updateComponent('m1', 'transform', {
+        x: 100,
+        y: 0,
+        width: 10,
+        height: 10,
+        rotation: 0,
+      }),
     );
     await doc.atomic('Move', () =>
-      page.sceneGraph.updateComponent('m1', 'transform', { x: 200, y: 0, width: 10, height: 10, rotation: 0 }),
+      page.sceneGraph.updateComponent('m1', 'transform', {
+        x: 200,
+        y: 0,
+        width: 10,
+        height: 10,
+        rotation: 0,
+      }),
     );
 
     expect(doc.undo.undoStackLength).toBe(3); // seed + 2 moves
@@ -782,6 +854,121 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     await doc.destroy();
   });
 
+  it('restores final creation geometry when an authored insertion is followed by one live settlement', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'creation-insert-live-settle',
+    });
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
+    const baseline = doc.undo.undoStackLength;
+
+    await doc.atomic('Create rect', () => graph.addNode(rect('created')));
+    doc.ephemeralLive(() =>
+      graph.updateComponent('created', 'transform', {
+        x: 10,
+        y: 20,
+        width: 120,
+        height: 80,
+        rotation: 0,
+      }),
+    );
+
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    expect(graph.getNode('created')?.components.transform).toMatchObject({
+      x: 10,
+      y: 20,
+      width: 120,
+      height: 80,
+    });
+
+    doc.undo.undo();
+    expect(graph.getNode('created')).toBeUndefined();
+
+    doc.undo.redo();
+    expect(graph.getNode('created')?.components.transform).toMatchObject({
+      x: 10,
+      y: 20,
+      width: 120,
+      height: 80,
+    });
+
+    await doc.destroy();
+  });
+
+  it('amends an exact creation receipt with reversible late section absorption', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'section-creation-history-amendment',
+    });
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
+    const runner = new WorkspaceActionRunner(doc, { ownerId: 'test' });
+    const sibling = {
+      ...rect('sibling'),
+      components: {
+        ...rect('sibling').components,
+        transform: {
+          x: 80,
+          y: 80,
+          width: 20,
+          height: 20,
+          rotation: 0,
+        },
+      },
+    };
+    await doc.atomic('Seed sibling', () => graph.addNode(sibling));
+
+    const creation = await runner.run('Create section', (mutation) => {
+      mutation.scene(page.id).addNode(section('created-section'));
+    });
+    expect(creation.ok).toBe(true);
+    if (!creation.ok) throw new Error('creation failed');
+    const receipt = doc.createHistoryReceipt(creation.origin);
+
+    doc.ephemeralLive(() => {
+      graph.updateComponent('created-section', 'transform', {
+        x: 0,
+        y: 0,
+        width: 120,
+        height: 120,
+        rotation: 0,
+      });
+    });
+    await doc.atomic('Unrelated', () => graph.addNode(rect('unrelated')));
+
+    receipt.amend({
+      apply: () => maybeAbsorbAfterPlace(graph, 'created-section'),
+      revert: () => {
+        graph.moveNode('sibling', null);
+        graph.updateComponent('sibling', 'transform', sibling.components.transform);
+      },
+    });
+    expect(graph.getNode('sibling')?.parentId).toBe('created-section');
+
+    await doc.undo.undoAsync();
+    expect(graph.getNode('unrelated')).toBeUndefined();
+    expect(graph.getNode('created-section')).toBeDefined();
+    expect(graph.getNode('sibling')?.parentId).toBe('created-section');
+
+    await doc.undo.undoAsync();
+    expect(graph.getNode('created-section')).toBeUndefined();
+    expect(graph.getNode('sibling')?.parentId).toBeNull();
+    expect(graph.getNode('sibling')?.components.transform).toEqual(
+      sibling.components.transform,
+    );
+
+    await doc.undo.redoAsync();
+    expect(graph.getNode('created-section')?.components.transform).toMatchObject({
+      width: 120,
+      height: 120,
+    });
+    expect(graph.getNode('sibling')?.parentId).toBe('created-section');
+
+    await doc.undo.redoAsync();
+    expect(graph.getNode('unrelated')).toBeDefined();
+
+    await doc.destroy();
+  });
+
   // KNOWN-LIMITATION DOCUMENTATION (test left skipped — see comment below):
   //
   // When ephemeralLive writes interleave between two atomic Moves on the
@@ -812,30 +999,78 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
 
     // Drag 1: x=0 → ephemeral 50, 80 → revert to 0 → atomic apply 100
     doc.ephemeralLive(() =>
-      g.updateComponent('e1', 'transform', { x: 50, y: 0, width: 10, height: 10, rotation: 0 }),
+      g.updateComponent('e1', 'transform', {
+        x: 50,
+        y: 0,
+        width: 10,
+        height: 10,
+        rotation: 0,
+      }),
     );
     doc.ephemeralLive(() =>
-      g.updateComponent('e1', 'transform', { x: 80, y: 0, width: 10, height: 10, rotation: 0 }),
+      g.updateComponent('e1', 'transform', {
+        x: 80,
+        y: 0,
+        width: 10,
+        height: 10,
+        rotation: 0,
+      }),
     );
     doc.ephemeralLive(() =>
-      g.updateComponent('e1', 'transform', { x: 0, y: 0, width: 10, height: 10, rotation: 0 }),
+      g.updateComponent('e1', 'transform', {
+        x: 0,
+        y: 0,
+        width: 10,
+        height: 10,
+        rotation: 0,
+      }),
     );
     await doc.atomic('Move', () =>
-      g.updateComponent('e1', 'transform', { x: 100, y: 0, width: 10, height: 10, rotation: 0 }),
+      g.updateComponent('e1', 'transform', {
+        x: 100,
+        y: 0,
+        width: 10,
+        height: 10,
+        rotation: 0,
+      }),
     );
 
     // Drag 2 immediately: x=100 → ephemeral 150, 180 → revert to 100 → atomic apply 200
     doc.ephemeralLive(() =>
-      g.updateComponent('e1', 'transform', { x: 150, y: 0, width: 10, height: 10, rotation: 0 }),
+      g.updateComponent('e1', 'transform', {
+        x: 150,
+        y: 0,
+        width: 10,
+        height: 10,
+        rotation: 0,
+      }),
     );
     doc.ephemeralLive(() =>
-      g.updateComponent('e1', 'transform', { x: 180, y: 0, width: 10, height: 10, rotation: 0 }),
+      g.updateComponent('e1', 'transform', {
+        x: 180,
+        y: 0,
+        width: 10,
+        height: 10,
+        rotation: 0,
+      }),
     );
     doc.ephemeralLive(() =>
-      g.updateComponent('e1', 'transform', { x: 100, y: 0, width: 10, height: 10, rotation: 0 }),
+      g.updateComponent('e1', 'transform', {
+        x: 100,
+        y: 0,
+        width: 10,
+        height: 10,
+        rotation: 0,
+      }),
     );
     await doc.atomic('Move', () =>
-      g.updateComponent('e1', 'transform', { x: 200, y: 0, width: 10, height: 10, rotation: 0 }),
+      g.updateComponent('e1', 'transform', {
+        x: 200,
+        y: 0,
+        width: 10,
+        height: 10,
+        rotation: 0,
+      }),
     );
 
     expect(g.getNode('e1')!.components.transform.x).toBe(200);
@@ -858,7 +1093,7 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
   // or ctx.rollback() throws after entering the catch — the `activeAtomic`
   // flag would be left pointing at the unopened/half-rolled context. Every
   // subsequent doc.atomic call would then take the reentrant branch
-    // indefinitely, bypassing the queue and network buffer (i.e. all future
+  // indefinitely, bypassing the queue and network buffer (i.e. all future
   // user actions would land outside their own atomic context).
   //
   // These tests inject a throw at the relevant moment and verify that the

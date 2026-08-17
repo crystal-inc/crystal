@@ -12,13 +12,20 @@ missing. Use triage labels only when a mapping is explicitly configured.
 
 ## Process
 
-1. Explore the repo to understand the current state of the codebase, if you haven't already. Use the project's domain glossary vocabulary throughout the spec, and respect any ADRs in the area you're touching.
+1. **REQUIRED SUB-SKILL:** Use `planning-context-recon` for the proposed scope,
+   or reuse its brief from the current conversation when the scope is unchanged.
+   Preserve relevant source links in the spec. If prior context contradicts the
+   conversation in a way that changes scope, surface the conflict before
+   publishing. Keep adjacent opportunities outside the spec's implementation
+   scope until the user explicitly approves expansion.
 
-2. Sketch out the seams at which you're going to test the feature. Existing seams should be preferred to new ones. Use the highest seam possible. If new seams are needed, propose them at the highest point you can. The fewer seams across the codebase, the better - the ideal number is one.
+2. Explore the repo to understand the current state of the codebase, if you haven't already. Use the project's domain glossary vocabulary throughout the spec, and respect any ADRs in the area you're touching.
+
+3. Sketch out the seams at which you're going to test the feature. Existing seams should be preferred to new ones. Use the highest seam possible. If new seams are needed, propose them at the highest point you can. The fewer seams across the codebase, the better - the ideal number is one.
 
 Check with the user that these seams match their expectations.
 
-3. Write the spec using the template below, then publish it according to
+4. Write the spec using the template below, then publish it according to
    `.oneagent/context/issue-tracker.md`, including its publication metadata
    contract. Apply the `ready-for-agent` triage label only when a triage-label
    mapping is configured. Preserve the published spec's stable identifier:
@@ -30,6 +37,13 @@ Check with the user that these seams match their expectations.
 ## Problem Statement
 
 The problem that the user is facing, from the user's perspective.
+
+## Prior Context
+
+The relevant existing Linear issues, specs, and repository research, with a
+link and the exact decision or constraint each contributed. Do not list noisy
+or rejected search results. If none qualified, write
+`No relevant prior context found`.
 
 ## Solution
 
@@ -74,6 +88,13 @@ A list of testing decisions that were made. Include:
 ## Out of Scope
 
 A description of the things that are out of scope for this spec.
+
+## Adjacent Work
+
+Related Linear work that could economically share the same implementation seam
+but is not included in this spec. For each item, include its link, current
+status, assignee or `Unassigned`, overlap, and the recon brief's recommendation.
+Write `None identified` when there is no qualified adjacent opportunity.
 
 ## Further Notes
 
