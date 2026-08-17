@@ -1,0 +1,141 @@
+/**
+ * The Tokens panel's floating tools button (CRY-128).
+ *
+ * The panel is meant to become the ONE Tokens surface, so the functions that
+ * live only in the advanced manager today collect under a single control pinned
+ * to the panel's bottom-right corner — Penpot's "TOOLS" button.
+ *
+ * Two of the four entries ship working, and they ship by REUSING the manager's
+ * machinery rather than by growing a second import/export path: Export goes
+ * through `exportTokens` → `saveFile`, Import through the same hidden file input
+ * → `importTokens`. The other two are deliberately inert — their hosts do not
+ * exist yet — and the contract is that they are DISABLED, not merely handler-less
+ * (a control that looks live and does nothing is the defect this replaces).
+ *
+ * Trophy-style: a real `WorkspaceDoc`, driven the way a user drives it, asserting
+ * the token store and the save boundary rather than callback spies.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { renderTokensPanel } from './_tokensPanelHarness';
+import { addTestSet } from '../../_tokenTestUtils';
+
+vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
+
+import { saveFile } from '@/platform/saveFile';
+
+function seedSet(doc: WorkspaceDoc) {
+  addTestSet(doc.tokenStore, {
+    id: 'core',
+    name: 'Core',
+    tokens: {
+      'color.brand': {
+        name: 'color.brand',
+        type: 'color',
+        value: { type: 'color', source: '#ff0000ff' },
+      },
+    },
+  });
+}
+
+/** Render the panel and open the tools menu, the way every case starts. */
+async function openToolsMenu() {
+  const handle = await renderTokensPanel({ setup: seedSet });
+  await handle.user.click(screen.getByRole('button', { name: 'Tools' }));
+  return handle;
+}
+
+function menuItem(name: string): HTMLButtonElement {
+  return screen.getByRole('menuitem', { name }) as HTMLButtonElement;
+}
+
+describe('Tokens panel — tools menu', () => {
+  beforeEach(() => {
+    vi.mocked(saveFile).mockResolvedValue('saved');
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.mocked(saveFile).mockReset();
+  });
+
+  it('offers a tools button that opens Import / Export / JSON view / Settings', async () => {
+    const { user } = await renderTokensPanel({ setup: seedSet });
+
+    const tools = screen.getByRole('button', { name: 'Tools' });
+    // Closed until asked for — the menu is not painted alongside the button.
+    expect(screen.queryByRole('menuitem', { name: 'Import' })).toBeNull();
+
+    await user.click(tools);
+
+    expect(menuItem('Import')).toBeTruthy();
+    expect(menuItem('Export')).toBeTruthy();
+    expect(menuItem('JSON view')).toBeTruthy();
+    expect(menuItem('Settings')).toBeTruthy();
+  });
+
+  it('shows JSON view and Settings as genuinely disabled, not inert-but-clickable', async () => {
+    await openToolsMenu();
+
+    // Import / Export are the two that ship working in this change.
+    expect(menuItem('Import').disabled).toBe(false);
+    expect(menuItem('Export').disabled).toBe(false);
+    // The deferred pair carries the DOM disabled state, so a pointer, the
+    // keyboard and assistive tech all agree the entry is unavailable.
+    expect(menuItem('JSON view').disabled).toBe(true);
+    expect(menuItem('Settings').disabled).toBe(true);
+  });
+
+  it('Export writes the canonical Token store through the existing save boundary', async () => {
+    const { user } = await openToolsMenu();
+
+    await user.click(menuItem('Export'));
+
+    await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1));
+    const [payload, filename] = vi.mocked(saveFile).mock.calls[0]!;
+    expect(filename).toBe('tokens.crystal.json');
+    const written = JSON.parse(payload as string) as {
+      kind: string;
+      tokenSets: Record<string, { name: string }>;
+    };
+    expect(written.kind).toBe('crystal-token-store');
+    expect(written.tokenSets['core']?.name).toBe('Core');
+  });
+
+  it('Import opens the file picker and replaces the store from the chosen file', async () => {
+    const pickerOpened = vi.spyOn(HTMLInputElement.prototype, 'click');
+    const { user, container, doc } = await openToolsMenu();
+
+    await user.click(menuItem('Import'));
+
+    expect(pickerOpened).toHaveBeenCalled();
+
+    const picker = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!picker) throw new Error('The panel renders no file picker for Import');
+    await userEvent.upload(
+      picker,
+      new File(
+        [
+          JSON.stringify({
+            kind: 'crystal-token-store',
+            schemaVersion: 1,
+            tokens: {},
+            tokenSets: { imported: { id: 'imported', name: 'Imported' } },
+            themes: {},
+            themeGroups: {},
+            activeThemes: {},
+            tokenSetOrder: ['imported'],
+            tokenSetStatuses: { imported: 'enabled' },
+          }),
+        ],
+        'tokens.crystal.json',
+        { type: 'application/json' },
+      ),
+    );
+
+    await waitFor(() => expect(doc.tokenStore.getSetOrder()).toEqual(['imported']));
+  });
+});
