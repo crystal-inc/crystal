@@ -7,14 +7,18 @@ static mut TEXT_EXTENTS_BUF: [f32; 2] = [0.0; 2];
 static mut SAMPLE_PIXELS_BUF: Vec<u8> = Vec::new();
 static mut NODE_EXPORT_GEOMETRY_BUF: [i32; 4] = [0; 4];
 
+// `wasm_api` is declared by `main.rs`, so this module compiles into the BINARY crate and
+// `crate::` is that bin root — not `lib.rs`. The build id lives in the library, and it must
+// stay fully qualified rather than imported: an unqualified `renderer_build_id()` would
+// resolve to the extern shim right below and recurse forever.
 #[no_mangle]
 pub extern "C" fn renderer_build_id() -> *const u8 {
-    crate::renderer_build_id().as_ptr()
+    render_core::renderer_build_id().as_ptr()
 }
 
 #[no_mangle]
 pub extern "C" fn renderer_build_id_len() -> usize {
-    crate::renderer_build_id().len()
+    render_core::renderer_build_id().len()
 }
 
 #[no_mangle]
