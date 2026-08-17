@@ -479,6 +479,34 @@ describe('nodeHitDistance — one statement of what a node offers a pointer', ()
     ).toBeNull();
   });
 
+  it('answers the same the second time, so a probe at its own measurement lands', () => {
+    // Measure, then ask again with that measurement as the reach — which is
+    // exactly what the grab resolver does. Anything that measured the node one
+    // way and admitted it another would disagree in the last ulps and refuse
+    // the very candidate it had just found.
+    const g = createStandaloneSceneGraph();
+    const turned = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 45 },
+    });
+    g.addNode(turned);
+
+    const corner = { x: 50, y: 50 - 50 * Math.SQRT2 };
+    const edge = 100 - 50 * Math.SQRT2;
+    for (let away = 0; away <= 6; away += 0.25) {
+      const probes = [
+        { x: corner.x, y: corner.y - away },
+        { x: edge / 2 - away * Math.SQRT1_2, y: edge / 2 - away * Math.SQRT1_2 },
+      ];
+      for (const probe of probes) {
+        const measured = nodeHitDistance(g, turned.id, probe, worldBox(g));
+        expect(measured).toBeLessThan(Infinity);
+        expect(
+          hitTest(g, probe, worldBox(g), 0, undefined, undefined, measured),
+        ).toBe(turned.id);
+      }
+    }
+  });
+
   it('says a slice is grabbable at no reach at all unless it already is', () => {
     const g = createStandaloneSceneGraph();
     const slice = createNode('slice', {
