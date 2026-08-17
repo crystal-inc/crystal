@@ -177,7 +177,7 @@ function makeHarness(options: HarnessOptions = {}) {
     setFrameCreationProperties: (next: FrameCreationProperties) => {
       frameCreationProperties = next;
     },
-    seedText: () => {
+    seedText: (rotation = 0) => {
       const node = {
         ...createNode('text', {
           transform: {
@@ -185,7 +185,7 @@ function makeHarness(options: HarnessOptions = {}) {
             y: 20,
             width: 160,
             height: 60,
-            rotation: 0,
+            rotation,
           },
         }),
         id: 'existing-text',
@@ -1162,6 +1162,58 @@ describe('CreationHandler — text tool', () => {
       x: 70,
       y: 45,
     });
+  });
+
+  /**
+   * Entering existing text is gated ON the block — the grab resolver's small
+   * accessibility halo must not turn an empty-canvas creation click into
+   * editing. The gate and the grab therefore have to describe the SAME block,
+   * and once the grab learned to turn, a gate that stayed upright would enter
+   * text that is not under the pointer and refuse text that is.
+   *
+   * 160 × 60 at (20, 20) turned 45° is drawn at (64.64, -27.78) (177.78, 85.36)
+   * (135.36, 127.78) (22.22, 14.64); its upright rectangle is (20, 20)–(180, 80).
+   */
+  it('enters a turned text block where it is drawn, not in the upright rectangle beside it', async () => {
+    const onBlockOutsideUprightBox = { x: 40, y: 10 };
+    const inUprightBoxOffBlock = { x: 175, y: 25 };
+
+    const entering = makeHarness();
+    entering.setTool('text');
+    const turned = entering.seedText(45);
+    entering.handler.onPointerDown(
+      down(onBlockOutsideUprightBox.x, onBlockOutsideUprightBox.y),
+      canvasWithRect(),
+    );
+    await entering.handler.onPointerUp(
+      up(onBlockOutsideUprightBox.x, onBlockOutsideUprightBox.y),
+      canvasWithRect(),
+    );
+    expect(entering.graph.getAllNodes().size).toBe(1);
+    expect(entering.enterEditing).toHaveBeenCalledWith(
+      turned.id,
+      undefined,
+      expect.objectContaining({ kind: 'screen-point' }),
+    );
+
+    const creating = makeHarness();
+    creating.setTool('text');
+    creating.seedText(45);
+    creating.handler.onPointerDown(
+      down(inUprightBoxOffBlock.x, inUprightBoxOffBlock.y),
+      canvasWithRect(),
+    );
+    await creating.handler.onPointerUp(
+      up(inUprightBoxOffBlock.x, inUprightBoxOffBlock.y),
+      canvasWithRect(),
+    );
+    // Nothing is drawn there, so this is an ordinary empty-canvas text create.
+    expect(creating.graph.getAllNodes().size).toBe(2);
+    expect(creating.enterEditing).not.toHaveBeenCalledWith(
+      'existing-text',
+      undefined,
+      expect.anything(),
+    );
   });
 
   it('a drag beginning on existing text still creates a new fixed text frame', async () => {
