@@ -73,7 +73,7 @@ src/
 │   └── traversal.ts           — hitTest
 ├── tokens/                — the whole Token domain: registry + store
 │   ├── TokenDomain.ts         — public create / prepare / types / forProperty facade
-│   ├── registry.ts            — stable 24-type catalog and declarative definitions
+│   ├── registry.ts            — stable 17-type catalog and declarative definitions
 │   ├── registryCompiler.ts    — registry invariants and authored-value validation
 │   ├── registryTypes.ts       — what the REGISTRY adds: authoring/value schemas, drafts, results
 │   ├── typeCompatibility.ts   — when a reference of one Token type satisfies another
@@ -81,6 +81,7 @@ src/
 │   ├── preparePropertySource.ts — pure direct atomic Property-source preparation into canonical edit intents
 │   ├── tokenStoreCodec.ts     — canonical native whole-store import/export
 │   ├── standardTokenStoreCodec.ts — DTCG-compatible whole-store import/export
+│   ├── standardTypeNames.ts   — THE alias table: foreign `$type` spellings (Tokens Studio / Penpot / DTCG) → our types, plus conversions and retired concepts
 │   ├── TokenStore.ts          — CRDT-backed Token store
 │   ├── ThemeStore.ts          — the Theme / Theme Group policy API over it
 │   ├── keys.ts, shadow.ts     — Yjs key constants + POJO rebuild
