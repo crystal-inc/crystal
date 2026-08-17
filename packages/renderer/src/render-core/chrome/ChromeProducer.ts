@@ -54,6 +54,7 @@ import {
   effectiveInstanceRootGraph,
   effectiveSceneGraph,
 } from '../../rendering/helpers/effectiveSceneGraph';
+import { presenceSceneGraph } from '../../rendering/helpers/presenceSceneGraph';
 import { CREATION_SELECTION_VISIBILITY } from '../../selection/selectionAffordances';
 
 /** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
@@ -324,8 +325,17 @@ export class ChromeProducer {
         : null;
 
     const hoveredTarget = sceneSelection.hoveredTarget;
+    // Resolved against the scene as DRAWN. The plain path below has always read
+    // presence, and the pointer that produced this target reads it too, so the
+    // component families' outline has to be measured in the same picture or an
+    // instance would detach from the pointer exactly where a rectangle no
+    // longer does.
     const resolvedHover = hoveredTarget
-      ? resolveSceneTarget({ ...sceneRead, target: hoveredTarget })
+      ? resolveSceneTarget({
+          ...sceneRead,
+          graph: presenceSceneGraph(resolvedGraph, wtc, local),
+          target: hoveredTarget,
+        })
       : undefined;
     const resolvedHoverUsesComponentGeometry =
       resolvedHover !== undefined &&

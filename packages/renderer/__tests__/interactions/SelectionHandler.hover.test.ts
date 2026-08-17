@@ -18,6 +18,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import type { GesturePresence } from '../../src/core/PresenceProvider';
 import {
   createStandaloneSceneGraph,
   createTestNode,
@@ -42,6 +43,7 @@ interface TestHarness {
   selection: SelectionState;
   setActiveTool: (tool: string) => void;
   setLabelHit: (id: string | null) => void;
+  setPresence: (presence: GesturePresence | null) => void;
 }
 
 function makeHarness(
@@ -54,6 +56,7 @@ function makeHarness(
   };
   let activeTool = 'move';
   let labelHit: string | null = null;
+  let localPresence: GesturePresence | null = null;
 
   const containerLabelsPlugin = {
     hitTestLabel(_x: number, _y: number): string | null {
@@ -131,8 +134,12 @@ function makeHarness(
       subscribe: () => () => {},
     },
     presence: {
-      getLocalPresence: () => null,
-      setLocalPresence: () => {},
+      getLocalPresence: () => localPresence,
+      setLocalPresence: (next: GesturePresence | null) => {
+        localPresence = next;
+      },
+      getRemotePresences: () => new Map(),
+      subscribe: () => () => {},
     },
     keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
     worldTransformCache: new WorldTransformCache(),
@@ -153,6 +160,9 @@ function makeHarness(
     },
     setLabelHit: (id: string | null) => {
       labelHit = id;
+    },
+    setPresence: (presence: GesturePresence | null) => {
+      localPresence = presence;
     },
   };
 }
@@ -183,6 +193,15 @@ function down(x: number, y: number): PointerEvent {
 
 function up(x: number, y: number): PointerEvent {
   return new PointerEvent('pointerup', { clientX: x, clientY: y, button: 0 });
+}
+
+function altDown(x: number, y: number): PointerEvent {
+  return new PointerEvent('pointerdown', {
+    clientX: x,
+    clientY: y,
+    button: 0,
+    altKey: true,
+  });
 }
 
 function shiftDown(x: number, y: number): PointerEvent {
@@ -466,6 +485,284 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     handler.onPointerMove(move(100, 90), canvas);
 
     expect(h.selection.hoveredId).toBeNull();
+  });
+});
+
+/**
+ * What the pointer is OVER and what gets OUTLINED are one picture.
+ *
+ * The outline has always been drawn from the live gesture — the element where it
+ * is being dragged to, resized to, turned to. The hit test used to be asked of
+ * the committed document instead, so the two agreed only while the pointer
+ * stayed inside the element's PRE-GESTURE footprint; past that the outline
+ * detached from the thing it was outlining and reappeared around whatever
+ * stationary element happened to lie under the cursor.
+ *
+ * The pointer is now asked about the same picture: the element as drawn.
+ */
+describe('SelectionHandler.updateHover — a gesture in flight', () => {
+  let handler: SelectionHandler;
+
+  beforeEach(() => {
+    handler = new SelectionHandler();
+  });
+
+  /** Two root rects, 200 units of empty canvas between them. */
+  function twoRects(order: 'a-first' | 'b-first' = 'a-first') {
+    const graph = createStandaloneSceneGraph();
+    const a = {
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'a',
+    };
+    const b = {
+      ...createNode('rect', {
+        transform: { x: 300, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'b',
+    };
+    if (order === 'a-first') {
+      graph.addNode(a);
+      graph.addNode(b);
+    } else {
+      graph.addNode(b);
+      graph.addNode(a);
+    }
+    return graph;
+  }
+
+  /** The drag transport: x/y are true WORLD positions, the rest committed. */
+  function dragTo(
+    graph: ReturnType<typeof createStandaloneSceneGraph>,
+    id: string,
+    x: number,
+    y: number,
+  ): GesturePresence {
+    return {
+      gestureId: 'g',
+      kind: 'drag',
+      nodeIds: [id],
+      overrides: new Map([
+        [id, { transform: { ...graph.getNode(id)!.components.transform, x, y } }],
+      ]),
+    };
+  }
+
+  it('hovers the dragged element where it is DRAWN, not where it was committed', () => {
+    const graph = twoRects();
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    // 'a' is being dragged 150 to the right: drawn over 150..250, committed 0..100.
+    h.setPresence(dragTo(graph, 'a', 150, 0));
+
+    handler.onPointerMove(move(200, 50), canvas);
+
+    expect(h.selection.hoveredId).toBe('a');
+  });
+
+  it('stops hovering the pre-drag footprint, where nothing is drawn any more', () => {
+    const graph = twoRects();
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    h.setPresence(dragTo(graph, 'a', 150, 0));
+
+    handler.onPointerMove(move(50, 50), canvas);
+
+    expect(h.selection.hoveredId).toBeNull();
+  });
+
+  it('still reaches a stationary element, measured where IT is drawn', () => {
+    const graph = twoRects();
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    h.setPresence(dragTo(graph, 'a', 150, 0));
+
+    handler.onPointerMove(move(350, 50), canvas);
+
+    expect(h.selection.hoveredId).toBe('b');
+  });
+
+  it('keeps the outline on the dragged element when it is dragged OVER another', () => {
+    // 'a' is added last, so it is topmost — exactly what the user sees when a
+    // dragged element passes over a stationary one.
+    const graph = twoRects('b-first');
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    h.setPresence(dragTo(graph, 'a', 300, 0));
+
+    handler.onPointerMove(move(350, 50), canvas);
+
+    expect(h.selection.hoveredId).toBe('a');
+  });
+
+  it('follows a live RESIZE into the area the element has grown into', () => {
+    const graph = twoRects();
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    // Resize transport: x/y are parent-local + the committed parent offset (0
+    // at the root), rotation is the committed world angle, width/height local.
+    h.setPresence({
+      gestureId: 'g',
+      kind: 'resize',
+      nodeIds: ['a'],
+      overrides: new Map([
+        ['a', { transform: { x: 0, y: 0, width: 250, height: 100, rotation: 0 } }],
+      ]),
+    });
+
+    // 180 is outside the committed 0..100 box and inside the live 0..250 one.
+    handler.onPointerMove(move(180, 50), canvas);
+
+    expect(h.selection.hoveredId).toBe('a');
+  });
+
+  it('follows a live ROTATE, which swings the element off its committed box', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 },
+      }),
+      id: 'a',
+    });
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    h.setPresence({
+      gestureId: 'g',
+      kind: 'rotate',
+      nodeIds: ['a'],
+      overrides: new Map([
+        ['a', { transform: { x: 0, y: 0, width: 200, height: 40, rotation: 90 } }],
+      ]),
+    });
+
+    // A turn is about the box's CENTRE, here (100, 20), so the bar stands up
+    // over x 80..120, y -80..120. (100, 100) is on the turned bar and well
+    // clear of the committed one; (180, 20) is squarely inside the committed
+    // bar and 60 units — many allowances — from the turned one.
+    handler.onPointerMove(move(100, 100), canvas);
+    expect(h.selection.hoveredId).toBe('a');
+
+    handler.onPointerMove(move(180, 20), canvas);
+    expect(h.selection.hoveredId).toBeNull();
+  });
+
+  it('carries a dragged container’s child with it', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      }),
+      id: 'f',
+    });
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
+        }),
+        id: 'c',
+      },
+      'f',
+    );
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    // A top-level frame is open, so its child is the hover answer.
+    h.setPresence(dragTo(graph, 'f', 300, 0));
+
+    // The child is drawn at 350..450; its committed place is 50..150.
+    handler.onPointerMove(move(400, 100), canvas);
+
+    expect(h.selection.hoveredId).toBe('c');
+  });
+
+  /**
+   * A press is the same question as a hover and gets the same answer — hover
+   * exists to promise what a click will deliver, so a press asked of the
+   * committed document while the outline advertised the drawn one would break
+   * that promise in the one moment the user is watching most closely.
+   *
+   * This one settles through the drag interaction's own grab, which is the
+   * press path an ordinary click takes.
+   */
+  it('takes a press on the dragged element where it is drawn', () => {
+    const graph = twoRects();
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    h.setPresence(dragTo(graph, 'a', 150, 0));
+
+    handler.onPointerDown(down(200, 50), canvas);
+
+    expect(h.selection.selectedIds).toEqual(new Set(['a']));
+  });
+
+  /**
+   * ...and so does the handler's OWN grab, which the Alt escape hatch settles
+   * on before any interaction is offered the press. Alt means "select the thing
+   * I am pointing at, not the unit it belongs to", so it is the one press whose
+   * answer nothing downstream can stand in for: the drill would give the frame
+   * where Alt gives the child.
+   */
+  it('lets Alt reach inside a dragged GROUP, where the group is drawn', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('group', {
+        transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      }),
+      id: 'g',
+    });
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
+        }),
+        id: 'c',
+      },
+      'g',
+    );
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    h.setPresence(dragTo(graph, 'g', 300, 0));
+
+    // The child is drawn at 350..450; its committed place is 50..150. A plain
+    // press there would take the group, which is the atomic unit; Alt is what
+    // asks for the child instead, and only the handler's own grab can answer it.
+    handler.onPointerDown(altDown(400, 100), canvas);
+
+    expect(h.selection.selectedIds).toEqual(new Set(['c']));
+  });
+
+  it('answers exactly as before when no gesture is in flight', () => {
+    const graph = twoRects();
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    handler.onPointerMove(move(50, 50), canvas);
+    expect(h.selection.hoveredId).toBe('a');
+
+    handler.onPointerMove(move(200, 50), canvas);
+    expect(h.selection.hoveredId).toBeNull();
+
+    handler.onPointerMove(move(350, 50), canvas);
+    expect(h.selection.hoveredId).toBe('b');
   });
 });
 

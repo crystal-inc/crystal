@@ -1,5 +1,6 @@
 import {
   screenDistanceToWorld,
+  type Bounds,
   type Point,
   type ViewportState,
   type SpatialIndex,
@@ -46,6 +47,14 @@ import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../config';
  * A pointer ON an element measures 0, so interior hits are decided by the first,
  * exact probe.
  *
+ * `searchUnindexed` is a second index for the nodes the first one is WRONG
+ * about. `spatialIndex` is built from committed bounds and is not rebuilt
+ * mid-gesture, so an element a gesture has MOVED is still filed where it
+ * started: the search below would not list it at the place it is drawn, and
+ * nothing downstream could then recover it. It is asked the SAME rect, its
+ * answers join the same candidate set and are measured by the same rules, so a
+ * moved element is neither privileged nor exempt — it is simply findable.
+ *
  * Returns the raw deepest-visible hit id (callers apply their own drill via
  * `findClickTarget`), or `null` when nothing is within reach.
  */
@@ -56,6 +65,7 @@ export function hitTestGrab(
   spatialIndex: SpatialIndex,
   selectedIds: ReadonlySet<string>,
   effectiveBox?: (id: string) => EffectiveNodeBox | null,
+  searchUnindexed?: (rect: Bounds) => readonly string[],
 ): string | null {
   const pad = screenDistanceToWorld(GRAB_HIT_PADDING, viewport);
   const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
@@ -65,14 +75,16 @@ export function hitTestGrab(
   // slice's band is its own and is wider than the body allowance, so sizing
   // this by the body allowance alone would quietly clip the outer edge of it.
   const window = Math.max(pad, sliceTolerance);
-  const candidateIds = new Set(
-    spatialIndex.search({
-      x: worldPoint.x - window,
-      y: worldPoint.y - window,
-      width: window * 2,
-      height: window * 2,
-    }),
-  );
+  const searchRect = {
+    x: worldPoint.x - window,
+    y: worldPoint.y - window,
+    width: window * 2,
+    height: window * 2,
+  };
+  const candidateIds = new Set(spatialIndex.search(searchRect));
+  if (searchUnindexed) {
+    for (const id of searchUnindexed(searchRect)) candidateIds.add(id);
+  }
 
   // Cache each candidate's effective box — resolving an instance's root is a
   // graph walk, and the measurement below and every probe after it ask the same

@@ -312,6 +312,56 @@ describe('ChromeProducer — hover outline over a selected element', () => {
   });
 
   /**
+   * ...and it follows a gesture the same way the plain path does. The hit test
+   * asks about the scene as DRAWN, so an instance it hands back mid-drag is the
+   * one at its dragged position; an outline still measured from the committed
+   * document would be drawn around empty canvas, which is the very detachment
+   * the plain rectangle used to suffer.
+   */
+  it('follows a dragged instance to where the drag is holding it', () => {
+    const graph = createStandaloneSceneGraph();
+    const instance = createTestNode('frame', {
+      transform: { x: 10, y: 20, width: 80, height: 40, rotation: 0 },
+      instance: { componentSetId: 'set', variantId: 'variant' },
+    });
+    graph.addNode(instance);
+
+    const chrome = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          hoveredId: instance.id,
+          localPresence: {
+            gestureId: 'g',
+            kind: 'drag',
+            nodeIds: [instance.id],
+            overrides: new Map([
+              [
+                instance.id,
+                {
+                  transform: {
+                    ...instance.components.transform,
+                    x: 210,
+                    y: 120,
+                  },
+                },
+              ],
+            ]),
+          },
+        },
+      ),
+    ).build();
+
+    expect(hoverAnchors(chrome)).toEqual([
+      { x: 210, y: 120 },
+      { x: 290, y: 120 },
+      { x: 290, y: 160 },
+      { x: 210, y: 160 },
+    ]);
+  });
+
+  /**
    * The tool condition is the one that stays. A selected, hovered element under
    * a creation tool is still silent — only the "unless selected" clause went.
    */
