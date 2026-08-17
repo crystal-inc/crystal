@@ -1,20 +1,54 @@
+import { useState } from 'react';
 import { SlidersHorizontal } from '@repo/ui-kit/icons';
-import { Pill } from '@repo/ui-kit/containers/Pill';
-import { ContextMenu } from '@repo/ui-kit/overlays';
+import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
+import { Popover } from '@repo/ui-kit/containers/Popover';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { exportTokens } from '../shared/operations/importExport';
 import { useTokenImportPicker } from '../shared/hooks';
 
+/** Links the trigger to the surface it opens, for `aria-controls`. */
+const TOOLS_PANEL_ID = 'tokens-tools-panel';
+
 /**
- * A disabled `ContextMenu.Item` never fires `onSelect` — the click handler
- * returns before reaching it. The prop is still required, so this is the shape
- * of "there is no host for this yet", not an action being swallowed.
+ * A disabled button never fires `onClick` — the browser drops the event before
+ * it reaches the handler. The prop is still required, so this is the shape of
+ * "there is no host for this yet", not an action being swallowed.
  */
 const NO_HOST_YET = () => {};
 
+interface ToolsActionButtonProps {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+}
+
 /**
- * The Tokens panel's tools control — the glass pill pinned to the panel's
- * bottom-right corner, and the menu it opens.
+ * One row of the tools surface. Deliberately the same shape as the canvas view
+ * menu's row — an 8px-radius button on the inverted card, greyed and
+ * uninteractive when disabled — because the two surfaces are the same product
+ * gesture and a reader should not be able to tell them apart.
+ */
+function ToolsActionButton({
+  label,
+  onClick,
+  disabled = false,
+}: ToolsActionButtonProps) {
+  return (
+    <button
+      type='button'
+      disabled={disabled}
+      onClick={onClick}
+      className='flex h-8 w-full items-center rounded-lg px-2.5 text-left text-section-label font-medium text-app-inverted-foreground transition-colors hover:bg-app-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-app-inverted-foreground/30 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:active:bg-transparent'
+    >
+      {label}
+    </button>
+  );
+}
+
+/**
+ * The Tokens panel's tools control — the button pinned to the panel's
+ * bottom-right corner, and the surface it opens.
  *
  * It is the panel's home for the whole-document Token verbs, the ones that act
  * on the store rather than on a row: they do not belong in the header beside
@@ -29,47 +63,100 @@ const NO_HOST_YET = () => {};
  * JSON view and Settings are DISABLED rather than absent. Their hosts are
  * separate work: hiding them would say the panel does not do these things, and
  * wiring them to an empty handler would say it does. A disabled row says the
- * true thing, and `ContextMenu.Item`'s disabled state is a real `disabled`
- * button, so pointer, keyboard and assistive tech all agree.
+ * true thing, and it is a real `disabled` button, so pointer, keyboard and
+ * assistive tech all agree.
+ *
+ * SURFACE: this is the canvas zoom control's pattern — a `Popover` positioning
+ * an inverted `FloatingContainer` of plain rows — not `ContextMenu`. The two
+ * controls are the same product gesture and now read as one. The trade is
+ * explicit and NOT free: `ContextMenu` announced `role="menu"` and gave the rows
+ * roving tabindex, arrow-key navigation and typeahead, which a popover of
+ * buttons does not. What replaces it is the plainer contract the rows actually
+ * are — every row its own tab stop, Enter/Space to act, Escape or an outside
+ * press to dismiss, focus managed on the way in and out — plus
+ * `aria-haspopup='dialog'` on the trigger so the affordance is still announced.
+ * Four buttons is where that contract holds; a menu that grows submenus, or
+ * enough rows for typeahead to earn its keep, wants the menu semantics back.
  */
 export function TokensToolsMenu() {
   const doc = useWorkspaceDoc();
   const importPicker = useTokenImportPicker();
+  const [open, setOpen] = useState(false);
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+
+  /** Picking a tool collapses the surface, like picking any menu entry. */
+  const runAndClose = (action: () => void) => () => {
+    setOpen(false);
+    action();
+  };
 
   return (
     <>
-      {/* The picker sits outside the menu on purpose: selecting an item
-       *  collapses the menu, so an input mounted inside it would unmount while
-       *  the file dialog was still open. */}
+      {/* The picker sits outside the surface on purpose: selecting a row
+       *  collapses it, so an input mounted inside would unmount while the file
+       *  dialog was still open. */}
       <input {...importPicker.inputProps} />
 
-      <ContextMenu>
-        <Pill>
-          <ContextMenu.ButtonTrigger
-            label='Tools'
-            className='inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-label font-medium text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
-          >
-            <SlidersHorizontal aria-hidden='true' size={14} />
-            Tools
-          </ContextMenu.ButtonTrigger>
-        </Pill>
+      <button
+        ref={setTrigger}
+        type='button'
+        aria-haspopup='dialog'
+        aria-expanded={open}
+        aria-controls={TOOLS_PANEL_ID}
+        onClick={() => setOpen((current) => !current)}
+        className={cn(
+          'flex h-7 items-center gap-1.5 rounded-xl px-2.5 text-label font-medium transition-[color,background-color,transform] active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30',
+          open
+            ? 'bg-app-inverted text-app-inverted-foreground'
+            : 'bg-app-surface text-foreground-secondary hover:text-foreground [box-shadow:var(--app-surface-shadow)]',
+        )}
+      >
+        <SlidersHorizontal aria-hidden='true' size={14} strokeWidth={1.75} />
+        Tools
+      </button>
 
-        <ContextMenu.Content>
-          <ContextMenu.Item onSelect={importPicker.open}>
-            Import
-          </ContextMenu.Item>
-          <ContextMenu.Item onSelect={() => void exportTokens(doc)}>
-            Export
-          </ContextMenu.Item>
-          <ContextMenu.Separator />
-          <ContextMenu.Item disabled onSelect={NO_HOST_YET}>
-            JSON view
-          </ContextMenu.Item>
-          <ContextMenu.Item disabled onSelect={NO_HOST_YET}>
-            Settings
-          </ContextMenu.Item>
-        </ContextMenu.Content>
-      </ContextMenu>
+      {open && trigger ? (
+        <Popover
+          anchor={trigger}
+          onClose={() => setOpen(false)}
+          // The button is pinned to the panel's BOTTOM-right, so the surface
+          // opens upward and hangs from the same edge.
+          placement='top-end'
+          gap={6}
+          surface='bare'
+        >
+          <FloatingContainer
+            as='section'
+            tone='inverted'
+            id={TOOLS_PANEL_ID}
+            aria-label='Token tools'
+            className='w-[220px] p-1.5'
+          >
+            <ToolsActionButton
+              label='Import'
+              onClick={runAndClose(importPicker.open)}
+            />
+            <ToolsActionButton
+              label='Export'
+              onClick={runAndClose(() => void exportTokens(doc))}
+            />
+            <div
+              aria-hidden='true'
+              className='mx-2 my-1 h-px bg-app-inverted-foreground/10'
+            />
+            <ToolsActionButton
+              label='JSON view'
+              disabled
+              onClick={NO_HOST_YET}
+            />
+            <ToolsActionButton
+              label='Settings'
+              disabled
+              onClick={NO_HOST_YET}
+            />
+          </FloatingContainer>
+        </Popover>
+      ) : null}
     </>
   );
 }
