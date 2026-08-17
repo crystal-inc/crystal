@@ -272,7 +272,6 @@ export class ChromeProducer {
       (local.kind === 'resize' ||
         local.kind === 'rotate' ||
         local.kind === 'scale');
-    const creationActive = local?.kind === 'creation';
     /**
      * A MOVE gets out of its own way: for as long as one runs, the chrome that
      * describes the element being carried is not drawn — the selection frame,
@@ -411,12 +410,18 @@ export class ChromeProducer {
         resolvedTargets[0]!.rootInstance !== undefined)
         ? resolvedTargets[0]!
         : undefined;
-    // Creation and a move are the two gestures that answer "no corner knobs"
-    // before the selection is consulted at all. A resize / rotate / scale hides
-    // them too, but further down the chain through `transformActive`, which the
-    // concrete collector also reads for itself — so this is not the whole rule,
-    // only the half that short-circuits.
-    const cornerHandlesHiddenOutright = creationActive || moveActive;
+    // The gestures that answer "no corner knobs" before the selection is
+    // consulted at all are exactly the ones whose profile says so, so the answer
+    // is READ from the profile rather than re-derived from the gesture kind
+    // here. That is what keeps `cornerRadius` a load-bearing field rather than a
+    // decorative one, and it is why creation and a move need no mention: both
+    // profiles already declare it.
+    //
+    // This is only the half that short-circuits. A resize / rotate / scale hides
+    // the knobs too, further down the chain through `transformActive`, which the
+    // concrete collector also reads for itself.
+    const cornerHandlesHiddenOutright =
+      selectionVisibility?.cornerRadius === false;
     const cornerHandle = cornerHandlesHiddenOutright
       ? null
       : !transformActive &&
