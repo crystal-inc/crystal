@@ -36,6 +36,7 @@ The scene channel is one-way. Renderer-to-TypeScript results are explicit readba
 ## Architectural invariants
 
 - **One paint model.** Both hosts execute the same `RenderState` and Skia drawing code. Platform-specific code is limited to context and surface creation.
+- **Corners come from the model.** Every rounded or smoothed corner — rectangle, polygon, star — is built by `render/geometry/corner_kernel`, a transcription of `@repo/engine`'s corner kernel, and held to it by committed corpora the model writes. The renderer owns no corner mathematics of its own. The one stated exception is that a box without smoothing is painted as a Skia `RRect` — the exact circular arc the kernel emits as a cubic — which the box corpus bounds rather than assumes.
 - **Flat scene mirror.** Shapes live in pooled vectors and indexes rather than per-node retained display objects.
 - **Cached tiles.** Dirty tiles are scheduled, painted, and retained under a byte-budgeted LRU. Scene traversal is culled to relevant tiles.
 - **Render on demand.** A clean renderer sleeps. Work budgets return `Full` or `Partial`; partial work resumes from continuation state.
@@ -61,7 +62,7 @@ src/
 │   ├── engine/            RenderState orchestration, frames, resources, exports
 │   ├── chrome/            screen-space editor chrome drawing
 │   ├── effects/           shadows, blur, backdrop effects, painted reach
-│   ├── geometry/          boxes, paths, squircles, geometry caches
+│   ├── geometry/          the shared corner kernel, boxes, radial, paths, caches
 │   ├── images/            image adjustment, crop, tile, and placeholders
 │   ├── paint/             tile-local paint walk, culling, fills, groups
 │   ├── paints/            colors, gradients, blend, and shader helpers

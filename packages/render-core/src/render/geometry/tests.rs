@@ -102,16 +102,22 @@ fn rrect_honors_per_corner_radii() {
     assert_eq!(rrect.radii(skia_safe::rrect::Corner::LowerLeft).x, 40.0);
 }
 
-// ── (b) per-edge radius clamp ──────────────────────────────────
+// ── (b) the corner budget ──────────────────────────────────────
 
 #[test]
-fn radii_clamp_limits_each_corner_to_half_of_each_adjacent_edge() {
-    // Tall rect: the 100-wide TOP edge clamps both its corners to 50 even
-    // though the 300-tall side edges would allow 150 (matrix §1 case —
-    // 60/60 on a 100-long edge → effective 50/50).
+fn radii_budget_reduces_two_greedy_neighbours_to_their_shares_of_the_edge() {
+    // Tall rect: the 100-wide TOP edge binds both its corners even though the
+    // 300-tall side edges would allow 150. Equal demands split it evenly, so
+    // 50/50 — the two arcs meet exactly and neither runs past the edge.
     assert_eq!(
         clamp_radii(100.0, 300.0, [60.0, 60.0, 60.0, 60.0]),
         [50.0; 4]
+    );
+    // Unequal demands split it in PROPORTION rather than each being cut to
+    // half: 30 and 90 over a 100-long edge become 25 and 75.
+    assert_eq!(
+        clamp_radii(100.0, 200.0, [30.0, 90.0, 90.0, 30.0]),
+        [25.0, 75.0, 75.0, 25.0]
     );
     // Radii that fit pass through untouched.
     assert_eq!(
@@ -123,33 +129,40 @@ fn radii_clamp_limits_each_corner_to_half_of_each_adjacent_edge() {
 }
 
 #[test]
-fn radii_clamp_is_per_corner_not_css_proportional() {
-    // The CSS rule scales radii by a SHARED factor only when a pair
-    // overflows its edge. [100, 0, 0, 0] on 100×300 does NOT overflow any
-    // edge under CSS (100 + 0 ≤ 100 and 100 + 0 ≤ 300) so CSS keeps 100;
-    // the per-edge clamp limits the single corner to min(100, w/2, h/2) = 50.
+fn radii_budget_lets_a_lone_radius_take_an_edge_its_neighbour_does_not_want() {
+    // [100, 0, 0, 0] on 100×300 overflows no edge — the top edge fits
+    // 100 + 0 and the left edge fits 100 + 0 — so the corner may have what it
+    // asked for. This is the model's rule (the corner kernel's budget) and it
+    // is what the properties panel's radius field now means; the renderer's
+    // older independent clamp cut this corner to min(100, w/2, h/2) = 50.
     assert_eq!(
         clamp_radii(100.0, 300.0, [100.0, 0.0, 0.0, 0.0]),
-        [50.0, 0.0, 0.0, 0.0]
+        [100.0, 0.0, 0.0, 0.0]
     );
 }
 
 #[test]
-fn clamped_radii_paint_without_overlap() {
+fn budgeted_radii_paint_without_overlap() {
     // 100×300 with r=60 on both top corners → effective 50/50: the two
     // arcs meet exactly at the top-edge midpoint (50, 0), so (50, 1) is
     // INSIDE. With v1's unclamped/overlapping radii the arcs would
     // self-intersect past the midpoint.
     let path = rounded_rect_path(100.0, 300.0, [60.0, 60.0, 0.0, 0.0], 0.0);
     assert!(path.contains((50.0, 1.0)));
-    // Deep inside the clamped TL arc's cut → outside the silhouette.
+    // Deep inside the budgeted TL arc's cut → outside the silhouette.
     assert!(!path.contains((2.0, 2.0)));
 
-    // CSS-discriminator pixel: with the per-edge clamp (tl = 50) the left
-    // edge below y = 50 is straight, so (1, 60) is inside. CSS would keep
-    // tl = 100, whose arc at y = 60 only starts at x ≈ 8.35 → outside.
+    // The discriminating pixel for the budget rule. tl = 100 sweeps a quarter
+    // circle centred on (100, 100), so at y = 60 the boundary is at
+    // x = 100 − √(100² − 40²) ≈ 8.35 and (1, 60) is OUTSIDE. The older clamp
+    // kept tl = 50, leaving the left edge straight below y = 50 — that pixel
+    // was inside then and is not now, which is the visible half of this change.
     let path = rounded_rect_path(100.0, 300.0, [100.0, 0.0, 0.0, 0.0], 0.0);
-    assert!(path.contains((1.0, 60.0)));
+    assert!(!path.contains((1.0, 60.0)));
+    assert!(path.contains((20.0, 60.0)));
+    // …and the corner still stops exactly where the edge does: below the arc
+    // the left edge is straight all the way down.
+    assert!(path.contains((1.0, 120.0)));
 }
 
 // ── (c) squircle (corner smoothing) ──────────────────────────────────
