@@ -175,21 +175,24 @@ fn smoothing_zero_is_identical_to_plain_rrect() {
 
 #[test]
 fn squircle_passes_through_hand_computed_control_points() {
-    // w = h = 100, r = 20, cs = 0.6, budget = 50 (uniform radii). From the
-    // TS math (helpers.ts computeCornerParams / drawSmoothedCorner):
+    // These numbers are UNCHANGED from the right-angle-only construction the
+    // shared corner kernel replaced, and that is what this test is for: at a
+    // right angle with radii that fit, the kernel reproduces it exactly rather
+    // than approximately. Derived by hand from the corner's own geometry —
+    // w = h = 100, r = 20, cs = 0.6, budget = 50 (uniform radii):
     //   maxSmoothing = 50/20 − 1 = 1.5 → cs = 0.6
     //   p = (1 + 0.6)·20 = 32      arcMeasure = 90·0.4 = 36°, tilt = 27°
     //   arcSectionLength = sin(18°)·20·√2 = 8.74032
     //   c = 20·tan(13.5°)·cos(27°) = 4.27823     d = c·tan(27°) = 2.17987
     //   b = (32 − 8.74032 − 4.27823 − 2.17987)/3 = 5.60053   a = 11.20105
-    // First (top-right) corner, traversed from moveTo (tl.p, 0) = (32, 0):
+    // The top-right corner, entered along the top edge from (32, 0):
     //   lineTo (68, 0)
     //   cubic cp1 (79.20105, 0) cp2 (84.80158, 0) end (89.07981, 2.17987)
     //   arc cubic cp1 (92.84305, 4.09734) cp2 (95.90266, 7.15695)
     //             end (97.82013, 10.92019)
     let path = rounded_rect_path(100.0, 100.0, [20.0; 4], 0.6);
     let tol = 2e-2;
-    assert_has_point(&path, 32.0, 0.0, tol); // moveTo
+    assert_has_point(&path, 32.0, 0.0, tol); // the top-left corner's outset
     assert_has_point(&path, 68.0, 0.0, tol); // transition start
     assert_has_point(&path, 79.20105, 0.0, tol); // bezier 1 cp1
     assert_has_point(&path, 84.80158, 0.0, tol); // bezier 1 cp2
