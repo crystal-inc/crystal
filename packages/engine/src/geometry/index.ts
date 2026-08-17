@@ -39,7 +39,7 @@ export { WorldTransformCache } from './WorldTransformCache';
 export {
   DROP_OVERLAP_THRESHOLD,
   overlapsFrame,
-  boundsContainPoint,
+  distanceToBounds,
   getIntersectionArea,
   getNodeWorldBounds,
   getNodeStrokeOutset,

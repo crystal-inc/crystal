@@ -34,19 +34,20 @@ export function overlapsFrame(
 }
 
 /**
- * Whether a point lies inside an axis-aligned box, EDGES INCLUDED.
+ * How far a point is from an axis-aligned box — `0` anywhere inside it, EDGES
+ * INCLUDED. Closed on every side, because a box used as a hit region is
+ * something the user is aiming at: refusing the exact edge would make the last
+ * pixel of a target unreachable.
  *
- * Closed on every side, because a box used as a hit region is something the
- * user is aiming at: refusing the exact edge would make the last pixel of a
- * target unreachable.
+ * It is the STRAIGHT-LINE distance, not the larger of the two axes. A pointer
+ * off a corner is exactly as far away as it looks, so the reach a caller
+ * forgives is one distance everywhere around the box rather than a rectangle
+ * that grants half again as much diagonally.
  */
-export function boundsContainPoint(bounds: Bounds, point: Point): boolean {
-  return (
-    point.x >= bounds.x &&
-    point.x <= bounds.x + bounds.width &&
-    point.y >= bounds.y &&
-    point.y <= bounds.y + bounds.height
-  );
+export function distanceToBounds(bounds: Bounds, point: Point): number {
+  const dx = Math.max(bounds.x - point.x, 0, point.x - (bounds.x + bounds.width));
+  const dy = Math.max(bounds.y - point.y, 0, point.y - (bounds.y + bounds.height));
+  return Math.hypot(dx, dy);
 }
 
 export function getIntersectionArea(a: Bounds, b: Bounds): number {

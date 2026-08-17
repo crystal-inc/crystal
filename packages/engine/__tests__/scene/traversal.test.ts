@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
-import { hitTest } from '../../src/scene/traversal';
+import { hitTest, nodeHitDistance } from '../../src/scene/traversal';
 import { createNode } from '../../src/nodes/factory';
 import { setIdGenerator, uniformValue } from '@repo/shared';
 import { getNodeVisualBounds } from '../../src/geometry/bounds';
@@ -394,23 +394,101 @@ describe('hitTest — the shape, not the box around it', () => {
     expect(hitTest(g, { x: 2, y: 2 }, worldBox(g))).toBe(behind.id);
   });
 
-  it('keeps the caller’s widened box as a grab affordance OUTSIDE the shape', () => {
+});
+
+describe('hitTest — the allowance follows the shape', () => {
+  function worldBox(g: ReturnType<typeof createStandaloneSceneGraph>) {
+    return (id: string): Bounds => getNodeVisualBounds(g, id);
+  }
+
+  it('forgives a near miss along a turned element’s own drawn edge', () => {
     const g = createStandaloneSceneGraph();
     const turned = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 45 },
     });
     g.addNode(turned);
 
-    const widened = (id: string): Bounds => {
-      const b = getNodeVisualBounds(g, id);
-      return { x: b.x - 60, y: b.y - 60, width: b.width + 120, height: b.height + 120 };
+    // The diamond's upper-left edge lies on x + y = 100 − 50·√2; stepping along
+    // the diagonal moves a point off it by cos45 of the step.
+    const edge = 100 - 50 * Math.SQRT2;
+    const at = (away: number) => {
+      const c = edge / 2 - away * Math.SQRT1_2;
+      return { x: c, y: c };
     };
-    // Clear of the turned square's own reach (which stops at y ≈ -20.7), and
-    // still granted, because the caller widened the box that far and the pick
-    // padding is not this change's to remove.
-    expect(hitTest(g, { x: 50, y: -50 }, widened)).toBe(turned.id);
-    // But INSIDE the shape's own reach the shape decides, however wide the box.
-    expect(hitTest(g, { x: 5, y: 5 }, widened)).toBeNull();
+    expect(hitTest(g, at(4), worldBox(g), 0, undefined, undefined, 5)).toBe(turned.id);
+    expect(hitTest(g, at(6), worldBox(g), 0, undefined, undefined, 5)).toBeNull();
+    // And the empty corner of its bounding box stays empty: the allowance is a
+    // distance to the shape, so a box the shape does not fill grants nothing.
+    expect(hitTest(g, { x: 5, y: 5 }, worldBox(g), 0, undefined, undefined, 5)).toBeNull();
+  });
+
+  it('gives a node with no contour the same distance around its box', () => {
+    const g = createStandaloneSceneGraph();
+    const text = createNode('text', {
+      transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+    });
+    g.addNode(text);
+
+    const tol = 6;
+    expect(hitTest(g, { x: 104, y: 20 }, worldBox(g), 0, undefined, undefined, tol)).toBe(text.id);
+    expect(hitTest(g, { x: 108, y: 20 }, worldBox(g), 0, undefined, undefined, tol)).toBeNull();
+    // Off the corner it is the straight line, not the larger axis: 5 and 5 away
+    // on the two axes is 7.07 away, which is past a reach of 6 — even though
+    // each axis alone is within it.
+    expect(hitTest(g, { x: 105, y: 45 }, worldBox(g), 0, undefined, undefined, tol)).toBeNull();
+    expect(hitTest(g, { x: 104, y: 44 }, worldBox(g), 0, undefined, undefined, tol)).toBe(text.id);
+  });
+
+  it('leaves a slice’s band to its own tolerance', () => {
+    const g = createStandaloneSceneGraph();
+    const slice = createNode('slice', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    g.addNode(slice);
+
+    // Two units outside the outline, with a 6-unit slice band: hit either way.
+    expect(hitTest(g, { x: 50, y: -2 }, worldBox(g), 6, undefined, undefined, 0)).toBe(slice.id);
+    // Nine units outside it: past the slice's own band, and a grab allowance of
+    // twenty does not stretch it.
+    expect(hitTest(g, { x: 50, y: -9 }, worldBox(g), 6, undefined, undefined, 20)).toBeNull();
+    // Nor does it make the interior grabbable.
+    expect(hitTest(g, { x: 50, y: 50 }, worldBox(g), 6, undefined, undefined, 20)).toBeNull();
+  });
+});
+
+describe('nodeHitDistance — one statement of what a node offers a pointer', () => {
+  function worldBox(g: ReturnType<typeof createStandaloneSceneGraph>) {
+    return (id: string): Bounds => getNodeVisualBounds(g, id);
+  }
+
+  it('is the distance to the shape, and hitTest is that distance against its reach', () => {
+    const g = createStandaloneSceneGraph();
+    const turned = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 45 },
+    });
+    g.addNode(turned);
+
+    const corner = { x: 5, y: 5 };
+    const measured = nodeHitDistance(g, turned.id, corner, worldBox(g));
+    expect(measured).toBeCloseTo((100 - 50 * Math.SQRT2 - 10) / Math.SQRT2, 6);
+    // The two agree at the boundary, which is what lets a caller ORDER
+    // candidates by this number and trust the probe that follows.
+    expect(hitTest(g, corner, worldBox(g), 0, undefined, undefined, measured)).toBe(turned.id);
+    expect(
+      hitTest(g, corner, worldBox(g), 0, undefined, undefined, measured * 0.99),
+    ).toBeNull();
+  });
+
+  it('says a slice is grabbable at no reach at all unless it already is', () => {
+    const g = createStandaloneSceneGraph();
+    const slice = createNode('slice', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    g.addNode(slice);
+
+    expect(nodeHitDistance(g, slice.id, { x: 50, y: -2 }, worldBox(g), 6)).toBe(0);
+    expect(nodeHitDistance(g, slice.id, { x: 50, y: -9 }, worldBox(g), 6)).toBe(Infinity);
+    expect(nodeHitDistance(g, slice.id, { x: 50, y: 50 }, worldBox(g), 6)).toBe(Infinity);
   });
 });
 
