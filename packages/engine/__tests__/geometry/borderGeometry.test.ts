@@ -8,6 +8,7 @@ import {
   type PerCornerEllipse,
 } from '../../src/geometry/borderGeometry';
 import { contourCornerRadii } from '../../src/geometry/cornerKernel';
+import { cornerReaches } from './_borderReadback';
 import type { SubPath } from '../../src/nodes/types';
 import { rectToSubPath } from '../../src/paths/conversion';
 
@@ -345,7 +346,7 @@ describe('roundedRectContour edge budget', () => {
         insets: zeroInsets,
       });
       expect(sub.vertices).toHaveLength(8);
-      const got = innerCornerRadii(sub, 0, 0, width, height);
+      const got = cornerReaches(sub, 0, 0, width, height);
       expect(got).toEqual({
         topLeft: { ...radii.topLeft },
         topRight: { ...radii.topRight },
@@ -356,6 +357,10 @@ describe('roundedRectContour edge budget', () => {
   });
 
   it('a negative or non-finite reach reads as sharp, as the kernel reads it', () => {
+    // `Infinity` reads as 0 rather than saturating to the edge — a deliberate
+    // change of contract, and the reading the kernel already applies to a
+    // node's own radius, so an unmeasurable request leaves the fill and the
+    // border with the same sharp corner instead of two different ones.
     const sub = roundedRectContour({
       width: 100,
       height: 100,
@@ -363,10 +368,14 @@ describe('roundedRectContour edge budget', () => {
         topLeft: { rx: Number.NaN, ry: -5 },
         topRight: corner(10),
         bottomRight: corner(10),
-        bottomLeft: corner(10),
+        bottomLeft: { rx: Number.POSITIVE_INFINITY, ry: Number.POSITIVE_INFINITY },
       },
       insets: zeroInsets,
     });
+
+    const sharpBottomLeft = sub.vertices[sub.vertices.length - 1]!;
+    expect(sharpBottomLeft.vertexType).toBe('straight');
+    expect([sharpBottomLeft.x, sharpBottomLeft.y]).toEqual([0, 100]);
 
     expect(sub.vertices[0]!.vertexType).toBe('straight');
     expect(sub.vertices[0]!.x).toBe(0);
@@ -399,22 +408,6 @@ function boundsOf(sub: SubPath): BBox {
     maxX: Math.max(...xs),
     minY: Math.min(...ys),
     maxY: Math.max(...ys),
-  };
-}
-
-/**
- * Read back the per-corner (rx, ry) of a fully-rounded (8-vertex) inner contour
- * whose working rect is `[L..R]×[T..B]`. Clockwise from top-left, each corner
- * emits two edge-tangent vertices, so the radii fall straight out of the
- * tangent-point offsets from the corner.
- */
-function innerCornerRadii(inner: SubPath, L: number, T: number, R: number, B: number) {
-  const v = inner.vertices;
-  return {
-    topLeft: { rx: v[1]!.x - L, ry: v[0]!.y - T },
-    topRight: { rx: R - v[2]!.x, ry: v[3]!.y - T },
-    bottomRight: { rx: R - v[5]!.x, ry: B - v[4]!.y },
-    bottomLeft: { rx: v[6]!.x - L, ry: B - v[7]!.y },
   };
 }
 
@@ -512,7 +505,7 @@ describe('borderRegion', () => {
     // All four corners keep a non-zero rx OR ry, so 8 tangent vertices.
     expect(inner!.vertices).toHaveLength(8);
 
-    const got = innerCornerRadii(inner!, L, T, R, B);
+    const got = cornerReaches(inner!, L, T, R, B);
     // tl: rx = 8 - left(6) = 2 ; ry = 8 - top(10) = -2 → 0
     expect(got.topLeft.rx).toBeCloseTo(2);
     expect(got.topLeft.ry).toBeCloseTo(0);
@@ -590,6 +583,64 @@ describe('borderRegion', () => {
     // silhouette: the same circle, not an ellipse reaching 200 across the top.
     expect(outer!.vertices[0]!.y).toBe(fillTopLeft); // ry down the left edge
     expect(outer!.vertices[1]!.x).toBe(fillTopLeft); // rx along the top edge
+  });
+
+  it('grows and shrinks the DRAWN corner, on every alignment', () => {
+    // The same 300 × 100 box whose round corner the short edge cuts to 100.
+    // Whatever the alignment does to the ring, it does it to THAT corner: the
+    // outer reach is the drawn radius plus that side's outward portion and the
+    // inner reach is it minus the inward portion. Reading the corner off the
+    // raw 200 would put every one of these 100 out.
+    const box = { width: 300, height: 100 };
+    const [drawn] = fillRadii(box.width, box.height, [200, 0, 0, 0]);
+    expect(drawn).toBe(100);
+
+    const weight = perSideValue({ top: 10, right: 4, bottom: 6, left: 8 });
+    const radii = { topLeft: 200, topRight: 0, bottomRight: 0, bottomLeft: 0 };
+
+    // outside: the whole width grows the outer ring; the inner sits on the box.
+    const [outsideOuter, outsideInner] = borderRegion(box, radii, weight, 'outside');
+    expect(cornerReaches(outsideOuter!, -8, -10, 300 + 4, 100 + 6).topLeft).toEqual({
+      rx: drawn! + 8, // left width
+      ry: drawn! + 10, // top width
+    });
+    expect(cornerReaches(outsideInner!, 0, 0, 300, 100).topLeft).toEqual({
+      rx: drawn,
+      ry: drawn,
+    });
+
+    // centre: half out, half in — an elliptical corner on both rings, because
+    // the per-side widths differ between the two axes.
+    const [centreOuter, centreInner] = borderRegion(box, radii, weight, 'center');
+    expect(cornerReaches(centreOuter!, -4, -5, 302, 103).topLeft).toEqual({
+      rx: drawn! + 4,
+      ry: drawn! + 5,
+    });
+
+    // The inner ring's own edge can be the tighter of the two, and then the
+    // per-axis budget is what holds the corner inside it. This corner already
+    // filled the box's 100-tall left edge, and shrinking a corner that asks
+    // nothing cannot go below 0 — so the bottom-left's 3 units of inset buy no
+    // headroom, and 95 does not fit the 92-tall inner ring. It takes all 92.
+    expect(cornerReaches(centreInner!, 4, 5, 298, 97).topLeft).toEqual({
+      rx: drawn! - 4, // 96, and the 292-wide inner top edge has room
+      ry: 92, // the whole inner left edge, short of the 95 it asked
+    });
+  });
+
+  it('a box with no width has no corners to trace, as its fill has none', () => {
+    // A collapsed rect is a line: the kernel gives it no corner, so an outward
+    // stroke miters rather than rounding its own reach into a corner the shape
+    // does not have.
+    const [outer] = borderRegion(
+      { width: 0, height: 100 },
+      { topLeft: 20, topRight: 20, bottomRight: 20, bottomLeft: 20 },
+      uniformValue(10),
+      'outside',
+    );
+
+    expect(outer!.vertices).toHaveLength(4);
+    expect(outer!.vertices.every((v) => v.vertexType === 'straight')).toBe(true);
   });
 
   it('all sides zero ⇒ [] (the stroke paints nothing)', () => {

@@ -295,13 +295,15 @@ export function roundedCornerVertices(spec: CornerSpec): PathVertex[] | null {
  * call: computed that way the two portions add up to the edge exactly however
  * the division rounds, which is what stops two corners overlapping by an ulp.
  *
- * This is the single statement of the rule, and it is exported because it has a
- * second reader. `allocateContourEdges` applies it around a whole ring, where a
- * corner has one radius and is bounded by the smaller of its two shares.
- * `roundedRectContour` applies it once per AXIS on the working rectangle, where
- * a corner is an ellipse spending its horizontal reach on its horizontal edge
- * and its vertical reach on its vertical one. Restating it there instead would
- * be a third policy, and a border would leave the edge its own fill traces.
+ * This is the single statement of the rule, and it is exported from the module
+ * (though not from the package's barrel, having no reader outside the engine)
+ * because it has a second reader. `allocateContourEdges` applies it around a
+ * whole ring, where a corner has one radius and is bounded by the smaller of
+ * its two shares. `roundedRectContour` applies it once per AXIS on the working
+ * rectangle, where a corner is an ellipse spending its horizontal reach on its
+ * horizontal edge and its vertical reach on its vertical one. Restating it
+ * there instead would be a third policy, and a border would leave the edge its
+ * own fill traces.
  *
  * `near` and `far` must be finite and non-negative — what a corner asks for,
  * after the reading that turns a negative or non-finite request into `0`.
