@@ -150,10 +150,10 @@ describe('rewriteRefsInTokenValue', () => {
     });
   });
 
-  describe('composite boxShadow token — array of parts', () => {
+  describe('composite shadow token — array of parts', () => {
     it('rewrites color reference in each shadow entry', () => {
       const value: TokenValue = {
-        type: 'boxShadow',
+        type: 'shadow',
         parts: [
           { type: 'dropShadow', color: '{shadow.color}', x: '0', y: '4px', blur: '8px', spread: '0' },
           { type: 'dropShadow', color: '{shadow.color}', x: '0', y: '2px', blur: '4px', spread: '0' },
@@ -161,7 +161,7 @@ describe('rewriteRefsInTokenValue', () => {
       };
       const result = rewriteRefsInTokenValue(value, 'shadow.color', 'shadow.dark');
       expect(result).toEqual({
-        type: 'boxShadow',
+        type: 'shadow',
         parts: [
           { type: 'dropShadow', color: '{shadow.dark}', x: '0', y: '4px', blur: '8px', spread: '0' },
           { type: 'dropShadow', color: '{shadow.dark}', x: '0', y: '2px', blur: '4px', spread: '0' },
@@ -169,9 +169,9 @@ describe('rewriteRefsInTokenValue', () => {
       });
     });
 
-    it('returns same reference when nothing matches in boxShadow parts', () => {
+    it('returns same reference when nothing matches in shadow parts', () => {
       const value: TokenValue = {
-        type: 'boxShadow',
+        type: 'shadow',
         parts: [
           { type: 'dropShadow', color: '#000000', x: '0', y: '4px', blur: '8px', spread: '0' },
         ],
@@ -184,12 +184,12 @@ describe('rewriteRefsInTokenValue', () => {
   describe('border token — parts', () => {
     it('rewrites color reference in border parts', () => {
       const value: TokenValue = {
-        type: 'border',
+        type: 'stroke',
         parts: { color: '{border.color}', width: '1px', style: 'solid' },
       };
       const result = rewriteRefsInTokenValue(value, 'border.color', 'border.dark');
       expect(result).toEqual({
-        type: 'border',
+        type: 'stroke',
         parts: { color: '{border.dark}', width: '1px', style: 'solid' },
       });
     });

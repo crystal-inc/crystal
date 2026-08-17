@@ -29,7 +29,7 @@ const stroke = (width: number): Stroke => ({
  * so `ensureCollectionReferenceId`'s first-unstamped fallback would repeatedly
  * pick item 0. `itemIndex` pins each stamp to its exact item.
  */
-describe('borderWidth fan-out over unstamped strokes (itemIndex)', () => {
+describe('strokeWidth fan-out over unstamped strokes (itemIndex)', () => {
   it('binds EACH of two unstamped strokes distinctly — no dangling entry', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 } });
@@ -37,7 +37,7 @@ describe('borderWidth fan-out over unstamped strokes (itemIndex)', () => {
     graph.addNode(node);
     const id = node.id;
 
-    const targets = defaultTargetsForToken(graph.getNode(id)!, 'borderWidth');
+    const targets = defaultTargetsForToken(graph.getNode(id)!, 'strokeWidth');
     expect(targets).toHaveLength(2);
     expect(targets.map((t) => (t.kind === 'stroke' ? t.itemIndex : undefined))).toEqual([0, 1]);
 

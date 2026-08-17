@@ -24,7 +24,7 @@ const FONT_WEIGHT_KEYWORDS: Record<string, number> = {
 
 const DIMENSION_TYPES = new Set<TokenType>([
   'dimension', 'sizing', 'spacing',
-  'borderRadius', 'borderWidth',
+  'borderRadius', 'strokeWidth',
   'fontSize', 'lineHeight', 'letterSpacing',
   'paragraphSpacing', 'paragraphIndent',
   'opacity', 'number',

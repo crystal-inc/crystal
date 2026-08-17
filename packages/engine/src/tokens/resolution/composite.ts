@@ -3,12 +3,12 @@ import type {
   CompositeTokenType,
   ResolvedValue,
   ResolvedTypographyValue,
-  ResolvedBoxShadowValue,
-  ResolvedBorderValue,
+  ResolvedShadowValue,
+  ResolvedStrokeValue,
   TokenValue,
   TypographyParts,
-  BorderParts,
-  BoxShadowPart,
+  StrokeParts,
+  ShadowPart,
 } from '../types';
 import type { RGBA } from '@repo/paint';
 import type { EvalContext } from '../source/evalSource';
@@ -29,7 +29,7 @@ import {
 } from './types';
 
 /**
- * Resolve a composite token (typography/border/boxShadow) against a context.
+ * Resolve a composite token (typography/border/shadow) against a context.
  *
  * Two shapes:
  * 1. `{ source: "{path}" }` — the whole composite is a reference. Resolve the
@@ -111,10 +111,10 @@ function resolveCompositeTokenValueInternal(
   switch (type) {
     case 'typography':
       return resolveTypographyParts(parts as TypographyParts, ctx);
-    case 'boxShadow':
-      return resolveBoxShadowParts(parts as BoxShadowPart | BoxShadowPart[], ctx);
-    case 'border':
-      return resolveBorderParts(parts as BorderParts, ctx);
+    case 'shadow':
+      return resolveShadowParts(parts as ShadowPart | ShadowPart[], ctx);
+    case 'stroke':
+      return resolveStrokeParts(parts as StrokeParts, ctx);
   }
 }
 
@@ -223,10 +223,10 @@ function resolveTypographyParts(
   return { kind: 'Resolved', value: result };
 }
 
-function resolveSingleBoxShadowPart(
-  part: BoxShadowPart,
+function resolveSingleShadowPart(
+  part: ShadowPart,
   ctx: EvalContext,
-): ResolutionResult<ResolvedBoxShadowValue> {
+): ResolutionResult<ResolvedShadowValue> {
   const x = resolvePartAsNumber(part.x, 'dimension', ctx);
   const y = resolvePartAsNumber(part.y, 'dimension', ctx);
   const blur = resolvePartAsNumber(part.blur, 'dimension', ctx);
@@ -252,28 +252,28 @@ function resolveSingleBoxShadowPart(
   };
 }
 
-function resolveBoxShadowParts(
-  parts: BoxShadowPart | BoxShadowPart[],
+function resolveShadowParts(
+  parts: ShadowPart | ShadowPart[],
   ctx: EvalContext,
-): ResolutionResult<ResolvedBoxShadowValue | ResolvedBoxShadowValue[]> {
+): ResolutionResult<ResolvedShadowValue | ResolvedShadowValue[]> {
   if (isMultiShadow(parts)) {
-    const results: ResolvedBoxShadowValue[] = [];
+    const results: ResolvedShadowValue[] = [];
     for (const part of parts) {
-      const resolved = resolveSingleBoxShadowPart(part, ctx);
+      const resolved = resolveSingleShadowPart(part, ctx);
       if (resolved.kind !== 'Resolved') return resolved;
       results.push(resolved.value);
     }
     return { kind: 'Resolved', value: results };
   }
-  return resolveSingleBoxShadowPart(parts, ctx);
+  return resolveSingleShadowPart(parts, ctx);
 }
 
-function resolveBorderParts(
-  parts: BorderParts,
+function resolveStrokeParts(
+  parts: StrokeParts,
   ctx: EvalContext,
-): ResolutionResult<ResolvedBorderValue> {
+): ResolutionResult<ResolvedStrokeValue> {
   const color = resolvePartAsColor(parts.color, ctx);
-  const width = resolvePartAsNumber(parts.width, 'borderWidth', ctx);
+  const width = resolvePartAsNumber(parts.width, 'strokeWidth', ctx);
 
   if (color.kind !== 'Resolved') return color;
   if (width.kind !== 'Resolved') return width;

@@ -199,7 +199,7 @@ export function validateTokenValue(
     };
   }
 
-  if (type === 'typography' || type === 'boxShadow' || type === 'border') {
+  if (type === 'typography' || type === 'shadow' || type === 'stroke') {
     const withSource = typeof Reflect.get(value, 'source') === 'string';
     const withParts = Reflect.get(value, 'parts') !== undefined;
     if (withSource && withParts) {

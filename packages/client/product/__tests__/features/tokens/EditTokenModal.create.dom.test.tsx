@@ -136,7 +136,7 @@ describe('EditTokenModal — create-flow type picker', () => {
   it('offers no scope selection at all', async () => {
     const { user, doc } = await openCreateModal();
 
-    await chooseType(user, 'Border width');
+    await chooseType(user, 'Stroke width');
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).queryByText('Scoping')).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Stroke' })).toBeNull();

@@ -3,7 +3,7 @@
  * apply should fan out to — matches Tokens Studio's default behaviour.
  *
  *   sizing       → [width, height]              (fan-out: both axes)
- *   borderWidth  → every stroke's width         (fan-out: all sides)
+ *   strokeWidth  → every stroke's width         (fan-out: all sides)
  *   borderRadius → [cornerRadius.all]           (single — writes 4 corners internally)
  *   color        → [first fill]                 (single — TS default: "fill")
  *   spacing      → [gap]                        (single — TS default: "gap")
@@ -39,7 +39,7 @@ describe('defaultTargetsForToken', () => {
     expect(targets).toEqual([{ kind: 'cornerRadius', field: 'all' }]);
   });
 
-  it('borderWidth fans out to every stroke', () => {
+  it('strokeWidth fans out to every stroke', () => {
     const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
     rect.components.strokes = {
       strokes: [
@@ -47,7 +47,7 @@ describe('defaultTargetsForToken', () => {
         { ...STROKE, referenceId: 'stroke-B' },
       ],
     };
-    const targets = defaultTargetsForToken(rect, 'borderWidth');
+    const targets = defaultTargetsForToken(rect, 'strokeWidth');
     expect(targets).toEqual([
       { kind: 'stroke', strokeKey: 'stroke-A', field: 'width', itemIndex: 0 },
       { kind: 'stroke', strokeKey: 'stroke-B', field: 'width', itemIndex: 1 },

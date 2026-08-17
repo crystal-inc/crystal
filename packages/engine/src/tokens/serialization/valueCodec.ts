@@ -4,8 +4,8 @@ import {
   type CompositeTokenType,
   type TokenValue,
   type TypographyParts,
-  type BoxShadowPart,
-  type BorderParts,
+  type ShadowPart,
+  type StrokeParts,
   type ColorSpace,
   type ColorModifier,
 } from '../types';
@@ -20,7 +20,7 @@ import { asPureReference } from '../source/references';
 // serializer operates on the canonical internal names.
 //
 // W3C DTCG calls the shadow type `shadow` while some DTCG dialects use
-// `boxShadow`; we emit `boxShadow` for ecosystem compatibility. Reading a
+// `shadow`; we emit `shadow` for ecosystem compatibility. Reading a
 // foreign `$type` back is the canonical standard codec's job, not this
 // module's — there is no reverse map here.
 
@@ -108,7 +108,7 @@ function isNumericType(type: TokenType): boolean {
     type === 'sizing' ||
     type === 'spacing' ||
     type === 'borderRadius' ||
-    type === 'borderWidth'
+    type === 'strokeWidth'
   );
 }
 
@@ -118,25 +118,25 @@ function isNumericType(type: TokenType): boolean {
 function serializeCompositeParts(parts: unknown, type: CompositeTokenType): unknown {
   if (!parts || typeof parts !== 'object') return parts;
 
-  if (type === 'boxShadow') {
+  if (type === 'shadow') {
     if (Array.isArray(parts)) {
-      return (parts as BoxShadowPart[]).map(serializeSingleBoxShadowPart);
+      return (parts as ShadowPart[]).map(serializeSingleShadowPart);
     }
-    return serializeSingleBoxShadowPart(parts as BoxShadowPart);
+    return serializeSingleShadowPart(parts as ShadowPart);
   }
 
   if (type === 'typography') {
     return serializeTypographyParts(parts as TypographyParts);
   }
 
-  if (type === 'border') {
-    return serializeBorderParts(parts as BorderParts);
+  if (type === 'stroke') {
+    return serializeStrokeParts(parts as StrokeParts);
   }
 
   return parts;
 }
 
-function serializeSingleBoxShadowPart(part: BoxShadowPart): Record<string, unknown> {
+function serializeSingleShadowPart(part: ShadowPart): Record<string, unknown> {
   const out: Record<string, unknown> = { type: part.type };
   out.color = serializeColorSource(part.color);
   out.x = serializeDimensionSource(part.x);
@@ -164,7 +164,7 @@ function serializeTypographyParts(parts: TypographyParts): Record<string, unknow
   return out;
 }
 
-function serializeBorderParts(parts: BorderParts): Record<string, unknown> {
+function serializeStrokeParts(parts: StrokeParts): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (parts.color !== undefined) out.color = serializeColorSource(parts.color);
   if (parts.width !== undefined) out.width = serializeDimensionSource(parts.width);
@@ -233,15 +233,15 @@ function parseCompositeTokenValue(
     return { type: 'typography', parts } as TokenValue;
   }
 
-  if (type === 'boxShadow') {
-    const parts = parseBoxShadowParts(value);
-    return { type: 'boxShadow', parts } as TokenValue;
+  if (type === 'shadow') {
+    const parts = parseShadowParts(value);
+    return { type: 'shadow', parts } as TokenValue;
   }
 
-  if (type === 'border') {
+  if (type === 'stroke') {
     const obj = asRecord(value);
-    const parts = parseBorderParts(obj);
-    return { type: 'border', parts } as TokenValue;
+    const parts = parseStrokeParts(obj);
+    return { type: 'stroke', parts } as TokenValue;
   }
 
   return { type, source: '' } as TokenValue;
@@ -265,7 +265,7 @@ function parseTypographyParts(obj: Record<string, unknown>): TypographyParts {
   return parts;
 }
 
-function parseSingleBoxShadowPart(obj: Record<string, unknown>): BoxShadowPart {
+function parseSingleShadowPart(obj: Record<string, unknown>): ShadowPart {
   const shadowType =
     typeof obj.type === 'string' && (obj.type === 'dropShadow' || obj.type === 'innerShadow')
       ? (obj.type as 'dropShadow' | 'innerShadow')
@@ -281,17 +281,17 @@ function parseSingleBoxShadowPart(obj: Record<string, unknown>): BoxShadowPart {
   };
 }
 
-function parseBoxShadowParts(value: unknown): BoxShadowPart | BoxShadowPart[] {
+function parseShadowParts(value: unknown): ShadowPart | ShadowPart[] {
   if (Array.isArray(value)) {
-    return value.map((item) => parseSingleBoxShadowPart(asRecord(item)));
+    return value.map((item) => parseSingleShadowPart(asRecord(item)));
   }
-  return parseSingleBoxShadowPart(asRecord(value));
+  return parseSingleShadowPart(asRecord(value));
 }
 
-function parseBorderParts(obj: Record<string, unknown>): BorderParts {
-  const parts: { -readonly [Key in keyof BorderParts]: BorderParts[Key] } = {};
+function parseStrokeParts(obj: Record<string, unknown>): StrokeParts {
+  const parts: { -readonly [Key in keyof StrokeParts]: StrokeParts[Key] } = {};
   if (obj.color !== undefined) parts.color = valueToSource(obj.color, 'color');
-  if (obj.width !== undefined) parts.width = valueToSource(obj.width, 'borderWidth');
+  if (obj.width !== undefined) parts.width = valueToSource(obj.width, 'strokeWidth');
   if (obj.style !== undefined) parts.style = valueToSource(obj.style, 'string');
   return parts;
 }

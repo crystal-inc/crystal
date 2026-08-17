@@ -5,7 +5,7 @@
 import fc from 'fast-check';
 import type {
   TokenValue,
-  BoxShadowPart,
+  ShadowPart,
   ColorModifier,
   ColorSpace,
 } from '../../../src/tokens/types';
@@ -54,7 +54,7 @@ export const arbColorModifier: fc.Arbitrary<ColorModifier> = fc.oneof(
   ),
 );
 
-const arbBoxShadowPart: fc.Arbitrary<BoxShadowPart> = fc
+const arbShadowPart: fc.Arbitrary<ShadowPart> = fc
   .tuple(
     fc.constantFrom<'dropShadow' | 'innerShadow'>('dropShadow', 'innerShadow'),
     arbSource,
@@ -91,10 +91,10 @@ export const arbTokenValue: fc.Arbitrary<TokenValue> = fc.oneof(
     color: fc.option(arbSource, { nil: undefined }),
     width: fc.option(arbSource, { nil: undefined }),
     style: fc.option(arbSource, { nil: undefined }),
-  }).map((parts): TokenValue => ({ type: 'border', parts })),
-  // Composite — boxShadow (single part or array)
-  arbBoxShadowPart.map((parts): TokenValue => ({ type: 'boxShadow', parts })),
-  fc.array(arbBoxShadowPart, { minLength: 1, maxLength: 4 }).map(
-    (parts): TokenValue => ({ type: 'boxShadow', parts }),
+  }).map((parts): TokenValue => ({ type: 'stroke', parts })),
+  // Composite — shadow (single part or array)
+  arbShadowPart.map((parts): TokenValue => ({ type: 'shadow', parts })),
+  fc.array(arbShadowPart, { minLength: 1, maxLength: 4 }).map(
+    (parts): TokenValue => ({ type: 'shadow', parts }),
   ),
 );

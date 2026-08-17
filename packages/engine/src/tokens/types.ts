@@ -37,7 +37,7 @@ export type AtomicTokenType =
   | 'sizing'
   | 'spacing'
   | 'borderRadius'
-  | 'borderWidth'
+  | 'strokeWidth'
   | 'fontSize'
   | 'lineHeight'
   | 'letterSpacing'
@@ -50,7 +50,7 @@ export type AtomicTokenType =
   | 'asset'
   | 'other';
 
-export type CompositeTokenType = 'typography' | 'boxShadow' | 'border';
+export type CompositeTokenType = 'typography' | 'shadow' | 'stroke';
 
 export type TokenType = AtomicTokenType | CompositeTokenType;
 
@@ -94,7 +94,7 @@ export interface ResolvedTypographyValue {
   textDecoration?: 'none' | 'underline' | 'strike' | 'underline-strike';
 }
 
-export interface ResolvedBoxShadowValue {
+export interface ResolvedShadowValue {
   x: number;
   y: number;
   blur: number;
@@ -103,7 +103,7 @@ export interface ResolvedBoxShadowValue {
   type: 'dropShadow' | 'innerShadow';
 }
 
-export interface ResolvedBorderValue {
+export interface ResolvedStrokeValue {
   color: RGBA;
   width: number;
   style: 'solid' | 'dashed' | 'dotted';
@@ -117,9 +117,9 @@ export type ResolvedValue =
   | string
   | string[]
   | ResolvedTypographyValue
-  | ResolvedBoxShadowValue
-  | ResolvedBoxShadowValue[]
-  | ResolvedBorderValue;
+  | ResolvedShadowValue
+  | ResolvedShadowValue[]
+  | ResolvedStrokeValue;
 
 // --- Token model (source-as-string AST) ---
 
@@ -174,13 +174,13 @@ export type TypographyParts = {
   readonly textDecoration?: string;
 };
 
-export type BorderParts = {
+export type StrokeParts = {
   readonly color?: string;
   readonly width?: string;
   readonly style?: string;
 };
 
-export type BoxShadowPart = {
+export type ShadowPart = {
   readonly type: 'innerShadow' | 'dropShadow';
   readonly color: string;
   readonly x: string;
@@ -192,10 +192,10 @@ export type BoxShadowPart = {
 
 export type PartsFor<T extends CompositeTokenType> = T extends 'typography'
   ? TypographyParts
-  : T extends 'border'
-    ? BorderParts
-    : T extends 'boxShadow'
-      ? BoxShadowPart | readonly BoxShadowPart[]
+  : T extends 'stroke'
+    ? StrokeParts
+    : T extends 'shadow'
+      ? ShadowPart | readonly ShadowPart[]
       : never;
 
 export type CompositeTokenValue<T extends CompositeTokenType> = {
@@ -211,7 +211,7 @@ export type TokenValue =
   | PrimitiveTokenValue<'sizing'>
   | PrimitiveTokenValue<'spacing'>
   | PrimitiveTokenValue<'borderRadius'>
-  | PrimitiveTokenValue<'borderWidth'>
+  | PrimitiveTokenValue<'strokeWidth'>
   | PrimitiveTokenValue<'fontSize'>
   | PrimitiveTokenValue<'lineHeight'>
   | PrimitiveTokenValue<'letterSpacing'>
@@ -228,8 +228,8 @@ export type TokenValue =
   | PrimitiveTokenValue<'asset'>
   | PrimitiveTokenValue<'other'>
   | CompositeTokenValue<'typography'>
-  | CompositeTokenValue<'border'>
-  | CompositeTokenValue<'boxShadow'>;
+  | CompositeTokenValue<'stroke'>
+  | CompositeTokenValue<'shadow'>;
 
 // --- Token ---
 

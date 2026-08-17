@@ -16,7 +16,7 @@ const EXPECTED_TYPES = [
   'sizing',
   'spacing',
   'borderRadius',
-  'borderWidth',
+  'strokeWidth',
   'fontSize',
   'lineHeight',
   'letterSpacing',
@@ -29,8 +29,8 @@ const EXPECTED_TYPES = [
   'asset',
   'other',
   'typography',
-  'boxShadow',
-  'border',
+  'shadow',
+  'stroke',
 ] as const satisfies readonly TokenType[];
 
 describe('TokenDomain', () => {

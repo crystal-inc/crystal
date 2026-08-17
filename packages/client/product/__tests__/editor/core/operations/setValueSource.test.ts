@@ -327,10 +327,10 @@ describe('setValueSource — stroke width (collection target)', () => {
   it('reference "{border.w}" → resolved px + entry (token binding not regressed)', async () => {
     const { doc, graph } = await setup();
     const node = await addRectWithStroke(doc, graph);
-    await addToken(doc, 'border', {
+    await addToken(doc, 'stroke', {
       name: 'border.w',
-      type: 'borderWidth',
-      value: { type: 'borderWidth', source: '3' } as Token['value'],
+      type: 'strokeWidth',
+      value: { type: 'strokeWidth', source: '3' } as Token['value'],
     });
 
     const res = await setValueSource({

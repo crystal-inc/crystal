@@ -1,4 +1,4 @@
-import type { TokenValue, BoxShadowPart } from './types';
+import type { TokenValue, ShadowPart } from './types';
 
 /**
  * True when the value carries a `source` string. Primitives always do;
@@ -10,7 +10,7 @@ export function hasSource<T extends TokenValue>(value: T): value is T & { source
 
 /**
  * True when the value carries inline `parts` (composites only — typography,
- * border, boxShadow). Composites with whole-source references return false.
+ * border, shadow). Composites with whole-source references return false.
  */
 export function hasParts<T extends TokenValue>(
   value: T,
@@ -19,11 +19,11 @@ export function hasParts<T extends TokenValue>(
 }
 
 /**
- * `boxShadow` parts may be a single shadow or an array of shadows. This
+ * `shadow` parts may be a single shadow or an array of shadows. This
  * narrows the array case so the single-vs-many branches stay readable.
  */
 export function isMultiShadow(
-  parts: BoxShadowPart | readonly BoxShadowPart[],
-): parts is readonly BoxShadowPart[] {
+  parts: ShadowPart | readonly ShadowPart[],
+): parts is readonly ShadowPart[] {
   return Array.isArray(parts);
 }

@@ -368,9 +368,9 @@ describe('applyToken — border (composite fanout to first stroke)', () => {
     await doc.atomic('add node', () => graph.addNode(node));
     await addToken(doc, 'borders', {
       name: 'border.thick',
-      type: 'border',
+      type: 'stroke',
       value: {
-        type: 'border',
+        type: 'stroke',
         parts: {
           color: '#ff0000ff',
           width: '4',
@@ -382,7 +382,7 @@ describe('applyToken — border (composite fanout to first stroke)', () => {
     expect(
       await applyComposite(doc, graph, node.id, {
         name: 'border.thick',
-        type: 'border',
+        type: 'stroke',
       }),
     ).toBe(true);
 
@@ -406,13 +406,13 @@ describe('applyToken — border (composite fanout to first stroke)', () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect');
     await doc.atomic('add node', () => graph.addNode(node));
-    expect(canApplyToken(node.id, { name: 'b', type: 'border' })).toBe(
+    expect(canApplyToken(node.id, { name: 'b', type: 'stroke' })).toBe(
       false,
     );
   });
 });
 
-describe('applyToken — boxShadow (composite fanout to first effect)', () => {
+describe('applyToken — shadow (composite fanout to first effect)', () => {
   it('binds 5 effect fields and writes resolved sub-values', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect', {
@@ -433,9 +433,9 @@ describe('applyToken — boxShadow (composite fanout to first effect)', () => {
     await doc.atomic('add node', () => graph.addNode(node));
     await addToken(doc, 'shadows', {
       name: 'sh.lg',
-      type: 'boxShadow',
+      type: 'shadow',
       value: {
-        type: 'boxShadow',
+        type: 'shadow',
         parts: {
           type: 'dropShadow',
           x: '2',
@@ -450,7 +450,7 @@ describe('applyToken — boxShadow (composite fanout to first effect)', () => {
     expect(
       await applyComposite(doc, graph, node.id, {
         name: 'sh.lg',
-        type: 'boxShadow',
+        type: 'shadow',
       }),
     ).toBe(true);
 

@@ -16,7 +16,7 @@ describe('subsumesTokenType', () => {
     },
   );
 
-  it.each(['color', 'boolean', 'string', 'typography', 'boxShadow', 'border'])(
+  it.each(['color', 'boolean', 'string', 'typography', 'shadow', 'stroke'])(
     'number does not subsume %s',
     (specific) => {
       expect(subsumesTokenType('number', specific)).toBe(false);

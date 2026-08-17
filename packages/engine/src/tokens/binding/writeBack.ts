@@ -379,7 +379,7 @@ export function writeResolvedValue(
 
     case 'borderSide': {
       // Per-side WIDTH writes the addressed edge of the FIRST stroke's weight
-      // (the "border"), preserving the other sides — a uniform weight expands to
+      // (the "stroke"), preserving the other sides — a uniform weight expands to
       // per-side first. The current weight is read LIVE from the CRDT (via
       // `getCollectionItem`), NOT the entry-time shadow, so multiple edge writes
       // in ONE transaction compose: a second edge sees the first edge's write

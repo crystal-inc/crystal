@@ -84,13 +84,13 @@ describe('buildApplyMenu', () => {
     });
   });
 
-  describe('flat (borderWidth standalone)', () => {
+  describe('flat (strokeWidth standalone)', () => {
     it('numbers stroke widths when more than one', () => {
       const targets: BindingTarget[] = [
         { kind: 'stroke', strokeKey: 'a', field: 'width' },
         { kind: 'stroke', strokeKey: 'b', field: 'width' },
       ];
-      const menu = buildApplyMenu('borderWidth', targets);
+      const menu = buildApplyMenu('strokeWidth', targets);
       expect(menu.map((n) => n.label)).toEqual([
         'Stroke 1 Width',
         'Stroke 2 Width',
@@ -170,7 +170,7 @@ describe('buildApplyMenu', () => {
     });
   });
 
-  describe('Border width', () => {
+  describe('Stroke width', () => {
     it('single stroke width collapses to a flat top-level item', () => {
       const w: BindingTarget = {
         kind: 'stroke',
@@ -178,7 +178,7 @@ describe('buildApplyMenu', () => {
         field: 'width',
       };
       const menu = buildApplyMenu('dimension', [w]);
-      const item = menu.find((n) => n.label === 'Border width');
+      const item = menu.find((n) => n.label === 'Stroke width');
       expect(item).toBeDefined();
       expect(item!.kind).toBe('item');
       expect((item as Extract<ApplyMenuNode, { kind: 'item' }>).target).toBe(w);
@@ -196,7 +196,7 @@ describe('buildApplyMenu', () => {
         field: 'width',
       };
       const menu = buildApplyMenu('dimension', [w1, w2]);
-      const sub = menu.find((n) => n.label === 'Border width');
+      const sub = menu.find((n) => n.label === 'Stroke width');
       expect(sub).toBeDefined();
       expect(sub!.kind).toBe('sub');
       const subNode = sub as Extract<ApplyMenuNode, { kind: 'sub' }>;

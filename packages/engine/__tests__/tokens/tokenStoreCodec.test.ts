@@ -120,9 +120,9 @@ describe('canonical TokenStore persistence', () => {
       setId: 'brand',
       path: 'effect.card.shadow',
       name: 'effect.card.shadow',
-      type: 'boxShadow',
+      type: 'shadow',
       value: {
-        type: 'boxShadow',
+        type: 'shadow',
         parts: [
           {
             type: 'dropShadow',

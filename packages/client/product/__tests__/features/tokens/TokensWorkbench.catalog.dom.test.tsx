@@ -28,7 +28,7 @@ afterEach(cleanup);
 const REGISTRY_LABELS = TOKEN_DOMAIN.types.map((summary) => summary.label);
 
 /** The composite fields the registry declares for one composite Token type. */
-function registryFields(type: 'typography' | 'boxShadow' | 'border') {
+function registryFields(type: 'typography' | 'shadow' | 'stroke') {
   const summary = TOKEN_DOMAIN.types.find((entry) => entry.type === type);
   if (summary?.value.kind !== 'composite') {
     throw new Error(`${type} must be a composite registry type`);
@@ -61,7 +61,7 @@ function fieldControl(scope: HTMLElement, field: TokenCompositeField) {
  * re-query it per field — and fails loudly if the registry no longer declares
  * the key a test names, rather than quietly finding nothing.
  */
-async function compositeFields(type: 'typography' | 'boxShadow' | 'border') {
+async function compositeFields(type: 'typography' | 'shadow' | 'stroke') {
   const fields = registryFields(type);
   const group = await valueGroup();
   return (key: string) => {
@@ -398,11 +398,11 @@ describe('advanced Token manager — composite value editors', () => {
     const { user } = await renderManager();
 
     await user.click(
-      screen.getByRole('button', { name: 'Add Box shadow token' }),
+      screen.getByRole('button', { name: 'Add Shadow token' }),
     );
-    const field = await compositeFields('boxShadow');
+    const field = await compositeFields('shadow');
 
-    const fields = registryFields('boxShadow');
+    const fields = registryFields('shadow');
     expect(fields.map((entry) => entry.key)).toContain('blendMode');
     for (const entry of fields) {
       expect(field(entry.key)).toBeTruthy();
@@ -447,10 +447,10 @@ describe('advanced Token manager — composite value editors', () => {
     const { user, doc } = await renderManager();
 
     await user.click(
-      screen.getByRole('button', { name: 'Add Box shadow token' }),
+      screen.getByRole('button', { name: 'Add Shadow token' }),
     );
     const dialog = await screen.findByRole('dialog');
-    const field = await compositeFields('boxShadow');
+    const field = await compositeFields('shadow');
 
     // The registry default is already translucent, so the control must SHOW the
     // alpha rather than present an opaque value the user cannot get back.
@@ -477,7 +477,7 @@ describe('advanced Token manager — composite value editors', () => {
     const { user, doc } = await renderManager();
 
     await user.click(
-      screen.getByRole('button', { name: 'Add Box shadow token' }),
+      screen.getByRole('button', { name: 'Add Shadow token' }),
     );
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByLabelText('Name'));

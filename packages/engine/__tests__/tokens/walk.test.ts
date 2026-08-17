@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { forEachSource, mapSources } from '../../src/tokens/walk';
-import type { TokenValue, BoxShadowPart } from '../../src/tokens/types';
+import type { TokenValue, ShadowPart } from '../../src/tokens/types';
 
 function collect(value: TokenValue): string[] {
   const out: string[] = [];
@@ -40,8 +40,8 @@ describe('forEachSource', () => {
     expect(collect(v)).toEqual(['Inter', '{spacing.base} * 2', '500']);
   });
 
-  it('visits boxShadow parts as a single object', () => {
-    const single: BoxShadowPart = {
+  it('visits shadow parts as a single object', () => {
+    const single: ShadowPart = {
       type: 'dropShadow',
       color: '#000',
       x: '0',
@@ -49,13 +49,13 @@ describe('forEachSource', () => {
       blur: '4px',
       spread: '0',
     };
-    const v: TokenValue = { type: 'boxShadow', parts: single };
+    const v: TokenValue = { type: 'shadow', parts: single };
     // Skips `type` discriminant; visits color, x, y, blur, spread
     expect(collect(v)).toEqual(['#000', '0', '2px', '4px', '0']);
   });
 
-  it('visits boxShadow parts as an array', () => {
-    const a: BoxShadowPart = {
+  it('visits shadow parts as an array', () => {
+    const a: ShadowPart = {
       type: 'dropShadow',
       color: '#000',
       x: '0',
@@ -63,7 +63,7 @@ describe('forEachSource', () => {
       blur: '4',
       spread: '0',
     };
-    const b: BoxShadowPart = {
+    const b: ShadowPart = {
       type: 'innerShadow',
       color: '#fff',
       x: '1',
@@ -71,7 +71,7 @@ describe('forEachSource', () => {
       blur: '2',
       spread: '0',
     };
-    const v: TokenValue = { type: 'boxShadow', parts: [a, b] };
+    const v: TokenValue = { type: 'shadow', parts: [a, b] };
     expect(collect(v)).toEqual([
       '#000', '0', '2', '4', '0',
       '#fff', '1', '1', '2', '0',
@@ -118,9 +118,9 @@ describe('mapSources', () => {
     });
   });
 
-  it('rewrites boxShadow array parts', () => {
+  it('rewrites shadow array parts', () => {
     const v: TokenValue = {
-      type: 'boxShadow',
+      type: 'shadow',
       parts: [
         { type: 'dropShadow', color: '{old.shadow}', x: '0', y: '2', blur: '4', spread: '0' },
         { type: 'innerShadow', color: '{old.shadow}', x: '1', y: '1', blur: '2', spread: '0' },
@@ -128,7 +128,7 @@ describe('mapSources', () => {
     };
     const out = mapSources(v, (s) => s.replace('old', 'new'));
     expect(out).toEqual({
-      type: 'boxShadow',
+      type: 'shadow',
       parts: [
         { type: 'dropShadow', color: '{new.shadow}', x: '0', y: '2', blur: '4', spread: '0' },
         { type: 'innerShadow', color: '{new.shadow}', x: '1', y: '1', blur: '2', spread: '0' },

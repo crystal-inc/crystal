@@ -140,7 +140,7 @@ describe('preparePropertySource composite plans', () => {
           [
             'border.card',
             {
-              type: 'border',
+              type: 'stroke',
               parts: { color: '#ff0000ff', width: '3px', style: 'solid' },
             },
           ],
@@ -203,7 +203,7 @@ describe('preparePropertySource composite plans', () => {
           [
             'shadow.card',
             {
-              type: 'boxShadow',
+              type: 'shadow',
               parts: [
                 {
                   type: 'innerShadow' as const,
@@ -306,7 +306,7 @@ describe('preparePropertySource composite plans', () => {
           [
             'border.invalid',
             {
-              type: 'border',
+              type: 'stroke',
               parts: { color: '{missing}', width: '2', style: 'dashed' },
             },
           ],

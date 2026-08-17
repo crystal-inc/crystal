@@ -744,9 +744,9 @@ describe('Sizing Property-source public lifecycle', () => {
       tokens: {
         'shadow.card': {
           name: 'shadow.card',
-          type: 'boxShadow',
+          type: 'shadow',
           value: {
-            type: 'boxShadow',
+            type: 'shadow',
             parts: [
               {
                 type: 'innerShadow',
@@ -801,7 +801,7 @@ describe('Sizing Property-source public lifecycle', () => {
     await act(async () => {
       result = await apply.result.current({
         name: 'shadow.card',
-        type: 'boxShadow',
+        type: 'shadow',
       });
     });
     expect(result!).toEqual({
@@ -829,7 +829,7 @@ describe('Sizing Property-source public lifecycle', () => {
     await act(async () => {
       result = await apply.result.current({
         name: 'shadow.card',
-        type: 'boxShadow',
+        type: 'shadow',
       });
     });
     expect(result!).toMatchObject({ applied: 1, toggledOff: true });

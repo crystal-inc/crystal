@@ -532,7 +532,7 @@ describe('Tokens panel — Token type catalog', () => {
     const headings = screen
       .getAllByRole('button', { expanded: true })
       .map((node) => node.textContent?.trim() ?? '');
-    // Exact match: "Border" and "Border radius" are two distinct registry
+    // Exact match: "Stroke" and "Stroke width" are two distinct registry
     // types, so a prefix match would collapse them.
     const seen = REGISTRY_LABELS.map((label) => headings.indexOf(label));
 

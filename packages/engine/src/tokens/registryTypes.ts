@@ -72,7 +72,7 @@ export interface TokenAtomicValueSchema {
   readonly kind: 'atomic';
   readonly resolvedKind: Exclude<
     TokenResolvedKind,
-    'typography' | 'boxShadow' | 'border'
+    'typography' | 'shadow' | 'stroke'
   >;
 }
 
@@ -85,7 +85,7 @@ export interface TokenCompositeField {
 
 export interface TokenCompositeValueSchema {
   readonly kind: 'composite';
-  readonly resolvedKind: 'typography' | 'boxShadow' | 'border';
+  readonly resolvedKind: 'typography' | 'shadow' | 'stroke';
   readonly cardinality: 'one' | 'one-or-many';
   readonly fields: readonly TokenCompositeField[];
 }

@@ -18,7 +18,7 @@ const PRIMITIVE_TYPES: readonly TokenType[] = [
   'sizing',
   'spacing',
   'borderRadius',
-  'borderWidth',
+  'strokeWidth',
   'fontSize',
   'lineHeight',
   'letterSpacing',
@@ -104,21 +104,21 @@ describe('persisted token decoder', () => {
         },
       },
     ],
-    ['border source', 'border', { type: 'border', source: '{border.base}' }],
+    ['border source', 'stroke', { type: 'stroke', source: '{border.base}' }],
     [
       'border parts',
-      'border',
+      'stroke',
       {
-        type: 'border',
+        type: 'stroke',
         parts: { color: '#fff', width: '1', style: 'solid' },
       },
     ],
-    ['boxShadow source', 'boxShadow', { type: 'boxShadow', source: '{shadow.base}' }],
+    ['shadow source', 'shadow', { type: 'shadow', source: '{shadow.base}' }],
     [
-      'boxShadow object parts',
-      'boxShadow',
+      'shadow object parts',
+      'shadow',
       {
-        type: 'boxShadow',
+        type: 'shadow',
         parts: {
           type: 'dropShadow',
           color: '#000',
@@ -130,10 +130,10 @@ describe('persisted token decoder', () => {
       },
     ],
     [
-      'boxShadow array parts',
-      'boxShadow',
+      'shadow array parts',
+      'shadow',
       {
-        type: 'boxShadow',
+        type: 'shadow',
         parts: [
           {
             type: 'innerShadow',
@@ -171,7 +171,7 @@ describe('persisted token decoder', () => {
     ['empty id', 'string', { type: 'string', source: 'x' }, { tokenId: '' }],
     ['non-string path', 'string', { type: 'string', source: 'x' }, { path: 1 }],
     ['unknown record field', 'string', { type: 'string', source: 'x' }, { unknown: true }],
-    ['null composite parts', 'boxShadow', { type: 'boxShadow', parts: null }, {}],
+    ['null composite parts', 'shadow', { type: 'shadow', parts: null }, {}],
     ['unknown value field', 'string', { type: 'string', source: 'x', extra: true }, {}],
     ['wrong primitive source', 'string', { type: 'string', source: 1 }, {}],
     [
@@ -215,9 +215,9 @@ describe('persisted token decoder', () => {
     ],
     [
       'invalid shadow part',
-      'boxShadow',
+      'shadow',
       {
-        type: 'boxShadow',
+        type: 'shadow',
         parts: {
           type: 'glow',
           color: '#000',
@@ -327,7 +327,7 @@ describe('persisted token decoder', () => {
     set.set('sys:id', 'set');
     set.set('sys:name', 'Set');
     const tokens = new Y.Map<Y.Map<unknown>>();
-    tokens.set('var_id', record('boxShadow', { type: 'boxShadow', parts: null }, false));
+    tokens.set('var_id', record('shadow', { type: 'shadow', parts: null }, false));
     set.set('tokens', tokens);
     doc.getMap<Y.Map<unknown>>('tokenSets').set('set', set);
 
