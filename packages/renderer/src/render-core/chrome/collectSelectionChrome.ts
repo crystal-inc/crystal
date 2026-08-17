@@ -158,14 +158,21 @@ export function collectSelectionChrome(
     }
   }
 
-  // Whether the selection is outlined at all belongs to the gesture, and it is
-  // read here rather than off a scope's affordances because the light outlines
-  // below never resolve one. Both readings come from `selectionOutlineVisible`,
-  // so the frame round the whole selection and the frames round its members
-  // cannot disagree.
+  // Whether the selection is outlined at all belongs to the gesture. It is read
+  // here rather than off a scope's affordances because the light outlines below
+  // never resolve one — they are per selected id, not per scope.
   //
-  // The drop-target highlight above deliberately sits OUTSIDE it: that box is
-  // not the selection, it is the destination, and a gesture that stops
+  // That leaves two readings of one rule, and they cannot disagree WHERE BOTH
+  // RUN: the per-scope reading below merges `capabilityVisibility` on top, but
+  // that is only ever non-undefined for a SOLE selected node, and the light
+  // outlines only run from two selected nodes upward. In the branch where both
+  // exist the inputs are the same object, so the definition being shared
+  // (`selectionOutlineVisible`, which `resolveSelectionAffordances` also answers
+  // from) is enough for the answers to be shared too. A selection cannot come
+  // out half drawn.
+  //
+  // The drop-target highlight above deliberately sits OUTSIDE the rule: that box
+  // is not the selection, it is the destination, and a gesture that stops
   // describing what it carries still has to say where it is putting it.
   const drawsOutlines = selectionOutlineVisible(gestureVisibility);
 

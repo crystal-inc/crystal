@@ -12,25 +12,48 @@ import type { TransformComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { GesturePresence } from '../src/core/PresenceProvider';
 
+/** One node's destination in a drag, in the world coordinates a drag speaks. */
+export interface DragHold {
+  readonly nodeId: string;
+  readonly x: number;
+  readonly y: number;
+}
+
 /**
- * A drag holding `nodeId` at world `(x, y)`. Every other transform field is the
- * node's committed one, which is what a translation leaves alone.
+ * A drag holding each of `holds` at its world `(x, y)`. Every other transform
+ * field is the node's committed one, which is what a translation leaves alone.
+ *
+ * One builder for one and for many, because the number of nodes a drag carries
+ * is not a different transport — and a suite that hand-rolled the many-node
+ * case would be the fourth chance to encode one the product does not publish.
  */
+export function dragPresenceMany(
+  graph: SceneGraphLike,
+  holds: readonly DragHold[],
+): GesturePresence {
+  const overrides = new Map<string, { transform: TransformComponent }>();
+  for (const { nodeId, x, y } of holds) {
+    const transform = graph.getNode(nodeId)?.components.transform;
+    overrides.set(nodeId, {
+      transform: { ...transform, x, y } as TransformComponent,
+    });
+  }
+  return {
+    gestureId: 'test-gesture',
+    kind: 'drag',
+    nodeIds: holds.map(({ nodeId }) => nodeId),
+    overrides,
+  };
+}
+
+/** A drag holding one node at world `(x, y)`. */
 export function dragPresence(
   graph: SceneGraphLike,
   nodeId: string,
   x: number,
   y: number,
 ): GesturePresence {
-  const transform = graph.getNode(nodeId)?.components.transform;
-  return {
-    gestureId: 'test-gesture',
-    kind: 'drag',
-    nodeIds: [nodeId],
-    overrides: new Map([
-      [nodeId, { transform: { ...transform, x, y } as TransformComponent }],
-    ]),
-  };
+  return dragPresenceMany(graph, [{ nodeId, x, y }]);
 }
 
 /**
