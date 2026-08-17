@@ -74,6 +74,20 @@ export function hitTestGrab(
     }),
   );
 
+  // Cache each candidate's effective box — resolving an instance's root is a
+  // graph walk, and the measurement below and every probe after it ask the same
+  // question of the same node. Memoizing also guarantees they get the same
+  // ANSWER: two walks that resolved independently could disagree, and the whole
+  // point of measuring first and probing after is that they cannot.
+  const boxById = new Map<string, EffectiveNodeBox | null>();
+  const boxOf =
+    effectiveBox === undefined
+      ? undefined
+      : (id: string): EffectiveNodeBox | null => {
+          if (!boxById.has(id)) boxById.set(id, effectiveBox(id));
+          return boxById.get(id) ?? null;
+        };
+
   // Probe at each candidate's distance, closest first, and take the first hit —
   // so the nearest GRABBABLE element wins and a nearer non-grabbable one is
   // skipped rather than blocking the grab. Cost is one hit-test walk per
@@ -88,7 +102,7 @@ export function hitTestGrab(
         sliceTolerance,
         selectedIds,
         pad,
-        effectiveBox,
+        boxOf,
       ),
     )
     .filter((reach) => reach <= pad)
@@ -105,7 +119,7 @@ export function hitTestGrab(
       selectedIds,
       candidateIds,
       reach,
-      effectiveBox,
+      boxOf,
     );
     if (hit !== null) return hit;
   }

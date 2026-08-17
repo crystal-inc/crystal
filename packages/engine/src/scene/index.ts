@@ -69,10 +69,12 @@ export {
   type EffectiveNodeBox,
 } from './traversal';
 export {
+  distanceToPlacedBox,
   nodeBoxDistance,
   nodeHitContour,
   nodeShapeDistance,
   onNodeOutlineBand,
+  type LocalBox,
   type NodeHitContour,
 } from './shapeHit';
 export { getVisibleContentBounds } from './contentBounds';

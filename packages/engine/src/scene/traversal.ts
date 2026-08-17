@@ -130,12 +130,17 @@ export function nodeHitDistance(
   // Whether the node has a contour AT ALL is likewise its own question, so a
   // node standing in for an instance cannot lend the instance a shape the
   // instance does not draw.
-  const box = effectiveBox?.(id) ?? { node, worldAffine };
+  //
+  // Asked only on the branches that use it. Resolving an instance's effective
+  // root is a graph walk of its own, and the great majority of candidates are
+  // ordinary shapes that answer from their contour and never reach a box.
+  const box = (): EffectiveNodeBox => effectiveBox?.(id) ?? { node, worldAffine };
 
   if (getHitTestConfig(node).outlineOnly && !fullHitIds?.has(id)) {
+    const { node: boxNode, worldAffine: boxAffine } = box();
     return onNodeOutlineBand(
-      box.node,
-      box.worldAffine,
+      boxNode,
+      boxAffine,
       worldPoint,
       sliceOutlineTolerance,
     )
@@ -145,7 +150,8 @@ export function nodeHitDistance(
 
   const shape = nodeShapeDistance(node, worldAffine, worldPoint, maxDistance);
   if (shape !== null) return shape;
-  const distance = nodeBoxDistance(box.node, box.worldAffine, worldPoint);
+  const { node: boxNode, worldAffine: boxAffine } = box();
+  const distance = nodeBoxDistance(boxNode, boxAffine, worldPoint);
   return distance > maxDistance ? Infinity : distance;
 }
 

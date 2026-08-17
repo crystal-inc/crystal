@@ -673,5 +673,31 @@ describe('hitTest — a block with no contour is taken where it is DRAWN', () =>
     expect(hitTest(g, { x: -9, y: 20 })).toBeNull();
     expect(hitTest(g, { x: 109, y: 20 })).toBeNull();
   });
+
+  it('does not hand the block its shadow, any more than a contour is handed one', () => {
+    // A stroke is part of the element; an effect is something the element casts.
+    // `nodeShapeDistance` has never credited effect padding around a contour, so
+    // the box rule does not credit it either — one rule, whatever the element.
+    const g = createStandaloneSceneGraph();
+    const text = createNode('text', {
+      transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+      effects: {
+        effects: [
+          {
+            type: 'dropShadow' as const,
+            visible: true,
+            radius: 20,
+            spread: 0,
+            offset: { x: 0, y: 0 },
+            color: { r: 0, g: 0, b: 0, a: 1 },
+          },
+        ],
+      },
+    });
+    g.addNode(text);
+
+    expect(hitTest(g, { x: 99, y: 39 })).toBe(text.id);
+    expect(hitTest(g, { x: 110, y: 20 })).toBeNull();
+  });
 });
 

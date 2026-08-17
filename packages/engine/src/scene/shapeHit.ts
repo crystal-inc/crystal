@@ -33,7 +33,8 @@ export interface NodeHitContour {
 
 /**
  * THE contour the hit test measures for a node — or `null` where the node draws
- * none of its own and every caller falls back to the box rule it already had.
+ * none of its own and every caller falls back to the BOX rule — which is the
+ * node's own `width × height` placed by its own affine, whoever is asking.
  *
  * This is the one gate. `nodeShapeDistance` answers "how far is the pointer
  * from this?" through it, and the hover outline draws exactly what it returns,
@@ -85,9 +86,10 @@ export function nodeHitContour(node: BaseNode): NodeHitContour | null {
  * "farther than the caller asked to look" (see `maxDistance`) as well as
  * "unreachable".
  *
- * `null` means the node draws no contour of its own and the caller must keep
- * whatever box rule it already had — see {@link nodeHitContour}, which owns
- * that judgement for this function and for the hover outline alike.
+ * `null` means the node draws no contour of its own and the caller must fall
+ * back to the box rule — {@link nodeBoxDistance}, for the hit test, and a
+ * rectangle mapped by the same affine, for the hover outline. See
+ * {@link nodeHitContour}, which owns that judgement for both alike.
  *
  * The point is carried into the node's own space through `worldAffine`, so a
  * rotated, skewed or mirrored node is measured exactly rather than against an
@@ -192,9 +194,30 @@ export function nodeBoxDistance(
   worldAffine: Affine2D,
   worldPoint: Point,
 ): number {
+  return distanceToPlacedBox(worldAffine, localHitBox(node), worldPoint);
+}
+
+/**
+ * How far a world point is from a rectangle given in the space `worldAffine`
+ * maps FROM — `0` anywhere inside it, edges included.
+ *
+ * The bare measurement under {@link nodeBoxDistance}, for a rectangle that
+ * belongs to no node and so has no stroke to credit: an ancestor's CLIP region
+ * is the one caller today. Kept as its own export rather than folded in,
+ * because "the region a node offers a pointer" and "the region an ancestor
+ * permits" are different questions that happen to share arithmetic — one is
+ * widened by what the node paints, the other never is.
+ *
+ * `Infinity` for a singular placement.
+ */
+export function distanceToPlacedBox(
+  worldAffine: Affine2D,
+  box: LocalBox,
+  worldPoint: Point,
+): number {
   const localPoint = toLocalPoint(worldAffine, worldPoint);
   if (localPoint === null) return Infinity;
-  return distanceToLocalBox(localPoint, localHitBox(node));
+  return distanceToLocalBox(localPoint, box);
 }
 
 /**
@@ -271,7 +294,7 @@ function toLocalPoint(worldAffine: Affine2D, worldPoint: Point): Point | null {
 }
 
 /** A local box, as `computeSubPathsBounds` reports one, widened or not. */
-interface LocalBox {
+export interface LocalBox {
   readonly minX: number;
   readonly minY: number;
   readonly maxX: number;

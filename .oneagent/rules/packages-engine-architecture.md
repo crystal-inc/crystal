@@ -71,8 +71,11 @@ src/
 │   ├── hierarchy.ts           — findFrameAtPoint, findDropTargetContainer, resolveDropPoint
 │   ├── shapeHit.ts            — nodeHitContour: THE contour a node draws, or null;
 │   │                              nodeShapeDistance: how far a world point is from
-│   │                              the shape a node DRAWS, not from its box
-│   └── traversal.ts           — hitTest, nodeHitDistance
+│   │                              the shape a node DRAWS, not from its box;
+│   │                              nodeBoxDistance / onNodeOutlineBand: the box rule
+│   │                              and a slice's band, in the node's OWN space;
+│   │                              distanceToPlacedBox: the bare measurement under both
+│   └── traversal.ts           — hitTest, nodeHitDistance, EffectiveNodeBox
 ├── variables/             — VariableStore + types + resolver + serialization
 │   ├── VariableStore.ts       — CRDT-backed variable store
 │   ├── keys.ts, shadow.ts     — Yjs key constants + POJO rebuild
@@ -1000,8 +1003,8 @@ band its visible strokes paint OUTSIDE that contour:
   where it does not.
 
 `nodeHitContour(node)` is the gate underneath: THE contour a node draws, in its
-own local space, or `null` where it draws none and the caller keeps the box rule
-it always had — TEXT selects from anywhere in its box including the gaps between
+own local space, or `null` where it draws none and the BOX rule takes over —
+TEXT selects from anywhere in its box including the gaps between
 letters, a GROUP is reached through its children, a SLICE keeps its outline-only
 rule, and an INSTANCE is answered by the layers resolved inside it rather than
 by its own frame. `nodeShapeDistance` measures through it, and the renderer's

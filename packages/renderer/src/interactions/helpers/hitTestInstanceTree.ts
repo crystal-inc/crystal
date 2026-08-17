@@ -1,18 +1,14 @@
-import {
-  invertAffine,
-  mapAffinePoint,
-  type Point,
-} from '@repo/engine/geometry';
+import type { Point } from '@repo/engine/geometry';
 import {
   getHitTestConfig,
   isInertContainer,
 } from '@repo/engine/nodes';
 import {
+  distanceToPlacedBox,
   nodeBoxDistance,
   nodeShapeDistance,
   onNodeOutlineBand,
   sceneTargetKey,
-  type ResolvedClipRegion,
   type ResolvedInstanceTree,
   type ResolvedSceneTarget,
   type SceneTarget,
@@ -20,40 +16,22 @@ import {
 } from '@repo/engine/scene';
 
 /**
- * Straight-line distance from the point to a clip region's rectangle, in that
- * region's own local space — `0` anywhere inside it.
+ * Whether the point survives every clip on the way down to this layer.
  *
- * This is the CLIP's rectangle and not a node's hit box: a clip is its bare
- * `width × height` with no stroke reach credited, which is why it does not go
- * through `nodeBoxDistance`. The clipping ancestor may not even be a target in
- * this tree.
+ * A clip is its bare `width × height` in its own local space, which is why it
+ * is measured with `distanceToPlacedBox` rather than with `nodeBoxDistance`: a
+ * clipping ancestor's own stroke does not widen the region it permits, and the
+ * ancestor may not even be a target in this tree.
  */
-function distanceToClipRegion(
-  worldAffine: ResolvedClipRegion['worldAffine'],
-  width: number,
-  height: number,
-  worldPoint: Point,
-): number {
-  try {
-    const local = mapAffinePoint(invertAffine(worldAffine), worldPoint);
-    const dx = Math.max(-local.x, 0, local.x - width);
-    const dy = Math.max(-local.y, 0, local.y - height);
-    return Math.hypot(dx, dy);
-  } catch {
-    return Infinity;
-  }
-}
-
 function survivesClips(
   target: ResolvedSceneTarget,
   worldPoint: Point,
 ): boolean {
   return target.clipChain.every(
     (clip) =>
-      distanceToClipRegion(
+      distanceToPlacedBox(
         clip.worldAffine,
-        clip.width,
-        clip.height,
+        { minX: 0, minY: 0, maxX: clip.width, maxY: clip.height },
         worldPoint,
       ) === 0,
   );
