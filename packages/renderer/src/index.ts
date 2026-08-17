@@ -130,6 +130,13 @@ export {
 export {
   createRenderCoreExportChannel,
   createStubExportChannel,
+  // A host that speaks its OWN transport (the detached native session has its
+  // own session-scoped Tauri commands) supplies an `ExportTransport` and builds
+  // the channel from it. Publishing the interface without this factory — and
+  // without `TransportOutcome`, which a ticket must resolve to — left the seam
+  // unusable from outside the package.
+  createExportChannel,
+  type TransportOutcome,
   NativeExportTransport,
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,

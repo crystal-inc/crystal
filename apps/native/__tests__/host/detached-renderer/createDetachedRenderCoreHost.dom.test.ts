@@ -1,9 +1,9 @@
 import type { SceneGraph } from '@repo/engine/scene';
 import { createExportReportBuilder, vectorOutcome } from '@repo/engine/export';
 import {
-  createAsyncRenderCoreExportChannel,
+  createExportChannel,
+  type ExportTransport,
   type FrozenSceneResourceSourceV1,
-  type RenderCoreAsyncExport,
   type SceneRasterizerRegisterResourcesInputV1,
   type SceneRasterizerViewportV1,
 } from '@repo/renderer';
@@ -157,7 +157,7 @@ function setup(options: SetupOptions = {}) {
       }),
     ),
   };
-  const nativeExports: RenderCoreAsyncExport[] = [];
+  const nativeExports: ExportTransport[] = [];
   let nextSession = 1;
   const fallback = async (command: string): Promise<unknown> => {
     switch (command) {
@@ -220,9 +220,9 @@ function setup(options: SetupOptions = {}) {
       serializers.push(serializer);
       return serializer;
     }),
-    createExportChannel: (host, resolveId) => {
-      nativeExports.push(host);
-      return createDetachedRenderCoreHostNativeExportChannel(host, resolveId);
+    createExportChannel: (transport, resolveId) => {
+      nativeExports.push(transport);
+      return createDetachedRenderCoreHostNativeExportChannel(transport, resolveId);
     },
     createPngComposer: () => {
       if (options.composerError) throw options.composerError;
@@ -243,10 +243,9 @@ function setup(options: SetupOptions = {}) {
   };
 }
 
-// Keep the production async-channel construction in the behavioral path while
-// still capturing its private native transport for the PDF-null assertion.
-const createDetachedRenderCoreHostNativeExportChannel =
-  createAsyncRenderCoreExportChannel;
+// Keep the production channel construction in the behavioral path while still
+// capturing the session's private transport for the PDF-refusal assertion.
+const createDetachedRenderCoreHostNativeExportChannel = createExportChannel;
 
 async function readySession(fakes = setup()) {
   const session = await fakes.factory.createSession(
@@ -827,9 +826,14 @@ describe('createDetachedRenderCoreHostNative', () => {
     const exportCount = exported.calls.filter(
       ([command]) => command === DETACHED_RENDERER_COMMANDS.exportNode,
     ).length;
+    // PDF is refused by the transport itself and never reaches IPC.
     await expect(
-      exported.nativeExports[0]!.exportNodePdf(11, true),
-    ).resolves.toBeNull();
+      exported.nativeExports[0]!.submit({
+        kind: 'pdf',
+        nodeId: 11,
+        contentsOnly: true,
+      }).result,
+    ).resolves.toMatchObject({ kind: 'failed' });
     expect(
       exported.calls.filter(
         ([command]) => command === DETACHED_RENDERER_COMMANDS.exportNode,
