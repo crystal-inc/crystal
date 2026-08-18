@@ -3,6 +3,7 @@ import type {
   ThemeGroup,
   ThemeGroupId,
   ThemeId,
+  ThemeDeleteResult,
   ThemeMutationResult,
   ThemeStoreFailure,
 } from '@repo/engine/tokens';
@@ -134,13 +135,22 @@ export function deleteTheme(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
   themeId: ThemeId,
-): ThemeMutationResult {
+): ThemeDeleteResult {
   if (!mutation.themes().getTheme(themeId)) {
     return themeFailure('MissingTheme', [themeId]);
   }
   const result = mutation.themes().deleteTheme(themeId);
   if (result.ok) {
-    removeNodeOverrides(doc, mutation, (_groupId, candidate) => candidate === themeId);
+    // Deleting the last Theme takes its Group too, and a node's override is
+    // keyed by GROUP — so an override naming that Group has to go in the same
+    // action, or it survives pointing at nothing.
+    const removedGroupId = result.removedGroupId;
+    removeNodeOverrides(
+      doc,
+      mutation,
+      (groupId, candidate) =>
+        candidate === themeId || groupId === removedGroupId,
+    );
     propagateAllValueSources(doc, mutation);
   }
   return result;

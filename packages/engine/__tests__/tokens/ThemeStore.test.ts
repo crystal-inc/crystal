@@ -268,6 +268,67 @@ describe('ThemeStore', () => {
     expect(tokens.getThemeGroup('density')?.themeIds).toEqual(['dark']);
     expect(themes.getTheme('dark')?.groupId).toBe('density');
     // The store is still mutable — the invariant holds, so nothing is wedged.
-    expect(themes.deleteTheme('dark')).toEqual({ ok: true });
+    // `dark` was the Group's only Theme, so the Group goes with it.
+    expect(themes.deleteTheme('dark')).toEqual({
+      ok: true,
+      removedGroupId: 'density',
+    });
+  });
+
+  /**
+   * A Theme Group IS the set of alternatives a designer picks between, so a
+   * Group holding none is not a neutral leftover — it still stands in the
+   * switcher and still owns an active slot nothing can ever fill.
+   */
+  it('takes an emptied Theme Group with the last Theme, and says which', () => {
+    const tokens = createStandaloneTokenStore();
+    const themes = new ThemeStore(tokens);
+    tokens.addThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['light', 'dark'] });
+    tokens.addTheme({ id: 'light', name: 'Light', groupId: 'scheme', sets: [] });
+    tokens.addTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+
+    // One of two: the Group still has an alternative, so it stays.
+    expect(themes.deleteTheme('light')).toEqual({
+      ok: true,
+      removedGroupId: null,
+    });
+    expect(themes.getGroups().has('scheme')).toBe(true);
+
+    // The last one: nothing left to pick between.
+    expect(themes.deleteTheme('dark')).toEqual({
+      ok: true,
+      removedGroupId: 'scheme',
+    });
+    expect(themes.getGroups().has('scheme')).toBe(false);
+    expect(tokens.getThemeGroup('scheme')).toBeUndefined();
+  });
+
+  it('leaves a Group nobody has emptied alone, however empty it starts', () => {
+    // Only REMOVAL cascades. A Group created and not yet populated is a Group
+    // being authored, and deleting a Theme elsewhere must not sweep it away.
+    const tokens = createStandaloneTokenStore();
+    const themes = new ThemeStore(tokens);
+    tokens.addThemeGroup({ id: 'fresh', name: 'Fresh', themeIds: [] });
+    tokens.addThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['dark'] });
+    tokens.addTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+
+    expect(themes.deleteTheme('dark')).toEqual({
+      ok: true,
+      removedGroupId: 'scheme',
+    });
+    expect(themes.getGroups().has('fresh')).toBe(true);
+  });
+
+  it('clears the active slot of a Group it is about to remove', () => {
+    const tokens = createStandaloneTokenStore();
+    const themes = new ThemeStore(tokens);
+    tokens.addThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['dark'] });
+    tokens.addTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+    tokens.setActiveTheme('scheme', 'dark');
+
+    expect(themes.deleteTheme('dark').ok).toBe(true);
+
+    // No dangling active entry pointing at a Group that no longer exists.
+    expect(tokens.getActiveThemes().has('scheme')).toBe(false);
   });
 });

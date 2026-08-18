@@ -168,14 +168,23 @@ describe('canonical Theme workspace operations', () => {
       const deleted = await runner.run('Delete theme', (mutation) =>
         deleteTheme(doc, mutation, 'dark'),
       );
-      expect(deleted.ok && deleted.value).toEqual({ ok: true });
+      // `dark` was the Group's only Theme, so the Group goes with it — in the
+      // SAME action, which is what lets one undo restore both.
+      expect(deleted.ok && deleted.value).toEqual({
+        ok: true,
+        removedGroupId: 'scheme',
+      });
       expect(doc.themeStore.getTheme('dark')).toBeUndefined();
+      expect(doc.themeStore.getGroups().has('scheme')).toBe(false);
       expect(doc.themeStore.getActiveThemes().get('scheme')).toBeUndefined();
+      // The node's override is keyed by GROUP, so it goes too rather than
+      // surviving to name one that no longer exists.
       expect(page.sceneGraph.getNode(node.id)?.components.themeOverrides).toBeUndefined();
       expect(doc.undo.undoStackLength).toBe(beforeDeleteUndo + 1);
 
       await doc.undo.undoAsync();
       expect(doc.themeStore.getTheme('dark')).toBeDefined();
+      expect(doc.themeStore.getGroups().has('scheme')).toBe(true);
       expect(doc.themeStore.getActiveThemes().get('scheme')).toBe('dark');
       expect(page.sceneGraph.getNode(node.id)?.components.themeOverrides?.overrides).toEqual({ scheme: 'dark' });
       await doc.undo.redoAsync();

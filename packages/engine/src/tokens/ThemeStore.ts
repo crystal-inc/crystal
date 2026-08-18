@@ -47,6 +47,15 @@ export type ThemeCreateResult =
   | { readonly ok: true; readonly themeId: ThemeId }
   | ThemeStoreFailure;
 export type ThemeMutationResult = { readonly ok: true } | ThemeStoreFailure;
+/**
+ * Deleting a Theme can take its Group with it. The caller is told which, so
+ * layers above can finish the removal in their own terms — a node's
+ * `themeOverrides` is keyed by GROUP, and nothing else would know that key just
+ * went away.
+ */
+export type ThemeDeleteResult =
+  | { readonly ok: true; readonly removedGroupId: ThemeGroupId | null }
+  | ThemeStoreFailure;
 
 /**
  * Theme and Theme Group API over the TokenStore's records.
@@ -230,10 +239,11 @@ export class ThemeStore {
     return success();
   }
 
-  deleteTheme(themeId: ThemeId): ThemeMutationResult {
+  deleteTheme(themeId: ThemeId): ThemeDeleteResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    if (!this.tokens.getTheme(themeId)) {
+    const theme = this.tokens.getTheme(themeId);
+    if (!theme) {
       return failure('MissingTheme', [themeId]);
     }
     for (const [groupId, activeThemeId] of this.tokens.getActiveThemes()) {
@@ -246,7 +256,20 @@ export class ThemeStore {
       });
     }
     this.tokens.removeTheme(themeId);
-    return success();
+
+    // A Theme Group IS the set of alternatives a designer picks between. With
+    // its last Theme gone there is nothing left to pick, and an empty Group is
+    // not a neutral leftover: it still occupies the switcher and still owns an
+    // active slot that can never be filled. So it goes with the Theme.
+    //
+    // Only on REMOVAL. A Group created and not yet populated is a Group being
+    // authored, and nothing here has removed anything from it.
+    const group = this.tokens.getThemeGroup(theme.groupId);
+    if (group && group.themeIds.length === 0) {
+      this.tokens.removeThemeGroup(group.id);
+      return { ok: true, removedGroupId: group.id };
+    }
+    return { ok: true, removedGroupId: null };
   }
 
   deleteGroup(groupId: ThemeGroupId): ThemeMutationResult {

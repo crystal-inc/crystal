@@ -152,6 +152,7 @@ export {
   type ThemeGroupCreateResult,
   type ThemeGroupId,
   type ThemeId,
+  type ThemeDeleteResult,
   type ThemeMutationResult,
   type ThemeSetConfig,
   type ThemeStoreFailure,
