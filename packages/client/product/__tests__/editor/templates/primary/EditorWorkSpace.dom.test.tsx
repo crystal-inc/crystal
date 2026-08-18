@@ -248,6 +248,51 @@ describe('editor work space', () => {
     ).toBeTruthy();
   });
 
+  /**
+   * The work-space titlebar slot names whichever surface the space holds. AI
+   * chat puts its task title there; Tokens now puts its own name in the same
+   * place, at the same level, so the two surfaces read as siblings rather than
+   * one having a name and the other a header of its own.
+   */
+  it('names the Tokens surface in the work-space titlebar, beside the close control', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    // Closed: the titlebar slot is not rendered at all, so no name is claimed.
+    expect(screen.queryByRole('heading', { level: 2, name: 'Tokens' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+
+    const heading = screen.getByRole('heading', { level: 2, name: 'Tokens' });
+    const workSpaceTitlebar = document.querySelector<HTMLElement>(
+      '[data-editor-work-space-titlebar]',
+    );
+    const closeButton = screen.getByRole('button', { name: 'Close Tokens' });
+
+    expect(workSpaceTitlebar?.contains(heading)).toBe(true);
+    expect(workSpaceTitlebar?.lastElementChild).toBe(closeButton);
+    // The name belongs to the shell, not to the panel below it.
+    expect(screen.getByRole('region', { name: 'Tokens' }).contains(heading)).toBe(
+      false,
+    );
+  });
+
+  /** The slot is shared, so the Tokens name must not survive the switch. */
+  it('replaces the Tokens name with the task title when the slot switches to chat', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Tokens' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+
+    expect(screen.queryByRole('heading', { level: 2, name: 'Tokens' })).toBeNull();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Untitled task' }),
+    ).toBeTruthy();
+  });
+
   it('closes the space again from the same control', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
