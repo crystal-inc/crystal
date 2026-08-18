@@ -51,9 +51,16 @@ import { TokensToolsMenu } from './TokensToolsMenu';
  *
  * The maximum keeps the Tokens list — the thing the panel is for — from being
  * squeezed to a sliver.
+ *
+ * The default is measured rather than felt: 46 for the Themes row (its control
+ * plus the row's padding), 36 for the Set section's header, 8 for the body's
+ * foot, and 28 per Set row. 180 therefore opens on three Sets and the top of a
+ * fourth — enough for the documents that have a handful, and the clipped row is
+ * what says the list goes on. The Tokens keep the rest, because they are what
+ * the panel is for and what a designer scrolls.
  */
 const TOP_REGION_MIN_HEIGHT = PANEL_RESIZE_HANDLE_THICKNESS;
-const TOP_REGION_DEFAULT_HEIGHT = 260;
+const TOP_REGION_DEFAULT_HEIGHT = 180;
 const TOP_REGION_MAX_HEIGHT = 520;
 
 export function TokensView() {
