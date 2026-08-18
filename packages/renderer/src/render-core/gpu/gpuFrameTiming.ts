@@ -26,7 +26,14 @@ export type GpuTimingMethod =
   /** `EXT_disjoint_timer_query_webgl2` — GPU-side elapsed time. */
   | 'timer-query'
   /** Submit-return → next loop entry — an upper bound on GPU + compositor. */
-  | 'loop-bound';
+  | 'loop-bound'
+  /**
+   * `MTLCommandBuffer` GPUStartTime/GPUEndTime on the presenting buffer — the
+   * native host's GPU-side elapsed time. Strictly better than anything WebGL
+   * offers: no extension to negotiate and no disjoint to guard against, which
+   * is why the native path never needs a fallback bound.
+   */
+  | 'metal-command-buffer';
 
 /**
  * One frame's GPU timing, attributed to the frame it BELONGS to.
@@ -51,10 +58,15 @@ interface GpuFrameTimingBase {
   readonly gpuMs: number;
 }
 
-/** A real GPU-side elapsed time. */
+/**
+ * A real GPU-side elapsed time — from a WebGL timer query on the browser host,
+ * or from the presenting `MTLCommandBuffer` on the native one. Both are the
+ * GPU's own account of the frame, so they carry the same `kind` and the same
+ * `gpuMs`, and the overlay compares the two platforms without a special case.
+ */
 export interface MeasuredGpuFrameTiming extends GpuFrameTimingBase {
   readonly kind: 'measured';
-  readonly method: 'timer-query';
+  readonly method: 'timer-query' | 'metal-command-buffer';
 }
 
 /** An upper bound on GPU + compositor, not a measurement of either. */
@@ -108,6 +120,15 @@ export const GPU_TIMING_DESCRIPTORS: Readonly<
       'GPU-side elapsed time for the frame, from EXT_disjoint_timer_query_webgl2. ' +
       'Timer queries are active and can serialise the driver pipeline.',
     perturbs: true,
+  }),
+  'metal-command-buffer': Object.freeze({
+    method: 'metal-command-buffer',
+    measured: true,
+    label: 'GPU (Metal)',
+    detail:
+      'GPU-side elapsed time for the frame, from the presenting MTLCommandBuffer. ' +
+      'Timestamps the driver records anyway — reading them costs the frame nothing.',
+    perturbs: false,
   }),
   'loop-bound': Object.freeze({
     method: 'loop-bound',

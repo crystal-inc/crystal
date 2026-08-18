@@ -163,9 +163,18 @@ export {
   FRAME_METRICS_BYTES,
   PAINT_BREAKDOWN_ZERO,
   type FrameMetricsSnapshot,
+  type NativeGpuMetrics,
   type NativePresentMetrics,
   type PaintBreakdown,
 } from './render-core/readback/FrameMetricsSnapshot';
+// GPU timing shapes: the web channel produces them, the native host projects its
+// Metal measurement onto the same type, and the profiler reads one shape.
+export {
+  GPU_TIMING_DESCRIPTORS,
+  type GpuFrameTiming,
+  type GpuTimingDescriptor,
+  type GpuTimingMethod,
+} from './render-core/gpu';
 export { ChromeProducer } from './render-core/chrome/ChromeProducer';
 export { setAssetByteResolver } from './render-core/channels/assetRegistry';
 export { SnapGuideStore } from './render-core/chrome/SnapGuideStore';

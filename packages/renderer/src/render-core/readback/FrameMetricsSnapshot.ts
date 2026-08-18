@@ -326,6 +326,46 @@ export interface FrameMetricsSnapshot {
    * needs to know the other's layout.
    */
   nativePresent?: NativePresentMetrics | null;
+  /**
+   * What the GPU spent on the frame, on a host that can ask it. Present only on
+   * the native host, where the presenting `MTLCommandBuffer` carries real
+   * GPU-side timestamps.
+   *
+   * The web host reports GPU timing on the per-frame SAMPLE instead, not here:
+   * there it is a channel that resolves a frame or two late and can hand back
+   * several at once, whereas here it rides on the same reply as everything else
+   * the render thread already measured.
+   */
+  nativeGpu?: NativeGpuMetrics | null;
+}
+
+/**
+ * The native GPU channel's reportable state — the number plus everything needed
+ * to read it honestly.
+ *
+ * Three states and not one of them is a bare zero: a target with no command
+ * queue cannot bracket anything (`unsupported`), and a target that can but has
+ * not had a bracket complete is `warming up`. Reporting either as `0 ms` would
+ * say the GPU was free, which is the collapse this whole surface exists to
+ * remove.
+ *
+ * Declared here rather than in the native app for the same reason as
+ * {@link NativePresentMetrics}: this is the renderer's metrics vocabulary, and
+ * the native app produces the values.
+ */
+export interface NativeGpuMetrics {
+  /** `0` unsupported, `1` warming up, `2` measured. Read this BEFORE `gpuMs`. */
+  readonly state: number;
+  /** GPU-side elapsed time for {@link frameId} (ms); `null` unless measured. */
+  readonly gpuMs: number | null;
+  /** The presented-frame ordinal this measurement belongs to. */
+  readonly frameId: number;
+  /** Presented frames at read time minus {@link frameId} — the join distance. */
+  readonly lagFrames: number;
+  /** Measurements taken since the render thread started. */
+  readonly sampledFrames: number;
+  /** Brackets abandoned — a climbing count means this target resists timing. */
+  readonly droppedSamples: number;
 }
 
 /**

@@ -5,6 +5,11 @@ import {
 } from '@repo/renderer';
 import { decodeNativeBytes } from './nativeFrameCodec';
 import {
+  NATIVE_GPU_METRICS_BYTES,
+  parseNativeGpuMetrics,
+  type NativeGpuMetrics,
+} from './nativeGpuMetrics';
+import {
   parseNativePresentMetrics,
   type NativePresentMetrics,
 } from './nativePresentMetrics';
@@ -23,11 +28,19 @@ type ReadInvoke = (command: string, args?: unknown) => Promise<unknown>;
  */
 export interface NativeFrameMetricsSnapshot extends FrameMetricsSnapshot {
   readonly nativePresent: NativePresentMetrics | null;
+  /**
+   * What the GPU spent on the frame, from the presenting command buffer.
+   * `null` means the reply carried no block; the block's own `state` is what
+   * separates "this target cannot be timed" from "no bracket has completed
+   * yet". Neither is a zero.
+   */
+  readonly nativeGpu: NativeGpuMetrics | null;
 }
 
 const ZERO_FRAME_METRICS: NativeFrameMetricsSnapshot = {
   ...parseFrameMetrics(new ArrayBuffer(FRAME_METRICS_BYTES)),
   nativePresent: null,
+  nativeGpu: null,
 };
 
 function toPair(result: unknown): { width: number; height: number } | null {
@@ -90,7 +103,14 @@ export class NativeReadCache {
           ...parseFrameMetrics(buffer),
           // The native block is APPENDED after the shared layout, so the shared
           // decoder above reads the same buffer and simply ignores it.
-          nativePresent: parseNativePresentMetrics(buffer, FRAME_METRICS_BYTES),
+          // Two appended blocks, in the order the render thread writes them:
+          // GPU first, present LAST (its decoder recovers a shared-layout skew
+          // by looking at the tail).
+          nativeGpu: parseNativeGpuMetrics(buffer, FRAME_METRICS_BYTES),
+          nativePresent: parseNativePresentMetrics(
+            buffer,
+            FRAME_METRICS_BYTES + NATIVE_GPU_METRICS_BYTES,
+          ),
         };
       }
     });

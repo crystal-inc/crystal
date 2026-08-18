@@ -16,6 +16,8 @@ use skia_safe::gpu::DirectContext;
 
 use crate::render::RenderState;
 
+use super::gpu_metrics::GpuTimingDrain;
+
 /// Per-frame surface lifecycle. See the module doc for the two implementors.
 pub trait FrameTarget {
     /// Prepare the frame. Return `false` to skip it (e.g. no drawable available
@@ -25,6 +27,43 @@ pub trait FrameTarget {
 
     /// Finish the frame — flush the GPU work and (on-screen) present the drawable.
     fn end_frame(&mut self, ctx: &mut DirectContext);
+
+    // ─────────────────────── GPU-side timing (optional) ────────────────────────
+    //
+    // The GPU clock is a PLATFORM clock: only a target that owns a command queue
+    // can bracket the frame's submitted work and read back when the GPU actually
+    // ran it. The seam is three defaulted methods rather than a second trait, so
+    // a target that cannot measure the GPU stays exactly as short as it was and
+    // the loop asks the same three questions of every target.
+    //
+    // The bracket itself is NOT on the trait: it opens inside `begin_frame` (after
+    // the drawable, so a blocking acquisition is not charged to the GPU) and
+    // closes inside `end_frame` (after the present), which is the same pair of
+    // moments the target already owns.
+
+    /// Whether this target can measure GPU time at all.
+    ///
+    /// `false` is reported to the reader as "unsupported", which is deliberately
+    /// NOT the same statement as a zero-cost GPU.
+    fn supports_gpu_timing(&self) -> bool {
+        false
+    }
+
+    /// Ask this target to bracket (or stop bracketing) the frames it renders.
+    ///
+    /// Bracketing costs two extra command buffers per frame, so the loop only asks
+    /// for it while somebody is reading frame metrics. A target that cannot
+    /// measure ignores this.
+    fn set_gpu_timing_enabled(&mut self, _enabled: bool) {}
+
+    /// Take whatever GPU measurements have become readable since the last call.
+    ///
+    /// Called once per presented frame. A measurement only exists once its command
+    /// buffers have COMPLETED, so this normally answers about a frame one or two
+    /// back — see [`GpuTimingDrain`].
+    fn drain_gpu_timing(&mut self) -> GpuTimingDrain {
+        GpuTimingDrain::default()
+    }
 }
 
 /// Render into the persistent screen surface `RenderState` holds. `begin_frame`
@@ -35,6 +74,12 @@ pub struct OffscreenTarget;
 #[cfg(all(feature = "metal", any(target_os = "macos", target_os = "ios")))]
 impl OffscreenTarget {
     /// Build the one render-core-owned offscreen Metal target recipe.
+    ///
+    /// The target it hands back is `platform::metal::TimedOffscreenTarget`, not
+    /// this type: it renders into the same persistent surface but keeps the
+    /// command queue, so the offscreen path measures GPU time like the on-screen
+    /// one. Nothing about the pixels differs — the bracket is two empty command
+    /// buffers, and only while the channel is armed.
     pub fn build_metal(width: i32, height: i32) -> Option<super::BuiltTarget> {
         if width <= 0 || height <= 0 {
             return None;
@@ -44,7 +89,9 @@ impl OffscreenTarget {
         Some(super::BuiltTarget {
             ctx: metal.skia,
             screen,
-            target: Box::new(Self),
+            target: Box::new(crate::platform::metal::TimedOffscreenTarget::new(
+                metal.queue,
+            )),
             resize: Box::new(crate::platform::metal::offscreen_surface),
         })
     }
