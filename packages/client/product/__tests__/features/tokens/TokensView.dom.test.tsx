@@ -84,6 +84,19 @@ describe('Tokens panel — chrome + beside-panel edit popup', () => {
    * The popup contract it used to carry lives on here, driven by the group
    * action that replaced it.
    */
+  /**
+   * In JSX, `//` in the CHILDREN position is text, not a comment — it renders.
+   * Every other test here queries by role and name, which stray prose does not
+   * disturb, so the panel shipped three paragraphs of source comment down its
+   * middle and nothing failed.
+   */
+  it('renders no source comments as content', async () => {
+    const { container } = await renderView();
+
+    expect(container.textContent).not.toContain('//');
+    expect(container.textContent).not.toContain('/*');
+  });
+
   it('creates from a type group — no list-level "New token" row', async () => {
     const { user } = await renderView();
 
