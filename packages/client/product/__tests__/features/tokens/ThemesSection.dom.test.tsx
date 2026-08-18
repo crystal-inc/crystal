@@ -162,7 +162,16 @@ describe('Themes section', () => {
     await renderWithDoc(<ThemesSection />);
 
     expect(themeControl().textContent).toBe('No active Themes');
-    // Editing is how the first Group gets made, so that way out stays open.
+    // The button beside it is named for the only job it can do here: there is
+    // nothing to edit yet, so it offers to add.
+    expect(screen.getByRole('button', { name: 'Add theme' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit themes' })).toBeNull();
+  });
+
+  it('offers editing once a Theme exists', async () => {
+    await renderWithDoc(<ThemesSection />, { setup: seedTwoGroups });
+
     expect(screen.getByRole('button', { name: 'Edit themes' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add theme' })).toBeNull();
   });
 });
