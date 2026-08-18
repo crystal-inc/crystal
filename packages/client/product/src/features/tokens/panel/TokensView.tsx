@@ -77,7 +77,7 @@ export function TokensView() {
        *  rows under it stay clickable; the pill takes it back. */}
       <div className="pointer-events-none sticky bottom-0 z-20 mt-auto flex h-0 items-end justify-end">
         <div className="pointer-events-auto mb-3 mr-3">
-          <TokensToolsMenu />
+          <TokensToolsMenu activeSetId={activeSetId} />
         </div>
       </div>
 
