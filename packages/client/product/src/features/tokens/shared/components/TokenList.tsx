@@ -270,10 +270,11 @@ export function TokenList({
                   type="button"
                   aria-expanded={!collapsed}
                   onClick={() => toggleType(type, false)}
+                  // The shell menu's own voice, unmodified — the same ink and
+                  // size the dashboard's navigation speaks in.
                   className={menuItemClassName(
                     'interactive',
                     'min-w-0 flex-1 cursor-pointer',
-                    { emphasis: 'content' },
                   )}
                 >
                   <span className="truncate">{tokenTypeLabel(type)}</span>
@@ -462,7 +463,6 @@ function TreeRows({
                 className={menuItemClassName(
                   'interactive',
                   'cursor-pointer text-left',
-                  { emphasis: 'content' },
                 )}
               >
                 <span className="truncate">{node.label}</span>
