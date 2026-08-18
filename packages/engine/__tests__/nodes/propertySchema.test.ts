@@ -114,6 +114,51 @@ describe('node property schema', () => {
     ).toEqual({ enabled: true });
   });
 
+  it('binds a collection item nobody has stamped yet — a freshly drawn shape', () => {
+    // `referenceId` is a LAZY handle: nothing puts one on a default fill, and
+    // only an edit that must name the item stamps it. Requiring an exact match
+    // here rejected every shape whose fill had never been touched, which is
+    // every shape as drawn — the first apply asked for the very handle it was
+    // about to create.
+    const unstamped = {
+      paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
+      opacity: 1,
+      visible: true,
+    } as const;
+
+    expect(
+      resolveEditDecision({
+        property: fillPaint,
+        targets: [
+          { target: realTarget, node: node({ fills: { fills: [unstamped] } }) },
+        ],
+      }),
+    ).toEqual({ enabled: true });
+  });
+
+  it('refuses to guess which of two unstamped items was meant', () => {
+    // The fallback is safe only while it is unambiguous. With two candidates
+    // and no handle to tell them apart, binding one at random would silently
+    // paint the wrong fill.
+    const unstamped = {
+      paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
+      opacity: 1,
+      visible: true,
+    } as const;
+
+    expect(
+      resolveEditDecision({
+        property: fillPaint,
+        targets: [
+          {
+            target: realTarget,
+            node: node({ fills: { fills: [unstamped, unstamped] } }),
+          },
+        ],
+      }),
+    ).toEqual({ enabled: false, reason: 'unsupported' });
+  });
+
   it('supports creating a whole optional collection without inventing a missing item', () => {
     const unpainted = node();
     const wholeFill = {

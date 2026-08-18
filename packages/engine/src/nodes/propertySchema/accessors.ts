@@ -1,6 +1,7 @@
 import { NODE_FIELD_SCHEMA, NODE_PROPERTY_SCHEMA } from './schema';
 import { canonicalJsonStringify, cloneCanonicalJson } from '@repo/shared';
 import { canNodeTypeCarryComponent } from '../typeConfig/accessors';
+import { collectionItemIndexByIdentity } from '../../scene/collectionItemIdentity';
 import {
   applyListKindToYFragment,
   applyMarkToYFragment,
@@ -255,7 +256,11 @@ function materializeCollectionItemField(
   >;
   const items = component[property.component];
   if (!Array.isArray(items)) return node;
-  const index = items.findIndex((item) => item.referenceId === property.itemId);
+  const index = collectionItemIndexByIdentity(
+    items as readonly { readonly referenceId?: string }[],
+    property.itemId,
+    undefined,
+  );
   if (index === -1) return node;
   const nextItems = [...items];
   const item = cloneCanonicalJson(items[index]!);
@@ -397,7 +402,12 @@ function isSupported(
   if (component === null) return true;
   if (property.kind === 'collection-item-field') {
     const items = nodeCollectionItems(context.node, property.component);
-    return items.some((item) => item.referenceId === property.itemId);
+    // Resolve exactly as the WRITE will. A collection item's `referenceId` is a
+    // lazy handle: it is stamped by the first edit that needs to name the item,
+    // so a fill nobody has edited yet carries none. Asking for an exact id here
+    // rejected every such item — which is to say, every freshly created shape —
+    // for wanting the handle that this very edit would have given it.
+    return collectionItemIndexByIdentity(items, property.itemId, undefined) >= 0;
   }
   return (
     canNodeTypeCarryComponent(context.node.type, component) &&
