@@ -781,7 +781,16 @@ export const EMPTY_GPU_READOUT: GpuReadout = {
   samples: 0,
 };
 
-/** Reduce a window's GPU samples to the newest reading plus a sample count. */
+/**
+ * Reduce a window's GPU samples to the newest reading plus a sample count.
+ *
+ * TWO SOURCES, one readout. The web host resolves timings on a channel and hands
+ * them to the sample, several at a time and a frame or two late. The native host
+ * has already measured its own and rides the number on the frame snapshot. Both
+ * are the GPU's own account of a frame and both use `gpuMs`, so the overlay has
+ * one lane and the two platforms compare directly — which was the point of T12
+ * matching T5's field name rather than inventing a second one.
+ */
 export function computeGpuReadout(frames: readonly ProfilerFrame[]): GpuReadout {
   let newest: GpuFrameTiming | null = null;
   let samples = 0;
@@ -789,6 +798,19 @@ export function computeGpuReadout(frames: readonly ProfilerFrame[]): GpuReadout 
     for (const timing of frame.gpu ?? []) {
       samples += 1;
       if (!newest || timing.frameId >= newest.frameId) newest = timing;
+    }
+    const native = frame.snapshot.nativeGpu;
+    if (native && native.gpuMs !== null) {
+      samples += 1;
+      if (!newest || native.frameId >= newest.frameId) {
+        newest = {
+          kind: 'measured',
+          method: 'metal-command-buffer',
+          frameId: native.frameId,
+          lagFrames: native.lagFrames,
+          gpuMs: native.gpuMs,
+        };
+      }
     }
   }
   if (!newest) return { ...EMPTY_GPU_READOUT, samples };

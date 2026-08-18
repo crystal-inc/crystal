@@ -14,6 +14,7 @@ use super::host::{
     control_state, RegistrationAckHook, RenderDrivePolicy, RenderHostControl, RenderSettleError,
     RenderSettleEvidence, RenderSettleStatus, ResizeFn,
 };
+use super::gpu_metrics::{GpuRecorder, NATIVE_GPU_METRICS_BYTES};
 use super::messages::{Msg, PdfExportOutcome};
 use super::present_metrics::{PresentRecorder, NATIVE_PRESENT_METRICS_BYTES};
 
@@ -55,6 +56,11 @@ pub(crate) fn receive_strategy(
 /// `end_frame`. Timing only the middle reports a fast renderer on a thread that is
 /// spending its frame waiting for the display, which is the defect this replaces.
 ///
+/// GPU time is the one phase no clock read on this thread can reach: `end_frame`
+/// returns once the commands are SUBMITTED. The target brackets its own frame
+/// (see `FrameTarget`'s GPU seam) and the completed measurements are drained here,
+/// once per presented frame, so the two instruments stay one cycle apart at most.
+///
 /// Returns `None` when no drawable was available — the frame did not happen, and
 /// the caller keeps its work armed.
 fn present_one_frame(
@@ -64,8 +70,16 @@ fn present_one_frame(
     budget_ms: f64,
     clock: &InstantClock,
     recorder: &mut PresentRecorder,
+    gpu: &mut GpuRecorder,
 ) -> Option<FrameType> {
-    recorder.cycle_started(clock.now_ms());
+    let started_ms = clock.now_ms();
+    recorder.cycle_started(started_ms);
+    // Asked every frame, not once at spawn: the target is a trait object the host
+    // builder chose, and only it knows whether it holds a command queue.
+    gpu.set_supported(target.supports_gpu_timing());
+    // Bracketing costs two command buffers a frame, so it happens only while
+    // somebody is reading frame metrics — see `GpuRecorder::arm`.
+    target.set_gpu_timing_enabled(gpu.is_armed(started_ms));
     if !target.begin_frame(ctx, state) {
         recorder.drawable_missed();
         return None;
@@ -75,6 +89,7 @@ fn present_one_frame(
     recorder.render_returned(clock.now_ms());
     target.end_frame(ctx);
     recorder.presented(clock.now_ms());
+    gpu.record(target.drain_gpu_timing(), recorder.snapshot().presented_frames);
     Some(frame_type)
 }
 
@@ -91,6 +106,7 @@ pub(crate) fn run_thread(
 ) {
     let clock = InstantClock::new();
     let mut present = PresentRecorder::new();
+    let mut gpu = GpuRecorder::new();
     let mut dirty = false;
     let mut retry_after_missing_drawable = false;
     let mut export_replies = ExportReplies::new();
@@ -139,6 +155,7 @@ pub(crate) fn run_thread(
                     max_wall_time_ms,
                     &clock,
                     &mut present,
+                    &mut gpu,
                     &control,
                     render_drive,
                 );
@@ -168,6 +185,7 @@ pub(crate) fn run_thread(
                         budget_ms,
                         &clock,
                         &mut present,
+                        &mut gpu,
                     )
                 {
                     dirty = false;
@@ -178,7 +196,9 @@ pub(crate) fn run_thread(
                     &mut resize,
                     &mut export_replies,
                     registration_ack.as_deref(),
+                    &clock,
                     &present,
+                    &mut gpu,
                 ) {
                     dirty = true;
                 }
@@ -194,6 +214,7 @@ pub(crate) fn run_thread(
                         budget_ms,
                         &clock,
                         &mut present,
+                        &mut gpu,
                     ) {
                         Some(frame_type) => {
                             retry_after_missing_drawable = false;
@@ -261,9 +282,11 @@ pub(crate) fn render_until_full(
     budget_ms: f64,
     clock: &InstantClock,
     recorder: &mut PresentRecorder,
+    gpu: &mut GpuRecorder,
 ) -> bool {
     loop {
-        let Some(frame_type) = present_one_frame(target, ctx, state, budget_ms, clock, recorder)
+        let Some(frame_type) =
+            present_one_frame(target, ctx, state, budget_ms, clock, recorder, gpu)
         else {
             return false;
         };
@@ -273,13 +296,16 @@ pub(crate) fn render_until_full(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle(
     message: Msg,
     state: &mut RenderState,
     resize: &mut ResizeFn,
     export_replies: &mut ExportReplies,
     registration_ack: Option<&(dyn Fn() + Send + Sync)>,
+    clock: &InstantClock,
     present: &PresentRecorder,
+    gpu: &mut GpuRecorder,
 ) -> bool {
     match message {
         Msg::FrameCommit { buf, reply } => {
@@ -428,19 +454,31 @@ fn handle(
             false
         }
         Msg::ReadFrameMetrics { reply } => {
+            // THE READ IS THE SWITCH. Bracketing a frame's GPU work costs two extra
+            // command buffers, so the instrument runs only while somebody is
+            // asking for its number — and the only way anybody asks is this
+            // message. No new command, setting or transport says it.
+            gpu.arm(clock.now_ms());
             let metrics = crate::metrics::frame_metrics();
             let vram = state.vram_report();
             let mut buf = [0u8; crate::render::engine::FRAME_METRICS_BYTES];
             crate::render::engine::pack_frame_metrics(&metrics, &vram, &mut buf);
             // The shared block describes the last frame render-core COMPLETED; the
-            // appended one describes the cycle this thread ran to get it onto the
-            // screen. They ride together because the reader wants them together and
-            // the transport already exists — the shared TypeScript decoder is
-            // length-tolerant and ignores what follows its own layout.
+            // appended ones describe the cycle this thread ran to get it onto the
+            // screen and what the GPU spent on it. They ride together because the
+            // reader wants them together and the transport already exists — the
+            // shared TypeScript decoder is length-tolerant and ignores what follows
+            // its own layout.
+            //
+            // ORDER MATTERS: the present block stays LAST, because its decoder
+            // recovers a shared-layout skew by looking at the tail.
+            let mut gpu_buf = [0u8; NATIVE_GPU_METRICS_BYTES];
+            gpu.snapshot().pack(&mut gpu_buf);
             let mut present_buf = [0u8; NATIVE_PRESENT_METRICS_BYTES];
             present.snapshot().pack(&mut present_buf);
-            let mut out = Vec::with_capacity(buf.len() + present_buf.len());
+            let mut out = Vec::with_capacity(buf.len() + gpu_buf.len() + present_buf.len());
             out.extend_from_slice(&buf);
+            out.extend_from_slice(&gpu_buf);
             out.extend_from_slice(&present_buf);
             let _ = reply.send(out);
             false
@@ -568,6 +606,7 @@ fn wait_explicit_until_full(
     max_wall_time_ms: f64,
     clock: &InstantClock,
     recorder: &mut PresentRecorder,
+    gpu: &mut GpuRecorder,
     control: &RenderHostControl,
     render_drive: RenderDrivePolicy,
 ) -> Result<RenderSettleEvidence, RenderSettleError> {
@@ -617,6 +656,7 @@ fn wait_explicit_until_full(
             frame_budget_ms.min(max_wall_time_ms - elapsed_ms),
             clock,
             recorder,
+            gpu,
         ) else {
             return Ok(RenderSettleEvidence {
                 status: RenderSettleStatus::Exhausted,

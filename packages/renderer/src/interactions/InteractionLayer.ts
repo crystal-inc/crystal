@@ -2,6 +2,8 @@ import type { EnginePlugin, SharedEngineContext } from '../core/EnginePlugin';
 import { EngineLayer } from '../core/EngineLayer';
 import type { InteractionMode } from '../types';
 import { devTrace, devTraceObjectId } from '@repo/shared';
+import { markInputLatency } from '../render-core/latency/activeInputLatencyProbe';
+import type { InputGesture } from '../render-core/latency/inputLatency';
 
 export interface EscapeContext {
   pointerEvent: PointerEvent;
@@ -35,6 +37,17 @@ export interface InputHandler extends EnginePlugin {
   ): void | Promise<void>;
   isInteractionActive(): boolean;
   isEscapeActive(): boolean;
+  /**
+   * Which of the measured gestures this handler is performing RIGHT NOW, for
+   * input→paint latency. `null` (or absent) means this handler's input is not
+   * measured — an unclassified sample would land in whichever bucket happened
+   * to be nearest, which is worse than a gap.
+   *
+   * Asked per event, because one handler performs more than one: a click on a
+   * node is `selection` and the drag that follows it is `drag`, from the same
+   * object. Adding a gesture to a handler is this one method.
+   */
+  latencyGesture?(event: PointerEvent): InputGesture | null;
 }
 
 export type InteractionCancelReason =
@@ -182,6 +195,23 @@ export class InteractionLayer extends EngineLayer {
   route(event: PointerEvent, canvas: HTMLCanvasElement): void {
     if (!this.context?.interactionTasks.canStart()) return;
     this.reconcileContext();
+    // Classify BEFORE dispatching. A pointer-up ENDS its gesture, so asking the
+    // handler afterwards asks about a gesture that no longer exists — the
+    // release of a drag would report itself as a selection.
+    const activeBefore = this.activeHandler;
+    const gestureBefore = activeBefore?.latencyGesture?.(event) ?? null;
+    this.dispatch(event, canvas);
+    // A pointer-DOWN has no active handler until dispatch chooses one, so that
+    // one case is classified after. The mark carries the event's own timestamp
+    // either way, so nothing about the measurement moved.
+    markInputLatency(
+      gestureBefore ?? this.activeHandler?.latencyGesture?.(event) ?? null,
+      event,
+      canvas,
+    );
+  }
+
+  private dispatch(event: PointerEvent, canvas: HTMLCanvasElement): void {
     if (event.type === 'pointerdown') {
       devTrace('interaction.pointer-down', () => ({
         pointerId: event.pointerId,

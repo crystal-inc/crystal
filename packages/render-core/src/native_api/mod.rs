@@ -3,12 +3,17 @@
 mod export_replies;
 mod frame_commit;
 mod frame_target;
+mod gpu_metrics;
 mod host;
 mod r#loop;
 mod messages;
 mod present_metrics;
 
 pub use frame_target::{FrameTarget, OffscreenTarget};
+pub use gpu_metrics::{
+    GpuFrameSpan, GpuTimingDrain, NativeGpuMetrics, GPU_TIMING_MEASURED, GPU_TIMING_UNSUPPORTED,
+    GPU_TIMING_WARMING_UP, NATIVE_GPU_METRICS_BYTES, NATIVE_GPU_METRICS_MAGIC,
+};
 pub use present_metrics::{
     NativePresentMetrics, NATIVE_PRESENT_METRICS_BYTES, NATIVE_PRESENT_METRICS_MAGIC,
 };
@@ -27,6 +32,8 @@ use crate::render::engine::{ExportOutcome, NodeExportRequest, RegionExportReques
 use crate::render::InstantClock;
 #[cfg(test)]
 use messages::Msg;
+#[cfg(test)]
+use gpu_metrics::GpuRecorder;
 #[cfg(test)]
 use present_metrics::PresentRecorder;
 #[cfg(test)]
@@ -236,12 +243,21 @@ mod metal_tests {
         let clock = InstantClock::new();
 
         let mut recorder = PresentRecorder::new();
+        let mut gpu = GpuRecorder::new();
 
         // begin_frame bails on the first call → no Full frame reached → false,
         // and the scene is still unrendered (must stay dirty).
         let mut bailing = FlakyTarget { fail: 1 };
         assert!(
-            !render_until_full(&mut bailing, &mut ctx, &mut state, 16.0, &clock, &mut recorder),
+            !render_until_full(
+                &mut bailing,
+                &mut ctx,
+                &mut state,
+                16.0,
+                &clock,
+                &mut recorder,
+                &mut gpu,
+            ),
             "a no-drawable bail must report Full NOT reached",
         );
         assert_eq!(
@@ -260,6 +276,7 @@ mod metal_tests {
                 16.0,
                 &clock,
                 &mut recorder,
+                &mut gpu,
             ),
             "a presenting target drains to Full",
         );
@@ -436,12 +453,19 @@ mod metal_tests {
     /// Written out by hand rather than shared with the packer so this test pins
     /// the WIRE, the way the TypeScript decoder in `apps/native` reads it.
     fn decode_present_block(buf: &[u8]) -> NativePresentMetrics {
+        // From the TAIL, not from `FRAME_METRICS_BYTES`. The reply carries the
+        // shared block and then EVERY appended block, and the present block is
+        // written last precisely so a reader can find it without knowing what
+        // else the render thread decided to append. Pinning it to a fixed offset
+        // made this test fail the moment the GPU block landed in front of it —
+        // which is the failure mode the tail rule exists to prevent.
         let base = crate::render::engine::FRAME_METRICS_BYTES;
-        assert_eq!(
+        assert!(
+            buf.len() >= base + NATIVE_PRESENT_METRICS_BYTES,
+            "the reply carries the shared block plus at least the present block: len={}",
             buf.len(),
-            base + NATIVE_PRESENT_METRICS_BYTES,
-            "the reply carries the shared block plus the appended present block",
         );
+        let base = buf.len() - NATIVE_PRESENT_METRICS_BYTES;
         let at = |index: usize| -> u32 {
             let off = base + index * 4;
             u32::from_le_bytes(buf[off..off + 4].try_into().expect("4 bytes"))
