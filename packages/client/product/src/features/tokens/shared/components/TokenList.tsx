@@ -265,11 +265,11 @@ export function TokenList({
             // folders, and its chevron after the label like every other
             // disclosure in the product.
             <div key={type}>
-              // The toggle spans the WHOLE row, so hovering anywhere in it
-              // lights the row rather than just the words. The `+` floats over
-              // its trailing edge: the dashboard can keep its plus inside the
-              // trigger because there it is decoration, but this one is an
-              // action and a button cannot live in a button.
+              {/* The toggle spans the WHOLE row, so hovering anywhere in it
+               *  lights the row rather than just the words. The `+` floats over
+               *  its trailing edge: the dashboard can keep its plus inside the
+               *  trigger because there it is decoration, but this one is an
+               *  action and a button cannot live in a button. */}
               <div className="group relative">
                 <button
                   type="button"
