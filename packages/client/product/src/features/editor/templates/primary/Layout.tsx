@@ -262,7 +262,16 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                               }
                             />
                           ) : (
-                            <div className='min-w-0 flex-1' />
+                            /* The work-space titlebar names whichever surface
+                               the space holds. Tokens has no task to rename, so
+                               it is the name alone — same element, same
+                               typography and same slot as the chat's title, so
+                               the two surfaces read as siblings. */
+                            <div className='min-w-0 flex-1'>
+                              <h2 className='truncate text-title font-medium text-foreground'>
+                                Tokens
+                              </h2>
+                            </div>
                           )}
                           <AppShell.PanelToggle
                             side='left'
