@@ -11,7 +11,7 @@ import { Section } from '@repo/ui-kit/layout/Section';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { useOrderedSets, useTokenSet } from '@/features/editor/core/tokens';
-import { useUsageIndex } from '../hooks';
+import { useAppliedTokenPaths, useUsageIndex } from '../hooks';
 import {
   DEFAULT_CREATE_TOKEN_TYPE,
   TOKEN_TYPE_CATALOG,
@@ -22,7 +22,11 @@ import { TokenGroupHeader } from './TokenGroupHeader';
 import { FolderRenameInput } from './FolderRenameInput';
 import { TokenRow, type MoveToSetAction } from './TokenRow';
 import { hasCollapsedAncestor } from '../domain/pathUtils';
-import { buildTokensTree, type TokensTreeNode } from './tokensTree';
+import {
+  buildTokensTree,
+  groupTokensTreeIntoBands,
+  type TokensTreeNode,
+} from './tokensTree';
 import { anchorBesideTrigger } from '@/shared/overlays/modalAnchor';
 
 /** Trigger-relative point used to anchor the edit/create modal. */
@@ -88,6 +92,8 @@ export function TokenList({
   const set = useTokenSet(setId ?? '');
   const orderedSets = useOrderedSets();
   const usageIndex = useUsageIndex();
+  // Once for the whole list — every chip is answered from this one Set.
+  const appliedPaths = useAppliedTokenPaths();
   const [collapsedTypes, setCollapsedTypes] = useState<Set<string>>(() => new Set());
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
 
@@ -226,6 +232,7 @@ export function TokenList({
               nodes={tree}
               allPaths={set?.tokens ?? EMPTY_TOKENS}
               collapsedFolders={collapsedFolders}
+              appliedPaths={appliedPaths}
               onToggleFolder={toggleFolder}
               onEditToken={onEditToken}
               onDeleteToken={onDeleteToken}
@@ -300,6 +307,8 @@ interface TreeRowsProps {
    */
   allPaths: ReadonlyMap<TokenId, Token>;
   collapsedFolders: Set<string>;
+  /** Token paths bound on the current selection — chips in this set go dark. */
+  appliedPaths: ReadonlySet<string>;
   onToggleFolder: (key: string) => void;
   onEditToken?: (
     setId: string,
@@ -322,6 +331,7 @@ function TreeRows({
   nodes,
   allPaths,
   collapsedFolders,
+  appliedPaths,
   onToggleFolder,
   onEditToken,
   onDeleteToken,
@@ -359,8 +369,9 @@ function TreeRows({
 
   return (
     <div className="py-1">
-      {visible.map((node) => {
-        if (node.kind === 'folder') {
+      {groupTokensTreeIntoBands(visible).map((band) => {
+        if (band.kind === 'folder') {
+          const node = band.node;
           if (renamingFolder === node.path) {
             const oldPath = node.path;
             const parse: (input: string) => ParseResult<string> = (input) => {
@@ -428,25 +439,37 @@ function TreeRows({
         }
 
         return (
-          <TokenRow
-            key={node.path}
-            path={node.path}
-            token={node.token}
-            variant="row"
-            paddingLeft={INDENT_BASE + INDENT_STEP * node.level + 10}
-            onEdit={(e) =>
-              onEditToken?.(
-                setId,
-                node.tokenId,
-                node.path,
-                e ? anchorBesideTrigger(e.currentTarget) : undefined,
-              )
-            }
-            withContextMenu
-            onDelete={onDeleteToken}
-            onDuplicate={onDuplicateToken}
-            moveToSet={moveToSet}
-          />
+          // A run of Tokens under the same folder, laid out BESIDE each other
+          // and wrapping. A Set holds far more Tokens than a screen holds rows,
+          // so one per line spends the panel's width on nothing and buries the
+          // rest below the fold.
+          <div
+            key={`leaves:${band.nodes[0]!.path}`}
+            className="flex flex-wrap gap-1.5 py-0.5 pr-3"
+            style={{ paddingLeft: INDENT_BASE + INDENT_STEP * band.level + 10 }}
+          >
+            {band.nodes.map((node) => (
+              <TokenRow
+                key={node.path}
+                path={node.path}
+                token={node.token}
+                variant="chip"
+                applied={appliedPaths.has(node.path)}
+                onEdit={(e) =>
+                  onEditToken?.(
+                    setId,
+                    node.tokenId,
+                    node.path,
+                    e ? anchorBesideTrigger(e.currentTarget) : undefined,
+                  )
+                }
+                withContextMenu
+                onDelete={onDeleteToken}
+                onDuplicate={onDuplicateToken}
+                moveToSet={moveToSet}
+              />
+            ))}
+          </div>
         );
       })}
     </div>

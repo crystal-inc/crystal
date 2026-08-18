@@ -8,6 +8,7 @@ import {
   type TokenType,
 } from '@repo/engine/tokens';
 import { ContextMenu } from '@repo/ui-kit/overlays';
+import { cn } from '@repo/ui-kit/utils/cn';
 import {
   useSceneWithVersion,
   useSelectedIds,
@@ -54,6 +55,12 @@ interface TokenRowProps {
   /** Pixel left padding for the `row` variant — used by tree rendering to
    *  express nesting depth. Ignored for `chip`. */
   paddingLeft?: number;
+  /**
+   * This Token is bound somewhere on the current selection. Chips say so by
+   * going dark, so a glance at the panel answers "what is on this element?"
+   * without opening anything. The list computes it once for every chip.
+   */
+  applied?: boolean;
 }
 
 /** Builds the row's tooltip text + unresolved flag from the shared resolver. */
@@ -127,6 +134,7 @@ export function TokenRow({
   onDuplicate,
   moveToSet,
   paddingLeft,
+  applied = false,
 }: TokenRowProps) {
   const leafName = getLeafName(path);
   const { tooltip, unresolved } = useRowTooltip(path, token);
@@ -204,45 +212,42 @@ export function TokenRow({
       );
     }
 
-    // Color pills render as compact round swatches (no name visible) — name
-    // is shown on hover via the title attribute + in the tooltip.
+    // A chip shows the Token's NAME. That is what a designer scans for, and it
+    // is the one thing every type has; the value is a hover away in `title`,
+    // and for a colour it is also right there in the swatch.
     const colorLiteralRgba =
-      token.type === 'color' &&
-      hasSource(token.value) &&
-      token.value.source
+      token.type === 'color' && hasSource(token.value) && token.value.source
         ? cssToRgba(token.value.source)
         : null;
-    if (colorLiteralRgba) {
-      return (
-        <button
-          type='button'
-          title={`${leafName}\n${tooltip}`}
-          className={`relative w-6 h-6 rounded-full border hover:ring-2 hover:ring-[var(--foreground-muted)] transition-all shrink-0 ${
-            unresolved ? 'border-red-400/60' : 'border-[var(--panel-separator)]'
-          }`}
-          style={{ backgroundColor: rgbaToCss(colorLiteralRgba) }}
-          onClick={handleClick}
-        >
-          {unresolved && (
-            <span className='absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-400' />
-          )}
-        </button>
-      );
-    }
 
     return (
       <button
         type='button'
         title={tooltip}
-        className={`relative px-2.5 py-1 rounded-md text-label font-medium text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors truncate max-w-[140px] flex items-center gap-1 ${
-          unresolved ? 'border-l-2 border-red-400/60 pl-2' : ''
-        }`}
+        // Not a toggle: pressed says "this Token is on the selection", which is
+        // exactly what `aria-pressed` means for an apply control.
+        aria-pressed={applied}
+        className={cn(
+          'relative flex max-w-[180px] items-center gap-1.5 rounded-md px-2.5 py-1 text-label font-medium transition-colors',
+          applied
+            ? 'bg-app-inverted text-app-inverted-foreground hover:bg-app-inverted'
+            : 'bg-[var(--panel-input-bg)] text-[var(--foreground)] hover:bg-[var(--surface-hover)]',
+          unresolved && 'border-l-2 border-red-400/60 pl-2',
+        )}
         onClick={handleClick}
       >
-        {icon}
-        {leafName}
+        {colorLiteralRgba ? (
+          <span
+            aria-hidden='true'
+            className='h-3 w-3 shrink-0 rounded-full border border-[var(--panel-separator)]'
+            style={{ backgroundColor: rgbaToCss(colorLiteralRgba) }}
+          />
+        ) : (
+          icon
+        )}
+        <span className='truncate'>{leafName}</span>
         {unresolved && (
-          <span className='absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-400' />
+          <span className='absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-red-400' />
         )}
       </button>
     );

@@ -92,7 +92,7 @@ export function TokensView() {
       {/* WHAT you are looking at: the active Themes, and the Set they resolve
        *  through. Its height is the user's to set, within bounds. */}
       <Panel.Provider {...topRegion}>
-        <Panel.Region>
+        <Panel.Region as='section' aria-label='Themes and Token Sets'>
           {/* The scroll lives INSIDE the region so the handle stays pinned to
            *  its bottom edge instead of scrolling away with the Set list. */}
           <div className="min-h-0 flex-1 overflow-y-auto">
@@ -112,7 +112,10 @@ export function TokensView() {
        *  no separator rules, since the list stacks one section per registry
        *  type and a hairline under each would read as a ladder. Takes whatever
        *  height the region above leaves it. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <section
+        aria-label='Tokens'
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+      >
         <ListView activeSetId={activeSetId} actions={actions} />
 
         {/* Tools — pinned to the panel's bottom-right, floating OVER the list.
@@ -126,7 +129,7 @@ export function TokensView() {
             <TokensToolsMenu activeSetId={activeSetId} />
           </div>
         </div>
-      </div>
+      </section>
 
       {/* Edit/create popup — anchored BESIDE the panel (the anchor point comes
        *  from the trigger via `useTokenListActions`). Mounted only while
