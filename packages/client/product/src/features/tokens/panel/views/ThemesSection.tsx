@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { Select, type SelectNode } from '@repo/ui-kit/inputs/Select';
+import { cn } from '@repo/ui-kit/utils/cn';
+import {
+  CONTROL_HEIGHT,
+  CONTROL_TILE_ACTIVE_CLASS,
+  CONTROL_TILE_CLASS,
+} from '@/shared/app-shell';
 import {
   useActiveThemes,
   useThemeGroups,
@@ -93,7 +99,12 @@ export function ThemesSection() {
           type='button'
           aria-label='Edit themes'
           title='Edit themes'
-          className='shrink-0 h-7 px-2 rounded-md cursor-pointer text-caption text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors'
+          style={{ height: CONTROL_HEIGHT }}
+          className={cn(
+            CONTROL_TILE_CLASS,
+            CONTROL_TILE_ACTIVE_CLASS,
+            'shrink-0 cursor-pointer px-2.5 text-section-label font-medium',
+          )}
           onClick={() => setEditOpen(true)}
         >
           Edit
