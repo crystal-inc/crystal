@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Section } from '@repo/ui-kit/layout/Section';
 import { Select, type SelectNode } from '@repo/ui-kit/inputs/Select';
 import { Settings2 } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -79,23 +78,31 @@ export function ThemesSection() {
   };
 
   return (
-    <Section label='Themes' bodyClassName='px-3 pb-2' showSeparator={false}>
+    // No header and no disclosure: this is ONE row, and a section title over a
+    // single control says the control's own name twice. It is also the first
+    // thing in the panel, so there is nothing above it to be told apart from.
+    // `px-2` lines the Select's TEXT up with the Set names below it: a Set row
+    // sits at the Sets body's `px-1` plus its own `px-3`, and the Select adds
+    // `pl-2` of its own. Matching box edges instead would leave the two labels
+    // four pixels apart, and the label is what the eye tracks down the panel.
+    <div className='px-2 pt-2 pb-2'>
       <div className='flex items-center gap-2'>
-        {groupList.length === 0 ? (
-          <p className='flex-1 min-w-0 py-1 text-caption text-[var(--foreground-muted)]'>
-            No Theme Groups yet
-          </p>
-        ) : (
-          <Select
-            multiple
-            values={activeNames.map((theme) => theme.id)}
-            onToggle={toggleTheme}
-            options={options}
-            summary={summary}
-            aria-label='Active themes'
-            className='flex-1 min-w-0'
-          />
-        )}
+        {/* Rendered even with no Theme Groups at all. The control is where
+         *  Themes ARE, so it stays put and reads empty rather than being
+         *  replaced by a sentence — and Edit, right beside it, is how the first
+         *  Group gets made. */}
+        <Select
+          multiple
+          // Nothing to choose from yet: the summary still reads, but there is
+          // no menu worth opening onto.
+          disabled={groupList.length === 0}
+          values={activeNames.map((theme) => theme.id)}
+          onToggle={toggleTheme}
+          options={options}
+          summary={summary}
+          aria-label='Active themes'
+          className='flex-1 min-w-0'
+        />
         <button
           type='button'
           aria-label='Edit themes'
@@ -114,6 +121,6 @@ export function ThemesSection() {
       </div>
 
       <ManageThemesModal open={editOpen} onClose={() => setEditOpen(false)} />
-    </Section>
+    </div>
   );
 }

@@ -33,6 +33,14 @@ interface SelectBaseProps {
   menuZIndex?: number;
   /** Shown on the trigger when nothing is selected. */
   placeholder?: string;
+  /**
+   * Inert: the trigger still shows its summary but will not open.
+   *
+   * For "there is nothing to choose from yet" — an empty menu is a worse answer
+   * than no menu. Deliberately NOT dimmed: the summary is still true and worth
+   * reading, so it is only the OPENING that is withheld.
+   */
+  disabled?: boolean;
   'aria-label'?: string;
 }
 
@@ -96,6 +104,7 @@ export function Select(props: SelectProps): JSX.Element {
   const {
     options,
     className,
+    disabled = false,
     menuZIndex,
     placeholder = '',
     'aria-label': ariaLabel,
@@ -206,9 +215,15 @@ export function Select(props: SelectProps): JSX.Element {
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
-        {...getReferenceProps()}
+        aria-disabled={disabled || undefined}
+        // `aria-disabled` rather than `disabled`: the trigger keeps its place in
+        // the tab order and still reads its summary out, it just has nothing to
+        // open. Floating UI's reference props are withheld so no interaction
+        // reaches the open state at all.
+        {...(disabled ? {} : getReferenceProps())}
         className={cn(
-          'relative flex items-center h-7 rounded-md pl-2 pr-6 text-left text-label text-foreground-secondary cursor-pointer',
+          'relative flex items-center h-7 rounded-md pl-2 pr-6 text-left text-label text-foreground-secondary',
+          disabled ? 'cursor-default' : 'cursor-pointer',
           'focus:outline-none focus:ring-1 focus:ring-primary transition-colors',
           className,
         )}
@@ -221,7 +236,7 @@ export function Select(props: SelectProps): JSX.Element {
         />
       </button>
 
-      {open && (
+      {open && !disabled && (
         <FloatingPortal>
           <FloatingFocusManager context={context} modal={false}>
             <div

@@ -258,11 +258,19 @@ describe('Tokens panel — Themes', () => {
     );
   });
 
-  it('says so when the document has no Theme Groups at all', async () => {
-    await renderTokensPanel({ setup: seedTwoSets });
+  it('keeps the Themes control in place, inert, with no Theme Groups at all', async () => {
+    const { user } = await renderTokensPanel({ setup: seedTwoSets });
 
-    expect(screen.getByText('No Theme Groups yet')).toBeTruthy();
-    expect(screen.queryByRole('combobox', { name: 'Active themes' })).toBeNull();
+    const control = screen.getByRole('combobox', { name: 'Active themes' });
+    expect(control.textContent).toBe('No active Themes');
+
+    // Inert rather than absent: an empty menu is a worse answer than no menu,
+    // and moving the control in and out of the panel moves the thing a user is
+    // looking for.
+    expect(control.getAttribute('aria-disabled')).toBe('true');
+    await user.click(control);
+    expect(screen.queryByRole('listbox')).toBeNull();
+
     // Edit is still the way in — it is where the first Theme gets created.
     expect(screen.getByRole('button', { name: 'Edit themes' })).toBeTruthy();
   });
