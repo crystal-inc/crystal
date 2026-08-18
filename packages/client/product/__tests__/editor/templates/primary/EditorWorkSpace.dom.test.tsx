@@ -366,9 +366,12 @@ describe('editor work space', () => {
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
     const tokens = screen.getByRole('region', { name: 'Tokens' });
+    // The Tokens surface is flush like the chat: no framing border, no corner
+    // radius. Both spaces fill their slot, so switching between them cannot
+    // change the shape of the slot itself.
     expect(
       tokens.querySelector('[data-app-shell-work-space-border]'),
-    ).toBeTruthy();
+    ).toBeNull();
     expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Untitled task' }));

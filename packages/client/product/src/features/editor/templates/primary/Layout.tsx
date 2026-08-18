@@ -314,7 +314,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                       <Panel.Provider {...workSpacePanel}>
                         <AppShell.WorkSpace
                           aria-label={activeTask ? 'AI chat' : 'Tokens'}
-                          variant={activeTask ? 'flush' : 'framed'}
+                          variant='flush'
                         >
                           {activeTask ? (
                             <AiChatSpace
