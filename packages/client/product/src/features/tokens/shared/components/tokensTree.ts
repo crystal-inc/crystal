@@ -70,3 +70,43 @@ export function buildTokensTree(
 
   return out;
 }
+
+/**
+ * A run of Tokens that sit together under the same folder, or one folder
+ * header. Rendering the flat tree band-by-band is what lets the Tokens in a
+ * run be laid out BESIDE each other while their folder headers stay full-width
+ * rules above them.
+ */
+export type TokensTreeBand =
+  | { kind: 'folder'; node: TokensTreeFolder }
+  | { kind: 'leaves'; nodes: TokensTreeLeaf[]; level: number };
+
+/**
+ * Group a depth-first tree into bands: every maximal run of adjacent leaves
+ * becomes one band, and each folder its own.
+ *
+ * Adjacency in the flat list already means "same parent, nothing between them"
+ * — a nested folder interrupts the run, which is exactly where a new row
+ * should start. So the grouping needs no extra rule about depth: it reads the
+ * order the tree already put things in.
+ */
+export function groupTokensTreeIntoBands(
+  nodes: readonly TokensTreeNode[],
+): TokensTreeBand[] {
+  const bands: TokensTreeBand[] = [];
+
+  for (const node of nodes) {
+    if (node.kind === 'folder') {
+      bands.push({ kind: 'folder', node });
+      continue;
+    }
+    const last = bands.at(-1);
+    if (last?.kind === 'leaves' && last.level === node.level) {
+      last.nodes.push(node);
+    } else {
+      bands.push({ kind: 'leaves', nodes: [node], level: node.level });
+    }
+  }
+
+  return bands;
+}

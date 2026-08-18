@@ -110,6 +110,18 @@ async function closeThemes(user: ReturnType<typeof userEvent.setup>) {
 }
 
 /**
+ * The panel's upper region, where Themes and Token Sets live.
+ *
+ * Set queries are scoped to it because a Set's name and a Token's leaf name are
+ * drawn from different vocabularies that can coincide — a Set called `brand`
+ * and the Token `color.brand` both read as "brand" — and every assertion here
+ * is about the SET.
+ */
+function setsRegion() {
+  return within(screen.getByRole('region', { name: 'Themes and Token Sets' }));
+}
+
+/**
  * True when the button matching `first` precedes the one matching `second` in
  * the document, i.e. the reader meets `first` higher up the panel.
  *
@@ -119,8 +131,8 @@ async function closeThemes(user: ReturnType<typeof userEvent.setup>) {
  * chaining two of these, not extending this helper.
  */
 function precedes(first: RegExp | string, second: RegExp | string): boolean {
-  const earlier = screen.getByRole('button', { name: first });
-  const later = screen.getByRole('button', { name: second });
+  const earlier = setsRegion().getByRole('button', { name: first });
+  const later = setsRegion().getByRole('button', { name: second });
   return Boolean(
     earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING,
   );
@@ -321,14 +333,14 @@ describe('Tokens panel — Token Sets', () => {
 
     // `core/primitives` renders as a `core` folder with a `primitives` leaf,
     // and cascade order puts it above `brand`.
-    expect(screen.getByRole('button', { name: 'core' })).toBeTruthy();
+    expect(setsRegion().getByRole('button', { name: 'core' })).toBeTruthy();
     expect(precedes(/^primitives$/, /^brand$/)).toBe(true);
   });
 
   it('selects a Set from its row without changing its status', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
 
-    await user.click(screen.getByRole('button', { name: /^brand$/ }));
+    await user.click(setsRegion().getByRole('button', { name: /^brand$/ }));
 
     expect(await screen.findByRole('button', { name: /^gap/ })).toBeTruthy();
     expect(doc.tokenStore.getTokenSetStatus('brand')).toBe('enabled');
@@ -374,7 +386,7 @@ describe('Tokens panel — Token Sets', () => {
   it('reorders Sets, changing cascade priority immediately', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
 
-    const brandRow = screen.getByRole('button', { name: /^brand$/ });
+    const brandRow = setsRegion().getByRole('button', { name: /^brand$/ });
     await user.pointer({ keys: '[MouseRight]', target: brandRow });
     await user.click(await screen.findByRole('menuitem', { name: 'Move up' }));
 
