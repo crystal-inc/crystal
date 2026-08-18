@@ -3,6 +3,7 @@ import { SlidersHorizontal } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { CONTROL_TILE_ACTIVE_CLASS } from '@/shared/app-shell';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { TokenSetJsonModal } from '@/features/tokens/json/components/TokenSetJsonModal';
 import { exportTokens } from '../shared/operations/importExport';
@@ -115,9 +116,9 @@ export function TokensToolsMenu({ activeSetId }: TokensToolsMenuProps) {
         onClick={() => setOpen((current) => !current)}
         className={cn(
           'flex h-7 items-center gap-1.5 rounded-xl px-2.5 text-label font-medium transition-[color,background-color,transform] active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30',
-          open
-            ? 'bg-app-inverted text-app-inverted-foreground'
-            : 'bg-app-surface text-foreground-secondary hover:text-foreground [box-shadow:var(--app-surface-shadow)]',
+          // Always engaged: Tools is a primary way in, not a state readout.
+          // `aria-expanded` and the surface itself still say whether it is open.
+          CONTROL_TILE_ACTIVE_CLASS,
         )}
       >
         <SlidersHorizontal aria-hidden='true' size={14} strokeWidth={1.75} />
