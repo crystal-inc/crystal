@@ -36,12 +36,7 @@ function seedSet(doc: WorkspaceDoc) {
 }
 
 function renderView() {
-  const onClose = vi.fn();
-  const onOpenAdvanced = vi.fn();
-  return renderWithDoc(
-    <TokensView onClose={onClose} onOpenAdvanced={onOpenAdvanced} />,
-    { setup: seedSet },
-  ).then((handle) => ({ ...handle, onClose, onOpenAdvanced }));
+  return renderWithDoc(<TokensView />, { setup: seedSet });
 }
 
 /**
@@ -64,13 +59,19 @@ async function openEditForRenamed(user: ReturnType<typeof userEvent.setup>) {
 describe('Tokens panel — chrome + beside-panel edit popup', () => {
   afterEach(() => cleanup());
 
-  it('opens on the list (seeded Token visible, header reads "Tokens", no Back button)', async () => {
+  it('opens straight on the list, with no header of its own', async () => {
     await renderView();
 
     expect(screen.getByRole('button', { name: /^brand/ })).toBeTruthy();
-    expect(screen.getByText('Tokens')).toBeTruthy();
     // There is no in-card drill-down anymore → never a Back button.
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    // The surface is named by the shell titlebar above it, and closed by the
+    // shell's own panel toggle beside that name. The panel repeating either
+    // would be a second control for one act.
+    expect(screen.queryByRole('heading', { name: 'Tokens' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    // The floating manager is gone; nothing pops the panel out any more.
+    expect(screen.queryByRole('button', { name: 'Open in manager' })).toBeNull();
   });
 
   it('"New token" opens the EditTokenModal popup (portaled dialog titled "New Token")', async () => {
@@ -117,18 +118,5 @@ describe('Tokens panel — chrome + beside-panel edit popup', () => {
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('color.renamed');
     expect((screen.getByLabelText('Description') as HTMLInputElement).value).toBe('');
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it('✕ calls onClose; ⤢ calls onOpenAdvanced', async () => {
-    const { user, onClose, onOpenAdvanced } = await renderView();
-
-    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Open in manager' })).toBeTruthy();
-
-    await user.click(screen.getByRole('button', { name: 'Open in manager' }));
-    expect(onOpenAdvanced).toHaveBeenCalledTimes(1);
-
-    await user.click(screen.getByRole('button', { name: 'Close' }));
-    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

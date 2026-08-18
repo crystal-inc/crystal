@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { Maximize2, X } from '@repo/ui-kit/icons';
 import { useOrderedSets } from '@/features/editor/core/tokens';
 import { useTokenListActions } from '../shared/hooks';
 import { EditTokenModal } from '../shared/components/EditTokenModal';
@@ -8,35 +7,28 @@ import { ThemesSection } from './views/ThemesSection';
 import { TokenSetsSection } from './views/TokenSetsSection';
 import { TokensToolsMenu } from './TokensToolsMenu';
 
-interface TokensViewProps {
-  /** ✕ — leave the Tokens view (the host returns to the normal sidebar). */
-  onClose: () => void;
-  /**
-   * ⤢ — open the advanced Token manager, the floating modal this panel expands
-   * into. Receives the control that was pressed: the manager anchors itself
-   * beside the surface holding it, so it lands next to the panel, not over it.
-   */
-  onOpenAdvanced: (trigger: Element) => void;
-}
-
 /**
- * The default Tokens surface: the left editor panel, composed top-to-bottom
- * along the domain hierarchy —
+ * The Tokens surface — the ONE of them: the left editor panel, composed
+ * top-to-bottom along the domain hierarchy —
  *
  *   1. Themes        — the active Theme per Theme Group, plus Theme CRUD
  *   2. Token Sets    — canonical cascade order, slash tree, status, reorder
  *   3. Tokens        — the selected Set, grouped by concrete registry type
  *
- * Every section drives the SAME canonical Store commands the advanced manager
- * uses, and every control is an existing primitive: this surface owns
- * information architecture and behavior, not a component system.
+ * Every section drives the canonical Store commands, and every control is an
+ * existing primitive: this surface owns information architecture and behavior,
+ * not a component system.
+ *
+ * It carries NO header. The shell titlebar above it names the surface and holds
+ * the panel toggle that closes it, so a title or a ✕ here would be a second
+ * control for an act the shell already owns.
  *
  * Creating or editing a Token opens the shared `EditTokenModal` as a
  * floating popup anchored BESIDE the panel. The anchor is supplied by the
  * list's row/group triggers via `anchorBesideTrigger` and threaded through
  * `useTokenListActions`. There is no in-card edit drill-down.
  */
-export function TokensView({ onClose, onOpenAdvanced }: TokensViewProps) {
+export function TokensView() {
   const sets = useOrderedSets();
 
   // Selected Set — defaults to the first in cascade order; falls back when a
@@ -69,31 +61,6 @@ export function TokensView({ onClose, onOpenAdvanced }: TokensViewProps) {
     // flex item's automatic content minimum is what makes a long list grow the
     // host's scroll content instead of being squeezed to the visible height.
     <div className="flex flex-1 flex-col">
-      {/* Mini header — flat chrome (no gradient). Title on the left; pop-out +
-       *  close on the right. */}
-      <header className="flex items-center gap-1 px-3 py-2">
-        <span className="flex-1 min-w-0 truncate text-section-label font-medium text-foreground-secondary">
-          Tokens
-        </span>
-        <button
-          type="button"
-          aria-label="Open in manager"
-          title="Open in manager"
-          onClick={(event) => onOpenAdvanced(event.currentTarget)}
-          className="flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors"
-        >
-          <Maximize2 size={13} />
-        </button>
-        <button
-          type="button"
-          aria-label="Close"
-          onClick={onClose}
-          className="flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors"
-        >
-          <X size={14} />
-        </button>
-      </header>
-
       <ThemesSection />
 
       <TokenSetsSection activeSetId={activeSetId} onSelectSet={setSelectedSetId} />
