@@ -41,7 +41,7 @@ function ShellProvider({
 function StatefulRightPanel() {
   const panel = usePanelController({
     side: 'right',
-    defaultWidth: 312,
+    defaultSize: 312,
     offset: 6,
     topOffset: 42,
   });
@@ -74,7 +74,7 @@ function StatefulRightPanel() {
 function TestRightTrack({ children }: { children: ReactNode }) {
   const panel = usePanelController({
     side: 'right',
-    defaultWidth: 312,
+    defaultSize: 312,
     offset: 6,
     topOffset: 42,
   });
@@ -90,7 +90,7 @@ function TestRightTrack({ children }: { children: ReactNode }) {
 function TestRightOverlay({ children }: { children: ReactNode }) {
   const panel = usePanelController({
     side: 'right',
-    defaultWidth: 264,
+    defaultSize: 264,
     offset: 12,
     topOffset: 84,
   });

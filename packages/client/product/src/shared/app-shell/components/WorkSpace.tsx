@@ -51,7 +51,7 @@ export function AppShellWorkSpace({
   variant = 'framed',
 }: AppShellWorkSpaceProps) {
   const {
-    state: { collapsed, width },
+    state: { collapsed, size: width },
   } = usePanelContext();
   const surfaceBounds =
     variant === 'flush'

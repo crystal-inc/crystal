@@ -29,7 +29,7 @@ export function WorkspaceAppShell({
   const leftPanel = useAppShellLeftPanelController({
     persistence: {
       ...DASHBOARD_PANEL_PERSISTENCE,
-      widthKey: APP_SHELL_STORAGE_KEYS.workspaceLeftWidth,
+      sizeKey: APP_SHELL_STORAGE_KEYS.workspaceLeftWidth,
       collapsedKey: APP_SHELL_STORAGE_KEYS.workspaceLeftCollapsed,
     },
   });
@@ -37,7 +37,7 @@ export function WorkspaceAppShell({
     defaultCollapsed: true,
     persistence: {
       ...DASHBOARD_PANEL_PERSISTENCE,
-      widthKey: APP_SHELL_STORAGE_KEYS.workspaceRightWidth,
+      sizeKey: APP_SHELL_STORAGE_KEYS.workspaceRightWidth,
       collapsedKey: APP_SHELL_STORAGE_KEYS.workspaceRightCollapsed,
     },
   });

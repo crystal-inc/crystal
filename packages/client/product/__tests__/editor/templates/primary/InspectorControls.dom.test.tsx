@@ -26,13 +26,13 @@ function renderControls() {
       <Panel.Provider
         state={{
           collapsed,
-          width: 264,
+          size: 264,
           side: 'right',
           offset: 12,
           topOffset: 84,
         }}
         actions={{ toggle, resize: () => undefined }}
-        meta={{ minWidth: 200, maxWidth: 600 }}
+        meta={{ minSize: 200, maxSize: 600 }}
       >
         <AppShell.Provider
           state={{ leftCollapsed: false, rightCollapsed: collapsed }}

@@ -17,6 +17,8 @@ export const Panel = {
 export { usePanelResize } from './hooks/usePanelResize';
 export { usePanelController } from './hooks/usePanelController';
 export { usePanelContext } from './context/PanelContext';
+export { panelAxis, panelGrowsPositive } from './geometry';
+export type { PanelAxis, PanelSide } from './geometry';
 export type { PanelContextValue } from './context/PanelContext';
 export type {
   PanelControllerOptions,

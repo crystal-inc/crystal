@@ -1,21 +1,23 @@
 import { createContext, use } from 'react';
+import type { PanelSide } from '../geometry';
 
 export interface PanelContextValue {
   state: {
     collapsed: boolean;
-    width: number;
-    side: 'left' | 'right';
+    /** Extent along the panel's own axis — width for left/right, height for top/bottom. */
+    size: number;
+    side: PanelSide;
     offset: number;
     topOffset: number;
   };
-  actions: { toggle: () => void; resize: (width: number) => void };
+  actions: { toggle: () => void; resize: (size: number) => void };
   meta: {
-    minWidth: number;
-    maxWidth: number;
+    minSize: number;
+    maxSize: number;
   };
 }
 
-/** Context for panel collapse state, width, and side. */
+/** Context for panel collapse state, size, and side. */
 export const PanelContext = createContext<PanelContextValue | null>(null);
 
 /** Returns panel state and actions. Throws outside PanelProvider. */
