@@ -118,7 +118,6 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
       onClose={onClose}
       ariaLabel="Bulk remap tokens"
       closeOnOutsideClick
-      glass={false}
       className="w-[460px] p-0"
     >
       {/* Header */}

@@ -7,7 +7,7 @@
 /* eslint-disable react-hooks/refs */
 import { useRef, type ReactNode, type JSX, type CSSProperties } from 'react';
 import { cn } from '../utils/cn';
-import { Glass } from './Glass';
+import { PANEL_SURFACE_STYLE } from './panelSurface';
 import {
   FloatingFocusManager,
   FloatingPortal,
@@ -28,14 +28,6 @@ interface DialogProps {
   anchor?: AnchorPoint;
   /** Close when clicking outside the dialog. Default: false. */
   closeOnOutsideClick?: boolean;
-  /**
-   * Apply glass-morphism background + blur. Default: true. Set to `false`
-   * for nested/secondary dialogs that should render as a plain solid
-   * surface over a glass parent.
-   */
-  glass?: boolean;
-  /** Surface alpha override (only when `glass` is true) — see `Glass`. */
-  opacity?: number;
   className?: string;
   /** Inline styles applied to the dialog surface. */
   style?: CSSProperties;
@@ -47,21 +39,13 @@ interface DialogProps {
 
 const DRAG_HANDLE = '[data-dialog-header]';
 
-const plainStyle: CSSProperties = {
-  background: 'var(--panel-bg, #1e1e1e)',
-  border: '0.5px solid var(--panel-border)',
-  boxShadow: 'var(--panel-shadow)',
-};
-
-/** Portal-based dialog with glass morphism styling, Escape-to-close.
+/** Portal-based dialog on the plain panel surface, Escape-to-close.
  *  Pass `anchor` to open at a specific position and enable dragging. */
 export function Dialog({
   open,
   onClose,
   anchor,
   closeOnOutsideClick = false,
-  glass = true,
-  opacity,
   className,
   style,
   ariaLabel,
@@ -97,8 +81,6 @@ export function Dialog({
             onClose={onClose}
             className={className}
             contentStyle={style}
-            glass={glass}
-            opacity={opacity}
             ariaLabel={ariaLabel}
             setFloating={setFloating}
           >
@@ -123,8 +105,6 @@ export function Dialog({
             }}
           >
             <Surface
-              glass={glass}
-              opacity={opacity}
               className={className}
               style={style}
             >
@@ -138,28 +118,19 @@ export function Dialog({
 }
 
 function Surface({
-  glass,
-  opacity,
   className,
   style,
   children,
 }: {
-  glass: boolean;
-  opacity?: number;
   className?: string;
   style?: CSSProperties;
   children: ReactNode;
 }) {
-  const content = (
-    <div className={cn('relative rounded-xl', className)} style={style}>
-      {children}
-    </div>
-  );
-  return glass ? (
-    <Glass opacity={opacity}>{content}</Glass>
-  ) : (
-    <div style={plainStyle} className='rounded-xl'>
-      {content}
+  return (
+    <div style={PANEL_SURFACE_STYLE} className='rounded-xl'>
+      <div className={cn('relative rounded-xl', className)} style={style}>
+        {children}
+      </div>
     </div>
   );
 }
@@ -169,8 +140,6 @@ function DraggableContent({
   onClose,
   className,
   contentStyle,
-  glass = true,
-  opacity,
   ariaLabel,
   setFloating,
   children,
@@ -179,8 +148,6 @@ function DraggableContent({
   onClose: () => void;
   className?: string;
   contentStyle?: CSSProperties;
-  glass?: boolean;
-  opacity?: number;
   ariaLabel?: string;
   /** Floating UI's floating-element callback ref (for the focus trap). */
   setFloating: (node: HTMLElement | null) => void;
@@ -213,12 +180,7 @@ function DraggableContent({
         }
       }}
     >
-      <Surface
-        glass={glass}
-        opacity={opacity}
-        className={className}
-        style={contentStyle}
-      >
+      <Surface className={className} style={contentStyle}>
         {children}
       </Surface>
     </div>

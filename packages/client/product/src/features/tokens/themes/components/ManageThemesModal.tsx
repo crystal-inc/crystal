@@ -69,7 +69,7 @@ export function ManageThemesModal({ open, onClose }: ManageThemesModalProps) {
   }, [editingThemeId, creatingInGroup, sets, themeGroups, themes]);
 
   return (
-    <Dialog open={open} onClose={onClose} ariaLabel="Manage themes" closeOnOutsideClick glass={false} className="w-[480px] max-h-[520px] p-0 flex flex-col">
+    <Dialog open={open} onClose={onClose} ariaLabel="Manage themes" closeOnOutsideClick className="w-[480px] max-h-[520px] p-0 flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
         <span className="text-title font-medium text-[var(--foreground)]">Manage Themes</span>
