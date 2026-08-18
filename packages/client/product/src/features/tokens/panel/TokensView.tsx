@@ -1,4 +1,9 @@
 import { useMemo, useState } from 'react';
+import { Panel, usePanelController } from '@/shared/panel';
+import {
+  EDITOR_STORAGE_KEYS,
+  editorPanelPersistence,
+} from '@/features/editor/core/storage/editorStorage';
 import { useOrderedSets } from '@/features/editor/core/tokens';
 import { useTokenListActions } from '../shared/hooks';
 import { EditTokenModal } from '../shared/components/EditTokenModal';
@@ -28,8 +33,32 @@ import { TokensToolsMenu } from './TokensToolsMenu';
  * list's row/group triggers via `anchorBesideTrigger` and threaded through
  * `useTokenListActions`. There is no in-card edit drill-down.
  */
+/**
+ * Bounds for the Themes + Sets region, in pixels.
+ *
+ * The minimum keeps the Themes control and a Set or two visible, so the region
+ * can never be dragged into uselessness. The maximum keeps the Tokens list —
+ * the thing the panel is for — from being squeezed to a sliver.
+ */
+const TOP_REGION_MIN_HEIGHT = 120;
+const TOP_REGION_DEFAULT_HEIGHT = 260;
+const TOP_REGION_MAX_HEIGHT = 520;
+
 export function TokensView() {
   const sets = useOrderedSets();
+
+  // The split between "which Set" and "what is in it". `side: 'top'` because
+  // the resized region is the upper one: the handle rides its bottom edge and
+  // dragging down grows it.
+  const topRegion = usePanelController({
+    side: 'top',
+    defaultSize: TOP_REGION_DEFAULT_HEIGHT,
+    minSize: TOP_REGION_MIN_HEIGHT,
+    maxSize: TOP_REGION_MAX_HEIGHT,
+    persistence: editorPanelPersistence({
+      sizeKey: EDITOR_STORAGE_KEYS.tokensTopHeight,
+    }),
+  });
 
   // Selected Set — defaults to the first in cascade order; falls back when a
   // selected Set is removed. Derived, never synced with an effect.
@@ -55,30 +84,45 @@ export function TokensView() {
   const modalSetId = actions.editingTokenId !== null ? actions.editingSetId : activeSetId;
 
   return (
-    // `flex-1` so the panel fills its scroll host even when the list is short —
-    // that is what lets the tools rail's `mt-auto` sit on the panel's bottom
-    // edge rather than trailing the last row. Deliberately NO `min-h-0`: the
-    // flex item's automatic content minimum is what makes a long list grow the
-    // host's scroll content instead of being squeezed to the visible height.
-    <div className="flex flex-1 flex-col">
-      <ThemesSection />
+    // Two regions, each scrolling on its own, with a draggable rule between
+    // them — so choosing a Set never scrolls the Tokens out of view, and a long
+    // Set list never pushes them off the bottom. `min-h-0` is what lets the
+    // regions be bounded by the panel rather than by their content.
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* WHAT you are looking at: the active Themes, and the Set they resolve
+       *  through. Its height is the user's to set, within bounds. */}
+      <Panel.Provider {...topRegion}>
+        <Panel.Region>
+          {/* The scroll lives INSIDE the region so the handle stays pinned to
+           *  its bottom edge instead of scrolling away with the Set list. */}
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <ThemesSection />
+            <TokenSetsSection
+              activeSetId={activeSetId}
+              onSelectSet={setSelectedSetId}
+            />
+          </div>
+          <Panel.ResizeHandle />
+        </Panel.Region>
+      </Panel.Provider>
 
-      <TokenSetsSection activeSetId={activeSetId} onSelectSet={setSelectedSetId} />
+      {/* WHAT IS IN IT: the selected Set's Tokens — flush, no bordered card and
+       *  no separator rules, since the list stacks one section per registry
+       *  type and a hairline under each would read as a ladder. Takes whatever
+       *  height the region above leaves it. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <ListView activeSetId={activeSetId} actions={actions} />
 
-      {/* Tokens for the selected Set — flush, no bordered card and no separator
-       *  rules: the panel stacks one section per registry type, so a hairline
-       *  under each would read as a ladder rather than as grouping. */}
-      <ListView activeSetId={activeSetId} actions={actions} />
-
-      {/* Tools — pinned to the panel's bottom-right, floating OVER the list.
-       *  A zero-height sticky rail: `mt-auto` puts it on the panel's bottom
-       *  edge when the content is short, `sticky bottom-0` holds it there while
-       *  the list scrolls beneath, and `h-0` means it overlays the rows instead
-       *  of reserving a band of its own. The rail ignores the pointer so the
-       *  rows under it stay clickable; the pill takes it back. */}
-      <div className="pointer-events-none sticky bottom-0 z-20 mt-auto flex h-0 items-end justify-end">
-        <div className="pointer-events-auto mb-3 mr-3">
-          <TokensToolsMenu activeSetId={activeSetId} />
+        {/* Tools — pinned to the panel's bottom-right, floating OVER the list.
+         *  A zero-height sticky rail: `mt-auto` puts it on the bottom edge when
+         *  the content is short, `sticky bottom-0` holds it there while the
+         *  list scrolls beneath, and `h-0` means it overlays the rows instead
+         *  of reserving a band of its own. The rail ignores the pointer so the
+         *  rows under it stay clickable; the pill takes it back. */}
+        <div className="pointer-events-none sticky bottom-0 z-20 mt-auto flex h-0 items-end justify-end">
+          <div className="pointer-events-auto mb-3 mr-3">
+            <TokensToolsMenu activeSetId={activeSetId} />
+          </div>
         </div>
       </div>
 

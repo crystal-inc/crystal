@@ -1,5 +1,6 @@
 import { PanelProvider } from './components/Provider';
 import { PanelDocked } from './components/Docked';
+import { PanelRegion } from './components/Region';
 import { PanelContent } from './components/Content';
 import { PanelHeader } from './components/Header';
 import { PanelBody } from './components/Body';
@@ -8,6 +9,7 @@ import { PanelResizeHandle } from './components/ResizeHandle';
 export const Panel = {
   Provider: PanelProvider,
   Docked: PanelDocked,
+  Region: PanelRegion,
   Content: PanelContent,
   Header: PanelHeader,
   Body: PanelBody,
