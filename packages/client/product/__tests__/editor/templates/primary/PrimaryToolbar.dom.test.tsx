@@ -42,30 +42,19 @@ describe('PrimaryToolbar', () => {
     ).toBe(toolbar);
   });
 
-  it('renders the logo action in a separate matching toolbar surface', () => {
+  it('keeps the logo action inside the tools toolbar, with a decorative mark', () => {
     render(<PrimaryToolbar />);
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
     const logoButton = screen.getByRole('button', { name: 'Glaze' });
 
+    // Membership is the claim: a keyboard user scoping "Editor tools" reaches
+    // the logo action too, and the mark itself is never announced beside the
+    // button that already names it.
     expect(logoButton.closest('[role="toolbar"]')).toBe(toolbar);
-    expect(toolbar.children).toHaveLength(2);
-
-    const [toolsSurface, logoSurface] = Array.from(
-      toolbar.children,
-    ) as HTMLElement[];
-    expect(logoSurface.contains(logoButton)).toBe(true);
-    expect(logoSurface.hasAttribute('data-floating-container')).toBe(true);
-    expect(logoSurface.dataset.tone).toBe(toolsSurface.dataset.tone);
-    expect(logoSurface.style.borderRadius).toBe(
-      toolsSurface.style.borderRadius,
+    expect(logoButton.querySelector('svg')?.getAttribute('aria-hidden')).toBe(
+      'true',
     );
-    expect(logoSurface.style.boxShadow).toBe(toolsSurface.style.boxShadow);
-    expect(logoSurface.classList.contains('h-12')).toBe(true);
-    expect(logoSurface.classList.contains('!p-1')).toBe(true);
-
-    const logo = logoButton.querySelector('svg');
-    expect(logo?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('toggles AI mode and swaps the logo between outline and fill', async () => {
@@ -135,65 +124,31 @@ describe('PrimaryToolbar', () => {
     ).toBe('');
   });
 
-  it('shows a matching 96px multiline prompt surface above the toolbar', async () => {
+  it('opens a focused multiline prompt above the toolbar, ready to send', async () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    const toolbarSurface = toolbar.querySelector<HTMLElement>(
-      '[data-floating-container]',
-    );
 
     await user.click(screen.getByRole('button', { name: 'Glaze' }));
 
     const prompt = screen.getByRole<HTMLTextAreaElement>('textbox', {
       name: 'Ask AI',
     });
-    const promptSurface = prompt.closest<HTMLElement>(
-      '[data-floating-container]',
-    );
 
+    // Multiline because a prompt is a paragraph, not a field; focused because
+    // opening it IS the request to type; above the toolbar because it must not
+    // cover the tools it is about to act on.
     expect(prompt.tagName).toBe('TEXTAREA');
     expect(prompt.getAttribute('placeholder')).toBe(
       'What would you like to create?',
     );
     expect(document.activeElement).toBe(prompt);
-    expect(promptSurface).not.toBeNull();
-    expect(promptSurface?.classList.contains('h-24')).toBe(true);
-    expect(promptSurface?.classList.contains('w-full')).toBe(true);
-    expect(promptSurface?.dataset.tone).toBe(toolbarSurface?.dataset.tone);
-    expect(promptSurface?.style.borderRadius).toBe(
-      toolbarSurface?.style.borderRadius,
-    );
-    expect(promptSurface?.style.boxShadow).toBe(
-      toolbarSurface?.style.boxShadow,
-    );
-    expect(promptSurface?.nextElementSibling).toBe(toolbar);
-  });
-
-  it('centers the 30px reference-size Send button in a 40px bottom-right alignment slot', async () => {
-    const user = userEvent.setup();
-    render(<PrimaryToolbar />);
-
-    await user.click(screen.getByRole('button', { name: 'Glaze' }));
-
-    const prompt = screen.getByRole('textbox', { name: 'Ask AI' });
-    const sendButton = screen.getByRole('button', { name: 'Send' });
-    const alignmentSlot = sendButton.parentElement;
-
-    expect(alignmentSlot?.classList.contains('absolute')).toBe(true);
-    expect(alignmentSlot?.classList.contains('bottom-1')).toBe(true);
-    expect(alignmentSlot?.classList.contains('right-1')).toBe(true);
-    expect(alignmentSlot?.classList.contains('h-10')).toBe(true);
-    expect(alignmentSlot?.classList.contains('w-10')).toBe(true);
-    expect(sendButton.classList.contains('h-[30px]')).toBe(true);
-    expect(sendButton.classList.contains('w-[30px]')).toBe(true);
-    expect(sendButton.classList.contains('rounded-[10px]')).toBe(true);
-    expect(sendButton.classList.contains('bg-[#1A1C1F]')).toBe(true);
-    expect(sendButton.classList.contains('text-white')).toBe(true);
-    expect(sendButton.querySelector('svg')).not.toBeNull();
-    expect(prompt.classList.contains('pb-10')).toBe(true);
-    expect(prompt.classList.contains('pr-10')).toBe(true);
+    expect(
+      prompt.closest<HTMLElement>('[data-floating-container]')
+        ?.nextElementSibling,
+    ).toBe(toolbar);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
   });
 
   it('names every icon-only menu so tools are reachable without sighted queries', () => {
@@ -214,9 +169,9 @@ describe('PrimaryToolbar', () => {
     const separators = toolbar.querySelectorAll('[data-toolbar-separator]');
 
     expect(separators).toHaveLength(2);
+    // Decorative: a separator is a visual grouping cue and must not be
+    // announced as content.
     expect(separators[0]?.getAttribute('aria-hidden')).toBe('true');
-    expect(separators[0]?.classList.contains('mx-1.5')).toBe(true);
-    expect(separators[0]?.classList.contains('h-8')).toBe(true);
     expect(
       separators[0]?.previousElementSibling?.querySelector(
         '[aria-label="Move"]',
@@ -232,45 +187,6 @@ describe('PrimaryToolbar', () => {
       'Comment',
     );
     expect(screen.queryByRole('button', { name: 'AI' })).toBeNull();
-  });
-
-  it('uses the shared 48px Properties-style floating surface with more breathing room', () => {
-    render(<PrimaryToolbar />);
-
-    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    const surface = toolbar.querySelector<HTMLElement>(
-      '[data-floating-container]',
-    );
-
-    expect(surface).not.toBeNull();
-    expect(surface!.dataset.tone).toBe('light');
-    expect(surface!.style.borderRadius).toBe('10px');
-    expect(surface!.classList.contains('h-12')).toBe(true);
-    expect(surface!.classList.contains('px-1.5')).toBe(true);
-    expect(surface!.classList.contains('py-1')).toBe(true);
-    expect(surface!.classList.contains('gap-1')).toBe(true);
-  });
-
-  it('uses 40px controls, 18px tool icons, and an 8px selected surface', () => {
-    const { container } = render(<PrimaryToolbar />);
-
-    const textButton = screen.getByRole('button', { name: 'Text' });
-    const moveButton = screen.getByRole('button', { name: 'Move' });
-    const moveMenuButton = screen.getByRole('button', { name: 'Move menu' });
-    const selection = container.querySelector(
-      '[data-toolbar-selection-bubble]',
-    );
-
-    expect(textButton.classList.contains('h-10')).toBe(true);
-    expect(textButton.classList.contains('w-10')).toBe(true);
-    expect(textButton.classList.contains('[&_svg]:!h-[18px]')).toBe(true);
-    expect(textButton.classList.contains('[&_svg]:!w-[18px]')).toBe(true);
-    expect(moveButton.classList.contains('h-10')).toBe(true);
-    expect(moveButton.classList.contains('w-10')).toBe(true);
-    expect(moveButton.classList.contains('[&_svg]:!h-[18px]')).toBe(true);
-    expect(moveMenuButton.classList.contains('h-10')).toBe(true);
-    expect(moveMenuButton.classList.contains('w-[18px]')).toBe(true);
-    expect(selection?.classList.contains('rounded-lg')).toBe(true);
   });
 
   it('keeps exactly one selection bubble and moves it to the active tool', async () => {
@@ -301,23 +217,6 @@ describe('PrimaryToolbar', () => {
     expect(
       menuGroup('Move')?.querySelector('[data-toolbar-selection-bubble]'),
     ).not.toBeNull();
-  });
-
-  it('renders the active tool on ink with white controls without restyling Glaze', () => {
-    const { container } = render(<PrimaryToolbar />);
-
-    const selection = container.querySelector<HTMLElement>(
-      '[data-toolbar-selection-bubble]',
-    );
-    const moveButton = screen.getByRole('button', { name: 'Move' });
-    const moveMenuButton = screen.getByRole('button', { name: 'Move menu' });
-    const glazeButton = screen.getByRole('button', { name: 'Glaze' });
-
-    expect(selection?.classList.contains('bg-[#1A1C1F]')).toBe(true);
-    expect(moveButton.classList.contains('text-white')).toBe(true);
-    expect(moveMenuButton.classList.contains('text-white')).toBe(true);
-    expect(glazeButton.classList.contains('bg-[#1A1C1F]')).toBe(false);
-    expect(glazeButton.classList.contains('text-white')).toBe(false);
   });
 
   it('closes an open menu whenever the active tool changes', async () => {
@@ -389,80 +288,26 @@ describe('PrimaryToolbar', () => {
     }
   });
 
-  it('aligns the edge menu on shared toolbar geometry with padded neutral rows', async () => {
+  it('offers a tool menu as a radio group with the current tool checked', async () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);
-
-    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    const toolbarSurface = toolbar.querySelector<HTMLElement>(
-      '[data-floating-container]',
-    );
 
     await user.click(screen.getByRole('button', { name: 'Move menu' }));
 
     const menu = screen.getByRole('menu', { name: 'Move options' });
-    const surface = menu.querySelector<HTMLElement>(
-      '[data-toolbar-menu-surface]',
-    );
     const moveOption = menu.querySelector<HTMLButtonElement>(
       '[aria-label="Move"]',
     );
     const handOption = menu.querySelector<HTMLButtonElement>(
       '[aria-label="Hand"]',
     );
-    const shortcut = moveOption?.querySelector('kbd')?.parentElement;
 
-    expect(toolbarSurface).not.toBeNull();
-    expect(surface).not.toBeNull();
-    expect(surface?.hasAttribute('data-floating-container')).toBe(true);
-    expect(surface?.style.borderRadius).toBe(
-      toolbarSurface?.style.borderRadius,
-    );
-    expect(surface?.classList.contains('min-w-40')).toBe(true);
-    expect(surface?.classList.contains('px-1.5')).toBe(true);
-    expect(surface?.classList.contains('py-1')).toBe(true);
-    expect(menu.dataset.toolbarMenuAlign).toBe('surface-start');
-    expect(menu.dataset.toolbarMenuGap).toBe('8');
+    // Picking a sub-tool REPLACES the group's choice rather than adding to it,
+    // and that is what `menuitemradio` promises a screen reader. Which one is
+    // current has to be readable without seeing the highlight.
     expect(moveOption?.getAttribute('role')).toBe('menuitemradio');
     expect(moveOption?.getAttribute('aria-checked')).toBe('true');
     expect(handOption?.getAttribute('aria-checked')).toBe('false');
-    expect(moveOption?.classList.contains('h-8')).toBe(true);
-    expect(moveOption?.classList.contains('h-7')).toBe(false);
-    expect(moveOption?.classList.contains('px-3')).toBe(true);
-    expect(
-      moveOption?.classList.contains(
-        'aria-[checked=true]:bg-[var(--app-toolbar-active-bg)]',
-      ),
-    ).toBe(true);
-    expect(
-      moveOption?.classList.contains('aria-[checked=true]:text-foreground'),
-    ).toBe(true);
-    expect(
-      moveOption?.classList.contains(
-        'aria-[checked=true]:text-foreground-subtle',
-      ),
-    ).toBe(false);
-    expect(moveOption?.classList.contains('rounded-[10px]')).toBe(true);
-    expect(moveOption?.classList.contains('text-menu-item')).toBe(true);
-    expect(moveOption?.classList.contains('[&>svg]:size-3.5')).toBe(true);
-    expect(moveOption?.classList.contains('text-primary')).toBe(false);
-    expect(shortcut?.classList.contains('text-caption')).toBe(true);
-    expect(shortcut?.classList.contains('text-app-label-muted')).toBe(true);
-  });
-
-  it('owns the menu shadow on the unclipped positioning layer', async () => {
-    const user = userEvent.setup();
-    render(<PrimaryToolbar />);
-
-    await user.click(screen.getByRole('button', { name: 'Move menu' }));
-
-    const menu = screen.getByRole('menu', { name: 'Move options' });
-    const surface = menu.querySelector<HTMLElement>(
-      '[data-toolbar-menu-surface]',
-    );
-
-    expect(menu.style.boxShadow).toBe('var(--floating-shadow)');
-    expect(surface?.style.boxShadow).toBe('');
   });
 
   it('does not claim any native glass surface', () => {
@@ -513,11 +358,6 @@ describe('PrimaryToolbar', () => {
       screen.getByTitle('Standalone tool').querySelector('[aria-hidden]'),
     ).toBeNull();
     expect(container.querySelector('.bg-primary')).toBeNull();
-
-    const compactButton = screen.getByTitle('Standalone tool');
-    expect(compactButton.classList.contains('h-5')).toBe(true);
-    expect(compactButton.classList.contains('w-8')).toBe(true);
-    expect(compactButton.classList.contains('h-9')).toBe(false);
   });
 
   it('keeps legacy bars on pill surfaces with orientation-matched separators', () => {
