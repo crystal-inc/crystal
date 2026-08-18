@@ -155,17 +155,16 @@ export function EditTokenModal({ setId, editSetId, editTokenId, editPath, defaul
                     className={`h-8 w-full px-2 rounded-md text-label ${INPUT_GRAY} ${isDuplicate ? 'ring-1 ring-red-400/50' : ''}`}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. color.primary"
+                    placeholder="Enter name (use . to group)"
                   />
                 </label>
-                {isDuplicate ? (
-                  <span className="text-caption text-red-400/80">A Token with this name already exists</span>
-                ) : (
-                  <span className="text-caption text-[var(--foreground-muted)]">
-                    Use <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">.</code> to group Tokens — e.g.{' '}
-                    <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.primary</code> and{' '}
-                    <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.secondary</code> share a{' '}
-                    <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color</code> group.
+                {/* The grouping rule lives in the placeholder, where it is read
+                 *  while the field is empty and gone once it is not. A standing
+                 *  paragraph under every name field explains the same thing to
+                 *  someone who has already done it. */}
+                {isDuplicate && (
+                  <span className="text-caption text-red-400/80">
+                    A Token with this name already exists
                   </span>
                 )}
               </fieldset>
