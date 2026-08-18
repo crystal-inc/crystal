@@ -441,20 +441,44 @@ describe('Tokens panel — Token Sets', () => {
     expect(screen.queryByRole('button', { name: /^gap/ })).toBeNull();
   });
 
-  it('creates a Token Set from the section action', async () => {
+  it('names a new Token Set in the list, with no dialog in the way', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
 
     await user.click(screen.getByRole('button', { name: 'Add token set' }));
-    const nameField = await screen.findByLabelText(/name/i);
-    await user.click(nameField);
-    await user.keyboard('semantic');
-    await user.click(screen.getByRole('button', { name: /^Create/ }));
+
+    // The row IS the form: it appears where the Set will live, already focused,
+    // and says what to type.
+    const nameField = await screen.findByLabelText('New Token Set name');
+    expect(document.activeElement).toBe(nameField);
+    expect(nameField.getAttribute('placeholder')).toBe(
+      'Enter name (use "/" to group)',
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await user.keyboard('semantic{Enter}');
 
     await waitFor(() =>
       expect(
         [...doc.tokenStore.getSets().values()].map((set) => set.name),
       ).toContain('semantic'),
     );
+    // The row gives way to the Set it made.
+    await waitFor(() =>
+      expect(screen.queryByLabelText('New Token Set name')).toBeNull(),
+    );
+  });
+
+  it('abandons the new Token Set row on Escape, creating nothing', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
+    const before = doc.tokenStore.getSets().size;
+
+    await user.click(screen.getByRole('button', { name: 'Add token set' }));
+    await user.keyboard('semantic{Escape}');
+
+    await waitFor(() =>
+      expect(screen.queryByLabelText('New Token Set name')).toBeNull(),
+    );
+    expect(doc.tokenStore.getSets().size).toBe(before);
   });
 });
 
