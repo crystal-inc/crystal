@@ -1,4 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react';
+import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 
 /**
@@ -53,24 +54,16 @@ export function useConfirmDialog() {
         )}
         <div className="text-section-label text-[var(--foreground)]">{pending.options.message}</div>
         <div className="flex justify-end gap-2 pt-1">
-          <button
-            type="button"
-            onClick={() => close(false)}
-            className="h-7 px-3 rounded-md text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
-          >
+          <Button variant="ghost" className="px-3" onClick={() => close(false)}>
             {pending.options.cancelLabel ?? 'Cancel'}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant={pending.options.destructive ? 'destructive' : 'primary'}
+            className="px-3"
             onClick={() => close(true)}
-            className={`h-7 px-3 rounded-md text-label font-medium transition-colors ${
-              pending.options.destructive
-                ? 'bg-red-500 text-white hover:bg-red-600'
-                : 'bg-[var(--foreground)] text-[var(--panel-bg)]'
-            }`}
           >
             {pending.options.confirmLabel ?? 'Confirm'}
-          </button>
+          </Button>
         </div>
       </div>
     </Dialog>
