@@ -19,9 +19,29 @@ const EDGE_CLASS: Record<PanelSide, string> = {
  * literal class names so Tailwind can see every one of them.
  */
 const AXIS_CLASS: Record<PanelAxis, { hit: string; line: string }> = {
-  x: { hit: 'top-0 h-full w-1.5 cursor-col-resize', line: 'top-0 h-full w-px' },
-  y: { hit: 'left-0 w-full h-1.5 cursor-row-resize', line: 'left-0 w-full h-px' },
+  x: { hit: 'top-0 h-full w-1.5 cursor-col-resize', line: 'top-0 h-full' },
+  y: { hit: 'left-0 w-full h-1.5 cursor-row-resize', line: 'left-0 w-full' },
 };
+
+/**
+ * The rule's thickness, matching the section separator it stands in for —
+ * half a CSS pixel, i.e. one device pixel on a 2× display. Set as a style
+ * rather than a class because `w-px` / `h-px` would draw it twice as heavy.
+ */
+const LINE_THICKNESS = '0.5px';
+
+interface PanelResizeHandleProps {
+  /**
+   * Draw the rule at rest, in the same hairline the property panel puts
+   * between its categories.
+   *
+   * Off by default: a handle on a panel's outer edge usually sits against a
+   * border that surface already draws, and a second rule there would double up.
+   * A handle DIVIDING two regions of one surface has no such border, and the
+   * split is invisible without it.
+   */
+  showSeparator?: boolean;
+}
 
 /**
  * Drag handle on the panel's inner edge — the right edge when the panel sits on
@@ -29,7 +49,9 @@ const AXIS_CLASS: Record<PanelAxis, { hit: string; line: string }> = {
  * a subtle highlight line that brightens on hover / active. Positioned
  * absolutely against its owning docked, floating, or split panel surface.
  */
-export function PanelResizeHandle() {
+export function PanelResizeHandle({
+  showSeparator = false,
+}: PanelResizeHandleProps = {}) {
   const { state, meta } = usePanelContext();
   const bindings = usePanelResizeDrag();
   const onKeyDown = usePanelResizeKeyboard();
@@ -56,7 +78,10 @@ export function PanelResizeHandle() {
       {...bindings}
     >
       <div
-        className={`absolute ${edge} ${line} bg-transparent transition-colors group-hover:bg-primary/60 group-active:bg-primary`}
+        className={`absolute ${edge} ${line} ${
+          showSeparator ? 'bg-[var(--panel-separator)]' : 'bg-transparent'
+        } transition-colors group-hover:bg-primary/60 group-active:bg-primary`}
+        style={axis === 'x' ? { width: LINE_THICKNESS } : { height: LINE_THICKNESS }}
       />
     </div>
   );

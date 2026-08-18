@@ -290,3 +290,57 @@ describe('Panel.ResizeHandle — vertical axis', () => {
     expect(aside().style.height).toBe('100px');
   });
 });
+
+/**
+ * The rule at rest. A handle on a panel's OUTER edge sits against a border its
+ * surface already draws; a handle DIVIDING one surface has none, and without a
+ * rule the split is invisible.
+ */
+describe('Panel.ResizeHandle — resting rule', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  function renderWithHandle(showSeparator: boolean) {
+    return render(
+      <TestPanelProvider side='top' defaultSize={240} minSize={100} maxSize={400}>
+        <Panel.Region>
+          <div>content</div>
+          <Panel.ResizeHandle showSeparator={showSeparator} />
+        </Panel.Region>
+      </TestPanelProvider>,
+    );
+  }
+
+  /** The rule is the handle's only child. */
+  function rule() {
+    const line = screen.getByRole('separator').firstElementChild;
+    if (!(line instanceof HTMLElement)) throw new Error('handle drew no rule');
+    return line;
+  }
+
+  it('draws nothing at rest by default', () => {
+    renderWithHandle(false);
+    expect(rule().className).toContain('bg-transparent');
+    expect(rule().className).not.toContain('--panel-separator');
+  });
+
+  it('draws the panel separator at rest when asked', () => {
+    renderWithHandle(true);
+    expect(rule().className).toContain('bg-[var(--panel-separator)]');
+    expect(rule().className).not.toContain('bg-transparent');
+  });
+
+  it('keeps the rule a hairline — half a pixel, not a whole one', () => {
+    renderWithHandle(true);
+    // `h-px` would be one CSS pixel, i.e. twice the section separator on a 2x
+    // display. The thickness is set explicitly for that reason.
+    expect(rule().style.height).toBe('0.5px');
+  });
+
+  it('still brightens on hover and while dragging', () => {
+    renderWithHandle(true);
+    expect(rule().className).toContain('group-hover:bg-primary/60');
+    expect(rule().className).toContain('group-active:bg-primary');
+  });
+});

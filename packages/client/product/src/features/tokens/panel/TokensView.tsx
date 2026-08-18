@@ -102,7 +102,9 @@ export function TokensView() {
               onSelectSet={setSelectedSetId}
             />
           </div>
-          <Panel.ResizeHandle />
+          {/* The rule IS the division here — there is no surface border under
+           *  it — so it is drawn at rest, in the panel's own separator. */}
+          <Panel.ResizeHandle showSeparator />
         </Panel.Region>
       </Panel.Provider>
 
