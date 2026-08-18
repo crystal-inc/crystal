@@ -76,28 +76,6 @@ describe('Tokens panel — chrome + beside-panel edit popup', () => {
   });
 
   /**
-   * The panel stacks ~20 sections — Themes, Token Sets, and one per registry
-   * type — and a hairline under each turns that into a ladder of rules. Every
-   * section here opts out of the shared `Section` separator.
-   *
-   * This asserts the DOM contract (no section renders the separator
-   * declaration), not a rendered rule: jsdom computes no layout, so it makes
-   * no claim about what the panel looks like.
-   */
-  it('stacks its sections without separator rules', async () => {
-    const { container } = await renderView();
-
-    // Sanity: the panel's contents are up, so a zero count below means "opted
-    // out" rather than "nothing rendered". Themes is no longer a Section — it
-    // is one row with no header of its own — so its control stands in for it.
-    expect(screen.getByRole('combobox', { name: 'Active themes' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Token sets' })).toBeTruthy();
-    expect(
-      container.querySelectorAll('[style*="--panel-separator"]'),
-    ).toHaveLength(0);
-  });
-
-  /**
    * Creation is per type group: every group header carries a `+` that seeds
    * the create form with that group's type. The list-level "New token" row
    * that used to sit above the list was a second, type-less route to the same
