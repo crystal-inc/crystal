@@ -32,7 +32,14 @@ function seedDocumentColor(doc: WorkspaceDoc) {
   });
 }
 
-function expectSolidOnlyPicker({ opacity }: { opacity: boolean }) {
+function expectSolidOnlyPicker({
+  opacity,
+  advanced = false,
+}: {
+  opacity: boolean;
+  /** Whether this caller offers the colour modifier behind the picker's disclosure. */
+  advanced?: boolean;
+}) {
   const picker = screen.getByRole('dialog', { name: 'Color picker' });
 
   expect(
@@ -46,8 +53,8 @@ function expectSolidOnlyPicker({ opacity }: { opacity: boolean }) {
   expect(
     within(picker).queryByRole('button', {
       name: /advanced color options/i,
-    }),
-  ).toBeNull();
+    }) !== null,
+  ).toBe(advanced);
 }
 
 function ColorTokenHarness() {
@@ -121,19 +128,19 @@ describe('contextual color picker capability matrix', () => {
     expectSolidOnlyPicker({ opacity: true });
   });
 
-  it('Color token keeps Modify outside its RGBA-only picker', async () => {
+  it('Color token edits its modifier inside the picker, as any colour does', async () => {
     const { user } = await renderWithDoc(<ColorTokenHarness />, {
       setup: seedDocumentColor,
     });
 
-    const modify = screen.getByRole('button', { name: '+ Modify' });
-    expect(modify.closest('[role="dialog"]')).toBeNull();
-    await user.click(
-      screen.getByRole('button', { name: 'Edit token color' }),
-    );
+    // The modal carries no modifier control of its own any more — a Token's
+    // colour is edited exactly where a node's is.
+    expect(screen.queryByRole('button', { name: '+ Modify' })).toBeNull();
 
-    expectSolidOnlyPicker({ opacity: true });
-    expect(modify.closest('[role="dialog"]')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Edit token color' }));
+
+    // Still RGBA-only in what it can PAINT; the modifier is the one addition.
+    expectSolidOnlyPicker({ opacity: true, advanced: true });
   });
 
   it('Nested modifier color exposes RGBA alpha without recursive Advanced', async () => {
