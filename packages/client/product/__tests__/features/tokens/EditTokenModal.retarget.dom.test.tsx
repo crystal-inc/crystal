@@ -2,7 +2,7 @@
  * The modal takes `editPath` / `defaultType` as PROPS, but `useTokenDraft`
  * seeds its state from `init` at MOUNT only. Re-targeting (host re-points it at
  * another token — edit A → edit B) is therefore a REMOUNT: the call sites
- * (`TokensView` / `TokensWorkbench`) key the modal on its target
+ * (`TokensView`) keys the modal on its target
  * (the serialized launch set / ID / path tuple), so a new target mounts a fresh draft — React's
  * reset-with-key, no effect choreography. This test mirrors that keying and
  * locks the contract: a keyed re-render reflects the new target.
@@ -19,7 +19,7 @@ const SET_ID = 'retarget-set';
 const ALPHA_ID = parseTokenId('var-alpha');
 const BETA_ID = parseTokenId('var-beta');
 
-/** The target key the call sites compute (TokensView / TokensWorkbench). */
+/** The target key the call site computes (TokensView). */
 const targetKey = (
   editSetId: string | null,
   editTokenId: TokenId | null,

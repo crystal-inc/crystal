@@ -4,13 +4,14 @@
  * The panel's information architecture (Themes / Token Sets / registry type
  * catalog) is covered by `TokensPanel.dom.test.tsx`, and its Token CRUD by
  * `TokensPanelCrud.dom.test.tsx`. This file keeps the surface's own chrome
- * contract, which those do not touch: the header, the pop-out / close actions,
- * and the beside-panel edit popup's re-target behaviour.
+ * contract, which those do not touch: that the panel carries NO header of its
+ * own — the shell names and closes it — and the beside-panel edit popup's
+ * re-target behaviour.
  *
  * Trophy-style: a real `WorkspaceDoc` via `renderWithDoc`, driven the way a user
  * would, asserting the token store rather than callback spies.
  */
-import { describe, expect, it, afterEach, vi } from 'vitest';
+import { describe, expect, it, afterEach } from 'vitest';
 import { screen, cleanup, act } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import type { Token } from '@repo/engine/tokens';

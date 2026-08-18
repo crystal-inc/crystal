@@ -56,13 +56,19 @@ function presentFailure({ report, affected }: BulkRemapFailureState): BulkRemapF
 }
 
 /**
- * Bulk path-prefix rewrite across the active set. Drives the existing
- * `renameToken` engine action in batch — each match is rewritten
- * individually with `updateConsumers: true` so references (other tokens +
- * node bindings) follow along.
+ * Bulk path-prefix rewrite across one Token Set. Drives the canonical batch
+ * rename command, so references — other Tokens' sources and node Property
+ * sources alike — follow along, and a plan that cannot land atomically is
+ * reported here rather than half-applied.
  *
- * Matches any token whose path contains `find` as a substring. Simple
+ * Matches any Token whose path contains `find` as a substring. Simple
  * string replacement — regex mode is a follow-up.
+ *
+ * It is a SELF-CONTAINED modal: `open` / `setId` / `onClose` and nothing else,
+ * so whichever surface offers the verb — the panel's tools menu today, the
+ * Settings surface next — hosts it by rendering it. That is why the whole unit
+ * moved here intact rather than being split into a headless core and a shell:
+ * the modal IS the seam, and a headless half would have no second consumer.
  */
 export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
   const set = useTokenSet(setId);

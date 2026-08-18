@@ -1,20 +1,23 @@
 /**
- * Integration tests for the dot-folder row context menu in `TokensWorkbench`,
- * the advanced Token surface — right-click on a folder row exposes Rename / Duplicate / Delete.
- * Rename swaps the folder label for an inline editable input (mirrors
- * `SetRow.tsx`'s in-place rename UX).
+ * The dot-folder row context menu on the Tokens panel — right-click on a folder
+ * row exposes Rename / Duplicate / Delete. Rename swaps the folder label for an
+ * inline editable input (mirrors `SetRow.tsx`'s in-place rename UX).
+ *
+ * Written originally against the advanced manager; the menu was never that
+ * surface's own — it belongs to the shared `TokenList`, which the panel renders
+ * — so the cases moved here rather than being deleted with the manager.
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import { screen, cleanup } from '@testing-library/react';
-import { TokensWorkbench } from '@/features/tokens/manager/components/TokensWorkbench';
+import { TokensView } from '@/features/tokens/panel';
 import { renderWithDoc } from '../../_test-utils';
 import { addTestSet, getTestToken } from '../../_tokenTestUtils';
 
 const SET_ID = 'colors-set';
 const SET_NAME = 'Colors';
 
-async function openManagerWithBrandFolder() {
-  const result = await renderWithDoc(<TokensWorkbench />, {
+async function openPanelWithBrandFolder() {
+  const result = await renderWithDoc(<TokensView />, {
     setup: (doc) => {
       addTestSet(doc.tokenStore, {
         id: SET_ID,
@@ -45,11 +48,11 @@ async function openManagerWithBrandFolder() {
   return result;
 }
 
-describe('advanced Token manager — folder row context menu', () => {
+describe('Tokens panel — folder row context menu', () => {
   afterEach(() => cleanup());
 
   it('Rename: right-click brand folder, click Rename, type "tone", press Enter — tokens move under "tone"', async () => {
-    const { user, doc } = await openManagerWithBrandFolder();
+    const { user, doc } = await openPanelWithBrandFolder();
 
     const folderRow = await screen.findByRole('button', { name: /^brand$/ });
     await user.pointer({ keys: '[MouseRight]', target: folderRow });
@@ -69,7 +72,7 @@ describe('advanced Token manager — folder row context menu', () => {
   }, 15_000);
 
   it('Delete: right-click brand folder, click Delete — every token under brand is removed', async () => {
-    const { user, doc } = await openManagerWithBrandFolder();
+    const { user, doc } = await openPanelWithBrandFolder();
 
     const folderRow = await screen.findByRole('button', { name: /^brand$/ });
     await user.pointer({ keys: '[MouseRight]', target: folderRow });
@@ -86,7 +89,7 @@ describe('advanced Token manager — folder row context menu', () => {
   });
 
   it('Rename: Escape cancels without committing — input disappears, store untouched', async () => {
-    const { user, doc } = await openManagerWithBrandFolder();
+    const { user, doc } = await openPanelWithBrandFolder();
 
     const folderRow = await screen.findByRole('button', { name: /^brand$/ });
     await user.pointer({ keys: '[MouseRight]', target: folderRow });
@@ -109,7 +112,7 @@ describe('advanced Token manager — folder row context menu', () => {
   });
 
   it('Duplicate: right-click brand folder, click Duplicate — adds copies under "brand-copy"', async () => {
-    const { user, doc } = await openManagerWithBrandFolder();
+    const { user, doc } = await openPanelWithBrandFolder();
 
     const folderRow = await screen.findByRole('button', { name: /^brand$/ });
     await user.pointer({ keys: '[MouseRight]', target: folderRow });
@@ -124,7 +127,7 @@ describe('advanced Token manager — folder row context menu', () => {
   });
 
   it('Rename: collision with another folder is rejected — originals untouched, error visible', async () => {
-    const { user, doc } = await renderWithDoc(<TokensWorkbench />, {
+    const { user, doc } = await renderWithDoc(<TokensView />, {
       setup: (doc) => {
         addTestSet(doc.tokenStore, {
           id: SET_ID,
@@ -172,7 +175,7 @@ describe('advanced Token manager — Token row context menu', () => {
   afterEach(() => cleanup());
 
   it('offers the same Token commands as the basic panel — and no group items', async () => {
-    const { user } = await openManagerWithBrandFolder();
+    const { user } = await openPanelWithBrandFolder();
 
     // The token row's accessible name is the leaf segment ("primary") plus
     // its ValuePreview text (color hex). Matching on the leaf segment with a
@@ -200,7 +203,7 @@ describe('advanced Token manager — Token row context menu', () => {
   });
 
   it('Edit menu item opens the EditTokenModal', async () => {
-    const { user } = await openManagerWithBrandFolder();
+    const { user } = await openPanelWithBrandFolder();
 
     const row = await screen.findByRole('button', { name: /\bprimary\b/ });
     await user.pointer({ keys: '[MouseRight]', target: row });
@@ -214,7 +217,7 @@ describe('advanced Token manager — Token row context menu', () => {
   });
 
   it('left-click on a token row in the manager does NOT open the modal', async () => {
-    const { user } = await openManagerWithBrandFolder();
+    const { user } = await openPanelWithBrandFolder();
 
     const row = await screen.findByRole('button', { name: /\bprimary\b/ });
     await user.click(row);
