@@ -9,6 +9,11 @@ import { useRef, useState, useCallback } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { readInstrumentation } from '@repo/renderer/render-core/instrumentation/renderInstrumentation';
 import {
+  EMPTY_INPUT_LATENCY_READOUT,
+  summariseInputLatency,
+  type InputLatencyReadout,
+} from '@repo/renderer';
+import {
   FRAME_BUDGET_MS,
   computeFrameTimeStats,
   computePassBreakdown,
@@ -25,6 +30,8 @@ import {
   EMPTY_GPU_READOUT,
   computeWakeRows,
   computeWakeTotals,
+  latencySpikeMs,
+  windowLatencySamples,
   EMPTY_GEOMETRY_READOUT,
   lastRenderedFrame,
   renderedFrames,
@@ -74,6 +81,20 @@ const RECORD_CAP = 10_000;
 const SPIKE_CAP = 20;
 /** Max recent LoAF entries kept in the lane. */
 const LOAF_CAP = 12;
+/**
+ * Input→paint latency (ms) that arms a capture by default. Well past a frame
+ * budget: the point is to catch a gesture that visibly did not track the hand,
+ * not every frame that ran long.
+ */
+const DEFAULT_LATENCY_TRIGGER_MS = 100;
+
+/** Why a recording started, when input latency is what started it. */
+export interface LatencyTrigger {
+  /** The confirmed latency that crossed the threshold (ms). */
+  latencyMs: number;
+  /** When it resolved, on the profiler's clock. */
+  atMs: number;
+}
 
 /** A snapshot of the derived views the DOM renders, computed at the refresh tick. */
 export interface OverlayView {
@@ -99,6 +120,8 @@ export interface OverlayView {
   attribution: FrameAttribution | null;
   /** The newest GPU timing in the window, and what kind of number it is. */
   gpu: GpuReadout;
+  /** Input→paint latency over the window, per gesture, pixel-confirmed. */
+  latency: InputLatencyReadout;
   /** Why the frames in the window ran, by source. */
   wakeRows: WakeRow[];
   /** Window totals for the wake rows. */
@@ -142,6 +165,7 @@ const EMPTY_VIEW: OverlayView = {
   geometryStages: [],
   attribution: null,
   gpu: EMPTY_GPU_READOUT,
+  latency: EMPTY_INPUT_LATENCY_READOUT,
   wakeRows: [],
   wakeTotals: { signalled: 0, woke: 0, markAll: 0 },
   lanes: [],
@@ -169,6 +193,11 @@ export interface PerformanceTabState {
   /** Sticky last CHECKED phantom-pixel count; `null` = enabled but not measured yet. */
   lastPhantomPixels: number | null;
   thresholdMs: number;
+  /** Input→paint threshold (ms) that arms a capture. */
+  latencyThresholdMs: number;
+  /** What armed the current recording, when latency did. */
+  latencyTrigger: LatencyTrigger | null;
+  setLatencyThreshold: (ms: number) => void;
   selectedFrame: ProfilerFrame | null;
   /** The sparkline canvas ref — the tick paints into it; the container mounts it. */
   sparkRef: React.RefObject<HTMLCanvasElement | null>;
@@ -195,6 +224,14 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
   // not measured yet ("measuring…"); reset to null when the toggle goes off.
   const [lastPhantomPixels, setLastPhantomPixels] = useState<number | null>(null);
   const [thresholdMs, setThresholdMs] = useState(FRAME_BUDGET_MS);
+  // Input→paint threshold that ARMS a capture, in ms. Separate from the frame
+  // spike threshold: one is about render cost, the other about what the hand
+  // felt, and a single slider would conflate two different questions.
+  const [latencyThresholdMs, setLatencyThresholdMs] = useState(
+    DEFAULT_LATENCY_TRIGGER_MS,
+  );
+  /** The latency that armed the current recording, if one did. */
+  const [latencyTrigger, setLatencyTrigger] = useState<LatencyTrigger | null>(null);
   // A FROZEN frame the user clicked in the sparkline (or a spike row) — drives the
   // paint-breakdown drill-down panel. Null = nothing selected (panel hidden). The
   // captured `ProfilerFrame` is a stable object, so it keeps showing its breakdown
@@ -207,6 +244,7 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
   const recordDroppedRef = useRef(0);
   const recordingRef = useRef(false);
   const thresholdRef = useRef(thresholdMs);
+  const latencyThresholdRef = useRef(latencyThresholdMs);
   const originRef = useRef<number | null>(null);
   const sparkRef = useRef<HTMLCanvasElement | null>(null);
   const loafRef = useRef<TimedLoafEntry[]>([]);
@@ -221,6 +259,11 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
   const setThreshold = useCallback((ms: number) => {
     thresholdRef.current = ms;
     setThresholdMs(ms);
+  }, []);
+
+  const setLatencyThreshold = useCallback((ms: number) => {
+    latencyThresholdRef.current = ms;
+    setLatencyThresholdMs(ms);
   }, []);
 
   // LoAF observer — captures recent long-animation-frame entries (the browser's
@@ -293,6 +336,20 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
       const w = windowRef.current;
       w.push(frame);
       if (w.length > WINDOW_FRAMES) w.splice(0, w.length - WINDOW_FRAMES);
+      // LATENCY-TRIGGERED CAPTURE. A recording armed on render cost shows the
+      // frames the renderer found expensive; this arms on what the USER felt,
+      // which is the whole reason the metric exists. A confirmed latency over
+      // the threshold starts recording if nothing is recording already, so the
+      // window around a bad gesture is retained rather than reconstructed from
+      // memory afterwards.
+      const latencySpike = latencySpikeMs(frame, latencyThresholdRef.current);
+      if (latencySpike !== null && !recordingRef.current) {
+        recordRef.current = [...windowRef.current];
+        recordDroppedRef.current = 0;
+        recordingRef.current = true;
+        setRecording(true);
+        setLatencyTrigger({ latencyMs: latencySpike, atMs: frame.timestampMs });
+      }
       // Spike capture (uses the live threshold ref so the slider takes effect now).
       const spike = captureSpike(frame, originRef.current, thresholdRef.current);
       if (spike) {
@@ -368,6 +425,7 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
         geometryStages: computeGeometryStageBreakdown(avgFrames),
         attribution: lastRendered ? computeFrameAttribution(lastRendered.snapshot) : null,
         gpu: computeGpuReadout(frames),
+        latency: summariseInputLatency(windowLatencySamples(frames)),
         wakeRows: computeWakeRows(frames),
         wakeTotals: computeWakeTotals(frames),
         lanes: [laneReadout('image-decode', instr.imageDecode)],
@@ -403,6 +461,7 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
   }, []);
 
   const startRecording = useCallback(() => {
+    setLatencyTrigger(null);
     recordRef.current = [];
     recordDroppedRef.current = 0;
     recordingRef.current = true;
@@ -411,6 +470,7 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
   }, []);
 
   const stopRecording = useCallback(() => {
+    setLatencyTrigger(null);
     recordingRef.current = false;
     setRecording(false);
     const frames = recordRef.current;
@@ -446,6 +506,9 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
     phantomCheck,
     lastPhantomPixels,
     thresholdMs,
+    latencyThresholdMs,
+    latencyTrigger,
+    setLatencyThreshold,
     selectedFrame,
     sparkRef,
     setThreshold,

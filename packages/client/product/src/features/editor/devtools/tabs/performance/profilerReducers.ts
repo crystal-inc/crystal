@@ -22,6 +22,7 @@ import type {
   FrameMetricsSample,
   StageTiming,
   GpuFrameTiming,
+  InputLatencySample,
   TsEngineCounters,
   TsEngineTiming,
   WakeAttribution,
@@ -68,6 +69,11 @@ export interface ProfilerFrame {
    * frame it timed, which is NOT this one — a query answers late.
    */
   gpu?: readonly GpuFrameTiming[];
+  /**
+   * Input→paint latencies that resolved on this tick, confirmed against painted
+   * pixels. Empty on most ticks — a mark resolves on the frame that shows it.
+   */
+  latency?: readonly InputLatencySample[];
   /**
    * WHY this frame ran, by source. The question the canvas's failure to sleep
    * could not be asked before: six wake channels exist and nothing recorded
@@ -745,6 +751,51 @@ export function computeFrameAttribution(
     totalUs,
     fraction: totalUs > 0 ? unattributedUs / totalUs : 0,
   };
+}
+
+// ── input→paint latency ──────────────────────────────────────────────────────
+
+/**
+ * The latencies that resolved on this frame's tick, confirmed against painted
+ * pixels rather than frame boundaries.
+ *
+ * A list, because a mark resolves on whichever later frame actually shows it —
+ * which is the quantity being measured, not an artefact of the plumbing. Empty
+ * on most ticks.
+ */
+export function frameLatency(frame: ProfilerFrame): readonly InputLatencySample[] {
+  return frame.latency ?? [];
+}
+
+/** Every latency sample across a window, oldest first. */
+export function windowLatencySamples(
+  frames: readonly ProfilerFrame[],
+): InputLatencySample[] {
+  const samples: InputLatencySample[] = [];
+  for (const frame of frames) samples.push(...frameLatency(frame));
+  return samples;
+}
+
+/**
+ * Should this frame arm a capture? `true` when a CONFIRMED latency crossed the
+ * threshold.
+ *
+ * Confirmed only, on purpose: an unconfirmed sample says the probe could not
+ * read the screen, which is a fact about the instrument rather than about the
+ * tool being slow, and retaining a window around it would fill the recording
+ * with the profiler's own failures.
+ */
+export function latencySpikeMs(
+  frame: ProfilerFrame,
+  thresholdMs: number,
+): number | null {
+  let worst: number | null = null;
+  for (const sample of frameLatency(frame)) {
+    if (sample.kind !== 'pixel-confirmed') continue;
+    if (sample.latencyMs <= thresholdMs) continue;
+    if (worst === null || sample.latencyMs > worst) worst = sample.latencyMs;
+  }
+  return worst;
 }
 
 // ── GPU timing ───────────────────────────────────────────────────────────────

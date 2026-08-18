@@ -9,6 +9,7 @@ import { MainLane, WorkerLaneRow, GpuLane, GpuTimingLane, LoafLane } from './com
 import { TileHealth } from './components/TileHealth';
 import { GeometryFixpoint } from './components/GeometryFixpoint';
 import { NamedStageRows } from './components/NamedStageRows';
+import { InputLatencyPanel } from './components/InputLatencyPanel';
 import { WakeAttributionPanel } from './components/WakeAttributionPanel';
 import { NativePresentPanel } from './components/NativePresentPanel';
 import { CountersStrip } from './components/CountersStrip';
@@ -33,6 +34,9 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
     phantomCheck,
     lastPhantomPixels,
     thresholdMs,
+    latencyThresholdMs,
+    latencyTrigger,
+    setLatencyThreshold,
     selectedFrame,
     sparkRef,
     setThreshold,
@@ -127,6 +131,31 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
               rows={view.geometryStages}
               empty="the fixpoint did not run in this window"
             />
+          </section>
+
+          {/* 1d2 — INPUT → PAINT: the metric that is the feeling */}
+          <section className="mb-3 border-t border-border pt-2">
+            <div className="mb-1 flex items-center justify-between">
+              <span className="font-semibold">input → paint (pixel-confirmed)</span>
+              <label className="flex items-center gap-1 text-caption text-foreground-muted">
+                capture &gt;
+                <input
+                  type="number"
+                  aria-label="Latency capture threshold ms"
+                  className="w-12 rounded bg-black/20 px-1"
+                  value={latencyThresholdMs}
+                  step={10}
+                  onChange={(e) => setLatencyThreshold(Number(e.target.value) || 100)}
+                />
+                ms
+              </label>
+            </div>
+            <InputLatencyPanel readout={view.latency} />
+            {latencyTrigger && (
+              <div className="mt-1 text-caption text-red-400">
+                ● recording armed by a {latencyTrigger.latencyMs.toFixed(0)}ms input→paint
+              </div>
+            )}
           </section>
 
           {/* 1e — WHY these frames ran */}
