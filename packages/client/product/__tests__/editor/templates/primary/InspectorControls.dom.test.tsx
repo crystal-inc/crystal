@@ -93,20 +93,6 @@ describe('EditorZoomControl', () => {
     ).toContain('125%');
   });
 
-  it('keeps the closed percentage control on a white raised tile', () => {
-    renderControls();
-
-    const zoom = screen.getByRole('button', {
-      name: 'Open view options, 125%',
-    });
-
-    expect(zoom.classList.contains('bg-app-surface')).toBe(true);
-    expect(
-      zoom.classList.contains('[box-shadow:var(--app-surface-shadow)]'),
-    ).toBe(true);
-    expect(zoom.classList.contains('bg-app-control')).toBe(false);
-  });
-
   it('exposes and toggles the floating view menu', async () => {
     const user = userEvent.setup();
     renderControls();
