@@ -15,6 +15,20 @@ const EDGE_CLASS: Record<PanelSide, string> = {
 };
 
 /**
+ * The handle's hit strip, in pixels — `h-1.5` / `w-1.5` below, stated as a
+ * number for the callers that must reason about it.
+ *
+ * A panel cannot be resized SMALLER than this and stay usable: the handle is
+ * positioned against the panel's inner edge, so a panel shorter than its own
+ * handle pushes it outside, where a clipping ancestor can put it out of reach.
+ * A minimum size is measured against this, never against zero.
+ *
+ * Keep it in step with the classes below — Tailwind needs them literal, so the
+ * two cannot be derived from one another.
+ */
+export const PANEL_RESIZE_HANDLE_THICKNESS = 6;
+
+/**
  * The handle spans the edge it sits on and is thin across it. Written as whole
  * literal class names so Tailwind can see every one of them.
  */

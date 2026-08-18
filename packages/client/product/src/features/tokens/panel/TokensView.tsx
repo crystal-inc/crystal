@@ -1,5 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Panel, usePanelController } from '@/shared/panel';
+import {
+  PANEL_RESIZE_HANDLE_THICKNESS,
+  Panel,
+  usePanelController,
+} from '@/shared/panel';
 import {
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
@@ -36,11 +40,19 @@ import { TokensToolsMenu } from './TokensToolsMenu';
 /**
  * Bounds for the Themes + Sets region, in pixels.
  *
- * The minimum keeps the Themes control and a Set or two visible, so the region
- * can never be dragged into uselessness. The maximum keeps the Tokens list —
- * the thing the panel is for — from being squeezed to a sliver.
+ * The floor is the resize handle's own hit strip. Dragged all the way up, the
+ * region collapses to nothing but its handle: Themes and Sets go away and the
+ * Tokens list gets the whole panel, which is what someone deep in a Set wants.
+ *
+ * It deliberately stops AT the handle rather than at zero. The handle is
+ * positioned against the region's bottom edge, so a zero-height region would
+ * push it above the panel, where the surface's `overflow-hidden` clips it —
+ * and a user who dragged that far could never drag back.
+ *
+ * The maximum keeps the Tokens list — the thing the panel is for — from being
+ * squeezed to a sliver.
  */
-const TOP_REGION_MIN_HEIGHT = 120;
+const TOP_REGION_MIN_HEIGHT = PANEL_RESIZE_HANDLE_THICKNESS;
 const TOP_REGION_DEFAULT_HEIGHT = 260;
 const TOP_REGION_MAX_HEIGHT = 520;
 
