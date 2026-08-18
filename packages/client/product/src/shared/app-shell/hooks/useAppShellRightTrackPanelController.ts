@@ -19,10 +19,10 @@ export function useAppShellRightTrackPanelController({
 }: AppShellRightTrackPanelControllerOptions = {}) {
   return usePanelController({
     side: 'right',
-    defaultWidth: HISTORY_PANEL_DEFAULT_WIDTH,
+    defaultSize: HISTORY_PANEL_DEFAULT_WIDTH,
     defaultCollapsed,
-    minWidth: 200,
-    maxWidth: 600,
+    minSize: 200,
+    maxSize: 600,
     offset: RIGHT_TRACK_PANEL_OFFSET,
     topOffset: APP_SHELL_BAR_HEIGHT,
     persistence,

@@ -77,15 +77,15 @@ export const editorStorage = { get, set, remove };
  * keys.
  */
 export function editorPanelPersistence({
-  widthKey,
+  sizeKey,
   collapsedKey,
 }: {
-  widthKey?: string;
+  sizeKey?: string;
   collapsedKey?: string;
 }) {
   return {
     storage: editorStorage,
-    widthKey,
+    sizeKey,
     collapsedKey,
   };
 }

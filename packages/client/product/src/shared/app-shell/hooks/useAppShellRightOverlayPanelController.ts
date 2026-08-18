@@ -17,9 +17,9 @@ export function useAppShellRightOverlayPanelController({
 }: AppShellRightOverlayPanelControllerOptions = {}) {
   return usePanelController({
     side: 'right',
-    defaultWidth: PROPERTIES_PANEL_DEFAULT_WIDTH,
-    minWidth: 200,
-    maxWidth: 600,
+    defaultSize: PROPERTIES_PANEL_DEFAULT_WIDTH,
+    minSize: 200,
+    maxSize: 600,
     offset: RIGHT_PANEL_OFFSET,
     topOffset: RIGHT_PANEL_TOP,
     persistence,

@@ -155,7 +155,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   const rootIds = useSceneRootIds();
   const inspectorPanel = useAppShellRightOverlayPanelController({
     persistence: editorPanelPersistence({
-      widthKey: EDITOR_STORAGE_KEYS.inspectorWidth,
+      sizeKey: EDITOR_STORAGE_KEYS.inspectorWidth,
       collapsedKey: EDITOR_STORAGE_KEYS.inspectorCollapsed,
     }),
   });
@@ -167,7 +167,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   });
   const workSpacePanel = useAppShellWorkSpaceController({
     persistence: editorPanelPersistence({
-      widthKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
+      sizeKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
       collapsedKey: EDITOR_STORAGE_KEYS.workSpaceCollapsed,
     }),
   });
@@ -230,7 +230,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                           className='pointer-events-auto flex h-full min-w-0 shrink-0 items-center gap-1.5'
                           data-editor-work-space-titlebar
                           style={{
-                            width: workSpacePanel.state.width,
+                            width: workSpacePanel.state.size,
                             paddingLeft: TRAFFIC_LIGHT_RESERVE,
                             paddingRight: WORK_SURFACE_GUTTER,
                           }}
