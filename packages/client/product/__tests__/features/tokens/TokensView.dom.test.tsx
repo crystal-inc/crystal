@@ -87,9 +87,10 @@ describe('Tokens panel — chrome + beside-panel edit popup', () => {
   it('stacks its sections without separator rules', async () => {
     const { container } = await renderView();
 
-    // Sanity: the sections themselves are up, so a zero count below means
-    // "opted out" rather than "nothing rendered".
-    expect(screen.getByRole('button', { name: 'Themes' })).toBeTruthy();
+    // Sanity: the panel's contents are up, so a zero count below means "opted
+    // out" rather than "nothing rendered". Themes is no longer a Section — it
+    // is one row with no header of its own — so its control stands in for it.
+    expect(screen.getByRole('combobox', { name: 'Active themes' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Token sets' })).toBeTruthy();
     expect(
       container.querySelectorAll('[style*="--panel-separator"]'),

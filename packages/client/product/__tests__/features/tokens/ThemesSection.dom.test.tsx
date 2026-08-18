@@ -155,13 +155,14 @@ describe('Themes section', () => {
     });
   });
 
-  it('says so plainly while the document has no Theme Groups', async () => {
-    // The panel is a fixed place in the information architecture, so it stays
-    // and explains itself rather than vanishing and leaving a gap where Themes
-    // are supposed to be.
+  it('keeps the control in place before any Theme Group exists', async () => {
+    // The control is WHERE Themes are. Swapping it for a sentence when the
+    // document has none moves the thing a user is looking for, and moves it
+    // back once they make one; it stays and reads empty instead.
     await renderWithDoc(<ThemesSection />);
 
-    expect(screen.queryByRole('combobox')).toBeNull();
-    expect(screen.getByText('No Theme Groups yet')).toBeTruthy();
+    expect(themeControl().textContent).toBe('No active Themes');
+    // Editing is how the first Group gets made, so that way out stays open.
+    expect(screen.getByRole('button', { name: 'Edit themes' })).toBeTruthy();
   });
 });
