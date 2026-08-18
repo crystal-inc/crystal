@@ -1,7 +1,12 @@
 import { type ButtonHTMLAttributes, type ReactNode, type JSX } from 'react';
 import { cn } from '../utils/cn';
 
-type ButtonVariant = 'default' | 'primary' | 'ghost' | 'menuGhost';
+type ButtonVariant =
+  | 'default'
+  | 'primary'
+  | 'destructive'
+  | 'ghost'
+  | 'menuGhost';
 
 interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   /** Visual treatment. `primary` = filled accent, `ghost` = text-only with a
@@ -13,7 +18,12 @@ interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'chi
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'bg-primary text-primary-foreground hover:bg-primary-hover',
+  // The accept action, in the app's ink. Not `--primary`: that blue also draws
+  // every focus ring in the product, so it cannot double as "this is the button
+  // that commits".
+  primary: 'bg-app-inverted text-app-inverted-foreground',
+  // Same weight, different promise — reserved for actions that destroy.
+  destructive: 'bg-red-500 text-white hover:bg-red-600',
   ghost: 'text-foreground-muted hover:bg-surface-hover hover:text-foreground',
   menuGhost:
     'text-app-menu hover:bg-surface-hover hover:text-foreground',
@@ -40,7 +50,7 @@ export function Button({
     <button
       type={type}
       className={cn(
-        'inline-flex h-7 items-center justify-center gap-1 rounded-md px-2 text-label font-medium transition-colors cursor-pointer',
+        'inline-flex h-7 items-center justify-center gap-1 rounded-lg px-2 text-label font-medium transition-colors cursor-pointer',
         'disabled:cursor-not-allowed disabled:opacity-40',
         VARIANT_CLASSES[variant],
         className,

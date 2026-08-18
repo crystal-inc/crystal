@@ -1,3 +1,4 @@
+import { Button } from '@repo/ui-kit/buttons/Button';
 import { useMemo, useState } from 'react';
 import { X } from '@repo/ui-kit/icons';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
@@ -87,21 +88,17 @@ export function CreateSetDialog({ open, onCancel, onCreate }: CreateSetDialogPro
       </div>
 
       <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-[var(--panel-separator)]">
-        <button
-          type="button"
-          className="h-7 px-3 rounded-md text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
-          onClick={handleClose}
-        >
+        <Button variant="ghost" className="px-3" onClick={handleClose}>
           Cancel
-        </button>
-        <button
-          type="button"
-          className="h-7 px-3 rounded-md text-label bg-[var(--foreground)] text-[var(--panel-bg)] font-medium disabled:opacity-40 transition-colors"
+        </Button>
+        <Button
+          variant="primary"
+          className="px-3"
           onClick={() => void handleSubmit()}
           disabled={!canCreate}
         >
           Create
-        </button>
+        </Button>
       </div>
     </Dialog>
   );

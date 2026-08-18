@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef } from 'react';
 import { X } from '@repo/ui-kit/icons';
+import { Button } from '@repo/ui-kit/buttons/Button';
 import { PANEL_SURFACE_STYLE } from '@repo/ui-kit/containers/panelSurface';
 import { FloatingFocusManager, FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import type { TokenId, TokenType } from '@repo/engine/tokens';
@@ -205,21 +206,17 @@ export function EditTokenModal({ setId, editSetId, editTokenId, editPath, defaul
 
             {/* Footer */}
             <div className="flex items-center justify-end gap-2 px-4 py-3.5 border-t border-[var(--panel-separator)]">
-              <button
-                type="button"
-                className="h-8 px-3 rounded-md text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
-                onClick={onClose}
-              >
+              <Button variant="ghost" className="h-8 px-3" onClick={onClose}>
                 Cancel
-              </button>
-              <button
-                type="button"
-                className="h-8 px-3 rounded-md text-label bg-primary text-primary-foreground font-medium transition-colors hover:bg-[var(--primary-hover)] disabled:opacity-40 disabled:cursor-not-allowed"
+              </Button>
+              <Button
+                variant="primary"
+                className="h-8 px-3"
                 onClick={handleSave}
                 disabled={!canSave}
               >
                 Save
-              </button>
+              </Button>
             </div>
             {validationError && !isDuplicate && !isEmpty && (
               <div className="px-4 pb-3 text-caption text-red-400/80">{validationError}</div>
