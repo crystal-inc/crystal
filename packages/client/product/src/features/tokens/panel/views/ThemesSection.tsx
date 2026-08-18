@@ -72,7 +72,7 @@ export function ThemesSection() {
   };
 
   return (
-    <Section label='Themes' bodyClassName='px-3 pb-2'>
+    <Section label='Themes' bodyClassName='px-3 pb-2' showSeparator={false}>
       <div className='flex items-center gap-2'>
         {groupList.length === 0 ? (
           <p className='flex-1 min-w-0 py-1 text-caption text-[var(--foreground-muted)]'>

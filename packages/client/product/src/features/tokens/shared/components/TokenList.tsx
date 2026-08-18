@@ -63,7 +63,7 @@ interface TokenListProps {
    * How each type-group header renders:
    *   - `'badge'` (default) — the manager / picker header (count + hover `+`).
    *   - `'section'` — the left-panel `Section` chrome (chevron after the label,
-   *     always-visible `+`, subtle separators, no bordered box). The left
+   *     always-visible `+`, no bordered box, no separator rule). The left
    *     tokens panel uses this so it matches Pages / Layers / the right panel.
    */
   groupHeaderVariant?: 'badge' | 'section';
@@ -246,9 +246,11 @@ export function TokenList({
 
         // Section variant — matches the rest of the left panel (Pages / Layers)
         // and the right panel: chevron AFTER the label, an ALWAYS-visible `+`,
-        // subtle separators, no bordered box. Collapse stays controlled here
-        // (no alt-click-collapse-all in this variant — consistent with the
-        // other left-panel sections, which don't offer it either).
+        // no bordered box, and no separator rule: the panel stacks one section
+        // per registry type, so a hairline under each would read as a ladder
+        // rather than as grouping. Collapse stays controlled here (no
+        // alt-click-collapse-all in this variant — consistent with the other
+        // left-panel sections, which don't offer it either).
         if (groupHeaderVariant === 'section') {
           return (
             <Section
@@ -257,6 +259,7 @@ export function TokenList({
               open={!collapsed}
               onOpenChange={() => toggleType(type, false)}
               bodyClassName="pb-1"
+              showSeparator={false}
               action={
                 <SectionAddButton
                   label={`Add ${tokenTypeLabel(type)} token`}
