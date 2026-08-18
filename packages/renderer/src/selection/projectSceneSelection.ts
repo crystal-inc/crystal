@@ -1,7 +1,7 @@
 import type { EditTargetContext } from '@repo/engine/nodes';
+import { countedResolveSceneTarget } from '../interactions/helpers/countedResolveSceneTarget';
 import type { Bounds } from '@repo/engine/geometry';
 import {
-  resolveSceneTarget,
   type ComponentIndexReader,
   type ResolvedSceneTarget,
   type SceneGraphLike,
@@ -96,7 +96,7 @@ export function resolveSelectedTargets(
 ): ResolvedSceneTarget[] {
   const resolved: ResolvedSceneTarget[] = [];
   for (const target of selection.targets.values()) {
-    const value = resolveSceneTarget({ ...input, target });
+    const value = countedResolveSceneTarget({ ...input, target });
     if (value) resolved.push(value);
   }
   return resolved;
@@ -121,7 +121,7 @@ export function instanceAwareNodeBounds(
   fallback: (nodeId: string) => Bounds,
 ): (nodeId: string) => Bounds {
   return (nodeId) => {
-    const resolved = resolveSceneTarget({
+    const resolved = countedResolveSceneTarget({
       ...input,
       target: { kind: 'node', nodeId },
     });

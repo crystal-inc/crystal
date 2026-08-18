@@ -17,12 +17,15 @@ import {
   WAKE_SOURCES,
   ZERO_WAKE_ATTRIBUTION,
 } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
+import { INTERACTION_OPS } from '@repo/renderer';
 import type {
   FrameMetricsCapabilities,
   FrameMetricsSample,
   StageTiming,
   GpuFrameTiming,
   InputLatencySample,
+  InteractionEventCost,
+  InteractionOp,
   TsEngineCounters,
   TsEngineTiming,
   WakeAttribution,
@@ -69,6 +72,8 @@ export interface ProfilerFrame {
    * frame it timed, which is NOT this one — a query answers late.
    */
   gpu?: readonly GpuFrameTiming[];
+  /** What each pointer event routed on this tick cost, and what it triggered. */
+  interactions?: readonly InteractionEventCost[];
   /**
    * Input→paint latencies that resolved on this tick, confirmed against painted
    * pixels. Empty on most ticks — a mark resolves on the frame that shows it.
@@ -796,6 +801,64 @@ export function latencySpikeMs(
     if (worst === null || sample.latencyMs > worst) worst = sample.latencyMs;
   }
   return worst;
+}
+
+// ── per-event interaction cost ───────────────────────────────────────────────
+
+/** One event type's cost across a window: how long, and what it did. */
+export interface InteractionCostRow {
+  /** `pointermove` / `pointerdown` / … paired with the handler that owned it. */
+  label: string;
+  /** Events of this kind in the window. */
+  events: number;
+  /** p50 / p95 / max of `routeMs` over them. */
+  stats: LatencyStats;
+  /** Mean runs of each counted operation PER EVENT. */
+  opsPerEvent: Readonly<Partial<Record<InteractionOp, number>>>;
+}
+
+/**
+ * Reduce a window's routed events to one row per `type × handler`, worst first.
+ *
+ * Per event, not per frame, and averaged per event rather than summed: the
+ * claim this exists to test is about what ONE `pointermove` does. A per-frame
+ * total would hide a handler deriving the scene three times behind a frame that
+ * happened to route one event.
+ */
+export function computeInteractionCosts(
+  frames: readonly ProfilerFrame[],
+): InteractionCostRow[] {
+  const byLabel = new Map<
+    string,
+    { ms: number[]; ops: Map<InteractionOp, number> }
+  >();
+  for (const frame of frames) {
+    for (const cost of frame.interactions ?? []) {
+      const label = cost.handler ? `${cost.type} · ${cost.handler}` : cost.type;
+      const bucket = byLabel.get(label) ?? {
+        ms: [] as number[],
+        ops: new Map<InteractionOp, number>(),
+      };
+      bucket.ms.push(cost.routeMs);
+      for (const op of INTERACTION_OPS) {
+        const runs = cost.ops[op] ?? 0;
+        if (runs > 0) bucket.ops.set(op, (bucket.ops.get(op) ?? 0) + runs);
+      }
+      byLabel.set(label, bucket);
+    }
+  }
+  const rows: InteractionCostRow[] = [];
+  for (const [label, bucket] of byLabel) {
+    const opsPerEvent: Partial<Record<InteractionOp, number>> = {};
+    for (const [op, total] of bucket.ops) opsPerEvent[op] = total / bucket.ms.length;
+    rows.push({
+      label,
+      events: bucket.ms.length,
+      stats: latencyStats(bucket.ms),
+      opsPerEvent,
+    });
+  }
+  return rows.sort((a, b) => b.stats.p95 - a.stats.p95);
 }
 
 // ── GPU timing ───────────────────────────────────────────────────────────────

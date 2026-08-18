@@ -186,6 +186,14 @@ export {
   type InputLatencyReadout,
   type InputLatencySample,
 } from './render-core/latency';
+// Per-event interaction cost: what a pointer event did, mostly as counts.
+export {
+  INTERACTION_OPS,
+  NO_INTERACTION_COSTS,
+  type InteractionEventCost,
+  type InteractionOp,
+  type InteractionOpCounts,
+} from './interactions/interactionCost';
 export { ChromeProducer } from './render-core/chrome/ChromeProducer';
 export { setAssetByteResolver } from './render-core/channels/assetRegistry';
 export { SnapGuideStore } from './render-core/chrome/SnapGuideStore';

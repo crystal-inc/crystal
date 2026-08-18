@@ -26,6 +26,7 @@ import {
 } from './readback/renderCoreFrameMetrics';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
 import type { GpuFrameTiming } from './gpu';
+import { setInteractionCostRecording } from '../interactions/interactionCost';
 import {
   InputLatencyProbe,
   installInputLatencyProbe,
@@ -50,6 +51,11 @@ import { RenderCoreFrameDriver, type RenderCoreFrameResult } from './engine/Rend
 // frame-metrics module now.
 export type { GpuFrameTiming, GpuTimingProbe, GpuTimingReader } from './gpu';
 export type { InputGesture, InputLatencySample } from './latency';
+export type {
+  InteractionEventCost,
+  InteractionOp,
+  InteractionOpCounts,
+} from '../interactions/interactionCost';
 export type {
   StageTiming,
   TsEngineTiming,
@@ -626,9 +632,11 @@ export class RenderCoreCanvasEngine {
         return pixel instanceof Promise ? null : pixel;
       });
       this.latencyProbe.setEnabled(true);
+      setInteractionCostRecording(true);
     } else {
       this.latencyProbe.setEnabled(false);
       this.latencyProbe.setPixelSampler(null);
+      setInteractionCostRecording(false);
     }
   }
 

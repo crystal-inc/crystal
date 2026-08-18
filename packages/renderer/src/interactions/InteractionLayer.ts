@@ -3,6 +3,11 @@ import { EngineLayer } from '../core/EngineLayer';
 import type { InteractionMode } from '../types';
 import { devTrace, devTraceObjectId } from '@repo/shared';
 import { markInputLatency } from '../render-core/latency/activeInputLatencyProbe';
+import {
+  drainInteractionOps,
+  isInteractionCostRecording,
+  recordInteractionEventCost,
+} from './interactionCost';
 import type { InputGesture } from '../render-core/latency/inputLatency';
 
 export interface EscapeContext {
@@ -200,7 +205,20 @@ export class InteractionLayer extends EngineLayer {
     // release of a drag would report itself as a selection.
     const activeBefore = this.activeHandler;
     const gestureBefore = activeBefore?.latencyGesture?.(event) ?? null;
+    // One clock read per event, and only while a profiler asked for it. The
+    // counters inside the dispatched work are what answer "why", so this
+    // bracket is the cheap half of the measurement.
+    const measuring = isInteractionCostRecording();
+    const started = measuring ? performance.now() : 0;
     this.dispatch(event, canvas);
+    if (measuring) {
+      recordInteractionEventCost({
+        type: event.type,
+        handler: (this.activeHandler ?? activeBefore)?.name ?? null,
+        routeMs: performance.now() - started,
+        ops: drainInteractionOps(),
+      });
+    }
     // A pointer-DOWN has no active handler until dispatch chooses one, so that
     // one case is classified after. The mark carries the event's own timestamp
     // either way, so nothing about the measurement moved.

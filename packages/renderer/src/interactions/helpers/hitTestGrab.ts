@@ -7,6 +7,7 @@ import {
   type SpatialIndex,
 } from '@repo/engine/geometry';
 import { hitTest, type SceneGraphLike } from '@repo/engine/scene';
+import { noteInteractionOp } from '../interactionCost';
 import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../config';
 
 /** Inflate an axis-aligned box by `pad` world units on every side. */
@@ -75,6 +76,7 @@ export function hitTestGrab(
   selectedIds: ReadonlySet<string>,
   nodeBounds: (id: string) => Bounds = (id) => getNodeVisualBounds(graph, id),
 ): string | null {
+  noteInteractionOp('hitTestGrab');
   const pad = screenDistanceToWorld(GRAB_HIT_PADDING, viewport);
   const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
   // Widen the candidate pre-filter by the grab padding: a point up to `pad`

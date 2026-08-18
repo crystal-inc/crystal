@@ -2,6 +2,7 @@ import { RenderScheduler } from '../../core/RenderScheduler';
 import type { FrameMetricsSnapshot } from '../readback/FrameMetricsSnapshot';
 import type { GpuFrameTiming } from '../gpu';
 import type { InputLatencySample } from '../latency';
+import { drainInteractionEventCosts } from '../../interactions/interactionCost';
 import {
   ZERO_TS_ENGINE_COUNTERS,
   ZERO_TS_ENGINE_TIMING,
@@ -221,6 +222,7 @@ export class RenderCoreFrameDriver {
       wake,
       gpu: this.host.takeGpuTimings(),
       latency: this.host.takeLatencySamples(result.rendered, snapshot.tilesRerastered),
+      interactions: drainInteractionEventCosts(),
     });
   }
 }
