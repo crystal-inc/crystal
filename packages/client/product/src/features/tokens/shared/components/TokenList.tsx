@@ -54,11 +54,6 @@ interface TokenListProps {
    *  `+` action). When false, only non-empty groups appear. Controlled at
    *  the manager-toolbar level. */
   showEmptyGroups?: boolean;
-  /** When true, the "no tokens" empty state shows only its message — its
-   *  own "Add Token" button is suppressed. The popover sets this because it
-   *  already provides a persistent "New token" button above the list, so a
-   *  second add affordance would be redundant. */
-  hideEmptyStateAdd?: boolean;
   /**
    * How each type-group header renders:
    *   - `'badge'` (default) — the manager / picker header (count + hover `+`).
@@ -88,7 +83,6 @@ export function TokenList({
   searchQuery = '',
   onlyUnused = false,
   showEmptyGroups = true,
-  hideEmptyStateAdd = false,
   groupHeaderVariant = 'badge',
 }: TokenListProps) {
   const set = useTokenSet(setId ?? '');
@@ -192,26 +186,25 @@ export function TokenList({
   };
 
   // Only the "hide empty groups" mode can land here with nothing to render —
-  // the default mode always has every type group visible.
+  // the default mode always has every type group visible, so this is the ONE
+  // state with no group `+` of its own and it carries its own add affordance.
   if (visibleTypes.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-2">
         <span className="text-label text-[var(--foreground-muted)]">
           {set ? 'No Tokens in this Set' : 'No Token Sets yet'}
         </span>
-        {!hideEmptyStateAdd && (
-          <button
-            type="button"
-            onClick={(e) => onCreateToken?.(
-                DEFAULT_CREATE_TOKEN_TYPE,
-                anchorBesideTrigger(e.currentTarget),
-              )}
-            className="flex items-center gap-1 px-3 py-1.5 text-label text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
-          >
-            <Plus size={12} />
-            Add Token
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={(e) => onCreateToken?.(
+              DEFAULT_CREATE_TOKEN_TYPE,
+              anchorBesideTrigger(e.currentTarget),
+            )}
+          className="flex items-center gap-1 px-3 py-1.5 text-label text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
+        >
+          <Plus size={12} />
+          Add Token
+        </button>
       </div>
     );
   }

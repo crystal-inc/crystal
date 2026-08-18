@@ -566,6 +566,25 @@ describe('Tokens panel — Token type catalog', () => {
     }
   });
 
+  /**
+   * The other state with nothing to list: a Set that exists but holds no
+   * Tokens. The group actions are the panel's ONLY create route, so this and
+   * the day-zero case above are where a missing one would strand the user.
+   */
+  it('shows the whole catalog on a Set that holds no Tokens', async () => {
+    await renderTokensPanel({
+      setup: (doc) => {
+        doc.tokenStore.addSet({ id: 'empty', name: 'empty', tokens: {} });
+      },
+    });
+
+    for (const label of REGISTRY_LABELS) {
+      expect(
+        screen.getByRole('button', { name: `Add ${label} token` }),
+      ).toBeTruthy();
+    }
+  });
+
   it('creates the first Token from a type group, lazily creating Global', async () => {
     const { user, doc } = await renderTokensPanel();
 
