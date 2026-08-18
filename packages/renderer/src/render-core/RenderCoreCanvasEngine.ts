@@ -26,6 +26,12 @@ import {
 } from './readback/renderCoreFrameMetrics';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
 import type { GpuFrameTiming } from './gpu';
+import {
+  InputLatencyProbe,
+  installInputLatencyProbe,
+  NO_LATENCY_SAMPLES,
+  type InputLatencySample,
+} from './latency';
 
 /** The empty GPU drain — shared so a host without a probe allocates nothing. */
 const NO_GPU_TIMINGS: readonly GpuFrameTiming[] = Object.freeze([]);
@@ -43,6 +49,7 @@ import { RenderCoreFrameDriver, type RenderCoreFrameResult } from './engine/Rend
 // frozen public surface) need no change — the definitions live in the
 // frame-metrics module now.
 export type { GpuFrameTiming, GpuTimingProbe, GpuTimingReader } from './gpu';
+export type { InputGesture, InputLatencySample } from './latency';
 export type {
   StageTiming,
   TsEngineTiming,
@@ -177,6 +184,18 @@ export class RenderCoreCanvasEngine {
   private canvas: HTMLCanvasElement | null = null;
   private core: RenderCoreHandle | null = null;
   /**
+   * Input→paint latency, confirmed against PAINTED PIXELS rather than frame
+   * boundaries — a frame boundary says the renderer finished, which is a
+   * different claim from the user seeing their input.
+   *
+   * Armed only while a metrics sink is registered, and it reads the surface at
+   * most once per rendered frame even then. Disarmed it costs a boolean test on
+   * the pointer path.
+   */
+  private readonly latencyProbe = new InputLatencyProbe();
+  /** Uninstalls {@link latencyProbe} from the module seam on destroy. */
+  private uninstallLatencyProbe: (() => void) | null = null;
+  /**
    * Registered consumer for {@link ReloadRequiredInfo} (render-core-audit P0
    * #19's deployment-skew signal). `null` ⇒ the ladder still detects + logs +
    * stops pushing deltas, it just has nobody to notify.
@@ -220,6 +239,8 @@ export class RenderCoreCanvasEngine {
     frameMetricsCapabilities: () =>
       this.core?.frameMetrics ?? IN_PROCESS_FRAME_METRICS,
     noteGpuLoopEntry: () => this.core?.gpuTiming?.noteLoopEntry?.(),
+    takeLatencySamples: (rendered, tilesRerastered) =>
+      this.takeLatencySamples(rendered, tilesRerastered),
     takeGpuTimings: () => {
       const probe = this.core?.gpuTiming;
       if (!probe) return NO_GPU_TIMINGS;
@@ -312,6 +333,12 @@ export class RenderCoreCanvasEngine {
     this.dirtyTracker = new DirtyTracker(stateProvider, presence, (source) =>
       this.frameDriver.noteFullResync(source),
     );
+
+    // The interaction layer reports pointer input through a module seam rather
+    // than an engine reference, because every handler reaches it. One engine
+    // owns the seam at a time; `destroy` gives it back.
+    this.uninstallLatencyProbe?.();
+    this.uninstallLatencyProbe = installInputLatencyProbe(this.latencyProbe);
 
     // The push-path signal behind `ctx.requestRender` AND every wake-source
     // subscription: signal a state change so the next frame re-diffs (7f.2).
@@ -585,6 +612,24 @@ export class RenderCoreCanvasEngine {
    */
   public setFrameMetricsSink(sink: FrameMetricsSink | null): void {
     this.frameDriver.setMetricsSink(sink);
+    // The latency probe follows the sink: it reads the drawing buffer, which is
+    // real work, so it runs while somebody is watching and not otherwise.
+    const core = this.core;
+    if (sink && core) {
+      // `samplePixel` may be async on an IPC host; the probe needs the answer
+      // inside the turn that rendered, because the drawing buffer is not
+      // preserved. A promise is therefore not a sample — it is discarded, and
+      // that host reports the read as unreadable rather than inventing a number
+      // it cannot stand behind.
+      this.latencyProbe.setPixelSampler((x, y) => {
+        const pixel = core.samplePixel(x, y);
+        return pixel instanceof Promise ? null : pixel;
+      });
+      this.latencyProbe.setEnabled(true);
+    } else {
+      this.latencyProbe.setEnabled(false);
+      this.latencyProbe.setPixelSampler(null);
+    }
   }
 
   /**
@@ -727,6 +772,25 @@ export class RenderCoreCanvasEngine {
    * checks before every future delta push. See {@link setReloadRequiredSink}
    * and the `reloadRequired` field doc for the full contract.
    */
+  /**
+   * Resolve whatever the latency probe saw on this tick.
+   *
+   * Called from the frame path so the surface read happens INSIDE the turn that
+   * rendered: the drawing buffer is not preserved, and a read one task later
+   * reads black rather than the frame.
+   */
+  private takeLatencySamples(
+    rendered: boolean,
+    tilesRerastered: number,
+  ): readonly InputLatencySample[] {
+    if (!this.latencyProbe.isEnabled()) return NO_LATENCY_SAMPLES;
+    return this.latencyProbe.onFrame({
+      rendered,
+      tilesRerastered,
+      nowMs: performance.now(),
+    });
+  }
+
   private signalReloadRequired(code: number, reason: string): void {
     if (this.reloadRequired) return;
     this.reloadRequired = true;
@@ -939,6 +1003,13 @@ export class RenderCoreCanvasEngine {
 
   destroy(): void {
     this.destroyed = true;
+
+    // Hand the latency seam back before anything else tears down: a pointer
+    // event arriving mid-teardown must not reach a probe whose canvas is gone.
+    this.latencyProbe.setEnabled(false);
+    this.latencyProbe.setPixelSampler(null);
+    this.uninstallLatencyProbe?.();
+    this.uninstallLatencyProbe = null;
 
     // Release any decode acquirers parked on a slot — they re-check `isDestroyed`
     // after the await and bail, so no orphaned image-push runs post-teardown.

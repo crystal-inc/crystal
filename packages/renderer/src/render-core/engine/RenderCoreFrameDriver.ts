@@ -1,6 +1,7 @@
 import { RenderScheduler } from '../../core/RenderScheduler';
 import type { FrameMetricsSnapshot } from '../readback/FrameMetricsSnapshot';
 import type { GpuFrameTiming } from '../gpu';
+import type { InputLatencySample } from '../latency';
 import {
   ZERO_TS_ENGINE_COUNTERS,
   ZERO_TS_ENGINE_TIMING,
@@ -36,6 +37,12 @@ export interface RenderCoreFrameDriverHost {
   noteGpuLoopEntry(): void;
   /** Drain the GPU timings that became ready. Empty when the host has no probe. */
   takeGpuTimings(): readonly GpuFrameTiming[];
+  /**
+   * Close out the input-latency probe for this tick and return what resolved.
+   * Must run inside the turn that rendered — the drawing buffer is not
+   * preserved, so a read one task later reads black.
+   */
+  takeLatencySamples(rendered: boolean, tilesRerastered: number): readonly InputLatencySample[];
   /** What the backing host's metrics measure — see `FrameMetricsCapabilities`. */
   frameMetricsCapabilities(): FrameMetricsCapabilities;
 }
@@ -213,6 +220,7 @@ export class RenderCoreFrameDriver {
       frameMetrics: this.host.frameMetricsCapabilities(),
       wake,
       gpu: this.host.takeGpuTimings(),
+      latency: this.host.takeLatencySamples(result.rendered, snapshot.tilesRerastered),
     });
   }
 }

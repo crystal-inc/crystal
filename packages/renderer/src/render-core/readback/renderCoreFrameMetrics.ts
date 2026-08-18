@@ -8,6 +8,7 @@
 // itself lives in `./FrameMetricsSnapshot` (`parseFrameMetrics`).
 import type { FrameMetricsSnapshot } from './FrameMetricsSnapshot';
 import type { GpuFrameTiming } from '../gpu';
+import type { InputLatencySample } from '../latency';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../../core/frameTiming';
 
 export { NO_STAGE_TIMINGS, totalStageMs, type StageTiming } from '../../core/frameTiming';
@@ -356,6 +357,15 @@ export interface FrameMetricsSample {
    * these as "the GPU cost of this tick" is the one wrong way to use them.
    */
   gpu: readonly GpuFrameTiming[];
+  /**
+   * Input→paint latencies that RESOLVED on this tick — confirmed against
+   * painted pixels, not frame boundaries.
+   *
+   * A list and not this tick's own number: a mark resolves on whichever later
+   * frame actually shows it, which is the entire quantity being measured. Empty
+   * on a tick where nothing resolved, which is most of them.
+   */
+  latency: readonly InputLatencySample[];
   /**
    * WHY this tick ran — the per-source wake counts accumulated since the
    * previous sample. On an idle document this is the whole question: either

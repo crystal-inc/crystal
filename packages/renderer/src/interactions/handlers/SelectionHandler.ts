@@ -15,6 +15,7 @@ import {
   type SceneTargetKey,
 } from '@repo/engine/scene';
 import { hasComponent, isTextEditable } from '@repo/engine/nodes';
+import type { InputGesture } from '../../render-core/latency';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import {
@@ -110,6 +111,21 @@ interface InstanceBodyHit {
  */
 export class SelectionHandler extends BaseInputHandler {
   readonly name = 'selection';
+
+  /**
+   * This handler performs TWO measured gestures, and which one is running is a
+   * question about the moment, not about the handler: a press that picks a node
+   * is `selection`, and the movement that follows is `drag`. Both come from the
+   * same object, which is why the classification is asked per event rather than
+   * declared once.
+   *
+   * A pointer-up ends the drag, so the layer asks BEFORE dispatching — see
+   * `InteractionLayer.route`. Reading `activeInteraction` afterwards would
+   * report the release of a drag as a selection.
+   */
+  latencyGesture(): InputGesture {
+    return this.activeInteraction === this.nodeDrag ? 'drag' : 'selection';
+  }
   readonly priority = 50;
   /**
    * Controls painted ON TOP of the selection box — path vertices, corner-radius

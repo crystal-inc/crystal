@@ -3,6 +3,7 @@ import type { FrameMetricsSnapshot, PaintBreakdown } from '@repo/renderer';
 import { PAINT_BREAKDOWN_ZERO } from '@repo/renderer';
 import type { TsEngineTiming } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import type { WorkerLaneSnapshot } from '@repo/renderer/render-core/instrumentation/renderInstrumentation';
+import type { InputLatencySample } from '@repo/renderer';
 import {
   FRAME_BUDGET_MS,
   PASS_DESCRIPTORS,
@@ -19,6 +20,8 @@ import {
   computeGeometryReadout,
   computeGeometryStageBreakdown,
   computeSystemBreakdown,
+  latencySpikeMs,
+  windowLatencySamples,
   computeFrameBudgetSplit,
   computeAvgBudgetSplit,
   EMPTY_BUDGET_SPLIT,
@@ -576,6 +579,68 @@ describe('a host that does not measure the renderer', () => {
 
     expect(computeAvgBudgetSplit(frames).wasmRenderMs).toBeNull();
     expect(computeAvgBudgetSplit(frames).intervalMeaning).toBe('commit-cadence');
+  });
+});
+
+describe('input→paint latency', () => {
+  const confirmed = (latencyMs: number, gesture = 'drag' as const) =>
+    ({
+      kind: 'pixel-confirmed' as const,
+      gesture,
+      latencyMs,
+      coalesced: 0,
+      renderedFrames: 1,
+      probeMs: 0.1,
+      bounded: false,
+      tilesRerastered: 1,
+    }) as unknown as InputLatencySample;
+
+  const unconfirmed = (gesture = 'drag' as const) =>
+    ({
+      kind: 'unconfirmed' as const,
+      gesture,
+      reason: 'unreadable' as const,
+      waitedMs: 500,
+      coalesced: 0,
+      renderedFrames: 3,
+      probeMs: 0.1,
+    }) as unknown as InputLatencySample;
+
+  it('collects a window\u2019s samples in order', () => {
+    const frames = [
+      { ...frame({}, 0, 16), latency: [confirmed(20)] },
+      { ...frame({}, 16, 16), latency: [] },
+      { ...frame({}, 32, 16), latency: [confirmed(40), unconfirmed()] },
+    ];
+
+    expect(windowLatencySamples(frames)).toHaveLength(3);
+  });
+
+  it('arms a capture on a confirmed latency over the threshold', () => {
+    const f = { ...frame({}, 0, 16), latency: [confirmed(140)] };
+
+    expect(latencySpikeMs(f, 100)).toBe(140);
+    expect(latencySpikeMs(f, 200)).toBeNull();
+  });
+
+  it('reports the WORST crossing on a frame that resolved several', () => {
+    const f = { ...frame({}, 0, 16), latency: [confirmed(120), confirmed(260)] };
+
+    expect(latencySpikeMs(f, 100)).toBe(260);
+  });
+
+  it('never arms on an unconfirmed sample', () => {
+    // An unconfirmed sample says the PROBE could not read the screen. Retaining
+    // a window around it would fill the recording with the instrument\u2019s own
+    // failures rather than the tool being slow.
+    const f = { ...frame({}, 0, 16), latency: [unconfirmed()] };
+
+    expect(latencySpikeMs(f, 1)).toBeNull();
+  });
+
+  it('is quiet on a frame that resolved nothing', () => {
+    expect(latencySpikeMs(frame({}, 0, 16), 1)).toBeNull();
+    expect(windowLatencySamples([frame({}, 0, 16)])).toEqual([]);
   });
 });
 

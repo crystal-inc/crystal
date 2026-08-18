@@ -175,6 +175,17 @@ export {
   type GpuTimingDescriptor,
   type GpuTimingMethod,
 } from './render-core/gpu';
+// Input→paint latency: the interaction layer marks it, the engine resolves it
+// against painted pixels, and the profiler summarises it.
+export {
+  EMPTY_INPUT_LATENCY_READOUT,
+  INPUT_GESTURES,
+  summariseInputLatency,
+  type GestureLatencyReadout,
+  type InputGesture,
+  type InputLatencyReadout,
+  type InputLatencySample,
+} from './render-core/latency';
 export { ChromeProducer } from './render-core/chrome/ChromeProducer';
 export { setAssetByteResolver } from './render-core/channels/assetRegistry';
 export { SnapGuideStore } from './render-core/chrome/SnapGuideStore';

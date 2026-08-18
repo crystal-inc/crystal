@@ -1,4 +1,5 @@
 import type { SharedEngineContext } from '../../core/EnginePlugin';
+import type { InputGesture } from '../../render-core/latency';
 import type { InteractionMode } from '../../types';
 import {
   BaseInputHandler,
@@ -17,6 +18,15 @@ interface CursorManager {
 
 export class NavigationHandler extends BaseInputHandler {
   readonly name = 'navigation';
+
+  /**
+   * Everything this handler does to a pointer is camera movement — panning with
+   * space or a middle button, and wheel-driven zoom. One answer, no state to
+   * inspect.
+   */
+  latencyGesture(): InputGesture {
+    return 'camera';
+  }
   readonly priority = 100;
 
   private isPanning = false;
