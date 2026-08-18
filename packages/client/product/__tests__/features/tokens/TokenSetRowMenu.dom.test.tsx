@@ -45,7 +45,7 @@ const SURFACES = [
   },
   {
     name: 'basic panel',
-    ui: <TokensView onClose={() => {}} onOpenAdvanced={() => {}} />,
+    ui: <TokensView />,
   },
 ] as const;
 
