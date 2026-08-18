@@ -1,13 +1,14 @@
 /**
- * `TokensWorkbench` — the product's ONE advanced Tokens surface, the thing the
- * floating `TokensManager` frames.
+ * The Tokens panel's registry-driven VALUE EDITORS, and the two Set commands
+ * whose effects reach past the list.
  *
- * Its contract is not "a second panel": it is the SAME registry catalog, the
- * SAME Store commands and the SAME value editors as the basic panel, wearing
- * the advanced chrome (JSON view, import/export, bulk remap, search, unused
- * filter). These cases pin the shared half; `TokensWorkbench.dom.test.tsx`
- * pins the chrome only this surface has, and `TokensManager.dom.test.tsx` the
- * hosting around it.
+ * These cases were written against the advanced manager, which no longer
+ * exists. What they covered was never that surface's chrome — it was the
+ * registry catalog, the canonical Store commands and the composite value
+ * editors, all of which the panel already drove through the same shared units.
+ * They are re-hosted here unchanged in substance; the cases that asserted the
+ * manager's own chrome, or that duplicate `TokensPanel.dom.test.tsx` /
+ * `TokensPanelCrud.dom.test.tsx`, are gone rather than re-pointed.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
@@ -17,15 +18,13 @@ import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import type { SceneGraph } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { TokensWorkbench } from '@/features/tokens/manager/components/TokensWorkbench';
+import { TokensView } from '@/features/tokens/panel';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { renderWithDoc } from '../../_test-utils';
 import { setTestToken } from '../../_tokenTestUtils';
 
 afterEach(cleanup);
-
-const REGISTRY_LABELS = TOKEN_DOMAIN.types.map((summary) => summary.label);
 
 /** The composite fields the registry declares for one composite Token type. */
 function registryFields(type: 'typography' | 'shadow' | 'stroke') {
@@ -102,95 +101,25 @@ function seedOneSet(doc: WorkspaceDoc) {
   });
 }
 
-/** Two Sets and one Theme Group whose two Themes grant them oppositely. */
-function seedThemedSets(doc: WorkspaceDoc) {
-  seedOneSet(doc);
-  doc.tokenStore.addSet({ id: 'brand', name: 'brand', tokens: {} });
-  doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-  doc.themeStore.createTheme({
-    id: 'light',
-    name: 'Light',
-    groupId: 'scheme',
-    sets: [{ setId: 'core', status: 'enabled' }],
-  });
-  doc.themeStore.createTheme({
-    id: 'dark',
-    name: 'Dark',
-    groupId: 'scheme',
-    sets: [{ setId: 'brand', status: 'enabled' }],
-  });
-}
-
-function renderManager(setup: (doc: WorkspaceDoc) => void = seedOneSet) {
+function renderPanel(setup: (doc: WorkspaceDoc) => void = seedOneSet) {
   // The composite cases fill a dozen registry fields between them, and every
   // keystroke re-renders the draft — so the per-key wait, not the assertions,
   // is what makes this file the slowest in the suite.
-  return renderWithDoc(<TokensWorkbench />, {
+  return renderWithDoc(<TokensView />, {
     setup,
     userEventOptions: { delay: null },
   });
 }
 
-describe('advanced Token manager — the shared registry catalog', () => {
+describe('Tokens panel — Token Set commands that reach past the list', () => {
   /**
-   * The advanced manager consumes the same REGISTRY as the basic panel. Both surfaces derive their groups from `TOKEN_DOMAIN.types`, so
-   * neither can hand-maintain a second list or a second order without this
-   * failing — and an exact equality also proves no general/amateur bucket
-   * ("Combination", "Option", …) survives on this surface.
-   */
-  it('offers a create action for every concrete registry type, in registry order', async () => {
-    await renderManager();
-
-    const labels = screen
-      .getAllByRole('button', { name: /^Add .+ token$/ })
-      .map((node) => node.getAttribute('aria-label') ?? '')
-      .map((name) => name.replace(/^Add /, '').replace(/ token$/, ''));
-
-    expect(labels).toEqual(REGISTRY_LABELS);
-    expect(REGISTRY_LABELS).toHaveLength(17);
-  });
-
-  it('offers no scope selection in the create form', async () => {
-    const { user } = await renderManager();
-
-    await user.click(screen.getByRole('button', { name: 'Add Color token' }));
-    const dialog = await screen.findByRole('dialog');
-
-    expect(within(dialog).queryByText(/scop/i)).toBeNull();
-    // The type chooser is one flat registry Select — no general→specialize step.
-    expect(within(dialog).getByLabelText('Type')).toBeTruthy();
-  });
-
-  /**
-   * The route a designer takes to Tokens speaks one vocabulary end to end: the
-   * editor shell's nav entry, the workspace region it opens, the basic panel
-   * and this manager all say Token.
-   *
-   * Not yet every string in the product — the binding controls on the
-   * properties panel and the picker's own search box still say "token", and
-   * they belong to the Properties surface rather than to either Tokens
-   * surface. This case asserts what it can see: within the rendered manager.
-   */
-  it('speaks the Token vocabulary, like the basic panel', async () => {
-    await renderManager();
-
-    expect(screen.getByText('Tokens')).toBeTruthy();
-    expect(screen.queryByText('Variables')).toBeNull();
-    expect(
-      screen.getByRole('searchbox', { name: 'Search Tokens' }),
-    ).toBeTruthy();
-  });
-});
-
-describe('advanced Token manager — Token Set commands', () => {
-  /**
-   * Both surfaces operate on the same Store commands. Set
+   * The panel operates through the canonical Store commands. Set
    * duplicate had no command, so this surface cloned the record inline and
    * kept every Token's LIVE identity — which the Store rejects, so duplicating
    * any non-empty Set produced a toast and nothing else.
    */
   it('duplicates a non-empty Token Set through the canonical command', async () => {
-    const { user, doc } = await renderManager();
+    const { user, doc } = await renderPanel();
 
     await user.pointer({
       keys: '[MouseRight]',
@@ -214,32 +143,12 @@ describe('advanced Token manager — Token Set commands', () => {
     for (const token of copy?.tokens.values() ?? []) {
       expect(token.setId).toBe(copy?.id);
     }
-    // And the copy becomes the Set the workbench is showing.
+    // And the copy becomes the Set the panel is showing.
     expect(screen.getByRole('button', { name: 'core copy' })).toBeTruthy();
   });
 });
 
-describe('advanced Token manager — Set status, Themes and apply', () => {
-  /**
-   * The same status semantics and actions are available on both surfaces, and
-   * manually changing any Set status clears the active Themes. The status control here reads and writes canonical Theme
-   * resolution — no local status state, no second precedence rule.
-   */
-  it('clears the active Theme when a Set status is changed by hand', async () => {
-    const { user, doc } = await renderManager(seedThemedSets);
-
-    doc.themeStore.selectTheme('scheme', 'light');
-    await waitFor(() =>
-      expect(doc.themeStore.getActiveThemes().size).toBe(1),
-    );
-
-    await user.click(
-      screen.getAllByRole('button', { name: /^Set status:/ })[0]!,
-    );
-
-    await waitFor(() => expect(doc.themeStore.getActiveThemes().size).toBe(0));
-  });
-
+describe('Tokens panel — Set status propagation', () => {
   /**
    * A status change also PROPAGATES affected bindings — which is the half
    * only the canonical Workspace command performs. Two Sets define the same
@@ -247,7 +156,7 @@ describe('advanced Token manager — Set status, Themes and apply', () => {
    * AND re-materialize every layer bound to it, in the same action.
    */
   it('re-resolves bound layers when a Set status is changed by hand', async () => {
-    const { user, doc } = await renderManager((workspace) => {
+    const { user, doc } = await renderPanel((workspace) => {
       workspace.tokenStore.addSet({
         id: 'core',
         name: 'core',
@@ -305,67 +214,9 @@ describe('advanced Token manager — Set status, Themes and apply', () => {
     );
   });
 
-  /**
-   * Selecting a Theme replaces only the active Theme in its group and
-   * updates the effective Set statuses. The manager's own header drives it.
-   */
-  it('selects a Theme from its header, through the canonical command', async () => {
-    const { user, doc } = await renderManager(seedThemedSets);
-
-    await user.click(screen.getByRole('button', { name: /No theme/ }));
-    await user.click(await screen.findByRole('button', { name: /^✓?\s*Dark$/ }));
-
-    await waitFor(() =>
-      expect(doc.themeStore.getActiveThemes()).toEqual(
-        new Map([['scheme', 'dark']]),
-      ),
-    );
-    // The Theme's own Set selection is what the document now reads.
-    expect(doc.tokenStore.getTokenSetStatus('core')).toBe('disabled');
-    expect(doc.tokenStore.getTokenSetStatus('brand')).toBe('enabled');
-  });
-
-  /**
-   * Applying a Token from a row writes a canonical Property source
-   * and the materialized value — the same command the basic panel drives.
-   */
-  it('applies a Token to the canvas selection from a Token row', async () => {
-    const { user, doc } = await renderManager((workspace) => {
-      workspace.tokenStore.addSet({
-        id: 'core',
-        name: 'core',
-        tokens: {},
-      });
-      setTestToken(workspace.tokenStore, 'core', 'size.card', {
-        name: 'size.card',
-        type: 'sizing',
-        value: { type: 'sizing', source: '102' },
-      });
-    });
-
-    const page = doc.getPages()[0]!;
-    attachSceneGraph(page.sceneGraph);
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-    });
-    page.sceneGraph.addNode(rect);
-    act(() => {
-      useSelectionStore.getState().select({ kind: 'node', nodeId: rect.id });
-    });
-
-    await user.click(await screen.findByRole('button', { name: /^card/ }));
-
-    await waitFor(() => {
-      const stored = page.sceneGraph.getNode(rect.id);
-      expect(stored?.components.valueSources?.sources).toMatchObject({
-        'transform:width': { source: '{size.card}' },
-      });
-      expect(stored?.components.transform.width).toBe(102);
-    });
-  });
 });
 
-describe('advanced Token manager — composite value editors', () => {
+describe('Tokens panel — composite value editors', () => {
   /**
    * A composite Token keeps every part it declares: Typography preserves its
    * line-height and letter-spacing units and includes every supported optional
@@ -376,7 +227,7 @@ describe('advanced Token manager — composite value editors', () => {
    * the four optional ones silently.
    */
   it('offers every typography field the registry declares', async () => {
-    const { user } = await renderManager();
+    const { user } = await renderPanel();
 
     await user.click(
       screen.getByRole('button', { name: 'Add Typography token' }),
@@ -395,7 +246,7 @@ describe('advanced Token manager — composite value editors', () => {
    * BLEND MODE, and all entries of a multi-shadow value.
    */
   it('offers every box shadow field the registry declares', async () => {
-    const { user } = await renderManager();
+    const { user } = await renderPanel();
 
     await user.click(
       screen.getByRole('button', { name: 'Add Shadow token' }),
@@ -415,7 +266,7 @@ describe('advanced Token manager — composite value editors', () => {
    * shows some option — must not be persisted.
    */
   it('does not persist optional typography parts the author never filled in', async () => {
-    const { user, doc } = await renderManager();
+    const { user, doc } = await renderPanel();
 
     await user.click(
       screen.getByRole('button', { name: 'Add Typography token' }),
@@ -444,7 +295,7 @@ describe('advanced Token manager — composite value editors', () => {
    * time anyone touches its colour.
    */
   it('round-trips a composite colour part’s alpha', async () => {
-    const { user, doc } = await renderManager();
+    const { user, doc } = await renderPanel();
 
     await user.click(
       screen.getByRole('button', { name: 'Add Shadow token' }),
@@ -474,7 +325,7 @@ describe('advanced Token manager — composite value editors', () => {
    * the list rather than the type name deciding it.
    */
   it('adds and removes multi-shadow entries', async () => {
-    const { user, doc } = await renderManager();
+    const { user, doc } = await renderPanel();
 
     await user.click(
       screen.getByRole('button', { name: 'Add Shadow token' }),
@@ -509,12 +360,11 @@ describe('advanced Token manager — composite value editors', () => {
   });
 
   /**
-   * The composite smoke this ticket asks for: author a COMPLETE Typography Token
-   * on the advanced surface, then UPDATE it, and prove neither write loses a
+   * The composite smoke: author a COMPLETE Typography Token, then UPDATE it, and prove neither write loses a
    * part — optional parts and units included.
    */
   it('creates and then updates a complete Typography Token without losing parts', async () => {
-    const { user, doc } = await renderManager();
+    const { user, doc } = await renderPanel();
 
     await user.click(
       screen.getByRole('button', { name: 'Add Typography token' }),
@@ -580,7 +430,7 @@ describe('advanced Token manager — composite value editors', () => {
     });
   });
   /**
-   * The composite smoke, on the surface the ticket names: APPLY a
+   * The composite smoke: APPLY a
    * complete Typography Token to a layer, then UPDATE the Token, and prove
    * every declared part survives both writes.
    *
@@ -589,7 +439,7 @@ describe('advanced Token manager — composite value editors', () => {
    * "complete" apply was not expressible from this surface at all.
    */
   it('applies a complete Typography Token to a layer, then follows an update', async () => {
-    const { user, doc } = await renderManager();
+    const { user, doc } = await renderPanel();
 
     const page = doc.getPages()[0]!;
     attachSceneGraph(page.sceneGraph);

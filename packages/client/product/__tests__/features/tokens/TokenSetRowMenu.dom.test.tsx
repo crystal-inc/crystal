@@ -1,18 +1,16 @@
 /**
- * The same status semantics and actions are available on the basic panel and
- * the advanced manager.
+ * The commands a Token Set row offers.
  *
- * The two surfaces each hand `TokenSetList` their own row menu, and they had
+ * Two surfaces once handed `TokenSetList` their own row menu, and they had
  * drifted in BOTH directions: the panel offered Move up / Move down but no
  * Duplicate, the manager offered Duplicate but no reordering, and the two
- * disagreed about whether the last Set may be deleted. These cases pin that a
- * Set row offers one set of commands wherever it is rendered.
+ * disagreed about whether the last Set may be deleted. One surface is left, so
+ * these cases now pin the single menu the shared list renders.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { TokensWorkbench } from '@/features/tokens/manager/components/TokensWorkbench';
 import { TokensView } from '@/features/tokens/panel';
 import { renderWithDoc } from '../../_test-utils';
 import { setTestToken } from '../../_tokenTestUtils';
@@ -40,11 +38,7 @@ function seedTwoSets(doc: WorkspaceDoc) {
 
 const SURFACES = [
   {
-    name: 'advanced workbench',
-    ui: <TokensWorkbench />,
-  },
-  {
-    name: 'basic panel',
+    name: 'Tokens panel',
     ui: <TokensView />,
   },
 ] as const;

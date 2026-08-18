@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
 import * as Y from 'yjs';
 
-import { BulkRemapModal } from '@/features/tokens/manager/components/BulkRemapModal';
+import { BulkRemapModal } from '@/features/tokens/bulk-remap/components/BulkRemapModal';
 import { renderWithDoc } from '../../_test-utils';
 import { addTestSet } from '../../_tokenTestUtils';
 
