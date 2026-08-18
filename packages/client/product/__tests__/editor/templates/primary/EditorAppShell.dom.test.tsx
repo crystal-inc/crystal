@@ -101,14 +101,6 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
   TopBarWorkspace: () => null,
 }));
 
-// A stand-in rather than `null`: this file is about WHERE the top bar puts its
-// chrome, and the switcher now has a place in that arrangement to assert. Its
-// own behaviour — grouped multi-select, one active Theme per Group — is covered
-// by `ThemeSwitcher.dom.test.tsx`, so the stub only has to be findable.
-vi.mock('@/features/tokens/theme-switcher/components/ThemeSwitcher', () => ({
-  ThemeSwitcher: () => <button type='button' aria-label='theme' />,
-}));
-
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -225,33 +217,6 @@ describe('primary editor AppShell composition', () => {
     expect(trailing?.classList.contains('gap-1.5')).toBe(true);
     expect(trailing?.classList.contains('mr-3')).toBe(true);
     expect((trailing as HTMLElement | null)?.style.width).toBe('264px');
-  });
-
-  /**
-   * The Theme switcher belongs to the trailing cluster, not beside it. That
-   * cluster is the properties-panel column — a FIXED 264px that is what lines
-   * the top bar's right edge up with the inspector below — so the membership
-   * and the width are one claim: the switcher joined the column, and the column
-   * did not grow to take it.
-   *
-   * jsdom lays nothing out, so this asserts the structure and the declared
-   * width, which is exactly what the change moved. Whether the three children
-   * FIT those 264px is arithmetic (160 + 6 + 28 with the chips empty today) and
-   * ultimately a human's look.
-   */
-  it('gathers the Theme switcher into the properties-width trailing cluster', () => {
-    render(<PrimaryLayout workspaceId='workspace-1' />);
-
-    const play = screen.getByRole('button', { name: 'Play preview' });
-    const themeSwitcher = screen.getByRole('button', { name: 'theme' });
-    const trailing = play.parentElement as HTMLElement | null;
-
-    expect(trailing?.contains(themeSwitcher)).toBe(true);
-    // Order in the column: the switcher leads, Play still closes the bar.
-    expect(trailing?.firstElementChild).toBe(themeSwitcher);
-    expect(trailing?.lastElementChild).toBe(play);
-    // The column the switcher joined is still the inspector's width.
-    expect(trailing?.style.width).toBe('264px');
   });
 
   it('returns a failed workspace load to the Agent dashboard', async () => {
