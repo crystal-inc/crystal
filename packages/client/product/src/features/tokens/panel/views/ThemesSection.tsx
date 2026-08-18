@@ -122,7 +122,11 @@ export function ThemesSection() {
           className={cn(
             CONTROL_TILE_CLASS,
             CONTROL_TILE_ACTIVE_CLASS,
-            'shrink-0 cursor-pointer gap-1.5 px-2.5 text-section-label font-medium',
+            // A floor, not a width: the Select beside it is `flex-1`, so any
+            // pixel this button gives up is handed straight to the Select and
+            // the whole row shifts. Holding the floor across both labels keeps
+            // "Add" becoming "Edit" from moving anything.
+            'min-w-[72px] shrink-0 cursor-pointer justify-center gap-1.5 px-2.5 text-section-label font-medium',
           )}
           onClick={() => setEditOpen(true)}
         >
