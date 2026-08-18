@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { Select, type SelectNode } from '@repo/ui-kit/inputs/Select';
+import { Settings2 } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   CONTROL_HEIGHT,
@@ -103,10 +104,11 @@ export function ThemesSection() {
           className={cn(
             CONTROL_TILE_CLASS,
             CONTROL_TILE_ACTIVE_CLASS,
-            'shrink-0 cursor-pointer px-2.5 text-section-label font-medium',
+            'shrink-0 cursor-pointer gap-1.5 px-2.5 text-section-label font-medium',
           )}
           onClick={() => setEditOpen(true)}
         >
+          <Settings2 aria-hidden='true' size={14} strokeWidth={1.75} />
           Edit
         </button>
       </div>
