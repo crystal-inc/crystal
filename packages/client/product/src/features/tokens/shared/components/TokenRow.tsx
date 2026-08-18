@@ -228,10 +228,15 @@ export function TokenRow({
         // exactly what `aria-pressed` means for an apply control.
         aria-pressed={applied}
         className={cn(
-          'relative flex max-w-[180px] items-center gap-1.5 rounded-md px-2.5 py-1 text-label font-medium transition-colors',
+          'relative flex max-w-[180px] items-center gap-1.5 rounded-md px-2.5 py-1 text-label font-medium',
+          // Nothing on hover. A chip is one of dozens in a wrapped run, and a
+          // surface that lights under the pointer turns scanning the list into
+          // a flicker. What it owes the user is the PRESS — the same give the
+          // canvas controls have, so a click reads as landing somewhere.
+          'transition-[color,background-color,transform] active:scale-95 motion-reduce:active:scale-100',
           applied
-            ? 'bg-app-inverted text-app-inverted-foreground hover:bg-app-inverted'
-            : 'bg-[var(--panel-input-bg)] text-[var(--foreground)] hover:bg-[var(--surface-hover)]',
+            ? 'bg-app-inverted text-app-inverted-foreground'
+            : 'bg-[var(--panel-input-bg)] text-[var(--foreground)]',
           unresolved && 'border-l-2 border-red-400/60 pl-2',
         )}
         onClick={handleClick}
