@@ -48,27 +48,36 @@ function renderDraft(
 }
 
 describe('useTokenDraft', () => {
-  it('starts on the seeded type and switches to any concrete registry type', async () => {
+  it('takes its type from the group that opened it, and falls back to the first', async () => {
     const { wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: null });
 
-    // No seed → the first registry type.
-    expect(result.current.type).toBe('color');
-
-    act(() => {
-      result.current.setType('spacing');
+    // The type is not chosen in the form — it arrives with it, from the type
+    // group whose `+` was pressed.
+    const seeded = renderDraft(wrapper, {
+      editTokenId: null,
+      editPath: null,
+      defaultType: 'spacing',
     });
+    expect(seeded.result.current.type).toBe('spacing');
 
-    expect(result.current.type).toBe('spacing');
+    // No seed can only happen to a caller that has none to give; the first
+    // registry type is the floor, never a prompt to pick one.
+    const unseeded = renderDraft(wrapper, {
+      editTokenId: null,
+      editPath: null,
+      defaultType: null,
+    });
+    expect(unseeded.result.current.type).toBe('color');
   });
 
   it('reaches a composite type directly — there is no grouping to gate on', async () => {
     const { wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: null });
-
-    act(() => {
-      result.current.setType('typography');
+    const { result } = renderDraft(wrapper, {
+      editTokenId: null,
+      editPath: null,
+      defaultType: 'typography',
     });
+
     act(() => {
       result.current.setName('heading');
     });
@@ -77,28 +86,14 @@ describe('useTokenDraft', () => {
     expect(result.current.canSave).toBe(true);
   });
 
-  it('setType resets the value to the new type’s registry default', async () => {
-    const { wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: null });
-
-    act(() => {
-      result.current.setType('typography');
-    });
-    expect(result.current.value).toMatchObject({ type: 'typography' });
-
-    act(() => {
-      result.current.setType('color');
-    });
-    expect(result.current.value).toMatchObject({ type: 'color' });
-  });
-
   it('save (create) writes the Token to the store', async () => {
     const { doc, wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: null });
-
-    act(() => {
-      result.current.setType('spacing');
+    const { result } = renderDraft(wrapper, {
+      editTokenId: null,
+      editPath: null,
+      defaultType: 'spacing',
     });
+
     act(() => {
       result.current.setName('gap');
     });

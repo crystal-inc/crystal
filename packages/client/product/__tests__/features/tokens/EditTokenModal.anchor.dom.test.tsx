@@ -48,7 +48,7 @@ describe('EditTokenModal — overlay positioning', () => {
     expect(container.className).not.toContain('items-center');
     // The create flow is fully present and functional.
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: 'Type' })).toBeTruthy();
+    expect(screen.getByLabelText('Name')).toBeTruthy();
   });
 
   it('mounts via the no-anchor fallback (still a positioned floating sheet)', async () => {

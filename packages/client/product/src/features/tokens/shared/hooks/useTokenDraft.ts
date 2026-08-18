@@ -67,7 +67,6 @@ export interface TokenDraft {
   showConsentRow: boolean;
   usageTotal: number;
   // handlers
-  setType: (next: TokenType) => void;
   setName: (name: string) => void;
   setValue: (value: TokenValue) => void;
   setDescription: (description: string) => void;
@@ -127,13 +126,15 @@ export function useTokenDraft(
           ? 'The selected Token moved while this editor was open.'
           : null;
 
-  const [createType, setCreateType] = useState<TokenType>(
-    init.defaultType ?? DEFAULT_CREATE_TOKEN_TYPE,
-  );
+  // The type a new Token is being created AS. Not state: it is decided by the
+  // group whose `+` opened the form and cannot change while the form is open,
+  // so there is nothing for a setter to do. Re-pointing the form at a different
+  // target remounts it (the modal keys on the target), which re-reads this.
+  const createType: TokenType = init.defaultType ?? DEFAULT_CREATE_TOKEN_TYPE;
 
   // `type` is what every downstream field (value input, validation) reads. It
   // is always a concrete registry type: fixed by the record in edit mode, and
-  // chosen from the registry catalog in create mode.
+  // fixed by the originating group in create mode.
   const type: TokenType = isEditMode
     ? (existing?.type ?? createType)
     : createType;
@@ -252,13 +253,6 @@ export function useTokenDraft(
 
   // Choose a concrete registry type. The value ALWAYS resets to that type's
   // registry default, so the value input never renders a stale, mismatched
-  // shape — e.g. a typography composite (no `source`) leaking into the color
-  // input. No useEffect: the reset rides the change handler.
-  const setType = useCallback((next: TokenType) => {
-    setCreateType(next);
-    setValue(getDefaultTokenValue(next));
-  }, []);
-
   // Surface "Update X usages" only when this is a real rename (path changed
   // on an existing token) AND there are consumers to migrate.
   const usage = useUsageCount(editPath ?? '');
@@ -359,7 +353,6 @@ export function useTokenDraft(
     canSave,
     showConsentRow,
     usageTotal,
-    setType,
     setName: setDraftName,
     setValue: setDraftValue,
     setDescription: setDraftDescription,
