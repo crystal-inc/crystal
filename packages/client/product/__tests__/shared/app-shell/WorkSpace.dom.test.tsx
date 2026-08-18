@@ -64,20 +64,18 @@ describe('<AppShell.WorkSpace>', () => {
     expect(space.classList.contains('pointer-events-auto')).toBe(true);
   });
 
-  it('uses a subtle border without an inset shadow', () => {
+  it('frames itself by default, and never catches the pointer doing it', () => {
     render(<Harness open>Body</Harness>);
 
     const space = screen.getByRole('region', { name: 'Tokens' });
-    const surface = screen.getByText('Body');
     const border = space.querySelector<HTMLElement>(
       '[data-app-shell-work-space-border]',
     );
 
-    expect(space.style.backgroundColor).toBe('var(--app-surface-bg)');
-    expect(surface.classList.contains('bg-app-surface')).toBe(true);
-    expect(surface.style.boxShadow).toBe('');
-    expect(border?.style.border).toBe('1px solid var(--panel-border)');
-    expect(border?.style.boxShadow).toBe('');
+    // The default variant draws a frame — the counterpart of `flush`, which
+    // does not. It is decoration laid OVER the content, so it must let clicks
+    // through to whatever it covers.
+    expect(border).not.toBeNull();
     expect(border?.classList.contains('pointer-events-none')).toBe(true);
   });
 

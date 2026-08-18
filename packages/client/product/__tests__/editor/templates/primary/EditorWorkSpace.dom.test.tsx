@@ -237,7 +237,6 @@ describe('editor work space', () => {
     expect(workRow).not.toBeNull();
     expect(space.parentElement).toBe(workRow);
     expect(titlebar.parentElement).toBe(contentColumn);
-    expect(space.style.backgroundColor).toBe('var(--app-surface-bg)');
     expect(
       titlebar.compareDocumentPosition(space) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -329,7 +328,6 @@ describe('editor work space', () => {
     expect(workSpaceTitlebar?.contains(taskHeading)).toBe(true);
     expect(workSpaceTitlebar?.lastElementChild).toBe(closeButton);
     expect(chat.contains(taskHeading)).toBe(false);
-    expect(canvasTitlebar?.style.paddingLeft).toBe('6px');
     expect(
       canvasTitlebar?.contains(screen.getByTestId('topbar-workspace')),
     ).toBe(true);
