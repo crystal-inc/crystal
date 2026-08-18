@@ -23,6 +23,8 @@ export const EDITOR_STORAGE_KEYS = {
   inspectorCollapsed: 'panel:inspector:collapsed',
   workSpaceWidth: 'panel:workSpace:width',
   workSpaceCollapsed: 'panel:workSpace:collapsed',
+  /** Height of the Themes + Sets region above the Tokens list. */
+  tokensTopHeight: 'panel:tokens:top:height',
   canvasPreferences: 'canvasPreferences',
   /** User-defined frame sizes shown in the "Create Frame" inspector's Custom group. */
   customFramePresets: 'customFramePresets',
