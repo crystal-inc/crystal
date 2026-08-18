@@ -265,16 +265,22 @@ export function TokenList({
             // folders, and its chevron after the label like every other
             // disclosure in the product.
             <div key={type}>
-              <div className="group flex items-center gap-1">
+              // The toggle spans the WHOLE row, so hovering anywhere in it
+              // lights the row rather than just the words. The `+` floats over
+              // its trailing edge: the dashboard can keep its plus inside the
+              // trigger because there it is decoration, but this one is an
+              // action and a button cannot live in a button.
+              <div className="group relative">
                 <button
                   type="button"
                   aria-expanded={!collapsed}
                   onClick={() => toggleType(type, false)}
                   // The shell menu's own voice, unmodified — the same ink and
-                  // size the dashboard's navigation speaks in.
+                  // size the dashboard's navigation speaks in. `pr-8` keeps a
+                  // long label from running under the action.
                   className={menuItemClassName(
                     'interactive',
-                    'min-w-0 flex-1 cursor-pointer',
+                    'w-full cursor-pointer pr-8',
                   )}
                 >
                   <span className="truncate">{tokenTypeLabel(type)}</span>
@@ -292,8 +298,12 @@ export function TokenList({
                     />
                   )}
                 </button>
+                {/* Revealed by the row, not standing in it: seventeen always-on
+                 *  pluses read as a column of noise beside the names. Focus
+                 *  reveals it too, or it would be unreachable by keyboard. */}
                 <SectionAddButton
                   label={`Add ${tokenTypeLabel(type)} token`}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                   onClick={(e) =>
                     onCreateToken?.(type, anchorBesideTrigger(e.currentTarget))
                   }
