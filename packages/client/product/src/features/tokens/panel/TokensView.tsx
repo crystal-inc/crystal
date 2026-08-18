@@ -65,8 +65,9 @@ export function TokensView() {
 
       <TokenSetsSection activeSetId={activeSetId} onSelectSet={setSelectedSetId} />
 
-      {/* Tokens for the selected Set — flush, no bordered card: the type-group
-       *  `Section`s carry their own subtle separators, like Pages / Layers. */}
+      {/* Tokens for the selected Set — flush, no bordered card and no separator
+       *  rules: the panel stacks one section per registry type, so a hairline
+       *  under each would read as a ladder rather than as grouping. */}
       <ListView activeSetId={activeSetId} actions={actions} />
 
       {/* Tools — pinned to the panel's bottom-right, floating OVER the list.

@@ -75,6 +75,27 @@ describe('Tokens panel — chrome + beside-panel edit popup', () => {
     expect(screen.queryByRole('button', { name: 'Open in manager' })).toBeNull();
   });
 
+  /**
+   * The panel stacks ~20 sections — Themes, Token Sets, and one per registry
+   * type — and a hairline under each turns that into a ladder of rules. Every
+   * section here opts out of the shared `Section` separator.
+   *
+   * This asserts the DOM contract (no section renders the separator
+   * declaration), not a rendered rule: jsdom computes no layout, so it makes
+   * no claim about what the panel looks like.
+   */
+  it('stacks its sections without separator rules', async () => {
+    const { container } = await renderView();
+
+    // Sanity: the sections themselves are up, so a zero count below means
+    // "opted out" rather than "nothing rendered".
+    expect(screen.getByRole('button', { name: 'Themes' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Token sets' })).toBeTruthy();
+    expect(
+      container.querySelectorAll('[style*="--panel-separator"]'),
+    ).toHaveLength(0);
+  });
+
   it('"New token" opens the EditTokenModal popup (portaled dialog titled "New Token")', async () => {
     const { user } = await renderView();
 
