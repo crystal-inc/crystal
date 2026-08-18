@@ -1,15 +1,17 @@
 /**
- * Integration test — drives the CONCRETE-type picker in the create flow of the
- * shared EditTokenModal. The chooser only appears when CREATING (no
- * editPath); edit mode keeps the type fixed. It offers the engine registry's
- * catalog, in registry order, with no general/amateur bucket, no
- * specialization step and no scope selection — so the stored `type` is exactly
- * what was picked.
+ * Integration test — the create flow of the shared EditTokenModal.
+ *
+ * A Token's type is NOT chosen here. It arrives with the form, from the type
+ * group whose `+` opened it, and it never changes: the type decides what the
+ * value means, so switching it would replace the Token rather than edit it.
+ * What this file pins is that whatever type the form was opened for is the type
+ * that gets stored — composites included, with no specialization step and no
+ * scope selection on the way.
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import { screen, cleanup, within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
-import { TOKEN_DOMAIN } from '@repo/engine/tokens';
+import type { TokenType } from '@repo/engine/tokens';
 import { EditTokenModal } from '@/features/tokens/shared/components/EditTokenModal';
 import { renderWithDoc } from '../../_test-utils';
 import { getTestToken } from '../../_tokenTestUtils';
@@ -18,20 +20,15 @@ type UserEvent = ReturnType<typeof userEvent.setup>;
 
 const SET_ID = 'create-set';
 
-function openCreateModal() {
+function openCreateModal(defaultType: TokenType | null = null) {
   return renderWithDoc(
-    <EditTokenModal setId={SET_ID} editSetId={null} editTokenId={null} editPath={null} defaultType={null} onClose={() => {}} />,
+    <EditTokenModal setId={SET_ID} editSetId={null} editTokenId={null} editPath={null} defaultType={defaultType} onClose={() => {}} />,
     {
       setup: (doc) => {
         doc.tokenStore.addSet({ id: SET_ID, name: 'Tokens', tokens: {} });
       },
     },
   );
-}
-
-async function chooseType(user: UserEvent, label: string) {
-  await user.click(screen.getByRole('combobox', { name: 'Type' }));
-  await user.click(await screen.findByRole('option', { name: label }));
 }
 
 async function typeName(user: UserEvent, name: string) {
@@ -44,21 +41,9 @@ async function typeName(user: UserEvent, name: string) {
 describe('EditTokenModal — create-flow type picker', () => {
   afterEach(() => cleanup());
 
-  it('offers every registry type, in registry order, and nothing else', async () => {
-    const { user } = await openCreateModal();
+  it('stores the type the form was opened for', async () => {
+    const { user, doc } = await openCreateModal('spacing');
 
-    await user.click(screen.getByRole('combobox', { name: 'Type' }));
-    const options = (await screen.findAllByRole('option')).map(
-      (node) => node.textContent?.trim() ?? '',
-    );
-
-    expect(options).toEqual(TOKEN_DOMAIN.types.map((summary) => summary.label));
-  });
-
-  it('stores the concrete type that was picked', async () => {
-    const { user, doc } = await openCreateModal();
-
-    await chooseType(user, 'Spacing');
     await typeName(user, 'gap');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -66,9 +51,8 @@ describe('EditTokenModal — create-flow type picker', () => {
   });
 
   it('stores a composite type directly — there is no grouping to specialize', async () => {
-    const { user, doc } = await openCreateModal();
+    const { user, doc } = await openCreateModal('typography');
 
-    await chooseType(user, 'Typography');
     await typeName(user, 'heading');
     expect(
       screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled,
@@ -81,9 +65,8 @@ describe('EditTokenModal — create-flow type picker', () => {
   });
 
   it('numeric value typed then Save (without Enter/blur-commit) persists the typed value', async () => {
-    const { user, doc } = await openCreateModal();
+    const { user, doc } = await openCreateModal('spacing');
 
-    await chooseType(user, 'Spacing');
     await typeName(user, 'gap');
 
     const valueInput = screen.getByLabelText('Value') as HTMLInputElement;
@@ -101,9 +84,8 @@ describe('EditTokenModal — create-flow type picker', () => {
   });
 
   it('clearing a numeric value then Save persists 0 (not an empty/broken source)', async () => {
-    const { user, doc } = await openCreateModal();
+    const { user, doc } = await openCreateModal('spacing');
 
-    await chooseType(user, 'Spacing');
     await typeName(user, 'gap');
 
     const valueInput = screen.getByLabelText('Value') as HTMLInputElement;
@@ -118,25 +100,9 @@ describe('EditTokenModal — create-flow type picker', () => {
     });
   });
 
-  it('switching type resets the value to that type’s registry default', async () => {
-    const { user } = await openCreateModal();
-
-    await chooseType(user, 'Typography');
-    // A composite has no scalar `source`; switching back must not leave the
-    // composite shape in the color input.
-    await chooseType(user, 'Color');
-
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByLabelText('Value')).toBeTruthy();
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled,
-    ).toBe(true); // still no name
-  });
-
   it('offers no scope selection at all', async () => {
-    const { user, doc } = await openCreateModal();
+    const { user, doc } = await openCreateModal('strokeWidth');
 
-    await chooseType(user, 'Stroke width');
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).queryByText('Scoping')).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Stroke' })).toBeNull();

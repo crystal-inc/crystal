@@ -669,7 +669,10 @@ describe('Tokens panel — removed vocabulary', () => {
     expect(
       within(dialog).queryByText('Show in all supported properties'),
     ).toBeNull();
-    // The type chooser is the registry catalog, not a general funnel.
-    expect(within(dialog).getByRole('combobox', { name: 'Type' })).toBeTruthy();
+    // Nor is there a type chooser: the group whose `+` was used decided the
+    // type, and the form cannot second-guess it.
+    expect(
+      within(dialog).queryByRole('combobox', { name: 'Type' }),
+    ).toBeNull();
   });
 });

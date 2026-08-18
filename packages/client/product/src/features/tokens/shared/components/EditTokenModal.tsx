@@ -1,11 +1,9 @@
 import { useId, useMemo, useRef } from 'react';
 import { X } from '@repo/ui-kit/icons';
 import { PANEL_SURFACE_STYLE } from '@repo/ui-kit/containers/panelSurface';
-import { Select } from '@repo/ui-kit/inputs/Select';
 import { FloatingFocusManager, FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import type { TokenId, TokenType } from '@repo/engine/tokens';
 import { useTokenDraft } from '../hooks';
-import { TOKEN_TYPE_CATALOG } from '../domain/tokenTypeGroups';
 import { ValueInputSwitch } from './ValueInputSwitch';
 
 // Inputs use the app-standard subtle gray surface (`var(--panel-input-bg)`) —
@@ -18,11 +16,6 @@ const MODAL_W = 300;
 
 /** The registry catalog as `Select` options — one entry per concrete type, in
  *  registry order. Built once: the registry is immutable at runtime. */
-const TOKEN_TYPE_OPTIONS = TOKEN_TYPE_CATALOG.map(({ type, label }) => ({
-  value: type,
-  label,
-}));
-
 interface EditTokenModalProps {
   setId: string | null;
   editSetId: string | null;
@@ -56,7 +49,6 @@ export function EditTokenModal({ setId, editSetId, editTokenId, editPath, defaul
     showConsentRow,
     usageTotal,
     isEmpty,
-    setType,
     setName,
     setValue,
     setDescription,
@@ -148,26 +140,11 @@ export function EditTokenModal({ setId, editSetId, editTokenId, editPath, defaul
                   {resolutionError}
                 </div>
               )}
-              {/* Type chooser — create flow only; edit mode keeps the type
-                  fixed. One flat list of CONCRETE registry types, in registry
-                  order. There is no general bucket and no specialization
-                  step: the registry is the whole type vocabulary. */}
-              {!isEditMode && (
-                <fieldset className="flex flex-col gap-1.5">
-                  <label className="flex flex-col gap-1.5">
-                    <span className="text-label text-[var(--foreground-muted)]">Type</span>
-                    <Select
-                      value={type}
-                      onChange={(next) => setType(next as TokenType)}
-                      options={TOKEN_TYPE_OPTIONS}
-                      aria-label="Type"
-                      menuZIndex={60}
-                      className="w-full"
-                    />
-                  </label>
-                </fieldset>
-              )}
-
+              {/* No type chooser. A Token's type comes from the group whose `+`
+                  opened this form, and it never changes afterwards: the type
+                  decides what the value even MEANS, so switching it would not
+                  edit the Token but replace it with a different one wearing the
+                  same name. */}
               {/* Name */}
               <fieldset className="flex flex-col gap-1.5">
                 <label className="flex flex-col gap-1.5">
