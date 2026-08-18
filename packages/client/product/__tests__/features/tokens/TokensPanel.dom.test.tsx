@@ -271,14 +271,14 @@ describe('Tokens panel — Themes', () => {
     await user.click(control);
     expect(screen.queryByRole('listbox')).toBeNull();
 
-    // Edit is still the way in — it is where the first Theme gets created.
-    expect(screen.getByRole('button', { name: 'Edit themes' })).toBeTruthy();
+    // The way in is still there, named for what it can do with nothing yet.
+    expect(screen.getByRole('button', { name: 'Add theme' })).toBeTruthy();
   });
 
   it('creates a Theme in a new Theme Group from the Edit action', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
 
-    await user.click(screen.getByRole('button', { name: 'Edit themes' }));
+    await user.click(screen.getByRole('button', { name: 'Add theme' }));
     await user.click(await screen.findByRole('button', { name: /New Theme/i }));
     await user.click(await screen.findByLabelText('Theme Group'));
     await user.keyboard('Appearance');

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Select, type SelectNode } from '@repo/ui-kit/inputs/Select';
-import { Settings2 } from '@repo/ui-kit/icons';
+import { Plus, Settings2 } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   CONTROL_HEIGHT,
@@ -46,6 +46,15 @@ export function ThemesSection() {
     }),
   }));
 
+  /**
+   * Is there a Theme to pick at all? Asked of the THEMES, not the Groups: a
+   * Group holding none is nothing to choose between, and a menu that opens onto
+   * a header with nothing under it is worse than one that does not open.
+   */
+  const hasThemes = groupList.some((group) =>
+    group.themeIds.some((themeId) => themes.has(themeId)),
+  );
+
   /** Which Group a Theme belongs to — whose active slot a toggle acts on. */
   const groupIdByTheme = new Map<string, string>();
   for (const group of groupList) {
@@ -87,15 +96,14 @@ export function ThemesSection() {
     // four pixels apart, and the label is what the eye tracks down the panel.
     <div className='px-2 pt-2 pb-2'>
       <div className='flex items-center gap-2'>
-        {/* Rendered even with no Theme Groups at all. The control is where
-         *  Themes ARE, so it stays put and reads empty rather than being
-         *  replaced by a sentence — and Edit, right beside it, is how the first
-         *  Group gets made. */}
+        {/* Rendered even with no Themes at all. The control is where Themes
+         *  ARE, so it stays put and reads empty rather than being replaced by a
+         *  sentence — and the button beside it is how the first one gets made. */}
         <Select
           multiple
           // Nothing to choose from yet: the summary still reads, but there is
           // no menu worth opening onto.
-          disabled={groupList.length === 0}
+          disabled={!hasThemes}
           values={activeNames.map((theme) => theme.id)}
           onToggle={toggleTheme}
           options={options}
@@ -103,10 +111,13 @@ export function ThemesSection() {
           aria-label='Active themes'
           className='flex-1 min-w-0'
         />
+        {/* One button, two jobs, named for the one it can do: with no Themes
+         *  yet there is nothing to edit, and "Edit" would send a first-time
+         *  user looking for something that isn't there. */}
         <button
           type='button'
-          aria-label='Edit themes'
-          title='Edit themes'
+          aria-label={hasThemes ? 'Edit themes' : 'Add theme'}
+          title={hasThemes ? 'Edit themes' : 'Add theme'}
           style={{ height: CONTROL_HEIGHT }}
           className={cn(
             CONTROL_TILE_CLASS,
@@ -115,8 +126,12 @@ export function ThemesSection() {
           )}
           onClick={() => setEditOpen(true)}
         >
-          <Settings2 aria-hidden='true' size={14} strokeWidth={1.75} />
-          Edit
+          {hasThemes ? (
+            <Settings2 aria-hidden='true' size={14} strokeWidth={1.75} />
+          ) : (
+            <Plus aria-hidden='true' size={14} strokeWidth={1.75} />
+          )}
+          {hasThemes ? 'Edit' : 'Add'}
         </button>
       </div>
 
