@@ -43,7 +43,6 @@ import {
   RequireWorkspacePreviewRuntime,
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
-import { ThemeSwitcher } from '@/features/tokens/theme-switcher/components/ThemeSwitcher';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
@@ -288,20 +287,16 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                           so it lines up with the inspector below. Play closes the
                           bar.
 
-                          The column is FIXED, so its three children have to agree
-                          on who gives when it is tight: the resource chips and
-                          Play are `shrink-0` and keep their icon metrics, and the
-                          Theme switcher is the one that yields — it already
-                          truncates its summary rather than resizing the row.
-                          Today the row measures 160 (switcher) + 6 + 28 (Play)
-                          = 194 of 264 with the chips empty, so nothing is asked
-                          to give yet; the policy is what keeps the column's width
-                          — and the alignment that width buys — true later. */}
+                          The column is FIXED, so whatever it comes to hold has
+                          to agree on who gives when it is tight. Both current
+                          children are `shrink-0` and keep their icon metrics,
+                          and with the chips empty the row measures 28 (Play) of
+                          264 — nothing is asked to give yet. The width is held
+                          for the alignment it buys, not for what fills it. */}
                         <div
                           className='pointer-events-auto mr-3 flex h-full shrink-0 items-center justify-end gap-1.5'
                           style={{ width: PROPERTIES_PANEL_DEFAULT_WIDTH }}
                         >
-                          <ThemeSwitcher />
                           <TopBarResources />
                           <TopBarPlay />
                         </div>
