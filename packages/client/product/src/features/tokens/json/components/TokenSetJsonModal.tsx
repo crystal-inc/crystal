@@ -32,7 +32,6 @@ export function TokenSetJsonModal({
       open={open}
       onClose={onClose}
       closeOnOutsideClick
-      glass={false}
       ariaLabel='Token JSON'
       className='flex w-[560px] max-w-[92vw] flex-col p-0'
       style={JSON_MODAL_STYLE}

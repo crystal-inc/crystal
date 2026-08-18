@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef } from 'react';
 import { X } from '@repo/ui-kit/icons';
-import { Glass } from '@repo/ui-kit/containers/Glass';
+import { PANEL_SURFACE_STYLE } from '@repo/ui-kit/containers/panelSurface';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { FloatingFocusManager, FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import type { TokenId, TokenType } from '@repo/engine/tokens';
@@ -106,17 +106,21 @@ export function EditTokenModal({ setId, editSetId, editTokenId, editPath, defaul
   return (
     <FloatingPortal>
       <FloatingFocusManager context={context} modal={false} initialFocus={nameInputRef}>
-        {/* Frosted glass sheet — same motif as the side panel (Glass clones the
-         *  glass surface/blur/border/shadow onto the floating div). Narrow +
-         *  tall. */}
-        <Glass>
-          <div
-            ref={setFloating}
-            style={{ ...floatingStyles, zIndex: 50, width: MODAL_W }}
-            {...getFloatingProps()}
-            aria-labelledby={titleId}
-            className="rounded-xl"
-          >
+        {/* The plain panel surface, not a frosted sheet: this is a form, and
+         *  blurring what sits behind a form only makes the form harder to read.
+         *  Narrow + tall. */}
+        <div
+          ref={setFloating}
+          style={{
+            ...PANEL_SURFACE_STYLE,
+            ...floatingStyles,
+            zIndex: 50,
+            width: MODAL_W,
+          }}
+          {...getFloatingProps()}
+          aria-labelledby={titleId}
+          className="rounded-xl"
+        >
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3.5 border-b border-[var(--panel-separator)]">
               <span id={titleId} className="text-title font-medium text-[var(--foreground)]">
@@ -246,8 +250,7 @@ export function EditTokenModal({ setId, editSetId, editTokenId, editPath, defaul
             {saveError && (
               <div role="alert" className="px-4 pb-3 text-caption text-red-400/80">{saveError}</div>
             )}
-          </div>
-        </Glass>
+        </div>
       </FloatingFocusManager>
     </FloatingPortal>
   );

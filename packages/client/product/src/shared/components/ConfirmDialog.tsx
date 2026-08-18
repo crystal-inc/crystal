@@ -44,7 +44,7 @@ export function useConfirmDialog() {
   }, []);
 
   const element = pending ? (
-    <Dialog open onClose={() => close(false)} ariaLabel={pending.options.title ?? 'Confirmation'} closeOnOutsideClick glass={false} className="w-[360px] p-0">
+    <Dialog open onClose={() => close(false)} ariaLabel={pending.options.title ?? 'Confirmation'} closeOnOutsideClick className="w-[360px] p-0">
       <div className="flex flex-col gap-3 p-4">
         {pending.options.title && (
           <span className="text-title font-semibold text-[var(--foreground)]">
