@@ -10,6 +10,7 @@ import { TileHealth } from './components/TileHealth';
 import { GeometryFixpoint } from './components/GeometryFixpoint';
 import { NamedStageRows } from './components/NamedStageRows';
 import { InputLatencyPanel } from './components/InputLatencyPanel';
+import { InteractionCostPanel } from './components/InteractionCostPanel';
 import { WakeAttributionPanel } from './components/WakeAttributionPanel';
 import { NativePresentPanel } from './components/NativePresentPanel';
 import { CountersStrip } from './components/CountersStrip';
@@ -151,6 +152,9 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
               </label>
             </div>
             <InputLatencyPanel readout={view.latency} />
+            {/* Latency says a gesture felt slow; this says what it did. */}
+            <div className="mb-1 mt-2 text-foreground-muted">per pointer event</div>
+            <InteractionCostPanel rows={view.interactions} />
             {latencyTrigger && (
               <div className="mt-1 text-caption text-red-400">
                 ● recording armed by a {latencyTrigger.latencyMs.toFixed(0)}ms input→paint

@@ -30,6 +30,7 @@ import {
   EMPTY_GPU_READOUT,
   computeWakeRows,
   computeWakeTotals,
+  computeInteractionCosts,
   latencySpikeMs,
   windowLatencySamples,
   EMPTY_GEOMETRY_READOUT,
@@ -50,6 +51,7 @@ import {
   type GeometryReadout,
   type FrameAttribution,
   type GpuReadout,
+  type InteractionCostRow,
   type LaneReadout,
   type NamedStageRow,
   type WakeRow,
@@ -122,6 +124,8 @@ export interface OverlayView {
   gpu: GpuReadout;
   /** Input→paint latency over the window, per gesture, pixel-confirmed. */
   latency: InputLatencyReadout;
+  /** What each routed pointer event cost, and what it triggered. */
+  interactions: InteractionCostRow[];
   /** Why the frames in the window ran, by source. */
   wakeRows: WakeRow[];
   /** Window totals for the wake rows. */
@@ -166,6 +170,7 @@ const EMPTY_VIEW: OverlayView = {
   attribution: null,
   gpu: EMPTY_GPU_READOUT,
   latency: EMPTY_INPUT_LATENCY_READOUT,
+  interactions: [],
   wakeRows: [],
   wakeTotals: { signalled: 0, woke: 0, markAll: 0 },
   lanes: [],
@@ -426,6 +431,7 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
         attribution: lastRendered ? computeFrameAttribution(lastRendered.snapshot) : null,
         gpu: computeGpuReadout(frames),
         latency: summariseInputLatency(windowLatencySamples(frames)),
+        interactions: computeInteractionCosts(frames),
         wakeRows: computeWakeRows(frames),
         wakeTotals: computeWakeTotals(frames),
         lanes: [laneReadout('image-decode', instr.imageDecode)],

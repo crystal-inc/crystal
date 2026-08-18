@@ -13,195 +13,23 @@
  * label-layout/text pipeline.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
-import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
-import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import {
+  down,
+  makeCanvas,
+  makeHarness,
+  move,
+  shiftDown,
+  shiftUp,
+  up,
+} from './_selectionHarness';
 import {
   createStandaloneSceneGraph,
   createTestNode,
 } from '@repo/engine/testing';
-import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
-import {
-  emptyComponentIndex,
-  nodeIdsFromTargets,
-  nodeSelection,
-} from '../_sceneSelection';
-
-interface SelectionState {
-  selectedIds: Set<string>;
-  hoveredId: string | null;
-  dropTargetFrameId: string | null;
-}
-
-interface TestHarness {
-  ctx: SharedEngineContext;
-  selection: SelectionState;
-  setActiveTool: (tool: string) => void;
-  setLabelHit: (id: string | null) => void;
-}
-
-function makeHarness(
-  graph: ReturnType<typeof createStandaloneSceneGraph>,
-): TestHarness {
-  const selection: SelectionState = {
-    selectedIds: new Set<string>(),
-    hoveredId: null,
-    dropTargetFrameId: null,
-  };
-  let activeTool = 'move';
-  let labelHit: string | null = null;
-
-  const containerLabelsPlugin = {
-    hitTestLabel(_x: number, _y: number): string | null {
-      return labelHit;
-    },
-  };
-
-  // Real spatial index populated from the graph, matching production wiring —
-  // the hover hit-test searches it for candidate filtering.
-  const spatialIndex = new SpatialIndex();
-  reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
-
-  const ctx = {
-    localScene: new LocalScene(graph),
-    layers: {
-      ui: { addChild: () => {} },
-      content: { addChild: () => {} },
-      background: { addChild: () => {} },
-    },
-    state: {
-      getGraph: () => graph,
-      getActivePageId: () => 'page',
-      getComponentIndex: () => emptyComponentIndex,
-      getScene: () => ({
-        nodes: graph.getAllNodes(),
-        rootIds: graph.getRootIds(),
-      }),
-      getSelection: () =>
-        nodeSelection(
-          selection.selectedIds,
-          selection.hoveredId,
-          selection.dropTargetFrameId,
-        ),
-      getActiveTool: () => ({ activeTool, activeSubTool: '' }),
-      getViewport: () => ({ x: 0, y: 0, scale: 1 }),
-      getTheme: () => ({ selectionColor: 0x0d99ff }),
-      getEditingState: () => ({ nodeId: null }),
-      getEditingPathId: () => null,
-      getLocks: () => ({
-        isEscapeLocked: () => false,
-        isEnterLocked: () => false,
-      }),
-      setHovered: vi.fn(
-        (target: Parameters<SharedEngineContext['state']['setHovered']>[0]) => {
-          selection.hoveredId = target?.kind === 'node' ? target.nodeId : null;
-        },
-      ),
-      select: vi.fn(
-        (targets: Parameters<SharedEngineContext['state']['select']>[0]) => {
-          selection.selectedIds = new Set(nodeIdsFromTargets(targets));
-        },
-      ),
-      toggleSelect: vi.fn(
-        (
-          target: Parameters<SharedEngineContext['state']['toggleSelect']>[0],
-        ) => {
-          if (target.kind !== 'node') return;
-          const next = new Set(selection.selectedIds);
-          if (next.has(target.nodeId)) next.delete(target.nodeId);
-          else next.add(target.nodeId);
-          selection.selectedIds = next;
-        },
-      ),
-      clearSelection: vi.fn(() => {
-        selection.selectedIds = new Set();
-      }),
-      setEditingPathId: vi.fn(),
-      setDropTargetFrame: vi.fn(),
-      setLock: vi.fn(),
-      clearLock: vi.fn(),
-      tryReleaseLock: vi.fn(),
-      setCursor: vi.fn(),
-      commit: vi.fn(async () => undefined),
-      commitEphemeral: (fn: () => void) => fn(),
-      subscribe: () => () => {},
-    },
-    presence: {
-      getLocalPresence: () => null,
-      setLocalPresence: () => {},
-    },
-    keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
-    worldTransformCache: new WorldTransformCache(),
-    spatialIndex,
-    textEditing: null,
-    getPlugin: <T>(name: string): T | undefined =>
-      name === 'containerLabels'
-        ? (containerLabelsPlugin as unknown as T)
-        : undefined,
-    requestRender: () => {},
-  };
-
-  return {
-    ctx: ctx as unknown as SharedEngineContext,
-    selection,
-    setActiveTool: (t: string) => {
-      activeTool = t;
-    },
-    setLabelHit: (id: string | null) => {
-      labelHit = id;
-    },
-  };
-}
-
-function makeCanvas(): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
-    left: 0,
-    top: 0,
-    right: 800,
-    bottom: 600,
-    width: 800,
-    height: 600,
-    x: 0,
-    y: 0,
-    toJSON: () => ({}),
-  } as DOMRect);
-  return canvas;
-}
-
-function move(x: number, y: number): PointerEvent {
-  return new PointerEvent('pointermove', { clientX: x, clientY: y, button: 0 });
-}
-
-function down(x: number, y: number): PointerEvent {
-  return new PointerEvent('pointerdown', { clientX: x, clientY: y, button: 0 });
-}
-
-function up(x: number, y: number): PointerEvent {
-  return new PointerEvent('pointerup', { clientX: x, clientY: y, button: 0 });
-}
-
-function shiftDown(x: number, y: number): PointerEvent {
-  return new PointerEvent('pointerdown', {
-    clientX: x,
-    clientY: y,
-    button: 0,
-    shiftKey: true,
-  });
-}
-
-function shiftUp(x: number, y: number): PointerEvent {
-  return new PointerEvent('pointerup', {
-    clientX: x,
-    clientY: y,
-    button: 0,
-    shiftKey: true,
-  });
-}
 
 describe('SelectionHandler.updateHover (onPointerMove)', () => {
   let handler: SelectionHandler;

@@ -9,6 +9,7 @@
 import type { FrameMetricsSnapshot } from './FrameMetricsSnapshot';
 import type { GpuFrameTiming } from '../gpu';
 import type { InputLatencySample } from '../latency';
+import type { InteractionEventCost } from '../../interactions/interactionCost';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../../core/frameTiming';
 
 export { NO_STAGE_TIMINGS, totalStageMs, type StageTiming } from '../../core/frameTiming';
@@ -366,6 +367,16 @@ export interface FrameMetricsSample {
    * on a tick where nothing resolved, which is most of them.
    */
   latency: readonly InputLatencySample[];
+  /**
+   * What the pointer events routed on this tick COST — one entry per event,
+   * with the counted operations each of them triggered.
+   *
+   * The companion to `latency`, and the reason it exists: latency says a drag
+   * felt slow, and this says what the drag did. Mostly counts, because the
+   * finding on this path was a count — an idle `pointermove` deriving the
+   * effective scene graph more than once.
+   */
+  interactions: readonly InteractionEventCost[];
   /**
    * WHY this tick ran — the per-source wake counts accumulated since the
    * previous sample. On an idle document this is the whole question: either
