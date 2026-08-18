@@ -4,6 +4,7 @@ import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { TokenSetJsonModal } from '@/features/tokens/json/components/TokenSetJsonModal';
 import { exportTokens } from '../shared/operations/importExport';
 import { useTokenImportPicker } from '../shared/hooks';
 
@@ -16,6 +17,11 @@ const TOOLS_PANEL_ID = 'tokens-tools-panel';
  * "there is no host for this yet", not an action being swallowed.
  */
 const NO_HOST_YET = () => {};
+
+interface TokensToolsMenuProps {
+  /** The Set the panel's list is showing — what JSON view renders. */
+  activeSetId: string | null;
+}
 
 interface ToolsActionButtonProps {
   label: string;
@@ -56,15 +62,17 @@ function ToolsActionButton({
  * to being the ONE Tokens surface, so this is where the advanced manager's
  * functions land as they move across.
  *
- * Import and Export run the manager's own machinery — `useTokenImportPicker`
- * and `exportTokens` — so the product keeps ONE import path and one export path
- * rather than one per surface.
+ * Import and Export run one shared unit each — `useTokenImportPicker` and
+ * `exportTokens` — so the product keeps ONE import path and one export path
+ * rather than one per surface. JSON view opens the selected Set's DTCG
+ * projection in a modal, which is why this component takes the active Set: the
+ * verb reads the Set the list below is showing, and only the panel knows which
+ * that is.
  *
- * JSON view and Settings are DISABLED rather than absent. Their hosts are
- * separate work: hiding them would say the panel does not do these things, and
- * wiring them to an empty handler would say it does. A disabled row says the
- * true thing, and it is a real `disabled` button, so pointer, keyboard and
- * assistive tech all agree.
+ * Settings is DISABLED rather than absent. Its host is separate work: hiding it
+ * would say the panel does not do this, and wiring it to an empty handler would
+ * say it does. A disabled row says the true thing, and it is a real `disabled`
+ * button, so pointer, keyboard and assistive tech all agree.
  *
  * SURFACE: this is the canvas zoom control's pattern — a `Popover` positioning
  * an inverted `FloatingContainer` of plain rows — not `ContextMenu`. The two
@@ -78,10 +86,11 @@ function ToolsActionButton({
  * Four buttons is where that contract holds; a menu that grows submenus, or
  * enough rows for typeahead to earn its keep, wants the menu semantics back.
  */
-export function TokensToolsMenu() {
+export function TokensToolsMenu({ activeSetId }: TokensToolsMenuProps) {
   const doc = useWorkspaceDoc();
   const importPicker = useTokenImportPicker();
   const [open, setOpen] = useState(false);
+  const [jsonOpen, setJsonOpen] = useState(false);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
   /** Picking a tool collapses the surface, like picking any menu entry. */
@@ -146,8 +155,7 @@ export function TokensToolsMenu() {
             />
             <ToolsActionButton
               label='JSON view'
-              disabled
-              onClick={NO_HOST_YET}
+              onClick={runAndClose(() => setJsonOpen(true))}
             />
             <ToolsActionButton
               label='Settings'
@@ -157,6 +165,12 @@ export function TokensToolsMenu() {
           </FloatingContainer>
         </Popover>
       ) : null}
+
+      <TokenSetJsonModal
+        open={jsonOpen}
+        setId={activeSetId}
+        onClose={() => setJsonOpen(false)}
+      />
     </>
   );
 }

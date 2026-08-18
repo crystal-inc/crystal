@@ -5,12 +5,12 @@
  * live only in the advanced manager today collect under a single control pinned
  * to the panel's bottom-right corner — Penpot's "TOOLS" button.
  *
- * Two of the four entries ship working, and they ship by REUSING the manager's
- * machinery rather than by growing a second import/export path: Export goes
- * through `exportTokens` → `saveFile`, Import through the same hidden file input
- * → `importTokens`. The other two are deliberately inert — their hosts do not
- * exist yet — and the contract is that they are DISABLED, not merely handler-less
- * (a control that looks live and does nothing is the defect this replaces).
+ * Three of the four entries ship working: Export goes through `exportTokens` →
+ * `saveFile`, Import through the hidden file input → `importTokens`, and JSON
+ * view opens the DTCG projection of the selected Set in a modal. Settings is
+ * deliberately inert — its host does not exist yet — and the contract is that it
+ * is DISABLED, not merely handler-less (a control that looks live and does
+ * nothing is the defect this replaces).
  *
  * Trophy-style: a real `WorkspaceDoc`, driven the way a user drives it, asserting
  * the token store and the save boundary rather than callback spies.
@@ -23,7 +23,7 @@
  * instead of one roving-tabindex list, and the trigger says `haspopup=dialog`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
@@ -88,16 +88,82 @@ describe('Tokens panel — tools menu', () => {
     expect(tools.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('shows JSON view and Settings as genuinely disabled, not inert-but-clickable', async () => {
+  it('shows Settings as genuinely disabled, not inert-but-clickable', async () => {
     await openToolsMenu();
 
-    // Import / Export are the two that ship working.
+    // The three that ship working.
     expect(toolsEntry('Import').disabled).toBe(false);
     expect(toolsEntry('Export').disabled).toBe(false);
-    // The deferred pair carries the DOM disabled state, so a pointer, the
+    expect(toolsEntry('JSON view').disabled).toBe(false);
+    // The deferred one carries the DOM disabled state, so a pointer, the
     // keyboard and assistive tech all agree the entry is unavailable.
-    expect(toolsEntry('JSON view').disabled).toBe(true);
     expect(toolsEntry('Settings').disabled).toBe(true);
+  });
+
+  /**
+   * JSON view is the first of the manager's functions to land on the panel. It
+   * shows the SELECTED Set — the one the list below the tools button is showing
+   * — projected onto its DTCG document, in a modal over the editor.
+   */
+  it('JSON view opens the selected Set as its DTCG document', async () => {
+    const { user } = await openToolsMenu();
+
+    await user.click(toolsEntry('JSON view'));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Token JSON' });
+    expect(within(dialog).getByText(/Core — DTCG JSON/)).toBeTruthy();
+    const rendered = within(dialog).getByText(/\$value/).textContent ?? '';
+    expect(JSON.parse(rendered)).toEqual({
+      color: { brand: { $value: '#ff0000', $type: 'color' } },
+    });
+
+    // Picking a tool collapses the tools surface, like every other entry.
+    expect(screen.queryByRole('button', { name: 'Import' })).toBeNull();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Token JSON' })).toBeNull(),
+    );
+  });
+
+  /**
+   * A Set holding `color.brand` beside `color.brand.hover` is legal authoring
+   * and inexpressible as DTCG. The view must REPORT that, naming both paths —
+   * rendering the half that fits would hand the user an incomplete export they
+   * could copy out believing it complete.
+   */
+  it('JSON view reports a path conflict rather than rendering a partial tree', async () => {
+    const handle = await renderTokensPanel({
+      setup: (doc) => {
+        addTestSet(doc.tokenStore, {
+          id: 'core',
+          name: 'Core',
+          tokens: {
+            'color.brand': {
+              name: 'color.brand',
+              type: 'color',
+              value: { type: 'color', source: '#ff0000ff' },
+            },
+            'color.brand.hover': {
+              name: 'color.brand.hover',
+              type: 'color',
+              value: { type: 'color', source: '#00ff00ff' },
+            },
+          },
+        });
+      },
+    });
+    await handle.user.click(screen.getByRole('button', { name: 'Tools' }));
+    await handle.user.click(toolsEntry('JSON view'));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Token JSON' });
+    expect(
+      within(dialog).getByText(/cannot be shown as DTCG JSON/i),
+    ).toBeTruthy();
+    expect(within(dialog).getByText('color.brand.hover')).toBeTruthy();
+    expect(within(dialog).getByText('color.brand')).toBeTruthy();
+    // …and no JSON the user could mistake for a complete export.
+    expect(within(dialog).queryByText(/\$value/)).toBeNull();
   });
 
   /**
