@@ -96,10 +96,21 @@ describe('Tokens panel — chrome + beside-panel edit popup', () => {
     ).toHaveLength(0);
   });
 
-  it('"New token" opens the EditTokenModal popup (portaled dialog titled "New Token")', async () => {
+  /**
+   * Creation is per type group: every group header carries a `+` that seeds
+   * the create form with that group's type. The list-level "New token" row
+   * that used to sit above the list was a second, type-less route to the same
+   * form, so the panel no longer offers one.
+   *
+   * The popup contract it used to carry lives on here, driven by the group
+   * action that replaced it.
+   */
+  it('creates from a type group — no list-level "New token" row', async () => {
     const { user } = await renderView();
 
-    await user.click(screen.getByRole('button', { name: /New token/i }));
+    expect(screen.queryByRole('button', { name: /New token/i })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Add Color token' }));
 
     expect(await screen.findByRole('dialog')).toBeTruthy();
     // The popup is the create form, not an in-card screen.

@@ -1,7 +1,4 @@
-import { Plus } from '@repo/ui-kit/icons';
 import { TokenList } from '../../shared/components/TokenList';
-import { DEFAULT_CREATE_TOKEN_TYPE } from '../../shared/domain/tokenTypeGroups';
-import { anchorBesideTrigger } from '@/shared/overlays/modalAnchor';
 import type { UseTokenListActions } from '../../shared/hooks';
 
 interface ListViewProps {
@@ -21,6 +18,13 @@ interface ListViewProps {
  * Set selection lives in the Token Sets section above; this view only renders
  * what the selected Set holds.
  *
+ * Each group's own `+` is the ONLY create route, and it is total: the catalog
+ * is the registry, so every group is present in every state — an empty Set and
+ * a day-zero document with no Sets at all included. That is what makes a
+ * list-level, type-less "New token" row redundant rather than a safety net;
+ * saving from a group with no active Set lazily creates `Global` in the same
+ * workspace action.
+ *
  * There is no Token reorder affordance: a Token's position is its dotted path,
  * so the tree order is derived, not stored, and "reorder where supported"
  * (spec §10.4) is supported for Token SETS — whose cascade order is real
@@ -29,25 +33,6 @@ interface ListViewProps {
 export function ListView({ activeSetId, actions }: ListViewProps) {
   return (
     <div className='flex flex-col min-h-0'>
-      {/* Create — opens the popup beside the panel, anchored at this button.
-       *  With no active Set, saving the first Token lazily creates Global in
-       *  the same workspace action. */}
-      <div className='flex items-center px-3 py-2 shrink-0'>
-        <button
-          type='button'
-          onClick={(e) =>
-            actions.startCreate(
-              DEFAULT_CREATE_TOKEN_TYPE,
-              anchorBesideTrigger(e.currentTarget),
-            )
-          }
-          className='flex items-center gap-1 h-6 px-2 rounded-md text-section-label font-medium text-[var(--foreground-secondary)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors disabled:opacity-40 disabled:pointer-events-none'
-        >
-          <Plus size={14} />
-          New token
-        </button>
-      </div>
-
       <TokenList
         setId={activeSetId}
         onEditToken={actions.startEdit}
@@ -58,7 +43,6 @@ export function ListView({ activeSetId, actions }: ListViewProps) {
         onRenameGroup={actions.handleRenameGroup}
         onDuplicateGroup={actions.handleDuplicateGroup}
         onDeleteGroup={actions.handleDeleteGroup}
-        hideEmptyStateAdd
         groupHeaderVariant='section'
       />
     </div>

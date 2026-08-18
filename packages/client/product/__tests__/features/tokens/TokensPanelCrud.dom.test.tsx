@@ -53,7 +53,7 @@ describe('Tokens panel — Token CRUD', () => {
   it('creates the first Token with a lazy Global Set as ONE undo entry', async () => {
     const { user, doc } = await renderTokensPanel();
 
-    await user.click(screen.getByRole('button', { name: /New token/i }));
+    await user.click(screen.getByRole('button', { name: 'Add Color token' }));
     await screen.findByRole('dialog');
     await typeName(user, 'brand.primary');
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -74,7 +74,7 @@ describe('Tokens panel — Token CRUD', () => {
   it('rejects a duplicate path before mutating', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seed });
 
-    await user.click(screen.getByRole('button', { name: /New token/i }));
+    await user.click(screen.getByRole('button', { name: 'Add Color token' }));
     await screen.findByRole('dialog');
     await typeName(user, 'color.brand');
 
