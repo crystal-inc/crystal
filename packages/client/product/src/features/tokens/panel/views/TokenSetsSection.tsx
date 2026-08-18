@@ -3,6 +3,7 @@ import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { useSetOrder } from '@/features/editor/core/tokens';
 import { TokenSetList } from '../../shared/components/TokenSetList';
 import { useCreateTokenSet } from '../../shared/hooks';
+import { InlineRenameInput } from '../../shared/components/InlineRenameInput';
 
 interface TokenSetsSectionProps {
   activeSetId: string | null;
@@ -30,7 +31,9 @@ export function TokenSetsSection({
       label='Token sets'
       bodyClassName='px-1 pb-2 flex flex-col gap-0.5'
       showSeparator={false}
-      action={<SectionAddButton label='Add token set' onClick={createSet.open} />}
+      action={
+        <SectionAddButton label='Add token set' onClick={createSet.begin} />
+      }
     >
       <TokenSetList
         activeSetId={activeSetId}
@@ -41,13 +44,24 @@ export function TokenSetsSection({
         onDuplicated={onSelectSet}
       />
 
-      {setOrder.length === 0 && (
+      {/* The new Set is named where it will live, at the end of the list it is
+       *  joining. Enter commits, Escape and an empty name abandon it. */}
+      {createSet.isCreating && (
+        <InlineRenameInput
+          name=''
+          aria-label='New Token Set name'
+          placeholder='Enter name (use "/" to group)'
+          className='px-2'
+          onCommit={createSet.commit}
+          onCancel={createSet.cancel}
+        />
+      )}
+
+      {setOrder.length === 0 && !createSet.isCreating && (
         <p className='px-2 py-1 text-caption text-[var(--foreground-muted)]'>
           No Token Sets yet
         </p>
       )}
-
-      {createSet.dialog}
     </Section>
   );
 }

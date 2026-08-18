@@ -1,29 +1,30 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { generateId } from '@repo/shared';
 import { useTokenActions } from '@/features/editor/core/tokens';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
-import { CreateSetDialog } from '../components/CreateSetDialog';
 
 interface UseCreateTokenSet {
+  /** A Set is being named right now — the list shows a row for it. */
+  readonly isCreating: boolean;
   /** Wire to the surface's own trigger — a section `+`, a header button. */
-  readonly open: () => void;
-  /** Render once, anywhere in the surface; it portals out of its container. */
-  readonly dialog: ReactNode;
+  readonly begin: () => void;
+  /** The typed name. Empty means the user changed their mind. */
+  readonly commit: (name: string) => Promise<void>;
+  /** Escape, or anything else that abandons the row. */
+  readonly cancel: () => void;
 }
 
 /**
- * Creating a Token Set: the dialog, the command behind it, and the trigger that
- * opens them.
+ * Creating a Token Set: naming it in the list, and the command behind that.
  *
- * These are one unit — a trigger with no dialog opens nothing, and the dialog's
- * `onCreate` is the only thing that can answer it — so both Tokens surfaces
- * take it from here rather than each holding its own `isCreating` flag and its
- * own copy of the same handler. Only the TRIGGER differs between them, so only
- * that is left to the caller.
+ * The name IS the whole of a new Set — there is nothing else to fill in — so it
+ * is typed where the Set will live, the way a page is named. A dialog for one
+ * field asks the user to leave the list, look at a form, and come back to find
+ * out where the thing landed.
  *
- * A hook returning an element rather than a wrapper component, matching
- * `useConfirmDialog`: a component would have to render the whole surface as its
- * child just to hand back an `open`, which inverts how the surface reads.
+ * Failure keeps the row open. `runNotifiedAction` has already said what went
+ * wrong, and the name that caused it is still there to fix — closing the row
+ * would make the user retype it to find out.
  */
 export function useCreateTokenSet(
   onCreated: (setId: string) => void,
@@ -31,25 +32,25 @@ export function useCreateTokenSet(
   const { addTokenSet } = useTokenActions();
   const [isCreating, setIsCreating] = useState(false);
 
-  const handleCreate = async (name: string) => {
+  const commit = async (name: string) => {
+    const trimmed = name.trim();
+    if (trimmed.length === 0) {
+      setIsCreating(false);
+      return;
+    }
     const id = generateId();
     const created = await runNotifiedAction('create Token Set', () =>
-      addTokenSet({ id, name, tokens: {} }),
+      addTokenSet({ id, name: trimmed, tokens: {} }),
     );
-    if (!created) return false;
+    if (!created) return;
     onCreated(id);
     setIsCreating(false);
-    return true;
   };
 
   return {
-    open: () => setIsCreating(true),
-    dialog: (
-      <CreateSetDialog
-        open={isCreating}
-        onCancel={() => setIsCreating(false)}
-        onCreate={handleCreate}
-      />
-    ),
+    isCreating,
+    begin: () => setIsCreating(true),
+    commit,
+    cancel: () => setIsCreating(false),
   };
 }
