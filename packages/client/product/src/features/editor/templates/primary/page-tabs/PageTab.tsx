@@ -78,6 +78,12 @@ export function PageTab({
           role='tab'
           data-page-tab-id={id}
           data-selected={selected}
+          // Whether this tab merges into the work surface below it, or falls
+          // back to a free-standing capsule. Published as STATE because it is a
+          // decision — the surface has to be there, and adjacent — and the look
+          // that follows from it is free to change without anything having to
+          // rediscover the decision from a class name.
+          data-connected={connected}
           aria-selected={active}
           title={name}
           onClick={onActivate}

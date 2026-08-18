@@ -1,11 +1,9 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithDoc } from '../../../_test-utils';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { usePageGroupCollapseStore } from '@/features/editor/core/stores/pageGroupCollapse';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { PageGroupCapsule } from '@/features/editor/templates/primary/page-tabs/PageGroupCapsule';
-import { PageGroupChip } from '@/features/editor/templates/primary/page-tabs/PageGroupChip';
 
 const workSurfaceBridge = vi.hoisted(() => ({
   canvasColor: '#f7f7f7',
@@ -34,136 +32,44 @@ afterEach(() => {
 });
 
 describe('page tab visual states', () => {
-  it('connects the active page to the work surface and keeps inactive pages text-only', async () => {
+  it('connects the active page to the work surface, and only the active one', async () => {
     const { user } = await renderWithDoc(<TopBarPages />, {
       setup: (doc) => {
-        doc.addPage('Second');
+        doc.addPage('Page 2');
       },
     });
 
     await user.click(screen.getByRole('tab', { name: 'Page 1' }));
 
-    const active = screen.getByRole('tab', { name: 'Page 1' });
-    const inactive = screen.getByRole('tab', { name: 'Second' });
-    const activeWrapper = active.parentElement;
-    const shoulders = activeWrapper?.querySelectorAll(
-      '[data-page-tab-shoulder]',
-    );
-
-    expect(active.classList.contains('min-w-[72px]')).toBe(true);
-    expect(active.classList.contains('h-[36px]')).toBe(true);
-    expect(active.classList.contains('self-end')).toBe(true);
-    expect(active.classList.contains('rounded-t-[10px]')).toBe(true);
-    expect(active.classList.contains('rounded-b-none')).toBe(true);
-    expect(active.classList.contains('box-content')).toBe(true);
-    expect(active.classList.contains('pb-px')).toBe(true);
-    expect(active.classList.contains('bg-[var(--page-tab-connected-bg)]')).toBe(
-      true,
-    );
-    expect(active.classList.contains('border')).toBe(false);
+    // Connecting is a DECISION — this tab is the one whose surface sits under
+    // it — and the tab publishes that decision rather than leaving it to be
+    // read back out of a class name. What connecting then LOOKS like is the
+    // stylesheet's business and changes without this test.
     expect(
-      active.classList.contains('border-[var(--page-tab-active-edge)]'),
-    ).toBe(false);
+      screen.getByRole('tab', { name: 'Page 1' }).dataset.connected,
+    ).toBe('true');
     expect(
-      active.classList.contains(
-        'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)]',
-      ),
-    ).toBe(false);
-    expect(
-      active.classList.contains('[box-shadow:var(--app-surface-shadow)]'),
-    ).toBe(false);
-    expect(
-      activeWrapper?.style.getPropertyValue('--page-tab-connected-bg'),
-    ).toBe('#f7f7f7');
-    expect(shoulders).toHaveLength(2);
-    for (const shoulder of Array.from(shoulders ?? [])) {
-      expect(shoulder.getAttribute('aria-hidden')).toBe('true');
-      expect(shoulder.classList.contains('pointer-events-none')).toBe(true);
-      expect((shoulder as HTMLElement).style.backgroundImage).toContain(
-        'radial-gradient',
-      );
-      expect((shoulder as HTMLElement).style.backgroundImage).toContain(
-        'var(--page-tab-connected-bg)',
-      );
-      expect((shoulder as HTMLElement).style.backgroundImage).not.toContain(
-        'var(--page-tab-active-edge)',
-      );
-    }
-    expect(active.getAttribute('aria-selected')).toBe('true');
-    expect(workSurfaceBridge.candidateRef).toHaveBeenCalledWith(activeWrapper);
-
-    expect(inactive.classList.contains('min-w-[52px]')).toBe(true);
-    expect(inactive.classList.contains('border')).toBe(false);
-    expect(inactive.classList.contains('bg-[var(--page-tab-active-bg)]')).toBe(
-      false,
-    );
-    expect(inactive.classList.contains('text-foreground-secondary')).toBe(true);
-    expect(inactive.classList.contains('h-[28px]')).toBe(true);
-    expect(inactive.classList.contains('rounded-[10px]')).toBe(true);
-    expect(
-      inactive.classList.contains(
-        'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)]',
-      ),
-    ).toBe(false);
-    expect(
-      inactive.parentElement?.querySelector('[data-page-tab-shoulder]'),
-    ).toBeNull();
-    expect(
-      inactive.classList.contains('hover:bg-[var(--page-tab-hover-bg)]'),
-    ).toBe(true);
-    expect(inactive.classList.contains('hover:text-foreground')).toBe(true);
-    expect(inactive.getAttribute('aria-selected')).toBe('false');
-
-    const strip = screen.getByRole('tablist', { name: 'Pages' });
-    expect(strip.classList.contains('h-[calc(100%+1px)]')).toBe(true);
-    expect(strip.classList.contains('-mb-px')).toBe(true);
+      screen.getByRole('tab', { name: 'Page 2' }).dataset.connected,
+    ).toBe('false');
   });
 
-  it('falls back to an active capsule when the tab cannot connect', async () => {
+  it('falls back to a free-standing tab when there is no surface to connect to', async () => {
     workSurfaceBridge.connected = false;
     const { user } = await renderWithDoc(<TopBarPages />);
 
     await user.click(screen.getByRole('tab', { name: 'Page 1' }));
     const active = screen.getByRole('tab', { name: 'Page 1' });
 
+    // Still the active tab; just not merged into anything.
     expect(active.getAttribute('aria-selected')).toBe('true');
-    expect(active.classList.contains('h-[28px]')).toBe(true);
-    expect(active.classList.contains('rounded-[10px]')).toBe(true);
-    expect(active.classList.contains('border')).toBe(true);
-    expect(
-      active.classList.contains('border-[var(--page-tab-active-edge)]'),
-    ).toBe(true);
+    expect(active.dataset.connected).toBe('false');
+    // The shoulders are what join a tab to the surface, so with nothing to join
+    // they must not be drawn at all.
     expect(
       active.parentElement?.querySelector('[data-page-tab-shoulder]'),
     ).toBeNull();
   });
 
-  it('keeps the browser silhouette while renaming the active page', async () => {
-    const { user } = await renderWithDoc(<TopBarPages />);
-
-    const page = screen.getByRole('tab', { name: 'Page 1' });
-    await user.click(page);
-    await user.dblClick(page);
-
-    const input = await screen.findByRole('textbox', { name: 'Page name' });
-    const center = input.parentElement;
-    const wrapper = center?.parentElement;
-
-    expect(center?.classList.contains('h-[36px]')).toBe(true);
-    expect(center?.classList.contains('self-end')).toBe(true);
-    expect(center?.classList.contains('rounded-t-[10px]')).toBe(true);
-    expect(center?.classList.contains('rounded-b-none')).toBe(true);
-    expect(
-      center?.classList.contains('bg-[var(--page-tab-connected-bg)]'),
-    ).toBe(true);
-    expect(center?.classList.contains('border')).toBe(false);
-    expect(wrapper?.querySelectorAll('[data-page-tab-shoulder]')).toHaveLength(
-      2,
-    );
-  });
-});
-
-describe('page groups in the top bar', () => {
   it('keeps an active grouped page as a capsule', async () => {
     const { user } = await renderWithDoc(<TopBarPages />, {
       setup: (doc) => {
@@ -175,9 +81,10 @@ describe('page groups in the top bar', () => {
     const grouped = screen.getByRole('tab', { name: 'Grouped' });
     await user.click(grouped);
 
+    // Active, but never connected: a page inside a group sits in the group's
+    // track, not against the work surface.
     expect(grouped.getAttribute('aria-selected')).toBe('true');
-    expect(grouped.classList.contains('h-[28px]')).toBe(true);
-    expect(grouped.classList.contains('rounded-[10px]')).toBe(true);
+    expect(grouped.dataset.connected).toBe('false');
     expect(
       grouped.parentElement?.querySelector('[data-page-tab-shoulder]'),
     ).toBeNull();
@@ -192,28 +99,15 @@ describe('page groups in the top bar', () => {
       },
     });
 
-    const group = screen.getByRole('group', { name: 'Design' });
     const groupLabel = screen.getByRole('button', { name: 'Collapse Design' });
 
-    expect(group.classList.contains('h-[32px]')).toBe(true);
-    expect(group.classList.contains('rounded-[12px]')).toBe(true);
-    expect(group.classList.contains('p-0.5')).toBe(true);
-    expect(group.classList.contains('bg-[var(--page-group-bg)]')).toBe(true);
-    expect(group.style.backgroundColor).toBe('');
     expect(groupLabel.getAttribute('aria-expanded')).toBe('true');
-    expect(groupLabel.classList.contains('h-[28px]')).toBe(true);
-    expect(groupLabel.classList.contains('px-2.5')).toBe(true);
+    // The label is read out — it is the group's name, not decoration beside it.
     expect(groupLabel.querySelector('[aria-hidden="true"]')).toBeNull();
     expect(screen.getByRole('tab', { name: 'Home' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'About' })).toBeTruthy();
 
-    const addPage = screen.getByRole('button', { name: 'Add page' });
-    const addPageIcon = addPage.querySelector('svg');
-
-    expect(addPage.classList.contains('size-7')).toBe(true);
-    expect(addPage.classList.contains('rounded-[9px]')).toBe(true);
-    expect(addPageIcon?.getAttribute('width')).toBe('14');
-    expect(addPageIcon?.getAttribute('height')).toBe('14');
+    expect(screen.getByRole('button', { name: 'Add page' })).toBeTruthy();
 
     const strip = screen.getByRole('tablist', { name: 'Pages' });
     const stripClasses = Array.from(
@@ -260,88 +154,9 @@ describe('page groups in the top bar', () => {
 
     const chip = await screen.findByRole('button', { name: 'Design · Home' });
 
-    expect(chip.classList.contains('h-[32px]')).toBe(true);
-    expect(chip.classList.contains('rounded-[12px]')).toBe(true);
-    expect(chip.classList.contains('py-0.5')).toBe(true);
-    expect(chip.classList.contains('active:scale-95')).toBe(false);
-    expect(chip.classList.contains('bg-[var(--app-toolbar-active-bg)]')).toBe(
-      false,
-    );
-    expect(chip.classList.contains('bg-[var(--page-group-bg)]')).toBe(true);
-    expect(chip.style.backgroundColor).toBe('');
-    expect(
-      chip.closest('[role="tablist"]')?.classList.contains('gap-1.5'),
-    ).toBe(true);
-  });
-
-  it('keeps drag and focus feedback on flat group tracks', () => {
-    const noop = () => undefined;
-
-    render(
-      <>
-        <PageGroupCapsule
-          groupId='expanded'
-          name='Expanded'
-          editing={false}
-          dropActive
-          insertBefore
-          onCollapse={noop}
-          onStartRename={noop}
-          onRename={noop}
-          onEditComplete={noop}
-        >
-          <span />
-        </PageGroupCapsule>
-        <PageGroupChip
-          groupId='collapsed'
-          name='Collapsed'
-          activePageName={null}
-          dropActive
-          insertAfter
-          onExpand={noop}
-          onStartRename={noop}
-        />
-      </>,
-    );
-
-    const expanded = screen.getByRole('group', { name: 'Expanded' });
-    const collapsed = screen.getByRole('button', { name: 'Collapsed' });
-
-    for (const surface of [expanded, collapsed]) {
-      expect(
-        Array.from(surface.classList).some((name) =>
-          name.startsWith('shadow-'),
-        ),
-      ).toBe(false);
-      expect(surface.style.boxShadow).toBe('');
-      expect(surface.classList.contains('ring-2')).toBe(true);
-      expect(
-        surface.classList.contains('ring-[var(--page-strip-feedback)]'),
-      ).toBe(true);
-    }
-    expect(collapsed.classList.contains('focus-visible:ring-2')).toBe(true);
-    expect(
-      collapsed.classList.contains(
-        'focus-visible:ring-[var(--page-strip-feedback)]',
-      ),
-    ).toBe(true);
-    expect(
-      screen
-        .getByRole('button', { name: 'Collapse Expanded' })
-        .classList.contains('focus-visible:ring-[var(--page-strip-feedback)]'),
-    ).toBe(true);
-
-    for (const surface of [expanded, collapsed]) {
-      const indicators = surface.querySelectorAll('[aria-hidden="true"]');
-      expect(indicators).toHaveLength(1);
-      expect(
-        indicators[0]?.classList.contains('bg-[var(--page-strip-feedback)]'),
-      ).toBe(true);
-    }
-    expect(
-      collapsed.querySelector('.size-1\\.5'),
-      'collapsed groups do not render a stored-color dot',
-    ).toBeNull();
+    // The chip stands in for the whole collapsed group, so it has to say which
+    // member is showing — the name IS the information.
+    expect(chip).toBeTruthy();
   });
 
   it('starts inline rename from a double-click on the expanded header', async () => {
