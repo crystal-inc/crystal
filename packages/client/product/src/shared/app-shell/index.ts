@@ -71,6 +71,7 @@ export const AppShell = {
   TitlebarControls,
 } as const;
 
+export { menuItemClassName } from './menu/item/menuItemClassName';
 export { AppShellContext, useAppShellContext } from './context/AppShellContext';
 export type { AppShellContextValue } from './context/AppShellContext';
 export { appShellStorage } from './storage/appShellStorage';

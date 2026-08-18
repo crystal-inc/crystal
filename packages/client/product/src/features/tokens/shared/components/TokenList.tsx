@@ -7,7 +7,6 @@ import type {
   TokenType,
 } from '@repo/engine/tokens';
 import type { ParseResult } from '@repo/ui-kit/hooks';
-import { Section } from '@repo/ui-kit/layout/Section';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { useOrderedSets, useTokenSet } from '@/features/editor/core/tokens';
@@ -27,6 +26,7 @@ import {
   groupTokensTreeIntoBands,
   type TokensTreeNode,
 } from './tokensTree';
+import { menuItemClassName } from '@/shared/app-shell';
 import { anchorBesideTrigger } from '@/shared/overlays/modalAnchor';
 
 /** Trigger-relative point used to anchor the edit/create modal. */
@@ -68,8 +68,14 @@ interface TokenListProps {
   groupHeaderVariant?: 'badge' | 'section';
 }
 
-const INDENT_BASE = 12;
-const INDENT_STEP = 12;
+/**
+ * Depth, in the shell menu's own units: `px-2` for the first level and the
+ * `ml-2` of one `Menu.Indent` per level below it. Written as numbers because a
+ * tree's depth is computed, not nested — but they are the same eight pixels the
+ * sidebar steps by.
+ */
+const INDENT_BASE = 8;
+const INDENT_STEP = 8;
 
 /** Stable empty map for the no-Set state, so `TreeRows` never sees `undefined`. */
 const EMPTY_TOKENS: ReadonlyMap<TokenId, Token> = new Map();
@@ -253,24 +259,47 @@ export function TokenList({
         // left-panel sections, which don't offer it either).
         if (groupHeaderVariant === 'section') {
           return (
-            <Section
-              key={type}
-              label={tokenTypeLabel(type)}
-              open={!collapsed}
-              onOpenChange={() => toggleType(type, false)}
-              bodyClassName="pb-1"
-              showSeparator={false}
-              action={
+            // The panel stacks seventeen of these, most of them empty, so a
+            // type group is a ROW in the shell's menu vocabulary rather than a
+            // section of its own: same height, ink and hover as the sidebar's
+            // folders, and its chevron after the label like every other
+            // disclosure in the product.
+            <div key={type}>
+              <div className="group flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-expanded={!collapsed}
+                  onClick={() => toggleType(type, false)}
+                  className={menuItemClassName(
+                    'interactive',
+                    'min-w-0 flex-1 cursor-pointer',
+                    { emphasis: 'content' },
+                  )}
+                >
+                  <span className="truncate">{tokenTypeLabel(type)}</span>
+                  {collapsed ? (
+                    <ChevronRight
+                      aria-hidden="true"
+                      size={14}
+                      className="shrink-0 text-foreground-subtle"
+                    />
+                  ) : (
+                    <ChevronDown
+                      aria-hidden="true"
+                      size={14}
+                      className="shrink-0 text-foreground-subtle"
+                    />
+                  )}
+                </button>
                 <SectionAddButton
                   label={`Add ${tokenTypeLabel(type)} token`}
                   onClick={(e) =>
                     onCreateToken?.(type, anchorBesideTrigger(e.currentTarget))
                   }
                 />
-              }
-            >
-              {rows}
-            </Section>
+              </div>
+              {!collapsed && <div className="pb-1">{rows}</div>}
+            </div>
           );
         }
 
@@ -427,12 +456,24 @@ function TreeRows({
             >
               <button
                 type="button"
+                aria-expanded={!isCollapsed}
                 onClick={() => onToggleFolder(key)}
                 style={{ paddingLeft: INDENT_BASE + INDENT_STEP * node.level }}
-                className="flex items-center gap-1.5 w-full pr-3 py-1 text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors text-left"
+                className={menuItemClassName(
+                  'interactive',
+                  'cursor-pointer text-left',
+                  { emphasis: 'content' },
+                )}
               >
-                <Chevron size={10} />
                 <span className="truncate">{node.label}</span>
+                {/* After the label, like every other disclosure in the shell —
+                 *  a chevron in front would put the folder's name in a
+                 *  different column from the Tokens sitting under it. */}
+                <Chevron
+                  aria-hidden="true"
+                  size={14}
+                  className="shrink-0 text-foreground-subtle"
+                />
               </button>
             </RenameDuplicateDeleteMenu>
           );
@@ -446,7 +487,9 @@ function TreeRows({
           <div
             key={`leaves:${band.nodes[0]!.path}`}
             className="flex flex-wrap gap-1.5 py-0.5 pr-3"
-            style={{ paddingLeft: INDENT_BASE + INDENT_STEP * band.level + 10 }}
+            // Level-aligned with the folder rows above them, so a run of
+            // Tokens starts where its folder's name does.
+            style={{ paddingLeft: INDENT_BASE + INDENT_STEP * band.level }}
           >
             {band.nodes.map((node) => (
               <TokenRow
