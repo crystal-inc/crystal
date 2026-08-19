@@ -58,9 +58,7 @@ describe('page tab visual states', () => {
     expect(active.classList.contains('rounded-t-[10px]')).toBe(true);
     expect(active.classList.contains('rounded-b-none')).toBe(true);
     expect(active.classList.contains('pb-[6px]')).toBe(true);
-    expect(active.classList.contains('bg-[var(--page-tab-connected-bg)]')).toBe(
-      true,
-    );
+    expect(active.classList.contains('page-tab-connected-surface')).toBe(true);
     expect(active.classList.contains('border')).toBe(false);
     expect(
       active.classList.contains('border-[var(--page-tab-active-edge)]'),
@@ -163,9 +161,7 @@ describe('page tab visual states', () => {
     expect(center?.classList.contains('self-end')).toBe(true);
     expect(center?.classList.contains('rounded-t-[10px]')).toBe(true);
     expect(center?.classList.contains('rounded-b-none')).toBe(true);
-    expect(
-      center?.classList.contains('bg-[var(--page-tab-connected-bg)]'),
-    ).toBe(true);
+    expect(center?.classList.contains('page-tab-connected-surface')).toBe(true);
     expect(center?.classList.contains('border')).toBe(false);
     expect(wrapper?.querySelectorAll('[data-page-tab-shoulder]')).toHaveLength(
       2,
