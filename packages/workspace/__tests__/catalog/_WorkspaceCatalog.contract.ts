@@ -376,11 +376,13 @@ export function defineWorkspaceCatalogContract(
             at: 302,
           }),
         ).rejects.toThrow();
-        const [unchanged] = await catalog.listWorkspaces({
-          kind: 'drafts',
-          teamId: team.id,
-          userId: identity.userId,
-        });
+        const unchanged = (
+          await catalog.listWorkspaces({
+            kind: 'drafts',
+            teamId: team.id,
+            userId: identity.userId,
+          })
+        ).find((entry) => entry.id === draft.id);
         expect(unchanged?.location.kind).toBe('draft');
       });
     });
@@ -409,11 +411,13 @@ export function defineWorkspaceCatalogContract(
           actorId: editor,
           at: 401,
         });
-        const [renamed] = await catalog.listWorkspaces({
-          kind: 'drafts',
-          teamId: team.id,
-          userId: identity.userId,
-        });
+        const renamed = (
+          await catalog.listWorkspaces({
+            kind: 'drafts',
+            teamId: team.id,
+            userId: identity.userId,
+          })
+        ).find((entry) => entry.id === workspace.id);
         expect(renamed).toMatchObject({
           id: workspace.id,
           name: 'After',
@@ -428,11 +432,13 @@ export function defineWorkspaceCatalogContract(
             at: 402,
           }),
         ).rejects.toThrow();
-        const [unchanged] = await catalog.listWorkspaces({
-          kind: 'drafts',
-          teamId: team.id,
-          userId: identity.userId,
-        });
+        const unchanged = (
+          await catalog.listWorkspaces({
+            kind: 'drafts',
+            teamId: team.id,
+            userId: identity.userId,
+          })
+        ).find((entry) => entry.id === workspace.id);
         expect(unchanged?.name).toBe('After');
       });
     });
@@ -490,13 +496,15 @@ export function defineWorkspaceCatalogContract(
             updatedAt: 502,
           }),
         );
-        await expect(
-          catalog.listWorkspaces({
-            kind: 'drafts',
-            teamId: team.id,
-            userId: identity.userId,
-          }),
-        ).resolves.toEqual([]);
+        expect(
+          (
+            await catalog.listWorkspaces({
+              kind: 'drafts',
+              teamId: team.id,
+              userId: identity.userId,
+            })
+          ).map((entry) => entry.id),
+        ).not.toContain(workspace.id);
 
         await catalog.moveWorkspace({
           id: workspace.id,
@@ -508,11 +516,13 @@ export function defineWorkspaceCatalogContract(
           actorId: identity.userId,
           at: 503,
         });
-        const [movedBack] = await catalog.listWorkspaces({
-          kind: 'drafts',
-          teamId: team.id,
-          userId: identity.userId,
-        });
+        const movedBack = (
+          await catalog.listWorkspaces({
+            kind: 'drafts',
+            teamId: team.id,
+            userId: identity.userId,
+          })
+        ).find((entry) => entry.id === workspace.id);
         expect(movedBack).toMatchObject({
           location: {
             kind: 'draft',
@@ -544,20 +554,24 @@ export function defineWorkspaceCatalogContract(
         await catalog.recordVisit(workspace.id, identity.userId, 601);
         await catalog.trashWorkspace(workspace.id, identity.userId, 602);
 
-        await expect(
-          catalog.listWorkspaces({
-            kind: 'drafts',
-            teamId: team.id,
-            userId: identity.userId,
-          }),
-        ).resolves.toEqual([]);
-        await expect(
-          catalog.listWorkspaces({
-            kind: 'recent',
-            teamId: team.id,
-            userId: identity.userId,
-          }),
-        ).resolves.toEqual([]);
+        expect(
+          (
+            await catalog.listWorkspaces({
+              kind: 'drafts',
+              teamId: team.id,
+              userId: identity.userId,
+            })
+          ).map((entry) => entry.id),
+        ).not.toContain(workspace.id);
+        expect(
+          (
+            await catalog.listWorkspaces({
+              kind: 'recent',
+              teamId: team.id,
+              userId: identity.userId,
+            })
+          ).map((entry) => entry.id),
+        ).not.toContain(workspace.id);
 
         const project = await catalog.createProject({
           id: projectId('trash-project'),
@@ -771,13 +785,15 @@ export function defineWorkspaceCatalogContract(
             signal: controller.signal,
           }),
         ).rejects.toMatchObject({ name: 'AbortError' });
-        await expect(
-          catalog.listWorkspaces({
-            kind: 'recent',
-            teamId: team.id,
-            userId: identity.userId,
-          }),
-        ).resolves.toEqual([]);
+        expect(
+          (
+            await catalog.listWorkspaces({
+              kind: 'recent',
+              teamId: team.id,
+              userId: identity.userId,
+            })
+          ).map((entry) => entry.id),
+        ).not.toContain(workspace.id);
       });
     });
   });

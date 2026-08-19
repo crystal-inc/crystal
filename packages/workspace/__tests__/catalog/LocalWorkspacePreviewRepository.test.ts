@@ -93,6 +93,7 @@ describe('LocalWorkspacePreviewRepository', () => {
         .mockReturnValueOnce('user')
         .mockReturnValueOnce('team')
         .mockReturnValueOnce('project')
+        .mockReturnValueOnce('seed-workspace')
         .mockReturnValueOnce('lease'),
       generatePreviewLeaseNamespace: () => 'namespace',
     });
@@ -155,9 +156,9 @@ describe('LocalWorkspacePreviewRepository', () => {
             teamId: team.id,
             userId: identity.userId,
           }),
-        ).resolves.toEqual([
+        ).resolves.toContainEqual(
           expect.objectContaining({ id, thumbnail: reference }),
-        ]);
+        );
       } finally {
         await reopened.destroy();
       }
@@ -276,6 +277,7 @@ describe('LocalWorkspacePreviewRepository', () => {
       .mockReturnValueOnce('user')
       .mockReturnValueOnce('team')
       .mockReturnValueOnce('project')
+      .mockReturnValueOnce('seed-workspace')
       .mockReturnValueOnce('lease');
     const first = await createLocalWorkspaceCatalog({ dbName, generateId });
     try {

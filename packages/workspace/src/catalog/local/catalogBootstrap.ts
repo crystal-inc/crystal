@@ -3,8 +3,10 @@ import {
   decodeTeam,
   encodeProject,
   encodeTeam,
+  encodeWorkspace,
   type PersistedTeam,
 } from '../catalogCodec';
+import { DEFAULT_WORKSPACE_NAME } from '../defaults';
 import { createRecordMap, nextSortKey } from './catalogRecords';
 import type { CatalogRoots } from './catalogRoots';
 import { requireGeneratedId } from './catalogValidation';
@@ -14,6 +16,7 @@ import type {
   Team,
   TeamId,
   UserId,
+  WorkspaceId,
 } from '../types';
 
 const IDENTITY_USER_ID = 'userId';
@@ -35,11 +38,12 @@ interface CatalogBootstrap {
   userId: string;
   team: PersistedTeam;
   /**
-   * Absent in catalogs bootstrapped before the first project was seeded. Their
-   * payload is already persisted and is never rewritten, so they keep opening
-   * without one rather than failing to decode.
+   * Absent in catalogs bootstrapped before the first project and draft were
+   * seeded. Their payload is already persisted and is never rewritten, so they
+   * keep opening without them rather than failing to decode.
    */
   projectId?: string;
+  workspaceId?: string;
 }
 
 export function createBootstrap(
@@ -49,6 +53,10 @@ export function createBootstrap(
   const userId = requireGeneratedId(generateId(), 'User') as UserId;
   const teamId = requireGeneratedId(generateId(), 'Team') as TeamId;
   const projectId = requireGeneratedId(generateId(), 'Project') as ProjectId;
+  const workspaceId = requireGeneratedId(
+    generateId(),
+    'Workspace',
+  ) as WorkspaceId;
   return {
     userId,
     team: encodeTeam({
@@ -59,6 +67,7 @@ export function createBootstrap(
       updatedAt: at,
     }),
     projectId,
+    workspaceId,
   };
 }
 
@@ -66,6 +75,7 @@ export function decodeBootstrap(raw: unknown): {
   userId: UserId;
   team: Team;
   projectId: ProjectId | undefined;
+  workspaceId: WorkspaceId | undefined;
 } {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new Error('Invalid local workspace catalog bootstrap');
@@ -80,13 +90,22 @@ export function decodeBootstrap(raw: unknown): {
     bootstrap.projectId === undefined
       ? undefined
       : (requireGeneratedId(bootstrap.projectId, 'Project') as ProjectId);
-  return { userId, team, projectId };
+  const workspaceId =
+    bootstrap.workspaceId === undefined
+      ? undefined
+      : (requireGeneratedId(bootstrap.workspaceId, 'Workspace') as WorkspaceId);
+  return { userId, team, projectId, workspaceId };
 }
 
 export function applyBootstrap(
   ydoc: Y.Doc,
   roots: CatalogRoots,
-  bootstrap: { userId: UserId; team: Team; projectId?: ProjectId },
+  bootstrap: {
+    userId: UserId;
+    team: Team;
+    projectId?: ProjectId;
+    workspaceId?: WorkspaceId;
+  },
 ): void {
   ydoc.transact(() => {
     roots.identity.set(IDENTITY_USER_ID, bootstrap.userId);
@@ -111,6 +130,37 @@ export function applyBootstrap(
             id: projectId,
             teamId: bootstrap.team.id,
             name: defaultProjectName(DEFAULT_USER_NAME),
+            sortKey,
+            createdBy: bootstrap.userId,
+            updatedBy: bootstrap.userId,
+            createdAt: bootstrap.team.createdAt,
+            updatedAt: bootstrap.team.createdAt,
+            trashedAt: null,
+          }),
+          sortKey,
+        ),
+      );
+    }
+
+    // A draft rather than a workspace in the seeded project: the first thing to
+    // open should be the user's own scratch surface, and the project stays an
+    // empty shelf they fill deliberately. Only the catalog record is written —
+    // the document itself is created on first open, exactly as it is for a
+    // workspace made from the add button.
+    const { workspaceId } = bootstrap;
+    if (workspaceId !== undefined && !roots.workspaces.has(workspaceId)) {
+      const sortKey = nextSortKey(roots.workspaces);
+      roots.workspaces.set(
+        workspaceId,
+        createRecordMap(
+          encodeWorkspace({
+            id: workspaceId,
+            name: DEFAULT_WORKSPACE_NAME,
+            location: {
+              kind: 'draft',
+              teamId: bootstrap.team.id,
+              ownerId: bootstrap.userId,
+            },
             sortKey,
             createdBy: bootstrap.userId,
             updatedBy: bootstrap.userId,
