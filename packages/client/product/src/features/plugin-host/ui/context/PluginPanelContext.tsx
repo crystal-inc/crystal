@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components */
 import { createContext, use, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { QuickJsWorkerVm, type PluginInstallConfirmation, type PluginVm } from '@glaze/plugin-runtime';

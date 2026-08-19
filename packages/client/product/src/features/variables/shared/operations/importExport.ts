@@ -1,7 +1,7 @@
 /**
  * Import/export variable files.
  *
- * Export serializes the active doc's complete VariableStore to Glaze's
+ * Export serializes the active doc's complete VariableStore to Crystal's
  * canonical multi-set interchange shape. Import accepts that current native
  * shape or a standard nested DTCG token tree.
  *

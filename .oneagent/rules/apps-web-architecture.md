@@ -7,7 +7,7 @@ applyTo: "apps/web/**"
 
 # apps/web
 
-The browser composition root for Glaze. It installs the browser `ClientHost` and renders the shared `@repo/product` `ProductApp`.
+The browser composition root for Crystal. It installs the browser `ClientHost` and renders the shared `@repo/product` `ProductApp`.
 
 ## Ownership
 
