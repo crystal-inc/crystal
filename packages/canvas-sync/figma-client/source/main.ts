@@ -116,13 +116,31 @@ const asJson = (value: readonly unknown[]): SyncPropertyValue => value as SyncPr
  * "reports empty". The SDK's page read already makes that distinction, so this
  * only has to preserve it.
  */
+/**
+ * A variant's coordinates as figma actually stores them: in its NAME.
+ *
+ * `"Size=Large, State=Hover"` is not a naming convention, it is where the value
+ * lives — figma derives `variantProperties` from it and offers no setter. So
+ * writing coordinates means writing the name, and that is faithful rather than
+ * approximate.
+ */
+const variantName = (coordinates: Record<string, string>): string =>
+  Object.entries(coordinates)
+    .map(([axis, value]) => `${axis}=${value}`)
+    .join(', ');
+
 const propertiesOf = (node: PageNodeSnapshot): SyncPropertyBag => ({
   x: node.x,
   y: node.y,
   width: node.width,
   height: node.height,
   rotation: node.rotation,
-  name: node.name,
+  // A variant's NAME is its coordinates — see `variantName`. It is therefore not
+  // a name this node has of its own, and reporting it as one would put figma's
+  // encoding of the coordinates into a fight with the coordinates themselves.
+  // Absent means "this side cannot report it", which is exactly true here, and
+  // the reconciler already leaves a property only one side reports alone.
+  ...(node.variantProperties === undefined ? { name: node.name } : {}),
   opacity: node.opacity,
   visible: node.visible,
   locked: node.locked,
@@ -136,6 +154,17 @@ const propertiesOf = (node: PageNodeSnapshot): SyncPropertyBag => ({
   // a mask, so Crystal cuts the whole node and names it — and a reader that
   // stayed quiet here would have handed over a plain shape instead.
   ...(node.isMask === undefined ? {} : { isMask: node.isMask }),
+  // Absent on a node that is not a variant / not an instance; EMPTY on one that
+  // is and has none set. The two are different facts, and only the second lets
+  // the first value anyone sets ever cross.
+  ...(node.variantProperties === undefined ? {} : { variantProperties: node.variantProperties }),
+  ...(node.componentProperties === undefined
+    ? {}
+    : {
+        componentProperties: Object.fromEntries(
+          Object.entries(node.componentProperties).map(([name, property]) => [name, { ...property }]),
+        ),
+      }),
 });
 
 const observed = (node: PageNodeSnapshot): ObservedNode => ({
@@ -144,6 +173,9 @@ const observed = (node: PageNodeSnapshot): ObservedNode => ({
   parentKey: node.parentId === null ? null : String(node.parentId),
   index: node.index,
   properties: propertiesOf(node),
+  ...(node.mainComponentId === undefined
+    ? {}
+    : { componentKey: node.mainComponentId === null ? null : String(node.mainComponentId) }),
 });
 
 export async function run(universal: Universal): Promise<void> {
@@ -357,10 +389,34 @@ export async function run(universal: Universal): Promise<void> {
    * In practice it does not arise: Crystal only asks for a property this node
    * REPORTED, and a rectangle does not report characters.
    */
-  const applyProperties = (handle: Staged, properties: SyncPropertyBag): void => {
+  const applyProperties = (
+    handle: Staged,
+    properties: SyncPropertyBag,
+    componentPropertyKeys: ReadonlyMap<string, string>,
+  ): void => {
     const staged = handle as unknown as Record<string, unknown>;
     for (const [property, value] of Object.entries(properties)) {
-      if (value !== undefined) staged[property] = value;
+      if (value === undefined) continue;
+      // The component system does not ride the ordinary staged-field route:
+      // neither of these is a create-config field, and both need translating
+      // into the shape figma actually stores.
+      if (property === 'variantProperties') {
+        // Coordinates ARE the name on this host. Writing the name is the write.
+        staged.name = variantName(value as Record<string, string>);
+        continue;
+      }
+      if (property === 'componentProperties') {
+        for (const [name, entry] of Object.entries(value as Record<string, { value: string | boolean }>)) {
+          const key = componentPropertyKeys.get(name);
+          // figma keys a property `"Label#12:3"`, and only this instance knows
+          // the suffix. A name it has never heard of is REFUSED by the host
+          // rather than guessed at, which is what the surrounding catch turns
+          // into a refusal Crystal can show.
+          handle.setComponentProperty(key ?? name, entry.value);
+        }
+        continue;
+      }
+      staged[property] = value;
     }
   };
 
@@ -391,6 +447,76 @@ export async function run(universal: Universal): Promise<void> {
     // this client and the registry disagree. Refusing loudly is the only honest
     // answer — a silent skip would look like a successful sync.
     return creator === undefined ? null : creator(tx);
+  };
+
+  /**
+   * Make the node one create operation asks for.
+   *
+   * Three of the kinds are not shapes and are not made by `createByKind`: a
+   * component comes from its own call, a set is made BY COMBINING components
+   * this same batch has already built, and an instance is made FROM the
+   * component it names. Each refusal below names the node and the reason, so a
+   * batch this client cannot carry out says which part it could not.
+   */
+  const createOne = (
+    tx: Tx,
+    operation: Extract<PageOperation, { kind: 'create' }>,
+    handles: ReadonlyMap<string, Staged>,
+    variantsOfSet: ReadonlyMap<string, readonly string[]>,
+    at: number,
+    rejected: RejectedNode[],
+  ): Staged | null => {
+    const refuse = (reason: RejectedNode['reason'], detail: string): null => {
+      rejected.push({ nodeKey: operation.ref, name: '', kind: operation.nodeKind, reason, detail });
+      return null;
+    };
+
+    if (operation.nodeKind === 'component') return tx.createComponent() as Staged;
+
+    if (operation.nodeKind === 'componentSet') {
+      const members = (variantsOfSet.get(operation.ref) ?? []).flatMap((ref) => {
+        const handle = handles.get(ref);
+        return handle === undefined ? [] : [handle];
+      });
+      // There is no empty component set to create and fill on this host, so a
+      // set arriving with nothing to combine is refused rather than approximated
+      // by a frame that would look like one and behave like nothing.
+      if (members.length === 0) {
+        return refuse('UnsupportedNodeKind', 'a component set is made from components, and none arrived with it');
+      }
+      return tx.createComponentSet(members, null, at) as Staged;
+    }
+
+    if (operation.nodeKind === 'instance') {
+      if (operation.componentKey === null) {
+        return refuse('UnboundInstance', 'an instance needs a component, and none was named');
+      }
+      const component = handles.get(operation.componentKey) ?? tx.node(nodeId(operation.componentKey));
+      return tx.createInstance(component) as Staged;
+    }
+
+    const handle = createByKind(tx, operation.nodeKind);
+    return handle === null
+      ? refuse('UnsupportedNodeKind', `this client cannot create a "${operation.nodeKind}"`)
+      : handle;
+  };
+
+  /**
+   * The component-property keys this instance answers to, by NAME.
+   *
+   * figma keys a non-variant property `"Label#12:3"`, and the suffix belongs to
+   * one file — which is why only the name crosses. Resolving it back needs the
+   * live node, and an `edit` closure must be synchronous, so it happens here.
+   */
+  const componentPropertyKeysOf = async (nodeKey: string): Promise<ReadonlyMap<string, string>> => {
+    const node = await figma.getNodeByIdAsync(nodeKey);
+    const keys = new Map<string, string>();
+    if (node === null || node.type !== 'INSTANCE') return keys;
+    for (const key of Object.keys(node.componentProperties)) {
+      const hash = key.lastIndexOf('#');
+      keys.set(hash === -1 ? key : key.slice(0, hash), key);
+    }
+    return keys;
   };
 
   /**
@@ -457,6 +583,30 @@ export async function run(universal: Universal): Promise<void> {
       indexes.set(target, at + 1);
     }
 
+    /** Every instance's name → key map, resolved before the synchronous edit. */
+    const componentPropertyKeys = new Map<string, ReadonlyMap<string, string>>();
+    for (const operation of applicable) {
+      if (operation.kind !== 'update' || operation.properties.componentProperties === undefined) continue;
+      componentPropertyKeys.set(operation.nodeKey, await componentPropertyKeysOf(operation.nodeKey));
+    }
+
+    /**
+     * Which components each component SET in this batch is made of.
+     *
+     * A set is not created and then filled on this host — `combineAsVariants`
+     * makes it FROM components that already exist. The wire says the same thing
+     * the other way round, parents before children, so the set's create is held
+     * until its variants have been made and the members are read off THEIR
+     * operations. A set nothing is parented to is refused rather than guessed at.
+     */
+    const variantsOfSet = new Map<string, string[]>();
+    for (const operation of applicable) {
+      if (operation.kind !== 'create' || operation.parentKey === null) continue;
+      const members = variantsOfSet.get(operation.parentKey);
+      if (members === undefined) variantsOfSet.set(operation.parentKey, [operation.ref]);
+      else members.push(operation.ref);
+    }
+
     let applied = 0;
     const created: CreatedNode[] = [];
     const staged: AppliedOperation[] = [];
@@ -481,23 +631,25 @@ export async function run(universal: Universal): Promise<void> {
             const handleOf = (key: string): Staged => handles.get(key) ?? tx.node(nodeId(key));
             const parentOf = (key: string | null): Staged | null => (key === null ? null : handleOf(key));
 
+            /** A set is placed by `combineAsVariants`, so it is not placed twice. */
+            const combined = new Set<string>();
+
             for (const operation of applicable) {
               switch (operation.kind) {
                 case 'create': {
-                  const handle = createByKind(tx, operation.nodeKind);
-                  if (handle === null) {
-                    rejected.push({
-                      nodeKey: operation.ref,
-                      name: '',
-                      kind: operation.nodeKind,
-                      reason: 'UnsupportedNodeKind',
-                      detail: `this client cannot create a "${operation.nodeKind}"`,
-                    });
-                    break;
-                  }
+                  const handle = createOne(tx, operation, handles, variantsOfSet, indexes.get(operation.ref) ?? 0, rejected);
+                  if (handle === null) break;
                   handles.set(operation.ref, handle);
                   refOfTemp.set(String(handle.ref), operation.ref);
-                  applyProperties(handle, operation.properties);
+                  applyProperties(handle, operation.properties, new Map());
+                  if (operation.nodeKind === 'componentSet') {
+                    // `combineAsVariants` already parented it AND moved every
+                    // variant inside; placing them again would take them out.
+                    combined.add(operation.ref);
+                    for (const ref of variantsOfSet.get(operation.ref) ?? []) combined.add(ref);
+                    break;
+                  }
+                  if (combined.has(operation.ref)) break;
                   tx.placeNode(handle as never, parentOf(operation.parentKey) as never, indexes.get(operation.ref) ?? 0);
                   break;
                 }
@@ -508,7 +660,11 @@ export async function run(universal: Universal): Promise<void> {
                   tx.placeNode(handleOf(operation.nodeKey) as never, parentOf(operation.parentKey) as never, indexes.get(operation.nodeKey) ?? 0);
                   break;
                 case 'update':
-                  applyProperties(handleOf(operation.nodeKey), operation.properties);
+                  applyProperties(
+                    handleOf(operation.nodeKey),
+                    operation.properties,
+                    componentPropertyKeys.get(operation.nodeKey) ?? new Map(),
+                  );
                   break;
               }
             }
