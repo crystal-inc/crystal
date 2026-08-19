@@ -37,13 +37,14 @@ function flattenEntries(entries: readonly (string | string[])[]): string[] {
   return entries.flatMap((entry) => (Array.isArray(entry) ? entry : [entry]));
 }
 
-test("the public taxonomy is exactly full -> editor -> components and creation -> smoke", () => {
+test("the public taxonomy is exactly full -> editor -> components, creation -> smoke, and tokens", () => {
   assert.deepEqual(PRIMARY_SUITE_NAMES, ["editor"]);
   assert.deepEqual(COMPOSED_SUITE_NAMES, [
     "full",
     "components",
     "creation",
     "smoke",
+    "tokens",
   ]);
   assert.deepEqual(SUITE_NAMES, [
     "full",
@@ -51,6 +52,7 @@ test("the public taxonomy is exactly full -> editor -> components and creation -
     "components",
     "creation",
     "smoke",
+    "tokens",
   ]);
   assert.deepEqual(FULL_SUITE_MEMBERS, ["editor"]);
   assert.deepEqual(PRIMARY_SUITES.editor, {

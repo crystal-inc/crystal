@@ -184,12 +184,14 @@ describe('scenarioCatalog', () => {
       'text-properties',
       'component-instance-property-overrides',
       'selection-transforms',
+      'tokens',
     ]);
     expect(E2E_SCENARIO_ENTRIES).toEqual([
       INITIAL_E2E_SCENARIO,
       E2E_SCENARIOS['text-properties'],
       E2E_SCENARIOS['component-instance-property-overrides'],
       expect.objectContaining({ id: 'selection-transforms' }),
+      expect.objectContaining({ id: 'tokens' }),
     ]);
     expect(INITIAL_E2E_SCENARIO).toMatchObject({
       id: 'empty',
@@ -537,6 +539,118 @@ describe('scenarioCatalog', () => {
         'TRN-GUARD-001B',
       ]),
     );
+  });
+
+  it('seeds the four Token subjects as scene data alone, unobscured and non-overlapping', () => {
+    const scenario = E2E_SCENARIOS.tokens;
+    expect(scenario).toMatchObject({
+      id: 'tokens',
+      activePageKey: 'main',
+      pages: [{ key: 'main', name: 'Page 1' }],
+      viewport: { x: 0, y: 0, scale: 1 },
+    });
+
+    const main = createStandaloneSceneGraph();
+    const tokens = createStandaloneTokenStore();
+    scenario.build({ pages: new Map([['main', main]]), tokens });
+
+    // Sets and Tokens are authored through the real panel by the specs, so a
+    // seeded Set would let one pass without ever exercising that authoring.
+    expect([...tokens.getSets().values()]).toEqual([]);
+
+    const nodesByName = new Map(
+      [...main.getAllNodes().values()].map((node) => [node.name, node]),
+    );
+    expect([...nodesByName.keys()]).toEqual([
+      'Rectangle',
+      'Shadowed',
+      'Auto Frame',
+      'Auto Item A',
+      'Auto Item B',
+      'Text',
+    ]);
+
+    const rectangle = nodesByName.get('Rectangle');
+    expect(rectangle?.components.transform).toMatchObject({
+      x: 460,
+      y: 40,
+      width: 190,
+      height: 130,
+    });
+    expect(
+      rectangle?.components.fills?.fills.map((fill) => fill.paint.type),
+    ).toEqual(['solid', 'solid']);
+    expect(rectangle?.components.fills?.fills[0]?.paint).not.toEqual(
+      rectangle?.components.fills?.fills[1]?.paint,
+    );
+    expect(rectangle?.components.strokes?.strokes).toHaveLength(1);
+    expect(rectangle?.components.children).toBeUndefined();
+
+    const shadowed = nodesByName.get('Shadowed');
+    expect(shadowed?.components.effects?.effects).toEqual([
+      expect.objectContaining({ type: 'dropShadow', visible: true }),
+    ]);
+
+    const autoFrame = nodesByName.get('Auto Frame');
+    expect(autoFrame?.components.children?.layout).toMatchObject({
+      mode: 'horizontal',
+      gap: 20,
+      paddingLeft: 20,
+      paddingTop: 20,
+      widthSizing: 'fixed',
+      heightSizing: 'fixed',
+    });
+    for (const [name, x] of [
+      ['Auto Item A', 20],
+      ['Auto Item B', 100],
+    ] as const) {
+      const item = nodesByName.get(name);
+      expect(item?.parentId).toBe(autoFrame?.id);
+      // Already the geometry auto-layout resolves to, so renderer settlement
+      // moves nothing the spec is about to measure.
+      expect(item?.components.transform).toMatchObject({
+        x,
+        y: 20,
+        width: 60,
+        height: 60,
+      });
+      expect(item?.components.layoutChild).toBeDefined();
+    }
+
+    const text = nodesByName.get('Text');
+    expect(text?.type).toBe('text');
+    expect(
+      JSON.stringify(textFragmentToPmJson(text!.components.text!.doc)),
+    ).toContain('Tokens');
+
+    // Each subject needs a canvas of its own: the specs sample a pixel at every
+    // centre, and every root sits inside the band the Tokens work space and the
+    // inspector leave visible at the default viewport.
+    const roots = main
+      .getRootIds()
+      .map((id) => ({ id, bounds: getNodeRotatedVisualBounds(main, id) }));
+    for (const { bounds } of roots) {
+      expect(bounds.x).toBeGreaterThanOrEqual(440);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(900);
+      expect(bounds.y).toBeGreaterThanOrEqual(20);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(560);
+      expect(Math.min(bounds.width, bounds.height)).toBeGreaterThanOrEqual(40);
+    }
+    for (const [index, left] of roots.entries()) {
+      for (const right of roots.slice(index + 1)) {
+        expect(
+          getIntersectionArea(left.bounds, right.bounds),
+          `${left.id} overlaps ${right.id}`,
+        ).toBe(0);
+      }
+    }
+
+    const rebuilt = createStandaloneSceneGraph();
+    scenario.build({
+      pages: new Map([['main', rebuilt]]),
+      tokens: createStandaloneTokenStore(),
+    });
+    expect(sceneFingerprint(rebuilt)).toBe(sceneFingerprint(main));
   });
 
   it('rejects duplicate public node names before they become ambiguous E2E selectors', () => {

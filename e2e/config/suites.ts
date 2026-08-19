@@ -21,6 +21,7 @@ import {
 const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 const COMPONENT_SPECS_DIR = "specs/editor/components";
 const CREATION_SPECS_DIR = "specs/editor/creation";
+const TOKEN_SPECS_DIR = "specs/editor/tokens";
 const FRAME_CREATION_SPEC = "specs/editor/creation/create-frame.e2e.ts";
 const HELD_FRAME_CAPTURE_SPEC =
   "specs/editor/creation/frame-held-capture.e2e.ts";
@@ -44,7 +45,12 @@ export function e2eSpec(relativePath: string): string {
 }
 
 export type PrimarySuiteName = "editor";
-export type ComposedSuiteName = "full" | "components" | "creation" | "smoke";
+export type ComposedSuiteName =
+  | "full"
+  | "components"
+  | "creation"
+  | "smoke"
+  | "tokens";
 export type SuiteName = PrimarySuiteName | ComposedSuiteName;
 export type SuiteCost = "cheap" | "expensive";
 
@@ -79,15 +85,17 @@ export const COMPOSED_SUITE_NAMES = [
   "components",
   "creation",
   "smoke",
+  "tokens",
 ] as const satisfies readonly ComposedSuiteName[];
 
-/** Stable CLI order follows the public `full -> editor -> components, creation -> smoke` tree. */
+/** Stable CLI order follows the public `full -> editor -> components, creation -> smoke, tokens` tree. */
 export const SUITE_NAMES = [
   "full",
   "editor",
   "components",
   "creation",
   "smoke",
+  "tokens",
 ] as const satisfies readonly SuiteName[];
 
 export const FULL_SUITE_MEMBERS = [
@@ -119,6 +127,14 @@ export const SPEC_PROFILE_DOMAINS = [
   {
     dir: "specs/editor/creation/text",
     automationProfiles: ["web-chromium", "macos-mac2"],
+  },
+  // Token application clicks a chip a few tens of pixels wide and then a menu
+  // item inside it, and samples the canvas afterwards. Both want a profile that
+  // observes the document: the macOS accessibility bridge does not always
+  // report a web control's own geometry.
+  {
+    dir: TOKEN_SPECS_DIR,
+    automationProfiles: WEB_OR_EMBEDDED_PROFILES,
   },
 ] as const satisfies readonly SpecProfileDomain[];
 
@@ -252,6 +268,9 @@ export function resolveSuiteCandidates(name: string): readonly string[] {
     return discovered.filter((spec) =>
       spec.startsWith(`${COMPONENT_SPECS_DIR}/`),
     );
+  }
+  if (name === "tokens") {
+    return discovered.filter((spec) => spec.startsWith(`${TOKEN_SPECS_DIR}/`));
   }
   return discovered.filter((spec) => {
     const primary = primarySuitesForSpec(spec)[0];
@@ -443,12 +462,18 @@ function primarySuitePatterns(
   });
 }
 
-function creationSuitePatterns(
+/**
+ * A composed suite that owns one product-test directory. Every such suite
+ * answers the same three questions the same way, so the third one states the
+ * directory it owns and nothing else.
+ */
+function domainSuitePatterns(
+  dir: string,
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): WdioSuiteSpecs {
   const candidates = discoverSpecs().filter((spec) =>
-    spec.startsWith(`${CREATION_SPECS_DIR}/`),
+    spec.startsWith(`${dir}/`),
   );
   const excludedSpecs = new Set(
     candidates.filter(
@@ -463,35 +488,7 @@ function creationSuitePatterns(
       isSpecProfileEligible(target, automationProfile, spec),
   );
   return buildPrimarySuitePatterns({
-    suiteGlob: e2eSpec(`${CREATION_SPECS_DIR}/${SPEC_GLOB_SUFFIX}`),
-    execution: "resettable",
-    excludedSpecs,
-    isolatedSpecs,
-    resolveSpec: e2eSpec,
-  });
-}
-
-function componentsSuitePatterns(
-  target: Readonly<E2ETarget>,
-  automationProfile: Readonly<AutomationProfile>,
-): WdioSuiteSpecs {
-  const candidates = discoverSpecs().filter((spec) =>
-    spec.startsWith(`${COMPONENT_SPECS_DIR}/`),
-  );
-  const excludedSpecs = new Set(
-    candidates.filter(
-      (spec) =>
-        EXPLICIT_ONLY_SPECS.includes(spec) ||
-        !isSpecProfileEligible(target, automationProfile, spec),
-    ),
-  );
-  const isolatedSpecs = ISOLATED_SPECS.filter(
-    (spec) =>
-      candidates.includes(spec) &&
-      isSpecProfileEligible(target, automationProfile, spec),
-  );
-  return buildPrimarySuitePatterns({
-    suiteGlob: e2eSpec(`${COMPONENT_SPECS_DIR}/${SPEC_GLOB_SUFFIX}`),
+    suiteGlob: e2eSpec(`${dir}/${SPEC_GLOB_SUFFIX}`),
     execution: "resettable",
     excludedSpecs,
     isolatedSpecs,
@@ -508,9 +505,18 @@ export function wdioSuitesForTarget(
   return {
     full: editor,
     editor,
-    components: componentsSuitePatterns(target, automationProfile),
-    creation: creationSuitePatterns(target, automationProfile),
+    components: domainSuitePatterns(
+      COMPONENT_SPECS_DIR,
+      target,
+      automationProfile,
+    ),
+    creation: domainSuitePatterns(
+      CREATION_SPECS_DIR,
+      target,
+      automationProfile,
+    ),
     smoke: [[e2eSpec(FRAME_CREATION_SPEC)]],
+    tokens: domainSuitePatterns(TOKEN_SPECS_DIR, target, automationProfile),
   };
 }
 

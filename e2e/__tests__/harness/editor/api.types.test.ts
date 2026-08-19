@@ -14,7 +14,9 @@ import type {
   WheelOptions,
 } from '../../../harness/core/input/input.ts';
 import type { CanvasHarness } from '../../../harness/editor/canvas.ts';
+import type { ContextMenuHarness } from '../../../harness/editor/contextMenu.ts';
 import type { CreationTool } from '../../../harness/editor/creation.ts';
+import type { DialogHarness } from '../../../harness/editor/dialog.ts';
 import type { EditorHarness } from '../../../harness/editor/editor.ts';
 import type { EditorHandle } from '../../../harness/editor/handles.ts';
 import type { EditorNode } from '../../../harness/editor/node.ts';
@@ -143,9 +145,11 @@ type EditorKeys = AssertTrue<
   Exact<
     keyof EditorHarness,
     | 'canvas'
+    | 'contextMenu'
     | 'node'
     | 'handle'
     | 'property'
+    | 'dialog'
     | 'appearance'
     | 'selectLayerPath'
     | 'renameSelectedLayer'
@@ -164,6 +168,30 @@ type EditorKeys = AssertTrue<
   >
 >;
 type CanvasSurface = AssertTrue<Exact<EditorHarness['canvas'], CanvasHarness>>;
+type ContextMenuSurface = AssertTrue<
+  Exact<EditorHarness['contextMenu'], ContextMenuHarness>
+>;
+type ContextMenuKeys = AssertTrue<
+  Exact<
+    keyof ContextMenuHarness,
+    'openAt' | 'itemLabels' | 'submenuLabels' | 'select' | 'dismiss'
+  >
+>;
+type ContextMenuOpenAt = AssertTrue<
+  Exact<ContextMenuHarness['openAt'], (bounds: Rect) => Promise<void>>
+>;
+type ContextMenuSelect = AssertTrue<
+  Exact<
+    ContextMenuHarness['select'],
+    (path: readonly string[]) => Promise<void>
+  >
+>;
+type ContextMenuSubmenuLabels = AssertTrue<
+  Exact<
+    ContextMenuHarness['submenuLabels'],
+    (trigger: string) => Promise<readonly string[]>
+  >
+>;
 type TextSurface = AssertTrue<Exact<EditorHarness['text'], TextEditorHarness>>;
 type TextKeys = AssertTrue<
   Exact<
@@ -189,6 +217,19 @@ type HandleReturn = AssertTrue<
 >;
 type PropertyReturn = AssertTrue<
   Exact<ReturnType<EditorHarness['property']>, Promise<PropertyControl>>
+>;
+type DialogReturn = AssertTrue<
+  Exact<EditorHarness['dialog'], (title: string) => DialogHarness>
+>;
+type DialogKeys = AssertTrue<
+  Exact<keyof DialogHarness, 'property' | 'waitForOpen' | 'waitForClosed'>
+>;
+/**
+ * A scoped lookup answers with the SAME control the document-scoped one does —
+ * that identity is the point, so a spec reads the same either way.
+ */
+type DialogPropertyReturn = AssertTrue<
+  Exact<DialogHarness['property'], EditorHarness['property']>
 >;
 type AppearanceReturn = AssertTrue<
   Exact<
@@ -305,11 +346,19 @@ const PUBLIC_SURFACE_PROOF: readonly [
   PrepareScenarioAcceptsSelectionTransforms,
   EditorKeys,
   CanvasSurface,
+  ContextMenuSurface,
+  ContextMenuKeys,
+  ContextMenuOpenAt,
+  ContextMenuSelect,
+  ContextMenuSubmenuLabels,
   TextSurface,
   TextKeys,
   NodeReturn,
   HandleReturn,
   PropertyReturn,
+  DialogReturn,
+  DialogKeys,
+  DialogPropertyReturn,
   AppearanceReturn,
   RenameSelectedLayer,
   SelectPage,
@@ -333,9 +382,9 @@ const PUBLIC_SURFACE_PROOF: readonly [
   CanvasPoint,
   CanvasVisual,
   CanvasEvidence,
-] = Array.from({ length: 44 }, () => true) as never;
+] = Array.from({ length: 52 }, () => true) as never;
 
 test('public editor API exposes one exact physical surface and typed actions', () => {
-  assert.equal(PUBLIC_SURFACE_PROOF.length, 44);
+  assert.equal(PUBLIC_SURFACE_PROOF.length, 52);
   assert.equal(PUBLIC_SURFACE_PROOF.every(Boolean), true);
 });

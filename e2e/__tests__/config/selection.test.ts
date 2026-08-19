@@ -118,6 +118,7 @@ test("unknown suites list only current canonical names", () => {
         "components",
         "creation",
         "smoke",
+        "tokens",
       ]);
       return true;
     },
