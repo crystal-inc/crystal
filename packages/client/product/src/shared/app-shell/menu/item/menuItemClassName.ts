@@ -46,7 +46,11 @@ export function menuItemClassName(
   const content = emphasis === 'content';
 
   return cn(
-    'flex w-full items-center gap-2.5 rounded-md text-left font-normal transition-[color,background-color,transform] [&>svg]:size-3.5 [&>svg]:shrink-0',
+    'flex w-full items-center gap-2.5 text-left font-normal transition-[color,background-color,transform] [&>svg]:size-3.5 [&>svg]:shrink-0',
+    // One class only, for the reason given below. The toolbar keeps its own
+    // rounder corner: its rows sit inside a pill-shaped surface, where `md`
+    // would read as a square inside a curve. Every other menu is a flat list.
+    selectionSurface === 'toolbar' ? 'rounded-[10px]' : 'rounded-md',
     // One class only — `cn` is clsx, not tailwind-merge, so emitting both
     // sizes would leave the winner to stylesheet order rather than intent.
     content ? 'text-section-label' : 'text-menu-item',
