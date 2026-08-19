@@ -1,4 +1,5 @@
 use super::state::{with_state, with_state_mut};
+use render_core::renderer_build_id as compiled_renderer_build_id;
 
 static mut TEXT_CARET_BUF: [f32; 3] = [0.0; 3];
 static mut TEXT_SELECTION_BUF: Vec<u8> = Vec::new();
@@ -7,18 +8,14 @@ static mut TEXT_EXTENTS_BUF: [f32; 2] = [0.0; 2];
 static mut SAMPLE_PIXELS_BUF: Vec<u8> = Vec::new();
 static mut NODE_EXPORT_GEOMETRY_BUF: [i32; 4] = [0; 4];
 
-// `wasm_api` is declared by `main.rs`, so this module compiles into the BINARY crate and
-// `crate::` is that bin root — not `lib.rs`. The build id lives in the library, and it must
-// stay fully qualified rather than imported: an unqualified `renderer_build_id()` would
-// resolve to the extern shim right below and recurse forever.
 #[no_mangle]
 pub extern "C" fn renderer_build_id() -> *const u8 {
-    render_core::renderer_build_id().as_ptr()
+    compiled_renderer_build_id().as_ptr()
 }
 
 #[no_mangle]
 pub extern "C" fn renderer_build_id_len() -> usize {
-    render_core::renderer_build_id().len()
+    compiled_renderer_build_id().len()
 }
 
 #[no_mangle]

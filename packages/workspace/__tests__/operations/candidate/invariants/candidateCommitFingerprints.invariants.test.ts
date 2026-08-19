@@ -1,4 +1,4 @@
-import { createNode } from "@repo/engine/nodes";
+import { createTestNode as createNode } from "@repo/engine/testing";
 import { hashCanonicalJsonValue } from "@repo/shared";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";

@@ -26,6 +26,7 @@
     "@repo/ai": "workspace:*",
     "@repo/api-contracts": "workspace:*",
     "@repo/engine": "workspace:*",
+    "@repo/ai-mcp": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/render-core": "workspace:*",
     "@repo/renderer": "workspace:*",

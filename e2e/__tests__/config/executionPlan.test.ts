@@ -166,11 +166,16 @@ test("overlapping full selection is assigned exactly once", () => {
 
   assert.deepEqual(assigned.toSorted(), candidates);
   assert.equal(new Set(assigned).size, candidates.length);
-  const embeddedComponentSpec =
-    "specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts";
+  // The component domain is owned by Mac2, and individual specs opt out of it
+  // one at a time — so the exception is a SET, and adding another member must
+  // not need this assertion rewritten a third time.
+  const embeddedComponentSpecs = new Set([
+    "specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts",
+    "specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts",
+  ]);
   const embedded = candidates.filter(
     (spec) =>
-      spec === embeddedComponentSpec ||
+      embeddedComponentSpecs.has(spec) ||
       (!spec.startsWith("specs/editor/creation/text/") &&
         !spec.startsWith("specs/editor/components/")),
   );
@@ -178,7 +183,7 @@ test("overlapping full selection is assigned exactly once", () => {
     (spec) =>
       spec.startsWith("specs/editor/creation/text/") ||
       (spec.startsWith("specs/editor/components/") &&
-        spec !== embeddedComponentSpec),
+        !embeddedComponentSpecs.has(spec)),
   );
   assert.deepEqual(
     partition(plan, MACOS_EMBEDDED_PROFILE.id).specs,

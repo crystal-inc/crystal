@@ -1,7 +1,9 @@
 import { fc, it } from '@fast-check/vitest';
 import { expect } from 'vitest';
-import { createNode } from '../../../src/nodes';
-import { createStandaloneSceneGraph } from '../../../src/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '../../../src/testing';
 import {
   collectNativeSceneSelectedNodeIds,
   decodeNativeSceneSnapshot,
@@ -29,10 +31,10 @@ const forestArb = fc
 function addNode(
   graph: ReturnType<typeof createStandaloneSceneGraph>,
   id: string,
-  init?: Parameters<typeof createNode>[1],
+  init?: Parameters<typeof createTestNode>[1],
   parentId: string | null = null,
 ): void {
-  const value = createNode('frame', init);
+  const value = createTestNode('frame', init);
   value.id = id;
   value.name = id;
   graph.addNode(value, parentId);

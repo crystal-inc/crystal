@@ -62,7 +62,13 @@ src/
 │   ├── keys.ts                — Y.Map key constants (sys:*, transform:*, fills, …)
 │   ├── componentHelpers.ts    — resolveChildrenIds, deepCloneSubtree, …
 │   ├── hierarchy.ts           — findFrameAtPoint, findDropTargetContainer, resolveDropPoint
-│   └── traversal.ts           — hitTest
+│   ├── shapeHit.ts            — nodeHitContour: THE contour a node draws, or null;
+│   │                              nodeShapeDistance: how far a world point is from
+│   │                              the shape a node DRAWS, not from its box;
+│   │                              nodeBoxDistance / onNodeOutlineBand: the box rule
+│   │                              and a slice's band, in the node's OWN space;
+│   │                              distanceToPlacedBox: the bare measurement under both
+│   └── traversal.ts           — hitTest, nodeHitDistance, EffectiveNodeBox
 ├── variables/             — VariableStore + types + resolver + serialization
 │   ├── VariableStore.ts       — CRDT-backed variable store
 │   ├── keys.ts, shadow.ts     — Yjs key constants + POJO rebuild
@@ -109,6 +115,9 @@ src/
 │                                     (canonicalization / hashing: `canonicalJsonStringify` +
 │                                      `hashCanonicalJsonValue` from `@repo/shared`)
 ├── geometry/, layout/, paths/, snapping/
+│   └── cornerKernel.ts    — the ONE rounded / smoothed corner construction,
+│                            at any interior angle, shared by rectangles and
+│                            radial shapes (see "The corner kernel" below)
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
 ├── testing.ts             — createTestNode, createStandaloneSceneGraph, createStandaloneVariableStore
 └── index.ts               — barrel (re-exports the subpath exports)
@@ -172,14 +181,18 @@ hasComponent(node, 'instance'); // read-only instance of a component
 Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNode`, `TextNode`, `LineNode`, `ArrowNode`, `ImageNode`, `PathNode`, `SliceNode`, `SectionNode`. The `SceneNode` union covers all of them.
 
 Factory: `createNode(type, init, options?)` returns a `BaseNode` with
-definition-owned defaults. `init` is required and must contain a complete
-`transform` (`x`, `y`, `width`, `height`, and `rotation`; all finite, with
-non-negative dimensions). `appearance` accepts a partial merged with its
-defaults; all other supplied components are full replacements. Production and
-geometry-sensitive test callers establish geometry at their own boundary.
+definition-owned defaults. `init.transform` is an OPTIONAL partial merged over a
+neutral `0, 0, 100 × 100, rotation 0`, so a caller supplies only the fields it
+actually knows. Only OWN ENUMERABLE fields count as overrides — an inherited or
+non-enumerable value is ignored rather than silently adopted from a prototype.
+Whatever the merge produces is then validated as a complete transform: a
+non-finite value, or a negative `width`/`height`, throws. `appearance` accepts a
+partial merged with its defaults; all other supplied components are full
+replacements. Production and geometry-sensitive callers still establish their own
+geometry — the default is a floor that keeps the node valid, not a placement.
 Tests whose geometry is irrelevant may instead import `createTestNode` from
-`@repo/engine/testing`; it supplies a neutral 100×100 transform and must not be
-used by production code. `createImageNode(src, naturalW, naturalH, x, y,
+`@repo/engine/testing`; it supplies the same neutral 100×100 transform and must
+not be used by production code. `createImageNode(src, naturalW, naturalH, x, y,
 maxSize)` handles async image creation.
 
 `CornerRadius` is the engine-domain alias for `CornerValue<number>`. Structural
@@ -373,7 +386,7 @@ the remaining static behavior groups:
 | `parenting`       | `rootOnly`                                     | Must live at the document root (slice).                                                                                                                                                                                                                                                                                                                       |
 | `parenting`       | `allowedParentTypes`                           | `NodeType[] \| null` — child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']` — sections may only be nested inside other sections or at root.                                                                                                                          |
 | `parenting`       | `scalesDescendants`                            | When this container resizes, do descendants scale? Frame: true. Section: false.                                                                                                                                                                                                                                                                               |
-| `parenting`       | `absorbsSiblingsOnPlace`                       | On any placement — creation (draw, paste, duplicate, programmatic insert) or move (canvas drag-end, layer-panel reparent) — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions (a section dropped onto a larger rectangle leaves the rectangle alone). Section: true. |
+| `parenting`       | `absorbsSiblingsOnPlace`                       | On placement paths that request post-place absorption — paste, duplicate, programmatic insert, canvas drag-end, and layer-panel reparent — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions. Direct click creation never requests absorption; direct drag creation uses `creation.interaction.drag.captureContainedSiblings` instead. Section: true. |
 | `parenting`       | `unwrappable`                                  | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true.                                                                                                                                                                                                  |
 | `geometry`        | `primitive`                                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'radial' \| 'none'` — drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                               |
 | `autoLayout`      | `participates`                                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                            |
@@ -389,7 +402,13 @@ the remaining static behavior groups:
 centered click box whose size policy is either `responsive-max` (capped at
 100×100, or 500×500 for section) or `creation-properties` (Frame's canonical
 session-sticky width/height); dragging always uses pointer bounds independently
-of the click policy. `linear-segment` uses a centered horizontal 100×1 click
+of the click policy. Frame and section set
+`drag.captureContainedSiblings: true`: freeform drag creation stays transparent
+while held, then freezes and applies the legal contained-sibling plan at
+settlement. The activation is disabled inside auto-layout, where normal flow
+insertion and fill rendering remain authoritative. Click creation is always a
+discrete placement and neither captures nor runs post-place absorption.
+`linear-segment` uses a centered horizontal 100×1 click
 segment and endpoint geometry for dragging. `text-box` uses content-driven,
 auto-both click layout and fixed bounds drag layout. `asset-placement` delegates
 geometry to the placed asset. `null` disables direct creation.
@@ -418,7 +437,10 @@ slice: defineNodeTypeWithoutCreationProperties(
 
 section: defineNodeTypeWithoutCreationProperties(
   SECTION_DEFAULTS,
-  viewportBoxCreation({ width: 500, height: 500 }),
+  viewportBoxCreation({
+    maxSize: { width: 500, height: 500 },
+    captureContainedSiblings: true,
+  }),
   {
     accessibility: { role: 'group' },
     parenting: {
@@ -544,17 +566,131 @@ getNodeStrokeOutset(node); // max world-units strokes extend outside transform b
 //   inside→0, center→width/2, outside→width
 getEffectPadding(node); // max world-units visible effects extend outside box
 //   per effect: radius + spread + max(|offset.x|, |offset.y|)
-getNodeVisualBounds(graph, id); // world bounds expanded by stroke outset; use for hit-test / selection
+getNodeVisualBounds(graph, id); // world bounds expanded by stroke outset; selection
+//   and spatial index. NOT the hit region — `nodeShapeDistance` answers that.
+distanceToBounds(bounds, point); // STRAIGHT-LINE distance to a box, 0 inside it
 getNodeWorldCorners(graph, id); // committed local corners mapped by the full world affine
 getNodeRotatedVisualBounds(graph, id); // full-affine world AABB + stroke outset + effect padding
 computeCombinedBounds(graph, ids); // AABB of a selection
 
 overlapsFrame(item, frame, threshold); // drop-target helper
+transformBoxesCoincide(childBox, parentBox); // the two are the SAME rectangle
 ```
+
+`contourVerticesFromAffine(subPaths, localToWorld)` carries a contour out of a
+node's own space into the world: anchors mapped through the complete affine and
+bezier handles resolved from OFFSETS into ABSOLUTE endpoints, with the ring
+boundaries kept (`startsSubPath`) so a compound shape's hole does not get joined
+to its outer ring. Nothing is flattened — an affine maps a cubic to a cubic, and
+the consumer that draws it knows the zoom it is drawing at. `pathEditVerticesFromAffine`
+is the same walk for the path-edit overlay, which ignores the ring boundaries.
 
 `WorldTransformCache` memoizes world transforms per graph version — reset by the renderer between frames.
 
+`transformBoxesCoincide(child, parent)` takes two placed boxes — a
+`TransformBox` is a `width × height` plus the complete `worldAffine` that carries
+it — and answers whether they are the SAME rectangle: the same size, the same
+turn, the same place. Not "mostly", and not "covers": a box one unit short does
+not coincide, and neither does one that is larger, offset, turned, sheared or
+mirrored. A larger box that merely CONTAINS the other is refused too, because
+containing is not being.
+
+The question is asked in the parent's LOCAL space, where the parent is the plain
+rectangle `[0, width] × [0, height]`: the child's four corners are mapped there
+and compared, in order, against the parent's own. Working in the parent's frame
+is what makes a shared ancestor transform drop out — two boxes carried together
+stay coincident wherever they are carried — and comparing corners IN ORDER is
+what refuses a mirror, which lands on the same four points with two exchanged.
+
+Corners match within a half-unit slack. That absorbs the matrix inversion's last
+few ulps, but it is there mostly for AUTHORING NOISE: an import rounded to
+hundredths, an auto-layout size that resolved to a fraction, a rectangle drawn
+onto 199.98. Those are the same rectangle to anyone looking at them.
+
+It is STRUCTURAL: translation, ancestor transforms, rotation, skew and flip
+count; opacity, contour, clipping, stroke and effects do not. Anything
+unmeasurable — a degenerate or non-finite box, an affine that cannot be
+inverted — fails closed at `false`.
+
+It takes boxes rather than node ids because its callers compare things that
+reach geometry by different routes: a concrete node through `nodeWorldAffine`,
+and a logical layer rendered by an instance through its resolved
+`worldAffine` — only one of which has an id in the graph.
+
+Do not confuse it with its neighbour `overlapsFrame(item, frame, threshold)`,
+which answers a DROP-TARGET question from axis-aligned bounds and a ratio.
+
 `getNodeWorldCorners` maps all four committed local corners directly through `nodeWorldAffine`, preserving the complete ancestor composition, including the axis magnitudes introduced by nested skews. `getNodeRotatedVisualBounds` takes the AABB of those corners and inflates it uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`, so committed bounds remain exact under the full affine. `getWorldTransform` and the renderer's compatibility `EffectiveWorldTransform` expose only position, rotation, and skew; secondary chrome that rebuilds geometry from that projection can still omit composed axis scale and should use the committed or effective world-corner APIs when exact geometry matters.
+
+### The corner kernel (`@repo/engine/geometry`)
+
+`cornerKernel.ts` is the ONE construction of a rounded or smoothed corner in the
+MODEL. A rectangle and a polygon dragged to the same corner smoothing get the
+same corner out of it, because there is nowhere else in the model for either of
+them to get one — the rectangle places its points at the box corners, the radial
+shape places them on an ellipse, and both then hand their ring to this.
+
+```ts
+roundedCornerVertices({ previous, corner, next, radius, smoothing, budget });
+roundContourCorners(points, radii, smoothing); // the whole closed ring
+cornerSetbackDemand(previous, corner, next, radius); // what a corner wants
+contourCornerRadii(points, radii); // the radius each corner actually gets
+```
+
+A corner is two edges meeting at an interior angle `α`, turning by `θ = π − α`.
+Rounding lays a circle of radius `r` tangent to both edges, which puts each
+contact point a setback of `r / tan(α/2)` back along its edge and gives the arc
+between them a sweep of exactly `θ`. Smoothing spends part of that sweep on a
+pair of zero-curvature transitions instead — `arcMeasure = θ · (1 − smoothing)`,
+the remainder split evenly into a tilt at each end, with the corner reaching
+`1 + smoothing` setbacks along each edge to make room. At `smoothing = 0` the
+corner IS the tangent arc and emits two anchors; partial smoothing emits four
+(onset, the arc's two ends, outset); full smoothing emits three, the arc having
+closed to a single apex.
+
+The construction is stated in terms of `α` throughout, so a hexagon's 120°
+corner and a star's spike are the same corner as a rectangle's, drawn at their
+own angles. It replaces a right-angle-only squircle on one side and, on the
+other, a cruder radial approximation that drew the plain arc with its Bézier
+handles LENGTHENED by `1 + smoothing`; that approximation is gone.
+
+**Radii clamp to the corner's budget.** A corner may consume at most its own
+share of each edge it sits on, and the two corners of an edge split it in
+proportion to what they ask for. A radius past that share is genuinely reduced
+to it, so neighbouring corners meet at most exactly and no corner is ever drawn
+past the edge it sits on — a heavily rounded rectangle becomes a clean capsule.
+Whatever budget the arc leaves over is what the smoothing can afford, so a
+corner already at its limit draws a plain arc however far the slider is pushed.
+
+Degenerate corners — a zero-length edge, collinear neighbours, a collapsed
+spike, no radius, no budget — stay sharp rather than producing invalid geometry.
+
+The kernel is pure, total and deterministic, with no engine state and no scene
+lookups, so it can be transcribed rather than reinterpreted. Its Rust twin lives
+in `render-core`'s `render/geometry/corner_kernel.rs` — one module serving both
+the rectangle and the radial shapes there, as here — and the two are pinned
+against each other by the shared corpora in
+`__tests__/geometry/radialShapeParity.test.ts` and
+`__tests__/geometry/boxGeometryParity.test.ts`. `contourCornerRadii` is
+published for the renderer's sake: a rectangle painted as a Skia `RRect` carries
+per-corner radii rather than a contour, and they have to be the radii this ring
+would round with. It is the RADIUS rather than the budget deliberately — a
+consumer handed the budget would have to restate the reduction to get from one
+to the other, which is exactly the second statement of the rule this kernel
+exists to prevent.
+
+**What the pixels do with it.** A rectangle WITHOUT smoothing is painted as that
+`RRect` — the true circular arc this kernel emits as a cubic. The two differ by
+at most `2.7e-4 · r`, a known property of the approximation and about a
+hundredth of a pixel at any radius a designer types; the box corpus measures
+that gap against a stated bound rather than assuming it. With smoothing, and for
+every polygon and star, the renderer paints this contour verbatim.
+
+**One neighbour it is not.** `borderGeometry.ts` builds a rectangle's per-side
+STROKE ring from elliptical corner radii and signed insets. Different job, no
+smoothing in it — and it clamps each radius to half the working rect rather than
+to a proportional share, so a rect's stroke ring and its own contour part
+company at radii past half an edge.
 
 ### SpatialIndex (`@repo/engine/geometry`)
 
@@ -820,13 +956,108 @@ than a measurement.
 
 ## Traversal (`@repo/engine/scene`)
 
+A hit is answered by the SHAPE, not by the box around it.
+`nodeShapeDistance(node, worldAffine, worldPoint, maxDistance?)` in
+`scene/shapeHit.ts` is the one place that answers it, and both the concrete
+graph (`hitTest`) and the logical layers inside a component instance (the
+renderer's `hitTestInstanceTree`) go through it, so "where is this element?" has
+one answer wherever it is asked.
+
+It answers with a DISTANCE — `0` on the shape — rather than a yes or no, because
+pointing is forgiven a little (see the allowance below) and because the same
+number ORDERS two elements a pointer sits between, so the nearer one can win.
+Both questions are the one measurement, taken once.
+
+The region a node claims is its contour's INTERIOR under its fill rule, plus the
+band its visible strokes paint OUTSIDE that contour:
+
+- the contour comes from `nodeToSubPaths` and nowhere else, so corner radii,
+  smoothing, a star's arms, an ellipse and an authored path are all the same
+  question;
+- it is tested through the node's full world affine, so rotation, skew and
+  mirroring are exact rather than approximated by an axis-aligned box;
+- a compound path's inner ring is a HOLE and a click passes through it — under
+  `evenodd` whichever way it is wound, under `nonzero` when it is wound back;
+- an open subpath is CLOSED for the interior test (it is filled as if it were)
+  but its implied closing edge carries no stroke, because none is drawn there;
+- PAINT IS NOT CONSULTED. A rectangle with no fill, or a fully transparent one,
+  is exactly as clickable as an opaque one;
+- EFFECTS ARE NOT PART OF IT. `getNodeStrokeOutset` widens the region;
+  `getEffectPadding` deliberately does not, so a shadow or a blur never makes an
+  element bigger to point at;
+- a PER-SIDE stroke keeps its asymmetric reach. The stroke is credited as one
+  distance, because a contour has no named sides — a star's arm is not a "top" —
+  so the credit is the widest side's, and the answer is then FLOORED by the
+  distance to the contour's box widened per side, in the node's own local space
+  where "top" still means something. A 20-unit top-only border is therefore
+  grabbable 20 units above the shape and nowhere else. Both terms are lower
+  bounds, so their maximum is exact where the contour fills its own box — a
+  rectangle, the only shape the product gives a per-side border — and generous
+  where it does not.
+
+`nodeHitContour(node)` is the gate underneath: THE contour a node draws, in its
+own local space, or `null` where it draws none and the BOX rule takes over —
+TEXT selects from anywhere in its box including the gaps between
+letters, a GROUP is reached through its children, a SLICE keeps its outline-only
+rule, and an INSTANCE is answered by the layers resolved inside it rather than
+by its own frame. `nodeShapeDistance` measures through it, and the renderer's
+hover outline DRAWS what it returns, so the shape a click lands on and the shape
+the outline traces are one shape rather than two lists of types kept in step.
+
+Where there is no contour the BOX takes over, and it is the box the node is
+DRAWN in: `nodeBoxDistance(node, worldAffine, worldPoint)` measures in the node's
+own space, so rotation, skew, mirroring and every ancestor's contribution are
+carried, and `onNodeOutlineBand` puts a slice's band along that same turned
+outline. An axis-aligned world rectangle cannot state either — it can report a
+size and a projected origin and nothing else, which is why both take an affine
+rather than a `Bounds`. A 200 × 40 block turned 45° is drawn as a diamond twice
+as tall as the upright rectangle its origin and size describe, and shares only a
+sliver with it. The renderer's `hitTestInstanceTree` reads the same two
+functions, so a layer inside an instance is measured exactly as the same layer
+outside one.
+
+### The allowance
+
+Exact geometry alone makes thin and pointy things hard to grab, so a pointer is
+forgiven a short reach — `hitTest`'s `grabTolerance`, in world units. It is a
+DISTANCE to the shape, uniform around every kind of node, which is what makes it
+one rule rather than a rule per type:
+
+- it follows a TURNED element round its own drawn edges, instead of ringing the
+  box the element would occupy unturned;
+- it is a straight line, so a corner is ROUNDED. Off a corner by the allowance
+  on each axis is farther than the allowance away, and is refused — a box
+  dilation would have granted half again as much diagonally;
+- a shape with no area gets it too. A hairline path and the tip of a star are
+  grabbable from the same short reach as the edge of a rectangle;
+- it reaches the edge a FILL implies but no stroke draws, because the region
+  ends there even though nothing is painted on it;
+- a SLICE is the exception, and deliberately: its band is its own
+  `sliceOutlineTolerance` and no grab allowance widens it, in either direction.
+
+`nodeHitDistance(graph, id, worldPoint, sliceOutlineTolerance?, fullHitIds?,
+maxDistance?, effectiveBox?)` is that measurement for a node IN A GRAPH — the
+smallest `grabTolerance` at which `hitTest` would take the point for it, and
+`Infinity` when no tolerance ever will. `hitTest` is exactly that number
+compared against the tolerance in force, so a caller that must order candidates
+by nearness (the renderer's `hitTestGrab`) asks the same question and cannot
+drift from the answer the traversal will give.
+
 ```ts
-hitTest(graph, worldPoint, getWorldBounds, sliceOutlineTolerance?, fullHitIds?, candidateIds?)
-  // depth-first; respects isInertContainer. When candidateIds is supplied, the
-  // per-node bounds-containment work is skipped for non-candidates (sub-linear
-  // hit-test — feed the spatial index's hit at the point). Recursion is UNCHANGED:
-  // children of a non-candidate frame are still visited (a child can lie outside
-  // its parent's AABB). Behavior is identical when omitted.
+hitTest(graph, worldPoint, sliceOutlineTolerance?, fullHitIds?, candidateIds?, grabTolerance?, effectiveBox?)
+  // depth-first; respects isInertContainer. When candidateIds is supplied, ALL
+  // per-node work — the affine walk AND the contour solve — is skipped for
+  // non-candidates (sub-linear hit-test — feed the spatial index's hit at the
+  // point). Recursion is UNCHANGED: children of a non-candidate frame are still
+  // visited (a child can lie outside its parent's AABB).
+  //
+  // `effectiveBox` is asked, per node, for the box that node is DRAWN in when
+  // its own transform does not say — an INSTANCE, whose box follows the
+  // component it renders. `null` (or no callback) means the node's own size and
+  // placement are the truth, which is every node but an instance.
+nodeHitDistance(graph, id, worldPoint, sliceOutlineTolerance?, fullHitIds?, maxDistance?, effectiveBox?)
+  // the smallest grabTolerance at which hitTest would take the point for this
+  // node; 0 when the pointer is on it, Infinity when no tolerance ever will.
 findFrameAtPoint(graph, worldX, worldY)
 findDropTargetContainer(graph, bounds, excludeIds, threshold)  // any acceptsChildren node (frame or section)
 resolveComponentHitTarget(graph, nodeId)      // bubble up hits to the nearest variant
@@ -877,8 +1108,9 @@ unwrapContainer(graph, id)  // → string[] | null
 // — no-ops on empty sections.
 absorbOverlappingNodes(graph, sectionId)
 
-// Called after any placement — creation, paste, duplicate, move (drag-end,
-// layer reparent), programmatic insertNode. If the placed node has
+// Called by placement paths that opt into post-place absorption — paste,
+// duplicate, move (drag-end / layer reparent), and programmatic insertNode.
+// Direct creation owns its separate click-vs-drag contract. If the placed node has
 // absorbsSiblingsOnPlace === true (currently: section), calls
 // absorbOverlappingNodes automatically. No-op for all other node types.
 maybeAbsorbAfterPlace(graph, nodeId)
@@ -900,6 +1132,32 @@ Auto-layout on a frame: stacked direction, padding, gap, alignment. `resolveAuto
 ## Paths (`@repo/engine/paths`)
 
 Bezier paths with boolean operations (union, difference, intersect, exclude), curve smoothing, and conversions between point arrays and SVG-like representations. Used by pen/pencil tools and any shape whose geometry needs direct bezier editing.
+
+`distanceToSubPaths(subPaths, point, fillRule, outset?, maxDistance?)` in
+`hitGeometry.ts` is the point-against-contour primitive `nodeShapeDistance` is
+built on — pure subpath maths, no node and no graph. It returns how far the
+point is from the region the contour paints, `0` when it is on it. The interior
+is SOLVED rather than sampled: each cubic is split at its y-extrema and the
+resulting monotone pieces are bisected, so the boundary is resolved to
+floating-point precision and no chord cuts a corner. Only the distance OUTSIDE
+the outline flattens, to a tolerance of a hundredth of the stroke a segment
+carries or — where there is no stroke to scale by — a ten-thousandth of the
+curve's own bend, so the error stays a fixed small fraction of the thing being
+measured rather than a fixed distance on the canvas. The relative floor also
+bounds the subdivision at 87 pieces whatever the curve, so no authored path can
+spend unbounded time inside a pointer move.
+
+**`maxDistance` decides the ANSWER, never how the answer is reached.** Anything
+farther comes back as `Infinity`, and that is all it does: it does not set the
+flattening tolerance, it does not seed the bound that skips a segment by its own
+box, and it does not decide whether to look at all. That restraint is
+load-bearing rather than tidy. The grab resolver measures a node and then probes
+at exactly the number it got back, so the second measurement has to BE the
+first, bit for bit — and every shortcut that once keyed on the ceiling produced
+the same bug in a different disguise: a shape the pointer was demonstrably near,
+measured at some distance, then refused at exactly that distance. The rule is
+pinned over the whole plane by
+`__tests__/scene/invariants/hit-distance.invariants.test.ts`.
 
 ## Snapping (`@repo/engine/snapping`)
 

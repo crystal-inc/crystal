@@ -682,9 +682,9 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
         kind: 'resource-limit',
         limit: 'scene',
         detail: 'render-core PDF scene walk exceeded its export limit',
-        // The transport carries render-core's report through verbatim, and a
-        // zero-length frame body decodes to the empty string rather than being
-        // dropped — `NativeExportTransport`'s own tests pin that shape.
+        // A terminal status carries the degradation report alongside it, and a
+        // frame that produced no bytes has an empty one — the report travels
+        // WITH the export it describes, including when the export failed.
         reportJson: '',
       },
     ],

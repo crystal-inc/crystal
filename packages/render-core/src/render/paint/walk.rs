@@ -683,8 +683,8 @@ pub(super) fn paint_subtree(
     // (`traits/ClipRegion.ts:25` is `rect(0,0,w,h)` — radii ignored), AND adds
     // squircle clipping that `clip_rrect` could never express (it has no
     // cornerSmoothing channel). The silhouette reads the gesture-effective
-    // `eff` (live size during a resize) and already applies the per-edge
-    // corner clamp. For a radius-0 frame `silhouette` returns a plain rect path
+    // `eff` (live size during a resize) and already applies the shared
+    // corner budget. For a radius-0 frame `silhouette` returns a plain rect path
     // — `clip_path` over a rect path is equivalent to `clip_rect`, so radius-0
     // clipping (the tile_paint golden's frame) stays binary-identical. AA on
     // the clip remains anti-aliased.

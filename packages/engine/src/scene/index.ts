@@ -63,7 +63,20 @@ export {
 export { deepClone } from '../utils/clone';
 export { shallowEqual } from '../utils/equality';
 export { getOrCreateSet } from '../utils/collection';
-export { hitTest } from './traversal';
+export {
+  hitTest,
+  nodeHitDistance,
+  type EffectiveNodeBox,
+} from './traversal';
+export {
+  distanceToPlacedBox,
+  nodeBoxDistance,
+  nodeHitContour,
+  nodeShapeDistance,
+  onNodeOutlineBand,
+  type LocalBox,
+  type NodeHitContour,
+} from './shapeHit';
 export { getVisibleContentBounds } from './contentBounds';
 export { findClickTarget } from './findClickTarget';
 export {

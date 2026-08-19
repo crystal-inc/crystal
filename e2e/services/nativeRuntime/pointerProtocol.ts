@@ -263,7 +263,10 @@ function nativeTick(value: unknown, path: string): NativePointerTick {
   };
 }
 
-function validatePointerTransitions(ticks: readonly NativePointerTick[]): void {
+function validatePointerTransitions(
+  ticks: readonly NativePointerTick[],
+  requireReleased: boolean,
+): void {
   const pressedButtons = new Set<NativePointerButton>();
   const pressedModifiers = new Set<NativePointerModifier>();
   let pointerActionCount = 0;
@@ -313,18 +316,21 @@ function validatePointerTransitions(ticks: readonly NativePointerTick[]): void {
   if (pointerActionCount === 0) {
     fail("request.ticks", "expected at least one pointer action");
   }
-  const heldButton = pressedButtons.values().next().value;
-  if (heldButton !== undefined) {
-    fail("request.ticks", `${heldButton} remains pressed at program end`);
-  }
-  const heldModifier = pressedModifiers.values().next().value;
-  if (heldModifier !== undefined) {
-    fail("request.ticks", `${heldModifier} remains pressed at program end`);
+  if (requireReleased) {
+    const heldButton = pressedButtons.values().next().value;
+    if (heldButton !== undefined) {
+      fail("request.ticks", `${heldButton} remains pressed at program end`);
+    }
+    const heldModifier = pressedModifiers.values().next().value;
+    if (heldModifier !== undefined) {
+      fail("request.ticks", `${heldModifier} remains pressed at program end`);
+    }
   }
 }
 
-export function parseNativePointerProgramRequest(
+function parsePointerProgramRequest(
   value: unknown,
+  requireReleased: boolean,
 ): NativePointerProgramRequest {
   const candidate = record(value, "request");
   exactKeys(candidate, "request", [
@@ -348,13 +354,25 @@ export function parseNativePointerProgramRequest(
   const ticks = candidate.ticks.map((tick, tickIndex) =>
     nativeTick(tick, `request.ticks[${tickIndex}]`),
   );
-  validatePointerTransitions(ticks);
+  validatePointerTransitions(ticks, requireReleased);
   return {
     protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
     coordinateSpace: parsedCoordinateSpace,
     programId,
     ticks,
   };
+}
+
+export function parseNativePointerProgramRequest(
+  value: unknown,
+): NativePointerProgramRequest {
+  return parsePointerProgramRequest(value, true);
+}
+
+export function parseNativeHeldPointerProgramRequest(
+  value: unknown,
+): NativePointerProgramRequest {
+  return parsePointerProgramRequest(value, false);
 }
 
 export function parseNativePointerCapabilities(

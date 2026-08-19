@@ -5,6 +5,7 @@ import {
   type SelectionCapabilityVisibility,
 } from '@repo/engine/nodes';
 import { nodeSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
+import type { GestureKind } from '../core/PresenceProvider';
 import {
   ALL_HANDLES_MASK,
   handleMaskForNode,
@@ -33,6 +34,80 @@ export interface SelectionAffordances {
 export type SelectionVisibility = Partial<
   Readonly<Record<SelectionControl, boolean>>
 >;
+
+/**
+ * Drag creation is default-deny: adding a new selection control makes this
+ * exhaustive record fail type checking until its creation visibility is chosen.
+ */
+export const CREATION_SELECTION_VISIBILITY = {
+  outline: true,
+  resize: true,
+  rotation: false,
+  cornerRadius: false,
+  sizeBadge: true,
+} as const satisfies Readonly<Record<SelectionControl, boolean>>;
+
+/**
+ * A move shows none of it. Every control here describes the element being
+ * carried — where its edges are, how big it is, what could be grabbed on it —
+ * and all of that is under the pointer where the user can already see it. What
+ * says where the element is GOING is not a selection control and is not
+ * governed by this record: the snap guides, the measurements between elements
+ * and the drop-target highlight all stay.
+ *
+ * A resize or a rotate deliberately has no profile of its own. Those gestures
+ * are performed BY one of these controls, and a handle that vanished under the
+ * cursor holding it would be worse than the clutter it removed.
+ */
+export const MOVE_SELECTION_VISIBILITY = {
+  outline: false,
+  resize: false,
+  rotation: false,
+  cornerRadius: false,
+  sizeBadge: false,
+} as const satisfies Readonly<Record<SelectionControl, boolean>>;
+
+/**
+ * Which profile each gesture selects, stated once and exhaustively.
+ *
+ * The two profiles above are exhaustive over `SelectionControl`, so a new
+ * CONTROL cannot be added without deciding what each gesture does with it. This
+ * is the dual: exhaustive over `GestureKind`, so a new GESTURE cannot be added
+ * without deciding which controls it shows. `undefined` is the answer for the
+ * gestures that change nothing — and it is now a stated answer rather than a
+ * fall-through nobody chose.
+ */
+export const SELECTION_VISIBILITY_BY_GESTURE = {
+  drag: MOVE_SELECTION_VISIBILITY,
+  creation: CREATION_SELECTION_VISIBILITY,
+  resize: undefined,
+  rotate: undefined,
+  scale: undefined,
+  'local-transform': undefined,
+  'corner-radius': undefined,
+} as const satisfies Readonly<
+  Record<GestureKind, SelectionVisibility | undefined>
+>;
+
+/**
+ * Does a gesture profile draw the selection frame at all?
+ *
+ * Whole-selection rather than per-scope, and that is why it is a function of
+ * the profile alone: a node's own capabilities never speak about the outline
+ * (`selectionVisibilityFromCapabilities` maps only `resize` and `rotation`), so
+ * the profile is its only source and every scope of one selection shares it.
+ *
+ * `resolveSelectionAffordances` answers its `outline` field from here, and the
+ * selection collector reads it directly for the multi-member light outlines
+ * that never reach an affordance record — one statement of the rule, so the
+ * frame drawn round the whole selection and the frames drawn round its members
+ * cannot disagree about whether they are drawn.
+ */
+export function selectionOutlineVisible(
+  visibility: SelectionVisibility = {},
+): boolean {
+  return visibility.outline !== false;
+}
 
 export interface ResolveSelectionAffordancesInput {
   readonly targets: readonly EditTargetContext[];
@@ -104,7 +179,7 @@ export function resolveSelectionAffordances({
       ? handleMaskForNode(targets[0]!.node)
       : ALL_HANDLES_MASK;
   return {
-    outline: { enabled: true, visible: visibility.outline !== false },
+    outline: { enabled: true, visible: selectionOutlineVisible(visibility) },
     resize: { ...resize, handleMask },
     rotation: propertyControl(
       SELECTION_CONTROL_PROPERTIES.rotation,

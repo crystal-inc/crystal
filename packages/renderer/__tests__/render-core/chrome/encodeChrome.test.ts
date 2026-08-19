@@ -15,7 +15,9 @@ import {
   CHROME_HEADER_FLAGS,
   CHROME_HEADER_OFFSETS,
   CHROME_HEADER_SIZE,
-  CHROME_HOVER_RECT_SIZE,
+  CHROME_HOVER_VERTEX_FLAGS,
+  CHROME_HOVER_VERTEX_OFFSETS,
+  CHROME_HOVER_VERTEX_RECORD_SIZE,
   CHROME_LABEL_FLAGS,
   CHROME_LABEL_OFFSETS,
   CHROME_LABEL_RECORD_SIZE,
@@ -35,7 +37,6 @@ import {
   CHROME_REMOTE_SELECTION_RECORD_SIZE,
   CHROME_SELECTION_FLAGS,
   CHROME_SELECTION_OFFSETS,
-  CHROME_HOVER_OFFSETS,
   CHROME_SELECTION_RECORD_SIZE,
   CHROME_SNAP_LINE_OFFSETS,
   CHROME_SNAP_LINE_RECORD_SIZE,
@@ -60,13 +61,45 @@ function fullState(): FlatChromeState {
       { axis: 1, value: 42 },
     ],
     marquee: { x: 5, y: 6, w: 7, h: 8 },
+    // A hover CONTOUR of two rings — a curved outer one and a straight inner
+    // hole — so the vertex group, the handle flags and the ring boundary all
+    // ride the wire populated.
     hover: {
-      x: 1,
-      y: 2,
-      w: 3,
-      h: 4,
-      rotation: 0.25,
-      skew: 0.125,
+      contour: [
+        {
+          ax: 1,
+          ay: 2,
+          inX: 0.5,
+          inY: 1.5,
+          outX: 1.5,
+          outY: 2.5,
+          hasIn: true,
+          hasOut: true,
+          startsSubPath: true,
+        },
+        {
+          ax: 9,
+          ay: 8,
+          inX: 0,
+          inY: 0,
+          outX: 0,
+          outY: 0,
+          hasIn: false,
+          hasOut: false,
+          startsSubPath: false,
+        },
+        {
+          ax: 3,
+          ay: 4,
+          inX: 0,
+          inY: 0,
+          outX: 3.5,
+          outY: 4.5,
+          hasIn: false,
+          hasOut: true,
+          startsSubPath: true,
+        },
+      ],
       usesComponentAccent: true,
     },
     labels: [
@@ -204,6 +237,11 @@ describe('encodeChrome', () => {
     expect(
       view.getUint16(CHROME_HEADER_OFFSETS.componentSetOutlineCount, true),
     ).toBe(1);
+    // The hover outline's LENGTH rides the header — it is a contour, so the
+    // reader cannot know how far to walk from a flag alone.
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.hoverVertexCount, true)).toBe(
+      3,
+    );
 
     const flags = view.getUint16(CHROME_HEADER_OFFSETS.flags, true);
     expect(flags & CHROME_HEADER_FLAGS.HAS_MARQUEE).toBeTruthy();
@@ -263,15 +301,35 @@ describe('encodeChrome', () => {
       off += CHROME_SNAP_LINE_RECORD_SIZE;
     }
 
-    // Marquee then hover (both flagged).
+    // Marquee, then the hover contour's vertex records.
     off += CHROME_MARQUEE_RECT_SIZE;
-    expect(view.getFloat32(off + CHROME_HOVER_OFFSETS.rotation, true)).toBe(
-      state.hover!.rotation,
-    );
-    expect(view.getFloat32(off + CHROME_HOVER_OFFSETS.skew, true)).toBe(
-      state.hover!.skew,
-    );
-    off += CHROME_HOVER_RECT_SIZE;
+    for (const vertex of state.hover!.contour) {
+      expect(view.getFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.ax, true)).toBe(
+        vertex.ax,
+      );
+      expect(view.getFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.ay, true)).toBe(
+        vertex.ay,
+      );
+      expect(view.getFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.inX, true)).toBe(
+        vertex.inX,
+      );
+      expect(
+        view.getFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.outY, true),
+      ).toBe(vertex.outY);
+      const vertexFlags = view.getUint8(
+        off + CHROME_HOVER_VERTEX_OFFSETS.flags,
+      );
+      expect(Boolean(vertexFlags & CHROME_HOVER_VERTEX_FLAGS.HAS_IN)).toBe(
+        vertex.hasIn,
+      );
+      expect(Boolean(vertexFlags & CHROME_HOVER_VERTEX_FLAGS.HAS_OUT)).toBe(
+        vertex.hasOut,
+      );
+      expect(
+        Boolean(vertexFlags & CHROME_HOVER_VERTEX_FLAGS.STARTS_SUB_PATH),
+      ).toBe(vertex.startsSubPath);
+      off += CHROME_HOVER_VERTEX_RECORD_SIZE;
+    }
 
     // Label records — capture byteLens for the blob walk.
     const labelByteLens: number[] = [];

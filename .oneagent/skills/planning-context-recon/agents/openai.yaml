@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Planning Context Recon'
+  short_description: 'Find related specs and decisions first'
+  default_prompt: 'Use $planning-context-recon to find related planning context before designing this feature.'

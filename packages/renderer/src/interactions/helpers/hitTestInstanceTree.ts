@@ -1,98 +1,139 @@
-import {
-  invertAffine,
-  mapAffinePoint,
-  type Point,
-} from '@repo/engine/geometry';
+import type { Point } from '@repo/engine/geometry';
 import {
   getHitTestConfig,
   isInertContainer,
 } from '@repo/engine/nodes';
-import type {
-  ResolvedClipRegion,
-  ResolvedInstanceTree,
-  ResolvedSceneTarget,
-  SceneTarget,
-  SceneTargetKey,
+import {
+  distanceToPlacedBox,
+  nodeBoxDistance,
+  nodeShapeDistance,
+  onNodeOutlineBand,
+  sceneTargetKey,
+  type ResolvedInstanceTree,
+  type ResolvedSceneTarget,
+  type SceneTarget,
+  type SceneTargetKey,
 } from '@repo/engine/scene';
-import { sceneTargetKey } from '@repo/engine/scene';
 
-function containsLocalBox(
-  worldAffine: ResolvedClipRegion['worldAffine'],
-  width: number,
-  height: number,
-  worldPoint: Point,
-): boolean {
-  try {
-    const local = mapAffinePoint(invertAffine(worldAffine), worldPoint);
-    return local.x >= 0 && local.x <= width && local.y >= 0 && local.y <= height;
-  } catch {
-    return false;
-  }
-}
-
+/**
+ * Whether the point survives every clip on the way down to this layer.
+ *
+ * A clip is its bare `width × height` in its own local space, which is why it
+ * is measured with `distanceToPlacedBox` rather than with `nodeBoxDistance`: a
+ * clipping ancestor's own stroke does not widen the region it permits, and the
+ * ancestor may not even be a target in this tree.
+ */
 function survivesClips(
   target: ResolvedSceneTarget,
   worldPoint: Point,
 ): boolean {
-  return target.clipChain.every((clip) =>
-    containsLocalBox(
-      clip.worldAffine,
-      clip.width,
-      clip.height,
-      worldPoint,
-    ),
+  return target.clipChain.every(
+    (clip) =>
+      distanceToPlacedBox(
+        clip.worldAffine,
+        { minX: 0, minY: 0, maxX: clip.width, maxY: clip.height },
+        worldPoint,
+      ) === 0,
   );
 }
 
-function hitsLayer(
+/**
+ * The smallest grab tolerance at which this logical layer takes the point — `0`
+ * when the pointer is on it, `Infinity` when no tolerance ever will.
+ *
+ * This is `nodeHitDistance`'s contract, for a layer that has no id in the graph
+ * and so cannot be asked through it. A layer inside an instance is measured
+ * where it is DRAWN, through the same `nodeShapeDistance` the concrete graph
+ * goes through — so a rotated rectangle, a star's notch, a hole and a stroke's
+ * reach all mean here exactly what they mean outside an instance. Where that
+ * function has nothing to say (text, groups, a nested instance) the box rule
+ * takes over, and it is the same statement of it too — `nodeBoxDistance`, a
+ * straight line to the box the layer is drawn in, taken through the layer's own
+ * affine. There is nothing left for these two paths to disagree about.
+ *
+ * Clipping stays RECTANGULAR and is a GATE rather than a distance: an ancestor's
+ * clip is its own `width × height` in its own local space, which already handles
+ * rotation and skew, and a clipping ancestor's corner radius is deliberately not
+ * honoured. So the allowance stops dead at a clip edge — a layer is not
+ * grabbable one unit outside the clip that hides it, even though it would be one
+ * unit outside its own outline. Measuring to the CLIPPED region would mean
+ * intersecting the contour with the clip, which nothing here does yet.
+ */
+function layerDistance(
   target: ResolvedSceneTarget,
   worldPoint: Point,
   outlineTolerance: number,
-): boolean {
+  maxDistance: number,
+): number {
   const node = target.node;
-  if (!node.components.appearance.visible || isInertContainer(node)) return false;
-  if (!survivesClips(target, worldPoint)) return false;
+  if (!node.components.appearance.visible || isInertContainer(node)) {
+    return Infinity;
+  }
+  if (!survivesClips(target, worldPoint)) return Infinity;
 
-  let local: Point;
-  try {
-    local = mapAffinePoint(invertAffine(target.worldAffine), worldPoint);
-  } catch {
-    return false;
-  }
-  const { width, height } = node.components.transform;
   if (getHitTestConfig(node).outlineOnly) {
-    const scaleX = Math.hypot(target.worldAffine.a, target.worldAffine.b);
-    const scaleY = Math.hypot(target.worldAffine.c, target.worldAffine.d);
-    if (scaleX === 0 || scaleY === 0) return false;
-    const toleranceX = outlineTolerance / scaleX;
-    const toleranceY = outlineTolerance / scaleY;
-    const inOuter =
-      local.x >= -toleranceX &&
-      local.x <= width + toleranceX &&
-      local.y >= -toleranceY &&
-      local.y <= height + toleranceY;
-    if (!inOuter) return false;
-    const inInterior =
-      local.x > toleranceX &&
-      local.x < width - toleranceX &&
-      local.y > toleranceY &&
-      local.y < height - toleranceY;
-    return !inInterior;
+    // A slice's band is its own, on both sides of its outline, and no grab
+    // allowance widens it — the same exception `nodeHitDistance` makes, through
+    // the same statement of it.
+    return onNodeOutlineBand(
+      node,
+      target.worldAffine,
+      worldPoint,
+      outlineTolerance,
+    )
+      ? 0
+      : Infinity;
   }
-  return local.x >= 0 && local.x <= width && local.y >= 0 && local.y <= height;
+
+  const shape = nodeShapeDistance(
+    node,
+    target.worldAffine,
+    worldPoint,
+    maxDistance,
+  );
+  if (shape !== null) return shape;
+  return nodeBoxDistance(node, target.worldAffine, worldPoint);
 }
 
-/** Hit-test one already-resolved instance subtree without indexing virtual nodes. */
+/**
+ * Hit-test one already-resolved instance subtree without indexing virtual nodes.
+ *
+ * `grabTolerance` is the same allowance the canvas gives every other element —
+ * a distance to what the layer draws, so a hairline inside an instance is
+ * grabbable from exactly where the identical hairline outside one is. The user
+ * cannot see the boundary, so it must not be a boundary.
+ *
+ * NEAREST GRABBABLE WINS, for the reason it does in `hitTestGrab`: once an
+ * allowance is granted, two layers can both be within it, and taking whichever
+ * is topmost would let a far one beat a near one. Layers are walked topmost
+ * first and the smallest distance is kept, so an exact tie — which is every
+ * pointer that is actually ON something, at distance 0 — still goes to the
+ * topmost, and the walk stops there because nothing can beat zero.
+ */
 export function hitTestInstanceTree(
   tree: ResolvedInstanceTree,
   worldPoint: Point,
   outlineTolerance = 0,
+  grabTolerance = 0,
 ): ResolvedSceneTarget | null {
+  let nearest: ResolvedSceneTarget | null = null;
+  let nearestDistance = Infinity;
   for (let index = tree.layers.length - 1; index >= 0; index--) {
     const target = tree.layers[index]!;
-    if (hitsLayer(target, worldPoint, outlineTolerance)) return target;
+    const distance = layerDistance(
+      target,
+      worldPoint,
+      outlineTolerance,
+      grabTolerance,
+    );
+    if (distance > grabTolerance) continue;
+    if (distance === 0) return target;
+    if (distance < nearestDistance) {
+      nearest = target;
+      nearestDistance = distance;
+    }
   }
-  return null;
+  return nearest;
 }
 
 /** Preserve root-first drill navigation for a virtual instance hierarchy. */

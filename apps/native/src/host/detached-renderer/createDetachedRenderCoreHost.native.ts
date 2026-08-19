@@ -6,14 +6,9 @@ import type {
   ExportResult,
 } from '@repo/engine/export';
 import {
-  createExportChannel,
   type ExportChannel,
   type ExportNodeIdResolver,
   type ExportNodeOptions,
-  type ExportRequest,
-  type ExportTicket,
-  type ExportTransport,
-  type TransportOutcome,
   type SceneRasterizerApplySnapshotInputV1,
   type SceneRasterizerApplySnapshotResultV1,
   type SceneRasterizerHostFactoryV1,
@@ -22,6 +17,13 @@ import {
   type SceneRasterizerSettleRenderInputV1,
   type SceneRasterizerViewportV1,
 } from '@repo/renderer';
+import {
+  createExportChannel,
+  type ExportRequest,
+  type ExportTicket,
+  type ExportTransport,
+  type TransportOutcome,
+} from '@repo/renderer/render-core/readback/ExportChannel';
 import {
   createCandidateResourceDecoder,
   createDetachedPngComposer,
@@ -64,6 +66,68 @@ interface DetachedSerializer {
 
 type NativeInvoke = (command: string, args?: unknown) => Promise<unknown>;
 
+export interface DetachedRenderCoreExport {
+  exportNode(
+    id: number,
+    scale: number,
+    format: number,
+    quality: number,
+    contentsOnly: boolean,
+  ): Promise<Uint8Array | null>;
+}
+
+function detachedExportTransport(
+  host: DetachedRenderCoreExport,
+): ExportTransport {
+  let nextId = 0;
+  let disposed = false;
+  return Object.freeze({
+    submit(request: ExportRequest): ExportTicket {
+      if (disposed) {
+        throw new Error('Detached native export transport is disposed.');
+      }
+      const id = nextId++;
+      const result: Promise<TransportOutcome> =
+        request.kind === 'node'
+          ? host
+              .exportNode(
+                request.nodeId,
+                request.scale,
+                request.format,
+                request.quality,
+                request.contentsOnly,
+              )
+              .then((bytes) =>
+                bytes && bytes.length > 0
+                  ? { kind: 'completed' as const, bytes }
+                  : {
+                      kind: 'failed' as const,
+                      detail: 'Detached native host produced no export bytes.',
+                    },
+              )
+              .catch((error: unknown) => ({
+                kind: 'failed' as const,
+                detail: `Detached native export failed: ${error instanceof Error ? error.message : String(error)}`,
+              }))
+          : Promise.resolve({
+              kind: 'failed',
+              detail: 'Detached native capture supports node PNG export only.',
+            });
+      return Object.freeze({ id, result, cancel() {} });
+    },
+    dispose(): void {
+      disposed = true;
+    },
+  });
+}
+
+export function createDetachedRenderCoreExportChannel(
+  host: DetachedRenderCoreExport,
+  resolveId: ExportNodeIdResolver,
+): ExportChannel {
+  return createExportChannel(detachedExportTransport(host), resolveId);
+}
+
 export interface DetachedRenderCoreHostNativeDependencies {
   readonly invoke: NativeInvoke;
   readonly createResourceDecoder: () => CandidateResourceDecoder;
@@ -73,7 +137,7 @@ export interface DetachedRenderCoreHostNativeDependencies {
     localScene: unknown,
   ) => DetachedSerializer;
   readonly createExportChannel: (
-    transport: ExportTransport,
+    host: DetachedRenderCoreExport,
     resolveId: ExportNodeIdResolver,
   ) => ExportChannel;
   readonly createPngComposer: () => DetachedPngComposer;
@@ -87,8 +151,7 @@ const defaultDependencies: DetachedRenderCoreHostNativeDependencies = {
   createLocalScene: (graph) => new LocalScene(graph),
   createSerializer: (graph, localScene) =>
     new DeltaSerializerV2(graph, localScene as LocalScene),
-  createExportChannel: (transport, resolveId) =>
-    createExportChannel(transport, resolveId),
+  createExportChannel: createDetachedRenderCoreExportChannel,
   createPngComposer: () => createDetachedPngComposer(),
   now: () => performance.now(),
 };
@@ -735,54 +798,27 @@ export function createDetachedRenderCoreHostNative(
       };
 
       let typedExportChannel: ExportChannel | null = null;
-      /**
-       * This session's own export transport. The shared `NativeExportTransport`
-       * speaks the MAIN render host's commands; a detached capture runs against a
-       * session-scoped renderer with its own command set, so it supplies a
-       * transport rather than reusing that one.
-       *
-       * `cancel()` is a no-op on purpose, and not a gap: the detached session
-       * carries abort at the OUTER boundary — `options.signal` drives `onAbort`,
-       * which latches `terminal` and aborts `lifetime`. Cancelling the in-flight
-       * IPC as well would not release the native side any sooner, because the
-       * command has no addressed cancellation.
-       */
-      const exportTransport: ExportTransport = Object.freeze({
-        submit(request: ExportRequest): ExportTicket {
-          if (request.kind !== 'node') {
-            return {
-              id: 0,
-              result: Promise.resolve<TransportOutcome>({
-                kind: 'failed',
-                detail: `Detached native capture exports nodes only (got ${request.kind}).`,
-              }),
-              cancel() {},
-            };
-          }
-          const result = dependencies
-            .invoke(
-              DETACHED_RENDERER_COMMANDS.exportNode,
-              buildExportRequest({
-                sessionId,
-                id: request.nodeId,
-                scale: request.scale,
-                format: request.format,
-                quality: request.quality,
-                contentsOnly: request.contentsOnly,
-              }),
-            )
-            .then((raw): TransportOutcome => {
-              const bytes = parseDetachedExportResponse(raw);
-              return bytes === null
-                ? {
-                    kind: 'failed',
-                    detail: 'Detached native export returned no bytes.',
-                  }
-                : { kind: 'completed', bytes };
-            });
-          return { id: request.nodeId, result, cancel() {} };
+      const nativeExport: DetachedRenderCoreExport = Object.freeze({
+        async exportNode(
+          id: number,
+          scale: number,
+          format: number,
+          quality: number,
+          contentsOnly: boolean,
+        ) {
+          const raw = await dependencies.invoke(
+            DETACHED_RENDERER_COMMANDS.exportNode,
+            buildExportRequest({
+              sessionId,
+              id,
+              scale,
+              format,
+              quality,
+              contentsOnly,
+            }),
+          );
+          return parseDetachedExportResponse(raw);
         },
-        dispose() {},
       });
 
       const exportNode = async function (
@@ -796,8 +832,11 @@ export function createDetachedRenderCoreHostNative(
           );
         }
         assertCaptureReady();
-        const exportSignal = 'signal' in options ? options.signal : undefined;
-        if (exportSignal) assertSignal(exportSignal);
+        if (options.format !== 'png') {
+          throw new Error('Detached native root export supports PNG only.');
+        }
+        const signal = options.signal;
+        if (signal) assertSignal(signal);
         const viewport = appliedViewport!;
         const geometry = retainedGeometry.get(rootId);
         if (!geometry || !selectedRootIds.includes(rootId)) {
@@ -840,16 +879,14 @@ export function createDetachedRenderCoreHostNative(
           lifetime.abort();
           void ensureOwnedCleanup().catch(() => undefined);
         };
-        exportSignal?.addEventListener('abort', onAbort, { once: true });
+        signal?.addEventListener('abort', onAbort, { once: true });
         try {
           typedExportChannel ??= dependencies.createExportChannel(
-            exportTransport,
+            nativeExport,
             (candidateRootId) => {
-              const activeSerializer = serializer;
-              const internedId = activeSerializer?.internedId(candidateRootId);
-              return internedId === undefined
-                ? undefined
-                : { id: internedId, generation: activeSerializer };
+              const generation = serializer;
+              const id = generation?.internedId(candidateRootId);
+              return id === undefined ? undefined : { id, generation };
             },
           );
           const result = await Promise.resolve(
@@ -858,7 +895,7 @@ export function createDetachedRenderCoreHostNative(
               bounds: alignedBounds,
             }),
           );
-          if (exportSignal) assertSignal(exportSignal);
+          if (signal) assertSignal(signal);
           assertLive();
           if (!result.ok) {
             if (
@@ -883,7 +920,7 @@ export function createDetachedRenderCoreHostNative(
           );
           return Object.freeze({ ok: true, bytes, report: result.report });
         } finally {
-          exportSignal?.removeEventListener('abort', onAbort);
+          signal?.removeEventListener('abort', onAbort);
           operationActive = false;
         }
       };

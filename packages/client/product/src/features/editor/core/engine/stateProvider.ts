@@ -19,7 +19,10 @@ import { createComponentFromSelection } from '@/features/editor/core/operations/
 import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  runWorkspaceAction,
+  runWorkspaceActionWithReceipt,
+} from '@/features/editor/core/workspace/workspaceActions';
 import { findScenePage } from './scenePage';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
@@ -53,6 +56,21 @@ const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
 export type AppCanvasStateProvider = Omit<CanvasStateProvider, 'getGraph'> & {
   getGraph(): ReturnType<typeof requireGraph>;
 };
+
+function requireActiveWorkspaceScene() {
+  const graph = requireGraph();
+  const doc = getCurrentDoc();
+  if (!doc) {
+    throw new Error('Cannot commit without an active workspace document');
+  }
+  const page = findScenePage(doc, graph);
+  if (!page) {
+    throw new Error(
+      'Active scene graph does not belong to the current workspace document',
+    );
+  }
+  return { doc, graph, page };
+}
 
 export function createStateProvider(): AppCanvasStateProvider {
   const providerId = devTraceId('state-provider');
@@ -177,8 +195,7 @@ export function createStateProvider(): AppCanvasStateProvider {
     // owned by the active workspace action, so the full edit becomes one undo
     // entry carrying `label`.
     commit: async (label, fn) => {
-      const doc = getCurrentDoc();
-      const graph = requireGraph();
+      const { doc, graph, page } = requireActiveWorkspaceScene();
       devTrace('state-provider.commit.requested', () => ({
         providerId,
         label,
@@ -186,29 +203,6 @@ export function createStateProvider(): AppCanvasStateProvider {
         graph: devTraceObjectId(graph, 'graph'),
         activePageId: useActivePageStore.getState().activePageId,
       }));
-      if (!doc) {
-        devTrace('state-provider.commit.rejected-no-doc', () => ({
-          providerId,
-          label,
-        }));
-        throw new Error('Cannot commit without an active workspace document');
-      }
-      const page = findScenePage(doc, graph);
-      if (!page) {
-        devTrace('state-provider.commit.rejected-foreign-graph', () => ({
-          providerId,
-          label,
-          doc: devTraceObjectId(doc, 'doc'),
-          graph: devTraceObjectId(graph, 'graph'),
-          docGraphs: doc.getPages().map((candidate) => ({
-            pageId: candidate.id,
-            graph: devTraceObjectId(candidate.sceneGraph, 'graph'),
-          })),
-        }));
-        throw new Error(
-          'Active scene graph does not belong to the current workspace document',
-        );
-      }
       try {
         await runWorkspaceAction(doc, label, (mutation) => {
           const mutationScene = mutation.scene(page.id);
@@ -235,6 +229,16 @@ export function createStateProvider(): AppCanvasStateProvider {
         }));
         throw error;
       }
+    },
+
+    commitWithHistoryReceipt: async (label, fn) => {
+      const { doc, page } = requireActiveWorkspaceScene();
+      const { receipt } = await runWorkspaceActionWithReceipt(
+        doc,
+        label,
+        (mutation) => fn(mutation.scene(page.id), mutation),
+      );
+      return receipt;
     },
 
     commitEditIntents: (label, intents) =>

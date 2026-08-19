@@ -21,14 +21,20 @@ export interface BorderCase {
   width: number;
   height: number;
   widths: SideValues<number>;
-  /** Each corner's radius as a fraction [0,1] of `min(width,height)/2`. */
+  /**
+   * Each corner's radius as a fraction of `min(width,height)/2`. It reaches
+   * WELL past 1 on purpose: an edge is shared between its two corners in
+   * proportion to what they ask, so a corner whose neighbour asks little may
+   * legitimately reach far past half the span, and a fraction capped at 1 could
+   * never present the contour with a division to make (CRY-127).
+   */
   radiusFractions: CornerValues<number>;
   position: BorderPosition;
 }
 
 const arbDim = fc.double({ min: 1, max: 4000, noNaN: true, noDefaultInfinity: true });
 const arbWidth = fc.double({ min: 0, max: 200, noNaN: true, noDefaultInfinity: true });
-const arbFraction = fc.double({ min: 0, max: 1, noNaN: true, noDefaultInfinity: true });
+const arbFraction = fc.double({ min: 0, max: 4, noNaN: true, noDefaultInfinity: true });
 const arbPosition = fc.constantFrom<BorderPosition>('inside', 'center', 'outside');
 
 /** A stroke width per edge, top/right/bottom/left ∈ [0,200]. */
@@ -54,7 +60,7 @@ export const arbBorderCase = fc.record<BorderCase>({
   position: arbPosition,
 });
 
-/** Resolve a case's radius fractions to absolute scalar per-corner radii ∈ [0, min/2]. */
+/** Resolve a case's radius fractions to absolute scalar per-corner radii. */
 export function radiiFromCase(c: BorderCase): CornerValues<number> {
   const maxR = Math.min(c.width, c.height) / 2;
   return {

@@ -1,4 +1,8 @@
-import type { GesturePresence, KeyedPresence, PresenceProvider } from '@repo/renderer';
+import type {
+  GesturePresence,
+  KeyedPresence,
+  PresenceProvider,
+} from '@repo/renderer';
 
 const LOCAL_USER_ID = 'local';
 
@@ -77,7 +81,11 @@ class LocalPresenceProvider implements PresenceProvider {
     }
   }
 
-  private notifyKeyedSubscribers(userId: string, key: string, value: unknown): void {
+  private notifyKeyedSubscribers(
+    userId: string,
+    key: string,
+    value: unknown,
+  ): void {
     for (const sub of this.keyedSubscribers) {
       if (matchesPattern(sub.pattern, key)) {
         sub.cb(userId, key, value);

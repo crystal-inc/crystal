@@ -1,5 +1,4 @@
 import {
-  getNodeVisualBounds,
   screenDistanceToWorld,
   screenToWorld,
   type Point,
@@ -36,23 +35,29 @@ import {
   hitTestInstanceTree,
   resolveInstanceClickTarget,
 } from '../helpers/hitTestInstanceTree';
+import { resolveGuardedBodyTarget } from '../helpers/parentEntryGuard';
 import {
   hitTestSelectionScopeBoxes,
   selectionScopeBoxes,
 } from '../../rendering/helpers/selectionScopeBoxes';
 import {
   DOUBLE_CLICK_THRESHOLD,
+  GRAB_HIT_PADDING,
   MIN_DRAG_THRESHOLD,
   SLICE_OUTLINE_HIT_PX,
 } from '../../config';
 import { SelectionRotationSession } from '../SelectionRotationSession';
 import {
-  instanceAwareNodeBounds,
+  instanceEffectiveHitBox,
   resolvedInstanceRootTargets,
   resolveSelectedTargets,
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
-import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import {
+  drawnScene,
+  type DrawnScene,
+} from '../../rendering/helpers/presenceSceneGraph';
+import { drawnSceneRead } from '../helpers/drawnSceneRead';
 
 /**
  * What a press inside the selection box owes its release.
@@ -147,22 +152,36 @@ export class SelectionHandler extends BaseInputHandler {
   /** Set on a press inside a selection box; consumed by a pointerup that never became a drag. */
   private deferredBoxClick: DeferredBoxClick | null = null;
 
-  private resolvedSceneRead() {
-    return {
-      pageId: this.context.state.getActivePageId(),
-      graph: effectiveSceneGraph(
-        this.context.state.getGraph(),
-        this.context.localScene,
-      ),
-      components: this.context.state.getComponentIndex(),
-    };
+  /**
+   * The direct child a guarded double-click has earned but not yet been given.
+   *
+   * Set on the SECOND press over a guarded pair and consumed only by a release
+   * that never travelled and was not cancelled, which is what makes "a second
+   * press that becomes a drag" and "a second press that is cancelled" leave the
+   * parent selected without either case being written out separately.
+   */
+  private pendingGuardedEntry: SceneTarget | null = null;
+
+  /**
+   * The scene as it is currently DRAWN, and the search for what a gesture has
+   * carried away from where the spatial index files it — see `drawnScene`.
+   *
+   * Every pointing question this handler asks goes through here, so what the
+   * pointer is over and what the canvas outlines are one picture rather than
+   * two. Without the merge the hit test answers about where a dragged element
+   * WAS, while the outline is drawn where it IS, and the two agree only until
+   * the pointer leaves the element's pre-gesture footprint.
+   */
+  private pointingScene(): DrawnScene {
+    return drawnScene(
+      this.context.state.getGraph(),
+      this.context.worldTransformCache,
+      this.context.presence.getLocalPresence(),
+    );
   }
 
-  private instanceNodeBounds() {
-    const read = this.resolvedSceneRead();
-    return instanceAwareNodeBounds(read, (id) =>
-      getNodeVisualBounds(read.graph, id),
-    );
+  private instanceEffectiveBox() {
+    return instanceEffectiveHitBox(drawnSceneRead(this.context));
   }
 
   isActiveInMode(mode: InteractionMode): boolean {
@@ -219,10 +238,16 @@ export class SelectionHandler extends BaseInputHandler {
       instanceId: root.id,
     });
     if (!tree) return null;
+    // The layers inside an instance get the SAME allowance as anything else on
+    // the canvas — `hitTestGrab` has already forgiven that much reaching the
+    // instance itself, and a user cannot see the boundary that would explain
+    // why the hairline inside one is harder to point at than the hairline
+    // beside it.
     const raw = hitTestInstanceTree(
       tree,
       worldPoint,
       screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, state.getViewport()),
+      screenDistanceToWorld(GRAB_HIT_PADDING, state.getViewport()),
     );
     if (!raw) return null;
     return {
@@ -238,6 +263,9 @@ export class SelectionHandler extends BaseInputHandler {
 
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
     if (this.terminalTask !== null) return;
+    // A new press supersedes whatever the previous one had earned but never
+    // collected, so an abandoned stream can never settle onto this one.
+    this.pendingGuardedEntry = null;
     const canvasRect = canvas.getBoundingClientRect();
     const viewport = this.context.state.getViewport();
     const canvasX = event.clientX - canvasRect.left;
@@ -256,11 +284,13 @@ export class SelectionHandler extends BaseInputHandler {
     }>('containerLabels');
     const labelHitId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
 
-    // 2. Body grab resolver (world-space, deepest visible). Every element's hit
-    //    region is widened by GRAB_HIT_PADDING so anything is easy to grab; the
+    // 2. Body grab resolver (world-space, deepest visible). Every element is
+    //    grabbable from within GRAB_HIT_PADDING of the shape it draws; the
     //    current selection is passed so an already-selected slice is grabbable
     //    from its interior instead of falling through to the node underneath.
-    const graph = this.context.state.getGraph();
+    //    Asked of the scene as DRAWN, so a press lands on what the user can see
+    //    even while a gesture holds an element away from its committed place.
+    const { graph, unindexed } = this.pointingScene();
     const selectedIds = selectedNodeIds(this.context.state.getSelection());
     const rawHitId = hitTestGrab(
       graph,
@@ -268,7 +298,8 @@ export class SelectionHandler extends BaseInputHandler {
       viewport,
       this.context.spatialIndex,
       selectedIds,
-      this.instanceNodeBounds(),
+      this.instanceEffectiveBox(),
+      unindexed,
     );
 
     // 3. Label hit short-circuits drill: clicking a container's name label
@@ -322,9 +353,20 @@ export class SelectionHandler extends BaseInputHandler {
       (event.altKey || selectedIds.has(rawHitId) || ordinaryHitId === rawHitId)
         ? this.resolveInstanceBodyHit(rawHitId, worldPoint)
         : null;
-    const hitTarget =
+    const drilledTarget =
       instanceHit?.target ??
       (ordinaryHitId === null ? null : nodeSceneTarget(ordinaryHitId));
+
+    // 5. Parent-coverage entry guard, resolved ONCE for this press and shared
+    //    by every path it can still take — the ordinary body click, the
+    //    deferred selection-box click, and the logical instance target. A
+    //    second resolution in any of those branches is a second chance for
+    //    them to disagree about what the pointer is on.
+    const guarded =
+      drilledTarget === null
+        ? null
+        : resolveGuardedBodyTarget(drilledTarget, drawnSceneRead(this.context));
+    const hitTarget = guarded?.target ?? null;
     const hitNodeId = hitTarget?.kind === 'node' ? hitTarget.nodeId : null;
     const hitKey = hitTarget === null ? null : sceneTargetKey(hitTarget);
 
@@ -356,7 +398,16 @@ export class SelectionHandler extends BaseInputHandler {
     // moves past MIN_DRAG_THRESHOLD before that, we hand off to the marquee
     // interaction with the current selection as previousSelection (shift-drag
     // marquee-extend) and the toggle is cancelled.
-    if (event.shiftKey && hitTarget && this.clickCount === 1) {
+    //
+    // A GUARDED hit takes this branch on every press, not only the first.
+    // Shift's target is the guarded parent, and a second Shift press inside the
+    // double-click window would otherwise fall past here and be spent entering
+    // the child — which is the one thing Shift must never do.
+    if (
+      event.shiftKey &&
+      hitTarget &&
+      (this.clickCount === 1 || guarded?.guardedChild != null)
+    ) {
       this.pendingShiftToggleTarget = hitTarget;
       this.pendingShiftStartPoint = worldPoint;
       this.pendingShiftDragTargetId =
@@ -383,8 +434,39 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
-    // Double-click: select the inner node (enters component) + handle text/path editing
-    if (this.clickCount === 2 && hitTarget) {
+    // A guarded pair owes its child a COMPLETED second click, so the entry is
+    // only ARMED here and the press goes on to mean exactly what a press on the
+    // parent means. That is what leaves the parent selected and owning the
+    // gesture when this press turns out to be a drag or is cancelled.
+    //
+    // It reads `>= 2` where the plain double-click below reads `=== 2`. The
+    // shared counter and its window are untouched — but that counter advances
+    // on every PRESS, and a press that was cancelled or became a drag is
+    // exactly the one this guard refuses to call a click. Reading the count
+    // loosely is what keeps those presses from consuming the pair.
+    //
+    // It also requires the parent to ALREADY hold the selection, which is what
+    // a first click leaves behind — by this guard, or by the ordinary drill
+    // that bubbles to a group or an instance root. Without it an Alt press,
+    // which bypasses to the child and still advances the counter, would leave
+    // the very next ordinary click looking like the second half of a pair.
+    //
+    // Together those two say that entering the child ENDS the pair: the child
+    // now holds the selection, so a third click is an ordinary click on a
+    // covering child again and takes the parent, and a fourth enters once more.
+    // Alternating is the rule applied consistently rather than a special case —
+    // every ordinary click takes the parent, including one that lands on the
+    // child it just entered, which is also how the selection box behaves.
+    // Pinned by "hands a third click back to the parent".
+    if (
+      this.clickCount >= 2 &&
+      guarded?.guardedChild != null &&
+      hitKey !== null &&
+      this.context.state.getSelection().targets.has(hitKey)
+    ) {
+      this.pendingGuardedEntry = guarded.guardedChild;
+    } else if (this.clickCount === 2 && hitTarget) {
+      // Double-click: select the inner node (enters component) + handle text/path editing
       this.context.state.select([hitTarget]);
 
       if (hitTarget.kind === 'instance-layer') return;
@@ -412,6 +494,23 @@ export class SelectionHandler extends BaseInputHandler {
     // and leave what the press means to the release.
     if (this.tryGrabSelectionBox(event, worldPoint, { labelHitId, hitNodeId }))
       return;
+
+    // A guarded press no selection box claimed. The parent is what this press
+    // selects AND what any drag out of it must move, so both are settled here:
+    // falling through to the canvas interactions would let NodeDragInteraction
+    // resolve the body a second time and drill straight back into the child the
+    // guard exists to keep behind a double click.
+    if (guarded?.guardedChild != null && hitTarget !== null) {
+      this.context.state.select([hitTarget]);
+      if (
+        hitNodeId !== null &&
+        this.context.state.getActiveTool().activeTool === 'move' &&
+        this.nodeDrag.beginDragFor(event, hitNodeId, worldPoint)
+      ) {
+        this.activeInteraction = this.nodeDrag;
+      }
+      return;
+    }
 
     // Neither a control nor the selection — grab the element under the pointer,
     // or rubber-band from empty canvas.
@@ -467,7 +566,7 @@ export class SelectionHandler extends BaseInputHandler {
     const selection = this.context.state.getSelection();
     const resolvedTargets = resolveSelectedTargets(
       selection,
-      this.resolvedSceneRead(),
+      drawnSceneRead(this.context),
     );
     const scopes = selectionScopeBoxes({
       selectedIds,
@@ -565,7 +664,10 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
-    const graph = state.getGraph();
+    // The scene as DRAWN — see `pointingScene`. Hover is the reason it exists:
+    // the outline is built from the live gesture, so the question of what is
+    // under the pointer has to be asked of the same picture.
+    const { graph, unindexed } = this.pointingScene();
 
     // 1. Label hit (screen-space) — priority over body hit. Lets the user grab
     //    a parent frame / section by its name even when hovering over a child.
@@ -596,7 +698,8 @@ export class SelectionHandler extends BaseInputHandler {
       state.getViewport(),
       this.context.spatialIndex,
       selectedIds,
-      this.instanceNodeBounds(),
+      this.instanceEffectiveBox(),
+      unindexed,
     );
     const ordinaryId = rawId
       ? findClickTarget(graph, rawId, selectedIds)
@@ -605,9 +708,20 @@ export class SelectionHandler extends BaseInputHandler {
       rawId !== null && (selectedIds.has(rawId) || ordinaryId === rawId)
         ? this.resolveInstanceBodyHit(rawId, worldPoint)
         : null;
-    const next =
+    const drilled =
       instanceHit?.target ??
       (ordinaryId === null ? null : nodeSceneTarget(ordinaryId));
+    // Hover promises what a click delivers, so it goes through the SAME guard
+    // the press does. For a coinciding pair the outline lands on the identical
+    // box either way — but the node behind it decides the component accent the
+    // outline is drawn in, and whether the container's name lights up. Naming
+    // the child there would advertise both for an element the click is not
+    // going to take.
+    const next =
+      drilled === null
+        ? null
+        : resolveGuardedBodyTarget(drilled, drawnSceneRead(this.context))
+            .target;
     const current = state.getSelection().hoveredTarget;
     const unchanged =
       (current === null && next === null) ||
@@ -621,7 +735,7 @@ export class SelectionHandler extends BaseInputHandler {
 
   onPointerUp(
     event: PointerEvent,
-    _canvas: HTMLCanvasElement,
+    canvas: HTMLCanvasElement,
   ): void | Promise<void> {
     // A pointer stream ignored by the terminal barrier owes no second wait or
     // cleanup. The original task remains tracked by InteractionTaskScope.
@@ -634,12 +748,17 @@ export class SelectionHandler extends BaseInputHandler {
       this.clearPendingShiftState();
       if (event.type !== 'pointercancel') {
         this.context.state.toggleSelect(pendingTarget);
+        // A toggle moves the selection too, so it moves the hover answer with
+        // it — see the note on the same call below.
+        this.refreshHoverInPlace(event, canvas);
       }
       return;
     }
 
     const deferred = this.deferredBoxClick;
     this.deferredBoxClick = null;
+    const guardedEntry = this.pendingGuardedEntry;
+    this.pendingGuardedEntry = null;
     // Read BEFORE the gesture terminates — its terminal path ends the tracker,
     // and with it the record of whether the pointer ever travelled.
     const becameDrag = this.nodeDrag.hasMovedPastThreshold;
@@ -648,13 +767,51 @@ export class SelectionHandler extends BaseInputHandler {
     this.activeInteraction = null;
     const task = interaction?.onPointerUp(event);
 
-    // A press on the selection box that never became a drag: settle it as the
-    // plain click it turned out to be. The gesture is released FIRST so the
-    // selection it was measured against only changes once nothing is reading it.
-    if (deferred !== null && !becameDrag && event.type !== 'pointercancel') {
+    // Both settlements below are owed to a press that turned out to be a plain
+    // CLICK — it never travelled and was not cancelled. The gesture is released
+    // FIRST so the selection it was measured against only changes once nothing
+    // is reading it.
+    const completedClick = !becameDrag && event.type !== 'pointercancel';
+    if (completedClick && guardedEntry !== null) {
+      // The second click of a guarded pair, now complete: enter the child. It
+      // outranks the deferred box click, which would re-select the parent this
+      // press was already sitting on.
+      this.context.state.select([guardedEntry]);
+    } else if (completedClick && deferred !== null) {
       this.applyDeferredBoxClick(deferred);
     }
+
+    // WHAT THE POINTER IS OVER IS A FUNCTION OF WHAT IS SELECTED — the drill
+    // scope opens as the selection moves, so a click that changes the selection
+    // changes the hover answer for a pointer that never moved. Clicking a group
+    // enters it, and the very same point now points at the child inside.
+    //
+    // Only `pointermove` re-derives hover, so until this ran the outline
+    // appeared a nudge late: the user clicked, saw nothing, and had to jiggle
+    // the mouse to be shown what the click had already made reachable. Asking
+    // again here, from the release's own coordinates, lands the click and the
+    // highlight together.
+    //
+    // Gated on the same completed click as the settlements above. A drag is
+    // excluded deliberately: its commit can still be in flight, so hover
+    // resolved now would read geometry the release has not finished moving.
+    if (completedClick) this.refreshHoverInPlace(event, canvas);
     return this.trackTerminalTask(task);
+  }
+
+  /** Re-derive hover for a pointer that has not moved, at its current position. */
+  private refreshHoverInPlace(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void {
+    const canvasRect = canvas.getBoundingClientRect();
+    const canvasX = event.clientX - canvasRect.left;
+    const canvasY = event.clientY - canvasRect.top;
+    this.updateHover(
+      canvasX,
+      canvasY,
+      screenToWorld(canvasX, canvasY, this.context.state.getViewport()),
+    );
   }
 
   private trackTerminalTask(
@@ -696,8 +853,10 @@ export class SelectionHandler extends BaseInputHandler {
       this.clearPendingShiftState();
       return { handled: true, releasePointer: true };
     }
-    // An aborted gesture is not a click: the selection it was armed on stays.
+    // An aborted gesture is not a click: the selection it was armed on stays,
+    // and a guarded pair keeps owing its child the completed press it never got.
     this.deferredBoxClick = null;
+    this.pendingGuardedEntry = null;
     if (this.activeInteraction === this.marqueeInteraction) {
       return { handled: true, releasePointer: false };
     }
