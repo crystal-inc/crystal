@@ -31,14 +31,32 @@ export const canvasSyncManifest: PluginManifest = {
   permissions: ['document.read', 'document.write', 'events', 'ui', 'network', 'clientStorage'],
 };
 
+/**
+ * The Figma-assigned plugin id, when the person building has one.
+ *
+ * Figma mints an id per plugin, and an artifact carrying anything else cannot be
+ * imported. Anyone testing locally gets one from `Plugins → Development → New
+ * plugin…` in the desktop app and exports it as `FIGMA_PLUGIN_ID`; the build
+ * then produces an artifact that imports as-is. Editing the generated manifest
+ * by hand does not survive the next build, which is why this is an input.
+ *
+ * Absent, the placeholder is kept and the projection reports the artifact as
+ * `unverified` rather than pretending it is runnable.
+ */
+function assignedFigmaPluginId(): string | undefined {
+  const id = process.env.FIGMA_PLUGIN_ID?.trim();
+  return id !== undefined && id.length > 0 ? id : undefined;
+}
+
 export function canvasSyncFigmaOptions(
   distribution: FigmaProjectionOptions['distribution'],
 ): FigmaProjectionOptions {
+  const assigned = assignedFigmaPluginId();
   return {
     // TODO: replace with the Figma-assigned id at submission time. Until then
     // the projection reports the artifact as unverified rather than pretending.
-    pluginId: '__FIGMA_PLUGIN_ID__',
-    pluginIdStatus: 'fixture-placeholder',
+    pluginId: assigned ?? '__FIGMA_PLUGIN_ID__',
+    pluginIdStatus: assigned === undefined ? 'fixture-placeholder' : 'registered',
     distribution,
     allowedDomains: [CANVAS_SYNC_BRIDGE_ORIGIN],
     networkReasoning:
