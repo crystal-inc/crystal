@@ -71,6 +71,31 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
    * the set handlers use, accumulating their warnings. Exhaustive over the
    * `Operation` union — the `never` default fails compilation if a variant is added.
    */
+  /**
+   * Record a node this stream just made, then apply the config it was born with.
+   *
+   * Every creating op carries its fully-resolved config so a host can
+   * materialize the node from that op alone, and each field routes through the
+   * SAME `routeSetOp` the set handlers use. Shared by all three creating ops:
+   * they differ only in which adapter call hands back the handle.
+   */
+  const born = (
+    ctx: Map<NodeId, H>,
+    variableSets: Map<VariableSetRef, S>,
+    variables: Map<VariableRef, V>,
+    ref: NodeId,
+    handle: H,
+    config: Record<string, unknown>,
+  ): DegradeWarning[] => {
+    ctx.set(ref, handle);
+    const warnings: DegradeWarning[] = [];
+    for (const [field, value] of Object.entries(config)) {
+      if (value === undefined) continue;
+      warnings.push(...applyOne(ctx, variableSets, variables, routeSetOp(field, ref, value)));
+    }
+    return warnings;
+  };
+
   const applyOne = (
     ctx: Map<NodeId, H>,
     variableSets: Map<VariableSetRef, S>,
@@ -78,29 +103,13 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
     op: Operation,
   ): DegradeWarning[] => {
     switch (op.kind) {
-      case 'create': {
-        const handle = adapter.createNode(op.nodeKind);
-        ctx.set(op.ref, handle);
-        const warnings: DegradeWarning[] = [];
-        for (const [field, value] of Object.entries(op.config)) {
-          if (value === undefined) continue;
-          warnings.push(...applyOne(ctx, variableSets, variables, routeSetOp(field, op.ref, value)));
-        }
-        return warnings;
-      }
+      case 'create':
+        return born(ctx, variableSets, variables, op.ref, adapter.createNode(op.nodeKind), op.config);
       case 'place-node':
         adapter.placeNode(resolve(ctx, op.ref), op.parent === null ? null : resolve(ctx, op.parent), op.index);
         return [];
-      case 'create-component': {
-        const handle = adapter.createComponent();
-        ctx.set(op.ref, handle);
-        const warnings: DegradeWarning[] = [];
-        for (const [field, value] of Object.entries(op.config)) {
-          if (value === undefined) continue;
-          warnings.push(...applyOne(ctx, variableSets, variables, routeSetOp(field, op.ref, value)));
-        }
-        return warnings;
-      }
+      case 'create-component':
+        return born(ctx, variableSets, variables, op.ref, adapter.createComponent(), op.config);
       case 'create-component-set': {
         const handle = adapter.createComponentSet(
           op.variants.map((ref) => resolve(ctx, ref)),
@@ -110,16 +119,8 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
         ctx.set(op.ref, handle);
         return [];
       }
-      case 'create-instance': {
-        const handle = adapter.createInstance(resolve(ctx, op.component));
-        ctx.set(op.ref, handle);
-        const warnings: DegradeWarning[] = [];
-        for (const [field, value] of Object.entries(op.config)) {
-          if (value === undefined) continue;
-          warnings.push(...applyOne(ctx, variableSets, variables, routeSetOp(field, op.ref, value)));
-        }
-        return warnings;
-      }
+      case 'create-instance':
+        return born(ctx, variableSets, variables, op.ref, adapter.createInstance(resolve(ctx, op.component)), op.config);
       case 'group': {
         const handle = adapter.groupNodes(
           op.nodes.map((ref) => resolve(ctx, ref)),
@@ -189,36 +190,31 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
    * 1:1 and shares its throwing decisions (the adapter's `assert*` + `routeSetOp`)
    * so validate and apply can never diverge. Exhaustive over the union.
    */
+  /** The pre-flight twin of {@link born}'s config walk. */
+  const assertConfig = (ref: NodeId, config: Record<string, unknown>): void => {
+    for (const [field, value] of Object.entries(config)) {
+      if (value === undefined) continue;
+      assertOne(routeSetOp(field, ref, value));
+    }
+  };
+
   const assertOne = (op: Operation): void => {
     switch (op.kind) {
-      case 'create': {
+      case 'create':
         adapter.assertNodeKind(op.nodeKind);
-        for (const [field, value] of Object.entries(op.config)) {
-          if (value === undefined) continue;
-          assertOne(routeSetOp(field, op.ref, value));
-        }
-        return;
-      }
+        return assertConfig(op.ref, op.config);
       case 'place-node':
         adapter.assertPlacement(op.index);
         return;
       case 'create-component':
         adapter.assertComponent();
-        for (const [field, value] of Object.entries(op.config)) {
-          if (value === undefined) continue;
-          assertOne(routeSetOp(field, op.ref, value));
-        }
-        return;
+        return assertConfig(op.ref, op.config);
       case 'create-component-set':
         adapter.assertComponentSet(op.variants.length, op.index);
         return;
       case 'create-instance':
         adapter.assertInstance();
-        for (const [field, value] of Object.entries(op.config)) {
-          if (value === undefined) continue;
-          assertOne(routeSetOp(field, op.ref, value));
-        }
-        return;
+        return assertConfig(op.ref, op.config);
       case 'group':
         adapter.assertGroup(op.nodes.length, op.index);
         return;

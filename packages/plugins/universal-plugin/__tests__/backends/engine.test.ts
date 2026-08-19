@@ -6,6 +6,7 @@ import { nodeId, type Operation } from '../../src/ir/operation';
 import { solid } from '../../src/paint';
 import type { Capabilities } from '../../src/capabilities';
 import { Unavailable } from '../../src/errors';
+import { componentStubs } from '../_componentStubs';
 
 /**
  * A MINIMAL in-memory {@link HostAdapter} over plain record handles — the whole
@@ -106,18 +107,7 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
     assertNodeKind: () => {},
     assertPlacement: () => {},
     assertGroup: () => {},
-    createComponent: () => {
-    throw new Error('not used by this fake');
-    },
-    createComponentSet: () => {
-    throw new Error('not used by this fake');
-    },
-    createInstance: () => {
-    throw new Error('not used by this fake');
-    },
-    assertComponent: () => {},
-    assertComponentSet: () => {},
-    assertInstance: () => {},
+    ...componentStubs,
     assertUngroup: () => {},
     assertScalar: () => {},
     assertFills: () => {
@@ -253,18 +243,7 @@ describe('createBackend — shared engine over a HostAdapter', () => {
       assertNodeKind: () => {},
       assertPlacement: () => {},
       assertGroup: () => {},
-      createComponent: () => {
-      throw new Error('not used by this fake');
-      },
-      createComponentSet: () => {
-      throw new Error('not used by this fake');
-      },
-      createInstance: () => {
-      throw new Error('not used by this fake');
-      },
-      assertComponent: () => {},
-      assertComponentSet: () => {},
-      assertInstance: () => {},
+      ...componentStubs,
       assertUngroup: () => {},
       assertScalar: () => {},
       assertFills: () => {},

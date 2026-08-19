@@ -507,6 +507,12 @@ export async function run(universal: Universal): Promise<void> {
    * figma keys a non-variant property `"Label#12:3"`, and the suffix belongs to
    * one file — which is why only the name crosses. Resolving it back needs the
    * live node, and an `edit` closure must be synchronous, so it happens here.
+   *
+   * The same convention is applied in the READ direction by the SDK's figma
+   * adapter. It is restated rather than imported on purpose: that adapter lives
+   * behind the `@glaze/universal-plugin/figma` subpath so a non-figma bundle
+   * never pulls figma code, and an isolation test enforces it — reaching in for
+   * two lines would couple this client to the whole backend.
    */
   const componentPropertyKeysOf = async (nodeKey: string): Promise<ReadonlyMap<string, string>> => {
     const node = await figma.getNodeByIdAsync(nodeKey);

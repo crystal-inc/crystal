@@ -598,6 +598,29 @@ export function glazeAdapter(
         return parentId;
       };
 
+      /**
+       * Put a node where it was asked to go, AFTER the command that made it.
+       *
+       * A component set and an instance are each made by a dedicated command
+       * that takes no parent: a set is made where its variants already were, and
+       * an instance where its position said. So a placement is a move
+       * afterwards rather than an argument — one command, not two shapes for
+       * every creating call.
+       */
+      const placeAfterCreation = async (
+        handle: GlazeHandle,
+        nodeId: string,
+        parentId: string | null,
+      ): Promise<void> => {
+        if (handle.placement === undefined) return;
+        const moved = await surface.moveNode({
+          nodeId,
+          newParentId: parentId,
+          ...(handle.placement.index === undefined ? {} : { index: handle.placement.index }),
+        });
+        if (!moved.ok) fail(moved.error?.message ?? 'moveNode failed');
+      };
+
       const materializing = new Set<GlazeHandle>();
       const materialize = async (handle: GlazeHandle): Promise<string> => {
         if (handle.realId !== undefined) return handle.realId;
@@ -611,16 +634,7 @@ export function glazeAdapter(
             if (!result.ok) fail(result.error?.message ?? 'createComponentSet failed');
             const setId = requireId(result.data?.setId, 'createComponentSet returned no set id');
             handle.realId = setId;
-            // The set is made where its variants were, so a placement is a MOVE
-            // afterwards rather than an argument — one command, not two shapes.
-            if (handle.placement !== undefined) {
-              const moved = await surface.moveNode({
-                nodeId: setId,
-                newParentId: parentId,
-                ...(handle.placement.index === undefined ? {} : { index: handle.placement.index }),
-              });
-              if (!moved.ok) fail(moved.error?.message ?? 'moveNode failed');
-            }
+            await placeAfterCreation(handle, setId, parentId);
             return setId;
           }
           if (handle.instanceOf) {
@@ -635,14 +649,7 @@ export function glazeAdapter(
             if (!result.ok) fail(result.error?.message ?? 'createInstance failed');
             const instanceId = requireId(result.data?.instanceId, 'createInstance returned no instance id');
             handle.realId = instanceId;
-            if (handle.placement !== undefined) {
-              const moved = await surface.moveNode({
-                nodeId: instanceId,
-                newParentId: parentId,
-                ...(handle.placement.index === undefined ? {} : { index: handle.placement.index }),
-              });
-              if (!moved.ok) fail(moved.error?.message ?? 'moveNode failed');
-            }
+            await placeAfterCreation(handle, instanceId, parentId);
             return instanceId;
           }
           if (handle.componentElect && handle.adoptedBy === undefined) {

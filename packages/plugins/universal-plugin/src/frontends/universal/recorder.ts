@@ -360,20 +360,7 @@ export function createRecorder(
     group(nodes, parent = null, index) {
       const ref = newId();
       ops.push(groupNodesOp(ref, nodes.map((node) => node.ref), parent?.ref ?? null, index));
-      buffers.set(ref, {
-        ...seedFromResolved({
-          x: 0,
-          y: 0,
-          width: 0,
-          height: 0,
-          rotation: 0,
-          name: 'Group',
-          opacity: 1,
-          visible: true,
-          locked: false,
-        }),
-        __kind: 'group',
-      });
+      buffers.set(ref, { ...seedFromResolved(CONTAINER_DEFAULTS('Group')), __kind: 'group' });
       return stageHandle(ref);
     },
     createComponent: (cfg) => createContainer('component', createComponentOp, cfg),

@@ -141,9 +141,11 @@ export const SYNC_PROPERTY_CAPABILITY = {
  */
 export const SYNC_CONSTITUTIVE_PROPERTIES: ReadonlySet<SyncProperty> = new Set<SyncProperty>(['isMask']);
 
-/**
- * Why an instance's per-layer overrides are NOT in the set above, though they
- * look like they belong there.
+/*
+ * A note on what is deliberately NOT in the set above.
+ *
+ * Why an instance's per-layer overrides are not constitutive, though they look
+ * like they belong there:
  *
  * A mask is a rectangle whose entire purpose is the flag, so a rectangle without
  * it is a different node. An instance is not like that: it is an instance of a
@@ -153,9 +155,10 @@ export const SYNC_CONSTITUTIVE_PROPERTIES: ReadonlySet<SyncProperty> = new Set<S
  * on a real design-system page, which would make "an instance carries across"
  * true only of instances nobody had touched.
  *
- * So it is cut as a PROPERTY and named once for the pairing, which is what the
- * ticket asks for: supported overrides round-trip, unsupported ones are cut and
- * named. The loss is real and it is stated; it is not silent.
+ * So it is cut as a PROPERTY and named once for the pairing: the supported
+ * overrides — an instance's typed component-property values — round-trip, and
+ * the unsupported per-layer ones are cut and named. The loss is real and it is
+ * stated; it is not silent.
  */
 
 /** The capabilities a structural change needs, beside the per-kind create row. */
