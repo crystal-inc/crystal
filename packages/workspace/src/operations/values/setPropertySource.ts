@@ -9,6 +9,10 @@ import {
   getNodeAwareResolutionSnapshot,
   toPropertySourceTokenSnapshot,
 } from './effectiveTokenSnapshot';
+import {
+  tokenSetPolicyRefusal,
+  tokenSetPolicyRefusalMessage,
+} from './tokenSetPolicyRefusal';
 
 export interface SetPropertySourceInput {
   readonly pageId: string;
@@ -22,8 +26,20 @@ export interface SetPropertySourceInput {
 
 /**
  * Prepare and commit one atomic Property source through the canonical edit
- * planner. An invalid source updates only the authored binding and diagnostic;
- * its prior materialized value remains untouched for deterministic recovery.
+ * planner.
+ *
+ * A binding and the value it drives are two halves of one act, and this is the
+ * only place they can come apart. The planner emits both as one set of intents,
+ * so a SUCCESSFUL preparation always writes both. A refused one writes NEITHER
+ * a value nor a binding — the source it names cannot become the Property's
+ * declared driver on the strength of a plan that was turned down.
+ *
+ * What a refusal may still do is keep a declaration the document ALREADY
+ * carries. A source that cannot be evaluated right now — its Token was deleted,
+ * a percentage has no basis — stays authored, keeps the value it last produced,
+ * and gains a diagnostic, because the world may cooperate again and the user's
+ * work is worth keeping. A source the document FORBIDS here is not kept at all;
+ * see `tokenSetPolicyRefusal`.
  */
 export function setPropertySource(
   doc: WorkspaceDoc,
@@ -58,8 +74,40 @@ export function setPropertySource(
   });
   const address = consumerAddress(input);
   if (!prepared.ok) {
-    if (address && input.authoredSource !== null) {
-      const source = sourceMetadata(input);
+    if (input.authoredSource === null) return prepared;
+    const source = sourceMetadata(input);
+    // Which of the two refusals is this? A Set that withholds its Tokens has
+    // said no to the declaration itself, and recording it anyway is the
+    // half-write this fork exists to rule out: the layer would point at a Token
+    // that, by its Set's status, can drive nothing, and say so in the panel
+    // while the paint stayed where it was.
+    const refusal = tokenSetPolicyRefusal(
+      doc,
+      input.pageId,
+      input.sceneTarget,
+      input.authoredSource,
+      prepared.error,
+    );
+    if (refusal) {
+      // Re-evaluating a source the document ALREADY carries, unchanged, still
+      // diagnoses: the Set was turned off underneath a binding that was legal
+      // when it was made, and that is exactly the state a designer must see.
+      // Nothing is written either way — the source is already what we would
+      // have written.
+      if (address && carriesSource(doc, address, source)) {
+        doc.propertySourceDiagnostics.record(address, source, prepared.error);
+      }
+      return {
+        ok: false,
+        error: {
+          ...prepared.error,
+          message: tokenSetPolicyRefusalMessage(refusal),
+        },
+      };
+    }
+    // Everything else is a legal declaration the world has stopped cooperating
+    // with: keep it, keep the value it last produced, and say why.
+    if (address) {
       applyEditIntents(doc, mutation, {
         pageId: input.pageId,
         intents: [
@@ -109,6 +157,24 @@ function consumerAddress(
     sceneTarget: input.sceneTarget,
     bindingTarget: input.bindingTarget,
   };
+}
+
+/**
+ * Does the document already carry exactly this source at this address? The
+ * question separates re-evaluating a declaration from making one, which is the
+ * whole difference between diagnosing a binding and inventing it.
+ */
+function carriesSource(
+  doc: WorkspaceDoc,
+  address: ConsumerAddress,
+  source: ValueSource,
+): boolean {
+  const existing = doc.valueSourceIndex.getSource(address);
+  return (
+    existing !== undefined &&
+    existing.source === source.source &&
+    JSON.stringify(existing.modifier) === JSON.stringify(source.modifier)
+  );
 }
 
 function sourceMetadata(input: SetPropertySourceInput): ValueSource {
