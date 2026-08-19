@@ -27,7 +27,7 @@ interface EditTokenModalProps {
   editTokenId: TokenId | null;
   editPath: string | null;
   defaultType: TokenType | null;
-  /** Group a new Token joins — shown above the field and prepended on save. */
+  /** Group a new Token joins — seeds the Name field, editable from there. */
   namePrefix?: string | null;
   onClose: () => void;
   onCreatedInSet?: (setId: string) => void;
@@ -71,7 +71,6 @@ export function EditTokenModal({
     setDescription,
     setUpdateConsumers,
     save,
-    namePrefix: draftPrefix,
   } = useTokenDraft(setId, {
     editSetId,
     editTokenId,
@@ -182,23 +181,15 @@ export function EditTokenModal({
                   same name. */}
             {/* Name */}
             <fieldset className='flex flex-col gap-1.5'>
-              {/* Associated by id rather than wrapping, so the group line
-               *  below can sit between the caption and the field without
-               *  becoming part of what the field is CALLED. */}
               <label
                 htmlFor={nameFieldId}
                 className='text-label text-[var(--foreground-muted)]'
               >
                 Name
               </label>
-              {/* The group is already decided by the `+` that opened this
-               *  form, so the field asks only for the leaf — this says where
-               *  that leaf lands. */}
-              {draftPrefix !== null && (
-                <span className='text-caption text-[var(--foreground)]'>
-                  {draftPrefix}.
-                </span>
-              )}
+              {/* The group the `+` came from is already IN the field, so saying
+               *  it again above would say the same thing twice — and the field
+               *  is the version you can edit. */}
               <input
                 id={nameFieldId}
                 ref={nameInputRef}
