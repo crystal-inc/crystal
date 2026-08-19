@@ -4,7 +4,7 @@
  *
  * A `WorkspaceDoc`'s Y.Doc holds a fixed set of root maps (meta, pages, sets,
  * modes, collections, activeModes, setStatuses, editingSessions, images, fonts,
- * pluginData, candidateCommits). This module is the single source of truth for their names, packs
+ * pluginData, candidateCommits, canvasSync). This module is the single source of truth for their names, packs
  * them into a typed `WorkspaceRoots` bundle (`bindWorkspaceRoots`), and gates a
  * hydrated document's roots for schema compatibility (`inspectHydratedRootTypes`).
  */
@@ -27,6 +27,18 @@ export const FONTS = 'fonts';
 export const PLUGIN_DATA = 'pluginData';
 /** Additive F0 commit ledger. Deliberately excluded from user Undo scope. */
 export const CANDIDATE_COMMITS = 'candidateCommits';
+/**
+ * Canvas-sync pairing records. Deliberately excluded from user Undo scope, for
+ * the same reason the image and font registries are: this is bookkeeping ABOUT
+ * the document, not content OF it.
+ *
+ * The consequence is specific and load-bearing. Undoing a design change must not
+ * also undo the record that the change had been synchronized — the record would
+ * then say a state was delivered that no longer exists, and restoring an older
+ * document state would silently re-pair or un-pair a page nobody asked about.
+ * See `canvasSyncRecords.ts`.
+ */
+export const CANVAS_SYNC = 'canvasSync';
 
 export const META_WORKSPACE_ID = 'workspaceId';
 export const META_WORKSPACE_NAME = 'workspaceName';
@@ -49,6 +61,7 @@ export const KNOWN_ROOTS = new Set([
   FONTS,
   PLUGIN_DATA,
   CANDIDATE_COMMITS,
+  CANVAS_SYNC,
 ]);
 
 export interface WorkspaceRoots {
@@ -65,6 +78,7 @@ export interface WorkspaceRoots {
   readonly fonts: Y.Map<WorkspaceFontResource>;
   readonly pluginData: Y.Map<unknown>;
   readonly candidateCommits: Y.Map<unknown>;
+  readonly canvasSync: Y.Map<unknown>;
 }
 
 /**
@@ -104,6 +118,7 @@ export function bindWorkspaceRoots(doc: Y.Doc): WorkspaceRoots {
     fonts: bindRootMap<WorkspaceFontResource>(doc, FONTS),
     pluginData: bindRootMap<unknown>(doc, PLUGIN_DATA),
     candidateCommits: bindRootMap<unknown>(doc, CANDIDATE_COMMITS),
+    canvasSync: bindRootMap<unknown>(doc, CANVAS_SYNC),
   };
 }
 
