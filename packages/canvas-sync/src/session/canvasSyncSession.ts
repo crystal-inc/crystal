@@ -371,10 +371,16 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
 
   /**
    * Writes produced while answering a pair request, kept back until the answer
-   * has been returned. Never more than one pairing at a time — a frame is
-   * handled to completion before the next one starts.
+   * has been returned.
+   *
+   * Keyed by PAIRING rather than kept as one slot: two clients can be pairing at
+   * the same moment on two different connections — different session tokens mean
+   * different queues, so their passes genuinely interleave across the await that
+   * writes to the document. One slot would let the second pass overwrite the
+   * first's, and the first client's answer would carry frames meant for the
+   * second, on its own connection.
    */
-  let heldWrites: { pairing: Pairing; frames: HostMessage[] } | null = null;
+  const heldWrites = new Map<Pairing, HostMessage[]>();
 
   /** Correlation ids for the frames nobody asked for. */
   let hostFrameCounter = 0;
@@ -620,7 +626,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // a write that lands first describes a pairing it has never heard of and is
     // dropped — silently, and for good, because the client has no reason to ask
     // again. Held here and returned after the reply instead, in order.
-    if (heldWrites !== null && heldWrites.pairing === pairing) heldWrites.frames.push(message);
+    const holding = heldWrites.get(pairing);
+    if (holding !== undefined) holding.push(message);
     else options.send(pairing.connectionId, message);
   };
 
@@ -901,12 +908,13 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     clientState: SyncPageState,
     adopt?: PageAdoption,
   ): Promise<{ rejected: RejectedNode[]; afterwards: readonly HostMessage[] }> => {
-    heldWrites = { pairing, frames: [] };
+    const frames: HostMessage[] = [];
+    heldWrites.set(pairing, frames);
     try {
       const { rejected } = await syncPairing(pairing, clientState, adopt);
-      return { rejected, afterwards: heldWrites?.frames ?? [] };
+      return { rejected, afterwards: frames };
     } finally {
-      heldWrites = null;
+      heldWrites.delete(pairing);
     }
   };
 
@@ -984,7 +992,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     const pairing: Pairing = {
       pairingId,
       target: capabilityHost,
-      sessionToken,
+      // Both owned by `bindToken` below, which also takes this token off any
+      // pairing that had it.
+      sessionToken: null,
+      connectionId: null,
       paused: false,
       pageKey: message.body.pageKey,
       pageName: message.body.pageName,
@@ -1005,7 +1016,6 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       droppedByClient: message.body.dropped,
       cutProperties: cutPropertiesFor(boundary),
       refusedByClient: new Set(),
-      connectionId: connectionFor(sessionToken),
       unobserve: () => undefined,
     };
     pairings.set(pairingId, pairing);

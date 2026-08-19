@@ -1245,3 +1245,88 @@ describe('what the record costs to keep', () => {
     expect(counting.writes.length).toBeGreaterThan(after);
   });
 });
+
+describe('two clients pairing at the same moment', () => {
+  it('gives each answer only the writes meant for it', async () => {
+    // Two destinations, one Crystal page, two connections. Different session
+    // tokens mean different queues, so the two pairing passes genuinely
+    // interleave across the await that writes to the document — and a write
+    // produced during one must not leave on the other's connection.
+    const document = fakeDocument([
+      documentNode('doc-a', { properties: { name: 'Hero', x: 0, y: 0 } }),
+      documentNode('doc-b', { index: 1, properties: { name: 'Badge', x: 9, y: 9 } }),
+    ]);
+    const applyOperations = document.port.applyOperations.bind(document.port);
+    const slowPort = {
+      ...document.port,
+      applyOperations: async (...args: Parameters<typeof applyOperations>) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return applyOperations(...args);
+      },
+    };
+    const sent: { connectionId: string; message: HostMessage }[] = [];
+    const sync = createCanvasSyncSession({
+      document: slowPort,
+      host: HOST,
+      registry: CAPABILITIES,
+      capabilityHost: 'glaze',
+      records: createMemorySyncRecordStore(),
+      now: () => 100,
+      send: (connectionId, message) => {
+        sent.push({ connectionId, message });
+      },
+    });
+    sync.open('c1', 'token-1');
+    sync.open('c2', 'token-2');
+    await hello(sync, 'c1', 'figma');
+    await hello(sync, 'c2', 'penpot');
+
+    // The first client is rebuilt FROM Crystal, so its pass produces writes and
+    // nothing to apply here. The second rebuilds Crystal, so its pass writes to
+    // the document and waits — which is precisely the gap the first one's answer
+    // is assembled across.
+    const both = await Promise.all([
+      sync.receive('c1', encodeFrame(clientMessage('page.pair', 'p1', {
+        pageKey: 'client-page-1',
+        pageName: 'Cover',
+        adopt: 'document',
+        nodes: [observed('fig-1')],
+        dropped: [],
+      }))),
+      sync.receive('c2', encodeFrame(clientMessage('page.pair', 'p2', {
+        pageKey: 'client-page-2',
+        pageName: 'Cover',
+        adopt: 'client',
+        nodes: [observed('pen-1')],
+        dropped: [],
+      }))),
+    ]);
+
+    // The first answer really did carry its own writes, or this proves nothing:
+    // with one shared slot instead of one per pairing, they are lost to the
+    // second pass that started while this answer was being assembled.
+    expect(both[0]?.filter((frame) => frame.kind === 'page.write')).not.toHaveLength(0);
+
+    // Two pairings, one per destination, each answered on its own connection.
+    expect(sync.pairings().map((pairing) => pairing.target).sort()).toEqual(['figma', 'penpot']);
+    for (const replies of both) {
+      const paired = replies.filter((frame) => frame.kind === 'page.paired');
+      expect(paired).toHaveLength(1);
+    }
+
+    // Whatever went out unprompted names the page of the connection it went on
+    // — never the other pairing's.
+    const pageOf: Record<string, string> = { c1: 'client-page-1', c2: 'client-page-2' };
+    for (const { connectionId, message } of sent) {
+      if (message.kind !== 'page.write') continue;
+      expect(message.body.pageKey).toBe(pageOf[connectionId]);
+    }
+    for (const [index, replies] of both.entries()) {
+      const connection = index === 0 ? 'c1' : 'c2';
+      for (const frame of replies) {
+        if (frame.kind !== 'page.write') continue;
+        expect(frame.body.pageKey).toBe(pageOf[connection]);
+      }
+    }
+  });
+});
