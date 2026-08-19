@@ -16,6 +16,11 @@
  *
  * Both codecs are stateless across non-streaming calls, so one shared instance
  * per kind is safe.
+ *
+ * Every hand-written module under `src/` routes through here. The one exception
+ * is `web/generated/quickjsGuestLoader.ts`, which is generated WASM glue and is
+ * not edited by hand; it builds its codecs inside `loadQuickJsGuest`, and that
+ * function only ever runs in the browser host or a Worker.
  */
 
 let encoder: TextEncoder | undefined;
