@@ -266,3 +266,30 @@ describe('edit reports the real ids of what it created', () => {
     expect(called).toBe(false);
   });
 });
+
+describe('reading a page the user is not looking at', () => {
+  it('reads the page it was NAMED, not whatever is open', async () => {
+    // A tool watching one page while the user works on another has to keep
+    // reading the page it paired with. Following the user instead would
+    // silently start describing a different document.
+    const { figma, page, makePage, makeNode } = createFakeFigma();
+    const onScreen = makeNode('RECTANGLE');
+    onScreen.name = 'Visible';
+    page.appendChild(onScreen);
+
+    const elsewhere = makePage('page-2', 'Page 2');
+    const offScreen = makeNode('ELLIPSE');
+    offScreen.name = 'Elsewhere';
+    elsewhere.appendChild(offScreen);
+
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await expect(universal.readPage('page-2')).resolves.toMatchObject({
+      pageId: 'page-2',
+      name: 'Page 2',
+      nodes: [{ name: 'Elsewhere' }],
+    });
+    // And the current page is still readable, unchanged.
+    await expect(universal.readPage()).resolves.toMatchObject({ nodes: [{ name: 'Visible' }] });
+  });
+});
