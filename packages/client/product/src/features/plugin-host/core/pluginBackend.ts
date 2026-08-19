@@ -3,27 +3,10 @@ import type {
   WorkspaceActions,
 } from '@repo/workspace/surface';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
-import type {
-  BaseNode,
-  CornerRadius,
-  InvalidNodeGeometryError,
-  NodeComponents,
-} from '@repo/engine/nodes';
-import { hasComponent, parseNodeTransformGeometry } from '@repo/engine/nodes';
+import type { InvalidNodeGeometryError } from '@repo/engine/nodes';
+import { parseNodeTransformGeometry } from '@repo/engine/nodes';
 import { createVariableId } from '@repo/engine/variables';
-import {
-  generateId,
-  isUniformValue,
-  perCornerValue,
-  uniformValue,
-} from '@repo/shared';
-import {
-  createColorStop,
-  strokeScalarWidth,
-  type Fill,
-  type Paint,
-  type Stroke,
-} from '@repo/paint';
+import { generateId } from '@repo/shared';
 import type {
   InsertNodeInput,
   UpdateComponentInput,
@@ -39,11 +22,8 @@ import {
 import {
   createGlazeBackend,
   type GlazeSurface,
-  type GlazeRichNode,
   type GlazeCornerRadius,
-  type GlazeFill,
-  type GlazePaint,
-  type GlazeStroke,
+  type GlazeRichNode,
   glazeRichNodeToNeutral,
 } from '@glaze/universal-plugin/glaze';
 import {
@@ -56,6 +36,15 @@ import {
   createExport,
   type SessionBackend,
 } from '@glaze/universal-plugin/session';
+import {
+  baseNodeToGlazeRich,
+  baseNodeToScalar,
+  fromGlazeCorner,
+  fromGlazeFill,
+  fromGlazeNodeComponents,
+  fromGlazeStroke,
+  type GlazeScalar,
+} from './glazeNodeBridge';
 import { getPluginBridge } from './bridge';
 import { createUiHost } from './uiHost';
 import { createNotifyPort } from './ports/notifyPort';
@@ -79,201 +68,6 @@ import { createExportPort } from './ports/exportPort';
  * `surface.reads`; events off `surface.events`; the R5 ports are never-silent
  * `Unimplemented` stubs until R4 (ui) and R5 (the rest) wire real adapters.
  */
-
-// ── BaseNode → GlazeRichNode (the R1 read direction, at the host boundary) ──
-
-type GlazeScalar =
-  ReturnType<NonNullable<GlazeSurface['getNodeSnapshot']>> extends infer T
-    ? T extends null
-      ? never
-      : NonNullable<T>
-    : never;
-
-function baseNodeToScalar(node: BaseNode): NonNullable<GlazeScalar> {
-  const t = node.components.transform;
-  const a = node.components.appearance;
-  return {
-    type: node.type,
-    x: t.x,
-    y: t.y,
-    width: t.width,
-    height: t.height,
-    rotation: t.rotation,
-    name: node.name,
-    opacity: a.opacity,
-    visible: a.visible,
-    locked: a.locked,
-  };
-}
-
-function toGlazeCorner(node: BaseNode): GlazeCornerRadius | undefined {
-  if (!hasComponent(node, 'cornerRadius')) return undefined;
-  const c = node.components.cornerRadius.cornerRadius;
-  if (isUniformValue(c)) return { radius: c.value };
-  return { ...c.values };
-}
-
-function toGlazePaint(paint: Paint): GlazePaint {
-  if (paint.type === 'solid')
-    return { type: 'solid', color: { ...paint.color } };
-  if (paint.type === 'image') {
-    return {
-      type: 'image',
-      imageHash: paint.imageHash,
-      scaleMode: paint.scaleMode,
-      ...(paint.adjustments ? { adjustments: { ...paint.adjustments } } : {}),
-      ...(paint.cropTransform
-        ? { cropTransform: [...paint.cropTransform] }
-        : {}),
-      ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
-    };
-  }
-  const stops = paint.stops.map(({ position, color }) => ({
-    position,
-    color: { ...color },
-  }));
-  const transform = paint.transform
-    ? { transform: [...paint.transform] as typeof paint.transform }
-    : {};
-  switch (paint.type) {
-    case 'linear-gradient':
-      return { type: paint.type, angle: paint.angle, stops, ...transform };
-    case 'radial-gradient':
-      return {
-        type: paint.type,
-        center: { ...paint.center },
-        radius: { ...paint.radius },
-        stops,
-        ...transform,
-      };
-    case 'angular-gradient':
-      return {
-        type: paint.type,
-        center: { ...paint.center },
-        angle: paint.angle,
-        stops,
-        ...transform,
-      };
-    case 'diamond-gradient':
-      return {
-        type: paint.type,
-        center: { ...paint.center },
-        radius: { ...paint.radius },
-        stops,
-        ...transform,
-      };
-  }
-}
-
-function fromGlazePaint(paint: GlazePaint): Paint {
-  if (paint.type === 'solid')
-    return { type: 'solid', color: { ...paint.color } };
-  if (paint.type === 'image') {
-    return {
-      type: 'image',
-      imageHash: paint.imageHash,
-      scaleMode: paint.scaleMode,
-      ...(paint.adjustments ? { adjustments: { ...paint.adjustments } } : {}),
-      ...(paint.cropTransform
-        ? { cropTransform: [...paint.cropTransform] }
-        : {}),
-      ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
-    };
-  }
-  const stops = paint.stops.map((stop) =>
-    createColorStop({
-      position: stop.position,
-      color: { ...stop.color },
-    }),
-  );
-  const transform = paint.transform
-    ? { transform: [...paint.transform] as typeof paint.transform }
-    : {};
-  switch (paint.type) {
-    case 'linear-gradient':
-      return { type: paint.type, angle: paint.angle, stops, ...transform };
-    case 'radial-gradient':
-      return {
-        type: paint.type,
-        center: { ...paint.center },
-        radius: { ...paint.radius },
-        stops,
-        ...transform,
-      };
-    case 'angular-gradient':
-      return {
-        type: paint.type,
-        center: { ...paint.center },
-        angle: paint.angle,
-        stops,
-        ...transform,
-      };
-    case 'diamond-gradient':
-      return {
-        type: paint.type,
-        center: { ...paint.center },
-        radius: { ...paint.radius },
-        stops,
-        ...transform,
-      };
-  }
-}
-
-function toGlazeFill(fill: Fill): GlazeFill {
-  return { ...fill, paint: toGlazePaint(fill.paint) };
-}
-
-function toGlazeStroke(stroke: Stroke): GlazeStroke {
-  // GlazeStroke carries a scalar `width` (the plugin SDK is uniform-only); a
-  // per-side weight reduces to its effective scalar (max side).
-  const { weight, ...rest } = stroke;
-  return {
-    ...rest,
-    paint: toGlazePaint(stroke.paint),
-    width: strokeScalarWidth(weight),
-  };
-}
-
-function fromGlazeFill(fill: GlazeFill): Fill {
-  return { ...fill, paint: fromGlazePaint(fill.paint) };
-}
-
-function fromGlazeStroke(stroke: GlazeStroke): Stroke {
-  const { width, ...rest } = stroke;
-  return {
-    ...rest,
-    paint: fromGlazePaint(stroke.paint),
-    weight: uniformValue(width),
-  };
-}
-
-function fromGlazeCorner(cornerRadius: GlazeCornerRadius): CornerRadius {
-  if ('radius' in cornerRadius) return uniformValue(cornerRadius.radius);
-  return perCornerValue({ ...cornerRadius });
-}
-
-function fromGlazeNodeComponents(
-  components: Record<string, unknown> | undefined,
-): Partial<NodeComponents> | undefined {
-  if (!components) return undefined;
-  const result = { ...components } as Record<string, unknown>;
-  if (Array.isArray(result.fills)) {
-    result.fills = { fills: (result.fills as GlazeFill[]).map(fromGlazeFill) };
-  }
-  if (Array.isArray(result.strokes)) {
-    result.strokes = {
-      strokes: (result.strokes as GlazeStroke[]).map(fromGlazeStroke),
-    };
-  }
-  if (Array.isArray(result.effects))
-    result.effects = { effects: result.effects };
-  if (result.cornerRadius) {
-    result.cornerRadius = {
-      cornerRadius: fromGlazeCorner(result.cornerRadius as GlazeCornerRadius),
-    };
-  }
-  return result as Partial<NodeComponents>;
-}
 
 type NormalizeGlazeInsertNodeResult =
   | { ok: true; value: InsertNodeInput }
@@ -301,31 +95,6 @@ export function normalizeGlazeInsertNode(
       },
       ...(input.index === undefined ? {} : { index: input.index }),
     },
-  };
-}
-
-function baseNodeToGlazeRich(
-  node: BaseNode,
-  childrenIds: readonly string[],
-): GlazeRichNode {
-  const scalar = baseNodeToScalar(node);
-  return {
-    id: node.id,
-    ...scalar,
-    // Internal interaction identities never cross the plugin contract.
-    fills: hasComponent(node, 'fills')
-      ? node.components.fills.fills.map(toGlazeFill)
-      : [],
-    strokes: hasComponent(node, 'strokes')
-      ? node.components.strokes.strokes.map(toGlazeStroke)
-      : [],
-    cornerRadius: toGlazeCorner(node),
-    effects: hasComponent(node, 'effects')
-      ? node.components.effects.effects
-      : [],
-    blendMode: node.components.appearance.blendMode,
-    parentId: node.parentId,
-    childrenIds: [...childrenIds],
   };
 }
 

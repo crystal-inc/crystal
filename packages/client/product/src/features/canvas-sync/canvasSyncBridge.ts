@@ -9,6 +9,7 @@
  */
 
 import { devTrace } from '@repo/shared';
+import { CAPABILITIES } from '@glaze/universal-plugin';
 import { encodeFrame, LOCAL_BRIDGE_PORT } from '@repo/canvas-sync/protocol';
 import {
   createCanvasSyncSession,
@@ -17,6 +18,7 @@ import {
   type SyncDocumentPort,
 } from '@repo/canvas-sync/session';
 import type { LocalBridgeHostV1 } from '@/platform';
+import { CRYSTAL_CAPABILITY_HOST } from './workspaceDocumentPort';
 
 export interface CanvasSyncBridgeOptions {
   readonly bridge: LocalBridgeHostV1;
@@ -40,6 +42,11 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
   const session = createCanvasSyncSession({
     document: options.document,
     host: options.host,
+    // The capability registry, verbatim. What sync carries is derived from it
+    // at runtime, per pairing — there is no second list here, and adding a row
+    // to the registry is the whole edit that changes what crosses.
+    registry: CAPABILITIES,
+    capabilityHost: CRYSTAL_CAPABILITY_HOST,
     // The reverse direction: a change a person makes in Crystal has no inbound
     // frame to answer, so the session pushes. Fire and forget, like the relay
     // below — whether a pairing has anyone to send TO is the session's own

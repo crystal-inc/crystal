@@ -18,7 +18,9 @@ import {
   clientMessage,
   encodeFrame,
   parseHostFrame,
+  type CreatedNode,
   type ObservedNode,
+  type PageAdoption,
   type PageOperation,
   type RejectedNode,
 } from '@repo/canvas-sync/protocol';
@@ -26,25 +28,36 @@ import {
   absorbChanges,
   materializePage,
   noteWrite,
+  type AppliedOperation,
   type ObservedChange,
   type PageMirror,
   type PageReader,
 } from '@repo/canvas-sync/observe';
+import type { SyncPropertyBag, SyncPropertyValue } from '@repo/canvas-sync/properties';
 import type { FakeLocalBridge } from './_fakeLocalBridge';
 
-interface ClientNode {
+export interface ClientNode {
   kind: string;
-  name: string;
-  x: number;
-  y: number;
+  parentKey: string | null;
+  index: number;
+  properties: SyncPropertyBag;
 }
 
 export interface FakeCanvasClient {
   /** Announce this page to Crystal and become its paired client. */
-  pair(): Promise<void>;
+  pair(adopt?: PageAdoption): Promise<void>;
   /** A person dragging a node in the other tool. */
   drag(nodeKey: string, x: number, y: number): Promise<void>;
+  /** A person changing any carried property in the other tool. */
+  change(nodeKey: string, properties: SyncPropertyBag): Promise<void>;
+  /** A person drawing a new node in the other tool. */
+  create(nodeKey: string, node: Partial<ClientNode>): Promise<void>;
+  /** A person deleting a node in the other tool. */
+  destroy(nodeKey: string): Promise<void>;
   position(nodeKey: string): { x: number; y: number };
+  property(nodeKey: string, property: keyof SyncPropertyBag): SyncPropertyValue | undefined;
+  has(nodeKey: string): boolean;
+  keys(): readonly string[];
   /** Frames this client put on the wire, by kind. */
   readonly sentKinds: string[];
   /**
@@ -67,19 +80,51 @@ export interface FakeCanvasClient {
  * exists, and a fake that stored numbers faithfully would make every echo test
  * pass for the wrong reason.
  */
-const normalize = (value: number): number => value - 0.0000021;
+const normalize = (value: SyncPropertyValue | undefined): SyncPropertyValue | undefined =>
+  typeof value === 'number' ? value - 0.0000021 : value;
+
+/** What every node on this client's page reports. */
+const DEFAULT_PROPERTIES: SyncPropertyBag = {
+  x: 0,
+  y: 0,
+  width: 100,
+  height: 60,
+  rotation: 0,
+  opacity: 1,
+  visible: true,
+  locked: false,
+  blendMode: 'normal',
+};
+
+/** Only geometry goes through the matrix; a colour is stored as written. */
+const NORMALIZED = new Set(['x', 'y', 'width', 'height', 'rotation']);
 
 export function fakeCanvasClient(options: {
   bridge: FakeLocalBridge;
   connectionId: string;
   pageKey: string;
   pageName: string;
-  nodes: Record<string, ClientNode>;
+  nodes: Record<string, Partial<ClientNode>>;
 }): FakeCanvasClient {
-  const nodes = new Map<string, ClientNode>(Object.entries(options.nodes).map(([key, node]) => [key, { ...node }]));
+  const nodes = new Map<string, ClientNode>(
+    Object.entries(options.nodes).map(([key, node], index) => [
+      key,
+      {
+        kind: node.kind ?? 'rect',
+        parentKey: node.parentKey ?? null,
+        index: node.index ?? index,
+        // A real client reports every property its node HAS, so the fixture
+        // does too — a property one side never mentions is one the reconciler
+        // deliberately leaves alone, and a fixture that under-reports would
+        // quietly narrow what the tests cover.
+        properties: { ...DEFAULT_PROPERTIES, name: key, ...node.properties },
+      },
+    ]),
+  );
   const sentKinds: string[] = [];
   const clock = { skew: 0 };
   let refusing = false;
+  let minted = 0;
   const observedNow = (): number => Date.now() + clock.skew;
 
   let mirror: PageMirror = materializePage(options.pageKey, []);
@@ -88,10 +133,29 @@ export function fakeCanvasClient(options: {
 
   const observed = (nodeKey: string): ObservedNode => {
     const node = nodes.get(nodeKey)!;
-    return { nodeKey, kind: node.kind, name: node.name, x: node.x, y: node.y };
+    return { nodeKey, kind: node.kind, parentKey: node.parentKey, index: node.index, properties: node.properties };
   };
 
   const wholePage = (): ObservedNode[] => [...nodes.keys()].map(observed);
+
+  const writeProperties = (node: ClientNode, properties: SyncPropertyBag): void => {
+    const next: Record<string, SyncPropertyValue> = { ...node.properties } as Record<string, SyncPropertyValue>;
+    for (const [property, value] of Object.entries(properties)) {
+      if (value === undefined) continue;
+      next[property] = (NORMALIZED.has(property) ? normalize(value) : value) as SyncPropertyValue;
+    }
+    node.properties = next;
+  };
+
+  const descendants = (nodeKey: string): string[] => {
+    const going = [nodeKey];
+    for (let cursor = 0; cursor < going.length; cursor += 1) {
+      for (const [key, node] of nodes) {
+        if (node.parentKey === going[cursor] && !going.includes(key)) going.push(key);
+      }
+    }
+    return going;
+  };
 
   const send = async (frame: string, kind: string): Promise<void> => {
     sentKinds.push(kind);
@@ -130,29 +194,78 @@ export function fakeCanvasClient(options: {
     if (!paired || pageKey !== mirror.pageKey) return;
 
     const rejected: RejectedNode[] = [];
-    const applicable: PageOperation[] = [];
+    const created: CreatedNode[] = [];
+    const applied: AppliedOperation[] = [];
+    const announced: ObservedChange[] = [];
+    const realOf = new Map<string, string>();
+    const resolve = (key: string | null): string | null => (key === null ? null : (realOf.get(key) ?? key));
+
     for (const operation of operations) {
-      const node = nodes.get(operation.nodeKey);
-      if (node === undefined) {
-        rejected.push({ nodeKey: operation.nodeKey, name: '', kind: '', reason: 'UnmappedNode' });
-        continue;
-      }
+      const target = operation.kind === 'create' ? operation.ref : operation.nodeKey;
       if (refusing) {
-        rejected.push({ nodeKey: operation.nodeKey, name: node.name, kind: node.kind, reason: 'WriteRefused' });
+        rejected.push({ nodeKey: target, name: '', kind: '', reason: 'WriteRefused', detail: 'locked' });
         continue;
       }
-      // Through the matrix on the way in, exactly like the real thing.
-      node.x = normalize(operation.x);
-      node.y = normalize(operation.y);
-      applicable.push(operation);
+      if (operation.kind !== 'create' && !nodes.has(operation.nodeKey)) {
+        rejected.push({ nodeKey: target, name: '', kind: '', reason: 'UnmappedNode', detail: 'no such node' });
+        continue;
+      }
+
+      switch (operation.kind) {
+        case 'create': {
+          // The client owns its own ids, and Crystal learns them from the
+          // report below — never by guessing where the node landed.
+          const nodeKey = `client-node-${++minted}`;
+          realOf.set(operation.ref, nodeKey);
+          created.push({ ref: operation.ref, nodeKey });
+          const node: ClientNode = {
+            kind: operation.nodeKind,
+            parentKey: resolve(operation.parentKey),
+            index: operation.index,
+            properties: {},
+          };
+          nodes.set(nodeKey, node);
+          writeProperties(node, operation.properties);
+          applied.push({ kind: 'create', nodeKey, nodeKind: node.kind, parentKey: node.parentKey, index: node.index, properties: node.properties });
+          announced.push({ kind: 'created', nodeKey });
+          break;
+        }
+        case 'delete': {
+          for (const key of descendants(operation.nodeKey)) {
+            nodes.delete(key);
+            announced.push({ kind: 'removed', nodeKey: key });
+          }
+          applied.push(operation);
+          break;
+        }
+        case 'place': {
+          const node = nodes.get(operation.nodeKey)!;
+          node.parentKey = resolve(operation.parentKey);
+          node.index = operation.index;
+          applied.push({ kind: 'place', nodeKey: operation.nodeKey, parentKey: node.parentKey, index: node.index });
+          announced.push({ kind: 'properties', nodeKey: operation.nodeKey, properties: ['parent', 'order'] });
+          break;
+        }
+        case 'update': {
+          writeProperties(nodes.get(operation.nodeKey)!, operation.properties);
+          applied.push(operation);
+          announced.push({
+            kind: 'properties',
+            nodeKey: operation.nodeKey,
+            properties: Object.keys(operation.properties),
+          });
+          break;
+        }
+      }
     }
-    if (applicable.length > 0) mirror = noteWrite(mirror, applicable);
+    if (applied.length > 0) mirror = noteWrite(mirror, applied);
 
     await send(
       encodeFrame(clientMessage('page.written', `client-${++frameCounter}`, {
         pageKey: mirror.pageKey,
         observedAt: observedNow(),
-        applied: applicable.length,
+        applied: applied.length,
+        created,
         rejected,
         nodes: mirror.nodes,
       })),
@@ -161,14 +274,7 @@ export function fakeCanvasClient(options: {
 
     // The host announces our write too, and cannot say it was ours. This is the
     // event the filter exists for.
-    await reportIfChanged(
-      applicable.map((operation) => ({
-        kind: 'properties' as const,
-        nodeKey: operation.nodeKey,
-        properties: ['x', 'y'],
-      })),
-      observedNow(),
-    );
+    await reportIfChanged(announced, observedNow());
   };
 
   options.bridge.onSent(({ connectionId, frame }) => {
@@ -187,13 +293,18 @@ export function fakeCanvasClient(options: {
     },
     position(nodeKey) {
       const node = nodes.get(nodeKey)!;
-      return { x: node.x, y: node.y };
+      return { x: node.properties.x as number, y: node.properties.y as number };
     },
-    async pair() {
+    property(nodeKey, property) {
+      return nodes.get(nodeKey)?.properties[property];
+    },
+    has: (nodeKey) => nodes.has(nodeKey),
+    keys: () => [...nodes.keys()],
+    async pair(adopt = 'client') {
       options.bridge.connect({ connectionId: options.connectionId, origin: 'null' });
       await send(
         encodeFrame(clientMessage('session.hello', `client-${++frameCounter}`, {
-          client: { name: 'fake-canvas-client', version: '1.0.0' },
+          client: { name: 'fake-canvas-client', version: '1.0.0', capabilityHost: 'figma' },
         })),
         'session.hello',
       );
@@ -202,20 +313,39 @@ export function fakeCanvasClient(options: {
         encodeFrame(clientMessage('page.pair', `client-${++frameCounter}`, {
           pageKey: options.pageKey,
           pageName: options.pageName,
+          adopt,
           nodes: mirror.nodes,
         })),
         'page.pair',
       );
     },
-    async drag(nodeKey, x, y) {
+    drag(nodeKey, x, y) {
+      return this.change(nodeKey, { x, y });
+    },
+    async change(nodeKey, properties) {
       const node = nodes.get(nodeKey);
       if (node === undefined) return;
-      node.x = normalize(x);
-      node.y = normalize(y);
+      writeProperties(node, properties);
       // Stamped when the hand moved, not when the frame goes — the same rule
       // the shipped client follows, and the one that makes a tie mean anything.
-      const observedAt = observedNow();
-      await reportIfChanged([{ kind: 'properties', nodeKey, properties: ['x', 'y'] }], observedAt);
+      await reportIfChanged(
+        [{ kind: 'properties', nodeKey, properties: Object.keys(properties) }],
+        observedNow(),
+      );
+    },
+    async create(nodeKey, node) {
+      nodes.set(nodeKey, {
+        kind: node.kind ?? 'rect',
+        parentKey: node.parentKey ?? null,
+        index: node.index ?? nodes.size,
+        properties: { ...DEFAULT_PROPERTIES, name: nodeKey, ...node.properties },
+      });
+      await reportIfChanged([{ kind: 'created', nodeKey }], observedNow());
+    },
+    async destroy(nodeKey) {
+      const going = descendants(nodeKey);
+      for (const key of going) nodes.delete(key);
+      await reportIfChanged(going.map((key) => ({ kind: 'removed' as const, nodeKey: key })), observedNow());
     },
   };
 }
