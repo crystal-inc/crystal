@@ -25,7 +25,15 @@ function openCreateModal(
   namePrefix: string | null = null,
 ) {
   return renderWithDoc(
-    <EditTokenModal setId={SET_ID} editSetId={null} editTokenId={null} editPath={null} defaultType={defaultType} namePrefix={namePrefix} onClose={() => {}} />,
+    <EditTokenModal
+      setId={SET_ID}
+      editSetId={null}
+      editTokenId={null}
+      editPath={null}
+      defaultType={defaultType}
+      namePrefix={namePrefix}
+      onClose={() => {}}
+    />,
     {
       setup: (doc) => {
         doc.tokenStore.addSet({ id: SET_ID, name: 'Tokens', tokens: {} });
@@ -118,22 +126,38 @@ describe('EditTokenModal — create-flow type picker', () => {
     expect(Object.hasOwn(created as object, 'scopes')).toBe(false);
   });
 
-  it('creates INTO the group whose plus was pressed, from an empty field', async () => {
+  it('seeds the field with the group whose plus was pressed, and continues from there', async () => {
     const { user, doc } = await openCreateModal('color', 'brand.surface');
 
-    // The field asks for the leaf only — the group is what pressing that `+`
-    // already said, and it is shown rather than typed.
+    // The group the `+` answered is already typed in, so the field reads the
+    // way the path reads and the caret is simply after it.
     const nameInput = screen.getByLabelText('Name') as HTMLInputElement;
-    expect(nameInput.value).toBe('');
-    expect(screen.getByText('brand.surface.')).toBeTruthy();
+    expect(nameInput.value).toBe('brand.surface.');
 
-    await typeName(user, 'raised');
+    await user.click(nameInput);
+    await user.keyboard('raised');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    // Stored at the joined path: a Token's path IS its identity, and no field
-    // on the record holds a folder.
+    // The field IS the path: a Token's path is its identity, and no field on
+    // the record holds a folder.
     expect(
       getTestToken(doc.tokenStore, SET_ID, 'brand.surface.raised')?.type,
     ).toBe('color');
+  });
+
+  it('lets the seeded group be edited away, so the wrong plus is not a trap', async () => {
+    const { user, doc } = await openCreateModal('color', 'brand.surface');
+
+    // Nothing is joined on at save, so clearing the seed puts the Token where
+    // the field says — one level up, or at the root.
+    await typeName(user, 'brand.raised');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(getTestToken(doc.tokenStore, SET_ID, 'brand.raised')?.type).toBe(
+      'color',
+    );
+    expect(
+      getTestToken(doc.tokenStore, SET_ID, 'brand.surface.brand.raised'),
+    ).toBeUndefined();
   });
 });

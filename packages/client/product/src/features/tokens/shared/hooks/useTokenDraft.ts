@@ -119,7 +119,8 @@ export function useTokenDraft(
     existingLookup.location.setId === editSetId &&
     existingLookup.location.path === editPath;
   const existing = hasExpectedLocation ? existingLookup.token : undefined;
-  const isEditMode = editSetId !== null || editTokenId !== null || editPath !== null;
+  const isEditMode =
+    editSetId !== null || editTokenId !== null || editPath !== null;
   const resolutionError = !isEditMode
     ? null
     : existingLookup.kind === 'TokenLocationConflict'
@@ -143,23 +144,29 @@ export function useTokenDraft(
     ? (existing?.type ?? createType)
     : createType;
 
-  const initialName = existing?.name ?? editPath ?? '';
-  const [name, setName] = useState(initialName);
-
   /**
    * The group this Token is being created INTO, or null for a Token named from
    * the root.
    *
-   * The field holds only the leaf, because that is the part the user is
-   * deciding; the group is already answered by the `+` they pressed. What the
-   * store is told is the two joined — a Token's path IS its identity, and there
-   * is no second field on the record holding a folder.
+   * It SEEDS the field rather than sitting beside it: the `+` the user pressed
+   * already answers "which group", and typing continues from there the way a
+   * path is read. Keeping it out of the field made the group unerasable, which
+   * is the wrong trade — someone who pressed the wrong `+`, or who wants this
+   * Token one level up, can now just edit the text.
+   *
+   * So the field holds the WHOLE path, and nothing is joined on at save: a
+   * Token's path IS its identity, and there is no second field on the record
+   * holding a folder.
    */
   const namePrefix = isEditMode ? null : (init.namePrefix ?? null);
-  const path =
-    namePrefix === null ? name : `${namePrefix}.${name.trim()}`;
 
-  const targetSetId = isEditMode && editSetId !== null ? editSetId : (setId ?? '');
+  const initialName =
+    existing?.name ?? editPath ?? (namePrefix === null ? '' : `${namePrefix}.`);
+  const [name, setName] = useState(initialName);
+  const path = name.trim();
+
+  const targetSetId =
+    isEditMode && editSetId !== null ? editSetId : (setId ?? '');
   const destinationLookup = useTokenAtPath(targetSetId, path);
   const [value, setValue] = useState<TokenValue>(
     existing?.value ?? getDefaultTokenValue(type),
@@ -287,7 +294,12 @@ export function useTokenDraft(
   // and surface errors via the broken-ref badge. Plain const — the React
   // Compiler memoizes it (a manual useMemo on the derived `type` tripped
   // preserve-manual-memoization).
-  const validationError: string | null = computeValidationError(isEmpty, name, type, value);
+  const validationError: string | null = computeValidationError(
+    isEmpty,
+    name,
+    type,
+    value,
+  );
 
   // The type is always concrete, so nothing gates Save on a pending choice.
   const canSave =
