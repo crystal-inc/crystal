@@ -49,6 +49,7 @@ export const TRANSFORM_SPECS = [
 
 export const TOKENS_SPECS = [
   'specs/editor/tokens/tokens.apply-defaults.e2e.ts',
+  'specs/editor/tokens/tokens.authoring.e2e.ts',
   'specs/editor/tokens/tokens.apply-targets.e2e.ts',
   'specs/editor/tokens/tokens.edges.e2e.ts',
   'specs/editor/tokens/tokens.selection.e2e.ts',

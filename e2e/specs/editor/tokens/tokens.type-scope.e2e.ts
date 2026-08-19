@@ -4,14 +4,12 @@ import type { LayerPath } from '../../../harness/editor/layers.ts';
 import {
   TOKENS_FIXTURE,
   TOKEN_TYPES,
-  authorToken,
-  createTokenSet,
-  prepareTokensScenario,
+  libraryTokenOfType,
+  prepareTokensLibrary,
   readTokenApplyOffer,
   runTokensCase,
   selectNode,
   type TokenApplyPath,
-  type TokenSpec,
   type TokenType,
 } from './_tokensTestKit.ts';
 
@@ -31,6 +29,15 @@ import {
  * values as radius, sizing, and spacing, as well as x and y positioning". The
  * narrow types are refinements of an umbrella, and a refinement that offers
  * everything is broken even when every apply works.
+ *
+ * ## The Tokens are seeded, and their VALUES do not matter
+ *
+ * The offer follows the type and the shape, never the value, so this file wants
+ * nothing from a Token but its type — which is exactly what the seeded library
+ * publishes one of each of. Writing seventeen Tokens through the modal first, as
+ * this file used to, tested the authoring path seventeen times and this file's
+ * subject not at all; when it broke, it broke in `before()` and said nothing
+ * about scope. `tokens.authoring` owns that contract now.
  *
  * ## What the offer is, exactly
  *
@@ -53,9 +60,6 @@ import {
  * nothing more", so the offers are compared as sets. What survives is the
  * grouping, because a grouped entry carries the submenu it sits in.
  */
-
-/** The Set every Token here is written into. Its name is not under test. */
-const TOKEN_SET = 'Core';
 
 /** How a grouped entry is written when offers are compared. */
 const MENU_PATH_SEPARATOR = ' > ';
@@ -81,12 +85,6 @@ interface TypeScopeCase {
   readonly id: string;
   /** The product rule, as the test reports it. */
   readonly rule: string;
-  /**
-   * The Token to write. Its VALUE is irrelevant here: the offer follows the
-   * type, so every value below is only whatever that type is legally written
-   * with.
-   */
-  readonly token: TokenSpec;
   /** The shape whose properties the offer is read against. */
   readonly node: LayerPath;
   /** Exactly what the menu must offer: `appliesTo` met by that shape. */
@@ -109,7 +107,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   color: {
     id: 'TOK-SCOPE-001',
     rule: 'a Color Token offers every paint slot on the shape, and no opacity',
-    token: { type: 'color', path: 'scope.color', value: '#FF00FF' },
     node: [TOKENS_FIXTURE.rectangle],
     offers: [['Fill 1'], ['Fill 2'], ['Stroke']],
   },
@@ -121,7 +118,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   number: {
     id: 'TOK-SCOPE-002',
     rule: 'a Number Token offers every numeric property of the frame, grouped so the list stays readable',
-    token: { type: 'number', path: 'scope.number', value: '2' },
     node: [TOKENS_FIXTURE.autoFrame],
     offers: [
       ['Sizing', 'All'],
@@ -154,7 +150,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   dimension: {
     id: 'TOK-SCOPE-003',
     rule: 'a Dimension Token offers every length on the frame, and neither rotation nor opacity',
-    token: { type: 'dimension', path: 'scope.dimension', value: '16' },
     node: [TOKENS_FIXTURE.autoFrame],
     offers: [
       ['Sizing', 'All'],
@@ -184,7 +179,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   opacity: {
     id: 'TOK-SCOPE-004',
     rule: 'an Opacity Token offers the layer and every paint slot its own opacity, and refuses the width',
-    token: { type: 'opacity', path: 'scope.opacity', value: '0.5' },
     node: [TOKENS_FIXTURE.rectangle],
     offers: [
       ['Fill 1 Opacity'],
@@ -201,7 +195,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   sizing: {
     id: 'TOK-SCOPE-005',
     rule: 'a Sizing Token offers the size and its bounds on a laid-out item, and refuses the position',
-    token: { type: 'sizing', path: 'scope.sizing', value: '120' },
     node: [TOKENS_FIXTURE.autoFrame, TOKENS_FIXTURE.autoItemA],
     offers: [
       ['Width'],
@@ -221,7 +214,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   spacing: {
     id: 'TOK-SCOPE-006',
     rule: 'a Spacing Token offers the gaps and the position of the frame, and refuses its width',
-    token: { type: 'spacing', path: 'scope.spacing', value: '24' },
     node: [TOKENS_FIXTURE.autoFrame],
     offers: [
       ['Gap'],
@@ -241,7 +233,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   borderRadius: {
     id: 'TOK-SCOPE-007',
     rule: 'a Border radius Token offers the shared corner and the four corners, and refuses the width',
-    token: { type: 'borderRadius', path: 'scope.borderRadius', value: '8' },
     node: [TOKENS_FIXTURE.rectangle],
     offers: [
       ['All'],
@@ -259,7 +250,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   strokeWidth: {
     id: 'TOK-SCOPE-008',
     rule: "a Stroke width Token offers the stroke's own width, and refuses the shape's",
-    token: { type: 'strokeWidth', path: 'scope.strokeWidth', value: '4' },
     node: [TOKENS_FIXTURE.rectangle],
     offers: [['Stroke Width']],
     refuses: { target: 'Width', umbrella: 'dimension' },
@@ -271,7 +261,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   fontSize: {
     id: 'TOK-SCOPE-009',
     rule: 'a Font size Token offers the font size alone, and refuses the line height',
-    token: { type: 'fontSize', path: 'scope.fontSize', value: '32' },
     node: [TOKENS_FIXTURE.text],
     offers: [['Font Size']],
     refuses: { target: 'Line Height', umbrella: 'dimension' },
@@ -280,11 +269,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   letterSpacing: {
     id: 'TOK-SCOPE-010',
     rule: 'a Letter spacing Token offers the letter spacing alone, and refuses the font size',
-    token: {
-      type: 'letterSpacing',
-      path: 'scope.letterSpacing',
-      value: '1',
-    },
     node: [TOKENS_FIXTURE.text],
     offers: [['Letter Spacing']],
     refuses: { target: 'Font Size', umbrella: 'dimension' },
@@ -295,7 +279,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   fontFamily: {
     id: 'TOK-SCOPE-011',
     rule: 'a Font family Token offers the font family alone',
-    token: { type: 'fontFamily', path: 'scope.fontFamily', value: 'Inter' },
     node: [TOKENS_FIXTURE.text],
     offers: [['Font Family']],
   },
@@ -305,7 +288,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   fontWeight: {
     id: 'TOK-SCOPE-012',
     rule: 'a Font weight Token offers the font weight alone, and refuses the font size',
-    token: { type: 'fontWeight', path: 'scope.fontWeight', value: '700' },
     node: [TOKENS_FIXTURE.text],
     offers: [['Font Weight']],
     refuses: { target: 'Font Size', umbrella: 'number' },
@@ -314,7 +296,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   textCase: {
     id: 'TOK-SCOPE-013',
     rule: 'a Text case Token offers the text case alone',
-    token: { type: 'textCase', path: 'scope.textCase', value: 'upper' },
     node: [TOKENS_FIXTURE.text],
     offers: [['Text Case']],
   },
@@ -322,11 +303,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   textDecoration: {
     id: 'TOK-SCOPE-014',
     rule: 'a Text decoration Token offers the text decoration alone',
-    token: {
-      type: 'textDecoration',
-      path: 'scope.textDecoration',
-      value: 'underline',
-    },
     node: [TOKENS_FIXTURE.text],
     offers: [['Text Decoration']],
   },
@@ -341,11 +317,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   typography: {
     id: 'TOK-SCOPE-015',
     rule: 'a Typography Token offers no single property to choose — it is applied whole',
-    token: {
-      type: 'typography',
-      path: 'scope.typography',
-      value: { fontSize: '32' },
-    },
     node: [TOKENS_FIXTURE.text],
     offers: [],
   },
@@ -353,7 +324,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   shadow: {
     id: 'TOK-SCOPE-016',
     rule: 'a Shadow Token offers no single property to choose — it is applied whole',
-    token: { type: 'shadow', path: 'scope.shadow', value: { blur: '12' } },
     node: [TOKENS_FIXTURE.shadowed],
     offers: [],
   },
@@ -361,7 +331,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   stroke: {
     id: 'TOK-SCOPE-017',
     rule: 'a Stroke Token offers no single property to choose — it is applied whole',
-    token: { type: 'stroke', path: 'scope.stroke', value: { width: '4' } },
     node: [TOKENS_FIXTURE.rectangle],
     offers: [],
   },
@@ -382,32 +351,28 @@ function offersTarget(
 
 describe('editor tokens — what each type offers', () => {
   /**
-   * The scene, the Set and all seventeen Tokens, once.
+   * The scene and its Token library, once.
    *
    * Nothing is applied by any case here, so nothing a case does can reach the
-   * next one — one prepared state serves the whole file. Authoring happens
-   * before any shape is chosen because the Token form asks for a `Name` and a
-   * `Value`, and an inspector showing a selected shape offers fields of its own
-   * that answer to the same words.
+   * next one — one prepared state serves the whole file.
    */
   before(async () => {
     await runTokensCase(async (harness) => {
-      await prepareTokensScenario(harness);
-      await createTokenSet(harness, TOKEN_SET);
-      for (const type of TOKEN_TYPES) {
-        await authorToken(harness, CASES[type].token);
-      }
+      await prepareTokensLibrary(harness);
     });
   });
 
   for (const type of TOKEN_TYPES) {
     const scopeCase = CASES[type];
+    // The library's one exemplar of this type. Which Token it is does not
+    // matter beyond its type — see the header.
+    const tokenPath = libraryTokenOfType(type).path;
 
     it(`${scopeCase.id} — ${scopeCase.rule}`, async () => {
       await runTokensCase(async (harness) => {
         await selectNode(harness, scopeCase.node);
 
-        const offer = await readTokenApplyOffer(harness, scopeCase.token.path);
+        const offer = await readTokenApplyOffer(harness, tokenPath);
         expect(menuLines(offer)).toEqual(menuLines(scopeCase.offers));
 
         const refused = scopeCase.refuses;
@@ -418,7 +383,7 @@ describe('editor tokens — what each type offers', () => {
         // TYPE rather than an accident of the shape.
         const umbrella = await readTokenApplyOffer(
           harness,
-          CASES[refused.umbrella].token.path,
+          libraryTokenOfType(refused.umbrella).path,
         );
         expect(offersTarget(umbrella, refused.target)).toBe(true);
         expect(offersTarget(offer, refused.target)).toBe(false);

@@ -8,15 +8,19 @@ import {
 import type { Harness } from '../../../harness/index.ts';
 import {
   TOKENS_FIXTURE,
+  TOKENS_LIBRARY_CASES,
   UNBOUND,
   applyToken,
-  authorToken,
-  createTokenSet,
-  prepareTokensScenario,
+  libraryNumberText,
+  librarySwatch,
+  libraryTokenOfType,
+  prepareTokensLibrary,
   readPropertyValue,
   readTokenBinding,
+  rectangleComposite,
   runTokensCase,
   selectNode,
+  solidPixel,
   waitForPropertyValue,
   waitForTokenBinding,
 } from './_tokensTestKit.ts';
@@ -42,9 +46,7 @@ import {
  * hold (case two).
  */
 
-// ── The prepared Set ────────────────────────────────────────────────────────
-
-const TOKEN_SET = 'Core';
+// ── The seeded Tokens these two cases reach for ─────────────────────────────
 
 /**
  * A colour every fixture shape can take, and a font size only text can.
@@ -54,15 +56,8 @@ const TOKEN_SET = 'Core';
  * only a panel one. The font size is the Token for the SECOND because it is
  * genuinely unreachable on a rectangle — see the case for why.
  */
-const BRAND_COLOUR = {
-  path: 'color.brand',
-  /** What the modal is given. */
-  hex: '#FF00FF',
-  /** What the swatch shows afterwards: a six-digit hex, in lower case. */
-  swatch: '#ff00ff',
-} as const;
-
-const HEADING_SIZE = { path: 'fontSize.heading', value: '48' } as const;
+const BRAND_COLOUR = TOKENS_LIBRARY_CASES.folderMember;
+const HEADING_SIZE = libraryTokenOfType('fontSize').path;
 
 // ── Property controls these cases read ──────────────────────────────────────
 
@@ -77,11 +72,13 @@ const FONT_FAMILY = 'Font family';
 
 /**
  * `Rectangle` carries a second fill — 20% white — over the first, so what the
- * canvas shows once a colour lands on fill 1 is `0.8 * fill1 + 0.2 * white`.
+ * canvas shows once a colour lands on fill 1 is that colour under the tint.
  * `Shadowed` carries one opaque fill, so it shows the colour itself.
  */
-const BRAND_OVER_RECTANGLE: CanvasPixel = { r: 255, g: 51, b: 255, a: 255 };
-const BRAND_OVER_SHADOWED: CanvasPixel = { r: 255, g: 0, b: 255, a: 255 };
+const BRAND_OVER_RECTANGLE: CanvasPixel = rectangleComposite(
+  librarySwatch(BRAND_COLOUR),
+);
+const BRAND_OVER_SHADOWED: CanvasPixel = solidPixel(librarySwatch(BRAND_COLOUR));
 
 /** Per-channel slack absorbing the renderer's own rounding, nothing more. */
 const PIXEL_DISTANCE_THRESHOLD = 6;
@@ -149,23 +146,14 @@ async function selectNodes(
 }
 
 describe('editor tokens — applying to a selection', () => {
+  /**
+   * The scene and its Token library, once. Both Tokens this file clicks are
+   * seeded in the enabled Set the panel opens on, so nothing here is authored
+   * and no case pays for somebody else's contract before reaching its own.
+   */
   before(async () => {
     await runTokensCase(async (harness) => {
-      await prepareTokensScenario(harness);
-      await createTokenSet(harness, TOKEN_SET);
-      // Both Tokens are written BEFORE anything is selected: the modal's fields
-      // are not namespaced, so an inspector showing a node's properties would
-      // offer a second control of the same name.
-      await authorToken(harness, {
-        type: 'color',
-        path: BRAND_COLOUR.path,
-        value: BRAND_COLOUR.hex,
-      });
-      await authorToken(harness, {
-        type: 'fontSize',
-        path: HEADING_SIZE.path,
-        value: HEADING_SIZE.value,
-      });
+      await prepareTokensLibrary(harness);
     });
   });
 
@@ -179,10 +167,15 @@ describe('editor tokens — applying to a selection', () => {
       // ONE click. Not one per shape — that is the whole claim. It is also the
       // only click this case may make: were every applicable layer already
       // bound, a second click would UNBIND them all.
-      await applyToken(harness, BRAND_COLOUR.path);
+      await applyToken(harness, BRAND_COLOUR);
 
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      await waitForPropertyValue(harness, FILL_1_COLOR, BRAND_COLOUR.swatch);
+      await waitForTokenBinding(harness, FILL_1_COLOR, BRAND_COLOUR);
+      await waitForPropertyValue(
+        harness,
+        FILL_1_COLOR,
+        librarySwatch(BRAND_COLOUR),
+      );
       await expectStillUnbound(
         harness,
         FILL_1_OPACITY,
@@ -202,7 +195,12 @@ describe('editor tokens — applying to a selection', () => {
       );
 
       await selectNode(harness, [TOKENS_FIXTURE.shadowed]);
-      await waitForPropertyValue(harness, FILL_1_COLOR, BRAND_COLOUR.swatch);
+      await waitForTokenBinding(harness, FILL_1_COLOR, BRAND_COLOUR);
+      await waitForPropertyValue(
+        harness,
+        FILL_1_COLOR,
+        librarySwatch(BRAND_COLOUR),
+      );
       await expectStillUnbound(
         harness,
         FILL_1_OPACITY,
@@ -240,11 +238,15 @@ describe('editor tokens — applying to a selection', () => {
       ]);
 
       // The selection does not have to be perfect for the gesture to be useful.
-      await applyToken(harness, HEADING_SIZE.path);
+      await applyToken(harness, HEADING_SIZE);
 
       await selectNode(harness, [TOKENS_FIXTURE.text]);
-      await waitForTokenBinding(harness, FONT_SIZE, HEADING_SIZE.path);
-      await waitForPropertyValue(harness, FONT_SIZE, HEADING_SIZE.value);
+      await waitForTokenBinding(harness, FONT_SIZE, HEADING_SIZE);
+      await waitForPropertyValue(
+        harness,
+        FONT_SIZE,
+        libraryNumberText(HEADING_SIZE),
+      );
       await expectStillUnbound(
         harness,
         FONT_FAMILY,
