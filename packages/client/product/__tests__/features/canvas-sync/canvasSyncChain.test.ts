@@ -661,6 +661,37 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     expect(client.position('fig-2')).toMatchObject({ x: expect.closeTo(77, 3), y: expect.closeTo(88, 3) });
   });
 
+  it('does not un-hide a fill a designer hid, on a pass that said nothing about it', async () => {
+    // The neutral Paint has no visibility flag, so a hidden fill and a visible
+    // one read identically. That is a stated loss — the registry declares
+    // `node.paintVisible` unavailable and the pairing names it — but a WRITE
+    // that re-asserted `visible: true` would turn the loss into a change, and
+    // un-hide something nobody touched.
+    const heroId = built('Hero').id;
+    await doc.atomic('Hide a fill', () => {
+      graph().replaceCollectionItems(heroId, 'fills', [
+        { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: false },
+      ]);
+    });
+    await bridge.settle();
+
+    // The other tool restyles the same node's fills. Nothing in the neutral
+    // value it sends says anything about visibility.
+    await client.change('fig-1', {
+      fills: [{ type: 'solid', color: '#0000FF' }] as unknown as SyncPropertyBag['fills'],
+    });
+    await bridge.settle();
+
+    const fills = built('Hero').components.fills?.fills ?? [];
+    expect(fills).toHaveLength(1);
+    expect(fills[0]?.visible).toBe(false);
+    expect(fills[0]?.paint).toMatchObject({ type: 'solid' });
+  });
+
+  it('says once that per-paint visibility does not cross, rather than leaving it to be found', async () => {
+    expect(sync.pairings()[0]?.cutProperties.map((cut) => cut.property)).toContain('paintVisibility');
+  });
+
   it('costs one node, not the pairing, when Crystal holds a fill it cannot read', async () => {
     // An angular gradient has no neutral paint — `convertPaintToNeutral` says
     // so with a typed `Unavailable` rather than inventing one. That refusal

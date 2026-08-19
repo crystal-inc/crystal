@@ -116,7 +116,21 @@ export type SyncProperty =
    * with an EMPTY default. Naming that is the difference between a stated loss
    * and a designer wondering who chose that default.
    */
-  | 'componentPropertyDefs';
+  | 'componentPropertyDefs'
+  /**
+   * Whether an individual fill or stroke is hidden.
+   *
+   * Reported by nobody and carried by nobody, like the two above, and here for
+   * the same reason: so the pairing can SAY so. Both hosts carry a `visible`
+   * flag per paint; the neutral `Paint` does not, so a hidden fill reads as a
+   * visible one and compares equal to it. Naming it is what turns "hiding a
+   * fill quietly did not travel" into a loss a designer is told about once.
+   *
+   * The write side follows from the same fact: a value nobody carries must not
+   * be ASSERTED either, so the workspace port preserves the flag the document
+   * already holds rather than re-stating `true` on every sync write.
+   */
+  | 'paintVisibility';
 
 /**
  * The measurement a property IS — the thing a tolerance can be stated about.
@@ -161,6 +175,7 @@ export const SYNC_PROPERTY_TYPES = {
   componentProperties: 'component-property-map',
   instanceOverrides: 'override-set',
   componentPropertyDefs: 'override-set',
+  paintVisibility: 'flag',
 } as const satisfies Record<SyncProperty, SyncPropertyType>;
 
 /**

@@ -119,6 +119,7 @@ export const SYNC_PROPERTY_CAPABILITY = {
   componentProperties: 'node.componentProperties',
   instanceOverrides: 'node.instanceOverrides',
   componentPropertyDefs: 'node.componentPropertyDefs',
+  paintVisibility: 'node.paintVisible',
 } as const satisfies Record<SyncProperty, string>;
 
 /**
