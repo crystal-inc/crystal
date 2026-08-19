@@ -226,32 +226,29 @@ export function ImportFromWebButton({
         </div>
 
         <div className='flex items-center justify-end gap-2 px-5 py-4 border-t border-[var(--panel-separator)]'>
-          <button
-            type='button'
-            onClick={handleClose}
-            disabled={importing}
-            className='h-8 px-3 rounded-lg text-section-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors disabled:opacity-40'
-          >
+          {/* The shared Button for all three, so the dialog's actions carry the
+              same black, radius and height as every other action in the product
+              instead of restating a taller, rounder, blue set of their own. */}
+          <Button variant='ghost' onClick={handleClose} disabled={importing}>
             Cancel
-          </button>
+          </Button>
           {pending ? (
-            <button
-              type='button'
-              onClick={openPendingImport}
-              className='h-8 px-4 rounded-lg text-section-label font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors'
-            >
+            <Button variant='primary' onClick={openPendingImport}>
               Open workspace
-            </button>
+            </Button>
           ) : (
-            <button
-              type='button'
+            <Button
+              variant='primary'
+              icon={
+                importing ? (
+                  <Loader2 aria-hidden='true' size={12} className='animate-spin' />
+                ) : undefined
+              }
               onClick={() => void handleImport()}
               disabled={importing || url.trim().length === 0}
-              className='flex items-center gap-1.5 h-8 px-4 rounded-lg text-section-label font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 transition-colors'
             >
-              {importing && <Loader2 size={12} className='animate-spin' />}
               {importing ? 'Importing…' : 'Import'}
-            </button>
+            </Button>
           )}
         </div>
       </Dialog>
