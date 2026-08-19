@@ -227,3 +227,42 @@ describe('universal.readNodes', () => {
     await expect(universal.readNodes([nodeId('a')])).rejects.toBeInstanceOf(Unavailable);
   });
 });
+
+describe('edit reports the real ids of what it created', () => {
+  it('names each created node against the ref the closure was handed', async () => {
+    const { figma } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    let created: ReadonlyMap<string, string> | undefined;
+    const refs = await universal.edit(
+      'two shapes',
+      { onCreated: (map) => { created = map as ReadonlyMap<string, string>; } },
+      (tx) => [tx.createRectangle({ x: 1 }).ref, tx.createEllipse({ x: 2 }).ref],
+    );
+
+    // A `ref` is a promise about a node that does not exist yet. Only after the
+    // commit lands does the host have a name for it, and a caller that has to
+    // tell someone else about the node needs THAT name.
+    expect(created?.size).toBe(2);
+    for (const ref of refs) {
+      const real = created?.get(ref);
+      expect(real).toBeTypeOf('string');
+      expect(real).not.toBe(ref);
+      await expect(universal.readNodes([nodeId(real!)])).resolves.toMatchObject({ nodes: [{ id: real }] });
+    }
+  });
+
+  it('says nothing when a commit rolled back, because nothing was created', async () => {
+    const { figma } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    let called = false;
+    await expect(
+      universal.edit('bad blend', { onCreated: () => { called = true; } }, (tx) => {
+        tx.createRectangle({ blendMode: 'not-a-mode' } as never);
+      }),
+    ).rejects.toBeInstanceOf(Unavailable);
+
+    expect(called).toBe(false);
+  });
+});

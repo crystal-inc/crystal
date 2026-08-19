@@ -153,6 +153,19 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   // --- reads + identity ---
   /** Live handle for an already-existing node (external-ref pre-hydration); null when absent. */
   resolveExisting(id: NodeId): Promise<Handle | null>;
+  /**
+   * The INVERSE of {@link resolveExisting}: the host's real id for a live handle.
+   *
+   * Optional, and present only on an IMMEDIATE host — one whose `createNode`
+   * hands back a node that already exists. A deferred host buffers the create
+   * and has no id until `flush`, so it cannot answer this synchronously and
+   * omits it rather than inventing one.
+   *
+   * It exists because a caller that creates a node through a `ref` otherwise has
+   * no way to learn what the node is actually called, and matching the new node
+   * up afterwards by where it landed would be a guess.
+   */
+  identify?(handle: Handle): NodeId;
   hydrate(ids: readonly NodeId[]): Promise<ReadonlyMap<NodeId, NodeSnapshot>>;
   selection(): Promise<readonly NodeId[]>;
   newId(): NodeId;
