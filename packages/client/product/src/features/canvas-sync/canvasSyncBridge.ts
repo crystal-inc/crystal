@@ -37,7 +37,17 @@ export interface CanvasSyncBridge {
 }
 
 export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): CanvasSyncBridge {
-  const session = createCanvasSyncSession({ document: options.document, host: options.host });
+  const session = createCanvasSyncSession({
+    document: options.document,
+    host: options.host,
+    // The reverse direction: a change a person makes in Crystal has no inbound
+    // frame to answer, so the session pushes. Fire and forget, like the relay
+    // below — whether a pairing has anyone to send TO is the session's own
+    // bookkeeping, which `onClose` keeps current.
+    send: (connectionId, message) => {
+      void options.bridge.send(connectionId, encodeFrame(message));
+    },
+  });
   let unsubscribes: (() => void)[] = [];
 
   const relay = async (connectionId: string, frame: string): Promise<void> => {
@@ -80,6 +90,10 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
     async stop() {
       for (const unsubscribe of unsubscribes) unsubscribe();
       unsubscribes = [];
+      // Stopping the bridge must also stop watching the document. A pairing that
+      // outlived its socket would go on reconciling every edit against a client
+      // that cannot be reached, for as long as the editor stays open.
+      session.dispose();
       await options.bridge.stop();
     },
   };

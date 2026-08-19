@@ -105,5 +105,19 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       });
       if (!result.ok) throw new Error(`canvas sync could not apply a move: ${result.error.message}`);
     },
+
+    observe(pageId, onChanged): () => void {
+      const page = doc.getPage(pageId);
+      if (page === undefined) return () => undefined;
+      // Every batch, including the ones `applyMoves` above just produced. The
+      // session needs to hear its own writes — they are what moves the baseline
+      // it decides everything else against — and it recognises them by value
+      // rather than by being told who made them.
+      //
+      // `subscribeAll` fans out INSIDE the observer batch, and a scene mutation
+      // from there is refused by design. The session only schedules work here,
+      // so the read and the write both land after the batch has closed.
+      return page.sceneGraph.subscribeAll(() => onChanged());
+    },
   };
 }
