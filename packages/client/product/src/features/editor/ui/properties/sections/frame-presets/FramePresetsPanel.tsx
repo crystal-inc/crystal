@@ -73,7 +73,7 @@ export function FramePresetsPanel(): JSX.Element {
       <label className='mb-2 flex items-center gap-1.5 px-3'>
         <span className='sr-only'>Search sizes</span>
         <div
-          className='flex h-7 w-full items-center gap-1.5 rounded px-2'
+          className='flex h-7 w-full items-center gap-1.5 rounded-md px-2'
           style={{ background: 'var(--panel-input-bg)' }}
         >
           <Search size={11} className='shrink-0 text-app-label-muted' />

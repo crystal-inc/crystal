@@ -160,19 +160,19 @@ function ConnectedPageTabShoulders() {
       <span
         aria-hidden='true'
         data-page-tab-shoulder='left'
-        className='page-tab-shoulder-surface pointer-events-none absolute bottom-px left-[-10px] z-20 h-[10px] w-[11px]'
+        className='page-tab-shoulder-surface pointer-events-none absolute bottom-px left-[-12px] z-20 h-[12px] w-[13px]'
         style={{
           backgroundImage:
-            'radial-gradient(circle at top left, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
+            'radial-gradient(circle at top left, transparent 0 12px, var(--page-tab-connected-bg) 12px)',
         }}
       />
       <span
         aria-hidden='true'
         data-page-tab-shoulder='right'
-        className='page-tab-shoulder-surface pointer-events-none absolute right-[-10px] bottom-px z-20 h-[10px] w-[11px]'
+        className='page-tab-shoulder-surface pointer-events-none absolute right-[-12px] bottom-px z-20 h-[12px] w-[13px]'
         style={{
           backgroundImage:
-            'radial-gradient(circle at top right, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
+            'radial-gradient(circle at top right, transparent 0 12px, var(--page-tab-connected-bg) 12px)',
         }}
       />
     </>
@@ -226,7 +226,7 @@ function PageTabNameInput({
         className={cn(
           'h-full w-full appearance-none border-0 bg-transparent px-4 text-label font-medium leading-[1.25] outline-none',
           connected
-            ? 'rounded-t-[10px] rounded-b-none'
+            ? 'rounded-t-xl rounded-b-none'
             : PAGE_TAB_RADIUS_CLASS_NAME,
         )}
       />

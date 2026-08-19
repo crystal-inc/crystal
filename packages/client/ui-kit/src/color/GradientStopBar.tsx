@@ -182,7 +182,7 @@ export function GradientStopBar({
           aria-valuenow={Math.round(stop.position * COLOR_PERCENT_SCALE)}
           aria-valuetext={`${Math.round(stop.position * COLOR_PERCENT_SCALE)}%`}
           className={cn(
-            'absolute top-1/2 z-10 h-5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-[4px] border-2 shadow-[0_0_0_1px_rgba(0,0,0,0.15)]',
+            'absolute top-1/2 z-10 h-5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-sm border-2 shadow-[0_0_0_1px_rgba(0,0,0,0.15)]',
             COLOR_SLIDER_FOCUS_CLASS_NAME,
             stop.id === selectedId ? 'border-white' : 'border-foreground-muted',
           )}

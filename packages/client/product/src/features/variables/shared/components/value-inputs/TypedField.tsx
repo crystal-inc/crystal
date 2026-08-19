@@ -23,7 +23,7 @@ export function ColorField({
   return (
     <div className="flex items-center gap-1.5 flex-1 min-w-0">
       <span
-        className="w-5 h-5 rounded border border-[var(--panel-separator)] shrink-0"
+        className="w-5 h-5 rounded-sm border border-[var(--panel-separator)] shrink-0"
         style={{ backgroundColor: rgbaToCss(rgba) }}
       />
       <VariableInput

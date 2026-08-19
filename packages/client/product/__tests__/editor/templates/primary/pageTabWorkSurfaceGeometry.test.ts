@@ -1,3 +1,4 @@
+import { RADIUS } from '@repo/ui-kit/theme/radius';
 import { describe, expect, it } from 'vitest';
 import { resolvePageTabWorkSurfaceExtension } from '@/features/editor/templates/primary/page-tabs/pageTabWorkSurfaceGeometry';
 
@@ -16,8 +17,8 @@ describe('resolvePageTabWorkSurfaceExtension', () => {
       left: 220,
       width: 120,
       height: 36,
-      shoulderRadius: 10,
-      topRadius: 10,
+      shoulderRadius: RADIUS.surface,
+      topRadius: RADIUS.surface,
     });
   });
 

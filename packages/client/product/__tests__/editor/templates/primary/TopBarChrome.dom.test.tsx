@@ -29,7 +29,7 @@ describe('primary editor top-bar chrome', () => {
     const icon = play.querySelector('svg');
 
     expect(play.classList.contains('size-7')).toBe(true);
-    expect(play.classList.contains('rounded-[9px]')).toBe(true);
+    expect(play.classList.contains('rounded-lg')).toBe(true);
     expect(icon?.getAttribute('width')).toBe('14');
     expect(icon?.getAttribute('height')).toBe('14');
     expect(icon?.getAttribute('fill')).toBe('currentColor');
@@ -47,7 +47,7 @@ describe('primary editor top-bar chrome', () => {
     const activePage = screen.getByRole('tab', { selected: true });
 
     expect(activePage.classList.contains('h-[28px]')).toBe(true);
-    expect(activePage.classList.contains('rounded-[10px]')).toBe(true);
+    expect(activePage.classList.contains('rounded-xl')).toBe(true);
     expect(
       activePage.classList.contains('bg-[var(--page-tab-active-bg)]'),
     ).toBe(true);
@@ -69,7 +69,7 @@ describe('primary editor top-bar chrome', () => {
     const editingSurface = pageName.parentElement;
 
     expect(editingSurface?.classList.contains('h-[28px]')).toBe(true);
-    expect(pageName.classList.contains('rounded-[10px]')).toBe(true);
+    expect(pageName.classList.contains('rounded-xl')).toBe(true);
     expect(
       editingSurface?.classList.contains('bg-[var(--page-tab-active-bg)]'),
     ).toBe(true);

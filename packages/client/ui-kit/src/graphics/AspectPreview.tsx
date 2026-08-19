@@ -38,7 +38,7 @@ export function AspectPreview({
     >
       {shape !== null && (
         <div
-          className='rounded-[2px] bg-foreground/20'
+          className='rounded-sm bg-foreground/20'
           style={{ width: shape.width, height: shape.height }}
         />
       )}

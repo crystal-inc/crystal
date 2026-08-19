@@ -80,7 +80,7 @@ function SuffixInput({ suffix, onCommit }: { suffix: string; onCommit: (next: st
       aria-label="Suffix"
       placeholder="Suffix"
       {...bindings}
-      className="h-7 w-full rounded bg-[var(--panel-input-bg)] px-2 text-label text-foreground focus:outline-none"
+      className="h-7 w-full rounded-md bg-[var(--panel-input-bg)] px-2 text-label text-foreground focus:outline-none"
     />
   );
 }

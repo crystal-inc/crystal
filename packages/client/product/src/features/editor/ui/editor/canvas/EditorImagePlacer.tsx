@@ -149,7 +149,7 @@ export function EditorImagePlacer() {
           />
           <div className='fixed bottom-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none'>
             <div
-              className='px-3 py-1.5 rounded-lg text-section-label text-foreground whitespace-nowrap'
+              className='px-3 py-1.5 rounded-md text-section-label text-foreground whitespace-nowrap'
               style={{
                 background: 'var(--panel-bg)',
                 border: '0.5px solid var(--panel-border)',

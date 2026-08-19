@@ -60,7 +60,7 @@ export function LogsTab({ state }: LogsTabProps) {
           <button
             type="button"
             onClick={state.dismissCopyError}
-            className="rounded bg-black/30 px-2 py-0.5 hover:bg-black/50"
+            className="rounded-md bg-black/30 px-2 py-0.5 hover:bg-black/50"
           >
             Dismiss
           </button>

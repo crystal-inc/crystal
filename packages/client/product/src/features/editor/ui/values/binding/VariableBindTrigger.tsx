@@ -55,7 +55,7 @@ export function VariableBindTrigger({
             aria-label={ariaLabel}
             value="unbound"
             onClick={openPicker}
-            className="p-0.5 rounded opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity"
+            className="p-0.5 rounded-sm opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity"
             title="Bind variable"
           >
             <Braces size={10} className="text-[var(--foreground-muted)]" />

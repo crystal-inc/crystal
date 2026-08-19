@@ -36,7 +36,7 @@ describe('<ColorSwatch> element semantics', () => {
     expect(swatch.style.width).toBe('18px');
     expect(swatch.style.height).toBe('18px');
     expect(swatch.style.boxShadow).toBe('0 0.5px 1px rgba(0, 0, 0, 0.1)');
-    expect(swatch.classList.contains('rounded-[6px]')).toBe(true);
+    expect(swatch.classList.contains('rounded-md')).toBe(true);
     expect(swatch.classList.contains('border-0')).toBe(true);
     expect(swatch.classList.contains('border-border')).toBe(false);
   });

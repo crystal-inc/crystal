@@ -17,7 +17,7 @@ export function RendererFatalOverlay() {
       role="alert"
       className="absolute inset-0 z-50 flex items-center justify-center bg-[var(--background)]/80 backdrop-blur-sm"
     >
-      <div className="max-w-sm rounded-lg border border-[var(--panel-separator)] bg-[var(--color-surface-tertiary)] px-6 py-5 text-center shadow-lg">
+      <div className="max-w-sm rounded-xl border border-[var(--panel-separator)] bg-[var(--color-surface-tertiary)] px-6 py-5 text-center shadow-lg">
         <p className="text-section-label font-semibold text-[var(--foreground)]">
           Canvas renderer unavailable
         </p>

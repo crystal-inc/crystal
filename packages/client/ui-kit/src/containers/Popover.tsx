@@ -106,7 +106,7 @@ export function Popover({
       tabIndex={focusTransparent ? -1 : 0}
       className={cn(
         'relative flex flex-col',
-        surface === 'glass' && 'gap-0.5 rounded-3xl p-1.5',
+        surface === 'glass' && 'gap-0.5 rounded-xl p-1.5',
         className,
       )}
       style={style}

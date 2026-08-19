@@ -58,7 +58,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
         aria-label='Font family'
         value={mixed ? 'Mixed' : value}
         onClick={() => setOpen(!open)}
-        className={`w-full h-7 rounded px-2 text-label text-left truncate cursor-pointer focus:outline-none ${mixed ? 'text-foreground-muted' : 'text-foreground-secondary'}`}
+        className={`w-full h-7 rounded-md px-2 text-label text-left truncate cursor-pointer focus:outline-none ${mixed ? 'text-foreground-muted' : 'text-foreground-secondary'}`}
         style={{ background: 'var(--panel-input-bg)' }}
       >
         {mixed ? 'Mixed' : value}
@@ -69,7 +69,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
           <div
             ref={setFloating}
             {...getFloatingProps()}
-            className='z-50 w-64 rounded-lg shadow-lg border border-border overflow-hidden'
+            className='z-50 w-64 rounded-xl shadow-lg border border-border overflow-hidden'
             style={{ ...floatingStyles, background: 'var(--panel-bg)' }}
           >
             <div className='p-2 border-b border-border'>
@@ -79,7 +79,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
                 placeholder='Search fonts...'
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className='w-full h-7 rounded px-2 text-label text-foreground-secondary bg-transparent border border-border focus:outline-none focus:border-primary'
+                className='w-full h-7 rounded-md px-2 text-label text-foreground-secondary bg-transparent border border-border focus:outline-none focus:border-primary'
               />
             </div>
 

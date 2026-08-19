@@ -72,7 +72,7 @@ function EditableWorkspaceName({
         NAME_SLOT,
         'text-foreground-secondary hover:text-foreground',
       )}
-      inputClassName='h-7 min-w-[120px] max-w-40 appearance-none rounded-[9px] border-0 bg-[var(--app-toolbar-active-bg)] px-2.5 text-label font-medium leading-[1.25] text-foreground outline-none [box-shadow:var(--app-surface-shadow)] [field-sizing:content]'
+      inputClassName='h-7 min-w-[120px] max-w-40 appearance-none rounded-lg border-0 bg-[var(--app-toolbar-active-bg)] px-2.5 text-label font-medium leading-[1.25] text-foreground outline-none [box-shadow:var(--app-surface-shadow)] [field-sizing:content]'
     />
   );
 }

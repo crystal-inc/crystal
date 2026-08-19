@@ -87,7 +87,7 @@ export function FolderRenameInput({
             onCancel();
           }
         }}
-        className={`h-5 w-full px-1 rounded text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${
+        className={`h-5 w-full px-1 rounded-sm text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${
           error ? 'ring-1 ring-red-400/50' : ''
         }`}
       />

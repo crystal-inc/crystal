@@ -11,7 +11,7 @@ function InstallConfirmation() {
   const source = request.provenance.kind === 'local-file' ? request.provenance.fileName : request.provenance.sourceUrl;
 
   return (
-    <section role="dialog" aria-label={`Install ${request.pluginId}`} className="rounded-lg border border-border p-3">
+    <section role="dialog" aria-label={`Install ${request.pluginId}`} className="rounded-xl border border-border p-3">
       <div className="flex flex-col gap-1 text-label text-foreground-secondary">
         <strong className="text-foreground">Confirm plugin installation</strong>
         <span>
@@ -67,7 +67,7 @@ function PluginPanelRoot() {
           const running = meta.isRunning(entry.id);
           const hasGrants = entry.grantedPermissions.length > 0 || entry.grantedNetworkOrigins.length > 0;
           return (
-            <li key={entry.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-foreground/10">
+            <li key={entry.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-foreground/10">
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-section-label text-foreground">{entry.name}</span>
                 <span className="text-label text-foreground-muted">{entry.version}</span>

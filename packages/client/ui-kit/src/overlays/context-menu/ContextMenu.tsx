@@ -520,7 +520,7 @@ function Content({
           ref={setFloating}
           data-context-menu-content
           data-context-menu-portal=""
-          className="z-50 min-w-[160px] py-1 rounded-lg outline-none"
+          className="z-50 min-w-[160px] py-1 rounded-xl outline-none"
           style={{ ...level.floatingStyles, ...MENU_SURFACE_STYLE }}
           {...level.getFloatingProps({
             onContextMenu: (e: React.MouseEvent) => {
@@ -753,7 +753,7 @@ function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
           ref={setFloating}
           role="menu"
           data-context-menu-portal=""
-          className="z-50 py-1 rounded-lg outline-none"
+          className="z-50 py-1 rounded-xl outline-none"
           style={{
             ...level.floatingStyles,
             minWidth: SUBMENU_MIN_WIDTH,

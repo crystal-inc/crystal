@@ -14,7 +14,7 @@ export function BudgetBar({ label, split }: { label: string; split: FrameBudgetS
   return (
     <div className="mb-1 flex items-center gap-2">
       <span className="w-14 shrink-0 text-foreground-muted">{label}</span>
-      <div className="flex h-3 flex-1 overflow-hidden rounded bg-black/20">
+      <div className="flex h-3 flex-1 overflow-hidden rounded-sm bg-black/20">
         <div
           title={`wasm-render ${split.wasmRenderMs.toFixed(2)}ms`}
           style={{ width: `${pct(split.wasmRenderMs)}%`, backgroundColor: BUDGET_COLORS.wasm }}

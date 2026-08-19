@@ -71,7 +71,7 @@ interface StatusIndicatorProps {
  */
 function StatusIndicator({ status, onChange }: StatusIndicatorProps) {
   const base =
-    'inline-flex items-center gap-1 h-5 px-1.5 rounded text-caption font-medium shrink-0 leading-none';
+    'inline-flex items-center gap-1 h-5 px-1.5 rounded-sm text-caption font-medium shrink-0 leading-none';
 
   const tone =
     status === 'enabled'

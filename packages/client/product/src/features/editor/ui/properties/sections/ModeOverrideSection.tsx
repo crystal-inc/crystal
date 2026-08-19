@@ -31,7 +31,7 @@ export function ModeOverrideSection({ nodeId }: ModeOverrideSectionProps) {
                   onChange={(e) =>
                     setOverride(collection.id, e.target.value || null)
                   }
-                  className='flex-1 text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded px-1.5 py-1 border border-[var(--panel-separator)] outline-none'
+                  className='flex-1 text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded-md px-1.5 py-1 border border-[var(--panel-separator)] outline-none'
                 >
                   <option value=''>Inherit</option>
                   {collectionModes.map((mode) => (

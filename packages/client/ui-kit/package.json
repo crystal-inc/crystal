@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./utils/cn": "./src/utils/cn.ts",
+    "./theme/radius": "./src/theme/radius.ts",
     "./containers/Panel": "./src/containers/Panel.tsx",
     "./containers/Pill": "./src/containers/Pill.tsx",
     "./containers/Popover": "./src/containers/Popover.tsx",

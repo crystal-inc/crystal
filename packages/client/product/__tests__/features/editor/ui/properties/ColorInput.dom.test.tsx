@@ -1,3 +1,4 @@
+import { RADIUS } from '@repo/ui-kit/theme/radius';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRef, type MouseEvent } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
@@ -207,7 +208,7 @@ describe('ColorInput live-edit lifecycle', () => {
     const picker = screen.getByTestId('editor-color-picker');
     expect(picker.dataset.anchorTag).toBe('BUTTON');
     expect(picker.dataset.width).toBe('264');
-    expect(picker.dataset.radius).toBe('10');
+    expect(picker.dataset.radius).toBe(String(RADIUS.surface));
     expect(picker.dataset.gap).toBe('12');
     expect(picker.dataset.viewportPadding).toBe('12');
     expect(picker.dataset.placement).toBe('inspector-sidecar');

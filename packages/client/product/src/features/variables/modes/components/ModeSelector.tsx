@@ -65,7 +65,7 @@ export function ModeSelector() {
 
         {dropdownOpen && (
           <FloatingPortal>
-          <div ref={setFloating} {...getFloatingProps()} style={floatingStyles} className="w-48 rounded-lg bg-[var(--glass-bg)] border border-[var(--glass-border)] shadow-lg backdrop-blur-[var(--glass-blur)] z-10 py-1">
+          <div ref={setFloating} {...getFloatingProps()} style={floatingStyles} className="w-48 rounded-xl bg-[var(--glass-bg)] border border-[var(--glass-border)] shadow-lg backdrop-blur-[var(--glass-blur)] z-10 py-1">
             {[...collections.values()].map((collection) => (
               <div key={collection.id}>
                 <div className="px-3 pt-2 pb-1 text-caption font-medium text-[var(--foreground-muted)]">

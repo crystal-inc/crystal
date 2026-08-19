@@ -262,7 +262,7 @@ function DraftField({
       placeholder={placeholder}
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={onKeyDown}
-      className={`h-6 rounded px-1.5 text-label text-foreground placeholder:text-app-label-muted focus:outline-none ${invalid ? 'ring-1 ring-danger' : ''} ${className ?? ''}`}
+      className={`h-6 rounded-md px-1.5 text-label text-foreground placeholder:text-app-label-muted focus:outline-none ${invalid ? 'ring-1 ring-danger' : ''} ${className ?? ''}`}
       style={{ background: 'var(--panel-input-bg)' }}
     />
   );

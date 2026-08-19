@@ -34,7 +34,7 @@ export function VariableGroupHeader({
       </button>
       <button
         type="button"
-        className="p-1 rounded hover:bg-[var(--panel-input-bg)] text-[var(--foreground-muted)] opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+        className="p-1 rounded-md hover:bg-[var(--panel-input-bg)] text-[var(--foreground-muted)] opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
         onClick={(e) => onAdd(e)}
         aria-label={`Add ${label} variable`}
       >

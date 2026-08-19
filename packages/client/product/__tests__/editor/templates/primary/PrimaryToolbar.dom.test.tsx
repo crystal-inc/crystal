@@ -1,3 +1,4 @@
+import { RADIUS } from '@repo/ui-kit/theme/radius';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -188,7 +189,7 @@ describe('PrimaryToolbar', () => {
     expect(alignmentSlot?.classList.contains('w-10')).toBe(true);
     expect(sendButton.classList.contains('h-[30px]')).toBe(true);
     expect(sendButton.classList.contains('w-[30px]')).toBe(true);
-    expect(sendButton.classList.contains('rounded-[10px]')).toBe(true);
+    expect(sendButton.classList.contains('rounded-lg')).toBe(true);
     expect(sendButton.classList.contains('bg-[#1A1C1F]')).toBe(true);
     expect(sendButton.classList.contains('text-white')).toBe(true);
     expect(sendButton.querySelector('svg')).not.toBeNull();
@@ -244,7 +245,7 @@ describe('PrimaryToolbar', () => {
 
     expect(surface).not.toBeNull();
     expect(surface!.dataset.tone).toBe('light');
-    expect(surface!.style.borderRadius).toBe('10px');
+    expect(surface!.style.borderRadius).toBe(`${RADIUS.surface}px`);
     expect(surface!.classList.contains('h-12')).toBe(true);
     expect(surface!.classList.contains('p-1')).toBe(true);
     expect(surface!.classList.contains('gap-1')).toBe(true);
@@ -440,7 +441,7 @@ describe('PrimaryToolbar', () => {
         'aria-[checked=true]:text-foreground-subtle',
       ),
     ).toBe(false);
-    expect(moveOption?.classList.contains('rounded-[10px]')).toBe(true);
+    expect(moveOption?.classList.contains('rounded-lg')).toBe(true);
     expect(moveOption?.classList.contains('rounded-md')).toBe(false);
     expect(moveOption?.classList.contains('text-menu-item')).toBe(true);
     expect(moveOption?.classList.contains('[&>svg]:size-3.5')).toBe(true);

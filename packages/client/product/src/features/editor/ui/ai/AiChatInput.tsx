@@ -55,7 +55,7 @@ export function AiChatInput({
           aria-label='Send'
           title='Send'
           onClick={submit}
-          className='flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[10px] bg-[#1A1C1F] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1A1C1F]'
+          className='flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-lg bg-[#1A1C1F] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1A1C1F]'
         >
           <ArrowRight aria-hidden='true' size={16} strokeWidth={1.7} />
         </button>

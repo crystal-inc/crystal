@@ -129,7 +129,7 @@ describe('ProductApp editor route composition', () => {
     });
     expect(field.classList.contains('h-7')).toBe(true);
     expect(field.classList.contains('text-label')).toBe(true);
-    expect(field.classList.contains('rounded-[9px]')).toBe(true);
+    expect(field.classList.contains('rounded-lg')).toBe(true);
     await user.clear(field);
     await user.type(field, 'Renamed{Enter}');
 

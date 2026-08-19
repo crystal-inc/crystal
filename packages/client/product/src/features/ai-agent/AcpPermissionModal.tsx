@@ -45,7 +45,7 @@ export function AcpPermissionModal() {
                   type="button"
                   onClick={() => respondToAcpPermission(opt.optionId)}
                   className={cn(
-                    'rounded-lg px-3 py-2 text-sm transition-colors',
+                    'rounded-md px-3 py-2 text-sm transition-colors',
                     isReject
                       ? 'bg-surface-hover text-foreground-secondary hover:text-foreground'
                       : 'bg-ai/15 text-foreground hover:bg-ai/25',

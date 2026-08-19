@@ -147,7 +147,7 @@ export function VariablesWorkbench({
         />
 
         <div
-          className='flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[var(--panel-separator)]'
+          className='flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--panel-separator)]'
           style={{ background: surfaceBackground }}
         >
           {activeTab === 'list' ? (

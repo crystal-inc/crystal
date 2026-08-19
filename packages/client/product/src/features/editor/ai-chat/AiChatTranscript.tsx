@@ -22,7 +22,7 @@ export function AiChatTranscript({ messages, endRef }: AiChatTranscriptProps) {
             data-message-role={message.role}
             className={
               message.role === 'user'
-                ? 'ml-auto max-w-[82%] whitespace-pre-wrap rounded-[18px] rounded-br-md bg-app-control-hover px-3 py-2.5 text-title leading-relaxed text-foreground'
+                ? 'ml-auto max-w-[82%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-app-control-hover px-3 py-2.5 text-title leading-relaxed text-foreground'
                 : 'max-w-full whitespace-pre-wrap text-title leading-relaxed text-foreground'
             }
           >

@@ -73,7 +73,7 @@ export function ImportReportDialog({ open, report, onClose }: ImportReportDialog
       <div className="flex justify-end px-4 py-2 border-t border-[var(--panel-separator)]">
         <button
           onClick={onClose}
-          className="px-3 py-1 text-section-label rounded bg-[var(--color-surface-tertiary)] text-[var(--foreground)] hover:opacity-80"
+          className="px-3 py-1 text-section-label rounded-md bg-[var(--color-surface-tertiary)] text-[var(--foreground)] hover:opacity-80"
         >
           Close
         </button>

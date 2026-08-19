@@ -234,10 +234,10 @@ export function EditVariableModal({ setId, editSetId, editVariableId, editPath, 
                   <span className="text-caption text-red-400/80">A variable with this name already exists</span>
                 ) : (
                   <span className="text-caption text-[var(--foreground-muted)]">
-                    Use <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">.</code> to group variables — e.g.{' '}
-                    <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.primary</code> and{' '}
-                    <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.secondary</code> share a{' '}
-                    <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color</code> group.
+                    Use <code className="px-1 rounded-sm bg-[var(--panel-input-bg)] text-[var(--foreground)]">.</code> to group variables — e.g.{' '}
+                    <code className="px-1 rounded-sm bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.primary</code> and{' '}
+                    <code className="px-1 rounded-sm bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.secondary</code> share a{' '}
+                    <code className="px-1 rounded-sm bg-[var(--panel-input-bg)] text-[var(--foreground)]">color</code> group.
                   </span>
                 )}
               </fieldset>

@@ -1,3 +1,4 @@
+import { RADIUS } from '@repo/ui-kit/theme/radius';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
@@ -89,12 +90,12 @@ describe('AppShell.WorkSurfaceFrame', () => {
     expect(shadow?.style.boxShadow).toBe('var(--app-surface-shadow)');
     expect(shadow?.style.pointerEvents).toBe('none');
     expect(shadow?.style.zIndex).toBe('50');
-    expect(shadow?.style.borderRadius).toBe('10px');
+    expect(shadow?.style.borderRadius).toBe(`${RADIUS.surface}px`);
     expect(root.style.overflow).not.toBe('hidden');
     expect(surface.style.boxShadow).toBe('');
     expect(surface.style.zIndex).toBe('');
     expect(surface.style.overflow).toBe('hidden');
-    expect(surface.style.borderRadius).toBe('10px');
+    expect(surface.style.borderRadius).toBe(`${RADIUS.surface}px`);
   });
 
   it('replaces the rectangular shadow with a transparent connected contour', () => {
@@ -140,8 +141,8 @@ describe('AppShell.WorkSurfaceFrame', () => {
     expect(contour?.querySelector('rect')).toBeNull();
     expect(seam?.style.top).toBe('-1px');
     expect(seam?.style.height).toBe('2px');
-    expect(seam?.style.left).toBe('16px');
-    expect(seam?.style.right).toBe('16px');
+    expect(seam?.style.left).toBe(`${WORK_SURFACE_GUTTER + RADIUS.surface}px`);
+    expect(seam?.style.right).toBe(`${WORK_SURFACE_GUTTER + RADIUS.surface}px`);
     expect(seam?.style.backgroundColor).toBe('rgb(250, 250, 250)');
     expect(seam?.style.pointerEvents).toBe('none');
     expect(seam?.style.zIndex).toBe('49');

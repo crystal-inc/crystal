@@ -27,7 +27,7 @@ export function VariableBindingPill({ path, className, showDot = true }: Variabl
         <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" aria-hidden />
       )}
       <span
-        className={`px-1.5 py-0.5 rounded text-caption font-mono transition-colors truncate ${
+        className={`px-1.5 py-0.5 rounded-md text-caption font-mono transition-colors truncate ${
           unresolved
             ? 'bg-red-500/15 text-red-400 border border-red-400/40 hover:text-red-300'
             : 'bg-[var(--surface-hover)] text-[var(--foreground-muted)] hover:text-[var(--foreground)]'

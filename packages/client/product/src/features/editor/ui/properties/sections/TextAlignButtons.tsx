@@ -45,7 +45,7 @@ export function TextAlignButtons({
             }
             onClick={() => onTextAlignChange(value)}
             active={textAlign !== MIXED && textAlign === value}
-            className={`!w-7 !h-7 !rounded ${
+            className={`!w-7 !h-7 !rounded-md ${
               textAlign !== MIXED && textAlign === value
                 ? ''
                 : '!text-foreground-muted hover:!text-foreground'
@@ -64,7 +64,7 @@ export function TextAlignButtons({
               aria-pressed={isActive}
               value={isActive ? 'selected' : 'not-selected'}
               onClick={() => onVerticalAlignChange(value)}
-              className={`h-7 px-1.5 flex items-center justify-center rounded text-caption cursor-pointer transition-colors ${
+              className={`h-7 px-1.5 flex items-center justify-center rounded-md text-caption cursor-pointer transition-colors ${
                 isActive
                   ? 'bg-primary/10 text-primary'
                   : 'text-foreground-muted hover:text-foreground'

@@ -65,7 +65,7 @@ export function EffectsInputs({
                         addEffect(type);
                         setShowPicker(false);
                       }}
-                      className='flex h-7 w-full cursor-pointer items-center rounded-[5px] px-2 text-left text-label text-foreground-secondary outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus:bg-surface-hover focus:text-foreground'
+                      className='flex h-7 w-full cursor-pointer items-center rounded-md px-2 text-left text-label text-foreground-secondary outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus:bg-surface-hover focus:text-foreground'
                     >
                       {EFFECT_LABELS[type]}
                     </button>
