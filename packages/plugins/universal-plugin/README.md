@@ -68,6 +68,15 @@ manifest, and writes one structured capability/manifest projection report. Host 
 or policy that cannot be proven is reported as unverified or unavailable, never promoted
 to a successful compatibility claim.
 
+**A generated host artifact assumes nothing about the runtime that loads it.** A plugin
+sandbox is neither a browser nor Node: Figma's is a minimal JavaScript environment with no
+`globalThis`, no `window`, no `self`, and no `TextEncoder`. The host is therefore named
+BARE in the generated entry — `createFigmaBackend(figma)`, never `globalThis.figma` — which
+is safe whether or not a global object exists and turns a genuinely missing host into a
+`ReferenceError` naming it instead of `undefined` handed to a backend factory.
+`__tests__/tooling/sandboxArtifact.test.ts` runs the built artifact in a bare V8 realm with
+`globalThis` and both text codecs deleted, so an assumption cannot creep back in.
+
 The Figma target takes a **distribution profile** — `development` (loaded locally from its
 manifest) or `public-community` (submitted for release) — so one source yields either
 artifact. Only the development profile carries `devAllowedDomains`; withholding them from a
