@@ -38,7 +38,12 @@ import {
   type CornerRadius,
   type NodeType,
 } from '@repo/engine/nodes';
-import { generateVariantAxisId, type VariantAxis, type VariantAxisId } from '@repo/engine/scene';
+import {
+  findEnclosingComponentSet,
+  generateVariantAxisId,
+  type VariantAxis,
+  type VariantAxisId,
+} from '@repo/engine/scene';
 import { glazeConverter, glazeRichNodeToNeutral } from '@glaze/universal-plugin/glaze';
 import type { Effect, Fill, Stroke } from '@repo/paint';
 import {
@@ -130,16 +135,28 @@ const neutralKind = (node: BaseNode): string => {
   return node.type;
 };
 
-/** The set a variant or an instance belongs to, or `undefined`. */
+/**
+ * The set a variant or an instance belongs to, or `undefined`.
+ *
+ * The two cases are genuinely different, which is why one call cannot answer
+ * both. A variant lives INSIDE its set, so the engine's own upward walk finds
+ * it. An instance does not: it sits wherever it was placed and names its set
+ * outright, so walking up from one would find whatever frame it happens to be
+ * in and confidently return the wrong answer.
+ */
 const componentSetOf = (
   graph: { getNode(id: string): BaseNode | undefined },
   node: BaseNode,
-  parentId: string | null,
 ): BaseNode | undefined => {
   const instance = node.components.instance;
-  const setId = instance === undefined ? parentId : instance.componentSetId;
-  const set = setId === null || setId === undefined ? undefined : graph.getNode(setId);
-  return set !== undefined && hasComponent(set, 'componentSet') ? set : undefined;
+  if (instance !== undefined) {
+    const set = graph.getNode(instance.componentSetId);
+    return set !== undefined && hasComponent(set, 'componentSet') ? set : undefined;
+  }
+  return findEnclosingComponentSet(node, (from) => {
+    const parentId = from.parentId;
+    return parentId === undefined || parentId === null ? null : (graph.getNode(parentId) ?? null);
+  })?.set;
 };
 
 /**
@@ -243,6 +260,10 @@ function bornAs(
 ): BaseNode {
   switch (operation.nodeKind) {
     case 'componentSet': {
+      // NOT `applyComponentSetWrap`: that helper flags a (set, variant) PAIR,
+      // and here the set arrives before any variant exists — the wire sends
+      // parents before children. The variant half of the same flag set is
+      // applied when each variant arrives, in the `component` case below.
       const node = createNode('frame', { transform });
       // `defaultVariantId` names a variant that does not exist yet; the first
       // variant to arrive claims it (see `writeVariantProperties`).
@@ -481,7 +502,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       }
       case 'variantProperties':
       case 'componentProperties': {
-        const set = componentSetOf(graph, node, graph.getParent(node.id)?.id ?? null);
+        const set = componentSetOf(graph, node);
         // The boundary only sends these to a node that REPORTED them, and only
         // a node inside a set can report one. Reaching here without a set is a
         // disagreement between this adapter and the read above, not a value to
@@ -526,7 +547,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         graph.getChildIds(parentId).forEach((id, index) => {
           const node = graph.getNode(id);
           if (node === undefined) return;
-          const set = componentSetOf(graph, node, parentId);
+          const set = componentSetOf(graph, node);
           const instance = node.components.instance;
           nodes.push({
             id,
