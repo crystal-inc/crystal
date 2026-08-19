@@ -45,11 +45,12 @@ import {
   type VariantAxisId,
 } from '@repo/engine/scene';
 import { glazeConverter, glazeRichNodeToNeutral } from '@glaze/universal-plugin/glaze';
-import type { Effect, Fill, Stroke } from '@repo/paint';
+import { equalPaint, type Effect, type Fill, type Paint, type Stroke } from '@repo/paint';
 import {
   baseNodeToGlazeRich,
   fromGlazeCorner,
   fromGlazeFill,
+  fromGlazePaint,
   fromGlazeStroke,
 } from '@/features/plugin-host/core/glazeNodeBridge';
 import type { SyncPropertyBag, SyncPropertyValue } from '@repo/canvas-sync/properties';
@@ -748,21 +749,66 @@ function neutralCorner(value: SyncPropertyValue): CornerRadius {
 }
 
 /**
- * @param held The fills this node already has, in order. Their visibility is
- * kept, because the neutral paint that arrived carries none — see the call site.
- * A fill with no counterpart at its index is new, and a new fill is visible.
+ * Which held fill each arriving one is, so its visibility can be kept.
+ *
+ * The neutral paint carries no visibility and no identity, so the
+ * correspondence has to be reconstructed — and getting it wrong turns a stated
+ * LOSS into a silent CHANGE, which is the thing this exists to prevent. Two
+ * passes, in this order, because each is exact where the other is not:
+ *
+ * 1. **By VALUE.** A held fill whose paint is equal to the arriving one is that
+ *    fill. Exact when the far side reordered the set or inserted into it, which
+ *    is where matching on position lands a hidden fill's flag on its neighbour.
+ *    Matched greedily and consumed, so two identical paints take two held fills
+ *    rather than the same one twice.
+ * 2. **By POSITION**, over what neither pass has claimed. This is the restyle
+ *    case: the fill at slot 1 changed colour, so nothing matches it by value,
+ *    and slot 1 is still the fill it is.
+ *
+ * Anything still unmatched is a fill this node did not have, and a new fill is
+ * visible. The residual is a set that was BOTH reordered and restyled in one
+ * pass, which no reconstruction can tell from a replacement.
+ */
+function heldVisibility(arriving: readonly Paint[], held: readonly Fill[]): (boolean | undefined)[] {
+  const taken = new Set<number>();
+  const matched: (boolean | undefined)[] = arriving.map(() => undefined);
+
+  arriving.forEach((paint, index) => {
+    const at = held.findIndex((candidate, slot) => !taken.has(slot) && equalPaint(candidate.paint, paint));
+    if (at === -1) return;
+    taken.add(at);
+    matched[index] = held[at]!.visible;
+  });
+
+  arriving.forEach((_, index) => {
+    if (matched[index] !== undefined || taken.has(index)) return;
+    const candidate = held[index];
+    if (candidate === undefined) return;
+    taken.add(index);
+    matched[index] = candidate.visible;
+  });
+
+  return matched;
+}
+
+/**
+ * @param held The fills this node already has. Their visibility is kept, because
+ * the neutral paint that arrived carries none — see the call site and
+ * {@link heldVisibility}.
  */
 function neutralFills(value: SyncPropertyValue, held: readonly Fill[] | undefined): Fill[] {
-  return (value as readonly unknown[]).map((paint, index) => {
+  const paints = (value as readonly unknown[]).map((paint) => ({
     // The neutral model folds a fill's opacity onto the paint, which is what
     // the read direction unfolded; putting it back is the exact inverse.
-    const opacity = (paint as { opacity?: number }).opacity;
-    return fromGlazeFill({
-      paint: glazeConverter.paintToHost(paint as never).value,
-      opacity: opacity ?? 1,
-      visible: held?.[index]?.visible ?? true,
-    });
-  });
+    opacity: (paint as { opacity?: number }).opacity ?? 1,
+    paint: glazeConverter.paintToHost(paint as never).value,
+  }));
+  const hostPaints = paints.map((entry) => fromGlazePaint(entry.paint));
+  const visibility = heldVisibility(hostPaints, held ?? []);
+
+  return paints.map((entry, index) =>
+    fromGlazeFill({ paint: entry.paint, opacity: entry.opacity, visible: visibility[index] ?? true }),
+  );
 }
 
 function neutralStrokes(value: SyncPropertyValue): Stroke[] {

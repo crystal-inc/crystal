@@ -478,9 +478,11 @@ describe('a node that stops being readable is news, not silence', () => {
 
   it('keeps it through a WHOLE-page re-read too, and forgets one that is really gone', async () => {
     // The same trap on the wider path. A node the fresh read refused is still
-    // on the page; a node it simply did not mention has been deleted.
+    // on the page; a node it simply did not mention has been deleted. The kept
+    // one goes back where it was rather than onto the end, so the array still
+    // reads as the page.
     const kept = replaceMirror(mirror(), 'page-1', [BADGE], ['a']);
-    expect(kept.mirror.nodes.map((entry) => entry.nodeKey)).toEqual(['b', 'a']);
+    expect(kept.mirror.nodes.map((entry) => entry.nodeKey)).toEqual(['a', 'b']);
     expect(kept.mirror.unreadable).toEqual(['a']);
     expect(kept.changed).toBe(true);
 
@@ -489,10 +491,20 @@ describe('a node that stops being readable is news, not silence', () => {
     expect(gone.changed).toBe(true);
   });
 
-  it('counts a node we just WROTE as readable again', () => {
-    // We wrote the value it now holds, so whatever refused before is gone.
+  it('does not count a node we WROTE as readable again — only a read can say that', () => {
+    // Setting `x` on a node whose fill is an angular gradient leaves the
+    // gradient exactly where it was. Clearing the flag here would report the
+    // same cut twice as it churned readable and back; the host announces our
+    // write, so a read is coming, and the read is what decides.
     const refused = { ...mirror(), unreadable: ['a'] };
     const written = noteWrite(refused, [{ kind: 'update', nodeKey: 'a', properties: { x: 5 } }]);
+
+    expect(written.unreadable).toEqual(['a']);
+  });
+
+  it('forgets it when the write DELETED it, because there is nothing left to read', () => {
+    const refused = { ...mirror(), unreadable: ['a'] };
+    const written = noteWrite(refused, [{ kind: 'delete', nodeKey: 'a' }]);
 
     expect(written.unreadable).toEqual([]);
   });

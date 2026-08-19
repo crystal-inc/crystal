@@ -212,13 +212,6 @@ export async function run(universal: Universal): Promise<void> {
   const toUi = (message: MainMessage): void => figma.ui.postMessage(message);
 
   /**
-   * The paired page, read whole.
-   *
-   * Named explicitly rather than taken as `figma.currentPage`: this session is
-   * bound to ONE page, and re-reading whatever the user happens to be looking at
-   * would silently start describing a different document.
-   */
-  /**
    * What this read could not carry, in the reason the READ gave.
    *
    * Not folded into the node list under a made-up kind: Crystal would then have
@@ -226,10 +219,6 @@ export async function run(universal: Universal): Promise<void> {
    * created" about a rectangle whose gradient simply had no neutral reading.
    * The element and the reason travel together, from the place that knows both.
    */
-  /** Node ids a read named as undescribable, in the filter's own key space. */
-  const refusedKeys = (elements: readonly DroppedNode[]): string[] =>
-    elements.map((element) => String(element.id));
-
   const asDropped = (dropped: readonly DroppedNode[]): DroppedElement[] =>
     dropped.map((element) => ({
       nodeKey: String(element.id),
@@ -243,6 +232,24 @@ export async function run(universal: Universal): Promise<void> {
       detail: element.detail,
     }));
 
+  /**
+   * The same elements as bare node keys, which is what the echo filter speaks.
+   *
+   * It needs the KEYS and not the reasons: what it decides is whether a node it
+   * holds has stopped being describable, and that is a change worth reporting.
+   * The reasons travel separately, in {@link asDropped}, because Crystal is what
+   * shows them.
+   */
+  const refusedKeys = (elements: readonly DroppedNode[]): string[] =>
+    elements.map((element) => String(element.id));
+
+  /**
+   * The paired page, read whole.
+   *
+   * Named explicitly rather than taken as `figma.currentPage`: this session is
+   * bound to ONE page, and re-reading whatever the user happens to be looking at
+   * would silently start describing a different document.
+   */
   const readWholePage = async (): Promise<{
     pageKey: string;
     pageName: string;
@@ -265,7 +272,11 @@ export async function run(universal: Universal): Promise<void> {
 
   const sendPair = async (): Promise<void> => {
     const page = await readWholePage();
-    mirror = materializePage(page.pageKey, page.nodes, page.unreadable);
+    // No unreadable set: a node the FIRST read could not describe was never
+    // materialized, so it is not one this mirror holds. It travels to Crystal
+    // as `dropped` on the pairing frame below, which is where an element that
+    // never crossed at all belongs.
+    mirror = materializePage(page.pageKey, page.nodes);
     dropped = page.dropped;
     toUi({
       type: 'main.frame',

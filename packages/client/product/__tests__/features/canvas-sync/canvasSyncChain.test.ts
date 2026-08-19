@@ -688,6 +688,62 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     expect(fills[0]?.paint).toMatchObject({ type: 'solid' });
   });
 
+  it('keeps a hidden fill hidden when the far side REORDERS the set, not just when it restyles it', async () => {
+    // Position is not identity. Matching on index alone lands a hidden fill's
+    // flag on its neighbour the moment the two paints swap places — which turns
+    // the stated loss into a silent change, the exact thing the write-side rule
+    // exists to prevent.
+    const red = { type: 'solid' as const, color: { r: 1, g: 0, b: 0, a: 1 } };
+    const blue = { type: 'solid' as const, color: { r: 0, g: 0, b: 1, a: 1 } };
+    const heroId = built('Hero').id;
+    await doc.atomic('Two fills, the blue one hidden', () => {
+      graph().replaceCollectionItems(heroId, 'fills', [
+        { paint: red, opacity: 1, visible: true },
+        { paint: blue, opacity: 1, visible: false },
+      ]);
+    });
+    await bridge.settle();
+
+    // The other tool puts blue in front. Nothing it sent says anything about
+    // visibility — the neutral paint has no room for it.
+    await client.change('fig-1', {
+      fills: [
+        { type: 'solid', color: '#0000FF' },
+        { type: 'solid', color: '#FF0000' },
+      ] as unknown as SyncPropertyBag['fills'],
+    });
+    await bridge.settle();
+
+    const fills = built('Hero').components.fills?.fills ?? [];
+    expect(fills).toHaveLength(2);
+    // Blue is still the hidden one, wherever it now sits.
+    expect(fills[0]?.visible).toBe(false);
+    expect(fills[1]?.visible).toBe(true);
+  });
+
+  it('leaves a fill the node never had visible, rather than borrowing a neighbour\'s flag', async () => {
+    const heroId = built('Hero').id;
+    await doc.atomic('One hidden fill', () => {
+      graph().replaceCollectionItems(heroId, 'fills', [
+        { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: false },
+      ]);
+    });
+    await bridge.settle();
+
+    // A second fill arrives in front of it. A new fill is visible; the one that
+    // was already hidden stays hidden.
+    await client.change('fig-1', {
+      fills: [
+        { type: 'solid', color: '#00FF00' },
+        { type: 'solid', color: '#FF0000' },
+      ] as unknown as SyncPropertyBag['fills'],
+    });
+    await bridge.settle();
+
+    const fills = built('Hero').components.fills?.fills ?? [];
+    expect(fills.map((fill) => fill.visible)).toEqual([true, false]);
+  });
+
   it('says once that per-paint visibility does not cross, rather than leaving it to be found', async () => {
     expect(sync.pairings()[0]?.cutProperties.map((cut) => cut.property)).toContain('paintVisibility');
   });
