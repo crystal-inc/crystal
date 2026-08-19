@@ -10,6 +10,7 @@ import type {
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createAgentProcessHost } from './agentProcess';
 import { createLocalBridgeHost } from './localBridge';
+import type { HostPlatform } from './hostPlatform';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { applyNativePlatformClass } from './nativePlatformClass';
 import { configureTauriViewport } from './tauriViewportLock';
@@ -57,10 +58,36 @@ async function toBytes(data: Blob | Uint8Array | string): Promise<Uint8Array> {
 }
 
 interface CreateNativeHostOptions {
+  /**
+   * The OS this shell was built for, as the Rust `host_platform` command
+   * reports it.
+   *
+   * Required rather than defaulted: one JavaScript frontend serves both Apple
+   * platforms, so `.tauri` file resolution cannot tell them apart and a default
+   * would be this file quietly deciding for a platform nobody considered.
+   */
+  readonly platform: HostPlatform;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
 }
 
-export function createNativeHost(options: CreateNativeHostOptions = {}): ClientHost {
+/**
+ * Can this shell keep a loopback listener alive?
+ *
+ * TODO: only macOS today. iOS is the reason this is a runtime question at all —
+ * it shares this exact JavaScript frontend with macOS, and the OS reclaims a
+ * background socket, so a listener there would die without saying so and the
+ * designer would watch a spinner that never resolves.
+ *
+ * TODO: a future Linux or Windows desktop build reports `'other'` and is
+ * excluded here. That is deliberate while none exists — a capability is claimed
+ * for platforms somebody has checked, never for platforms nobody has — and
+ * adding one is a word in this function.
+ */
+function canListenLocally(platform: HostPlatform): boolean {
+  return platform === 'macos';
+}
+
+export function createNativeHost(options: CreateNativeHostOptions): ClientHost {
   return {
     navigation: createWebviewNavigation(),
     files: {
@@ -90,12 +117,11 @@ export function createNativeHost(options: CreateNativeHostOptions = {}): ClientH
       options.detachedRenderer ?? createDetachedRenderCoreHostNative(),
     toolbarGlass: createToolbarGlassHost(),
     agentProcess: createAgentProcessHost(),
-    // TODO: iOS must OMIT this — the OS reclaims a background socket, so a
-    // listener there would die without saying so. One JavaScript frontend serves
-    // both Apple platforms, so `.tauri` resolution cannot separate them and the
-    // decision belongs here, behind the `host_platform` command. Wiring that
-    // omission (and the web build's, which omits it by construction) is CRY-163.
-    localBridge: createLocalBridgeHost(),
+    // PRESENT ONLY where the shell can keep a loopback listener alive — see
+    // `canListenLocally`. Omitting it is what makes calling the sync entry point
+    // from a build that cannot listen a compile error rather than a runtime one:
+    // the property is optional on `ClientHost`, so a caller has to check.
+    ...(canListenLocally(options.platform) ? { localBridge: createLocalBridgeHost() } : {}),
     configureViewport(document) {
       const restoreViewport = configureTauriViewport(document);
       const removePlatformClass = applyNativePlatformClass(document);
