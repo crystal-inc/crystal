@@ -1,4 +1,6 @@
 import { ChevronDown, ChevronRight } from '@repo/ui-kit/icons';
+import { menuItemClassName } from '@/shared/app-shell';
+import { setRowIndent } from './tokenRowIndent';
 
 interface TokenSetFolderRowProps {
   label: string;
@@ -26,11 +28,15 @@ export function TokenSetFolderRow({
     <button
       type='button'
       onClick={onToggle}
-      style={{ paddingLeft: 8 + 5 * level }}
-      className='flex items-center gap-1.5 w-full pr-2 py-1 text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] rounded-md transition-colors'
+      style={{ paddingLeft: setRowIndent(level) }}
+      className={menuItemClassName('interactive', 'cursor-pointer text-left')}
     >
-      <Chevron size={10} />
       <span className='truncate flex-1 text-left'>{label}</span>
+      <Chevron
+        aria-hidden='true'
+        size={14}
+        className='shrink-0 text-foreground-subtle'
+      />
     </button>
   );
 }
