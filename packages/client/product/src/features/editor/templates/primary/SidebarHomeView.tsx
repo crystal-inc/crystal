@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ChatAdd, ColorsIcon } from '@repo/ui-kit/icons';
+import { ChatAdd, ColorsIcon, Link } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import { useSceneRootIds } from '@/features/editor/core/hooks';
@@ -67,6 +67,24 @@ export function SidebarHomeView() {
             onClick={workSpace.showVariables}
           >
             <ColorsIcon aria-hidden='true' size={16} strokeWidth={1.5} />
+          </button>
+
+          {/*
+            Canvas sync sits beside Variables because it is the same kind of
+            thing: a workspace-wide surface that opens in the work space, not a
+            tool that acts on the selection. This button is the ONLY way into it
+            in the shipped app — `EditorWorkSpace.dom.test.tsx` fails if the
+            route from here to the panel is broken.
+          */}
+          <button
+            type='button'
+            aria-label='Canvas sync'
+            aria-pressed={workSpace.open && workSpace.view.kind === 'sync'}
+            className={ACTION_CONTROL_CLASS}
+            style={{ width: CONTROL_HEIGHT, height: CONTROL_HEIGHT }}
+            onClick={workSpace.showSync}
+          >
+            <Link aria-hidden='true' size={16} strokeWidth={1.5} />
           </button>
 
           <button
