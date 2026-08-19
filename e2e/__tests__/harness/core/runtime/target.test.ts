@@ -593,7 +593,7 @@ test("web WDIO config binds the built app to a fixed Chromium window", async () 
       browserName: "chrome",
       webSocketUrl: true,
       "goog:chromeOptions": {
-        args: ["--window-size=1200,800"],
+        args: ["--window-size=1200,800", "--force-color-profile=srgb"],
       },
     },
   ]);
