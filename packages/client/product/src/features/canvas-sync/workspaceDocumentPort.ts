@@ -75,6 +75,26 @@ export interface WorkspaceDocumentPortOptions {
   readonly currentPageId: () => string | null;
 }
 
+/**
+ * The absolute index that puts a node immediately after a named sibling.
+ *
+ * An operation names a NEIGHBOUR rather than a number because the two pages do
+ * not have the same children — content the boundary cut exists on one side only
+ * — so an index counted over there would land somewhere else here and shove
+ * everything behind it along. Resolving locally moves nothing but the node.
+ *
+ * `null` means "first": there is no carried sibling to sit after.
+ */
+function indexAfter(
+  graph: { getChildIds(parentId: string | null): readonly string[] },
+  parentId: string | null,
+  after: string | null,
+): number {
+  if (after === null) return 0;
+  const at = graph.getChildIds(parentId).indexOf(after);
+  return at < 0 ? 0 : at + 1;
+}
+
 /** The geometry a node is BORN with, taken from a create operation's bag. */
 const transformFrom = (properties: SyncPropertyBag): Record<string, number> => {
   const transform: Record<string, number> = {};
@@ -248,7 +268,8 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
               // has nothing to plan against — and a create whose geometry
               // quietly did not land is re-sent on every pass, for ever.
               const node = createNode(operation.nodeKind, { transform: transformFrom(operation.properties) });
-              graph.addNode(node, resolve(operation.parentId), operation.index);
+              const parent = resolve(operation.parentId);
+              graph.addNode(node, parent, indexAfter(graph, parent, resolve(operation.after)));
               realOf.set(operation.ref, node.id);
               created.push({ ref: operation.ref, nodeId: node.id });
               const fresh = graph.getNode(node.id);
@@ -263,9 +284,11 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
             case 'delete':
               graph.removeNode(operation.nodeId);
               break;
-            case 'place':
-              graph.moveNode(operation.nodeId, resolve(operation.parentId), operation.index);
+            case 'place': {
+              const parent = resolve(operation.parentId);
+              graph.moveNode(operation.nodeId, parent, indexAfter(graph, parent, resolve(operation.after)));
               break;
+            }
             case 'update': {
               const node = graph.getNode(operation.nodeId);
               // A node that has gone between the decision and the write is not

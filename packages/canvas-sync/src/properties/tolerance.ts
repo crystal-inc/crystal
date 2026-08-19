@@ -65,7 +65,16 @@ export type SyncProperty =
   | 'fills'
   | 'strokes'
   | 'effects'
-  | 'characters';
+  | 'characters'
+  /**
+   * Whether this node masks its siblings.
+   *
+   * Carried like any other flag AS FAR AS THE TABLE IS CONCERNED — what makes it
+   * different is stated where it belongs, in `../capability`: it is
+   * CONSTITUTIVE, so a node that has it cannot cross at all while the registry
+   * refuses it, instead of crossing with one fewer detail.
+   */
+  | 'isMask';
 
 /**
  * The measurement a property IS — the thing a tolerance can be stated about.
@@ -102,6 +111,7 @@ export const SYNC_PROPERTY_TYPES = {
   strokes: 'stroke-set',
   effects: 'effect-set',
   characters: 'text',
+  isMask: 'flag',
 } as const satisfies Record<SyncProperty, SyncPropertyType>;
 
 /**

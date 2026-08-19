@@ -287,8 +287,8 @@ describe('parseHostFrame', () => {
     const write = hostMessage('page.write', 'h1', {
       pageKey: 'page-1',
       operations: [
-        { kind: 'create', ref: 'sk-1', nodeKind: 'rect', parentKey: null, index: 0, properties: { x: 1, name: 'New' } },
-        { kind: 'place', nodeKey: 'n1', parentKey: 'sk-1', index: 0 },
+        { kind: 'create', ref: 'sk-1', nodeKind: 'rect', parentKey: null, after: null, properties: { x: 1, name: 'New' } },
+        { kind: 'place', nodeKey: 'n1', parentKey: 'sk-1', after: null },
         { kind: 'update', nodeKey: 'n1', properties: { fills: [{ type: 'solid' }] } },
         { kind: 'delete', nodeKey: 'n2' },
       ],
@@ -299,10 +299,11 @@ describe('parseHostFrame', () => {
 
   it.each([
     ['an operation kind outside the vocabulary', [{ kind: 'execute', nodeKey: 'n1' }]],
-    ['a create with no kind', [{ kind: 'create', ref: 'r', parentKey: null, index: 0, properties: {} }]],
-    ['a create with no ref', [{ kind: 'create', nodeKind: 'rect', parentKey: null, index: 0, properties: {} }]],
-    ['a create with a fractional index', [{ kind: 'create', ref: 'r', nodeKind: 'rect', parentKey: null, index: 1.5, properties: {} }]],
-    ['a place with no parent field', [{ kind: 'place', nodeKey: 'n1', index: 0 }]],
+    ['a create with no kind', [{ kind: 'create', ref: 'r', parentKey: null, after: null, properties: {} }]],
+    ['a create with no ref', [{ kind: 'create', nodeKind: 'rect', parentKey: null, after: null, properties: {} }]],
+    ['a create with no anchor field', [{ kind: 'create', ref: 'r', nodeKind: 'rect', parentKey: null, properties: {} }]],
+    ['a place with no parent field', [{ kind: 'place', nodeKey: 'n1', after: null }]],
+    ['a place with an anchor that is not a key', [{ kind: 'place', nodeKey: 'n1', parentKey: null, after: 7 }]],
     ['an update with a property outside the table', [{ kind: 'update', nodeKey: 'n1', properties: { evil: 1 } }]],
     ['a delete with no node', [{ kind: 'delete' }]],
     ['an operation that is not an object', ['move n1 to 1,2']],

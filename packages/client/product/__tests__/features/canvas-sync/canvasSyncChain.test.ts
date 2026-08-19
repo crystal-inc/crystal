@@ -12,7 +12,13 @@ import type { BaseNode } from '@repo/engine';
 import { readPlainText } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { clientMessage, encodeFrame, parseHostFrame, type ObservedNode } from '@repo/canvas-sync/protocol';
+import {
+  clientMessage,
+  encodeFrame,
+  parseHostFrame,
+  type HostMessage,
+  type ObservedNode,
+} from '@repo/canvas-sync/protocol';
 import type { SyncPropertyBag } from '@repo/canvas-sync/properties';
 import { SYNC_UNDO_LABEL } from '@repo/canvas-sync/session';
 import { createCanvasSyncBridge } from '@/features/canvas-sync/canvasSyncBridge';
@@ -77,6 +83,12 @@ describe('canvas sync — a page carried into the document', () => {
   };
 
   const replies = () => bridge.sent.map(({ frame }) => parseHostFrame(frame));
+
+  /** Narrow a reply to the pairing body, so a test reads fields rather than casts. */
+  const pairedBody = (message: HostMessage | null | undefined) => {
+    if (message?.kind !== 'page.paired') throw new Error(`expected page.paired, got ${String(message?.kind)}`);
+    return message.body;
+  };
 
   const pair = async (connectionId: string, nodes: readonly ObservedNode[]) => {
     bridge.connect({ connectionId, origin: 'null' });
@@ -303,6 +315,51 @@ describe('canvas sync — a page carried into the document', () => {
     });
     // Cut means cut: nothing was built for either of them.
     expect(graph().getRootIds()).toHaveLength(1);
+  });
+
+  it('cuts a masking rectangle and names it, rather than building a plain one', async () => {
+    // The registry declares `node.isMask` unavailable on every host. Without
+    // that row the rectangle would have been built as an ordinary rectangle and
+    // nothing would have said so — the page looking right and being wrong.
+    await pair('c1', [
+      observed('fig-1', { properties: { name: 'Hero' } }),
+      observed('fig-mask', { index: 1, properties: { name: 'Cutout', isMask: true } }),
+    ]);
+
+    expect(graph().getRootIds()).toHaveLength(1);
+    expect(built('Cutout')).toBeUndefined();
+    const paired = replies().find((message) => message?.kind === 'page.paired');
+    expect(paired?.body).toMatchObject({
+      rejected: [{ nodeKey: 'fig-mask', name: 'Cutout', reason: 'UnsupportedProperty' }],
+    });
+    // And said once for the whole pairing, so a designer knows before they
+    // wonder where the mask went.
+    expect(pairedBody(paired).cutProperties.map((cut) => cut.property)).toContain('isMask');
+  });
+
+  it('reorders around content it cannot carry without disturbing it', async () => {
+    // `fig-mask` sits between the two carried rectangles and cannot cross. When
+    // the carried pair swap, the placement must anchor to the sibling Crystal
+    // actually has — an absolute index counted past the mask would land wrong.
+    await pair('c1', [
+      observed('fig-1', { properties: { name: 'Hero' } }),
+      observed('fig-mask', { index: 1, properties: { name: 'Cutout', isMask: true } }),
+      observed('fig-2', { index: 2, properties: { name: 'Badge' } }),
+    ]);
+    expect(graph().getRootIds().map((id) => graph().getNode(id)!.name)).toEqual(['Hero', 'Badge']);
+
+    await send('c1', clientMessage('page.state', 's', {
+      pageKey: 'figma-page-1',
+      observedAt: Date.now(),
+      nodes: [
+        observed('fig-2', { properties: { name: 'Badge' } }),
+        observed('fig-mask', { index: 1, properties: { name: 'Cutout', isMask: true } }),
+        observed('fig-1', { index: 2, properties: { name: 'Hero' } }),
+      ],
+      dropped: [],
+    }));
+
+    expect(graph().getRootIds().map((id) => graph().getNode(id)!.name)).toEqual(['Badge', 'Hero']);
   });
 
   it('refuses a frame that is not in the protocol vocabulary', async () => {

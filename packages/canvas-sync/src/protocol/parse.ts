@@ -248,10 +248,10 @@ function parsePageOperation(value: unknown): PageOperation | null {
       const ref = text(value.ref);
       const nodeKind = text(value.nodeKind);
       const parentKey = optionalKey(value.parentKey);
-      const index = ordinal(value.index);
+      const after = optionalKey(value.after);
       const properties = parsePropertyBag(value.properties);
-      if (ref === null || nodeKind === null || parentKey === null || index === null || properties === null) return null;
-      return { kind: 'create', ref, nodeKind, parentKey: parentKey.key, index, properties };
+      if (ref === null || nodeKind === null || parentKey === null || after === null || properties === null) return null;
+      return { kind: 'create', ref, nodeKind, parentKey: parentKey.key, after: after.key, properties };
     }
     case 'delete': {
       const nodeKey = text(value.nodeKey);
@@ -260,9 +260,9 @@ function parsePageOperation(value: unknown): PageOperation | null {
     case 'place': {
       const nodeKey = text(value.nodeKey);
       const parentKey = optionalKey(value.parentKey);
-      const index = ordinal(value.index);
-      if (nodeKey === null || parentKey === null || index === null) return null;
-      return { kind: 'place', nodeKey, parentKey: parentKey.key, index };
+      const after = optionalKey(value.after);
+      if (nodeKey === null || parentKey === null || after === null) return null;
+      return { kind: 'place', nodeKey, parentKey: parentKey.key, after: after.key };
     }
     case 'update': {
       const nodeKey = text(value.nodeKey);

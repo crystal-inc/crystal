@@ -123,6 +123,16 @@ export interface PageNodeSnapshot extends NodeSnapshot {
   readonly blendMode?: BlendMode;
   /** Present ONLY on text nodes — the flattened plain-text content. */
   readonly characters?: string;
+  /**
+   * Whether this node masks its siblings.
+   *
+   * Read and reported even though NO host can be asked to honour it — the
+   * registry's `node.isMask` row says so — precisely because it cannot. A mask
+   * is a `RECTANGLE` like any other, so a reader that did not report the flag
+   * would hand its caller a plain shape and say nothing, and the caller would
+   * put a wrong document on the screen believing it right.
+   */
+  readonly isMask?: boolean;
 }
 
 /**

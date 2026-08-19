@@ -64,6 +64,21 @@ export const EMPTY_BASELINE: SyncBaseline = { nodes: [] };
  * `create` names its parent by sync key too, including the key of a node created
  * earlier in the SAME batch, so a subtree arrives as one ordered list rather than
  * as a negotiation.
+ *
+ * ## Why placement names a NEIGHBOUR and not a number
+ *
+ * A position is stated as "immediately after this sibling" rather than "at index
+ * N", because the two sides do not have the same siblings. Content the boundary
+ * cut exists on one side only, so an index counted on one side lands somewhere
+ * else on the other — and inserting at an absolute index shoves everything
+ * behind it along, which means a node nobody touched moves because a node
+ * nobody can carry happens to sit in front of it.
+ *
+ * Naming a neighbour has no such arithmetic. The order of carried content is
+ * reproduced exactly, cut content keeps its own order, and nothing moves that
+ * was not moved by a person. What is NOT preserved is the interleaving of the
+ * two — where a carried node sits relative to a cut one — and that is
+ * unpreservable by definition, because one side has no such node at all.
  */
 export type SyncOperation =
   | {
@@ -71,7 +86,8 @@ export type SyncOperation =
       readonly nodeKey: string;
       readonly nodeKind: string;
       readonly parentKey: string | null;
-      readonly index: number;
+      /** The carried sibling to sit immediately after, or `null` for first. */
+      readonly after: string | null;
       readonly properties: SyncPropertyBag;
     }
   | { readonly kind: 'delete'; readonly nodeKey: string }
@@ -79,7 +95,8 @@ export type SyncOperation =
       readonly kind: 'place';
       readonly nodeKey: string;
       readonly parentKey: string | null;
-      readonly index: number;
+      /** The carried sibling to sit immediately after, or `null` for first. */
+      readonly after: string | null;
     }
   | { readonly kind: 'update'; readonly nodeKey: string; readonly properties: SyncPropertyBag };
 
@@ -96,11 +113,21 @@ export const SYNC_OPERATION_KINDS = {
 /**
  * Why a node was cut.
  *
- * Both values are derived, never listed: the first is the capability registry
- * refusing the node's kind, the second is that refusal reaching the node's
- * children, which cannot exist on a side where their container does not.
+ * All three are derived, never listed: the registry refusing the node's kind,
+ * the registry refusing a property the node cannot be itself without, and either
+ * refusal reaching the node's children — which cannot exist on a side where
+ * their container does not.
  */
-export type SyncRejectionReason = 'UnsupportedNodeKind' | 'UnsupportedAncestor';
+export type SyncRejectionReason =
+  /** The capability registry has no available way to create this kind. */
+  | 'UnsupportedNodeKind'
+  /**
+   * The node carries a property whose absence would misrepresent it — a mask —
+   * and the registry does not carry that property.
+   */
+  | 'UnsupportedProperty'
+  /** Its container could not cross, so there is nothing to put it in. */
+  | 'UnsupportedAncestor';
 
 /** A cut node, named together with its reason so the product can say both. */
 export interface SyncRejection {

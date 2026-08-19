@@ -174,6 +174,15 @@ const DESCRIPTORS = [
   { method: 'node.constraints', route: 'operation', tier: 'host-specific', configField: 'constraints', op: 'set-constraints', syntax: { writes: ['constraints', 'constraintsHorizontal', 'constraintsVertical'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'neutral per-axis constraints map losslessly' },
   // TODO: Add boolean operations after the live-versus-destructive node model is approved.
   { method: 'node.booleanOp', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { calls: ['booleanOp'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }) },
+  // TODO: Add masking after the cross-host compositing contract is approved (see the
+  // `node.clipContent` neighbour, which is the only clipping this SDK models today).
+  // DECLARED so it can be REFUSED. A mask is a `RECTANGLE` like any other, so a
+  // reader that does not model the flag carries the shape and loses the masking
+  // without a word — the node looks right and the document is wrong. Declaring a
+  // capability unavailable builds nothing; it is how the boundary gets stated at
+  // all, and it is what turns an incidental absence into an audited refusal a
+  // reader can quote back to the user.
+  { method: 'node.isMask', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { writes: ['isMask'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'glaze has no mask model, so a masked node has no faithful neutral target on any host' },
   { method: 'node.autoLayoutGrid', route: 'operation', tier: 'host-specific', configField: 'layoutGrids', op: 'set-layout-grids', syntax: { calls: ['addGridLayout'], writes: ['layoutGrids', 'guides'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'layout-grid overlay, not CSS-grid auto-layout' },
   { method: 'node.variantProps', route: 'operation', tier: 'host-specific', configField: null, op: 'set-component-property', syntax: { calls: ['setProperties', 'setVariantProperty'], reads: ['variantProperties'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'unavailable' }), note: 'variant-axis values route through set-component-property; Penpot has no per-instance setter' },
   { method: 'variables.createSet', route: 'operation', tier: 'host-specific', configField: null, op: 'create-variable-set', syntax: { calls: ['createVariableSet'] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'creation-only common slice; host allocates the persistent set identity' },

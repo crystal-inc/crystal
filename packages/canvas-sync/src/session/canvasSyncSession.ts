@@ -304,7 +304,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   const translate = <TOperation>(
     operations: readonly SyncOperation[],
     idOf: ReadonlyMap<string, string>,
-    build: (operation: SyncOperation, target: string, parent: string | null) => TOperation,
+    build: (operation: SyncOperation, target: string, parent: string | null, after: string | null) => TOperation,
   ): TOperation[] => {
     const created = new Set(operations.flatMap((operation) => (operation.kind === 'create' ? [operation.nodeKey] : [])));
     const parentOf = (parentKey: string | null): { readonly parent: string | null } | null => {
@@ -321,14 +321,18 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // so the next report derives whatever is still outstanding again.
       const target = operation.kind === 'create' ? operation.nodeKey : idOf.get(operation.nodeKey);
       if (target === undefined) return [];
-      if (operation.kind === 'delete' || operation.kind === 'update') return [build(operation, target, null)];
+      if (operation.kind === 'delete' || operation.kind === 'update') return [build(operation, target, null, null)];
       const parent = parentOf(operation.parentKey);
-      return parent === null ? [] : [build(operation, target, parent.parent)];
+      if (parent === null) return [];
+      // An anchor that does not resolve means "first": the neighbour we meant
+      // is not on that side, so there is nothing to sit after.
+      const after = operation.after === null ? null : (parentOf(operation.after)?.parent ?? null);
+      return [build(operation, target, parent.parent, after)];
     });
   };
 
   const toDocumentOperations = (mapping: Mapping, operations: readonly SyncOperation[]): SyncDocumentOperation[] =>
-    translate(operations, mapping.documentOfSync, (operation, nodeId, parentId): SyncDocumentOperation => {
+    translate(operations, mapping.documentOfSync, (operation, nodeId, parentId, after): SyncDocumentOperation => {
       switch (operation.kind) {
         case 'create':
           return {
@@ -336,20 +340,20 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
             ref: nodeId,
             nodeKind: operation.nodeKind,
             parentId,
-            index: operation.index,
+            after,
             properties: operation.properties,
           };
         case 'delete':
           return { kind: 'delete', nodeId };
         case 'place':
-          return { kind: 'place', nodeId, parentId, index: operation.index };
+          return { kind: 'place', nodeId, parentId, after };
         case 'update':
           return { kind: 'update', nodeId, properties: operation.properties };
       }
     });
 
   const toPageOperations = (mapping: Mapping, operations: readonly SyncOperation[]): PageOperation[] =>
-    translate(operations, mapping.clientOfSync, (operation, nodeKey, parentKey): PageOperation => {
+    translate(operations, mapping.clientOfSync, (operation, nodeKey, parentKey, after): PageOperation => {
       switch (operation.kind) {
         case 'create':
           return {
@@ -357,13 +361,13 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
             ref: nodeKey,
             nodeKind: operation.nodeKind,
             parentKey,
-            index: operation.index,
+            after,
             properties: operation.properties,
           };
         case 'delete':
           return { kind: 'delete', nodeKey };
         case 'place':
-          return { kind: 'place', nodeKey, parentKey, index: operation.index };
+          return { kind: 'place', nodeKey, parentKey, after };
         case 'update':
           return { kind: 'update', nodeKey, properties: operation.properties };
       }

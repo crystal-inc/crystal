@@ -51,6 +51,8 @@ export interface FakeNode {
   bottomLeftRadius: number;
   /** `BlendMixin.effects` — the native ambient figma `Effect[]`, on every scene node. */
   effects: Effect[];
+  /** `SceneNodeMixin.isMask` — whether this node masks its siblings. */
+  isMask: boolean;
   componentProperties?: Record<string, { type: string; value: string | boolean }>;
   setProperties?(values: Record<string, string | boolean>): void;
   /** `BaseFrameMixin.clipsContent` — ONLY frames carry it (present for FRAME nodes). */
@@ -192,6 +194,7 @@ export function createFakeFigma(): FakeFigma {
       bottomRightRadius: 0,
       bottomLeftRadius: 0,
       effects: [],
+      isMask: false,
       layoutSizingHorizontal: 'FIXED',
       layoutSizingVertical: 'FIXED',
       layoutPositioning: 'AUTO',

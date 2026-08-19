@@ -111,7 +111,28 @@ export const SYNC_PROPERTY_CAPABILITY = {
   strokes: 'node.solidStroke',
   effects: 'node.dropShadow',
   characters: 'text.setCharacters',
+  isMask: 'node.isMask',
 } as const satisfies Record<SyncProperty, string>;
+
+/**
+ * Properties whose ABSENCE would misrepresent the node rather than simplify it.
+ *
+ * An ordinary carried property the registry withholds is simply not carried:
+ * the node crosses and one detail does not, which is honest because the node is
+ * still the node. A CONSTITUTIVE property is not like that. A mask is not a
+ * rectangle that happens to have a flag set — it is a rectangle whose entire
+ * purpose is the flag — so carrying it without one puts a plain shape on the
+ * other canvas and says nothing. The document then looks right and is wrong,
+ * which is worse than an outright refusal.
+ *
+ * This is the granularity the kind-level rule does not reach. "Anything the
+ * registry does not know is cut" holds for a node's KIND; a known kind carrying
+ * an undeclared significant property would otherwise slip through. Naming the
+ * property here, and its capability above, is what puts it back under the same
+ * rule — the registry still decides, and a row that made `node.isMask`
+ * available would turn the cut off with no edit in this package.
+ */
+export const SYNC_CONSTITUTIVE_PROPERTIES: ReadonlySet<SyncProperty> = new Set<SyncProperty>(['isMask']);
 
 /** The capabilities a structural change needs, beside the per-kind create row. */
 export const SYNC_STRUCTURE_CAPABILITY = {
@@ -159,6 +180,11 @@ export interface SyncCapabilityBoundary {
   structure(change: SyncStructuralChange): CapabilityVerdict;
   /** Every carried property, so a caller can filter a bag without asking one by one. */
   readonly properties: readonly SyncProperty[];
+  /**
+   * Constitutive properties this pairing CANNOT carry — the ones whose presence
+   * on a node makes the whole node uncarriable.
+   */
+  readonly constitutiveRefusals: readonly SyncProperty[];
   carriesProperty(property: SyncProperty): boolean;
   carriesKind(kind: string): boolean;
 }
@@ -211,6 +237,9 @@ export function createCapabilityBoundary(options: SyncCapabilityBoundaryOptions)
     property,
     structure: (change) => verdictFor(SYNC_STRUCTURE_CAPABILITY[change]),
     properties: SYNC_PROPERTIES.filter((name) => property(name).carried),
+    constitutiveRefusals: SYNC_PROPERTIES.filter(
+      (name) => SYNC_CONSTITUTIVE_PROPERTIES.has(name) && !property(name).carried,
+    ),
     carriesProperty: (name) => property(name).carried,
     carriesKind: (name) => kind(name).carried,
   };
