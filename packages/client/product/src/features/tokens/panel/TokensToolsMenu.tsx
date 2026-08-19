@@ -8,6 +8,7 @@ import {
   CONTROL_TILE_ACTIVE_CLASS,
   CONTROL_TILE_CLASS,
 } from '@/shared/app-shell';
+import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { TokenSetJsonModal } from '@/features/tokens/json/components/TokenSetJsonModal';
 import { exportTokens } from '../shared/operations/importExport';
@@ -96,6 +97,8 @@ export function TokensToolsMenu({ activeSetId }: TokensToolsMenuProps) {
   const importPicker = useTokenImportPicker();
   const [open, setOpen] = useState(false);
   const [jsonOpen, setJsonOpen] = useState(false);
+  const canvasTokensShown = useCanvasTokensStore((state) => state.shown);
+  const toggleCanvasTokens = useCanvasTokensStore((state) => state.toggle);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
   /** Picking a tool collapses the surface, like picking any menu entry. */
@@ -148,6 +151,19 @@ export function TokensToolsMenu({ activeSetId }: TokensToolsMenuProps) {
             aria-label='Token tools'
             className='w-[220px] p-1.5'
           >
+            {/* A view, not an edit — but this is the panel's one action
+             *  surface, and putting it anywhere else would mean inventing a
+             *  second. */}
+            <ToolsActionButton
+              label={
+                canvasTokensShown ? 'Hide beside canvas' : 'Show beside canvas'
+              }
+              onClick={runAndClose(toggleCanvasTokens)}
+            />
+            <div
+              aria-hidden='true'
+              className='my-1 h-px bg-app-inverted-foreground/10'
+            />
             <ToolsActionButton
               label='Import'
               onClick={runAndClose(importPicker.open)}

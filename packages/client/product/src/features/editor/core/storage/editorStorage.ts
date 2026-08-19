@@ -23,6 +23,8 @@ export const EDITOR_STORAGE_KEYS = {
   inspectorCollapsed: 'panel:inspector:collapsed',
   workSpaceWidth: 'panel:workSpace:width',
   workSpaceCollapsed: 'panel:workSpace:collapsed',
+  /** Whether the read-only Tokens module is shown beside the canvas. */
+  canvasTokensShown: 'canvasTokensShown',
   /** Height of the Themes + Sets region above the Tokens list. */
   tokensTopHeight: 'panel:tokens:top:height',
   canvasPreferences: 'canvasPreferences',

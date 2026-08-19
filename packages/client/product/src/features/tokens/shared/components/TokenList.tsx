@@ -27,6 +27,7 @@ import {
   type TokensTreeNode,
 } from './tokensTree';
 import { menuItemClassName } from '@/shared/app-shell';
+import { folderIndent, tokenBandIndent } from './tokenRowIndent';
 import { TOKEN_TYPE_ICONS } from '../domain/tokenTypeIcons';
 import { anchorBesideTrigger } from '@/shared/overlays/modalAnchor';
 
@@ -74,20 +75,6 @@ interface TokenListProps {
   groupHeaderVariant?: 'badge' | 'section';
 }
 
-/**
- * Where a row's TEXT begins, in pixels: the menu item's own `px-2`, then the
- * type icon (`size-3.5`) and the row's `gap-2.5` past it.
- *
- * A type row leads with an icon and the rows beneath it do not, so matching the
- * BUTTON edges would leave their words starting in two different columns. The
- * buttons do all start together — each is full-width and this is padding inside
- * it, so the hover surface is the whole row at every depth — and it is the text
- * that is lined up.
- */
-const TEXT_ORIGIN = 8 + 14 + 10;
-
-/** One level of nesting, matching the sidebar's own `ml-2`. */
-const INDENT_STEP = 8;
 
 /** Stable empty map for the no-Set state, so `TreeRows` never sees `undefined`. */
 const EMPTY_TOKENS: ReadonlyMap<TokenId, Token> = new Map();
@@ -498,9 +485,7 @@ function TreeRows({
                 type="button"
                 aria-expanded={!isCollapsed}
                 onClick={() => onToggleFolder(key)}
-                // A folder's name sits where its type's name does, then one
-                // step per level below that.
-                style={{ paddingLeft: TEXT_ORIGIN + INDENT_STEP * node.level }}
+                style={{ paddingLeft: folderIndent(node.level) }}
                 className={menuItemClassName(
                   'interactive',
                   'cursor-pointer text-left',
@@ -542,14 +527,7 @@ function TreeRows({
           <div
             key={`leaves:${band.nodes[0]!.path}`}
             className="flex flex-wrap gap-1.5 py-0.5 pr-3"
-            // Tokens take no step of their own — they line up with whatever
-            // names them: the folder holding them, or the type row itself when
-            // nothing does. That grouping is already said above them, and
-            // saying it twice only walks the list toward the right edge.
-            style={{
-              paddingLeft:
-                TEXT_ORIGIN + INDENT_STEP * Math.max(0, band.level - 1),
-            }}
+            style={{ paddingLeft: tokenBandIndent(band.level) }}
           >
             {band.nodes.map((node) => (
               <TokenRow
