@@ -19,6 +19,7 @@ import {
   readTokenBinding,
   rectangleComposite,
   runTokensCase,
+  selectElsewhere,
   selectNode,
   waitForPropertyValue,
   waitForTokenBinding,
@@ -164,6 +165,14 @@ const RECTANGLE_COMPOSITE_AFTER: CanvasPixel = rectangleComposite(
 /** Per-channel slack absorbing the renderer's own rounding, nothing more. */
 const PIXEL_DISTANCE_THRESHOLD = 6;
 
+/**
+ * Where to look for a corner: 2% into the node's own box, which on the 190x130
+ * `Rectangle` is under 4px from each edge. The seeded radius is 24, so a
+ * rounded corner leaves that point OUTSIDE the shape while a square one keeps
+ * it inside — the largest difference the probe can read.
+ */
+const CORNER_PROBE = { x: 0.02, y: 0.02 } as const;
+
 function expectSamePixel(
   actual: CanvasPixel,
   expected: CanvasPixel,
@@ -294,12 +303,15 @@ describe('editor tokens — a left click applies the default property', () => {
 
   it('TOK-DEF-002 — a border-radius Token rounds every corner at once', async () => {
     await runTokensCase(async (harness) => {
-      await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
+      // The corner is the subject, and a corner is exactly where the editor
+      // parks a resize handle — so both readings are taken with the chrome off
+      // the shape. See `selectElsewhere`.
       const squareCorner = await harness.editor.canvas.nodePixel(
         TOKENS_FIXTURE.rectangle,
-        { at: { x: 0.02, y: 0.02 } },
+        { at: CORNER_PROBE },
       );
 
+      await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
       await applyToken(harness, BORDER_RADIUS);
 
       await expectBoundTo(harness, CORNER_RADIUS, BORDER_RADIUS);
@@ -313,9 +325,11 @@ describe('editor tokens — a left click applies the default property', () => {
         WIDTH,
         'a corner radius is not a size, so width must be untouched',
       );
+
+      await selectElsewhere(harness);
       expectDifferentPixel(
         await harness.editor.canvas.nodePixel(TOKENS_FIXTURE.rectangle, {
-          at: { x: 0.02, y: 0.02 },
+          at: CORNER_PROBE,
         }),
         squareCorner,
         'the rounded corner must repaint what the square corner covered',
