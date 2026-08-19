@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { projectHostManifest } from '@glaze/universal-plugin/tooling';
 import {
@@ -58,5 +60,14 @@ describe('canvas-sync Figma artifact', () => {
 
   it('declares read, not write, while only one direction is carried', () => {
     expect(canvasSyncManifest.permissions).toEqual(['document.read', 'events', 'ui', 'network', 'clientStorage']);
+  });
+
+  it('keeps the iframe dialling the address the manifest granted', () => {
+    // `ui.html` is copied verbatim into the artifact, so it cannot import the
+    // constant — this is the guard against the two drifting apart, which would
+    // leave a plugin dialling an address its own manifest forbids.
+    const ui = readFileSync(fileURLToPath(new URL('../../figma-client/source/ui.html', import.meta.url)), 'utf8');
+
+    expect(ui).toContain(`ws://127.0.0.1:${LOCAL_BRIDGE_PORT}/`);
   });
 });
