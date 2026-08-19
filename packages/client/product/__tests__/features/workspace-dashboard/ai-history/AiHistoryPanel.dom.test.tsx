@@ -77,9 +77,10 @@ describe('AiHistoryPanel', () => {
         }),
       ).toBeTruthy();
       expect(
-        within(history).getByRole('heading', { name: 'Chats' }),
-      ).toBeTruthy();
-      expect(history.textContent).toContain('Continue canvas testing');
+        within(history).queryByRole('heading', { name: 'Chats' }),
+      ).toBeNull();
+      expect(history.textContent).toContain('Refactor button tokens');
+      expect(history.textContent).not.toContain('Continue canvas testing');
     },
   );
 
@@ -97,10 +98,10 @@ describe('AiHistoryPanel', () => {
     expect(
       screen.queryByRole('complementary', { name: 'Side panel' }),
     ).toBeNull();
-    expect(within(history).getByText('Landing page exploration')).toBeTruthy();
+    expect(within(history).getByText('Refactor button tokens')).toBeTruthy();
   });
 
-  it('renders the exact static 1+2 project chats and two standalone chats', async () => {
+  it('renders the exact static 1+2 project chats and nothing outside a project', async () => {
     renderDashboard('/');
 
     const history = await screen.findByRole('navigation', {
@@ -116,16 +117,16 @@ describe('AiHistoryPanel', () => {
     const mobileChats = within(history).getByRole('list', {
       name: 'Mobile Kit chats',
     });
-    const standaloneChats = within(history).getByRole('list', {
-      name: 'Standalone chats',
-    });
 
     expect(projectHeadings.map((heading) => heading.textContent?.trim())).toEqual(
       ['Trace Core', 'Mobile Kit'],
     );
     expect(within(traceChats).getAllByRole('listitem')).toHaveLength(1);
     expect(within(mobileChats).getAllByRole('listitem')).toHaveLength(2);
-    expect(within(standaloneChats).getAllByRole('listitem')).toHaveLength(2);
+    expect(
+      within(history).queryByRole('list', { name: 'Standalone chats' }),
+    ).toBeNull();
+    expect(within(history).getAllByRole('list')).toHaveLength(2);
   });
 
   it('collapses and restores chats for each concrete project', async () => {
@@ -139,8 +140,8 @@ describe('AiHistoryPanel', () => {
       name: 'Trace Core',
     });
 
-    // Every section in this menu is a disclosure (team, Projects, Chats, each
-    // project), so the group header is a heading wrapping its own toggle — the
+    // Every section in this menu is a disclosure (Projects, and each project
+    // under it), so the group header is a heading wrapping its own toggle — the
     // WAI-ARIA accordion shape. Collapsing "Projects" must not be confused with
     // collapsing one project, so both toggles are asserted independently.
     const groupToggle = within(history).getByRole('button', {

@@ -1,22 +1,21 @@
 import type { MouseEvent } from 'react';
-import { Plus } from '@repo/ui-kit/icons';
 import { useCurrentTeam } from '@/features/workspace-catalog';
 import { useNavigation } from '@/navigation/RouterProvider';
 import type { Route } from '@/navigation/routes';
 import { AppShell } from '@/shared/app-shell';
 import { NavigationLink } from './NavigationLink';
-import { PlaceholderNavigationButton } from './PlaceholderNavigationButton';
-import {
-  TEAM_NAVIGATION_ITEMS,
-  TEAM_PLACEHOLDER_ITEMS,
-} from './navigationItems';
+import { TEAM_NAVIGATION_ITEMS } from './navigationItems';
 import { AiHistoryPanel } from '../../ai-history/AiHistoryPanel';
 
+// The team still scopes these links and the chat history, so the query stays
+// and this file keeps its name. What the team no longer does is appear: the
+// product has no collaboration, so a heading naming one would promise a concept
+// that is not there. Restoring it later is adding a header back, not rebuilding
+// this component.
 export function TeamNavigation() {
   const { route, navigate } = useNavigation();
   const currentTeam = useCurrentTeam();
   const team = currentTeam.data;
-  const teamName = team?.name;
 
   const navigateTo =
     (nextRoute: Route) => (event: MouseEvent<HTMLAnchorElement>) => {
@@ -41,14 +40,14 @@ export function TeamNavigation() {
             role='status'
             className='text-section-label font-medium text-foreground-muted'
           >
-            Loading team…
+            Loading…
           </p>
         </div>
       </AppShell.Menu.Section>
     );
   }
 
-  if (currentTeam.isError || !team || !teamName) {
+  if (currentTeam.isError || !team) {
     return (
       <AppShell.Menu.Section>
         <div className='px-2 py-2'>
@@ -56,7 +55,7 @@ export function TeamNavigation() {
             role='alert'
             className='flex items-center gap-2 text-section-label text-foreground-muted'
           >
-            <span>Couldn’t load team.</span>
+            <span>Couldn’t load navigation.</span>
             <button
               type='button'
               onClick={() => void currentTeam.refetch()}
@@ -71,46 +70,21 @@ export function TeamNavigation() {
   }
 
   return (
-    <AppShell.Menu.Section>
-      <AppShell.Menu.Disclosure.Root defaultExpanded>
-        <AppShell.Menu.SectionHeader role='heading' aria-level={2}>
-          <AppShell.Menu.Disclosure.Trigger>
-            <span className='truncate text-section-label font-normal text-foreground'>
-              {`${teamName}'s Team`}
-            </span>
-            <AppShell.Menu.Disclosure.Indicator />
-            <Plus
-              aria-hidden='true'
-              size={14}
-              className='pointer-events-none ml-auto shrink-0 text-foreground-subtle opacity-0 transition-opacity group-hover:opacity-100'
-            />
-          </AppShell.Menu.Disclosure.Trigger>
-        </AppShell.Menu.SectionHeader>
+    <>
+      {/* No section wrapper: these links continue the personal list as one flat
+          run. The history below brings its own spacing. */}
+      <AppShell.Menu.Nav aria-label='Collections navigation'>
+        {TEAM_NAVIGATION_ITEMS.map((item) => (
+          <NavigationLink
+            key={item.label}
+            item={item}
+            active={item.activeScreens.has(route.screen)}
+            onClick={navigateTo(item.route)}
+          />
+        ))}
+      </AppShell.Menu.Nav>
 
-        <AppShell.Menu.Disclosure.Content>
-          <AppShell.Menu.Indent>
-            <AppShell.Menu.Nav aria-label='Team navigation'>
-              {TEAM_NAVIGATION_ITEMS.map((item) => (
-                <NavigationLink
-                  key={item.label}
-                  item={item}
-                  active={item.activeScreens.has(route.screen)}
-                  onClick={navigateTo(item.route)}
-                />
-              ))}
-              {TEAM_PLACEHOLDER_ITEMS.map((item) => (
-                <PlaceholderNavigationButton key={item.label} item={item} />
-              ))}
-            </AppShell.Menu.Nav>
-          </AppShell.Menu.Indent>
-        </AppShell.Menu.Disclosure.Content>
-      </AppShell.Menu.Disclosure.Root>
-
-      {/* Team-scoped, but a sibling of the disclosure: collapsing the team
-          section hides its navigation links, never the chat history. */}
-      <AppShell.Menu.Indent>
-        <AiHistoryPanel teamId={team.id} />
-      </AppShell.Menu.Indent>
-    </AppShell.Menu.Section>
+      <AiHistoryPanel teamId={team.id} />
+    </>
   );
 }
