@@ -5,13 +5,14 @@ import type {
   ComponentPropertyValue,
   DroppedNode,
   PageNodeSnapshot,
+  UnreadableProperty,
 } from '../../ir/read';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Stroke } from '../../stroke';
 import type { Constraints } from '../../constraints';
 import type { LayoutGrid as NeutralLayoutGrid } from '../../layoutGrid';
 import type { DegradeDetail } from '../../degrade';
-import { Unavailable } from '../../errors';
+import { Unavailable, Unimplemented } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { figmaConverter } from '../../convert/figma';
 import type { FigmaStroke, FigmaStrokeAlign } from '../../convert/figma';
@@ -557,10 +558,21 @@ const toSnapshot = (id: NodeId, node: BaseNode): NodeSnapshot => {
 // file — the same getters `hydrate` uses, plus the host→neutral converters the
 // SDK already owns. Nothing here claims a capability the registry does not have.
 //
-// The never-silent rule governs the whole walk: a value with no faithful neutral
-// reading drops the NODE and names it, because carrying the node without the
-// value would state something false ("this node has no fill") rather than
-// something missing.
+// The never-silent rule governs the whole walk, and it has TWO granularities,
+// which is the whole of the design here:
+//
+// - A value with no faithful neutral reading is left OUT of the snapshot and
+//   NAMED in `unreadable`. The node still crosses, because a frame without its
+//   blend mode is still that frame. Naming it is what stops the absence being
+//   read as "this node has no fill" — the false statement the never-silent rule
+//   is actually about.
+// - A node that cannot be READ drops whole and is named in `dropped`, because
+//   there is no trustworthy half of the answer to carry.
+//
+// The first granularity is not a relaxation. `PASS_THROUGH` is figma's default
+// blend mode on every frame and every group, and it genuinely has no neutral
+// equivalent — so a rule that dropped the node for it dropped every container in
+// every real document, and everything inside it, and reported an empty page.
 // ---------------------------------------------------------------------------
 
 /** Figma's per-node style surface, as far as the page read touches it. */
@@ -713,6 +725,23 @@ const definitionsOf = (component: ComponentNode | null): ComponentPropertyDefini
   return component.componentPropertyDefinitions;
 };
 
+/**
+ * Is this the SDK saying a value has no neutral reading, or did the read fail?
+ *
+ * The distinction decides whether a refusal costs one property or one element,
+ * so it is drawn by TYPE rather than by where the throw came from. `Unavailable`
+ * and `Unimplemented` are the SDK's own typed statements about a capability —
+ * "figma blend mode PASS_THROUGH has no neutral reading", "cannot read figma
+ * paint type GRADIENT_ANGULAR". Each is a complete fact about ONE value, and
+ * everything else about the node is still true.
+ *
+ * Anything else — a host getter that threw, a promise that rejected — says
+ * nothing about which part of the read is trustworthy, so it is not treated as a
+ * property refusal and the node drops.
+ */
+const isCapabilityRefusal = (cause: unknown): cause is Unavailable | Unimplemented =>
+  cause instanceof Unavailable || cause instanceof Unimplemented;
+
 /** One node's page read, or the reason it cannot be one. */
 const toPageNode = async (
   node: SceneNode,
@@ -734,17 +763,42 @@ const toPageNode = async (
   }
 
   const styled = asStyled(node);
-  try {
-    // Mixed fills mean the value varies across text ranges. There is no one
-    // neutral paint set for that, and picking one would be a guess.
-    if (styled.fills === mixed) {
-      throw new Unavailable('node.solidFill', 'figma', 'fills vary across this node');
+  const unreadable: UnreadableProperty[] = [];
+  /**
+   * Read one value, or record why the neutral model has no reading of it.
+   *
+   * ONE mechanism for every per-property converter — paints, strokes, effects,
+   * corner radius, blend mode — rather than a special case at whichever call
+   * happens to be refusing today. A converter that starts refusing tomorrow gets
+   * this behaviour by being read through here, which is the only way it is read.
+   */
+  const readable = <T>(property: string, read: () => T): T | undefined => {
+    try {
+      return read();
+    } catch (cause) {
+      // A read that failed for a reason nothing here understands is the NODE
+      // failing, and it must still reach the node-level catch below.
+      if (!isCapabilityRefusal(cause)) throw cause;
+      unreadable.push({ property, detail: cause.message });
+      return undefined;
     }
-    const fills = styled.fills?.map((paint) => figmaConverter.paintToNeutral(paint));
-    const strokes = readStrokes(styled, mixed);
-    const cornerRadius = readCornerRadius(styled, mixed);
-    const effects = styled.effects?.map((effect) => figmaConverter.effectToNeutral(effect));
-    const blendMode = styled.blendMode === undefined ? undefined : figmaBlendModeToNeutral(styled.blendMode);
+  };
+
+  try {
+    const fills = readable('fills', () => {
+      // Mixed fills mean the value varies across text ranges. There is no one
+      // neutral paint set for that, and picking one would be a guess.
+      if (styled.fills === mixed) {
+        throw new Unavailable('node.solidFill', 'figma', 'fills vary across this node');
+      }
+      return styled.fills?.map((paint) => figmaConverter.paintToNeutral(paint));
+    });
+    const strokes = readable('strokes', () => readStrokes(styled, mixed));
+    const cornerRadius = readable('cornerRadius', () => readCornerRadius(styled, mixed));
+    const effects = readable('effects', () => styled.effects?.map((effect) => figmaConverter.effectToNeutral(effect)));
+    const blendMode = readable('blendMode', () =>
+      styled.blendMode === undefined ? undefined : figmaBlendModeToNeutral(styled.blendMode),
+    );
 
     // The component system, read only where it exists. `variantProperties` is
     // figma's own name→value map, which is already the neutral keying; the
@@ -782,6 +836,9 @@ const toPageNode = async (
         ...(mainComponent === undefined
           ? {}
           : { mainComponentId: mainComponent === null ? null : nodeId(mainComponent.id) }),
+        // Absent when nothing was refused, so the ordinary node carries no extra
+        // shape — and present, always, the moment one was.
+        ...(unreadable.length === 0 ? {} : { unreadable }),
       },
     };
   } catch (cause) {

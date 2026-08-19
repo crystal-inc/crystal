@@ -109,21 +109,88 @@ describe('figma page snapshot', () => {
     ]);
   });
 
-  it('drops a node whose value has no neutral reading, rather than carrying it stripped', async () => {
-    // A blend mode only figma has. Carrying the node without it would state
-    // "this node blends normally", which is false — a different thing from
-    // "this node could not be carried".
+  it('carries a node whose blend mode has no neutral reading, WITHOUT it, and names it', async () => {
+    // `PASS_THROUGH` is figma's DEFAULT blend mode on every frame and group, and
+    // it genuinely has no neutral equivalent — it means the container does not
+    // isolate its children, which `normal` does not mean. So the value is
+    // refused, as it should be. Dropping the frame for it took every real
+    // container in every real document, and everything inside them, with it.
+    const { figma, page, makeNode } = createFakeFigma();
+    const frame = makeNode('FRAME');
+    frame.name = 'Frame 1';
+    frame.blendMode = 'PASS_THROUGH' as never;
+    const rect = makeNode('RECTANGLE');
+    rect.name = 'Rectangle 1';
+    page.appendChild(frame);
+    frame.appendChild!(rect);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    // The frame crosses, and its child crosses with it.
+    expect(snapshot.dropped).toEqual([]);
+    expect(snapshot.nodes.map((node) => [node.name, node.parentId])).toEqual([
+      ['Frame 1', null],
+      ['Rectangle 1', frame.id],
+    ]);
+    // Absent, never approximated to `normal`.
+    expect('blendMode' in snapshot.nodes[0]!).toBe(false);
+    // And NAMED, so absence cannot be read as "this frame blends normally".
+    expect(snapshot.nodes[0]!.unreadable).toEqual([
+      { property: 'blendMode', detail: expect.stringContaining('PASS_THROUGH') },
+    ]);
+    // A node with nothing refused says so by carrying no list at all.
+    expect(snapshot.nodes[1]!.unreadable).toBeUndefined();
+  });
+
+  it('degrades any refused property to absent, not only a blend mode', async () => {
+    // The defect was never about blend modes: every per-property converter the
+    // page read runs — paints, strokes, effects, corner radius — can refuse a
+    // value, and each one used to take its node down.
     const { figma, page, makeNode } = createFakeFigma();
     const rect = makeNode('RECTANGLE');
-    rect.name = 'Glow';
+    rect.name = 'Sweep';
+    // figma reads back SOLID / GRADIENT_LINEAR / IMAGE; an angular gradient has
+    // no neutral paint, so the paint set is refused.
+    rect.fills = [{ type: 'GRADIENT_ANGULAR' }] as never;
     rect.blendMode = 'LINEAR_DODGE' as never;
+    page.appendChild(rect);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.dropped).toEqual([]);
+    expect(snapshot.nodes.map((node) => node.name)).toEqual(['Sweep']);
+    expect('fills' in snapshot.nodes[0]!).toBe(false);
+    expect('blendMode' in snapshot.nodes[0]!).toBe(false);
+    // Both refusals, each named, on the one node that carried them.
+    expect(snapshot.nodes[0]!.unreadable?.map((entry) => entry.property)).toEqual(['fills', 'blendMode']);
+  });
+
+  it('still drops a node it genuinely cannot read', async () => {
+    // The node-level catch is not gone. A TYPED capability refusal is a fact
+    // about ONE VALUE; anything else means the read of the NODE failed, and a
+    // node read half-way is not a node — carrying it would describe a document
+    // that does not exist.
+    const { figma, page, makeNode } = createFakeFigma();
+    const rect = makeNode('RECTANGLE');
+    rect.name = 'Broken';
+    Object.defineProperty(rect, 'effects', {
+      get: () => {
+        throw new TypeError('figma lost this node');
+      },
+    });
     page.appendChild(rect);
 
     const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
 
     expect(snapshot.nodes).toEqual([]);
     expect(snapshot.dropped).toEqual([
-      { id: rect.id, hostKind: 'RECTANGLE', name: 'Glow', reason: 'UnreadableProperty', detail: expect.any(String) },
+      {
+        id: rect.id,
+        hostKind: 'RECTANGLE',
+        name: 'Broken',
+        reason: 'UnreadableProperty',
+        detail: expect.stringContaining('figma lost this node'),
+      },
     ]);
   });
 
