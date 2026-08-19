@@ -21,8 +21,11 @@ interface TokenSetRowMenuProps {
   context: TokenSetRowContext;
   /** The row's name button — the menu wraps only this (see `SetRow.menu`). */
   children: ReactNode;
-  /** The copy landed: surfaces select it, so the user sees what they made. */
-  onDuplicated: (setId: string) => void;
+  /**
+   * The copy landed: surfaces select it, so the user sees what they made.
+   * Optional — a surface with no Set selection has nothing to move.
+   */
+  onDuplicated?: (setId: string) => void;
 }
 
 /**
@@ -49,7 +52,7 @@ export function TokenSetRowMenu({
     const result = await runNotifiedActionForValue('duplicate Token Set', () =>
       duplicateTokenSet(setId),
     );
-    if (result.ok) onDuplicated(result.value);
+    if (result.ok) onDuplicated?.(result.value);
   }
 
   return (

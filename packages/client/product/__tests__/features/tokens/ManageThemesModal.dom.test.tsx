@@ -1,0 +1,185 @@
+/**
+ * The Theme editor, at the two places it touches Token Sets.
+ *
+ * It used to draw its OWN list of Sets — its own rows, its own indentation, its
+ * own nameless toggle buttons — beside the panel's. These tests hold the two
+ * facts that made that worth deleting: the Theme form shows THE Set list (same
+ * rows, reachable by the Set's name, with the same create affordance), and the
+ * question it asks of those rows is its own — a Theme's membership, which is
+ * not the document's Set status and must never be written as one.
+ */
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { WorkspaceDoc } from '@repo/workspace';
+
+import { ManageThemesModal } from '@/features/tokens/themes/components/ManageThemesModal';
+import { renderWithDoc } from '../../_test-utils';
+
+function seedSets(doc: WorkspaceDoc): void {
+  doc.tokenStore.addSet({ id: 'core', name: 'core', tokens: {} });
+  doc.tokenStore.addSet({ id: 'brand', name: 'brand', tokens: {} });
+  // A manual status the Theme form must not touch: the two questions land in
+  // different places, and only a DIFFERENT starting answer can show that.
+  doc.tokenStore.setTokenSetStatus('core', 'disabled');
+}
+
+const dialog = () => within(screen.getByRole('dialog'));
+
+const openCreateForm = async (
+  user: Awaited<ReturnType<typeof renderWithDoc>>['user'],
+): Promise<void> => {
+  await user.click(screen.getByRole('button', { name: 'New Theme' }));
+  await screen.findByLabelText('Theme name');
+};
+
+describe('Manage Themes — empty state', () => {
+  afterEach(cleanup);
+
+  it('reports an empty document, but not while a Theme is being made', async () => {
+    const { user } = await renderWithDoc(
+      <ManageThemesModal open onClose={() => {}} />,
+    );
+
+    expect(screen.getByText('No Themes yet')).toBeTruthy();
+
+    await openCreateForm(user);
+
+    // The form IS the answer to "there are none"; saying both at once is noise.
+    expect(screen.queryByText('No Themes yet')).toBeNull();
+  });
+
+  it('says it again once the form is abandoned', async () => {
+    const { user } = await renderWithDoc(
+      <ManageThemesModal open onClose={() => {}} />,
+    );
+
+    await openCreateForm(user);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.getByText('No Themes yet')).toBeTruthy());
+  });
+});
+
+describe('Manage Themes — the Set list inside the Theme form', () => {
+  afterEach(cleanup);
+
+  it('renders Set rows reachable by the Set’s own name', async () => {
+    const { user } = await renderWithDoc(
+      <ManageThemesModal open onClose={() => {}} />,
+      { setup: seedSets },
+    );
+
+    await openCreateForm(user);
+
+    // The previous bespoke rows announced nothing at all.
+    expect(dialog().getByRole('button', { name: 'core' })).toBeTruthy();
+    expect(dialog().getByRole('button', { name: 'brand' })).toBeTruthy();
+  });
+
+  it('asks about membership, not about the document’s Set status', async () => {
+    const { user, doc } = await renderWithDoc(
+      <ManageThemesModal open onClose={() => {}} />,
+      { setup: seedSets },
+    );
+
+    await openCreateForm(user);
+
+    // The panel's status pill is a different question and does not appear here.
+    expect(dialog().queryByRole('button', { name: /^Set status:/ })).toBeNull();
+
+    const membership = dialog().getByRole('checkbox', {
+      name: 'core in this Theme',
+    });
+    expect(membership.getAttribute('aria-checked')).toBe('false');
+
+    await user.click(membership);
+
+    await waitFor(() =>
+      expect(
+        dialog()
+          .getByRole('checkbox', { name: 'core in this Theme' })
+          .getAttribute('aria-checked'),
+      ).toBe('true'),
+    );
+    // Including a Set in a Theme is not enabling it globally: the document's
+    // own manual status is where it was.
+    expect(doc.tokenStore.getManualTokenSetStatus('core')).toBe('disabled');
+  });
+
+  it('offers Reference only, so a Theme can still author the third state', async () => {
+    const { user } = await renderWithDoc(
+      <ManageThemesModal open onClose={() => {}} />,
+      { setup: seedSets },
+    );
+
+    await openCreateForm(user);
+
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: dialog().getByRole('checkbox', { name: 'core in this Theme' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Reference only' }),
+    );
+
+    await waitFor(() =>
+      expect(
+        dialog()
+          .getByRole('checkbox', { name: 'core in this Theme' })
+          .getAttribute('aria-checked'),
+      ).toBe('mixed'),
+    );
+  });
+
+  it('saves membership onto the Theme, leaving the document’s statuses alone', async () => {
+    const { user, doc } = await renderWithDoc(
+      <ManageThemesModal open onClose={() => {}} />,
+      { setup: seedSets },
+    );
+
+    await openCreateForm(user);
+    await user.click(
+      dialog().getByRole('checkbox', { name: 'core in this Theme' }),
+    );
+    await user.type(screen.getByLabelText('Theme Group'), 'Appearance');
+    await user.type(screen.getByLabelText('Theme name'), 'Light');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(doc.themeStore.getThemes().size).toBe(1));
+    const [theme] = [...doc.themeStore.getThemes().values()];
+    expect(theme?.name).toBe('Light');
+    expect([...(theme?.sets ?? [])]).toEqual(
+      expect.arrayContaining([{ setId: 'core', status: 'enabled' }]),
+    );
+    expect(doc.tokenStore.getManualTokenSetStatus('core')).toBe('disabled');
+  });
+
+  it('makes a missing Set without leaving the form, and includes it', async () => {
+    const { user, doc } = await renderWithDoc(
+      <ManageThemesModal open onClose={() => {}} />,
+      { setup: seedSets },
+    );
+
+    await openCreateForm(user);
+    await user.click(dialog().getByRole('button', { name: 'Add token set' }));
+
+    const nameField = await screen.findByLabelText('New Token Set name');
+    expect(document.activeElement).toBe(nameField);
+
+    await user.keyboard('semantic{Enter}');
+
+    await waitFor(() =>
+      expect(
+        [...doc.tokenStore.getSets().values()].map((set) => set.name),
+      ).toContain('semantic'),
+    );
+    // Made from inside the Theme, so it arrives in it.
+    await waitFor(() =>
+      expect(
+        dialog()
+          .getByRole('checkbox', { name: 'semantic in this Theme' })
+          .getAttribute('aria-checked'),
+      ).toBe('true'),
+    );
+  });
+});

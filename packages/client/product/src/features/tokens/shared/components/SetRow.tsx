@@ -1,9 +1,8 @@
 import type { ReactNode } from 'react';
 import { GripVertical } from '@repo/ui-kit/icons';
-import { ContextMenu } from '@repo/ui-kit/overlays';
 import { InlineRenameInput } from './InlineRenameInput';
+import { SetRowControlView, type SetRowControl } from './SetRowControl';
 import { setRowIndent } from './tokenRowIndent';
-import type { TokenSetStatus } from '@repo/engine/tokens';
 
 interface SetRowProps {
   name: string;
@@ -18,22 +17,17 @@ interface SetRowProps {
   /** Optional badge text (e.g., search match count). */
   badge?: string;
   /**
-   * Per-set status from TokenStore. When undefined, no indicator is shown.
-   * Renders a status icon: Check (enabled), horizontal Minus (source),
-   * dimmed empty (disabled).
+   * The question this surface asks about the Set — its trailing control. The
+   * row owns how it LOOKS; the caller says which value it is in and what a
+   * change does (see `SetRowControl`). Omitted, the row carries no control.
    */
-  status?: TokenSetStatus;
-  /**
-   * Click-to-cycle handler for the status indicator. When omitted the
-   * indicator is rendered as a static span instead of a button.
-   */
-  onStatusChange?: (next: TokenSetStatus) => void;
+  control?: SetRowControl;
   /** When true, render a hover-revealed grip icon to hint drag handle. */
   draggable?: boolean;
   /**
    * Wraps the row's NAME button — where a row-level context menu belongs.
    *
-   * It has to go HERE rather than around the whole row: the status control
+   * It has to go HERE rather than around the whole row: the trailing control
    * carries its own context menu, and a `ContextMenu` rendered inside another
    * one's trigger is treated as a SUBMENU by the floating tree, so it never
    * opens on right-click. Wrapping only the name button keeps the two menus
@@ -47,91 +41,6 @@ interface SetRowProps {
   level?: number;
 }
 
-/**
- * User-facing labels for the three set statuses. Designer-friendly terms
- * that describe the behaviour rather than internal state:
- *
- *   Enabled        — tokens in this set are used on the canvas
- *   Reference only — tokens exist as a reference source for OTHER sets but
- *              aren't applied directly (e.g. a primitives palette)
- *   Disabled       — set is ignored entirely
- */
-const STATUS_LABEL: Record<TokenSetStatus, string> = {
-  enabled: 'Enabled',
-  'reference-only': 'Reference only',
-  disabled: 'Disabled',
-};
-
-const STATUS_TITLE: Record<TokenSetStatus, string> = {
-  enabled: 'Enabled — tokens in this set are used on the canvas',
-  'reference-only':
-    "Reference only — tokens are available for other sets to reference, but aren't applied to the canvas directly",
-  disabled: 'Disabled — this set is ignored completely',
-};
-
-interface StatusIndicatorProps {
-  status: TokenSetStatus;
-  onChange?: (next: TokenSetStatus) => void;
-}
-
-/**
- * Inline status control. A normal click toggles Enabled / Disabled; the
- * deliberate Reference-only state lives in the control's context menu.
- *
- * `onChange` is optional; when omitted the label renders as a read-only
- * pill (useful for previews).
- */
-function StatusIndicator({ status, onChange }: StatusIndicatorProps) {
-  const base =
-    'inline-flex items-center gap-1 h-5 px-1.5 rounded text-caption font-medium shrink-0 leading-none';
-
-  const tone =
-    status === 'enabled'
-      ? 'text-[var(--primary)] bg-transparent'
-      : status === 'reference-only'
-        ? 'border border-[var(--foreground-muted)] text-[var(--foreground-muted)] bg-transparent'
-        : 'border border-[var(--panel-separator)] text-[var(--foreground-muted)] opacity-60 bg-transparent';
-
-  if (!onChange) {
-    return (
-      <span className={`${base} ${tone}`} title={STATUS_TITLE[status]}>
-        {STATUS_LABEL[status]}
-      </span>
-    );
-  }
-
-  const toggled = status === 'enabled' ? 'disabled' : 'enabled';
-  return (
-    <div onContextMenu={(event) => event.stopPropagation()}>
-      <ContextMenu>
-        <ContextMenu.Trigger>
-          <button
-            type='button'
-            className={`${base} ${tone} cursor-pointer`}
-            title={STATUS_TITLE[status]}
-            aria-label={`Set status: ${STATUS_LABEL[status]}`}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              onChange(toggled);
-            }}
-          >
-            {STATUS_LABEL[status]}
-          </button>
-        </ContextMenu.Trigger>
-        <ContextMenu.Content>
-          <ContextMenu.Item
-            disabled={status === 'reference-only'}
-            onSelect={() => onChange('reference-only')}
-          >
-            Reference only
-          </ContextMenu.Item>
-        </ContextMenu.Content>
-      </ContextMenu>
-    </div>
-  );
-}
-
 export function SetRow({
   name,
   selected,
@@ -140,8 +49,7 @@ export function SetRow({
   onRenameDone,
   onClick,
   badge,
-  status,
-  onStatusChange,
+  control,
   draggable,
   level = 0,
   menu,
@@ -164,14 +72,17 @@ export function SetRow({
     );
   }
 
-  const dimmed = status === 'disabled';
+  // Not participating reads the same whichever question was asked, so the row
+  // dims off the control's VALUE rather than off which kind of control it is.
+  const dimmed = control?.status === 'disabled';
   const nameButton = (
     <button
       type='button'
       aria-pressed={selected}
       style={{ paddingLeft: setRowIndent(level) }}
-      // Its own row, not a menu item: a Set carries a drag handle and a status
-      // control beside its name, which is not the shape a menu entry has. Only
+      // Its own row, not a menu item: a Set carries a drag handle and a
+      // trailing control beside its name, which is not the shape a menu entry
+      // has. Only
       // the TYPE SCALE and the ink are shared, so the column reads as one.
       className={`flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 pr-3 text-left text-menu-item transition-colors ${
         selected ? 'text-foreground' : 'text-app-menu hover:text-foreground'
@@ -195,7 +106,7 @@ export function SetRow({
     </button>
   );
   // Nested form controls inside a <button> are invalid HTML — keep the
-  // status dropdown as a sibling positioned over the row's right edge.
+  // trailing control as a sibling positioned over the row's right edge.
   return (
     // Both surfaces come from the chrome vocabulary the row already speaks in
     // its scale and its ink — the same pair the Token rows below it hover and
@@ -216,9 +127,9 @@ export function SetRow({
       } ${dimmed ? 'opacity-60' : ''}`}
     >
       {menu ? menu(nameButton) : nameButton}
-      {status && (
+      {control && (
         <div className='shrink-0 pr-2'>
-          <StatusIndicator status={status} onChange={onStatusChange} />
+          <SetRowControlView control={control} setName={name} />
         </div>
       )}
     </div>

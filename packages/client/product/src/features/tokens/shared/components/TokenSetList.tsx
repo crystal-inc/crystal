@@ -1,20 +1,22 @@
 import { useState } from 'react';
 import { DragProvider } from '@repo/ui-kit/list/drag';
-import {
-  useSetStatuses,
-  useTokenActions,
-  useTokenSets,
-} from '@/features/editor/core/tokens';
+import { useTokenActions, useTokenSets } from '@/features/editor/core/tokens';
 import { DraggableRow } from '@/shared/components/DraggableRow';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
-import { useTokenSetTree } from '../hooks';
+import { useTokenSetTree, type UseCreateTokenSet } from '../hooks';
+import { InlineRenameInput } from './InlineRenameInput';
 import { SetRow } from './SetRow';
+import type { SetRowControl } from './SetRowControl';
 import { TokenSetFolderRow } from './TokenSetFolderRow';
 import { TokenSetRowMenu } from './TokenSetRowMenu';
 
 interface TokenSetListProps {
   activeSetId: string | null;
-  onSelectSet: (id: string) => void;
+  /**
+   * A row's name was clicked. What that MEANS is the surface's: the panel
+   * selects the Set, the Theme form answers its own question about it.
+   */
+  onRowClick: (id: string) => void;
   /**
    * Called only when the ACTIVE Set was deleted, with the cascade order minus
    * that Set — deleting any other Set must not move the selection.
@@ -24,35 +26,56 @@ interface TokenSetListProps {
   visibleSetIds?: ReadonlySet<string> | undefined;
   /** Optional trailing badge per row (the manager's search-match count). */
   badge?: (setId: string) => string | undefined;
-  /** A row's Duplicate landed — surfaces select the copy so the user sees it. */
-  onDuplicated: (setId: string) => void;
+  /**
+   * A row's Duplicate landed — surfaces select the copy so the user sees it.
+   * Optional: a surface with no Set selection has nothing to move.
+   */
+  onDuplicated?: (setId: string) => void;
+  /**
+   * The question this surface asks about each Set. The control's appearance is
+   * the row's (see `SetRowControl`); this only says which value each Set is in
+   * and what changing it does. `undefined` leaves that row without a control.
+   */
+  control: (setId: string) => SetRowControl | undefined;
+  /**
+   * The create flow, when the surface offers one. The trigger is the surface's
+   * own chrome (a section `+`), but the ROW the new Set is named in belongs to
+   * the list — it appears where the Set will live, at the end of the list it is
+   * joining, and the empty line has to know it is there.
+   */
+  create?: UseCreateTokenSet | undefined;
 }
 
 /**
  * The Token Sets list itself: canonical cascade order, the `/`-folder tree,
- * drag-to-reorder, per-row selection, rename and status control.
+ * drag-to-reorder, per-row rename, the row menu, the inline create row and the
+ * empty line.
  *
- * Shared by the basic panel and the advanced manager, because the same status
- * semantics and actions have to be available on both — two renderings of one
- * list can only ever be LIKELY to agree. The row menu is shared for the same
- * reason and lives here rather than being supplied per surface; what
- * legitimately differs between the two is only the chrome around this list.
+ * Shared by every surface that shows Sets — the Tokens panel and the Theme
+ * form — because the same rows, the same tree and the same actions have to be
+ * available on all of them; two renderings of one list can only ever be LIKELY
+ * to agree, and the Theme form's private copy had already drifted in
+ * typography, spacing, hover and accessible naming.
+ *
+ * What legitimately differs between surfaces is the QUESTION each row asks
+ * (`control`) and what clicking a name means (`onRowClick`). Everything else,
+ * including the row menu, lives here rather than being supplied per surface.
  *
  * Every mutation goes through the canonical commands and is reported on failure
  * through one path, so no surface can silently swallow a rejected action.
  */
 export function TokenSetList({
   activeSetId,
-  onSelectSet,
+  onRowClick,
   onActiveSetDeleted,
   visibleSetIds,
   badge,
   onDuplicated,
+  control,
+  create,
 }: TokenSetListProps) {
   const sets = useTokenSets();
-  const setStatuses = useSetStatuses();
-  const { updateTokenSet, removeTokenSet, setTokenSetStatus } =
-    useTokenActions();
+  const { updateTokenSet, removeTokenSet } = useTokenActions();
   const { setOrder, visibleNodes, isFolderCollapsed, toggleFolder, moveSet, drag } =
     useTokenSetTree({ visibleSetIds });
   const [renamingSetId, setRenamingSetId] = useState<string | null>(null);
@@ -111,20 +134,15 @@ export function TokenSetList({
                 )
               }
               onRenameDone={() => setRenamingSetId(null)}
-              // Selecting a Set never changes its status — the status control
-              // is a separate target on the same row.
-              onClick={() => onSelectSet(set.id)}
+              // Clicking the name never touches the trailing control — the two
+              // are separate targets on the same row.
+              onClick={() => onRowClick(set.id)}
               badge={badge?.(set.id)}
-              status={setStatuses.get(set.id)}
-              onStatusChange={(next) =>
-                void runNotifiedAction('change Token Set status', () =>
-                  setTokenSetStatus(set.id, next),
-                )
-              }
+              control={control(set.id)}
               draggable
               // The menu wraps only the NAME button: a ContextMenu nested
               // inside another one's trigger is read as a submenu and never
-              // opens, which would make the status control's own
+              // opens, which would make the trailing control's own
               // "Reference only" entry unreachable.
               menu={(nameButton) => (
                 <TokenSetRowMenu
@@ -145,6 +163,28 @@ export function TokenSetList({
           </DraggableRow>
         );
       })}
+
+      {/* The new Set is named where it will live, at the end of the list it is
+       *  joining. Enter commits, Escape and an empty name abandon it. */}
+      {create?.isCreating && (
+        <InlineRenameInput
+          name=''
+          aria-label='New Token Set name'
+          placeholder='Enter name (use "/" to group)'
+          className='px-2'
+          onCommit={create.commit}
+          onCancel={create.cancel}
+        />
+      )}
+
+      {/* Read from the document's own Set count, not the filtered listing: a
+       *  search that matches nothing is not an empty document. And a user in
+       *  the act of making the first Set is not told there are none. */}
+      {setOrder.length === 0 && !create?.isCreating && (
+        <p className='px-2 py-1 text-caption text-[var(--foreground-muted)]'>
+          No Token Sets yet
+        </p>
+      )}
     </DragProvider>
   );
 }
