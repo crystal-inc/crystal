@@ -1,24 +1,51 @@
-import { useRef, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 
 const EMPTY_RECT = { x: 0, y: 0, width: 0, height: 0 };
 
-export function usePublishCanvasViewportRect(): RefObject<HTMLDivElement | null> {
+/**
+ * Publish the work surface's box, twice over: as the user sees it, and as the
+ * shell laid it out.
+ *
+ * `dockedLeadingInset` is the width a space docked at the row's leading edge has
+ * taken out of this frame — 0 when nothing is docked. It is what separates the
+ * two rects: the visible one is measured, and the reserved one is that
+ * measurement with the docked share given back, because a space that opens
+ * beside the canvas covers part of it without moving what is drawn there.
+ *
+ * The measurement is re-subscribed per inset rather than read out of a ref: a
+ * ref would have to be written while rendering, which is the one way to hold a
+ * value React will not let this hook hold. Re-subscribing costs one observer
+ * swap on a panel toggle and buys a publication that cannot lag its own share.
+ *
+ * The rect is cleared on unmount ONLY, so a toggle never publishes an empty
+ * canvas on its way to the new one.
+ */
+export function usePublishCanvasViewportRect(
+  dockedLeadingInset: number,
+): RefObject<HTMLDivElement | null> {
   const surfaceRef = useRef<HTMLDivElement>(null);
 
-  useMountEffect(() => {
+  useMountEffect(() => () => {
+    useCanvasViewportSizeStore.getState().setVisible(EMPTY_RECT, EMPTY_RECT);
+  });
+
+  useEffect(() => {
     const surface = surfaceRef.current;
     if (!surface) return;
 
     const publish = (): void => {
       const { x, y, width, height } = surface.getBoundingClientRect();
-      useCanvasViewportSizeStore.getState().setVisible({
-        x,
-        y,
-        width,
-        height,
-      });
+      useCanvasViewportSizeStore.getState().setVisible(
+        { x, y, width, height },
+        {
+          x: x - dockedLeadingInset,
+          y,
+          width: width + dockedLeadingInset,
+          height,
+        },
+      );
     };
 
     const observer = new ResizeObserver(publish);
@@ -29,9 +56,8 @@ export function usePublishCanvasViewportRect(): RefObject<HTMLDivElement | null>
     return () => {
       observer.disconnect();
       window.removeEventListener('resize', publish);
-      useCanvasViewportSizeStore.getState().setVisible(EMPTY_RECT);
     };
-  });
+  }, [dockedLeadingInset]);
 
   return surfaceRef;
 }

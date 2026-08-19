@@ -20,7 +20,7 @@ import {
   DEFAULT_CANVAS_PREFERENCES,
   useCanvasPreferencesStore,
 } from '@/features/editor/core/stores/canvasPreferences';
-import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
+import { getCanvasReservedRect } from '@/features/editor/core/stores/canvasViewportSize';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
@@ -50,7 +50,7 @@ import {
   type RebuiltE2EScenario,
 } from './scenarioWorkspace';
 import { clearE2EExternalClipboardPayload } from './externalClipboardTransport';
-import { surfaceViewportForVisibleCanvas } from './viewportCoordinates';
+import { surfaceViewportForReservedCanvas } from './viewportCoordinates';
 
 const CANONICAL_SUBTOOLS = {
   move: 'move',
@@ -142,7 +142,7 @@ async function resetTransientState(
   useViewportStore
     .getState()
     .setViewport(
-      surfaceViewportForVisibleCanvas(entry.viewport, getCanvasVisibleRect()),
+      surfaceViewportForReservedCanvas(entry.viewport, getCanvasReservedRect()),
     );
   getCurrentLocalScene()?.clearAll();
   clearLocalPresence();
@@ -309,9 +309,9 @@ function validateBaseline(
     throw new Error('E2E reset left text editing state');
   }
   const viewport = useViewportStore.getState();
-  const expectedViewport = surfaceViewportForVisibleCanvas(
+  const expectedViewport = surfaceViewportForReservedCanvas(
     entry.viewport,
-    getCanvasVisibleRect(),
+    getCanvasReservedRect(),
   );
   if (
     viewport.x !== expectedViewport.x ||

@@ -35,8 +35,15 @@ interface FixtureHandle {
   surfaceRef: RefObject<HTMLDivElement | null>;
 }
 
-const Fixture = forwardRef<FixtureHandle>(function Fixture(_, fixtureRef) {
-  const surfaceRef = usePublishCanvasViewportRect();
+interface FixtureProps {
+  dockedLeadingInset?: number;
+}
+
+const Fixture = forwardRef<FixtureHandle, FixtureProps>(function Fixture(
+  { dockedLeadingInset = 0 },
+  fixtureRef,
+) {
+  const surfaceRef = usePublishCanvasViewportRect(dockedLeadingInset);
   useImperativeHandle(fixtureRef, () => ({ surfaceRef }), [surfaceRef]);
 
   return <div ref={surfaceRef} data-testid='surface' />;
@@ -51,7 +58,10 @@ beforeEach(() => {
   );
   useCanvasViewportSizeStore
     .getState()
-    .setVisible({ x: 0, y: 0, width: 0, height: 0 });
+    .setVisible(
+      { x: 0, y: 0, width: 0, height: 0 },
+      { x: 0, y: 0, width: 0, height: 0 },
+    );
 });
 
 afterEach(() => {
@@ -105,6 +115,36 @@ describe('usePublishCanvasViewportRect', () => {
       y: 42,
       width: 800,
       height: 600,
+    });
+  });
+
+  it('gives a docked space back to the reserved rect, so it stays where the shell put the canvas', () => {
+    const view = render(<Fixture />);
+
+    expect(useCanvasViewportSizeStore.getState().reserved).toEqual({
+      x: 12,
+      y: 18,
+      width: 640,
+      height: 480,
+    });
+
+    // A space docking at the leading edge takes its width out of this frame,
+    // so the measurement narrows and moves. Re-subscribing republishes on the
+    // spot — the two halves of the answer can never be a frame apart.
+    measuredRect = new DOMRect(432, 18, 220, 480);
+    act(() => view.rerender(<Fixture dockedLeadingInset={420} />));
+
+    expect(useCanvasViewportSizeStore.getState().visible).toEqual({
+      x: 432,
+      y: 18,
+      width: 220,
+      height: 480,
+    });
+    expect(useCanvasViewportSizeStore.getState().reserved).toEqual({
+      x: 12,
+      y: 18,
+      width: 640,
+      height: 480,
     });
   });
 
