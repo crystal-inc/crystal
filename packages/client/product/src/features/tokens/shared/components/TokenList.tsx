@@ -27,6 +27,7 @@ import {
   type TokensTreeNode,
 } from './tokensTree';
 import { menuItemClassName } from '@/shared/app-shell';
+import { TOKEN_TYPE_ICONS } from '../domain/tokenTypeIcons';
 import { anchorBesideTrigger } from '@/shared/overlays/modalAnchor';
 
 /** Trigger-relative point used to anchor the edit/create modal. */
@@ -283,6 +284,12 @@ export function TokenList({
                     'w-full cursor-pointer pr-8',
                   )}
                 >
+                  {/* Leading, decorative, and sized by the menu row itself —
+                   *  the same shape the dashboard's navigation entries have. */}
+                  {(() => {
+                    const TypeIcon = TOKEN_TYPE_ICONS[type];
+                    return <TypeIcon aria-hidden="true" strokeWidth={1.5} />;
+                  })()}
                   <span className="truncate">{tokenTypeLabel(type)}</span>
                   {collapsed ? (
                     <ChevronRight
