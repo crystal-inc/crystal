@@ -124,14 +124,99 @@ const LABELLABLE_CONTROLS = ["input", "select", "textarea"] as const;
 function xpathStringLiteral(value: string): string {
   // An XPath 1.0 string literal has no escape sequence, so a name carrying the
   // quote character it would be written with has nowhere to go. Refusing is
-  // loud; interpolating anyway (which `aria/` does) silently builds a selector
-  // that means something else.
+  // loud; interpolating anyway (which WDIO's own `aria/` expansion does)
+  // silently builds a selector that means something else.
   if (value.includes('"')) {
     throw new Error(
       'Web accessible names cannot contain a double quote (U+0022)',
     );
   }
   return `"${value}"`;
+}
+
+/**
+ * WDIO's `aria/<name>` union, written out here so two of its clauses can stop
+ * being quadratic.
+ *
+ * `aria/` is not a driver capability and not the accessible-name algorithm — it
+ * is a fixed XPath union that WDIO expands CLIENT-SIDE and sends as one
+ * `browsingContext.locateNodes`. Two of its fourteen clauses ask their question
+ * the expensive way round:
+ *
+ *     .//*[@aria-labelledby=(//*[normalize-space(text()) = "X"]/@id)]
+ *
+ * `.//*` walks every element in the document, and for each one the predicate
+ * re-runs the whole-document `//*[normalize-space(text()) = "X"]` scan: XPath
+ * 1.0 equality compares two node-SETS, so both sides are materialised before
+ * the comparison and no engine hoists the constant right-hand side out of the
+ * loop. On this editor's DOM — ~2300 elements, of which ONE carries an
+ * `aria-labelledby` and none an `aria-describedby` — that is roughly five
+ * million string normalisations to reach at most one node. Measured over a
+ * `tokens.apply-targets` run: 148 of these cost a median 444ms each and 53s in
+ * total, against 4ms for the equally-shaped label supplement below.
+ *
+ * That is not merely slow. A lookup is how the harness observes ANYTHING, so
+ * one spec file issues thousands of them, and repeatedly one such command came
+ * back never at all: WDIO abandoned it after its 60s BiDi response timeout and
+ * every BiDi command afterwards answered `invalid session id`, which
+ * `browser.execute` has no Classic fallback for, so the rest of the file died.
+ * Across fourteen recorded deaths the abandoned command was this clause every
+ * time and never once the cheap query issued alongside it, so its DURATION is
+ * the exposure.
+ *
+ * The repair is one extra predicate per offending clause. An element carrying no
+ * `aria-labelledby` attribute cannot satisfy an equality against it — an empty
+ * node-set compares false to anything in XPath 1.0 — so testing for the
+ * attribute FIRST discards exactly the candidates the equality was going to
+ * discard, and the union's node-set is unchanged. What it finds, and the "found
+ * 2" it refuses to guess past, are the same as before; only the arithmetic is
+ * different.
+ *
+ * Every other clause is WDIO's, verbatim, including the accessible-name step it
+ * implements. The name is routed through {@link xpathStringLiteral}, which
+ * `aria/` does not do — a name carrying a double quote now fails loudly here too
+ * instead of silently becoming a different selector.
+ */
+function webAccessibleNameSelector(name: string): string {
+  const literal = xpathStringLiteral(name);
+  return [
+    // The name comes from another element via aria-labelledby.
+    // https://www.w3.org/TR/accname-1.1/#step2B
+    `.//*[@aria-labelledby][@aria-labelledby=(//*[normalize-space(text()) = ${literal}]/@id)]`,
+    // …and the same relation through aria-describedby, which WDIO also treats
+    // as naming. Kept because dropping a clause would change what the lookup
+    // finds; guarded for the same reason as its twin.
+    `.//*[@aria-describedby][@aria-describedby=(//*[normalize-space(text()) = ${literal}]/@id)]`,
+    // The element carries the name itself.
+    // https://www.w3.org/TR/accname-1.1/#step2C
+    `.//*[@aria-label = ${literal}]`,
+    // input and textarea named by an associated label. `select` is absent here
+    // exactly as it is in WDIO — that gap is what `labelledControlSelector`
+    // makes up.
+    // https://www.w3.org/TR/accname-1.1/#step2D
+    `.//input[@id = (//label[normalize-space() = ${literal}]/@for)]`,
+    `.//textarea[@id = (//label[normalize-space() = ${literal}]/@for)]`,
+    // input and textarea named by the label that wraps them — the label's
+    // DIRECT text only, which is the other half of what the supplement covers.
+    // https://www.w3.org/TR/accname-1.1/#step2D
+    `.//input[ancestor::label[normalize-space(text()) = ${literal}]]`,
+    `.//textarea[ancestor::label[normalize-space(text()) = ${literal}]]`,
+    // The name comes from a placeholder.
+    // https://www.w3.org/TR/accname-1.1/#step2D
+    `.//input[@placeholder=${literal}]`,
+    `.//textarea[@placeholder=${literal}]`,
+    `.//input[@aria-placeholder=${literal}]`,
+    `.//textarea[@aria-placeholder=${literal}]`,
+    // The name comes from a title.
+    // https://www.w3.org/TR/accname-1.1/#step2D
+    `.//*[not(self::label)][@title=${literal}]`,
+    // An image named by its alt text.
+    // https://www.w3.org/TR/accname-1.1/#step2D
+    `.//img[@alt=${literal}]`,
+    // The name is the element's own text content.
+    // https://www.w3.org/TR/accname-1.1/#step2G
+    `.//*[not(self::label)][normalize-space(text()) = ${literal}]`,
+  ].join(' | ');
 }
 
 /**
@@ -211,9 +296,11 @@ export interface LocatorStrategy {
 
 const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   // Web (live, proven): WAI-ARIA accessible-name query + the DOM `checked`
-  // property. Byte-identical to the pre-registry web behavior.
+  // property. The query is WDIO's own `aria/` union, expanded here so its two
+  // quadratic clauses can be made linear without changing what they match —
+  // see {@link webAccessibleNameSelector}.
   "web-aria": {
-    accessibleNameSelector: (name) => `aria/${name}`,
+    accessibleNameSelector: webAccessibleNameSelector,
     labelledControlSelector,
     selectedMarkerSelector: () => '[role="treeitem"][aria-selected="true"]',
     accessibleNameAttribute: "aria-label",

@@ -8,6 +8,7 @@ import { WEB_CHROMIUM_PROFILE } from "../../../harness/core/runtime/automationPr
 import { createEditor } from "../../../harness/editor/editor.ts";
 import { noopInput } from "../core/input/_fakeInput.ts";
 import { testExecution } from "../../support/executionTestUtils.ts";
+import { webNameSelector } from "../core/accessibility/_fakeAccessibility.ts";
 
 const unusedInput = noopInput();
 
@@ -29,8 +30,8 @@ test("waitForPosition retries absent visible inputs until they materialize", asy
     {
       async $$(selector: string) {
         if (!materialized) return [];
-        if (selector === "aria/X") return [xInput];
-        if (selector === "aria/Y") return [yInput];
+        if (selector === webNameSelector("X")) return [xInput];
+        if (selector === webNameSelector("Y")) return [yInput];
         return [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
@@ -77,7 +78,7 @@ test("non-finite visible position is terminal on the first WDIO callback", async
     "browser",
     {
       async $$(selector: string) {
-        return selector === "aria/X" ? [xInput] : [yInput];
+        return selector === webNameSelector("X") ? [xInput] : [yInput];
       },
       async waitUntil(condition: () => Promise<boolean>) {
         for (let attempt = 0; attempt < 5; attempt += 1) {

@@ -14,6 +14,7 @@ import {
   MACOS_TARGET,
   WEB_TARGET,
 } from '../../../harness/core/runtime/target.ts';
+import { webNameSelector } from '../core/accessibility/_fakeAccessibility.ts';
 
 function recordingKeyboard(): {
   readonly keyboard: Keyboard;
@@ -84,9 +85,9 @@ test('active text access waits for the real editor before typing', async () => {
 
   assert.deepEqual(calls, ['type:Hello']);
   assert.deepEqual(selectors, [
-    'aria/Text editor',
-    'aria/Text editor',
-    'aria/Text editor',
+    webNameSelector('Text editor'),
+    webNameSelector('Text editor'),
+    webNameSelector('Text editor'),
   ]);
 });
 
@@ -268,7 +269,7 @@ test('text cursor and range operations compile to deterministic keyboard movemen
     'browser',
     {
       async $$(selector: string) {
-        if (selector === 'aria/E2E text editing state') {
+        if (selector === webNameSelector('E2E text editing state')) {
           return [
             {
               async getAttribute(name: string) {
@@ -328,7 +329,7 @@ test('text cursor placement waits for the authoritative editing state', async ()
     'browser',
     {
       async $$(selector: string) {
-        if (selector === 'aria/E2E text editing state') {
+        if (selector === webNameSelector('E2E text editing state')) {
           return [
             {
               async getAttribute(name: string) {

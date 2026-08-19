@@ -3,6 +3,11 @@ import test from 'node:test';
 
 import { _setGlobal, browser } from '@wdio/globals';
 
+import {
+  isAccessibleNameQuery,
+  nameFromSelector,
+  webNameSelector,
+} from '../core/accessibility/_fakeAccessibility.ts';
 import { noopInput } from '../core/input/_fakeInput.ts';
 import {
   MACOS_MAC2_PROFILE,
@@ -22,10 +27,10 @@ import { createPropertyControl } from '../../../harness/editor/properties.ts';
  * A control named by the `<label>` that wraps it.
  *
  * `<label><span>Value</span><input/></label>` is what the product writes and
- * what `testing-conventions.md` prescribes. WDIO's `aria/` cannot see it — its
- * wrapping-label clause reads the label's DIRECT text nodes — so `aria/Value`
- * answers with the SPAN, and a caller that then waits for the span to take
- * keyboard focus waits forever.
+ * what `testing-conventions.md` prescribes. The name query cannot see it — its
+ * wrapping-label clause reads the label's DIRECT text nodes — so asking for
+ * `Value` answers with the SPAN, and a caller that then waits for the span to
+ * take keyboard focus waits forever.
  *
  * The fake below models exactly that: the name query returns the span, the
  * supplementary XPath returns the control.
@@ -60,10 +65,10 @@ function installWrappedFields(fields: readonly WrappedField[]): string[] {
     {
       async $$(selector: string) {
         selectors.push(selector);
-        // `aria/X` falls through its union to the text-content clause and
+        // The name query falls through its union to the text-content clause and
         // answers with the label's own text element.
-        if (selector.startsWith('aria/')) {
-          const label = selector.slice('aria/'.length);
+        const label = nameFromSelector(selector);
+        if (label !== null) {
           return fields
             .filter((field) => field.label === label)
             .map((field) => element(`span::${field.label}`, 'span', ''));
@@ -123,11 +128,11 @@ test('the label text element is discarded in favour of what a user can type into
   await webProperty('Value');
 
   // Both questions are asked, the platform's own first.
-  assert.deepEqual(selectors.filter((selector) => selector.startsWith('aria/')), [
-    'aria/Value',
+  assert.deepEqual(selectors.filter(isAccessibleNameQuery), [
+    webNameSelector('Value'),
   ]);
   assert.equal(
-    selectors.some((selector) => selector.startsWith('.//')),
+    selectors.some((selector) => !isAccessibleNameQuery(selector)),
     true,
   );
 });
@@ -143,8 +148,9 @@ test('a label wrapping a native select resolves to the select', async () => {
 });
 
 test('a control both clauses reach is still one control', async () => {
-  // A label with direct text AND a span: `aria/` finds the control through its
-  // own clause, the supplement finds it again. One element, one id, one match.
+  // A label with direct text AND a span: the name query finds the control
+  // through its own clause, the supplement finds it again. One element, one id,
+  // one match.
   _setGlobal(
     'browser',
     {
@@ -244,8 +250,8 @@ function installMixedNames(): void {
     'browser',
     {
       async $$(selector: string) {
-        if (selector.startsWith('aria/')) {
-          const label = selector.slice('aria/'.length);
+        const label = nameFromSelector(selector);
+        if (label !== null) {
           // A wrapping label answers with its text element; an `aria-label`led
           // button answers with itself; a plain `for`/`id` input likewise.
           if (label === 'Value') return [element('span::Value', 'span', '')];

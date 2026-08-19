@@ -3,7 +3,10 @@ import test from 'node:test';
 
 import { _setGlobal } from '@wdio/globals';
 
-import { isAccessibleNameQuery } from '../core/accessibility/_fakeAccessibility.ts';
+import {
+  isLabelledControlQuery,
+  nameFromSelector,
+} from '../core/accessibility/_fakeAccessibility.ts';
 import { noopInput } from '../core/input/_fakeInput.ts';
 import {
   MACOS_MAC2_PROFILE,
@@ -64,7 +67,7 @@ function controlElement(
 }
 
 function ariaName(selector: string): string | null {
-  return selector.startsWith('aria/') ? selector.slice('aria/'.length) : null;
+  return nameFromSelector(selector);
 }
 
 function dialogElement(screen: FakeScreen, index: number, spec: FakeDialogSpec) {
@@ -78,7 +81,7 @@ function dialogElement(screen: FakeScreen, index: number, spec: FakeDialogSpec) 
     async $$(selector: string) {
       // This screen's fields are named by `aria-label`, not by a wrapping
       // label, so it has nothing to answer the supplementary query with.
-      if (!isAccessibleNameQuery(selector)) return [];
+      if (isLabelledControlQuery(selector)) return [];
       const name = ariaName(selector);
       assert.ok(name !== null, `unexpected dialog-scoped selector ${selector}`);
       return spec.controls
@@ -96,7 +99,7 @@ function installFakeScreen(screen: FakeScreen, maxAttempts = 4): void {
     'browser',
     {
       async $$(selector: string) {
-        if (!isAccessibleNameQuery(selector)) return [];
+        if (isLabelledControlQuery(selector)) return [];
         if (selector === DIALOG_SELECTOR) {
           screen.dialogQueries += 1;
           return screen.dialogs.map((spec, index) =>

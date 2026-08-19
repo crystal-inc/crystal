@@ -20,6 +20,7 @@ import {
   WEB_CHROMIUM_PROFILE,
 } from '../../../../harness/core/runtime/automationProfile.ts';
 import { noopPointerInput, isPointerAimQuestion, UNOBSTRUCTED_AIM } from '../input/_fakeInput.ts';
+import { webNameSelector } from '../accessibility/_fakeAccessibility.ts';
 
 /**
  * The launcher as it really sits on screen: inside the app window, clear of the
@@ -176,7 +177,7 @@ test('web session launch/reload/close use the SPA entry point without replacing 
     'url:/',
     'url:/',
     'waitUntil',
-    '$$:aria/E2E reset status',
+    `$$:${webNameSelector('E2E reset status')}`,
     'deleteSession',
   ]);
 });
@@ -218,7 +219,7 @@ test('embedded current-session reload also preserves driver and native boot', as
     'runtimeIdentity',
     'reloadMainWebview',
     'waitUntil',
-    '$$:aria/E2E reset status',
+    `$$:${webNameSelector('E2E reset status')}`,
     'runtimeIdentity',
   ]);
 });
@@ -242,13 +243,13 @@ test('application recovery navigates web and relaunches both native profiles', a
   assert.deepEqual(log, [
     'url:/',
     'waitUntil',
-    '$$:aria/E2E reset status',
+    `$$:${webNameSelector('E2E reset status')}`,
     'reloadSession',
     'waitUntil',
     "$$:-ios predicate string:title == 'E2E reset status'",
     'reloadSession',
     'waitUntil',
-    '$$:aria/E2E reset status',
+    `$$:${webNameSelector('E2E reset status')}`,
   ]);
 });
 
@@ -271,7 +272,7 @@ test('web fresh session replaces the old tab with a new sessionStorage context',
     'closeWindow:window-1',
     'switchToWindow:window-2',
     'waitUntil',
-    '$$:aria/E2E reset status',
+    `$$:${webNameSelector('E2E reset status')}`,
   ]);
 });
 
@@ -329,12 +330,12 @@ test('web reset restarts to the picker then rebuilds the workspace through its v
   assert.deepEqual(log, [
     'url:/',
     'waitUntil',
-    '$$:aria/Clear E2E application storage',
+    `$$:${webNameSelector('Clear E2E application storage')}`,
     'browsingContextGetTree',
     'inputPerformActions',
     'inputReleaseActions',
     'waitUntil',
-    '$$:aria/E2E application storage reset status',
+    `$$:${webNameSelector('E2E application storage reset status')}`,
     'getWindowHandle',
     'getUrl',
     'newWindow:http://localhost:5173/',
@@ -343,14 +344,14 @@ test('web reset restarts to the picker then rebuilds the workspace through its v
     'closeWindow:window-1',
     'switchToWindow:window-2',
     'waitUntil',
-    '$$:aria/E2E reset status',
+    `$$:${webNameSelector('E2E reset status')}`,
     'waitUntil',
-    '$$:aria/Open E2E workspace',
+    `$$:${webNameSelector('Open E2E workspace')}`,
     'browsingContextGetTree',
     'inputPerformActions',
     'inputReleaseActions',
     'waitUntil',
-    '$$:aria/E2E reset status',
+    `$$:${webNameSelector('E2E reset status')}`,
   ]);
 });
 
@@ -396,6 +397,8 @@ test('embedded reset clears persisted state, replaces the app context, and uses 
 
   assert.ok(log.includes('reloadSession'));
   assert.ok(!log.some((entry) => entry.startsWith('url:')));
-  assert.ok(log.includes('$$:aria/Clear E2E application storage'));
-  assert.ok(log.includes('$$:aria/Open E2E workspace'));
+  assert.ok(
+    log.includes(`$$:${webNameSelector('Clear E2E application storage')}`),
+  );
+  assert.ok(log.includes(`$$:${webNameSelector('Open E2E workspace')}`));
 });
