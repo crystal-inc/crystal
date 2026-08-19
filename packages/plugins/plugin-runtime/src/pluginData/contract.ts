@@ -1,3 +1,5 @@
+import { utf8Encoder } from '../text/utf8';
+
 export const PLUGIN_DATA_ENTRY_MAX_BYTES = 100 * 1024;
 export const PLUGIN_DATA_KEY_MAX_BYTES = 1024;
 export const PLUGIN_ID_PATTERN = /^(?=.{3,128}$)[a-z0-9]+(?:[.-][a-z0-9]+)+$/;
@@ -17,9 +19,8 @@ export type PluginDataContractResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly error: PluginDataContractError };
 
-const encoder = new TextEncoder();
 const byteLength = (...values: readonly string[]): number =>
-  values.reduce((total, value) => total + encoder.encode(value).byteLength, 0);
+  values.reduce((total, value) => total + utf8Encoder().encode(value).byteLength, 0);
 
 function validateKey(key: string): PluginDataContractResult {
   if (key.length === 0 || key.includes('\0') || byteLength(key) > PLUGIN_DATA_KEY_MAX_BYTES) {
