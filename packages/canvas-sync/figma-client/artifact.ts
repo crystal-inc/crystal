@@ -26,9 +26,9 @@ export const canvasSyncManifest: PluginManifest = {
   dialect: 'universal',
   main: { path: 'main.js' },
   ui: { path: 'ui.html' },
-  // Read only, for now: this tracer carries one direction. The write permission
-  // arrives with the reverse direction, not before it.
-  permissions: ['document.read', 'events', 'ui', 'network', 'clientStorage'],
+  // Both directions are carried, so both are declared. The consent screen in
+  // `ui.html` says the same thing in words, before anything is read or written.
+  permissions: ['document.read', 'document.write', 'events', 'ui', 'network', 'clientStorage'],
 };
 
 export function canvasSyncFigmaOptions(
