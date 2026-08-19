@@ -98,6 +98,11 @@ export function WorkspaceAppShell({
           <AppShell.WorkSurfaceFrame
             leftInset={leftPanel.state.collapsed ? WORK_SURFACE_GUTTER : 0}
             topInset={WORK_SURFACE_GUTTER}
+            // Inset, like the canvas. The same shadow cast outwards lands on the
+            // shell, which is white now, so it read as a grey halo around the
+            // surface rather than an edge. Drawn inside, it separates the two
+            // near-whites from within the surface itself.
+            shadow='inset'
           >
             <AppShell.WorkSurface className='flex-row pointer-events-auto'>
               <div className='flex min-h-0 min-w-0 flex-1 flex-col'>
