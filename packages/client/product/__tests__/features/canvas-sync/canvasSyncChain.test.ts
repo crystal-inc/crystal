@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { BaseNode } from '@repo/engine';
 import { readPlainText } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { canvasSyncRecordsFor, type WorkspaceDoc } from '@repo/workspace';
 import {
   clientMessage,
   encodeFrame,
@@ -68,6 +68,7 @@ describe('canvas sync — a page carried into the document', () => {
     sync = createCanvasSyncBridge({
       bridge: bridge.host,
       document: createWorkspaceDocumentPort({ doc, currentPageId: () => pageId }),
+      records: canvasSyncRecordsFor(doc),
       host: { name: 'Crystal', version: 'test' },
     });
     await sync.start();
@@ -423,6 +424,7 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     sync = createCanvasSyncBridge({
       bridge: bridge.host,
       document: createWorkspaceDocumentPort({ doc, currentPageId: () => pageId }),
+      records: canvasSyncRecordsFor(doc),
       host: { name: 'Crystal', version: 'test' },
     });
     await sync.start();
@@ -714,6 +716,7 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
     sync = createCanvasSyncBridge({
       bridge: bridge.host,
       document: createWorkspaceDocumentPort({ doc, currentPageId: () => pageId }),
+      records: canvasSyncRecordsFor(doc),
       host: { name: 'Crystal', version: 'test' },
     });
     await sync.start();

@@ -2,9 +2,19 @@
  * Canvas sync, as the editor sees it.
  *
  * The whole feature hangs off ONE question — does this shell have a local
- * bridge? The browser build omits the capability, so the hook cannot even be
- * asked to start there, and the panel says so plainly instead of offering a
- * button that would never connect.
+ * bridge? `ClientHost.localBridge` is OPTIONAL, which is the codebase's way of
+ * saying "this shell may not be able to do that", and it is a stronger statement
+ * than an implementation that throws: an absent optional property cannot be
+ * called at all, so a build that omits it cannot compile a call to the sync
+ * entry point rather than failing at runtime in front of a designer.
+ *
+ * Two shells omit it, for two different reasons, and both are stated at their
+ * own composition root: the browser cannot listen on a socket at all, and iOS
+ * reclaims one the moment the application goes to the background.
+ *
+ * What the product does with the absence is report it as a TYPED unavailability
+ * carrying a reason, so the panel can say something a designer can act on
+ * instead of showing a control that could never work.
  */
 
 import { useCallback, useRef, useState } from 'react';
@@ -13,6 +23,7 @@ import type { CanvasSyncPairingStatus } from '@repo/canvas-sync/session';
 import { getClientHost } from '@/platform';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { canvasSyncRecordsFor } from '@repo/workspace';
 import { createCanvasSyncBridge, type CanvasSyncBridge } from './canvasSyncBridge';
 import { createWorkspaceDocumentPort } from './workspaceDocumentPort';
 
@@ -21,9 +32,35 @@ export interface CanvasSyncPairingCode {
   readonly expiresInMs: number;
 }
 
+/**
+ * Why canvas sync cannot run here.
+ *
+ * A closed set with exactly one member today, and typed rather than a bare
+ * boolean so that the surface which reports it has to say something: a spinner
+ * that never resolves, or a button that silently does nothing, is the failure
+ * this replaces.
+ *
+ * There is one member because the product genuinely knows one thing — the shell
+ * did not offer the capability. WHY a given shell omits it is knowledge that
+ * belongs to that shell's composition root, and each states it there.
+ */
+export type CanvasSyncUnavailableReason = 'ShellCannotListen';
+
+export interface CanvasSyncUnavailable {
+  readonly reason: CanvasSyncUnavailableReason;
+  /** One sentence a designer reads. */
+  readonly detail: string;
+}
+
 export interface CanvasSyncState {
-  /** Whether this shell can listen for a local client at all. */
-  readonly available: boolean;
+  /**
+   * Why sync cannot run here, or `null` when it can.
+   *
+   * Not a boolean: a surface handed `false` can only hide a button, and hiding
+   * is how a feature that "does not work on this machine" becomes a feature
+   * nobody can find out about.
+   */
+  readonly unavailable: CanvasSyncUnavailable | null;
   readonly port: number | null;
   readonly pairingCode: CanvasSyncPairingCode | null;
   readonly pairings: readonly CanvasSyncPairingStatus[];
@@ -31,10 +68,19 @@ export interface CanvasSyncState {
   start(): Promise<void>;
   stop(): Promise<void>;
   requestPairingCode(): Promise<void>;
+  pause(pairingId: string): void;
+  resume(pairingId: string): Promise<void>;
+  unpair(pairingId: string): void;
   refresh(): void;
 }
 
 const HOST_IDENTITY = { name: 'Crystal', version: '1' } as const;
+
+const SHELL_CANNOT_LISTEN: CanvasSyncUnavailable = {
+  reason: 'ShellCannotListen',
+  detail:
+    'Canvas sync connects to a design tool running on this machine, which needs a shell that can listen for a local connection. This one cannot. Open Crystal in the desktop app on a Mac to use it.',
+};
 
 export function useCanvasSync(): CanvasSyncState {
   const doc = useWorkspaceDoc();
@@ -63,6 +109,10 @@ export function useCanvasSync(): CanvasSyncState {
         doc,
         currentPageId: () => useActivePageStore.getState().activePageId,
       }),
+      // The document is where a pairing is remembered, outside undo scope. Ask
+      // for it here rather than inside the session, so the package that owns the
+      // protocol never has to know what a Y.Doc is.
+      records: canvasSyncRecordsFor(doc),
       host: HOST_IDENTITY,
     });
     bridgeRef.current = bridge;
@@ -70,6 +120,10 @@ export function useCanvasSync(): CanvasSyncState {
       const started = await bridge.start();
       setPort(started.port);
       setError(null);
+      // A pairing restored from the document exists before any client connects,
+      // and the designer is entitled to see it — including to unpair it with the
+      // other tool closed.
+      setPairings(bridge.pairings());
     } catch (cause) {
       bridgeRef.current = null;
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -96,8 +150,32 @@ export function useCanvasSync(): CanvasSyncState {
     }
   }, []);
 
+  const pause = useCallback(
+    (pairingId: string) => {
+      bridgeRef.current?.pause(pairingId);
+      refresh();
+    },
+    [refresh],
+  );
+
+  const resume = useCallback(
+    async (pairingId: string) => {
+      await bridgeRef.current?.resume(pairingId);
+      refresh();
+    },
+    [refresh],
+  );
+
+  const unpair = useCallback(
+    (pairingId: string) => {
+      bridgeRef.current?.unpair(pairingId);
+      refresh();
+    },
+    [refresh],
+  );
+
   return {
-    available: localBridge !== undefined,
+    unavailable: localBridge === undefined ? SHELL_CANNOT_LISTEN : null,
     port,
     pairingCode,
     pairings,
@@ -105,6 +183,9 @@ export function useCanvasSync(): CanvasSyncState {
     start,
     stop,
     requestPairingCode,
+    pause,
+    resume,
+    unpair,
     refresh,
   };
 }
