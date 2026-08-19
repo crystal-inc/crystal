@@ -40,4 +40,18 @@ export interface SyncDocumentPort {
    * wrong even though it produces the same positions.
    */
   applyMoves(pageId: string, label: string, moves: readonly SyncDocumentMove[]): Promise<void>;
+  /**
+   * Call `onChanged` whenever anything on this page moves — including the moves
+   * this port itself just applied.
+   *
+   * It deliberately carries no payload. The session re-reads the page and
+   * compares it against the baseline, which is the same decision it makes for
+   * the other side; a listener that described WHAT changed would be a second
+   * description of the document, able to disagree with the first.
+   *
+   * Telling the truth about our own writes matters: they are what moves the
+   * baseline, and a listener that filtered them out would make the session's own
+   * edits invisible to it.
+   */
+  observe(pageId: string, onChanged: () => void): () => void;
 }

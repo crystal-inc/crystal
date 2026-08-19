@@ -18,6 +18,7 @@ import {
   type HostMessage,
   type LocalApiErrorCode,
   type ObservedNode,
+  type PageOperation,
   type RejectedNode,
 } from '../protocol';
 import {
@@ -27,6 +28,7 @@ import {
   type SyncBaseline,
   type SyncNodeState,
   type SyncOperation,
+  type SyncPageState,
 } from '../reconcile';
 import type { SyncDocumentNode, SyncDocumentPort } from './documentPort';
 
@@ -43,6 +45,15 @@ export interface CanvasSyncSessionOptions {
   readonly host: CanvasSyncHostIdentity;
   /** Crystal's clock, injected so a test can make a tie deterministic. */
   readonly now?: () => number;
+  /**
+   * Push a frame the client did not ask for.
+   *
+   * The reverse direction is the only unprompted traffic this API has: a change
+   * a person makes in Crystal has no inbound frame to answer. Fire and forget,
+   * like the rest of the relay — whether there is anyone to send TO is the
+   * session's own bookkeeping, not the transport's.
+   */
+  readonly send: (connectionId: string, message: HostMessage) => void;
 }
 
 /** One paired client page, as the product surfaces it. */
@@ -54,10 +65,11 @@ export interface CanvasSyncPairingStatus {
   readonly mappedNodes: number;
   readonly connected: boolean;
   /**
-   * Reverse-direction operations the reconciler produced and this build does not
-   * send yet. Surfaced rather than dropped so "nothing happened" is never a lie.
+   * Reverse-direction operations sent and not yet acknowledged, or waiting for a
+   * connection to send them on. Empty is the resting state; anything else means
+   * the two pages are not equal yet.
    */
-  readonly deferredClientOperations: readonly SyncOperation[];
+  readonly pendingClientOperations: readonly SyncOperation[];
 }
 
 export interface CanvasSyncSession {
@@ -67,6 +79,8 @@ export interface CanvasSyncSession {
   receive(connectionId: string, frame: unknown): Promise<readonly HostMessage[]>;
   close(connectionId: string): void;
   pairings(): readonly CanvasSyncPairingStatus[];
+  /** Stop watching every paired document page. Pairings themselves are kept. */
+  dispose(): void;
 }
 
 interface Pairing {
@@ -76,7 +90,18 @@ interface Pairing {
   /** Client node id → Crystal node id. The mapping the parent spec puts on this side. */
   readonly mapping: Map<string, string>;
   baseline: SyncBaseline;
-  deferredClientOperations: readonly SyncOperation[];
+  /**
+   * The client's page as Crystal last knew it — Crystal's own mirror of the far
+   * side. A change made HERE has no inbound frame to compare against, so without
+   * it the reverse direction would have nothing to reconcile with.
+   */
+  clientState: SyncPageState;
+  /** When this page last moved. Not when it was last read — those differ. */
+  documentChangedAt: number;
+  pendingClientOperations: readonly SyncOperation[];
+  /** The connection this pairing is reachable on, or `null` while it is away. */
+  connectionId: string | null;
+  unobserve: () => void;
 }
 
 function toRejected(nodeKey: string, node: ObservedNode | undefined, reason: RejectedNode['reason']): RejectedNode {
@@ -170,6 +195,20 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     hostMessage('session.error', id, { code, message }),
   ];
 
+  /** Correlation ids for the frames nobody asked for. */
+  let hostFrameCounter = 0;
+  const nextHostFrameId = (): string => `host-${++hostFrameCounter}`;
+
+  const connectionFor = (sessionToken: string): string | null => {
+    for (const [connectionId, token] of connections) {
+      if (token === sessionToken) return connectionId;
+    }
+    return null;
+  };
+
+  const toNodeStates = (nodes: readonly ObservedNode[]): SyncNodeState[] =>
+    nodes.map((node) => ({ nodeKey: node.nodeKey, kind: node.kind, name: node.name, x: node.x, y: node.y }));
+
   /**
    * Crystal's page, relabelled with the client's node keys. Only mapped nodes
    * appear, because an unmapped node has no counterpart to compare against.
@@ -185,11 +224,106 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     return state;
   };
 
+  const toPageOperations = (operations: readonly SyncOperation[]): PageOperation[] =>
+    operations.map((operation) => ({
+      kind: 'move' as const,
+      nodeKey: operation.nodeKey,
+      x: operation.x,
+      y: operation.y,
+    }));
+
+  /**
+   * Ask the client to make these changes.
+   *
+   * A pairing with nobody on it simply keeps them pending: the baseline has not
+   * moved, so the next reconcile — after the client comes back and says where it
+   * is — produces the same operations again.
+   */
+  const sendWrite = (pairing: Pairing, operations: readonly SyncOperation[]): void => {
+    if (pairing.connectionId === null) return;
+    options.send(
+      pairing.connectionId,
+      hostMessage('page.write', nextHostFrameId(), {
+        pageKey: pairing.pageKey,
+        operations: toPageOperations(operations),
+      }),
+    );
+  };
+
+  /**
+   * Reconcile one pairing against the client page Crystal currently believes in,
+   * apply what belongs here and send what belongs there.
+   *
+   * BOTH directions come through this one function on purpose. An inbound frame
+   * and a change made in Crystal are the same question asked from two places,
+   * and answering them in two places is how the two sides start disagreeing
+   * about what they have agreed on.
+   */
+  const syncPairing = async (
+    pairing: Pairing,
+    clientState: SyncPageState,
+  ): Promise<{ applied: number; rejected: RejectedNode[] }> => {
+    const result = reconcile({
+      baseline: pairing.baseline,
+      client: clientState,
+      // When this page last MOVED, not when it was last read. A read time is
+      // always "now", which would win every simultaneous-edit tie for Crystal
+      // whether or not Crystal was the later hand.
+      document: { observedAt: pairing.documentChangedAt, nodes: documentStateFor(pairing) },
+    });
+
+    const moves = result.document.flatMap((operation) => {
+      const nodeId = pairing.mapping.get(operation.nodeKey);
+      return nodeId === undefined ? [] : [{ nodeId, x: operation.x, y: operation.y }];
+    });
+    if (moves.length > 0) {
+      await options.document.applyMoves(pairing.documentPageId, SYNC_UNDO_LABEL, moves);
+    }
+
+    // The baseline is what the two sides have AGREED on, so it moves only when
+    // there is nothing left to tell the client. Advancing it the moment we send
+    // a write would be recording an agreement one side has not heard of, and it
+    // has a specific consequence: the client's next report — of the page as it
+    // was before our write reached it — would read as a fresh move BACK and win,
+    // undoing the edit and starting the oscillation this whole ticket is about.
+    //
+    // Leaving it where it is instead means that report is compared against the
+    // state both sides last shared, so it is judged as what it is: a
+    // simultaneous edit, settled by whichever hand was later.
+    if (result.client.length === 0) pairing.baseline = result.baseline;
+    else sendWrite(pairing, result.client);
+    pairing.pendingClientOperations = result.client;
+
+    return {
+      applied: moves.length,
+      rejected: result.rejected.map((rejection) => ({
+        nodeKey: rejection.nodeKey,
+        name: rejection.name,
+        kind: rejection.kind,
+        reason: rejection.reason,
+      })),
+    };
+  };
+
+  /** Crystal's own page moved. Nothing asked us; we noticed. */
+  const onDocumentChanged = (sessionToken: string): void => {
+    const pairing = pairings.get(sessionToken);
+    if (pairing === undefined) return;
+    pairing.documentChangedAt = now();
+    // Through the same queue as an inbound frame, so a change we are still
+    // applying cannot be reconciled against the state it is about to leave.
+    void serialize(sessionToken, async () => {
+      await syncPairing(pairing, pairing.clientState);
+    }).catch(() => undefined);
+  };
+
   const handlePair = (sessionToken: string, message: Extract<ClientMessage, { kind: 'page.pair' }>): HostMessage[] => {
     const page = options.document.activePage();
     if (page === null) {
       return error(message.id, 'NoDocumentPage', 'Crystal has no page open to pair with.');
     }
+
+    pairings.get(sessionToken)?.unobserve();
 
     const { mapping, rejected } = buildMapping(message.body.nodes, options.document.readPage(page.id));
     const pairing: Pairing = {
@@ -198,7 +332,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       documentPageId: page.id,
       mapping,
       baseline: EMPTY_BASELINE,
-      deferredClientOperations: [],
+      clientState: { observedAt: now(), nodes: toNodeStates(message.body.nodes) },
+      documentChangedAt: now(),
+      pendingClientOperations: [],
+      connectionId: connectionFor(sessionToken),
+      unobserve: () => undefined,
     };
     // The baseline starts at what Crystal holds. Without it every node would
     // look changed on BOTH sides at the first report, which is not a conflict —
@@ -206,6 +344,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // means the first real edit on either side is the first thing that moves.
     pairing.baseline = { nodes: documentStateFor(pairing) };
     pairings.set(sessionToken, pairing);
+    pairing.unobserve = options.document.observe(page.id, () => onDocumentChanged(sessionToken));
 
     return [
       hostMessage('page.paired', message.id, {
@@ -229,55 +368,55 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       return error(message.id, 'PageMismatch', 'That page is not the one this session paired.');
     }
 
-    const clientNodes: SyncNodeState[] = message.body.nodes.map((node) => ({
-      nodeKey: node.nodeKey,
-      kind: node.kind,
-      name: node.name,
-      x: node.x,
-      y: node.y,
-    }));
+    const clientState: SyncPageState = {
+      observedAt: message.body.observedAt,
+      nodes: toNodeStates(message.body.nodes),
+    };
+    pairing.clientState = clientState;
+    const { applied, rejected } = await syncPairing(pairing, clientState);
 
-    const result = reconcile({
-      baseline: pairing.baseline,
-      client: { observedAt: message.body.observedAt, nodes: clientNodes },
-      // TODO: this is when the document was READ, not when it last changed, so a
-      // genuine simultaneous edit resolves toward Crystal. It only matters once
-      // the reverse direction is wired — CRY-160 — which is where a real
-      // change time comes from.
-      document: { observedAt: now(), nodes: documentStateFor(pairing) },
-    });
+    return [hostMessage('page.applied', message.id, { pageKey: pairing.pageKey, applied, rejected })];
+  };
 
-    const moves = result.document.flatMap((operation) => {
-      const nodeId = pairing.mapping.get(operation.nodeKey);
-      return nodeId === undefined ? [] : [{ nodeId, x: operation.x, y: operation.y }];
-    });
-    if (moves.length > 0) {
-      await options.document.applyMoves(pairing.documentPageId, SYNC_UNDO_LABEL, moves);
+  /**
+   * The client carried out what we asked, and says where its page ended up.
+   *
+   * This frame is what settles the race the reverse direction creates: a report
+   * the client sent before our write reached it describes a page that no longer
+   * exists, and this one describes the page that does. Reconciling it is
+   * ordinarily a no-op — the client is exactly where we put it — and is not one
+   * precisely when a person moved something in the same moment.
+   */
+  const handleWritten = async (
+    sessionToken: string,
+    message: Extract<ClientMessage, { kind: 'page.written' }>,
+  ): Promise<HostMessage[]> => {
+    const pairing = pairings.get(sessionToken);
+    if (pairing === undefined) {
+      return error(message.id, 'NotPaired', 'Pair a page before reporting a write.');
+    }
+    if (pairing.pageKey !== message.body.pageKey) {
+      return error(message.id, 'PageMismatch', 'That page is not the one this session paired.');
     }
 
-    pairing.baseline = result.baseline;
-    // TODO: the reverse direction — sending these back to the client — is
-    // CRY-160's echo-suppression work. Held rather than discarded so the product
-    // can say that something is pending instead of showing nothing.
-    pairing.deferredClientOperations = result.client;
+    pairing.pendingClientOperations = [];
+    const clientState: SyncPageState = {
+      observedAt: message.body.observedAt,
+      nodes: toNodeStates(message.body.nodes),
+    };
+    pairing.clientState = clientState;
+    await syncPairing(pairing, clientState);
 
-    return [
-      hostMessage('page.applied', message.id, {
-        pageKey: pairing.pageKey,
-        applied: moves.length,
-        rejected: result.rejected.map((rejection) => ({
-          nodeKey: rejection.nodeKey,
-          name: rejection.name,
-          kind: rejection.kind,
-          reason: rejection.reason,
-        })),
-      }),
-    ];
+    // Deliberately no reply: an acknowledgement of an acknowledgement is how a
+    // two-way channel talks forever about nothing.
+    return [];
   };
 
   return {
     open(connectionId, sessionToken) {
       connections.set(connectionId, sessionToken);
+      const pairing = pairings.get(sessionToken);
+      if (pairing !== undefined) pairing.connectionId = connectionId;
     },
 
     async receive(connectionId, frame) {
@@ -306,12 +445,17 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
             return handlePair(sessionToken, message);
           case 'page.state':
             return handleState(sessionToken, message);
+          case 'page.written':
+            return handleWritten(sessionToken, message);
         }
       });
     },
 
     close(connectionId) {
+      const sessionToken = connections.get(connectionId);
       connections.delete(connectionId);
+      const pairing = sessionToken === undefined ? undefined : pairings.get(sessionToken);
+      if (pairing !== undefined && pairing.connectionId === connectionId) pairing.connectionId = null;
     },
 
     pairings() {
@@ -323,8 +467,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         documentPageId: pairing.documentPageId,
         mappedNodes: pairing.mapping.size,
         connected: connected.has(sessionToken),
-        deferredClientOperations: pairing.deferredClientOperations,
+        pendingClientOperations: pairing.pendingClientOperations,
       }));
+    },
+
+    dispose() {
+      for (const pairing of pairings.values()) pairing.unobserve();
     },
   };
 }

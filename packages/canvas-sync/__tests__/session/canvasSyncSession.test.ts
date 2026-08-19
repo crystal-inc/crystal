@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { clientMessage, encodeFrame, type ObservedNode } from '../../src/protocol';
+import {
+  clientMessage,
+  encodeFrame,
+  type HostMessage,
+  type ObservedNode,
+  type PageWriteBody,
+} from '../../src/protocol';
 import { createCanvasSyncSession, SYNC_UNDO_LABEL } from '../../src/session/canvasSyncSession';
-import { fakeDocument } from './_fakeDocument';
+import { fakeDocument, type FakeDocument } from './_fakeDocument';
 
 const HOST = { name: 'Crystal', version: '0.0.0' } as const;
 
@@ -9,11 +15,43 @@ function observed(nodeKey: string, name: string, x: number, y: number, kind = 'r
   return { nodeKey, kind, name, x, y };
 }
 
-function session(document = fakeDocument([{ id: 'doc-a', kind: 'rectangle', name: 'Hero', x: 0, y: 0 }])) {
-  const sync = createCanvasSyncSession({ document: document.port, host: HOST, now: () => 100 });
-  sync.open('c1', 'token-1');
-  return { sync, document };
+function hero(): FakeDocument {
+  return fakeDocument([{ id: 'doc-a', kind: 'rectangle', name: 'Hero', x: 0, y: 0 }]);
 }
+
+function session(document = hero(), now: () => number = () => 100) {
+  /** Frames Crystal pushed without being asked — the reverse direction. */
+  const pushed: { connectionId: string; message: HostMessage }[] = [];
+  const sync = createCanvasSyncSession({
+    document: document.port,
+    host: HOST,
+    now,
+    send: (connectionId, message) => {
+      pushed.push({ connectionId, message });
+    },
+  });
+  sync.open('c1', 'token-1');
+
+  const writes = (): PageWriteBody[] =>
+    pushed.flatMap(({ message }) => (message.kind === 'page.write' ? [message.body] : []));
+
+  /** The document's observer fires synchronously; the reconcile it starts does not. */
+  const settle = async (): Promise<void> => {
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+  };
+
+  return { sync, document, pushed, writes, settle };
+}
+
+const pair = (
+  sync: ReturnType<typeof session>['sync'],
+  nodes: readonly ObservedNode[],
+  connectionId = 'c1',
+): Promise<readonly HostMessage[]> =>
+  sync.receive(
+    connectionId,
+    encodeFrame(clientMessage('page.pair', 'p', { pageKey: 'client-page', pageName: 'Cover', nodes })),
+  );
 
 describe('createCanvasSyncSession', () => {
   it('answers hello with the session token the connection authenticated with', async () => {
@@ -83,7 +121,11 @@ describe('createCanvasSyncSession', () => {
 
   it('refuses to pair when Crystal has no page open', async () => {
     const document = fakeDocument([], null);
-    const sync = createCanvasSyncSession({ document: document.port, host: HOST });
+    const sync = createCanvasSyncSession({
+      document: document.port,
+      host: HOST,
+      send: () => undefined,
+    });
     sync.open('c1', 'token-1');
 
     const [reply] = await sync.receive('c1', encodeFrame(clientMessage('page.pair', 'p', {
@@ -142,34 +184,6 @@ describe('createCanvasSyncSession', () => {
     expect(document.commits).toHaveLength(1);
   });
 
-  it('holds the reverse direction rather than discarding it', async () => {
-    const document = fakeDocument([{ id: 'doc-a', kind: 'rectangle', name: 'Hero', x: 0, y: 0 }]);
-    const sync = createCanvasSyncSession({ document: document.port, host: HOST, now: () => 9000 });
-    sync.open('c1', 'token-1');
-    await sync.receive('c1', encodeFrame(clientMessage('page.pair', 'p', {
-      pageKey: 'client-page',
-      pageName: 'Cover',
-      nodes: [observed('n1', 'Hero', 0, 0)],
-    })));
-    await sync.receive('c1', encodeFrame(clientMessage('page.state', 's1', {
-      pageKey: 'client-page',
-      observedAt: 1,
-      nodes: [observed('n1', 'Hero', 0, 0)],
-    })));
-
-    // Crystal moved it; the client still reports the old place.
-    await document.port.applyMoves('doc-page', 'Move', [{ nodeId: 'doc-a', x: 55, y: 66 }]);
-    await sync.receive('c1', encodeFrame(clientMessage('page.state', 's2', {
-      pageKey: 'client-page',
-      observedAt: 2,
-      nodes: [observed('n1', 'Hero', 0, 0)],
-    })));
-
-    expect(sync.pairings()[0]?.deferredClientOperations).toEqual([
-      { kind: 'move', nodeKey: 'n1', x: 55, y: 66 },
-    ]);
-  });
-
   it('handles one frame at a time, so an overlapping pair cannot both read the old state', async () => {
     const document = fakeDocument([{ id: 'doc-a', kind: 'rectangle', name: 'Hero', x: 0, y: 0 }]);
     // A slow write is what makes the overlap observable; a real document's
@@ -182,7 +196,12 @@ describe('createCanvasSyncSession', () => {
         await applyMoves(...args);
       },
     };
-    const sync = createCanvasSyncSession({ document: slowPort, host: HOST, now: () => 100 });
+    const sync = createCanvasSyncSession({
+      document: slowPort,
+      host: HOST,
+      now: () => 100,
+      send: () => undefined,
+    });
     sync.open('c1', 'token-1');
     await sync.receive('c1', encodeFrame(clientMessage('page.pair', 'p', {
       pageKey: 'client-page',
@@ -255,5 +274,205 @@ describe('createCanvasSyncSession', () => {
 
     expect(reply?.kind).toBe('page.applied');
     expect(document.node('doc-a')).toMatchObject({ x: 12, y: 34 });
+  });
+});
+
+describe('createCanvasSyncSession — the reverse direction', () => {
+  it('sends a move made in Crystal to the paired client', async () => {
+    const { sync, document, writes, settle } = session();
+    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+
+    document.edit('doc-a', 240, 120);
+    await settle();
+
+    expect(writes()).toEqual([
+      { pageKey: 'client-page', operations: [{ kind: 'move', nodeKey: 'n1', x: 240, y: 120 }] },
+    ]);
+    expect(sync.pairings()[0]?.pendingClientOperations).toEqual([
+      { kind: 'move', nodeKey: 'n1', x: 240, y: 120 },
+    ]);
+  });
+
+  it('goes quiet once the client says it made the change', async () => {
+    const { sync, document, writes, settle } = session();
+    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+    document.edit('doc-a', 240, 120);
+    await settle();
+
+    const replies = await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
+      pageKey: 'client-page',
+      observedAt: 300,
+      applied: 1,
+      rejected: [],
+      nodes: [observed('n1', 'Hero', 240, 120)],
+    })));
+    await settle();
+
+    // An acknowledgement of an acknowledgement is how a two-way channel talks
+    // forever about nothing.
+    expect(replies).toEqual([]);
+    expect(writes()).toHaveLength(1);
+    expect(sync.pairings()[0]?.pendingClientOperations).toEqual([]);
+    expect(document.commits).toEqual([]);
+  });
+
+  it('is quiet when the client reports the write back with the host rounding it', async () => {
+    const { sync, document, writes, settle } = session();
+    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+    document.edit('doc-a', 240, 120);
+    await settle();
+
+    await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
+      pageKey: 'client-page',
+      observedAt: 300,
+      // The client read its own node back through a transform matrix.
+      nodes: [observed('n1', 'Hero', 239.999998, 120.000001)],
+    })));
+    await settle();
+
+    expect(writes()).toHaveLength(1);
+    expect(document.commits).toEqual([]);
+  });
+
+  it('does not swallow a genuine client edit made while our write is in flight', async () => {
+    const { sync, document, writes, settle } = session();
+    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+
+    // Crystal moves it. The frame is on the wire and unacknowledged.
+    document.edit('doc-a', 240, 120);
+    await settle();
+    expect(writes()).toHaveLength(1);
+
+    // In that same moment the person drags it somewhere else on their side, and
+    // their client reports where it now is. That is news, not an echo.
+    const [reply] = await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
+      pageKey: 'client-page',
+      observedAt: 900,
+      nodes: [observed('n1', 'Hero', 700, 700)],
+    })));
+    await settle();
+
+    expect(reply?.body).toMatchObject({ applied: 1 });
+    expect(document.node('doc-a')).toMatchObject({ x: 700, y: 700 });
+  });
+
+  it('holds a move made while the client was away, and sends it when it comes back', async () => {
+    const { sync, document, writes, settle } = session();
+    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+
+    sync.close('c1');
+    document.edit('doc-a', 55, 66);
+    await settle();
+
+    expect(writes()).toEqual([]);
+    expect(sync.pairings()[0]).toMatchObject({
+      connected: false,
+      pendingClientOperations: [{ kind: 'move', nodeKey: 'n1', x: 55, y: 66 }],
+    });
+
+    // The client reopened on its stored token and reported the page it still
+    // holds — the OLD position. Nothing was agreed while it was away, so this
+    // must not read as a move back.
+    sync.open('c2', 'token-1');
+    await sync.receive('c2', encodeFrame(clientMessage('page.state', 's', {
+      pageKey: 'client-page',
+      observedAt: 900,
+      nodes: [observed('n1', 'Hero', 0, 0)],
+    })));
+    await settle();
+
+    expect(writes()).toEqual([
+      { pageKey: 'client-page', operations: [{ kind: 'move', nodeKey: 'n1', x: 55, y: 66 }] },
+    ]);
+    expect(document.node('doc-a')).toMatchObject({ x: 55, y: 66 });
+  });
+
+  it('resolves a simultaneous edit as last write wins, without asking', async () => {
+    const document = hero();
+    let clock = 1000;
+    const { sync, writes, settle } = session(document, () => clock);
+    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+
+    // Crystal moved at 1000; the client moved at 900, before it.
+    clock = 1000;
+    document.edit('doc-a', 10, 10);
+    await settle();
+    const before = writes().length;
+
+    await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
+      pageKey: 'client-page',
+      observedAt: 900,
+      nodes: [observed('n1', 'Hero', 99, 99)],
+    })));
+    await settle();
+
+    // The later hand wins and the earlier one is told where the page really is.
+    expect(document.node('doc-a')).toMatchObject({ x: 10, y: 10 });
+    expect(writes().slice(before)).toEqual([
+      { pageKey: 'client-page', operations: [{ kind: 'move', nodeKey: 'n1', x: 10, y: 10 }] },
+    ]);
+  });
+
+  it('lets the client win when the client moved later', async () => {
+    const document = hero();
+    let clock = 1000;
+    const { sync, settle } = session(document, () => clock);
+    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+
+    clock = 1000;
+    document.edit('doc-a', 10, 10);
+    await settle();
+
+    await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
+      pageKey: 'client-page',
+      observedAt: 2000,
+      nodes: [observed('n1', 'Hero', 99, 99)],
+    })));
+    await settle();
+
+    expect(document.node('doc-a')).toMatchObject({ x: 99, y: 99 });
+  });
+
+  it('refuses a write report before a pairing, and for the wrong page', async () => {
+    const { sync } = session();
+    const [beforePairing] = await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
+      pageKey: 'client-page',
+      observedAt: 1,
+      applied: 0,
+      rejected: [],
+      nodes: [],
+    })));
+    expect(beforePairing?.body).toMatchObject({ code: 'NotPaired' });
+
+    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+    const [wrongPage] = await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
+      pageKey: 'other-page',
+      observedAt: 1,
+      applied: 0,
+      rejected: [],
+      nodes: [],
+    })));
+    expect(wrongPage?.body).toMatchObject({ code: 'PageMismatch' });
+  });
+
+  it('stops watching the document when it is disposed', async () => {
+    const { sync, document, writes, settle } = session();
+    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+    expect(document.observerCount).toBe(1);
+
+    sync.dispose();
+    document.edit('doc-a', 1, 1);
+    await settle();
+
+    expect(document.observerCount).toBe(0);
+    expect(writes()).toEqual([]);
+  });
+
+  it('watches the new page and lets the old one go when a client re-pairs', async () => {
+    const { sync, document } = session();
+    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+
+    expect(document.observerCount).toBe(1);
   });
 });

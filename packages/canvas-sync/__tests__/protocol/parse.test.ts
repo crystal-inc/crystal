@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   clientMessage,
   encodeFrame,
+  hostMessage,
   LOCAL_API_CHANNEL,
   LOCAL_API_PROTOCOL_VERSION,
   MAX_FRAME_LENGTH,
   MAX_OBSERVED_NODES,
   MAX_TEXT_LENGTH,
 } from '../../src/protocol';
-import { parseClientFrame } from '../../src/protocol/parse';
+import { parseClientFrame, parseHostFrame } from '../../src/protocol/parse';
 
 const envelope = { channel: LOCAL_API_CHANNEL, protocolVersion: LOCAL_API_PROTOCOL_VERSION, id: 'f1' };
 
@@ -26,7 +27,15 @@ describe('parseClientFrame', () => {
       nodes: [{ nodeKey: 'n1', kind: 'rectangle', name: 'Hero', x: 3, y: 4 }],
     });
 
-    for (const message of [hello, pair, state]) {
+    const written = clientMessage('page.written', 'f4', {
+      pageKey: 'page-1',
+      observedAt: 2345,
+      applied: 1,
+      rejected: [{ nodeKey: 'n2', kind: 'rectangle', name: 'Gone', reason: 'UnmappedNode' }],
+      nodes: [{ nodeKey: 'n1', kind: 'rectangle', name: 'Hero', x: 5, y: 6 }],
+    });
+
+    for (const message of [hello, pair, state, written]) {
       const parsed = parseClientFrame(encodeFrame(message));
       expect(parsed.ok, `${message.kind} round-trips`).toBe(true);
       if (parsed.ok) expect(parsed.message).toEqual(message);
@@ -128,5 +137,58 @@ describe('parseClientFrame', () => {
     if (parsed.ok && parsed.message.kind === 'page.state') {
       expect(parsed.message.body.nodes[0]?.kind).toBe('BOOLEAN_OPERATION');
     }
+  });
+
+  it('refuses a write report carrying a rejection reason outside the vocabulary', () => {
+    const parsed = parseClientFrame({
+      ...envelope,
+      kind: 'page.written',
+      body: {
+        pageKey: 'p',
+        observedAt: 1,
+        applied: 0,
+        rejected: [{ nodeKey: 'n', kind: 'rectangle', name: 'Hero', reason: 'BecauseISaidSo' }],
+        nodes: [],
+      },
+    });
+    expect(parsed.ok).toBe(false);
+  });
+});
+
+describe('parseHostFrame', () => {
+  it('round-trips the frames a client acts on', () => {
+    const write = hostMessage('page.write', 'h1', {
+      pageKey: 'page-1',
+      operations: [{ kind: 'move', nodeKey: 'n1', x: 10, y: 20 }],
+    });
+
+    expect(parseHostFrame(encodeFrame(write))).toEqual(write);
+  });
+
+  it.each([
+    ['an operation kind outside the vocabulary', [{ kind: 'delete', nodeKey: 'n1' }]],
+    ['an operation with no node', [{ kind: 'move', x: 1, y: 2 }]],
+    ['an operation with a non-finite coordinate', [{ kind: 'move', nodeKey: 'n1', x: Number.NaN, y: 2 }]],
+    ['an operation that is not an object', ['move n1 to 1,2']],
+    ['operations that are not a list', { kind: 'move', nodeKey: 'n1', x: 1, y: 2 }],
+  ])('refuses a page write carrying %s', (_label, operations) => {
+    // This is the one host body a client acts on by writing into the user's
+    // document, and the loopback port could be answered by anything on the
+    // machine. Refused whole, never partly applied.
+    expect(
+      parseHostFrame({ ...envelope, kind: 'page.write', body: { pageKey: 'p', operations } }),
+    ).toBeNull();
+  });
+
+  it('refuses a page write with no page key', () => {
+    expect(parseHostFrame({ ...envelope, kind: 'page.write', body: { operations: [] } })).toBeNull();
+  });
+
+  it('refuses a frame addressed to another channel', () => {
+    expect(parseHostFrame({ ...envelope, channel: 'somebody.else', kind: 'session.welcome', body: {} })).toBeNull();
+  });
+
+  it('refuses a host kind outside the vocabulary', () => {
+    expect(parseHostFrame({ ...envelope, kind: 'page.write-anything', body: {} })).toBeNull();
   });
 });
