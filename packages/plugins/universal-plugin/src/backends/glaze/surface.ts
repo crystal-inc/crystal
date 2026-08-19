@@ -238,6 +238,32 @@ export interface GlazeSurface {
    * writes a DESIGN component property — see the note on {@link GlazeHandle.componentProperties}.
    */
   setInstanceProperty(input: { nodeId: string; defId: string; value: string | boolean }): Promise<GlazeOpResult>;
+  /**
+   * Turn nodes that already exist into a COMPONENT SET whose variants they are.
+   *
+   * Shaped like {@link groupNodes} because on glaze that is what a component set
+   * is: a container made FROM nodes, not an empty thing to create and fill. It
+   * is also why the neutral `create-component` has no command of its own here —
+   * glaze has no component outside a set, so a component is materialized as an
+   * ordinary node and BECOMES a variant when its set is made. A neutral stream
+   * that never combines one is refused at flush rather than leaving a plain
+   * frame that merely looks like a component.
+   */
+  createComponentSet(input: {
+    nodeIds: readonly string[];
+  }): Promise<GlazeOpResult<{ setId: string; variantIds: readonly string[] }>>;
+  /**
+   * Place an INSTANCE of one variant of a component set.
+   *
+   * `componentSetId` and not just the variant, because that is glaze's own
+   * instance identity: an instance names the set it belongs to and which variant
+   * of it is active.
+   */
+  createInstance(input: {
+    componentSetId: string;
+    variantId: string;
+    position: { x: number; y: number };
+  }): Promise<GlazeOpResult<{ instanceId: string }>>;
   removeNode(input: { nodeIds: readonly string[] }): Promise<GlazeOpResult>;
   getNodeSnapshot(id: string): {
     type: ReadableNodeKind;
@@ -346,6 +372,21 @@ export interface GlazeHandle {
   effects?: GlazeEffect[];
   placement?: { parent: GlazeHandle | null; index?: number };
   groupMembers?: readonly GlazeHandle[];
+  /**
+   * A handle made by the neutral `create-component`.
+   *
+   * glaze has no component that lives outside a set, so this materializes as an
+   * ordinary node and is turned into a variant by the {@link componentVariants}
+   * of some set in the SAME commit. `adoptedBy` is that set, filled when the set
+   * handle is made; a component that reaches flush without one is refused, since
+   * leaving a plain frame behind would be a component in name only.
+   */
+  componentElect?: true;
+  adoptedBy?: GlazeHandle;
+  /** The components this handle combines into a set. */
+  componentVariants?: readonly GlazeHandle[];
+  /** The component (variant) this handle is an instance OF. */
+  instanceOf?: GlazeHandle;
   ungrouped?: boolean;
   characters?: string;
   componentProperties?: Record<string, string | boolean>;

@@ -106,6 +106,18 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
     assertNodeKind: () => {},
     assertPlacement: () => {},
     assertGroup: () => {},
+    createComponent: () => {
+    throw new Error('not used by this fake');
+    },
+    createComponentSet: () => {
+    throw new Error('not used by this fake');
+    },
+    createInstance: () => {
+    throw new Error('not used by this fake');
+    },
+    assertComponent: () => {},
+    assertComponentSet: () => {},
+    assertInstance: () => {},
     assertUngroup: () => {},
     assertScalar: () => {},
     assertFills: () => {
@@ -241,6 +253,18 @@ describe('createBackend — shared engine over a HostAdapter', () => {
       assertNodeKind: () => {},
       assertPlacement: () => {},
       assertGroup: () => {},
+      createComponent: () => {
+      throw new Error('not used by this fake');
+      },
+      createComponentSet: () => {
+      throw new Error('not used by this fake');
+      },
+      createInstance: () => {
+      throw new Error('not used by this fake');
+      },
+      assertComponent: () => {},
+      assertComponentSet: () => {},
+      assertInstance: () => {},
       assertUngroup: () => {},
       assertScalar: () => {},
       assertFills: () => {},

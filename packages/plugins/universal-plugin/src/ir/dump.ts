@@ -7,6 +7,12 @@ function lineForOp(op: Operation): string {
       return `create ${op.nodeKind} ${op.ref} {${Object.keys(op.config).join(',')}}`;
     case 'place-node':
       return `place-node ${op.ref} parent=${op.parent ?? '<root>'}${op.index === undefined ? '' : ` index=${op.index}`}`;
+    case 'create-component':
+      return `create-component ${op.ref} {${Object.keys(op.config).join(',')}}`;
+    case 'create-component-set':
+      return `create-component-set ${op.ref} [${op.variants.join(',')}] parent=${op.parent ?? '<root>'}`;
+    case 'create-instance':
+      return `create-instance ${op.ref} of=${op.component} {${Object.keys(op.config).join(',')}}`;
     case 'group':
       return `group ${op.ref} [${op.nodes.join(',')}] parent=${op.parent ?? '<root>'}`;
     case 'ungroup':

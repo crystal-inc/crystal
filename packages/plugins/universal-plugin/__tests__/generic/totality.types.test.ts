@@ -31,6 +31,9 @@ test('an adapter missing the corner validator does not satisfy HostAdapter', () 
 const _cover = {
   create: true,
   'place-node': true,
+  'create-component': true,
+  'create-component-set': true,
+  'create-instance': true,
   group: true,
   ungroup: true,
   'set-scalar': true,

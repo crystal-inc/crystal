@@ -133,6 +133,32 @@ export interface PageNodeSnapshot extends NodeSnapshot {
    * put a wrong document on the screen believing it right.
    */
   readonly isMask?: boolean;
+  /**
+   * Present ONLY on an instance — the id of the main component it instantiates
+   * (on a host with variants, the specific variant), or `null` when the host
+   * says the instance has none left.
+   *
+   * A reference and not a value, which is why it is here rather than among the
+   * style fields: an instance without it is not an instance, it is a detached
+   * copy — a different node with the same picture.
+   */
+  readonly mainComponentId?: NodeId | null;
+  /**
+   * Present ONLY on a variant component — its coordinates on the set's variant
+   * axes, keyed by AXIS NAME.
+   *
+   * Keyed by name rather than by the host's own key deliberately, and this is
+   * the one place the page read differs from {@link RichNodeSnapshot}: the two
+   * hosts have no common key space (figma names an axis, glaze mints an id), so
+   * a raw host key is meaningless to anyone but its host. The name is what the
+   * designer typed and what both hosts can find the axis by.
+   */
+  readonly variantProperties?: Record<string, string>;
+  /**
+   * Present ONLY on an instance — its typed component-property values, keyed by
+   * PROPERTY NAME, for the same reason as {@link variantProperties}.
+   */
+  readonly componentProperties?: Record<string, ComponentPropertyValue>;
 }
 
 /**

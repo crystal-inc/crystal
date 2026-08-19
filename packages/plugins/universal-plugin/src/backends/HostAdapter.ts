@@ -64,6 +64,32 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   /** Create AND parent the node into the host's page/root; return the live handle. */
   createNode(kind: NodeKind): Handle;
   placeNode(handle: Handle, parent: Handle | null, index?: number): void;
+  /**
+   * Create a MAIN COMPONENT and parent it into the host's page/root.
+   *
+   * Its own method rather than a {@link NodeKind}, because no host makes one by
+   * picking a primitive: figma → `figma.createComponent()`; glaze → a frame
+   * carrying the component-variant marker. A host without a component model
+   * throws `Unavailable`.
+   */
+  createComponent(): Handle;
+  /**
+   * Combine components that ALREADY EXIST into one component set.
+   *
+   * Shaped like {@link groupNodes} because that is what a set is on every host
+   * that has one — figma's `combineAsVariants` takes the components and returns
+   * the set. There is deliberately no "create an empty set": neither host can
+   * make one, and pretending otherwise would put a broken node on the canvas.
+   */
+  createComponentSet(variants: readonly Handle[], parent: Handle | null, index?: number): Handle;
+  /**
+   * Create an INSTANCE of `component` and parent it into the host's page/root.
+   *
+   * The component is an argument and not a later write, because an instance
+   * without it is not an instance — it is a detached copy, which is a different
+   * node with the same picture.
+   */
+  createInstance(component: Handle): Handle;
   groupNodes(handles: readonly Handle[], parent: Handle | null, index?: number): Handle;
   ungroup(handle: Handle): void;
   setScalar(handle: Handle, prop: string, value: number | string | boolean): DegradeDetail[];
@@ -111,6 +137,12 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   // --- pure validators (no handle; the engine's atomic pre-flight) ---
   assertNodeKind(kind: NodeKind): void;
   assertPlacement(index?: number): void;
+  /** Mirror {@link createComponent} — throw EXACTLY what it would, handle-free. */
+  assertComponent(): void;
+  /** Mirror {@link createComponentSet} — throw EXACTLY what it would, handle-free. */
+  assertComponentSet(count: number, index?: number): void;
+  /** Mirror {@link createInstance} — throw EXACTLY what it would, handle-free. */
+  assertInstance(): void;
   assertGroup(count: number, index?: number): void;
   assertUngroup(): void;
   /**
