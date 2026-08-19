@@ -399,7 +399,6 @@ export function useVariableDraft(
     editSetId,
     editPath,
     editVariableId,
-    updateConsumers,
     setId,
     setVariable,
     previewDraft,

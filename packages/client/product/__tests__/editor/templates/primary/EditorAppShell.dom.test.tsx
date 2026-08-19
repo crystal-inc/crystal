@@ -124,6 +124,7 @@ vi.mock(
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
   useViewportStore.getState().resetViewport();
   inspectorVisibility.current = true;
@@ -220,6 +221,23 @@ describe('primary editor AppShell composition', () => {
     expect(centeringWrapper?.style.bottom).toBe(
       'calc(12px + var(--safe-bottom))',
     );
+  });
+
+  it('keeps prompt entry off the canvas and leaves the toolbar column click-through', () => {
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+    const toolbar = screen.getByText('Editor toolbar');
+    const column = toolbar.parentElement;
+
+    // The editor has exactly two prompt surfaces — the toolbar's AI input and the
+    // left panel's AI space. A third floating composer over the canvas duplicated
+    // both and was removed; this pins that decision.
+    expect(screen.queryByRole('form', { name: 'Draft a design' })).toBeNull();
+
+    // The column sizes to its widest child, so as one interactive box it would swallow canvas
+    // clicks either side of the narrower toolbar. Each child claims its own.
+    expect(column?.classList.contains('pointer-events-none')).toBe(true);
+    expect(column?.classList.contains('pointer-events-auto')).toBe(false);
+    expect(column?.classList.contains('[&>*]:pointer-events-auto')).toBe(true);
   });
 
   it('left-aligns the pages after the workspace and uses the 12px trailing-edge rhythm', () => {

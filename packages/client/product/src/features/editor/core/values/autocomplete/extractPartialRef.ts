@@ -15,7 +15,7 @@
  */
 export type PartialRef = { prefix: '{' | '$'; partial: string };
 
-const NON_IDENTIFIER_RE = /[^\w.\-]/;
+const NON_IDENTIFIER_RE = /[^\w.-]/;
 
 export function extractPartialRef(text: string): PartialRef | null {
   const lastBrace = text.lastIndexOf('{');

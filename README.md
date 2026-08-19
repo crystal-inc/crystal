@@ -1,6 +1,6 @@
-# Glaze
+# Crystal
 
-Glaze is a pnpm/Turborepo monorepo for a design product with profiles, workspaces, onboarding, settings, navigation, and an editor. It has independent web, native Tauri, and server applications.
+Crystal is a pnpm/Turborepo monorepo for a design product with profiles, workspaces, onboarding, settings, navigation, and an editor. It has independent web, native Tauri, and server applications.
 
 ## Client architecture
 

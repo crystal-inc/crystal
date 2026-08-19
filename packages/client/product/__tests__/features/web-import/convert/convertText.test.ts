@@ -23,7 +23,6 @@ function textNode(
 /** Pull the first run's marks (type → value) and the paragraph attrs out of the doc fragment. */
 function readDoc(node: WebTextNode) {
   const comp = convertText(node);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const json = textFragmentToPmJson(comp.doc) as any;
   const para = json.content[0];
   const run = para.content?.[0];
