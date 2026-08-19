@@ -1,25 +1,25 @@
 import { expect } from '@wdio/globals';
 
 import {
-  accessibleElementBounds,
-  waitForUniqueByAccessibleName,
-} from '../../../harness/core/accessibility/element.ts';
-import type { Rect } from '../../../harness/core/input/input.ts';
-import {
   channelDistance,
   formatPixel,
   type CanvasPixel,
 } from '../../../harness/editor/visual/canvasPixels.ts';
-import type { Harness } from '../../../harness/index.ts';
 import {
   TOKENS_FIXTURE,
+  TOKENS_LIBRARY_CASES,
+  TOKENS_LIBRARY_SETS,
+  UNBOUND,
   applyToken,
-  authorToken,
-  createTokenSet,
-  prepareTokensScenario,
+  libraryAuthoredColour,
+  librarySwatch,
+  prepareTokensLibrary,
   readPropertyValue,
+  readTokenBinding,
+  rectangleComposite,
   runTokensCase,
   selectNode,
+  showTokenSet,
   waitForPropertyValue,
   waitForTokenBinding,
 } from './_tokensTestKit.ts';
@@ -42,101 +42,51 @@ import {
  *
  * WHAT "CANNOT BE APPLIED" LOOKS LIKE, read from the product rather than
  * guessed: the chip is PRESENT and INERT. The panel's Token list shows the
- * selected Set's Tokens whatever its status (`panel/views/ListView.tsx` and
- * `shared/components/TokenList.tsx` consult no status), and the right-click
- * offer is computed from the NODE alone (`TokenRow`'s `compatibleTargetsForToken`),
- * so neither the chip nor the offer disappears. The refusal happens on the
- * write: every applicable target here is a Property source, so
- * `useApplyToken` routes through `setPropertySource` into the engine's
- * `preparePropertySource`, which fails with `missing-reference` for a disabled
- * Set (its Tokens are not in the resolution context at all) and with
- * `reference-only` for a reference-only one (in the context, absent from
- * `enabledPaths`). Nothing is written, and the property keeps the value it had.
+ * selected Set's Tokens whatever its status, and the right-click offer is
+ * computed from the NODE alone, so neither the chip nor the offer disappears.
+ * The refusal happens on the write: `setPropertySource` fails with
+ * `missing-reference` for a disabled Set (its Tokens are not in the resolution
+ * context at all) and with `reference-only` for a reference-only one (in the
+ * context, absent from the enabled paths). Nothing is written, and the property
+ * keeps both the value and the binding it had.
  *
- * So the observable is the property itself, which is also what a designer sees:
- * the fill does not change. The product ALSO raises an error toast, but a toast
- * is `role="status"` and takes its text from its contents, which that role does
- * not name — so it has no accessible name and this file cannot assert it.
+ * So the observables are the swatch and the binding readout, which is also what
+ * a designer sees: the fill does not change, and the property still says it is
+ * driven by nothing. The product ALSO raises an error toast, but a toast is
+ * `role="status"` and takes its text from its contents, which that role does not
+ * name — so it has no accessible name and this file cannot assert it.
  *
- * Case 4 is authored as a DIMENSION rather than a colour, which the unit's
- * sketch asked for, because a colour Token whose value is a reference cannot be
- * written through the panel at all: the create modal's colour editor renders a
- * swatch button plus an unnamed hex field, the swatch claims the surrounding
- * `Value` label with its own `aria-label`, and the hex field rejects anything
- * that is not six-digit hex. The reference arm of that editor is reachable only
- * once the value ALREADY is a reference. A `borderRadius` Token is authored
- * through the ordinary named `Value` source field, and its corner is visible on
- * the canvas — so the case keeps both oracles the rule deserves.
+ * THE THREE SETS ARE SEEDED, one per status, and so are the Tokens in them.
+ * Founding a Set and writing a Token are `tokens.authoring`'s subject; a status
+ * spec that built its own preconditions through the panel spent its whole
+ * `before()` on somebody else's contract, and — because a Set's status control
+ * names the STATUS and never the SET — could only reach each status once, on the
+ * way in. That constraint is a real product gap and is reported as one; seeding
+ * removes this file's dependence on it rather than hiding it.
  */
 
 // ── The Sets, and the Tokens that live in them ──────────────────────────────
 
-const CORE_SET = 'Core';
-const PRIMITIVES_SET = 'Primitives';
-const RETIRED_SET = 'Retired';
+const CORE_SET = TOKENS_LIBRARY_SETS.core.name;
+const PRIMITIVES_SET = TOKENS_LIBRARY_SETS.primitives.name;
+const RETIRED_SET = TOKENS_LIBRARY_SETS.retired.name;
 
-/** In the enabled Set: a literal colour, and a radius that ALIASES a primitive. */
-const BRAND_INK = 'brand.ink';
-const BRAND_INK_HEX = '#FF00FF';
-const BRAND_RADIUS = 'brand.radius';
+/** In the enabled Set: a literal colour, and a colour that ALIASES a primitive. */
+const BRAND_INK = TOKENS_LIBRARY_CASES.folderMember;
+const ALIASED_INK = TOKENS_LIBRARY_CASES.reference;
 
-/** In the reference-only Set: the primitives `brand.radius` is built on. */
-const BASE_INK = 'base.ink';
-const BASE_INK_HEX = '#00CC66';
-const BASE_RADIUS = 'base.radius';
-const BASE_RADIUS_VALUE = '60';
+/** In the reference-only Set: the primitive `ALIASED_INK` is built on. */
+const BASE_INK = TOKENS_LIBRARY_CASES.referenceOnlyBase;
 
 /** In the disabled Set. */
-const OLD_INK = 'old.ink';
-const OLD_INK_HEX = '#FFAA00';
-
-/**
- * How the inspector's swatch reports a colour: `rgbaToHex`, which is lower case
- * and six digits. The authored hex is upper case because that is what a person
- * types, so the two spellings of one colour are both named here rather than
- * being converted at an assertion.
- */
-const BRAND_INK_SWATCH = '#ff00ff';
-const OLD_INK_SWATCH = '#ffaa00';
-const BASE_INK_SWATCH = '#00cc66';
+const OLD_INK = TOKENS_LIBRARY_CASES.disabledColor;
 
 // ── Accessible names this file reads ────────────────────────────────────────
 
 /** The first fill's colour control. Its value IS the fill's hex. */
 const FILL_COLOUR = 'Fill 1 color';
-const CORNER_RADIUS = 'Corner radius';
-
-const STATUS_ENABLED = 'Enabled';
-const STATUS_REFERENCE_ONLY = 'Reference only';
-const STATUS_DISABLED = 'Disabled';
-
-/**
- * A Set row's status control names the STATUS it currently shows and never the
- * Set it belongs to (`Set status: Enabled`). Two Sets sharing a status therefore
- * answer to one name, and an accessible-name lookup treats that as the
- * ambiguity it is.
- *
- * That is what shapes `before()` below: each Set's status is settled while it is
- * the ONLY Set showing `Enabled`, which is possible exactly once, on the way in.
- * A status cannot be changed again later in the file without first changing
- * another one, and there is no gesture that reaches a named Set's control
- * directly. Reported as a product gap rather than worked around here.
- */
-function statusControlName(status: string): string {
-  return `Set status: ${status}`;
-}
 
 // ── Pixel oracles ───────────────────────────────────────────────────────────
-
-/**
- * Where a rounded corner takes the fill away.
- *
- * 5% into the node's own box — far enough inside to clear the rectangle's 4-unit
- * centre stroke, far enough into the corner that a 60-unit radius has removed
- * it. Sampled as a fraction of the node, so it says the same thing at any zoom
- * or device pixel ratio.
- */
-const CORNER = { at: { x: 0.05, y: 0.05 } } as const;
 
 /**
  * The threshold both pixel questions are asked at, matching the creation
@@ -169,135 +119,17 @@ function expectDifferentPixel(
   }
 }
 
-/**
- * The rendered colour carries the Token's hue.
- *
- * Relational rather than an exact triple, like every other pixel assertion in
- * this suite: colour management, antialiasing and device pixel ratios all move
- * an absolute value without moving the contract. `Rectangle` also paints a
- * second fill — 20% white over the first — so a magenta first fill composites to
- * (255, 51, 255) rather than the Token's own (255, 0, 255). What survives that
- * tint is the SHAPE of the colour: red and blue far above green, which the
- * fixture's own blue (92, 133, 255) is not.
- */
-function expectMagentaDominant(pixel: CanvasPixel, because: string): void {
-  if (Math.min(pixel.r, pixel.b) - pixel.g < 100) {
-    throw new Error(`${because}: rendered ${formatPixel(pixel)}`);
-  }
-}
-
-// ── Driving the panel ───────────────────────────────────────────────────────
-
-/**
- * Show one Set's Tokens, by clicking its row.
- *
- * The list holds the SELECTED Set alone, so this is the precondition for
- * reaching any of its chips. It needs no wait of its own: every gesture that
- * follows finds its chip by the dotted path in the chip's tooltip and waits for
- * it, and a chip is in the document only while its Set is the one on show.
- */
-async function showTokenSet(harness: Harness, name: string): Promise<void> {
-  await (await harness.editor.property(name)).click();
-}
-
-/** Where the status control of the one Set currently showing `status` is. */
-async function statusControlBounds(
-  harness: Harness,
-  status: string,
-): Promise<Rect> {
-  return accessibleElementBounds(
-    harness.target,
-    harness.automationProfile,
-    await waitForUniqueByAccessibleName(
-      harness.target,
-      harness.automationProfile,
-      statusControlName(status),
-    ),
-  );
-}
-
-/**
- * Turn the one enabled Set off, with the plain click the control offers for it.
- * Settles on the control renaming itself, which is the change becoming visible.
- */
-async function disableTheEnabledSet(harness: Harness): Promise<void> {
-  await (
-    await harness.editor.property(statusControlName(STATUS_ENABLED))
-  ).click();
-  await harness.editor.property(statusControlName(STATUS_DISABLED));
-}
-
-/**
- * Make the one enabled Set reference-only.
- *
- * A plain click only toggles Enabled and Disabled; the deliberate third state
- * lives in the status control's own context menu, so this is the gesture a
- * designer makes for it.
- */
-async function makeTheEnabledSetReferenceOnly(harness: Harness): Promise<void> {
-  await harness.editor.contextMenu.openAt(
-    await statusControlBounds(harness, STATUS_ENABLED),
-  );
-  await harness.editor.contextMenu.select([STATUS_REFERENCE_ONLY]);
-  await harness.editor.property(statusControlName(STATUS_REFERENCE_ONLY));
-}
-
 describe('editor tokens — Set status', () => {
   /**
-   * One prepared scene and one authored vocabulary for the whole file.
+   * One prepared scene and one seeded vocabulary for the whole file.
    *
-   * The order is not free. Founding a Set leaves it enabled AND selected, and a
-   * status control is addressable only while its status is unique, so each Set
-   * is founded, filled, and settled into its final status before the next one
-   * is founded. Read downwards: Primitives is enabled while it is alone, then
-   * becomes the reference-only palette; Retired is then the only enabled Set,
-   * takes its Token, and goes off; Core is founded last and stays on.
-   *
-   * Nothing is selected on the canvas throughout, which the create modal
-   * requires: its `Name` and `Value` fields are not namespaced to it, so an
-   * inspector showing a selected node's properties can offer a second control
-   * of the same name.
+   * The panel opens on `Core`, which is the first Set in cascade order, so the
+   * two cases that act on an enabled Token need no set-up gesture at all; the
+   * other two say which Set they are showing.
    */
   before(async () => {
     await runTokensCase(async (harness) => {
-      await prepareTokensScenario(harness);
-
-      await createTokenSet(harness, PRIMITIVES_SET);
-      await authorToken(harness, {
-        type: 'color',
-        path: BASE_INK,
-        value: BASE_INK_HEX,
-      });
-      await authorToken(harness, {
-        type: 'borderRadius',
-        path: BASE_RADIUS,
-        value: BASE_RADIUS_VALUE,
-      });
-      await makeTheEnabledSetReferenceOnly(harness);
-
-      await createTokenSet(harness, RETIRED_SET);
-      await authorToken(harness, {
-        type: 'color',
-        path: OLD_INK,
-        value: OLD_INK_HEX,
-      });
-      await disableTheEnabledSet(harness);
-
-      await createTokenSet(harness, CORE_SET);
-      await authorToken(harness, {
-        type: 'color',
-        path: BRAND_INK,
-        value: BRAND_INK_HEX,
-      });
-      // The alias: an enabled Token whose whole value is a reference INTO the
-      // reference-only Set. Authored through the panel's own source field, and
-      // accepted there — the autocomplete offers reference-only Tokens on
-      // purpose, which is the same claim case 4 makes on the canvas.
-      await authorToken(harness, {
-        type: 'borderRadius',
-        path: BRAND_RADIUS,
-        value: `{${BASE_RADIUS}}`,
-      });
+      await prepareTokensLibrary(harness);
     });
   });
 
@@ -308,9 +140,15 @@ describe('editor tokens — Set status', () => {
 
       await applyToken(harness, BRAND_INK);
 
-      await waitForPropertyValue(harness, FILL_COLOUR, BRAND_INK_SWATCH);
-      expectMagentaDominant(
-        await harness.editor.canvas.nodePixel(TOKENS_FIXTURE.rectangle),
+      await waitForTokenBinding(harness, FILL_COLOUR, BRAND_INK);
+      await waitForPropertyValue(harness, FILL_COLOUR, librarySwatch(BRAND_INK));
+      expectSamePixel(
+        await harness.editor.canvas.waitForNodePixel(
+          TOKENS_FIXTURE.rectangle,
+          rectangleComposite(librarySwatch(BRAND_INK)),
+          { tolerance: PIXEL_DISTANCE_THRESHOLD },
+        ),
+        rectangleComposite(librarySwatch(BRAND_INK)),
         `${TOKENS_FIXTURE.rectangle} did not paint ${BRAND_INK}`,
       );
     });
@@ -324,12 +162,16 @@ describe('editor tokens — Set status', () => {
       // The chip is there to be clicked — a disabled Set still shows its
       // Tokens, because the panel is where they are authored and moved. The
       // rule is about what the click can DO.
+      // Compared against the colour the Token was WRITTEN with, not one it
+      // resolves to: a disabled Set is absent from the resolution context, so
+      // this Token has no resolved value — which is the rule under test.
       const before = await readPropertyValue(harness, FILL_COLOUR);
-      expect(before).not.toBe(OLD_INK_SWATCH);
+      expect(before).not.toBe(libraryAuthoredColour(OLD_INK));
 
       await applyToken(harness, OLD_INK);
 
       expect(await readPropertyValue(harness, FILL_COLOUR)).toBe(before);
+      expect(await readTokenBinding(harness, FILL_COLOUR)).toBe(UNBOUND);
     });
   });
 
@@ -339,11 +181,12 @@ describe('editor tokens — Set status', () => {
       await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
 
       const before = await readPropertyValue(harness, FILL_COLOUR);
-      expect(before).not.toBe(BASE_INK_SWATCH);
+      expect(before).not.toBe(librarySwatch(BASE_INK));
 
       await applyToken(harness, BASE_INK);
 
       expect(await readPropertyValue(harness, FILL_COLOUR)).toBe(before);
+      expect(await readTokenBinding(harness, FILL_COLOUR)).toBe(UNBOUND);
     });
   });
 
@@ -352,38 +195,39 @@ describe('editor tokens — Set status', () => {
       await showTokenSet(harness, CORE_SET);
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
 
-      const cornerBefore = await harness.editor.canvas.nodePixel(
-        TOKENS_FIXTURE.rectangle,
-        CORNER,
-      );
-      const bodyBefore = await harness.editor.canvas.nodePixel(
+      const beforeAlias = await harness.editor.canvas.nodePixel(
         TOKENS_FIXTURE.rectangle,
       );
 
-      await applyToken(harness, BRAND_RADIUS);
+      await applyToken(harness, ALIASED_INK);
 
       // The binding is to the Token that was clicked; the VALUE could only have
-      // come from the one it references, which no enabled Set holds.
-      await waitForTokenBinding(harness, CORNER_RADIUS, BRAND_RADIUS);
-      expect(await readPropertyValue(harness, CORNER_RADIUS)).toBe(
-        BASE_RADIUS_VALUE,
+      // come from the one it references, which no enabled Set holds — and which
+      // case 3 has just proved cannot be put on a property itself.
+      await waitForTokenBinding(harness, FILL_COLOUR, ALIASED_INK);
+      await waitForPropertyValue(
+        harness,
+        FILL_COLOUR,
+        librarySwatch(ALIASED_INK),
       );
+      expect(librarySwatch(ALIASED_INK)).toBe(librarySwatch(BASE_INK));
 
-      // And it reached the canvas: the corner is gone while the body is
-      // untouched, which is a rounded rectangle rather than a repainted or
-      // vanished one.
+      // And it reached the canvas — a different paint from the one case 1 left,
+      // and exactly the referenced colour under the fixture's own white tint.
+      const painted = await harness.editor.canvas.waitForNodePixel(
+        TOKENS_FIXTURE.rectangle,
+        rectangleComposite(librarySwatch(ALIASED_INK)),
+        { tolerance: PIXEL_DISTANCE_THRESHOLD },
+      );
       expectDifferentPixel(
-        await harness.editor.canvas.nodePixel(
-          TOKENS_FIXTURE.rectangle,
-          CORNER,
-        ),
-        cornerBefore,
-        `${TOKENS_FIXTURE.rectangle} kept its square corner`,
+        painted,
+        beforeAlias,
+        `${TOKENS_FIXTURE.rectangle} kept the paint it already had`,
       );
       expectSamePixel(
-        await harness.editor.canvas.nodePixel(TOKENS_FIXTURE.rectangle),
-        bodyBefore,
-        `${TOKENS_FIXTURE.rectangle} changed more than its corners`,
+        painted,
+        rectangleComposite(librarySwatch(ALIASED_INK)),
+        `${TOKENS_FIXTURE.rectangle} did not resolve ${ALIASED_INK} through ${BASE_INK}`,
       );
     });
   });

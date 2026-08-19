@@ -6,7 +6,6 @@ import {
   findAllElements,
   findAllFormControlsByAccessibleName,
   isRetryableElementLookupError,
-  waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
 } from '../../../harness/core/accessibility/element.ts';
 import type { Rect } from '../../../harness/core/input/input.ts';
@@ -17,6 +16,7 @@ import {
   waitUntilValue,
 } from '../../../harness/core/wait.ts';
 import type { LayerPath } from '../../../harness/editor/layers.ts';
+import type { CanvasPixel } from '../../../harness/editor/visual/canvasPixels.ts';
 import { createHarness, type Harness } from '../../../harness/index.ts';
 
 /**
@@ -75,6 +75,19 @@ export type CompositeTokenType = 'typography' | 'shadow' | 'stroke';
 /** The Token types whose value is authored through a single control. */
 export type ScalarTokenType = Exclude<TokenType, CompositeTokenType>;
 
+const COMPOSITE_TOKEN_TYPES: ReadonlySet<TokenType> = new Set<TokenType>([
+  'typography',
+  'shadow',
+  'stroke',
+]);
+
+/** Whether this type's value is authored as fields rather than one source. */
+export function isCompositeTokenType(
+  type: TokenType,
+): type is CompositeTokenType {
+  return COMPOSITE_TOKEN_TYPES.has(type);
+}
+
 /**
  * How the panel NAMES each type — the registry's own `label`, which is what the
  * type group's create action is called (`Add <label> token`).
@@ -118,6 +131,555 @@ export const TOKENS_FIXTURE = {
   autoItemB: 'Auto Item B',
   text: 'Text',
 } as const;
+
+const SIX_DIGIT_HEX_CHANNELS = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
+
+/** The colour a fully opaque solid fill of `hex` renders as. */
+export function solidPixel(hex: string): CanvasPixel {
+  const [r, g, b] = hexChannels(hex);
+  return Object.freeze({ r, g, b, a: 255 });
+}
+
+/**
+ * The colour the `Rectangle` fixture renders when its FIRST fill is `hex`.
+ *
+ * The fixture stacks a 20% white tint over that first fill, and fills paint in
+ * array order, so what the canvas shows is the composite — never the authored
+ * colour on its own. Stating the blend here rather than hard-coding the result
+ * keeps the arithmetic next to the reason for it, and keeps one copy of it for
+ * every spec that probes that shape.
+ */
+export function rectangleComposite(hex: string): CanvasPixel {
+  const channels = hexChannels(hex);
+  const [r, g, b] = channels.map((channel) =>
+    Math.round(0.8 * channel + 0.2 * 255),
+  ) as [number, number, number];
+  return Object.freeze({ r, g, b, a: 255 });
+}
+
+function hexChannels(hex: string): [number, number, number] {
+  const parsed = SIX_DIGIT_HEX_CHANNELS.exec(hex);
+  if (parsed === null) {
+    throw new Error(
+      `Expected a six-digit hex colour, received ${JSON.stringify(hex)}`,
+    );
+  }
+  return [
+    Number.parseInt(parsed[1] ?? '', 16),
+    Number.parseInt(parsed[2] ?? '', 16),
+    Number.parseInt(parsed[3] ?? '', 16),
+  ];
+}
+
+// ── The seeded Token library ────────────────────────────────────────────────
+
+/**
+ * What the `tokens-library` scenario already holds, said in the terms a spec
+ * addresses it by.
+ *
+ * A deliberate MIRROR of the constants exported from
+ * `packages/client/product/src/features/e2e-fixtures/scenarioCatalog.ts`, for
+ * the same reason {@link TOKEN_TYPE_LABEL} mirrors the registry and
+ * `harness/core/lifecycle/scenario.ts` mirrors the scenario ids: the E2E
+ * workspace depends on no product package (see `e2e/package.json`). It lives in
+ * the kit rather than in each spec so the files that address the library
+ * address ONE copy of it — a second copy is how two specs come to disagree
+ * about what `color.brand` resolves to.
+ *
+ * The scenario is the authority. Drift shows up loudly rather than silently:
+ * a path that no longer exists fails the chip lookup by name, and a value that
+ * moved fails the assertion that reads it.
+ */
+
+/**
+ * What the resolver yields for one seeded Token, in the terms a spec compares.
+ *
+ * Resolved rather than authored, because that is the question every apply
+ * assertion asks: a reference, an expression and a literal are three different
+ * Tokens that must land the same value on a Property.
+ */
+export type TokensLibraryResolved =
+  | { readonly kind: 'number'; readonly value: number }
+  /**
+   * Always eight-digit lowercase `#rrggbbaa`. The inspector's swatch reports
+   * six digits, so {@link librarySwatch} is what an assertion compares against;
+   * the alpha is kept here because a Token that carries one is a different
+   * Token.
+   */
+  | { readonly kind: 'color'; readonly hex: string }
+  | { readonly kind: 'text'; readonly value: string }
+  /** One entry per resolved field; colours inside are the same eight-digit hex. */
+  | {
+      readonly kind: 'composite';
+      readonly fields: Readonly<Record<string, string | number>>;
+    }
+  /**
+   * A Token that does not resolve at all, and the reason. A disabled Set is
+   * absent from the resolution context entirely, so its Tokens have no value to
+   * compare against — which is exactly what a Set-status spec asserts.
+   */
+  | { readonly kind: 'unresolvable'; readonly reason: 'disabled-set' };
+
+/** One seeded Token, said in everything a spec needs to address and check it. */
+export interface TokensLibraryEntry {
+  readonly type: TokenType;
+  /** The dotted path — the Token's identity and its place in the tree. */
+  readonly path: string;
+  /** The Set it lives in, by the name that Set's row carries in the panel. */
+  readonly setName: string;
+  /** The authored source, or `null` when the Token is authored as parts. */
+  readonly source: string | null;
+  /** The authored composite parts, or `null` for a scalar Token. */
+  readonly parts: Readonly<Record<string, string>> | null;
+  readonly resolved: TokensLibraryResolved;
+}
+
+/**
+ * The three Sets the library is spread across, in cascade order — one per
+ * status, because a status only means anything against the other two.
+ *
+ * `Core` is first, which is the Set the panel shows when it opens, so a spec
+ * that only applies Core Tokens needs no set-up gesture at all.
+ */
+export const TOKENS_LIBRARY_SETS = {
+  core: { id: 'e2e-tokens-set-core', name: 'Core', status: 'enabled' },
+  primitives: {
+    id: 'e2e-tokens-set-primitives',
+    name: 'Primitives',
+    status: 'reference-only',
+  },
+  retired: { id: 'e2e-tokens-set-retired', name: 'Retired', status: 'disabled' },
+} as const;
+
+/** Every seeded Token, in the order the Sets and their rows are written. */
+export const TOKENS_LIBRARY_ENTRIES: readonly TokensLibraryEntry[] =
+  Object.freeze<readonly TokensLibraryEntry[]>([
+    // The seventeen types, one exemplar each, all in the enabled Set.
+    {
+      type: 'color',
+      path: 'color.primary.500',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '#ff00ff',
+      parts: null,
+      resolved: { kind: 'color', hex: '#ff00ffff' },
+    },
+    {
+      // A Token that is a SIBLING of the `color.primary` folder rather than one
+      // of its shades.
+      type: 'color',
+      path: 'color.400',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '#00c853',
+      parts: null,
+      resolved: { kind: 'color', hex: '#00c853ff' },
+    },
+    {
+      type: 'number',
+      path: 'number.rotation',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '45',
+      parts: null,
+      resolved: { kind: 'number', value: 45 },
+    },
+    {
+      type: 'dimension',
+      path: 'dimension.md',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '48',
+      parts: null,
+      resolved: { kind: 'number', value: 48 },
+    },
+    {
+      type: 'opacity',
+      path: 'opacity.half',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '0.5',
+      parts: null,
+      resolved: { kind: 'number', value: 0.5 },
+    },
+    {
+      type: 'sizing',
+      path: 'sizing.card',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '96',
+      parts: null,
+      resolved: { kind: 'number', value: 96 },
+    },
+    {
+      type: 'spacing',
+      path: 'spacing.lg',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '36',
+      parts: null,
+      resolved: { kind: 'number', value: 36 },
+    },
+    {
+      type: 'borderRadius',
+      path: 'radius.lg',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '24',
+      parts: null,
+      resolved: { kind: 'number', value: 24 },
+    },
+    {
+      type: 'strokeWidth',
+      path: 'stroke.width.thick',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '12',
+      parts: null,
+      resolved: { kind: 'number', value: 12 },
+    },
+    {
+      type: 'fontSize',
+      path: 'font.size.xl',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '44',
+      parts: null,
+      resolved: { kind: 'number', value: 44 },
+    },
+    {
+      type: 'letterSpacing',
+      path: 'font.letterSpacing.wide',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '6',
+      parts: null,
+      resolved: { kind: 'number', value: 6 },
+    },
+    {
+      type: 'fontFamily',
+      path: 'font.family.serif',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: 'Georgia',
+      parts: null,
+      resolved: { kind: 'text', value: 'Georgia' },
+    },
+    {
+      type: 'fontWeight',
+      path: 'font.weight.bold',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '700',
+      parts: null,
+      resolved: { kind: 'number', value: 700 },
+    },
+    {
+      type: 'textCase',
+      path: 'text.case.upper',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: 'upper',
+      parts: null,
+      resolved: { kind: 'text', value: 'upper' },
+    },
+    {
+      type: 'textDecoration',
+      path: 'text.decoration.underline',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: 'underline',
+      parts: null,
+      resolved: { kind: 'text', value: 'underline' },
+    },
+    {
+      // Every optional field is authored too, so applying it to the text node
+      // moves every text property at once.
+      type: 'typography',
+      path: 'typography.heading',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: null,
+      parts: {
+        fontFamily: 'Georgia',
+        fontSize: '44',
+        fontWeight: '700',
+        lineHeight: '56',
+        letterSpacing: '6',
+        paragraphSpacing: '18',
+        paragraphIndent: '12',
+        textCase: 'upper',
+        textDecoration: 'underline',
+      },
+      // `paragraphIndent` is authored but absent here on purpose: the store's
+      // typography projection has no field for it, so the resolver drops it
+      // while the composite Property contract still writes it. A spec that
+      // wants the expected indent reads the authored PART.
+      resolved: {
+        kind: 'composite',
+        fields: {
+          fontFamily: 'Georgia',
+          fontSize: 44,
+          fontWeight: 700,
+          lineHeight: 56,
+          letterSpacing: 6,
+          paragraphSpacing: 18,
+          textCase: 'upper',
+          textDecoration: 'underline',
+        },
+      },
+    },
+    {
+      // Distinct from `Shadowed`'s own effect in every field, so a spec can tell
+      // "the Token landed" from "the node already looked like that".
+      type: 'shadow',
+      path: 'shadow.raised',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: null,
+      parts: {
+        type: 'dropShadow',
+        color: '#ff00ffcc',
+        x: '8',
+        y: '12',
+        blur: '20',
+        spread: '4',
+      },
+      resolved: {
+        kind: 'composite',
+        fields: {
+          type: 'dropShadow',
+          color: '#ff00ffcc',
+          x: 8,
+          y: 12,
+          blur: 20,
+          spread: 4,
+        },
+      },
+    },
+    {
+      // A second sibling-of-a-folder: it sits beside the `stroke.width` folder
+      // that `stroke.width.thick` creates.
+      type: 'stroke',
+      path: 'stroke.accent',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: null,
+      parts: { color: '#00c853', width: '12', style: 'dashed' },
+      resolved: {
+        kind: 'composite',
+        fields: { color: '#00c853ff', width: 12, style: 'dashed' },
+      },
+    },
+
+    // The three derived Tokens — a reference, a modifier, an expression. Each
+    // resolves through a different path in the resolver and each must land on a
+    // Property exactly the way a literal does.
+    {
+      type: 'color',
+      path: 'color.brand',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '{primitives.color.base}',
+      parts: null,
+      resolved: { kind: 'color', hex: '#ff6d00ff' },
+    },
+    {
+      // The same base colour, lightened. Its resolved value is measured from the
+      // resolver rather than computed by hand: lighten runs in OKLCH, so no hex
+      // written here would be a claim anyone could check by reading it.
+      type: 'color',
+      path: 'color.tint',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '{primitives.color.base}',
+      parts: null,
+      resolved: { kind: 'color', hex: '#ffd083ff' },
+    },
+    {
+      type: 'spacing',
+      path: 'spacing.double',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '{primitives.spacing.base} * 2',
+      parts: null,
+      resolved: { kind: 'number', value: 32 },
+    },
+
+    // The reference-only Set. Its Tokens are what the derived three are built
+    // from, and a Property may not be given either of them directly.
+    {
+      type: 'color',
+      path: 'primitives.color.base',
+      setName: TOKENS_LIBRARY_SETS.primitives.name,
+      source: '#ff6d00',
+      parts: null,
+      resolved: { kind: 'color', hex: '#ff6d00ff' },
+    },
+    {
+      type: 'spacing',
+      path: 'primitives.spacing.base',
+      setName: TOKENS_LIBRARY_SETS.primitives.name,
+      source: '16',
+      parts: null,
+      resolved: { kind: 'number', value: 16 },
+    },
+
+    // The disabled Set. Two types rather than one because a paint Property and a
+    // numeric Property are written by different code, so "a disabled Set means
+    // nothing can be applied" is two claims.
+    {
+      type: 'color',
+      path: 'retired.color.legacy',
+      setName: TOKENS_LIBRARY_SETS.retired.name,
+      source: '#b0bec5',
+      parts: null,
+      resolved: { kind: 'unresolvable', reason: 'disabled-set' },
+    },
+    {
+      type: 'spacing',
+      path: 'retired.spacing.legacy',
+      setName: TOKENS_LIBRARY_SETS.retired.name,
+      source: '99',
+      parts: null,
+      resolved: { kind: 'unresolvable', reason: 'disabled-set' },
+    },
+  ]);
+
+/** The library by path — how a spec looks one Token up. */
+export const TOKENS_LIBRARY_BY_PATH: ReadonlyMap<string, TokensLibraryEntry> =
+  new Map(TOKENS_LIBRARY_ENTRIES.map((entry) => [entry.path, entry]));
+
+/**
+ * One exemplar per Token type — the matrix a per-type spec walks.
+ *
+ * The FIRST row of each type in the enabled Set is its exemplar. The later rows
+ * of a type are the sibling and the derived cases, which exist for their
+ * placement or their resolution; a per-type matrix that walked them would be
+ * applying `color` four times and calling it four types.
+ */
+export const TOKENS_LIBRARY_BY_TYPE: ReadonlyMap<TokenType, TokensLibraryEntry> =
+  TOKENS_LIBRARY_ENTRIES.filter(
+    (entry) => entry.setName === TOKENS_LIBRARY_SETS.core.name,
+  ).reduce<Map<TokenType, TokensLibraryEntry>>(
+    (byType, entry) =>
+      byType.has(entry.type) ? byType : byType.set(entry.type, entry),
+    new Map(),
+  );
+
+/**
+ * The cases that exist for their RESOLUTION or their PLACEMENT rather than for
+ * their type, named so a spec asks for the case instead of remembering which
+ * path happens to carry it.
+ */
+export const TOKENS_LIBRARY_CASES = {
+  /** Resolves through a reference into the reference-only Set. */
+  reference: 'color.brand',
+  /** Resolves through an expression over a Token in the reference-only Set. */
+  arithmetic: 'spacing.double',
+  /** The same base as `reference`, lightened — so the two must not be equal. */
+  modifier: 'color.tint',
+  /** A Token sitting beside a folder, which the tree has to order above it. */
+  folderSibling: 'color.400',
+  /** The folder that sibling sits beside, by one of its members. */
+  folderMember: 'color.primary.500',
+  /** The base both derived colours are built from; not applicable directly. */
+  referenceOnlyBase: 'primitives.color.base',
+  /** A Token in the disabled Set; neither applicable nor referenceable. */
+  disabledColor: 'retired.color.legacy',
+  /** The same, on the numeric write path. */
+  disabledSpacing: 'retired.spacing.legacy',
+} as const;
+
+/** One seeded Token by path. Throws rather than returning a hole. */
+export function libraryToken(path: string): TokensLibraryEntry {
+  const entry = TOKENS_LIBRARY_BY_PATH.get(path);
+  if (entry === undefined) {
+    throw new Error(
+      `No seeded Token at ${JSON.stringify(path)}; the library holds ${JSON.stringify(
+        TOKENS_LIBRARY_ENTRIES.map((row) => row.path),
+      )}`,
+    );
+  }
+  return entry;
+}
+
+/** The one exemplar of a type. Throws rather than returning a hole. */
+export function libraryTokenOfType(type: TokenType): TokensLibraryEntry {
+  const entry = TOKENS_LIBRARY_BY_TYPE.get(type);
+  if (entry === undefined) {
+    throw new Error(`The seeded library holds no ${type} Token`);
+  }
+  return entry;
+}
+
+/**
+ * What a numeric property field shows once this Token is on it — the plain
+ * decimal, which is how every length, count and angle control reports itself.
+ */
+export function libraryNumberText(path: string): string {
+  const { resolved } = libraryToken(path);
+  if (resolved.kind !== 'number') {
+    throw new Error(`Token ${JSON.stringify(path)} does not resolve to a number`);
+  }
+  return String(resolved.value);
+}
+
+/**
+ * What the inspector's swatch shows once this Token is on a paint — six
+ * lowercase hex digits, because `rgbaToHex` drops the alpha the resolver keeps.
+ */
+export function librarySwatch(path: string): string {
+  const { resolved } = libraryToken(path);
+  if (resolved.kind !== 'color') {
+    throw new Error(`Token ${JSON.stringify(path)} does not resolve to a colour`);
+  }
+  return resolved.hex.slice(0, 7);
+}
+
+/**
+ * The colour a Token was WRITTEN with, in the six lowercase digits the swatch
+ * would spell it.
+ *
+ * The one reading available for a Token in a disabled Set: that Set is absent
+ * from the resolution context entirely, so the Token has no resolved value at
+ * all — which is the very rule such a case is checking. The authored source is
+ * still what a property would show if the rule were broken, so it is what a
+ * "the fill did not become this" precondition compares against.
+ */
+export function libraryAuthoredColour(path: string): string {
+  const { source } = libraryToken(path);
+  if (source === null || !SIX_DIGIT_HEX.test(source)) {
+    throw new Error(
+      `Token ${JSON.stringify(path)} was not authored as a six-digit hex colour`,
+    );
+  }
+  return source.toLowerCase();
+}
+
+/**
+ * One authored field of a seeded COMPOSITE Token, by its registry key.
+ *
+ * The authored part rather than the resolved field, because that is what the
+ * Property controls end up showing: a shadow's `blur` reaches `Effect 1 radius`
+ * as the number that was written, and the one part the resolver drops
+ * (`paragraphIndent`) is still written by the composite Property contract.
+ */
+export function libraryPart(path: string, key: string): string {
+  const { parts } = libraryToken(path);
+  const value = parts?.[key];
+  if (value === undefined) {
+    throw new Error(
+      `Seeded Token ${JSON.stringify(path)} has no ${JSON.stringify(key)} part; it has ${JSON.stringify(
+        Object.keys(parts ?? {}),
+      )}`,
+    );
+  }
+  return value;
+}
+
+/**
+ * The seeded Token, said as the modal would be asked to write it.
+ *
+ * Only the authoring spec needs this: it writes by hand what the library
+ * scenario seeds, so the two agree on what a Token of each type IS.
+ */
+export function libraryTokenSpec(entry: TokensLibraryEntry): TokenSpec {
+  const type = entry.type;
+  if (isCompositeTokenType(type)) {
+    if (entry.parts === null) {
+      throw new Error(
+        `Seeded ${type} Token ${JSON.stringify(entry.path)} carries no parts`,
+      );
+    }
+    return { type, path: entry.path, value: entry.parts };
+  }
+  if (entry.source === null) {
+    throw new Error(
+      `Seeded ${type} Token ${JSON.stringify(entry.path)} carries no source`,
+    );
+  }
+  return { type, path: entry.path, value: entry.source };
+}
 
 // ── What a Token IS, as a spec writes it ────────────────────────────────────
 
@@ -192,14 +754,38 @@ const SIX_DIGIT_HEX = /^#[0-9a-fA-F]{6}$/;
 // ── Lifecycle ───────────────────────────────────────────────────────────────
 
 /**
- * Prepare the shared Tokens scene and open every surface these specs read.
+ * Prepare the Tokens scene with NO Sets and NO Tokens, and open every surface
+ * these specs read.
+ *
+ * The empty vocabulary is the point: founding a Set and writing a Token are the
+ * behaviour `tokens.authoring` is about, and a seeded Set would let it pass
+ * without exercising either. Every spec whose subject is something ELSE takes
+ * {@link prepareTokensLibrary} instead.
  *
  * The inspector is what answers "is this property bound, and to what"; the
- * Tokens panel is what the Tokens are written and applied FROM. Both are
+ * Tokens panel is what Tokens are written and applied FROM. Both are
  * preconditions, not behaviour under test.
  */
 export async function prepareTokensScenario(harness: Harness): Promise<void> {
-  await harness.app.prepareScenario('tokens');
+  await prepareTokensSurfaces(harness, 'tokens');
+}
+
+/**
+ * Prepare the same scene with the Token library already written.
+ *
+ * A spec about APPLYING starts here, so a failure inside it is a statement
+ * about applying rather than about the authoring loop that used to precede it.
+ * What the library holds is mirrored in {@link TOKENS_LIBRARY_ENTRIES}.
+ */
+export async function prepareTokensLibrary(harness: Harness): Promise<void> {
+  await prepareTokensSurfaces(harness, 'tokens-library');
+}
+
+async function prepareTokensSurfaces(
+  harness: Harness,
+  scenario: 'tokens' | 'tokens-library',
+): Promise<void> {
+  await harness.app.prepareScenario(scenario);
   await harness.editor.setPanels('open');
   await openTokensPanel(harness);
 }
@@ -207,10 +793,10 @@ export async function prepareTokensScenario(harness: Harness): Promise<void> {
 /**
  * Run one case against a fresh harness, releasing any held input afterwards.
  *
- * It deliberately does NOT prepare the scenario: the Tokens specs prepare once
+ * It deliberately does NOT prepare the scenario: most Tokens specs prepare once
  * per FILE, in `before()`, so a file's cases share one prepared scene and one
- * authored Set. A case that needs its own starting condition calls
- * {@link prepareTokensScenario} itself.
+ * Token vocabulary. A case that needs its own starting condition calls
+ * {@link prepareTokensLibrary} (or {@link prepareTokensScenario}) itself.
  */
 export async function runTokensCase(
   body: (harness: Harness) => Promise<void>,
@@ -276,6 +862,23 @@ export async function createTokenSet(
     harness.automationProfile,
     name,
   );
+}
+
+/**
+ * Show one Set's Tokens, by clicking its row.
+ *
+ * The list holds the SELECTED Set alone, so this is the precondition for
+ * reaching any chip outside the Set the panel opens on. It needs no wait of its
+ * own: every gesture that follows finds its chip by the dotted path in the
+ * chip's tooltip and waits for it, and a chip is in the document only while its
+ * Set is the one on show.
+ */
+export async function showTokenSet(
+  harness: Harness,
+  name: string,
+): Promise<void> {
+  requireText(name, 'Token Set name');
+  await (await harness.editor.property(name)).click();
 }
 
 // ── Authoring ───────────────────────────────────────────────────────────────
@@ -440,6 +1043,25 @@ export async function tokenChipBounds(
     harness.automationProfile,
     await tokenChipElement(harness, path),
   );
+}
+
+/**
+ * What one Token's chip says about itself, line by line.
+ *
+ * The chip's tooltip is where the panel publishes a Token's own account of
+ * itself: its path, the source it was written with, and what that source
+ * RESOLVES to (or `Resolved: unresolved` when it does not). It is the only
+ * place a designer can read a Token's value without opening its form, which is
+ * what makes it the cheap read-back an authoring case wants.
+ */
+export async function readTokenChipLines(
+  harness: Harness,
+  path: string,
+): Promise<readonly string[]> {
+  const tooltip = await (await tokenChipElement(harness, path)).getAttribute(
+    'title',
+  );
+  return typeof tooltip === 'string' ? tooltip.split('\n') : [];
 }
 
 async function tokenChipElement(

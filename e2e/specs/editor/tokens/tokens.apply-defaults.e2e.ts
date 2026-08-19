@@ -8,20 +8,20 @@ import {
 import type { Harness } from '../../../harness/index.ts';
 import {
   TOKENS_FIXTURE,
-  TOKEN_TYPES,
   UNBOUND,
-  authorToken,
-  createTokenSet,
-  prepareTokensScenario,
+  applyToken,
+  libraryNumberText,
+  libraryPart,
+  librarySwatch,
+  libraryTokenOfType,
+  prepareTokensLibrary,
   readPropertyValue,
   readTokenBinding,
+  rectangleComposite,
   runTokensCase,
   selectNode,
-  applyToken,
   waitForPropertyValue,
   waitForTokenBinding,
-  type TokenSpec,
-  type TokenType,
 } from './_tokensTestKit.ts';
 
 /**
@@ -63,72 +63,43 @@ import {
  * plausible WRONG property on the same node still reads `unbound`. Without the
  * second half a product that bound everything it could would pass every case
  * here.
+ *
+ * ONE TOKEN OF EACH TYPE IS SEEDED, and every expected value below comes from
+ * that library rather than from a constant this file invents. Writing the
+ * seventeen through the modal first — which is what this file used to do — put
+ * a spec about APPLYING at the mercy of AUTHORING: when the loop broke, it broke
+ * in `before()` and said nothing about defaults. `tokens.authoring` owns that
+ * contract now, and it is the only file that pays for it.
  */
 
-// ── The prepared Set ────────────────────────────────────────────────────────
+// ── The seeded Tokens, one per type ─────────────────────────────────────────
 
-const TOKEN_SET = 'Core';
+const COLOUR = libraryTokenOfType('color').path;
+const NUMBER = libraryTokenOfType('number').path;
+const DIMENSION = libraryTokenOfType('dimension').path;
+const OPACITY = libraryTokenOfType('opacity').path;
+const SIZING = libraryTokenOfType('sizing').path;
+const SPACING = libraryTokenOfType('spacing').path;
+const BORDER_RADIUS = libraryTokenOfType('borderRadius').path;
+const STROKE_WIDTH = libraryTokenOfType('strokeWidth').path;
+const FONT_SIZE_TOKEN = libraryTokenOfType('fontSize').path;
+const LETTER_SPACING_TOKEN = libraryTokenOfType('letterSpacing').path;
+const FONT_FAMILY_TOKEN = libraryTokenOfType('fontFamily').path;
+const FONT_WEIGHT_TOKEN = libraryTokenOfType('fontWeight').path;
+const TEXT_CASE_TOKEN = libraryTokenOfType('textCase').path;
+const TEXT_DECORATION_TOKEN = libraryTokenOfType('textDecoration').path;
+const TYPOGRAPHY = libraryTokenOfType('typography').path;
+const SHADOW = libraryTokenOfType('shadow').path;
+const STROKE = libraryTokenOfType('stroke').path;
 
 /**
- * One Token per registered type, written once in `before()`.
- *
- * The values are chosen to be VISIBLE where the ticket asks for a pixel and
- * unmistakable everywhere else — a magenta that no fixture colour is near, a
- * corner radius that actually rounds, sizes that differ from each other so a
- * case cannot pass on the value a neighbour left behind.
+ * A composite's colour part is authored with eight digits so the Token can
+ * carry an alpha; the inspector's swatch reports six, because `rgbaToHex` drops
+ * it. Same slice `librarySwatch` makes for a scalar colour Token.
  */
-const TOKENS = {
-  color: { type: 'color', path: 'color.brand', value: '#FF00FF' },
-  number: { type: 'number', path: 'number.wide', value: '220' },
-  dimension: { type: 'dimension', path: 'dimension.wide', value: '180' },
-  opacity: { type: 'opacity', path: 'opacity.muted', value: '0.5' },
-  sizing: { type: 'sizing', path: 'sizing.card', value: '260' },
-  spacing: { type: 'spacing', path: 'spacing.gutter', value: '32' },
-  borderRadius: { type: 'borderRadius', path: 'borderRadius.card', value: '12' },
-  strokeWidth: { type: 'strokeWidth', path: 'strokeWidth.heavy', value: '6' },
-  fontSize: { type: 'fontSize', path: 'fontSize.heading', value: '28' },
-  letterSpacing: {
-    type: 'letterSpacing',
-    path: 'letterSpacing.wide',
-    value: '3',
-  },
-  fontFamily: { type: 'fontFamily', path: 'fontFamily.body', value: 'Inter' },
-  fontWeight: { type: 'fontWeight', path: 'fontWeight.bold', value: '700' },
-  textCase: { type: 'textCase', path: 'textCase.caps', value: 'upper' },
-  textDecoration: {
-    type: 'textDecoration',
-    path: 'textDecoration.rule',
-    value: 'underline',
-  },
-  typography: {
-    type: 'typography',
-    path: 'typography.display',
-    value: {
-      fontFamily: 'Inter',
-      fontSize: '40',
-      fontWeight: '700',
-      lineHeight: '48',
-      letterSpacing: '1',
-    },
-  },
-  shadow: {
-    type: 'shadow',
-    path: 'shadow.card',
-    value: {
-      type: 'dropShadow',
-      color: '#112233ff',
-      x: '6',
-      y: '10',
-      blur: '18',
-      spread: '2',
-    },
-  },
-  stroke: {
-    type: 'stroke',
-    path: 'stroke.card',
-    value: { color: '#00AA00ff', width: '5', style: 'solid' },
-  },
-} as const satisfies Record<TokenType, TokenSpec>;
+function partSwatch(path: string, key: string): string {
+  return libraryPart(path, key).slice(0, 7);
+}
 
 // ── Property controls these cases read ──────────────────────────────────────
 
@@ -175,22 +146,17 @@ const HIDE_ADVANCED_TEXT = 'Hide advanced text options';
 
 /**
  * `Rectangle` carries a second fill — 20% white — over the first, so what the
- * canvas shows is `0.8 * fill0 + 0.2 * white`. Both constants below are that
- * composite: the fixture's own blue before a Token lands, and the Token's
- * magenta after.
+ * canvas shows is that first fill seen through the tint. Both constants below
+ * are that composite: the fixture's own blue before a Token lands, and the
+ * seeded Token's colour after.
  */
-const RECTANGLE_COMPOSITE_BEFORE: CanvasPixel = {
-  r: 92,
-  g: 133,
-  b: 255,
-  a: 255,
-};
-const RECTANGLE_COMPOSITE_AFTER: CanvasPixel = {
-  r: 255,
-  g: 51,
-  b: 255,
-  a: 255,
-};
+const RECTANGLE_FIRST_FILL = '#3366ff';
+const RECTANGLE_COMPOSITE_BEFORE: CanvasPixel = rectangleComposite(
+  RECTANGLE_FIRST_FILL,
+);
+const RECTANGLE_COMPOSITE_AFTER: CanvasPixel = rectangleComposite(
+  librarySwatch(COLOUR),
+);
 
 /** Per-channel slack absorbing the renderer's own rounding, nothing more. */
 const PIXEL_DISTANCE_THRESHOLD = 6;
@@ -280,16 +246,13 @@ async function hideAdvancedTextOptions(harness: Harness): Promise<void> {
 }
 
 describe('editor tokens — a left click applies the default property', () => {
+  /**
+   * The scene and its Token library, once. The panel opens on the enabled Set
+   * that holds all seventeen exemplars, so a case can click one straight away.
+   */
   before(async () => {
     await runTokensCase(async (harness) => {
-      await prepareTokensScenario(harness);
-      await createTokenSet(harness, TOKEN_SET);
-      // Every Token is written BEFORE anything is selected: the modal's fields
-      // are not namespaced, so an inspector showing a node's properties offers
-      // a second control of the same name (`Width`, `Color`, `Font size`…).
-      for (const type of TOKEN_TYPES) {
-        await authorToken(harness, TOKENS[type]);
-      }
+      await prepareTokensLibrary(harness);
     });
   });
 
@@ -308,9 +271,10 @@ describe('editor tokens — a left click applies the default property', () => {
         'the fixture rectangle must start as its authored blue under a 20% white fill',
       );
 
-      await applyToken(harness, TOKENS.color.path);
+      await applyToken(harness, COLOUR);
 
-      await waitForPropertyValue(harness, FILL_1_COLOR, '#ff00ff');
+      await expectBoundTo(harness, FILL_1_COLOR, COLOUR);
+      await waitForPropertyValue(harness, FILL_1_COLOR, librarySwatch(COLOUR));
       expect(await readPropertyValue(harness, FILL_2_COLOR)).toBe('#ffffff');
       expect(await readPropertyValue(harness, STROKE_1_COLOR)).toBe('#000000');
       expectSamePixel(
@@ -333,13 +297,13 @@ describe('editor tokens — a left click applies the default property', () => {
         { at: { x: 0.02, y: 0.02 } },
       );
 
-      await applyToken(harness, TOKENS.borderRadius.path);
+      await applyToken(harness, BORDER_RADIUS);
 
-      await expectBoundTo(harness, CORNER_RADIUS, TOKENS.borderRadius.path);
+      await expectBoundTo(harness, CORNER_RADIUS, BORDER_RADIUS);
       await waitForPropertyValue(
         harness,
         CORNER_RADIUS,
-        TOKENS.borderRadius.value,
+        libraryNumberText(BORDER_RADIUS),
       );
       await expectStillUnbound(
         harness,
@@ -359,28 +323,38 @@ describe('editor tokens — a left click applies the default property', () => {
   it('TOK-DEF-003 — a sizing Token fans out to BOTH width and height', async () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
+      // The seeded `sizing` Token is SMALLER than the fixture in both
+      // dimensions, so this resize shrinks the shape. That is what makes the
+      // canvas half of the case say anything: the box the renderer reports has
+      // to have moved, and the shape has to still be painted inside it.
+      const beforeBox = await (
+        await harness.editor.node(TOKENS_FIXTURE.rectangle)
+      ).bounds();
 
-      await applyToken(harness, TOKENS.sizing.path);
+      await applyToken(harness, SIZING);
 
-      await expectBoundTo(harness, WIDTH, TOKENS.sizing.path);
-      await expectBoundTo(harness, HEIGHT, TOKENS.sizing.path);
-      await waitForPropertyValue(harness, WIDTH, TOKENS.sizing.value);
-      await waitForPropertyValue(harness, HEIGHT, TOKENS.sizing.value);
+      await expectBoundTo(harness, WIDTH, SIZING);
+      await expectBoundTo(harness, HEIGHT, SIZING);
+      await waitForPropertyValue(harness, WIDTH, libraryNumberText(SIZING));
+      await waitForPropertyValue(harness, HEIGHT, libraryNumberText(SIZING));
       await expectStillUnbound(
         harness,
         POSITION_X,
         'sizing must resize the shape, not move it',
       );
 
-      // The renderer has to have GROWN the shape, not merely re-reported its
-      // box: a point far into the enlarged rectangle lay outside the original
-      // one, so it can only carry the fill if the paint followed the model.
-      expectSamePixel(
-        await harness.editor.canvas.nodePixel(TOKENS_FIXTURE.rectangle, {
-          at: { x: 0.9, y: 0.9 },
-        }),
+      const afterBox = await (
+        await harness.editor.node(TOKENS_FIXTURE.rectangle)
+      ).bounds();
+      expect(afterBox.width).toBeLessThan(beforeBox.width);
+      expect(afterBox.height).toBeLessThan(beforeBox.height);
+      // Still painted at its new size rather than resized into nothing. Sampled
+      // dead centre: the corners this shape now carries a radius on are not the
+      // subject here.
+      expectDifferentPixel(
         await harness.editor.canvas.nodePixel(TOKENS_FIXTURE.rectangle),
-        'the enlarged rectangle must be painted out to its new far corner',
+        await harness.editor.canvas.canvasPixel(),
+        'the resized rectangle must still be painted at its centre',
       );
     });
   });
@@ -393,19 +367,19 @@ describe('editor tokens — a left click applies the default property', () => {
       await harness.editor.appearance('stroke').add();
       await harness.editor.appearance('stroke').waitForCount(2);
 
-      await applyToken(harness, TOKENS.strokeWidth.path);
+      await applyToken(harness, STROKE_WIDTH);
 
-      await expectBoundTo(harness, STROKE_1_WIDTH, TOKENS.strokeWidth.path);
-      await expectBoundTo(harness, STROKE_2_WIDTH, TOKENS.strokeWidth.path);
+      await expectBoundTo(harness, STROKE_1_WIDTH, STROKE_WIDTH);
+      await expectBoundTo(harness, STROKE_2_WIDTH, STROKE_WIDTH);
       await waitForPropertyValue(
         harness,
         STROKE_1_WIDTH,
-        TOKENS.strokeWidth.value,
+        libraryNumberText(STROKE_WIDTH),
       );
       await waitForPropertyValue(
         harness,
         STROKE_2_WIDTH,
-        TOKENS.strokeWidth.value,
+        libraryNumberText(STROKE_WIDTH),
       );
       await expectStillUnbound(
         harness,
@@ -419,15 +393,21 @@ describe('editor tokens — a left click applies the default property', () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
 
-      await applyToken(harness, TOKENS.stroke.path);
+      await applyToken(harness, STROKE);
 
-      await expectBoundTo(harness, STROKE_1_WIDTH, TOKENS.stroke.path);
+      // The width was already driven by the stroke-width Token, so the
+      // discriminating half is WHICH Token drives it now, not what it reads.
+      await expectBoundTo(harness, STROKE_1_WIDTH, STROKE);
       await waitForPropertyValue(
         harness,
         STROKE_1_WIDTH,
-        TOKENS.stroke.value.width,
+        libraryPart(STROKE, 'width'),
       );
-      await waitForPropertyValue(harness, STROKE_1_COLOR, '#00aa00');
+      await waitForPropertyValue(
+        harness,
+        STROKE_1_COLOR,
+        partSwatch(STROKE, 'color'),
+      );
       await expectStillUnbound(
         harness,
         STROKE_1_OPACITY,
@@ -442,13 +422,9 @@ describe('editor tokens — a left click applies the default property', () => {
       // Appearance is a collapsed section; a designer opens it to see opacity.
       await (await harness.editor.property(APPEARANCE_SECTION)).click();
 
-      await applyToken(harness, TOKENS.opacity.path);
+      await applyToken(harness, OPACITY);
 
-      await expectBoundTo(
-        harness,
-        NODE_OPACITY_BINDING_FIELD,
-        TOKENS.opacity.path,
-      );
+      await expectBoundTo(harness, NODE_OPACITY_BINDING_FIELD, OPACITY);
       await expectStillUnbound(
         harness,
         FILL_1_OPACITY,
@@ -461,10 +437,10 @@ describe('editor tokens — a left click applies the default property', () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
 
-      await applyToken(harness, TOKENS.number.path);
+      await applyToken(harness, NUMBER);
 
-      await expectBoundTo(harness, WIDTH, TOKENS.number.path);
-      await waitForPropertyValue(harness, WIDTH, TOKENS.number.value);
+      await expectBoundTo(harness, WIDTH, NUMBER);
+      await waitForPropertyValue(harness, WIDTH, libraryNumberText(NUMBER));
       await expectStillUnbound(
         harness,
         POSITION_Y,
@@ -477,10 +453,10 @@ describe('editor tokens — a left click applies the default property', () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
 
-      await applyToken(harness, TOKENS.dimension.path);
+      await applyToken(harness, DIMENSION);
 
-      await expectBoundTo(harness, WIDTH, TOKENS.dimension.path);
-      await waitForPropertyValue(harness, WIDTH, TOKENS.dimension.value);
+      await expectBoundTo(harness, WIDTH, DIMENSION);
+      await waitForPropertyValue(harness, WIDTH, libraryNumberText(DIMENSION));
       await expectStillUnbound(
         harness,
         POSITION_Y,
@@ -495,12 +471,12 @@ describe('editor tokens — a left click applies the default property', () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
 
-      await applyToken(harness, TOKENS.spacing.path);
+      await applyToken(harness, SPACING);
 
       // Auto-layout is read in the panel and never on the canvas: its
       // rendering is out of scope for this suite.
-      await expectBoundTo(harness, GAP, TOKENS.spacing.path);
-      await waitForPropertyValue(harness, GAP, TOKENS.spacing.value);
+      await expectBoundTo(harness, GAP, SPACING);
+      await waitForPropertyValue(harness, GAP, libraryNumberText(SPACING));
       await expectStillUnbound(
         harness,
         POSITION_X,
@@ -521,38 +497,38 @@ describe('editor tokens — a left click applies the default property', () => {
       await selectNode(harness, [TOKENS_FIXTURE.shadowed]);
       await openEffectDetails(harness, 1);
 
-      await applyToken(harness, TOKENS.shadow.path);
+      await applyToken(harness, SHADOW);
 
-      await expectBoundTo(harness, EFFECT_1_RADIUS, TOKENS.shadow.path);
-      await expectBoundTo(harness, EFFECT_1_OFFSET_X, TOKENS.shadow.path);
-      await expectBoundTo(harness, EFFECT_1_OFFSET_Y, TOKENS.shadow.path);
-      await expectBoundTo(harness, EFFECT_1_SPREAD, TOKENS.shadow.path);
+      await expectBoundTo(harness, EFFECT_1_RADIUS, SHADOW);
+      await expectBoundTo(harness, EFFECT_1_OFFSET_X, SHADOW);
+      await expectBoundTo(harness, EFFECT_1_OFFSET_Y, SHADOW);
+      await expectBoundTo(harness, EFFECT_1_SPREAD, SHADOW);
       await waitForPropertyValue(
         harness,
         EFFECT_1_RADIUS,
-        TOKENS.shadow.value.blur,
+        libraryPart(SHADOW, 'blur'),
       );
       await waitForPropertyValue(
         harness,
         EFFECT_1_OFFSET_X,
-        TOKENS.shadow.value.x,
+        libraryPart(SHADOW, 'x'),
       );
       await waitForPropertyValue(
         harness,
         EFFECT_1_OFFSET_Y,
-        TOKENS.shadow.value.y,
+        libraryPart(SHADOW, 'y'),
       );
       await waitForPropertyValue(
         harness,
         EFFECT_1_SPREAD,
-        TOKENS.shadow.value.spread,
+        libraryPart(SHADOW, 'spread'),
       );
-      await waitForPropertyValue(harness, EFFECT_1_COLOR, '#112233');
-      await expectStillUnbound(
+      await waitForPropertyValue(
         harness,
-        WIDTH,
-        'a shadow is not a size',
+        EFFECT_1_COLOR,
+        partSwatch(SHADOW, 'color'),
       );
+      await expectStillUnbound(harness, WIDTH, 'a shadow is not a size');
     });
   });
 
@@ -565,10 +541,14 @@ describe('editor tokens — a left click applies the default property', () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.text]);
 
-      await applyToken(harness, TOKENS.fontSize.path);
+      await applyToken(harness, FONT_SIZE_TOKEN);
 
-      await expectBoundTo(harness, FONT_SIZE, TOKENS.fontSize.path);
-      await waitForPropertyValue(harness, FONT_SIZE, TOKENS.fontSize.value);
+      await expectBoundTo(harness, FONT_SIZE, FONT_SIZE_TOKEN);
+      await waitForPropertyValue(
+        harness,
+        FONT_SIZE,
+        libraryNumberText(FONT_SIZE_TOKEN),
+      );
       await expectStillUnbound(
         harness,
         LINE_HEIGHT,
@@ -581,9 +561,9 @@ describe('editor tokens — a left click applies the default property', () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.text]);
 
-      await applyToken(harness, TOKENS.letterSpacing.path);
+      await applyToken(harness, LETTER_SPACING_TOKEN);
 
-      await expectBoundTo(harness, LETTER_SPACING, TOKENS.letterSpacing.path);
+      await expectBoundTo(harness, LETTER_SPACING, LETTER_SPACING_TOKEN);
       await expectStillUnbound(
         harness,
         LINE_HEIGHT,
@@ -596,9 +576,9 @@ describe('editor tokens — a left click applies the default property', () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.text]);
 
-      await applyToken(harness, TOKENS.fontFamily.path);
+      await applyToken(harness, FONT_FAMILY_TOKEN);
 
-      await expectBoundTo(harness, FONT_FAMILY, TOKENS.fontFamily.path);
+      await expectBoundTo(harness, FONT_FAMILY, FONT_FAMILY_TOKEN);
       await expectStillUnbound(
         harness,
         FONT_WEIGHT,
@@ -611,10 +591,14 @@ describe('editor tokens — a left click applies the default property', () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.text]);
 
-      await applyToken(harness, TOKENS.fontWeight.path);
+      await applyToken(harness, FONT_WEIGHT_TOKEN);
 
-      await expectBoundTo(harness, FONT_WEIGHT, TOKENS.fontWeight.path);
-      await waitForPropertyValue(harness, FONT_WEIGHT, TOKENS.fontWeight.value);
+      await expectBoundTo(harness, FONT_WEIGHT, FONT_WEIGHT_TOKEN);
+      await waitForPropertyValue(
+        harness,
+        FONT_WEIGHT,
+        libraryNumberText(FONT_WEIGHT_TOKEN),
+      );
       await expectStillUnbound(
         harness,
         LINE_HEIGHT,
@@ -627,10 +611,10 @@ describe('editor tokens — a left click applies the default property', () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.text]);
 
-      await applyToken(harness, TOKENS.textCase.path);
+      await applyToken(harness, TEXT_CASE_TOKEN);
 
       await showAdvancedTextOptions(harness);
-      await expectBoundTo(harness, TEXT_CASE, TOKENS.textCase.path);
+      await expectBoundTo(harness, TEXT_CASE, TEXT_CASE_TOKEN);
       await expectStillUnbound(
         harness,
         TEXT_DECORATION,
@@ -644,10 +628,10 @@ describe('editor tokens — a left click applies the default property', () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.text]);
 
-      await applyToken(harness, TOKENS.textDecoration.path);
+      await applyToken(harness, TEXT_DECORATION_TOKEN);
 
       await showAdvancedTextOptions(harness);
-      await expectBoundTo(harness, TEXT_DECORATION, TOKENS.textDecoration.path);
+      await expectBoundTo(harness, TEXT_DECORATION, TEXT_DECORATION_TOKEN);
       await hideAdvancedTextOptions(harness);
       await expectStillUnbound(
         harness,
@@ -661,19 +645,22 @@ describe('editor tokens — a left click applies the default property', () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.text]);
 
-      await applyToken(harness, TOKENS.typography.path);
+      await applyToken(harness, TYPOGRAPHY);
 
       // One click takes over every field the composite declares — including
-      // the three that already named a Token of their own.
-      await expectBoundTo(harness, FONT_SIZE, TOKENS.typography.path);
-      await expectBoundTo(harness, FONT_FAMILY, TOKENS.typography.path);
-      await expectBoundTo(harness, FONT_WEIGHT, TOKENS.typography.path);
-      await expectBoundTo(harness, LINE_HEIGHT, TOKENS.typography.path);
-      await expectBoundTo(harness, LETTER_SPACING, TOKENS.typography.path);
+      // the four that already named a Token of their own. WHICH Token drives
+      // each field is the discriminating reading here: the seeded typography
+      // shares its font size with the seeded font-size Token, deliberately, so
+      // a product that left the old binding in place would still show 44.
+      await expectBoundTo(harness, FONT_SIZE, TYPOGRAPHY);
+      await expectBoundTo(harness, FONT_FAMILY, TYPOGRAPHY);
+      await expectBoundTo(harness, FONT_WEIGHT, TYPOGRAPHY);
+      await expectBoundTo(harness, LINE_HEIGHT, TYPOGRAPHY);
+      await expectBoundTo(harness, LETTER_SPACING, TYPOGRAPHY);
       await waitForPropertyValue(
         harness,
         FONT_SIZE,
-        TOKENS.typography.value.fontSize,
+        libraryPart(TYPOGRAPHY, 'fontSize'),
       );
       await expectStillUnbound(
         harness,
@@ -690,7 +677,7 @@ describe('editor tokens — a left click applies the default property', () => {
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
       const positionBefore = await readPropertyValue(harness, POSITION_X);
 
-      await applyToken(harness, TOKENS.spacing.path);
+      await applyToken(harness, SPACING);
 
       // `spacing` means the distance between things laid out. A layer with no
       // auto-layout has no such distance, so the honest outcome is that the
@@ -706,9 +693,7 @@ describe('editor tokens — a left click applies the default property', () => {
         POSITION_Y,
         'a spacing Token must not become a vertical position',
       );
-      expect(await readPropertyValue(harness, POSITION_X)).toBe(
-        positionBefore,
-      );
+      expect(await readPropertyValue(harness, POSITION_X)).toBe(positionBefore);
     });
   });
 });

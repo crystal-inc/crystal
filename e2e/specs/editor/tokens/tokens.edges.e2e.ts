@@ -1,7 +1,6 @@
-import { browser, expect } from '@wdio/globals';
+import { expect } from '@wdio/globals';
 
 import {
-  findAllByAccessibleName,
   waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
 } from '../../../harness/core/accessibility/element.ts';
@@ -14,16 +13,23 @@ import {
 import type { Harness } from '../../../harness/index.ts';
 import {
   TOKENS_FIXTURE,
+  TOKENS_LIBRARY_CASES,
   UNBOUND,
   applyToken,
   applyTokenFromMenu,
   authorToken,
   createTokenSet,
+  libraryNumberText,
+  librarySwatch,
+  libraryTokenOfType,
+  prepareTokensLibrary,
   prepareTokensScenario,
   readPropertyValue,
   readTokenBinding,
+  rectangleComposite,
   runTokensCase,
   selectNode,
+  solidPixel,
   tokenChipBounds,
   waitForPropertyValue,
   waitForTokenBinding,
@@ -38,15 +44,25 @@ import {
  * — one needs an already-bound node, one needs a hand-typed value, one needs a
  * shape that has only just been drawn — so a shared prepared state would turn
  * the file into a test of the order its cases happen to run in.
+ *
+ * ## Which half of a case is seeded, and which is performed
+ *
+ * The starting VOCABULARY is seeded: every case below opens on the
+ * `tokens-library` scenario, which already holds a Token of each type plus the
+ * reference, the modifier and the arithmetic. What a case then DOES through the
+ * real UI is whatever it is about.
+ *
+ * Five cases are about authoring or editing a Token, so they keep driving the
+ * modal, the rename field, the delete confirmation, the shape tool or the
+ * colour picker: 009 (editing a value), 011 (renaming), 012 (deleting), 013 (a
+ * shape drawn a moment ago) and 014 (a fill turned into a gradient). One case,
+ * 010, cannot use the library at all — switching Theme needs two Sets holding
+ * the SAME path, and the library's three Sets deliberately share none — so it
+ * opens on `tokens` and writes its own world, which is what it is about.
  */
-
-const CORE_SET = 'Core';
 
 /** How far two sampled colours may drift and still be the same paint. */
 const PIXEL_TOLERANCE = 8;
-
-/** The affordance an UNBOUND colour property offers instead of a binding. */
-const BIND_COLOUR_AFFORDANCE = 'Bind color token';
 
 /** Rows the Token chip's own context menu offers besides the apply targets. */
 const EDIT_TOKEN_ROW = 'Edit…';
@@ -59,7 +75,7 @@ const DELETE_TOKEN_DIALOG = 'Delete Token';
 
 const SAVE = 'Save';
 
-/** The seeded `Rectangle`'s three colour properties, as the panel reports them. */
+/** The seeded `Rectangle`'s colour properties and box, as the panel reports them. */
 const SEEDED_RECTANGLE = {
   firstFill: '#3366ff',
   secondFill: '#ffffff',
@@ -68,17 +84,31 @@ const SEEDED_RECTANGLE = {
   height: '130',
 } as const;
 
+/** The seeded Tokens these cases reach for, by what each one is FOR. */
+const BRAND_COLOUR = TOKENS_LIBRARY_CASES.folderMember;
+const ACCENT_COLOUR = TOKENS_LIBRARY_CASES.folderSibling;
+const ALIASED_COLOUR = TOKENS_LIBRARY_CASES.reference;
+const MODIFIED_COLOUR = TOKENS_LIBRARY_CASES.modifier;
+const ARITHMETIC = TOKENS_LIBRARY_CASES.arithmetic;
+const LENGTH = libraryTokenOfType('dimension').path;
+const COUNT = libraryTokenOfType('number').path;
+const SIZING = libraryTokenOfType('sizing').path;
+
+/** The colour controls of the seeded `Rectangle`, in paint order. */
+const FILL_1_COLOR = 'Fill 1 color';
+const FILL_2_COLOR = 'Fill 2 color';
+const STROKE_1_COLOR = 'Stroke 1 color';
+
 // ── Preparation ─────────────────────────────────────────────────────────────
 
 /**
- * The starting condition every case here shares: the prepared scene, both
- * panels open, and one empty Token Set to write into. Everything a case needs
- * BEYOND that — the Tokens, the selection, the binding — the case states for
- * itself, because that is the thing it is about.
+ * The starting condition most cases here share: the prepared scene, both panels
+ * open, and the seeded Token library on show. Everything a case needs BEYOND
+ * that — the selection, the binding, the edit — the case states for itself,
+ * because that is the thing it is about.
  */
 async function prepare(harness: Harness): Promise<void> {
-  await prepareTokensScenario(harness);
-  await createTokenSet(harness, CORE_SET);
+  await prepareTokensLibrary(harness);
 }
 
 // ── Reading colour back ─────────────────────────────────────────────────────
@@ -109,22 +139,21 @@ async function waitForPaint(
 }
 
 /**
- * How many colour properties of the selected node are still UNBOUND.
+ * What each of the selected node's three colour properties is driven by.
  *
- * A bound colour row replaces its "bind" affordance with the Token's own pill,
- * so the count IS the answer to "is this property driven by a Token" — and it
- * is the only form of that answer the inspector publishes for a paint. Unlike
- * every other property, `fill.paint` and `stroke.paint` have no
- * `Token binding: <field>` readout to interrogate (see the report).
+ * A colour publishes the same `Token binding: <property>` pair every other
+ * property does — the name says WHICH property, the value says to what, or
+ * `unbound` — so "is this fill driven by a Token" is one reading rather than a
+ * count of affordances.
  */
-async function unboundColourProperties(harness: Harness): Promise<number> {
-  const affordances = await findAllByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    BIND_COLOUR_AFFORDANCE,
-    browser,
-  );
-  return affordances.length;
+async function colourBindings(
+  harness: Harness,
+): Promise<Readonly<Record<string, string>>> {
+  return {
+    [FILL_1_COLOR]: await readTokenBinding(harness, FILL_1_COLOR),
+    [FILL_2_COLOR]: await readTokenBinding(harness, FILL_2_COLOR),
+    [STROKE_1_COLOR]: await readTokenBinding(harness, STROKE_1_COLOR),
+  };
 }
 
 // ── Pixels ──────────────────────────────────────────────────────────────────
@@ -155,29 +184,6 @@ function expectDifferentPixel(
 
 function brightness(pixel: CanvasPixel): number {
   return pixel.r + pixel.g + pixel.b;
-}
-
-/**
- * The colour the `Rectangle` fixture renders when its FIRST fill is `hex`.
- *
- * The fixture stacks a 20% white tint over that first fill, and fills paint in
- * array order, so what the canvas shows is the composite — never the authored
- * colour on its own. Stating the blend here rather than hard-coding the result
- * keeps the arithmetic next to the reason for it.
- */
-function rectangleComposite(hex: string): CanvasPixel {
-  const parsed = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-  if (parsed === null) {
-    throw new Error(`Expected a six-digit hex colour, received ${JSON.stringify(hex)}`);
-  }
-  const tint = (channel: string): number =>
-    Math.round(0.8 * Number.parseInt(channel, 16) + 0.2 * 255);
-  return Object.freeze({
-    r: tint(parsed[1] ?? ''),
-    g: tint(parsed[2] ?? ''),
-    b: tint(parsed[3] ?? ''),
-    a: 255,
-  });
 }
 
 // ── The Token's own context menu ────────────────────────────────────────────
@@ -253,40 +259,6 @@ async function makeFirstFillGradient(harness: Harness): Promise<void> {
   );
 }
 
-/**
- * Give the Token whose form is open a lighten modifier.
- *
- * A Token's modifier lives exactly where a node's does: behind the colour
- * picker's "Advanced" disclosure. Choosing a TYPE is what creates the modifier
- * — there is no separate "add" — and the amount lands on the field the type
- * brings with it.
- *
- * The picker is dismissed by pressing into the form's own `Name` field rather
- * than with Escape: the two overlays share no floating tree, so one Escape
- * would close the form as well and take the draft with it.
- */
-async function addLightenModifier(
-  harness: Harness,
-  form: DialogHarness,
-  amount: string,
-): Promise<void> {
-  await (await harness.editor.property('Edit token color')).click();
-  await waitForUniqueByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    'Color picker',
-  );
-  await (await harness.editor.property('Show advanced color options')).click();
-  await (await harness.editor.property('Lighten')).click();
-  await (await harness.editor.property('Amount')).setValue(amount);
-  await (await form.property('Name')).click();
-  await waitForAbsentByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    'Color picker',
-  );
-}
-
 // ── Themes ──────────────────────────────────────────────────────────────────
 
 /**
@@ -326,35 +298,38 @@ describe('editor tokens — edge cases', () => {
   it('TOK-EDGE-001 — applying the same Token to the same property a second time unbinds it', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
-      await authorToken(harness, {
-        type: 'color',
-        path: 'color.brand',
-        value: '#FF00FF',
-      });
 
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
       const before = await harness.editor.canvas.nodePixel(
         TOKENS_FIXTURE.rectangle,
       );
-      expect(await unboundColourProperties(harness)).toBe(3);
+      expect(await colourBindings(harness)).toEqual({
+        [FILL_1_COLOR]: UNBOUND,
+        [FILL_2_COLOR]: UNBOUND,
+        [STROKE_1_COLOR]: UNBOUND,
+      });
 
-      await applyToken(harness, 'color.brand');
+      await applyToken(harness, BRAND_COLOUR);
 
       // The chosen property moved and its siblings did not — the fixture has a
       // SECOND fill and a stroke precisely so "the colour landed somewhere" is
       // not mistaken for "the colour landed here".
-      await waitForPaint(harness, 'fill', 1, '#ff00ff');
+      await waitForPaint(harness, 'fill', 1, librarySwatch(BRAND_COLOUR));
       expect(await readPaint(harness, 'fill', 2)).toBe(
         SEEDED_RECTANGLE.secondFill,
       );
       expect(await readPaint(harness, 'stroke', 1)).toBe(
         SEEDED_RECTANGLE.stroke,
       );
-      expect(await unboundColourProperties(harness)).toBe(2);
+      expect(await colourBindings(harness)).toEqual({
+        [FILL_1_COLOR]: BRAND_COLOUR,
+        [FILL_2_COLOR]: UNBOUND,
+        [STROKE_1_COLOR]: UNBOUND,
+      });
 
       const bound = await harness.editor.canvas.waitForNodePixel(
         TOKENS_FIXTURE.rectangle,
-        rectangleComposite('#ff00ff'),
+        rectangleComposite(librarySwatch(BRAND_COLOUR)),
         { tolerance: PIXEL_TOLERANCE },
       );
       expectDifferentPixel(
@@ -364,86 +339,67 @@ describe('editor tokens — edge cases', () => {
       );
       expectSamePixel(
         bound,
-        rectangleComposite('#ff00ff'),
+        rectangleComposite(librarySwatch(BRAND_COLOUR)),
         'the canvas must show the Token colour under the fixture tint',
       );
 
-      await applyToken(harness, 'color.brand');
+      await applyToken(harness, BRAND_COLOUR);
 
       // Unbinding releases the PROPERTY, not the value: the fill keeps the
       // colour the Token last wrote, and is simply no longer driven by it.
-      await waitForPaint(harness, 'fill', 1, '#ff00ff');
-      expect(await unboundColourProperties(harness)).toBe(3);
+      await waitForTokenBinding(harness, FILL_1_COLOR, UNBOUND);
+      expect(await readPaint(harness, 'fill', 1)).toBe(
+        librarySwatch(BRAND_COLOUR),
+      );
     });
   });
 
   it('TOK-EDGE-002 — a partly bound fan-out binds what is missing instead of unbinding what is there', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
-      await authorToken(harness, {
-        type: 'sizing',
-        path: 'size.card',
-        value: '120',
-      });
-
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
 
       // One leg of the fan-out, chosen explicitly.
-      await applyTokenFromMenu(harness, 'size.card', ['Width']);
-      await waitForTokenBinding(harness, 'Width', 'size.card');
+      await applyTokenFromMenu(harness, SIZING, ['Width']);
+      await waitForTokenBinding(harness, 'Width', SIZING);
       expect(await readTokenBinding(harness, 'Height')).toBe(UNBOUND);
-      await waitForPropertyValue(harness, 'Width', '120');
+      await waitForPropertyValue(harness, 'Width', libraryNumberText(SIZING));
       expect(await readPropertyValue(harness, 'Height')).toBe(
         SEEDED_RECTANGLE.height,
       );
 
       // The plain click now completes the fan-out. It does NOT read the one
       // bound leg as "already applied" and undo it.
-      await applyToken(harness, 'size.card');
-      await waitForTokenBinding(harness, 'Height', 'size.card');
-      expect(await readTokenBinding(harness, 'Width')).toBe('size.card');
-      await waitForPropertyValue(harness, 'Height', '120');
+      await applyToken(harness, SIZING);
+      await waitForTokenBinding(harness, 'Height', SIZING);
+      expect(await readTokenBinding(harness, 'Width')).toBe(SIZING);
+      await waitForPropertyValue(harness, 'Height', libraryNumberText(SIZING));
     });
   });
 
   it('TOK-EDGE-003 — a second Token applied to the same property replaces the first', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
-      await authorToken(harness, {
-        type: 'dimension',
-        path: 'size.small',
-        value: '40',
-      });
-      await authorToken(harness, {
-        type: 'dimension',
-        path: 'size.large',
-        value: '80',
-      });
-
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
 
-      await applyToken(harness, 'size.small');
-      await waitForTokenBinding(harness, 'Width', 'size.small');
-      await waitForPropertyValue(harness, 'Width', '40');
+      // Two Tokens of different types whose default is the same property: a
+      // width answers to exactly one of them at a time.
+      await applyToken(harness, LENGTH);
+      await waitForTokenBinding(harness, 'Width', LENGTH);
+      await waitForPropertyValue(harness, 'Width', libraryNumberText(LENGTH));
 
-      await applyToken(harness, 'size.large');
-      await waitForTokenBinding(harness, 'Width', 'size.large');
-      await waitForPropertyValue(harness, 'Width', '80');
+      await applyToken(harness, COUNT);
+      await waitForTokenBinding(harness, 'Width', COUNT);
+      await waitForPropertyValue(harness, 'Width', libraryNumberText(COUNT));
     });
   });
 
   it('TOK-EDGE-004 — typing a value by hand releases the property from its Token', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
-      await authorToken(harness, {
-        type: 'dimension',
-        path: 'size.small',
-        value: '40',
-      });
-
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      await applyToken(harness, 'size.small');
-      await waitForTokenBinding(harness, 'Width', 'size.small');
+      await applyToken(harness, LENGTH);
+      await waitForTokenBinding(harness, 'Width', LENGTH);
 
       await (await harness.editor.property('Width')).setNumber(123);
 
@@ -457,150 +413,133 @@ describe('editor tokens — edge cases', () => {
   it('TOK-EDGE-005 — applying a Token is one step in history, and undo puts the property back', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
-      await authorToken(harness, {
-        type: 'dimension',
-        path: 'size.small',
-        value: '40',
-      });
-
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      await applyToken(harness, 'size.small');
-      await waitForTokenBinding(harness, 'Width', 'size.small');
-      await waitForPropertyValue(harness, 'Width', '40');
+      await applyToken(harness, LENGTH);
+      await waitForTokenBinding(harness, 'Width', LENGTH);
+      await waitForPropertyValue(harness, 'Width', libraryNumberText(LENGTH));
 
       await harness.input.keyboard.press('Meta+z');
       await waitForTokenBinding(harness, 'Width', UNBOUND);
       await waitForPropertyValue(harness, 'Width', SEEDED_RECTANGLE.width);
 
       await harness.input.keyboard.press('Meta+Shift+z');
-      await waitForTokenBinding(harness, 'Width', 'size.small');
-      await waitForPropertyValue(harness, 'Width', '40');
+      await waitForTokenBinding(harness, 'Width', LENGTH);
+      await waitForPropertyValue(harness, 'Width', libraryNumberText(LENGTH));
     });
   });
 
   it('TOK-EDGE-006 — a Token that references another resolves through the chain', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
-      await authorToken(harness, {
-        type: 'dimension',
-        path: 'size.base',
-        value: '16',
-      });
-      await authorToken(harness, {
-        type: 'dimension',
-        path: 'size.alias',
-        value: '{size.base}',
-      });
-
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      await applyToken(harness, 'size.alias');
+
+      // The seeded alias points into the reference-only Set, so the value it
+      // carries exists nowhere a Property could have taken it from directly.
+      await applyToken(harness, ALIASED_COLOUR);
 
       // The property is bound to the alias — not silently to what it points at
       // — and still carries the value the chain ends on.
-      await waitForTokenBinding(harness, 'Width', 'size.alias');
-      await waitForPropertyValue(harness, 'Width', '16');
+      await waitForTokenBinding(harness, FILL_1_COLOR, ALIASED_COLOUR);
+      await waitForPaint(harness, 'fill', 1, librarySwatch(ALIASED_COLOUR));
+      expect(librarySwatch(ALIASED_COLOUR)).not.toBe(SEEDED_RECTANGLE.firstFill);
     });
   });
 
   it('TOK-EDGE-007 — a Token written as arithmetic resolves to the computed value', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
-      await authorToken(harness, {
-        type: 'dimension',
-        path: 'spacing.base',
-        value: '8',
-      });
-      await authorToken(harness, {
-        type: 'dimension',
-        path: 'spacing.double',
-        value: '{spacing.base} * 2',
-      });
+      await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
 
-      await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      await applyToken(harness, 'spacing.double');
+      // `{primitives.spacing.base} * 2` — an expression over a Token in the
+      // reference-only Set, which is a value and not a label.
+      await applyToken(harness, ARITHMETIC);
 
-      await waitForTokenBinding(harness, 'Width', 'spacing.double');
-      await waitForPropertyValue(harness, 'Width', '16');
+      await waitForTokenBinding(harness, 'Gap', ARITHMETIC);
+      await waitForPropertyValue(harness, 'Gap', libraryNumberText(ARITHMETIC));
     });
   });
 
   it('TOK-EDGE-008 — a colour Token carrying a modifier renders the modified colour', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
-      await authorToken(harness, {
-        type: 'color',
-        path: 'color.base',
-        value: '#3355AA',
-      });
-
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      await applyToken(harness, 'color.base');
-      await waitForPaint(harness, 'fill', 1, '#3355aa');
-      const unmodified = await harness.editor.canvas.nodePixel(
+
+      // The two seeded colours share one base: `MODIFIED_COLOUR` is
+      // `ALIASED_COLOUR` lightened. Applying each in turn is what makes the
+      // modifier the only difference between the two readings.
+      await applyToken(harness, ALIASED_COLOUR);
+      await waitForPaint(harness, 'fill', 1, librarySwatch(ALIASED_COLOUR));
+      const unmodified = await harness.editor.canvas.waitForNodePixel(
         TOKENS_FIXTURE.rectangle,
+        rectangleComposite(librarySwatch(ALIASED_COLOUR)),
+        { tolerance: PIXEL_TOLERANCE },
       );
 
-      const form = await openTokenForm(harness, 'color.base');
-      await addLightenModifier(harness, form, '0.3');
-      await saveTokenForm(harness, form);
+      await applyToken(harness, MODIFIED_COLOUR);
 
-      const modified = await harness.editor.canvas.nodePixel(
+      await waitForTokenBinding(harness, FILL_1_COLOR, MODIFIED_COLOUR);
+      await waitForPaint(harness, 'fill', 1, librarySwatch(MODIFIED_COLOUR));
+      const modified = await harness.editor.canvas.waitForNodePixel(
         TOKENS_FIXTURE.rectangle,
+        rectangleComposite(librarySwatch(MODIFIED_COLOUR)),
+        { tolerance: PIXEL_TOLERANCE },
       );
       expectDifferentPixel(
         modified,
         unmodified,
         'a lighten modifier must reach the canvas',
       );
-      // Deliberately NOT an exact expected colour: `lighten` shifts OKLCH
-      // lightness, and a spec that recomputed that arithmetic would only be
-      // testing its own copy of it. What the product promises is that the
-      // canvas shows the MODIFIED colour, and lighter is what lighter means.
+      // Deliberately not recomputed here: `lighten` shifts OKLCH lightness, and
+      // a spec that did that arithmetic would only be testing its own copy of
+      // it. What the product promises is that the canvas shows the MODIFIED
+      // colour, and lighter is what lighter means.
       expect(brightness(modified)).toBeGreaterThan(brightness(unmodified));
-      // The panel agrees: the bound fill no longer holds the authored colour.
-      expect(await readPaint(harness, 'fill', 1)).not.toBe('#3355aa');
+      // The panel agrees: the bound fill no longer holds the base colour.
+      expect(await readPaint(harness, 'fill', 1)).not.toBe(
+        librarySwatch(ALIASED_COLOUR),
+      );
     });
   });
 
   it('TOK-EDGE-009 — editing a Token value updates every property bound to it', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
-      await authorToken(harness, {
-        type: 'dimension',
-        path: 'size.small',
-        value: '40',
-      });
 
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      await applyToken(harness, 'size.small');
-      await waitForPropertyValue(harness, 'Width', '40');
+      await applyToken(harness, LENGTH);
+      await waitForPropertyValue(harness, 'Width', libraryNumberText(LENGTH));
 
       await selectNode(harness, [TOKENS_FIXTURE.shadowed]);
-      await applyToken(harness, 'size.small');
-      await waitForPropertyValue(harness, 'Width', '40');
+      await applyToken(harness, LENGTH);
+      await waitForPropertyValue(harness, 'Width', libraryNumberText(LENGTH));
 
-      // Edited with a node still selected — which is the whole point: nobody
-      // deselects before changing a Token, and the two surfaces name their
-      // fields the same.
-      const form = await openTokenForm(harness, 'size.small');
-      await (await form.property('Value')).setValue('80');
+      // The edit itself is the subject, so it runs through the real form — with
+      // a node still selected, which is the whole point: nobody deselects
+      // before changing a Token, and the two surfaces name their fields the
+      // same.
+      const edited = '80';
+      const form = await openTokenForm(harness, LENGTH);
+      await (await form.property('Value')).setValue(edited);
       await saveTokenForm(harness, form);
 
-      await waitForPropertyValue(harness, 'Width', '80');
-      expect(await readTokenBinding(harness, 'Width')).toBe('size.small');
+      await waitForPropertyValue(harness, 'Width', edited);
+      expect(await readTokenBinding(harness, 'Width')).toBe(LENGTH);
 
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      await waitForPropertyValue(harness, 'Width', '80');
-      expect(await readTokenBinding(harness, 'Width')).toBe('size.small');
+      await waitForPropertyValue(harness, 'Width', edited);
+      expect(await readTokenBinding(harness, 'Width')).toBe(LENGTH);
     });
   });
 
   it('TOK-EDGE-010 — switching Theme gives a different value on the same untouched binding', async () => {
     await runTokensCase(async (harness) => {
+      // The ONE case here that cannot start from the seeded library: a Theme
+      // decides WHICH Set a path resolves in, so the claim needs two Sets
+      // holding the SAME path — and the library's three deliberately share
+      // none, because a shadowed path would make every other case ambiguous.
+      // So this case founds its own two Sets and writes its own Tokens.
       await prepareTokensScenario(harness);
 
-      // Two Sets holding the SAME path with different colours. Which one a
-      // binding resolves against is the Theme's decision, not the binding's.
       await createTokenSet(harness, 'Brand A');
       await authorToken(harness, {
         type: 'color',
@@ -665,53 +604,50 @@ describe('editor tokens — edge cases', () => {
   it('TOK-EDGE-011 — renaming a used Token carries its bindings to the new name', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
-      await authorToken(harness, {
-        type: 'dimension',
-        path: 'size.small',
-        value: '40',
-      });
-
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      await applyToken(harness, 'size.small');
-      await waitForTokenBinding(harness, 'Width', 'size.small');
+      await applyToken(harness, LENGTH);
+      await waitForTokenBinding(harness, 'Width', LENGTH);
 
-      const form = await openTokenForm(harness, 'size.small');
-      await (await form.property('Name')).setValue('size.compact');
+      // Renaming is the subject, so it goes through the Token's own form.
+      const renamed = 'dimension.compact';
+      const form = await openTokenForm(harness, LENGTH);
+      await (await form.property('Name')).setValue(renamed);
       await saveTokenForm(harness, form);
 
       // The binding followed the name, and the value it was driving never moved
       // — tidying names is not an edit to the design.
-      await waitForTokenBinding(harness, 'Width', 'size.compact');
-      expect(await readPropertyValue(harness, 'Width')).toBe('40');
+      await waitForTokenBinding(harness, 'Width', renamed);
+      expect(await readPropertyValue(harness, 'Width')).toBe(
+        libraryNumberText(LENGTH),
+      );
     });
   });
 
   it('TOK-EDGE-012 — deleting a used Token leaves the binding visible rather than failing silently', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
-      await authorToken(harness, {
-        type: 'dimension',
-        path: 'size.small',
-        value: '40',
-      });
-
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      await applyToken(harness, 'size.small');
-      await waitForTokenBinding(harness, 'Width', 'size.small');
+      await applyToken(harness, SIZING);
+      await waitForTokenBinding(harness, 'Width', SIZING);
 
-      await deleteToken(harness, 'size.small');
+      // Deleting is the subject, so it goes through the chip's own menu and the
+      // confirmation the product asks for.
+      await deleteToken(harness, SIZING);
 
-      // The Token is gone from the panel…
+      // The Token is gone from the panel — a chip is named by the LEAF of its
+      // path, which is what disappears…
       await waitForAbsentByAccessibleName(
         harness.target,
         harness.automationProfile,
-        'small',
+        'card',
       );
       // …and the node still SAYS what it is asking for. A deleted Token becomes
       // a broken reference the designer can see and repair, not a property that
       // quietly kept a value nobody can trace.
-      expect(await readTokenBinding(harness, 'Width')).toBe('size.small');
-      expect(await readPropertyValue(harness, 'Width')).toBe('40');
+      expect(await readTokenBinding(harness, 'Width')).toBe(SIZING);
+      expect(await readPropertyValue(harness, 'Width')).toBe(
+        libraryNumberText(SIZING),
+      );
 
       // Nothing exploded: the editor still answers about another node.
       await selectNode(harness, [TOKENS_FIXTURE.shadowed]);
@@ -722,11 +658,6 @@ describe('editor tokens — edge cases', () => {
   it('TOK-EDGE-013 — a Token applies to a shape that has only just been drawn', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
-      await authorToken(harness, {
-        type: 'color',
-        path: 'color.brand',
-        value: '#FF00FF',
-      });
 
       // Drawn into the pocket the fixture leaves below `Text` — the one patch
       // of canvas that is both empty and clear of the editor's floating chrome,
@@ -757,19 +688,18 @@ describe('editor tokens — edge cases', () => {
 
       // Untouched: no property edited, no fill opened, nothing that would make
       // the fill acquire an identity before the Token needs one.
-      expect(await unboundColourProperties(harness)).toBe(1);
+      expect(await readTokenBinding(harness, FILL_1_COLOR)).toBe(UNBOUND);
 
-      await applyToken(harness, 'color.brand');
+      await applyToken(harness, BRAND_COLOUR);
 
-      await waitForPaint(harness, 'fill', 1, '#ff00ff');
-      expect(await unboundColourProperties(harness)).toBe(0);
+      await waitForTokenBinding(harness, FILL_1_COLOR, BRAND_COLOUR);
+      await waitForPaint(harness, 'fill', 1, librarySwatch(BRAND_COLOUR));
+      const painted = solidPixel(librarySwatch(BRAND_COLOUR));
       expectSamePixel(
-        await harness.editor.canvas.waitForNodePixel(
-          'Ellipse',
-          { r: 255, g: 0, b: 255, a: 255 },
-          { tolerance: PIXEL_TOLERANCE },
-        ),
-        { r: 255, g: 0, b: 255, a: 255 },
+        await harness.editor.canvas.waitForNodePixel('Ellipse', painted, {
+          tolerance: PIXEL_TOLERANCE,
+        }),
+        painted,
         'the freshly drawn shape must actually be repainted, not merely reported bound',
       );
     });
@@ -778,18 +708,10 @@ describe('editor tokens — edge cases', () => {
   it('TOK-EDGE-014 — a gradient fill is not a colour target, so the colour falls through to the next solid paint', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
-      await authorToken(harness, {
-        type: 'color',
-        path: 'color.brand',
-        value: '#FF00FF',
-      });
-      await authorToken(harness, {
-        type: 'color',
-        path: 'color.accent',
-        value: '#00AA55',
-      });
-
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
+
+      // Turning the fill into a gradient is the precondition this case is
+      // about, so it is performed rather than seeded.
       await makeFirstFillGradient(harness);
 
       // The rule this case holds, read off `collectAvailableTargets`: a fill
@@ -797,8 +719,8 @@ describe('editor tokens — edge cases', () => {
       // a colour Token is the first offer in collection order — fills, then
       // strokes, then shadow colours. With the first fill turned into a
       // gradient the first offer is the SECOND fill, not the stroke.
-      await applyToken(harness, 'color.brand');
-      await waitForPaint(harness, 'fill', 2, '#ff00ff');
+      await applyToken(harness, BRAND_COLOUR);
+      await waitForPaint(harness, 'fill', 2, librarySwatch(BRAND_COLOUR));
       expect(await readPaint(harness, 'stroke', 1)).toBe(
         SEEDED_RECTANGLE.stroke,
       );
@@ -808,8 +730,8 @@ describe('editor tokens — edge cases', () => {
       await harness.editor.appearance('fill').item(2).remove();
       await harness.editor.appearance('fill').waitForCount(1);
 
-      await applyToken(harness, 'color.accent');
-      await waitForPaint(harness, 'stroke', 1, '#00aa55');
+      await applyToken(harness, ACCENT_COLOUR);
+      await waitForPaint(harness, 'stroke', 1, librarySwatch(ACCENT_COLOUR));
     });
   });
 });
