@@ -1,14 +1,14 @@
 import { deepFreeze } from '@repo/shared';
-import { ThemeStore } from './ThemeStore';
+import { TokenThemeStore } from './TokenThemeStore';
 import type { TokenStore } from './TokenStore';
 import type {
   MaterializedToken,
   TokenSetStatus,
   Token,
-  ThemeGroup,
+  TokenThemeGroup,
   TokenId,
   TokenImportPlan,
-  Theme,
+  TokenTheme,
   TokenSet,
 } from './types';
 import {
@@ -64,14 +64,14 @@ export interface PersistedTokenSet {
   readonly name: string;
 }
 
-export interface PersistedTheme {
+export interface PersistedTokenTheme {
   readonly id: string;
   readonly name: string;
   readonly themeGroupId: string;
   readonly tokenSetStatuses: Readonly<Record<string, TokenSetStatus>>;
 }
 
-export interface PersistedThemeGroup {
+export interface PersistedTokenThemeGroup {
   readonly id: string;
   readonly name: string;
   readonly themeIds: readonly string[];
@@ -82,8 +82,8 @@ export interface SerializedTokenStoreV1 {
   readonly schemaVersion: 1;
   readonly tokens: Readonly<Record<string, PersistedToken>>;
   readonly tokenSets: Readonly<Record<string, PersistedTokenSet>>;
-  readonly themes: Readonly<Record<string, PersistedTheme>>;
-  readonly themeGroups: Readonly<Record<string, PersistedThemeGroup>>;
+  readonly themes: Readonly<Record<string, PersistedTokenTheme>>;
+  readonly themeGroups: Readonly<Record<string, PersistedTokenThemeGroup>>;
   readonly activeThemes: Readonly<Record<string, string>>;
   readonly tokenSetOrder: readonly string[];
   readonly tokenSetStatuses: Readonly<Record<string, TokenSetStatus>>;
@@ -126,18 +126,18 @@ function statusRecord(
   return Object.fromEntries([...entries].sort(([left], [right]) => compareStrings(left, right)));
 }
 
-function persistedTheme(theme: Theme): PersistedTheme {
+function persistedTokenTheme(tokenTheme: TokenTheme): PersistedTokenTheme {
   return {
-    id: theme.id,
-    name: theme.name,
-    themeGroupId: theme.groupId,
+    id: tokenTheme.id,
+    name: tokenTheme.name,
+    themeGroupId: tokenTheme.groupId,
     tokenSetStatuses: statusRecord(
-      theme.sets.map(({ setId, status }) => [setId, status] as const),
+      tokenTheme.sets.map(({ setId, status }) => [setId, status] as const),
     ),
   };
 }
 
-function persistedThemeGroup(group: ThemeGroup): PersistedThemeGroup {
+function persistedTokenThemeGroup(group: TokenThemeGroup): PersistedTokenThemeGroup {
   return {
     id: group.id,
     name: group.name,
@@ -171,18 +171,18 @@ export function serializeTokenStore(store: TokenStore): SerializedTokenStoreV1 {
     }
   }
 
-  const themeStore = new ThemeStore(store);
-  const themes: Record<string, PersistedTheme> = Object.create(null);
-  for (const [themeId, theme] of [...themeStore.getThemes()].sort(([left], [right]) =>
+  const tokenThemeStore = new TokenThemeStore(store);
+  const themes: Record<string, PersistedTokenTheme> = Object.create(null);
+  for (const [themeId, tokenTheme] of [...tokenThemeStore.getTokenThemes()].sort(([left], [right]) =>
     compareStrings(left, right),
   )) {
-    themes[themeId] = persistedTheme(theme);
+    themes[themeId] = persistedTokenTheme(tokenTheme);
   }
-  const themeGroups: Record<string, PersistedThemeGroup> = Object.create(null);
-  for (const [groupId, group] of [...themeStore.getGroups()].sort(([left], [right]) =>
+  const themeGroups: Record<string, PersistedTokenThemeGroup> = Object.create(null);
+  for (const [groupId, group] of [...tokenThemeStore.getGroups()].sort(([left], [right]) =>
     compareStrings(left, right),
   )) {
-    themeGroups[groupId] = persistedThemeGroup(group);
+    themeGroups[groupId] = persistedTokenThemeGroup(group);
   }
 
   const baseFontSize = store.getBaseFontSize();
@@ -194,7 +194,7 @@ export function serializeTokenStore(store: TokenStore): SerializedTokenStoreV1 {
     themes,
     themeGroups,
     activeThemes: Object.fromEntries(
-      [...themeStore.getActiveThemes()].sort(([left], [right]) => compareStrings(left, right)),
+      [...tokenThemeStore.getActiveTokenThemes()].sort(([left], [right]) => compareStrings(left, right)),
     ),
     tokenSetOrder: [...store.getSetOrder()],
     tokenSetStatuses: statusRecord(
@@ -361,7 +361,7 @@ function parseTokenStore(
 
   const tokenRecords = readRecord(input.tokens, ['tokens'], diagnostics) ?? {};
   const tokenSetRecords = readRecord(input.tokenSets, ['tokenSets'], diagnostics) ?? {};
-  const themeRecords = readRecord(input.themes, ['themes'], diagnostics) ?? {};
+  const tokenThemeRecords = readRecord(input.themes, ['themes'], diagnostics) ?? {};
   const groupRecords = readRecord(input.themeGroups, ['themeGroups'], diagnostics) ?? {};
   const activeRecords = readRecord(input.activeThemes, ['activeThemes'], diagnostics) ?? {};
   const statusRecords = readRecord(input.tokenSetStatuses, ['tokenSetStatuses'], diagnostics) ?? {};
@@ -514,8 +514,8 @@ function parseTokenStore(
     }
   }
 
-  const groups = new Map<string, ThemeGroup>();
-  const themeOwner = new Map<string, string>();
+  const groups = new Map<string, TokenThemeGroup>();
+  const tokenThemeOwner = new Map<string, string>();
   for (const [recordId, rawGroup] of Object.entries(groupRecords)) {
     const path = ['themeGroups', recordId] as const;
     const group = readRecord(rawGroup, path, diagnostics);
@@ -535,7 +535,7 @@ function parseTokenStore(
     group.themeIds.forEach((candidate, index) => {
       const themeId = readIdentity(candidate, [...path, 'themeIds', index], diagnostics);
       if (!themeId) return;
-      if (local.has(themeId) || themeOwner.has(themeId)) {
+      if (local.has(themeId) || tokenThemeOwner.has(themeId)) {
         diagnostic(
           diagnostics,
           'duplicate-ownership',
@@ -544,41 +544,41 @@ function parseTokenStore(
         );
       }
       local.add(themeId);
-      themeOwner.set(themeId, id ?? recordId);
+      tokenThemeOwner.set(themeId, id ?? recordId);
       themeIds.push(themeId);
     });
     if (!id || !name) continue;
-    if (mode === 'append' && store.getThemeGroups().has(id)) {
+    if (mode === 'append' && store.getTokenThemeGroups().has(id)) {
       diagnostic(diagnostics, 'collision', path, `Theme Group '${id}' already exists`);
     }
     groups.set(id, { id, name, themeIds: themeIds });
   }
 
-  const themes = new Map<string, Theme>();
-  for (const [recordId, rawTheme] of Object.entries(themeRecords)) {
+  const themes = new Map<string, TokenTheme>();
+  for (const [recordId, rawTokenTheme] of Object.entries(tokenThemeRecords)) {
     const path = ['themes', recordId] as const;
-    const theme = readRecord(rawTheme, path, diagnostics);
-    if (!theme) continue;
+    const tokenTheme = readRecord(rawTokenTheme, path, diagnostics);
+    if (!tokenTheme) continue;
     exactKeys(
-      theme,
+      tokenTheme,
       new Set(['id', 'name', 'themeGroupId', 'tokenSetStatuses']),
       new Set(['id', 'name', 'themeGroupId', 'tokenSetStatuses']),
       path,
       diagnostics,
     );
-    const id = readIdentity(theme.id, [...path, 'id'], diagnostics);
-    const name = readName(theme.name, false, [...path, 'name'], diagnostics);
-    const groupId = readIdentity(theme.themeGroupId, [...path, 'themeGroupId'], diagnostics);
+    const id = readIdentity(tokenTheme.id, [...path, 'id'], diagnostics);
+    const name = readName(tokenTheme.name, false, [...path, 'name'], diagnostics);
+    const groupId = readIdentity(tokenTheme.themeGroupId, [...path, 'themeGroupId'], diagnostics);
     if (id !== null && id !== recordId) {
       diagnostic(diagnostics, 'invalid-id', [...path, 'id'], 'Theme id must match its record key');
     }
     if (groupId && !groups.has(groupId)) {
       diagnostic(diagnostics, 'dangling-relation', [...path, 'themeGroupId'], `Unknown Theme Group '${groupId}'`);
     }
-    if (id && themeOwner.get(id) !== groupId) {
+    if (id && tokenThemeOwner.get(id) !== groupId) {
       diagnostic(diagnostics, 'duplicate-ownership', path, `Theme '${id}' ownership does not match its Group`);
     }
-    const configs = readRecord(theme.tokenSetStatuses, [...path, 'tokenSetStatuses'], diagnostics);
+    const configs = readRecord(tokenTheme.tokenSetStatuses, [...path, 'tokenSetStatuses'], diagnostics);
     const selectedSets: Array<{ setId: string; status: TokenSetStatus }> = [];
     if (configs) {
       for (const [setId, rawStatus] of Object.entries(configs)) {
@@ -594,26 +594,26 @@ function parseTokenStore(
         if (status) selectedSets.push({ setId, status });
       }
     }
-    if (!themeOwner.has(recordId)) {
+    if (!tokenThemeOwner.has(recordId)) {
       diagnostic(diagnostics, 'dangling-relation', path, `Theme '${recordId}' is orphaned`);
     }
     if (!id || !name || !groupId) continue;
-    if (mode === 'append' && store.getThemes().has(id)) {
+    if (mode === 'append' && store.getTokenThemes().has(id)) {
       diagnostic(diagnostics, 'collision', path, `Theme '${id}' already exists`);
     }
     themes.set(id, { id, name, groupId, sets: selectedSets });
   }
-  for (const [themeId] of themeOwner) {
+  for (const [themeId] of tokenThemeOwner) {
     if (!themes.has(themeId)) {
       diagnostic(diagnostics, 'dangling-relation', ['themeGroups'], `Theme '${themeId}' does not exist`);
     }
   }
 
   const activeThemes = new Map<string, string>(
-    mode === 'append' ? store.getActiveThemes() : [],
+    mode === 'append' ? store.getActiveTokenThemes() : [],
   );
-  for (const [groupId, rawThemeId] of Object.entries(activeRecords)) {
-    const themeId = readIdentity(rawThemeId, ['activeThemes', groupId], diagnostics);
+  for (const [groupId, rawTokenThemeId] of Object.entries(activeRecords)) {
+    const themeId = readIdentity(rawTokenThemeId, ['activeThemes', groupId], diagnostics);
     const group = groups.get(groupId);
     if (!group) {
       diagnostic(diagnostics, 'dangling-relation', ['activeThemes', groupId], `Unknown Theme Group '${groupId}'`);

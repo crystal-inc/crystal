@@ -9,14 +9,14 @@ import type {
   SetTokenInput,
   RemoveTokenInput,
   RenameTokenInput,
-  CreateThemeGroupInput,
-  AddThemeInput,
-  SetActiveThemeInput,
+  CreateTokenThemeGroupInput,
+  AddTokenThemeInput,
+  SetActiveTokenThemeInput,
 } from '@repo/workspace/operations';
 import type {
   TokenStore,
-  ThemeGroupRecordCreateResult,
-  ThemeRecordCreateResult,
+  TokenThemeGroupRecordCreateResult,
+  TokenThemeRecordCreateResult,
   TokenRemoveResult,
   TokenRenameResult,
   TokenSetCreateResult,
@@ -186,8 +186,8 @@ type TokenMutationResult =
   | TokenSetCreateResult
   | TokenWriteResult
   | TokenRenameResult
-  | ThemeGroupRecordCreateResult
-  | ThemeRecordCreateResult;
+  | TokenThemeGroupRecordCreateResult
+  | TokenThemeRecordCreateResult;
 
 type TokenMutationFailure = Extract<TokenMutationResult, { readonly ok: false }>;
 type TokenLookupFailure = Exclude<TokenRemoveResult, { readonly kind: 'Found' }>;
@@ -237,14 +237,14 @@ function assertNever(value: never): never {
   throw new Error(`Unhandled token failure: ${JSON.stringify(value)}`);
 }
 
-// ── createThemeGroup ───────────────────────────────────────────────
+// ── createTokenThemeGroup ───────────────────────────────────────────────
 
 async function _createThemeGroup(
   store: TokenStore,
-  input: CreateThemeGroupInput,
+  input: CreateTokenThemeGroupInput,
 ): Promise<TokenAuthoringResult> {
   try {
-    const result = store.addThemeGroup(input.themeGroup);
+    const result = store.addTokenThemeGroup(input.themeGroup);
     if (!result.ok) return mutationFailure('create-collection-failed', result);
     return { ok: true };
   } catch (e) {
@@ -253,7 +253,7 @@ async function _createThemeGroup(
 }
 
 /** Adds a token collection to the store. */
-export async function createThemeGroup(input: CreateThemeGroupInput): Promise<TokenAuthoringResult> {
+export async function createTokenThemeGroup(input: CreateTokenThemeGroupInput): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
@@ -263,14 +263,14 @@ export async function createThemeGroup(input: CreateThemeGroupInput): Promise<To
   );
 }
 
-// ── addTheme ────────────────────────────────────────────────────────
+// ── addTokenTheme ────────────────────────────────────────────────────────
 
 async function _addTheme(
   store: TokenStore,
-  input: AddThemeInput,
+  input: AddTokenThemeInput,
 ): Promise<TokenAuthoringResult> {
   try {
-    const result = store.addTheme(input.theme);
+    const result = store.addTokenTheme(input.theme);
     if (!result.ok) return mutationFailure('add-mode-failed', result);
     return { ok: true };
   } catch (e) {
@@ -279,7 +279,7 @@ async function _addTheme(
 }
 
 /** Adds a token mode to the store. */
-export async function addTheme(input: AddThemeInput): Promise<TokenAuthoringResult> {
+export async function addTokenTheme(input: AddTokenThemeInput): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
@@ -289,14 +289,14 @@ export async function addTheme(input: AddThemeInput): Promise<TokenAuthoringResu
   );
 }
 
-// ── setActiveTheme ──────────────────────────────────────────────────
+// ── setActiveTokenTheme ──────────────────────────────────────────────────
 
 async function _setActiveTheme(
   store: TokenStore,
-  input: SetActiveThemeInput,
+  input: SetActiveTokenThemeInput,
 ): Promise<TokenAuthoringResult> {
   try {
-    store.setActiveTheme(input.themeGroupId, input.themeId);
+    store.setActiveTokenTheme(input.themeGroupId, input.themeId);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: { code: 'set-active-mode-failed', message: e instanceof Error ? e.message : String(e) } };
@@ -304,7 +304,7 @@ async function _setActiveTheme(
 }
 
 /** Sets the active mode for a collection (shared theme context). */
-export async function setActiveTheme(input: SetActiveThemeInput): Promise<TokenAuthoringResult> {
+export async function setActiveTokenTheme(input: SetActiveTokenThemeInput): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };

@@ -214,7 +214,7 @@ export function validateImmutableContext(
     }
   }
   for (const mode of resources.themes) {
-    const actual = store.getTheme(mode.id);
+    const actual = store.getTokenTheme(mode.id);
     if (
       !actual ||
       hashNativeSceneResourceEntry('theme', omitUndefined({
@@ -236,7 +236,7 @@ export function validateImmutableContext(
     }
   }
   for (const collection of resources.themeGroups) {
-    const actual = store.getThemeGroup(collection.id);
+    const actual = store.getTokenThemeGroup(collection.id);
     if (
       !actual ||
       hashNativeSceneResourceEntry(
@@ -257,7 +257,7 @@ export function validateImmutableContext(
   }
   for (const active of resources.activeThemes) {
     if (
-      store.getActiveThemes().get(active.themeGroupId) !== active.themeId
+      store.getActiveTokenThemes().get(active.themeGroupId) !== active.themeId
     ) {
       throw new CandidateSemanticError(
         'frozen-definition',

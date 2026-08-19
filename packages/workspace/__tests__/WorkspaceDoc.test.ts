@@ -71,14 +71,14 @@ describe('WorkspaceDoc', () => {
         type: 'color',
         value: { type: 'color', source: '#336699ff' },
       });
-      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.tokenThemeStore.createTokenTheme({
         id: 'dark',
         name: 'Dark',
         groupId: 'scheme',
         sets: [{ setId: 'brand', status: 'reference-only' }],
       });
-      doc.themeStore.selectTheme('scheme', 'dark');
+      doc.tokenThemeStore.selectTokenTheme('scheme', 'dark');
 
       expect([...doc.ydoc.share.keys()]).toEqual(
         expect.arrayContaining([
@@ -104,20 +104,20 @@ describe('WorkspaceDoc', () => {
       expect(tokenSet.has('variables')).toBe(false);
       expect(token.has('scopes')).toBe(false);
 
-      const theme = doc.ydoc.getMap<Y.Map<unknown>>('themes').get('dark')!;
-      expect(theme.get('themeGroupId')).toBe('scheme');
-      expect(theme.get('tokenSetStatuses')).toEqual([
+      const tokenTheme = doc.ydoc.getMap<Y.Map<unknown>>('themes').get('dark')!;
+      expect(tokenTheme.get('themeGroupId')).toBe('scheme');
+      expect(tokenTheme.get('tokenSetStatuses')).toEqual([
         { tokenSetId: 'brand', status: 'reference-only' },
       ]);
-      expect(theme.has('group')).toBe(false);
-      expect(theme.has('themeGroupName')).toBe(false);
-      expect(theme.has('selectedSets')).toBe(false);
+      expect(tokenTheme.has('group')).toBe(false);
+      expect(tokenTheme.has('themeGroupName')).toBe(false);
+      expect(tokenTheme.has('selectedSets')).toBe(false);
 
-      const themeGroup = doc.ydoc
+      const tokenThemeGroup = doc.ydoc
         .getMap<Y.Map<unknown>>('themeGroups')
         .get('scheme')!;
-      expect(themeGroup.get('themeIds')).toEqual(['dark']);
-      expect(themeGroup.has('modeIds')).toBe(false);
+      expect(tokenThemeGroup.get('themeIds')).toEqual(['dark']);
+      expect(tokenThemeGroup.has('modeIds')).toBe(false);
       expect(doc.ydoc.getMap<string>('activeThemes').get('scheme')).toBe('dark');
     } finally {
       await doc.destroy();

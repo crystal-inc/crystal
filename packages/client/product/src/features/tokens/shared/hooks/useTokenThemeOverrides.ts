@@ -1,16 +1,16 @@
 import { useCallback, useMemo } from 'react';
 import { useSceneNode } from '@/features/editor/core/stores/scene';
-import { useThemeGroups, useThemes } from '@/features/editor/core/tokens';
-import type { Theme, ThemeGroup } from '@repo/engine/tokens';
-import { setNodeThemeOverride } from '@repo/workspace';
+import { useTokenThemeGroups, useTokenThemes } from '@/features/editor/core/tokens';
+import type { TokenTheme, TokenThemeGroup } from '@repo/engine/tokens';
+import { setNodeTokenThemeOverride } from '@repo/workspace';
 import { useScenePageId } from '@/features/editor/core/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
-interface ThemeOverridesResult {
+interface TokenThemeOverridesResult {
   overrides: Record<string, string>;
-  themeGroups: ReadonlyMap<string, ThemeGroup>;
-  themes: ReadonlyMap<string, Theme>;
+  themeGroups: ReadonlyMap<string, TokenThemeGroup>;
+  themes: ReadonlyMap<string, TokenTheme>;
   setOverride: (groupId: string, themeId: string | null) => void;
 }
 
@@ -19,12 +19,12 @@ interface ThemeOverridesResult {
  * available themeGroups/themes and a setter.
  * Subscribes per-node via `useSceneNode` for surgical re-renders.
  */
-export function useThemeOverrides(nodeId: string): ThemeOverridesResult {
+export function useTokenThemeOverrides(nodeId: string): TokenThemeOverridesResult {
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
   const node = useSceneNode(nodeId);
-  const themeGroups = useThemeGroups();
-  const themes = useThemes();
+  const themeGroups = useTokenThemeGroups();
+  const themes = useTokenThemes();
 
   const overrides = useMemo(
     () => node?.components.themeOverrides?.overrides ?? {},
@@ -34,7 +34,7 @@ export function useThemeOverrides(nodeId: string): ThemeOverridesResult {
   const setOverride = useCallback((groupId: string, themeId: string | null) => {
     if (!pageId) return;
     void runWorkspaceAction(doc, 'Set node theme', (mutation) => {
-      const result = setNodeThemeOverride(doc, mutation, {
+      const result = setNodeTokenThemeOverride(doc, mutation, {
         pageId,
         sceneTarget: { kind: 'node', nodeId },
         groupId,

@@ -17,7 +17,7 @@ export type {
   RemoteAwarenessEvent,
   SceneSnapshot,
   TokenView,
-  ThemeView,
+  TokenThemeView,
   PageMeta,
   WorkspaceMeta,
   WorkspaceControls,

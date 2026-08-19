@@ -1,95 +1,95 @@
 import type {
-  Theme,
-  ThemeGroup,
-  ThemeGroupId,
-  ThemeId,
-  ThemeDeleteResult,
-  ThemeMutationResult,
-  ThemeStoreFailure,
+  TokenTheme,
+  TokenThemeGroup,
+  TokenThemeGroupId,
+  TokenThemeId,
+  TokenThemeDeleteResult,
+  TokenThemeMutationResult,
+  TokenThemeStoreFailure,
 } from '@repo/engine/tokens';
 import type { SceneTarget } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../../mutations';
 import { propagateAllValueSources } from '../values/propagateValueSources';
 
-export interface NodeThemeOverrideInput {
+export interface NodeTokenThemeOverrideInput {
   readonly pageId: string;
   readonly sceneTarget: SceneTarget;
-  readonly groupId: ThemeGroupId;
-  readonly themeId: ThemeId | null;
+  readonly groupId: TokenThemeGroupId;
+  readonly themeId: TokenThemeId | null;
 }
 
-export type NodeThemeOverrideFailure = ThemeStoreFailure | {
+export type NodeTokenThemeOverrideFailure = TokenThemeStoreFailure | {
   readonly ok: false;
   readonly reason: 'MissingPage' | 'MissingNode' | 'Locked' | 'DanglingThemeOverride';
   readonly ids?: readonly string[];
 };
 
-export type NodeThemeOverrideResult =
+export type NodeTokenThemeOverrideResult =
   | { readonly ok: true }
-  | NodeThemeOverrideFailure;
+  | NodeTokenThemeOverrideFailure;
 
-export function createThemeGroup(
+export function createTokenThemeGroup(
   mutation: WorkspaceMutationContext,
-  group: Omit<ThemeGroup, 'themeIds'>,
+  group: Omit<TokenThemeGroup, 'themeIds'>,
 ) {
   return mutation.themes().createGroup(group);
 }
 
-export function renameThemeGroup(
+export function renameTokenThemeGroup(
   mutation: WorkspaceMutationContext,
-  groupId: ThemeGroupId,
+  groupId: TokenThemeGroupId,
   name: string,
-): ThemeMutationResult {
+): TokenThemeMutationResult {
   return mutation.themes().renameGroup(groupId, name);
 }
 
-export function createTheme(
+export function createTokenTheme(
   mutation: WorkspaceMutationContext,
-  theme: Theme,
+  tokenTheme: TokenTheme,
 ) {
-  return mutation.themes().createTheme(theme);
+  return mutation.themes().createTokenTheme(tokenTheme);
 }
 
-export function editTheme(
+export function editTokenTheme(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
-  themeId: ThemeId,
-  partial: Partial<Pick<Theme, 'name' | 'sets'>>,
-): ThemeMutationResult {
-  const result = mutation.themes().editTheme(themeId, partial);
+  themeId: TokenThemeId,
+  partial: Partial<Pick<TokenTheme, 'name' | 'sets'>>,
+): TokenThemeMutationResult {
+  const result = mutation.themes().editTokenTheme(themeId, partial);
   if (result.ok && partial.sets !== undefined) {
     propagateAllValueSources(doc, mutation);
   }
   return result;
 }
 
-export function selectTheme(
+export function selectTokenTheme(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
-  groupId: ThemeGroupId,
-  themeId: ThemeId,
-): ThemeMutationResult {
-  const result = mutation.themes().selectTheme(groupId, themeId);
+  groupId: TokenThemeGroupId,
+  themeId: TokenThemeId,
+): TokenThemeMutationResult {
+  const result = mutation.themes().selectTokenTheme(groupId, themeId);
   if (result.ok) propagateAllValueSources(doc, mutation);
   return result;
 }
 
-export function unselectTheme(
+export function unselectTokenTheme(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
-  groupId: ThemeGroupId,
-): ThemeMutationResult {
-  const result = mutation.themes().unselectTheme(groupId);
+  groupId: TokenThemeGroupId,
+): TokenThemeMutationResult {
+  const result = mutation.themes().unselectTokenTheme(groupId);
   if (result.ok) propagateAllValueSources(doc, mutation);
   return result;
 }
 
-export function setNodeThemeOverride(
+export function setNodeTokenThemeOverride(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
-  input: NodeThemeOverrideInput,
-): NodeThemeOverrideResult {
+  input: NodeTokenThemeOverrideInput,
+): NodeTokenThemeOverrideResult {
   if (!doc.getPage(input.pageId)) return nodeFailure('MissingPage', [input.pageId]);
   const graph = mutation.scene(input.pageId);
   const nodeId =
@@ -102,19 +102,19 @@ export function setNodeThemeOverride(
 
   const themes = mutation.themes();
   const group = themes.getGroup(input.groupId);
-  if (!group) return themeFailure('MissingThemeGroup', [input.groupId]);
+  if (!group) return tokenThemeFailure('MissingThemeGroup', [input.groupId]);
   if (input.themeId !== null) {
-    const theme = themes.getTheme(input.themeId);
-    if (!theme) return themeFailure('MissingTheme', [input.themeId]);
-    if (theme.groupId !== input.groupId) {
-      return themeFailure('ThemeGroupMismatch', [input.groupId, input.themeId]);
+    const tokenTheme = themes.getTokenTheme(input.themeId);
+    if (!tokenTheme) return tokenThemeFailure('MissingTheme', [input.themeId]);
+    if (tokenTheme.groupId !== input.groupId) {
+      return tokenThemeFailure('ThemeGroupMismatch', [input.groupId, input.themeId]);
     }
   }
 
   const current = node.components.themeOverrides?.overrides ?? {};
   for (const [groupId, themeId] of Object.entries(current)) {
-    const theme = themes.getTheme(themeId);
-    if (!themes.getGroup(groupId) || !theme || theme.groupId !== groupId) {
+    const tokenTheme = themes.getTokenTheme(themeId);
+    if (!themes.getGroup(groupId) || !tokenTheme || tokenTheme.groupId !== groupId) {
       return nodeFailure('DanglingThemeOverride', [groupId, themeId]);
     }
   }
@@ -131,17 +131,17 @@ export function setNodeThemeOverride(
   return { ok: true };
 }
 
-export function deleteTheme(
+export function deleteTokenTheme(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
-  themeId: ThemeId,
-): ThemeDeleteResult {
-  if (!mutation.themes().getTheme(themeId)) {
-    return themeFailure('MissingTheme', [themeId]);
+  themeId: TokenThemeId,
+): TokenThemeDeleteResult {
+  if (!mutation.themes().getTokenTheme(themeId)) {
+    return tokenThemeFailure('MissingTheme', [themeId]);
   }
-  const result = mutation.themes().deleteTheme(themeId);
+  const result = mutation.themes().deleteTokenTheme(themeId);
   if (result.ok) {
-    // Deleting the last Theme takes its Group too, and a node's override is
+    // Deleting the last Token Theme takes its Group too, and a node's override is
     // keyed by GROUP — so an override naming that Group has to go in the same
     // action, or it survives pointing at nothing.
     const removedGroupId = result.removedGroupId;
@@ -156,13 +156,13 @@ export function deleteTheme(
   return result;
 }
 
-export function deleteThemeGroup(
+export function deleteTokenThemeGroup(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
-  groupId: ThemeGroupId,
-): ThemeMutationResult {
+  groupId: TokenThemeGroupId,
+): TokenThemeMutationResult {
   if (!mutation.themes().getGroup(groupId)) {
-    return themeFailure('MissingThemeGroup', [groupId]);
+    return tokenThemeFailure('MissingThemeGroup', [groupId]);
   }
   const result = mutation.themes().deleteGroup(groupId);
   if (result.ok) {
@@ -197,16 +197,16 @@ function removeNodeOverrides(
   }
 }
 
-function themeFailure(
-  reason: ThemeStoreFailure['reason'],
+function tokenThemeFailure(
+  reason: TokenThemeStoreFailure['reason'],
   ids: readonly string[],
-): ThemeStoreFailure {
+): TokenThemeStoreFailure {
   return { ok: false, reason, ids };
 }
 
 function nodeFailure(
-  reason: NodeThemeOverrideFailure['reason'],
+  reason: NodeTokenThemeOverrideFailure['reason'],
   ids: readonly string[],
-): NodeThemeOverrideFailure {
+): NodeTokenThemeOverrideFailure {
   return { ok: false, reason, ids };
 }

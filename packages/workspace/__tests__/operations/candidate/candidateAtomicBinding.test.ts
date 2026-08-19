@@ -13,9 +13,9 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
     ['enabled', 'disabled', true],
   ] as const)(
     'projects candidate Theme status %s over existing manual status %s',
-    async (themeStatus, manualStatus, accepted) => {
+    async (tokenThemeStatus, manualStatus, accepted) => {
       const workspace = await WorkspaceTesting.open({
-        workspaceId: `candidate-existing-${themeStatus}`,
+        workspaceId: `candidate-existing-${tokenThemeStatus}`,
       });
       try {
         const page = workspace.getPages()[0]!;
@@ -43,7 +43,7 @@ describe('applyCandidateOperations — canonical atomic Property sources', () =>
             { kind: 'createThemeGroup', themeGroup: { id: 'group', name: 'Group' } },
             { kind: 'addTheme', themeGroupId: 'group', theme: {
               id: 'theme', name: 'Theme', groupId: 'group',
-              sets: [{ setId: 'existing', status: themeStatus }],
+              sets: [{ setId: 'existing', status: tokenThemeStatus }],
             } },
             { kind: 'setActiveTheme', themeGroupId: 'group', themeId: 'theme' },
             { kind: 'applyToken', nodeId: 'copy', binding: {

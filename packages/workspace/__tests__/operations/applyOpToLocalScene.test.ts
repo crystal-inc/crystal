@@ -1728,7 +1728,7 @@ describe('applyOpToLocalScene', () => {
         input: { setId: 's', oldPath: 'a', newPath: 'b' },
       },
       { kind: 'createThemeGroup', input: { collection: {} } },
-      { kind: 'addTheme', input: { theme: {} } },
+      { kind: 'addTheme', input: { tokenTheme: {} } },
       {
         kind: 'setActiveTheme',
         input: { themeGroupId: 'c', themeId: 'm' },

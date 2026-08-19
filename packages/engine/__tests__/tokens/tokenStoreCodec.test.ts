@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createStandaloneTokenStore } from '@repo/engine/testing';
-import { ThemeStore, applyPreparedTokenStoreImport, CRYSTAL_TOKEN_EXTENSION_KEY, prepareStandardTokenStoreImport, prepareTokenStoreImport, serializeTokenStore, serializeTokenStoreToStandard, type StandardTokenEntry, type StandardTokenTree } from '@repo/engine/tokens';
+import { TokenThemeStore, applyPreparedTokenStoreImport, CRYSTAL_TOKEN_EXTENSION_KEY, prepareStandardTokenStoreImport, prepareTokenStoreImport, serializeTokenStore, serializeTokenStoreToStandard, type StandardTokenEntry, type StandardTokenTree } from '@repo/engine/tokens';
 import type { TokenId } from '../../src/tokens/types';
 
 function isStandardEntry(
@@ -144,9 +144,9 @@ describe('canonical TokenStore persistence', () => {
         ],
       },
     });
-    const themes = new ThemeStore(source);
+    const themes = new TokenThemeStore(source);
     themes.createGroup({ id: 'scheme', name: 'Scheme' });
-    themes.createTheme({
+    themes.createTokenTheme({
       id: 'dark',
       name: 'Dark',
       groupId: 'scheme',
@@ -155,7 +155,7 @@ describe('canonical TokenStore persistence', () => {
         { setId: 'brand', status: 'enabled' },
       ],
     });
-    themes.selectTheme('scheme', 'dark');
+    themes.selectTokenTheme('scheme', 'dark');
 
     const serialized = serializeTokenStore(source);
     const restored = createStandaloneTokenStore();

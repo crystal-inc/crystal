@@ -46,9 +46,9 @@ export type {
   SetTokenInput,
   RemoveTokenInput,
   RenameTokenInput,
-  CreateThemeGroupInput,
-  AddThemeInput,
-  SetActiveThemeInput,
+  CreateTokenThemeGroupInput,
+  AddTokenThemeInput,
+  SetActiveTokenThemeInput,
 } from './types';
 export {
   applyOpToLocalScene,

@@ -29,7 +29,7 @@ import type {
   TextComponent,
   ValueSource,
   ValueSourcesComponent,
-  ThemeOverridesComponent,
+  TokenThemeOverridesComponent,
 } from '../nodes/types';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type { LayoutChildConfig, LayoutConfig } from '../layout/types';
@@ -77,7 +77,7 @@ import {
   INSTANCE_VARIANT_ID,
   INSTANCE_COMPONENT_SET_ID,
   INSTANCE_OVERRIDES_PROPERTIES,
-  THEME_OVERRIDES,
+  TOKEN_THEME_OVERRIDES,
   PATH,
   POINTS,
   RADIAL_SHAPE_INNER_RATIO,
@@ -622,8 +622,8 @@ function readValueSources(
 
 function readModeOverrides(
   yNode: Y.Map<unknown>,
-): ThemeOverridesComponent | undefined {
-  const yMap = yNode.get(THEME_OVERRIDES) as Y.Map<string> | undefined;
+): TokenThemeOverridesComponent | undefined {
+  const yMap = yNode.get(TOKEN_THEME_OVERRIDES) as Y.Map<string> | undefined;
   if (!yMap || yMap.size === 0) return undefined;
   const overrides: Record<string, string> = {};
   yMap.forEach((value, key) => {

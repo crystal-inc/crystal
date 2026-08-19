@@ -6,7 +6,7 @@ export interface NodeAwareResolutionOptions {
   readonly excludePreviewOwner?: TokenPreviewOwner;
 }
 
-/** One node-aware Theme snapshot shared by initial apply and propagation. */
+/** One node-aware Token Theme snapshot shared by initial apply and propagation. */
 export function getNodeAwareResolutionSnapshot(
   doc: WorkspaceDoc,
   pageId: string,
@@ -16,7 +16,7 @@ export function getNodeAwareResolutionSnapshot(
   const graph = doc.getPage(pageId)?.sceneGraph;
   const ownerId =
     sceneTarget.kind === 'node' ? sceneTarget.nodeId : sceneTarget.instanceId;
-  const overrides = graph ? collectNearestThemeOverrides(graph, ownerId) : null;
+  const overrides = graph ? collectNearestTokenThemeOverrides(graph, ownerId) : null;
   return doc.tokenStore.getResolutionSnapshot({
     ...options,
     ...(overrides ? { themeOverrides: overrides } : {}),
@@ -37,18 +37,18 @@ export function toPropertySourceTokenSnapshot(
   };
 }
 
-/** Nearest node wins independently for every Theme Group. */
-export function collectNearestThemeOverrides(
+/** Nearest node wins independently for every Token Theme Group. */
+export function collectNearestTokenThemeOverrides(
   graph: SceneGraphLike,
   nodeId: string,
 ): Readonly<Record<string, string>> | null {
-  return collectNearestThemeOverridesFromNodeLookup(
+  return collectNearestTokenThemeOverridesFromNodeLookup(
     (candidateId) => graph.getNode(candidateId),
     nodeId,
   );
 }
 
-export function collectNearestThemeOverridesFromNodeLookup(
+export function collectNearestTokenThemeOverridesFromNodeLookup(
   getNode: (nodeId: string) => ReturnType<SceneGraphLike['getNode']>,
   nodeId: string,
 ): Readonly<Record<string, string>> | null {

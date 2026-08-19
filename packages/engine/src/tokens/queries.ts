@@ -22,7 +22,7 @@ import { SET_TOKENS } from './keys';
 import { isTokenSetStatus } from './preparedEntities';
 import type * as Y from 'yjs';
 import type { TokenStoreInternals } from './tokenStoreInternals';
-import { deriveActiveThemeSetStatuses } from './themeStatus';
+import { deriveActiveTokenThemeSetStatuses } from './tokenThemeStatus';
 
 export function getTokenLocation(
   internals: TokenStoreInternals,
@@ -127,11 +127,11 @@ export function getTokenYMap(
 }
 
 export function getTokenSetStatus(internals: TokenStoreInternals, id: string): TokenSetStatus {
-  const themed = deriveActiveThemeSetStatuses(
+  const themed = deriveActiveTokenThemeSetStatuses(
     internals.setStates.keys(),
-    internals.getActiveThemesShadow().entries(),
-    (themeId) => internals.getThemeShadow().get(themeId),
-    (groupId) => internals.getThemeGroupShadow().get(groupId),
+    internals.getActiveTokenThemesShadow().entries(),
+    (themeId) => internals.getTokenThemeShadow().get(themeId),
+    (groupId) => internals.getTokenThemeGroupShadow().get(groupId),
   );
   if (themed) return themed.get(id) ?? 'disabled';
   return getManualTokenSetStatus(internals, id);

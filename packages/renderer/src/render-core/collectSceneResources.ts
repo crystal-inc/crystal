@@ -115,7 +115,7 @@ type DiagnosticIdentityIndexV1 = Map<
   SceneResourceCollectionDiagnosticV1['resourceKind'],
   Map<string, Map<SceneResourceReferenceV1['kind'], Set<string>>>
 >;
-type ThemeOverrideIndexV1 = Map<
+type TokenThemeOverrideIndexV1 = Map<
   string,
   Map<string, Set<string>>
 >;
@@ -388,7 +388,7 @@ function collectSceneResourcesWithOwnership(
   const tokenReferences: TokenReferenceV1[] = [];
   const tokenReferenceIdentities: TokenReferenceIdentityIndexV1 =
     new Map();
-  const modeOverrideReferences: ThemeOverrideIndexV1 = new Map();
+  const modeOverrideReferences: TokenThemeOverrideIndexV1 = new Map();
   for (const node of selectedNodes) {
     if (node.components.text) {
       scanTextFonts(node.components.text.doc, node.id, fontReferences);
@@ -482,10 +482,10 @@ function collectSceneResourcesWithOwnership(
   const tokenSetById = new Map(
     bundle.tokenSets.map((set) => [set.id, set] as const),
   );
-  const themeById = new Map(
+  const tokenThemeById = new Map(
     bundle.themes.map((mode) => [mode.id, mode] as const),
   );
-  const themeGroupById = new Map(
+  const tokenThemeGroupById = new Map(
     bundle.themeGroups.map(
       (collection) => [collection.id, collection] as const,
     ),
@@ -498,59 +498,59 @@ function collectSceneResourcesWithOwnership(
       );
     }
   }
-  const themeIdsBySetId = new Map<string, Set<string>>();
+  const tokenThemeIdsBySetId = new Map<string, Set<string>>();
   for (const mode of bundle.themes) {
     for (const { tokenSetId } of mode.tokenSetStatuses) {
-      getOrCreate(themeIdsBySetId, tokenSetId, () => new Set()).add(
+      getOrCreate(tokenThemeIdsBySetId, tokenSetId, () => new Set()).add(
         mode.id,
       );
     }
   }
-  const themeGroupIdsByModeId = new Map<string, Set<string>>();
-  const themeIdsByCollectionId = new Map<string, Set<string>>();
+  const tokenThemeGroupIdsByThemeId = new Map<string, Set<string>>();
+  const tokenThemeIdsByGroupId = new Map<string, Set<string>>();
   for (const collection of bundle.themeGroups) {
     const collectionModeIds = getOrCreate(
-      themeIdsByCollectionId,
+      tokenThemeIdsByGroupId,
       collection.id,
       () => new Set(),
     );
     for (const themeId of collection.themeIds) {
       collectionModeIds.add(themeId);
-      getOrCreate(themeGroupIdsByModeId, themeId, () => new Set()).add(
+      getOrCreate(tokenThemeGroupIdsByThemeId, themeId, () => new Set()).add(
         collection.id,
       );
     }
   }
   const selectedTokenSetIds = new Set<string>();
-  const selectedThemeIds = new Set<string>();
-  const selectedThemeGroupIds = new Set<string>();
+  const selectedTokenThemeIds = new Set<string>();
+  const selectedTokenThemeGroupIds = new Set<string>();
   const pendingTokenSetIds: string[] = [];
-  const pendingThemeIds: string[] = [];
-  const pendingThemeGroupIds: string[] = [];
+  const pendingTokenThemeIds: string[] = [];
+  const pendingTokenThemeGroupIds: string[] = [];
   const selectTokenSet = (setId: string): void => {
     if (selectedTokenSetIds.has(setId)) return;
     selectedTokenSetIds.add(setId);
     pendingTokenSetIds.push(setId);
   };
-  const selectTheme = (themeId: string): void => {
-    if (selectedThemeIds.has(themeId)) return;
-    selectedThemeIds.add(themeId);
-    pendingThemeIds.push(themeId);
+  const selectTokenTheme = (themeId: string): void => {
+    if (selectedTokenThemeIds.has(themeId)) return;
+    selectedTokenThemeIds.add(themeId);
+    pendingTokenThemeIds.push(themeId);
   };
-  const selectThemeGroup = (themeGroupId: string): void => {
-    if (selectedThemeGroupIds.has(themeGroupId)) return;
-    selectedThemeGroupIds.add(themeGroupId);
-    pendingThemeGroupIds.push(themeGroupId);
+  const selectTokenThemeGroup = (themeGroupId: string): void => {
+    if (selectedTokenThemeGroupIds.has(themeGroupId)) return;
+    selectedTokenThemeGroupIds.add(themeGroupId);
+    pendingTokenThemeGroupIds.push(themeGroupId);
   };
 
   for (const [themeGroupId, byMode] of modeOverrideReferences) {
-    const collectionExists = themeGroupById.has(themeGroupId);
-    if (collectionExists) selectThemeGroup(themeGroupId);
+    const collectionExists = tokenThemeGroupById.has(themeGroupId);
+    if (collectionExists) selectTokenThemeGroup(themeGroupId);
     for (const [themeId, nodeIds] of byMode) {
-      const modeExists = themeById.has(themeId);
+      const modeExists = tokenThemeById.has(themeId);
       const modeBelongsToCollection =
-        themeIdsByCollectionId.get(themeGroupId)?.has(themeId) === true;
-      if (modeExists) selectTheme(themeId);
+        tokenThemeIdsByGroupId.get(themeGroupId)?.has(themeId) === true;
+      if (modeExists) selectTokenTheme(themeId);
       for (const nodeId of nodeIds) {
         if (!collectionExists) {
           addDiagnostic(
@@ -576,13 +576,13 @@ function collectSceneResourcesWithOwnership(
 
   let tokenReferenceIndex = 0;
   let tokenSetIndex = 0;
-  let themeIndex = 0;
-  let themeGroupIndex = 0;
+  let tokenThemeIndex = 0;
+  let tokenThemeGroupIndex = 0;
   while (
     tokenReferenceIndex < tokenReferences.length ||
     tokenSetIndex < pendingTokenSetIds.length ||
-    themeIndex < pendingThemeIds.length ||
-    themeGroupIndex < pendingThemeGroupIds.length
+    tokenThemeIndex < pendingTokenThemeIds.length ||
+    tokenThemeGroupIndex < pendingTokenThemeGroupIds.length
   ) {
     while (tokenReferenceIndex < tokenReferences.length) {
       const reference = tokenReferences[tokenReferenceIndex++]!;
@@ -617,35 +617,35 @@ function collectSceneResourcesWithOwnership(
           });
         }
       }
-      for (const themeId of themeIdsBySetId.get(setId) ?? []) {
-        selectTheme(themeId);
+      for (const themeId of tokenThemeIdsBySetId.get(setId) ?? []) {
+        selectTokenTheme(themeId);
       }
     }
-    while (themeIndex < pendingThemeIds.length) {
-      const themeId = pendingThemeIds[themeIndex++]!;
-      const mode = themeById.get(themeId);
+    while (tokenThemeIndex < pendingTokenThemeIds.length) {
+      const themeId = pendingTokenThemeIds[tokenThemeIndex++]!;
+      const mode = tokenThemeById.get(themeId);
       if (!mode) continue;
       for (const { tokenSetId } of mode.tokenSetStatuses) {
         selectTokenSet(tokenSetId);
       }
       for (const themeGroupId of
-        themeGroupIdsByModeId.get(themeId) ?? []) {
-        selectThemeGroup(themeGroupId);
+        tokenThemeGroupIdsByThemeId.get(themeId) ?? []) {
+        selectTokenThemeGroup(themeGroupId);
       }
     }
-    while (themeGroupIndex < pendingThemeGroupIds.length) {
+    while (tokenThemeGroupIndex < pendingTokenThemeGroupIds.length) {
       const themeGroupId =
-        pendingThemeGroupIds[themeGroupIndex++]!;
-      const collection = themeGroupById.get(themeGroupId);
+        pendingTokenThemeGroupIds[tokenThemeGroupIndex++]!;
+      const collection = tokenThemeGroupById.get(themeGroupId);
       if (!collection) continue;
       for (const themeId of collection.themeIds) {
-        selectTheme(themeId);
+        selectTokenTheme(themeId);
       }
     }
   }
-  const validThemeIds = new Set<string>();
+  const validTokenThemeIds = new Set<string>();
   for (const mode of bundle.themes) {
-    if (!selectedThemeIds.has(mode.id)) continue;
+    if (!selectedTokenThemeIds.has(mode.id)) continue;
     let valid = true;
     for (const { tokenSetId } of mode.tokenSetStatuses) {
       if (!tokenSetById.has(tokenSetId)) {
@@ -659,14 +659,14 @@ function collectSceneResourcesWithOwnership(
         );
       }
     }
-    if (valid) validThemeIds.add(mode.id);
+    if (valid) validTokenThemeIds.add(mode.id);
   }
-  const validThemeGroupIds = new Set<string>();
+  const validTokenThemeGroupIds = new Set<string>();
   for (const collection of bundle.themeGroups) {
-    if (!selectedThemeGroupIds.has(collection.id)) continue;
+    if (!selectedTokenThemeGroupIds.has(collection.id)) continue;
     let valid = true;
     for (const themeId of collection.themeIds) {
-      if (!validThemeIds.has(themeId)) {
+      if (!validTokenThemeIds.has(themeId)) {
         valid = false;
         addDiagnostic(
           diagnostics,
@@ -677,22 +677,22 @@ function collectSceneResourcesWithOwnership(
         );
       }
     }
-    if (valid) validThemeGroupIds.add(collection.id);
+    if (valid) validTokenThemeGroupIds.add(collection.id);
   }
   diagnostics.sort(compareDiagnostics);
   const tokenSets = bundle.tokenSets.filter(({ id }) =>
     selectedTokenSetIds.has(id),
   );
   const themes = bundle.themes.filter(({ id }) =>
-    validThemeIds.has(id),
+    validTokenThemeIds.has(id),
   );
   const themeGroups = bundle.themeGroups.filter(({ id }) =>
-    validThemeGroupIds.has(id),
+    validTokenThemeGroupIds.has(id),
   );
   const activeThemes = bundle.activeThemes.filter(
     ({ themeGroupId, themeId }) =>
-      validThemeGroupIds.has(themeGroupId) &&
-      validThemeIds.has(themeId),
+      validTokenThemeGroupIds.has(themeGroupId) &&
+      validTokenThemeIds.has(themeId),
   );
   const tokenSetOrder = bundle.tokenSetOrder.filter((id) =>
     selectedTokenSetIds.has(id),

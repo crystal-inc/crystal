@@ -26,7 +26,7 @@ export type TokenStoreWorkspaceImportResult =
       readonly diagnostics: readonly WorkspaceTokenStoreDiagnostic[];
     };
 
-function danglingNodeThemeOverrides(
+function danglingNodeTokenThemeOverrides(
   doc: WorkspaceDoc,
   prepared: PreparedTokenStoreImport,
 ): readonly TokenStoreDiagnostic[] {
@@ -35,7 +35,7 @@ function danglingNodeThemeOverrides(
     prepared.plan.themeGroups.map((group) => [group.id, group] as const),
   );
   const themes = new Map(
-    prepared.plan.themes.map((theme) => [theme.id, theme] as const),
+    prepared.plan.themes.map((tokenTheme) => [tokenTheme.id, tokenTheme] as const),
   );
   const diagnostics: TokenStoreDiagnostic[] = [];
 
@@ -45,8 +45,8 @@ function danglingNodeThemeOverrides(
       if (!overrides) continue;
       for (const [groupId, themeId] of Object.entries(overrides)) {
         const group = groups.get(groupId);
-        const theme = themes.get(themeId);
-        if (group && theme && group.themeIds.includes(themeId)) continue;
+        const tokenTheme = themes.get(themeId);
+        if (group && tokenTheme && group.themeIds.includes(themeId)) continue;
         diagnostics.push({
           code: 'dangling-relation',
           path: [
@@ -80,7 +80,7 @@ export async function importTokenStore(
       : prepareStandardTokenStoreImport(doc.tokenStore, input.input, input.mode);
   if (!prepared.ok) return prepared;
 
-  const sceneDiagnostics = danglingNodeThemeOverrides(doc, prepared.value);
+  const sceneDiagnostics = danglingNodeTokenThemeOverrides(doc, prepared.value);
   if (sceneDiagnostics.length > 0) {
     return { ok: false, diagnostics: sceneDiagnostics };
   }

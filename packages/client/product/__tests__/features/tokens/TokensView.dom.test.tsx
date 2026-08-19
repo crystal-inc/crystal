@@ -1,8 +1,8 @@
 /**
  * Chrome + edit-popup behaviour of the Tokens left panel.
  *
- * The panel's information architecture (Themes / Token Sets / registry type
- * catalog) is covered by `TokensPanel.dom.test.tsx`, and its Token CRUD by
+ * The panel's information architecture (Token Themes / Token Sets / registry
+ * type catalog) is covered by `TokensPanel.dom.test.tsx`, and its Token CRUD by
  * `TokensPanelCrud.dom.test.tsx`. This file keeps the surface's own chrome
  * contract, which those do not touch: that the panel carries NO header of its
  * own — the shell names and closes it — and the beside-panel edit popup's

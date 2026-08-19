@@ -78,7 +78,7 @@ describe('TokenStore change events', () => {
     const { store } = freshStore();
     store.addSet({ id: 'light-set', name: 'Light', tokens: {} });
     store.addSet({ id: 'dark-set', name: 'Dark', tokens: {} });
-    store.addTheme({
+    store.addTokenTheme({
       id: 'light-mode',
       name: 'Light',
       groupId: 'Theme',
@@ -87,7 +87,7 @@ describe('TokenStore change events', () => {
         { setId: 'dark-set', status: 'disabled' },
       ],
     });
-    store.addTheme({
+    store.addTokenTheme({
       id: 'dark-mode',
       name: 'Dark',
       groupId: 'Theme',
@@ -96,21 +96,21 @@ describe('TokenStore change events', () => {
         { setId: 'dark-set', status: 'enabled' },
       ],
     });
-    store.addThemeGroup({
+    store.addTokenThemeGroup({
       id: 'theme',
       name: 'Theme',
       themeIds: ['light-mode', 'dark-mode'],
     });
-    store.setActiveTheme('theme', 'light-mode');
+    store.setActiveTokenTheme('theme', 'light-mode');
     const changes: TokenStoreChange[] = [];
     store.subscribe((change) => changes.push(change));
 
-    store.setActiveTheme('theme', 'dark-mode');
+    store.setActiveTokenTheme('theme', 'dark-mode');
 
-    expect(changes.flatMap((change) => change.activeThemeChanges)).toEqual([
+    expect(changes.flatMap((change) => change.activeTokenThemeChanges)).toEqual([
       {
         themeGroupId: 'theme',
-        previousThemeId: 'light-mode',
+        previousTokenThemeId: 'light-mode',
         themeId: 'dark-mode',
       },
     ]);

@@ -1,20 +1,20 @@
 import { useState } from 'react';
 import { ChevronDown } from '@repo/ui-kit/icons';
 import {
-  useThemes,
-  useThemeGroups,
-  useActiveThemes,
+  useTokenThemes,
+  useTokenThemeGroups,
+  useActiveTokenThemes,
   useTokenActions,
 } from '@/features/editor/core/tokens';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
-import { ManageThemesModal } from './ManageThemesModal';
+import { ManageTokenThemesModal } from './ManageTokenThemesModal';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
-export function ThemeSelector() {
-  const themes = useThemes();
-  const themeGroups = useThemeGroups();
-  const activeThemes = useActiveThemes();
-  const { selectTheme, unselectTheme } = useTokenActions();
+export function TokenThemeSelector() {
+  const themes = useTokenThemes();
+  const themeGroups = useTokenThemeGroups();
+  const activeThemes = useActiveTokenThemes();
+  const { selectTokenTheme, unselectTokenTheme } = useTokenActions();
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
@@ -36,9 +36,9 @@ export function ThemeSelector() {
           className="h-7 px-2 rounded-md text-label text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
           onClick={() => setManageOpen(true)}
         >
-          + Theme
+          + TokenTheme
         </button>
-        <ManageThemesModal open={manageOpen} onClose={() => setManageOpen(false)} />
+        <ManageTokenThemesModal open={manageOpen} onClose={() => setManageOpen(false)} />
       </>
     );
   }
@@ -46,8 +46,8 @@ export function ThemeSelector() {
   // Build active theme label
   const activeNames: string[] = [];
   for (const [, themeId] of activeThemes) {
-    const theme = themes.get(themeId);
-    if (theme) activeNames.push(theme.name);
+    const tokenTheme = themes.get(themeId);
+    if (tokenTheme) activeNames.push(tokenTheme.name);
   }
   const label = activeNames.length > 0 ? activeNames.join(', ') : 'No theme';
 
@@ -73,8 +73,8 @@ export function ThemeSelector() {
                   {group.name}
                 </div>
                 {group.themeIds.map((themeId) => {
-                  const theme = themes.get(themeId);
-                  if (!theme) return null;
+                  const tokenTheme = themes.get(themeId);
+                  if (!tokenTheme) return null;
                   const isActive = activeThemes.get(group.id) === themeId;
                   return (
                     <button
@@ -89,21 +89,21 @@ export function ThemeSelector() {
                         // Click the ACTIVE theme → deselect. Click another → switch.
                         // Dropdown stays open — multiple themeGroups may each
                         // need a theme pick in one session.
-                        // Reported like every other Token/Theme command — a
+                        // Reported like every other Token/Token Theme command — a
                         // bare floating promise here was an unhandled
                         // rejection with no feedback.
                         void runNotifiedAction(
                           isActive ? 'clear the Theme' : 'switch Theme',
                           () =>
                             isActive
-                              ? unselectTheme(group.id)
-                              : selectTheme(group.id, themeId),
+                              ? unselectTokenTheme(group.id)
+                              : selectTokenTheme(group.id, themeId),
                         );
                       }}
                       title={isActive ? 'Click again to deselect' : undefined}
                     >
                       {isActive && <span className="mr-1">✓</span>}
-                      {theme.name}
+                      {tokenTheme.name}
                     </button>
                   );
                 })}
@@ -120,7 +120,7 @@ export function ThemeSelector() {
                   setManageOpen(true);
                 }}
               >
-                Manage Themes…
+                Manage TokenThemes…
               </button>
             </div>
           </div>
@@ -128,7 +128,7 @@ export function ThemeSelector() {
         )}
       </div>
 
-      <ManageThemesModal open={manageOpen} onClose={() => setManageOpen(false)} />
+      <ManageTokenThemesModal open={manageOpen} onClose={() => setManageOpen(false)} />
     </>
   );
 }

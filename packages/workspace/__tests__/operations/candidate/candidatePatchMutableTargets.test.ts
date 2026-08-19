@@ -58,20 +58,20 @@ describe("candidate-patch graph-backed mutable targets", () => {
           "layout.width": width,
         }),
       );
-      workspace.themeStore.createGroup({ id: "scheme", name: "Scheme" });
-      workspace.themeStore.createTheme({
+      workspace.tokenThemeStore.createGroup({ id: "scheme", name: "Scheme" });
+      workspace.tokenThemeStore.createTokenTheme({
         id: "light",
         name: "Light",
         groupId: "scheme",
         sets: [{ setId: "dimensions", status: "disabled" }],
       });
-      workspace.themeStore.createTheme({
+      workspace.tokenThemeStore.createTokenTheme({
         id: "dark",
         name: "Dark",
         groupId: "scheme",
         sets: [{ setId: "dimensions", status: "enabled" }],
       });
-      workspace.themeStore.selectTheme("scheme", "light");
+      workspace.tokenThemeStore.selectTokenTheme("scheme", "light");
       expect(workspace.tokenStore.getEnabledPaths()).not.toContain(
         "layout.width",
       );

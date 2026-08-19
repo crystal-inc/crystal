@@ -18,8 +18,8 @@ import type {
  * path — the node just loses that component on export. These assertions turn
  * that class of drift into a typecheck failure.
  *
- * The Theme override component deliberately uses its canonical persistence
- * name. Every other component stays derived from the live type.
+ * The Token Theme override component deliberately uses its canonical
+ * persistence name. Every other component stays derived from the live type.
  */
 describe('NativeSceneNodeComponentsSnapshot', () => {
   it('carries every runtime component under its canonical wire name', () => {

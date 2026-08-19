@@ -5,16 +5,16 @@ import type { TokenSetStatus } from '@repo/engine/tokens';
  * The trailing control on a Set row — the QUESTION a surface asks about the Set.
  *
  * Two surfaces ask two different questions of the same Set. The Tokens panel
- * asks how the Set participates in the document; the Theme form asks how THIS
- * Theme includes it. The answers land in different places — a manual status on
- * the `TokenStore`, a `ThemeSetConfig` on the Theme — so the CALLBACK is the
- * caller's, but the control is not.
+ * asks how the Set participates in the document; the Token Theme form asks how
+ * THIS Token Theme includes it. The answers land in different places — a manual
+ * status on the `TokenStore`, a `TokenThemeSetConfig` on the Token Theme — so
+ * the CALLBACK is the caller's, but the control is not.
  *
  * The caller therefore supplies only the meaning: which value the control is
  * in, and what a change to it does. The markup, the sizing, the tone and the
  * interaction live here, because that is the only way two lists of Sets cannot
- * drift apart — the previous arrangement had the Theme form drawing its own
- * rows, and they had already diverged in typography, spacing and hover.
+ * drift apart — the previous arrangement had the Token Theme form drawing its
+ * own rows, and they had already diverged in typography, spacing and hover.
  *
  * A third surface asking a third question is a third VARIANT here, not a third
  * copy of the control.
@@ -29,11 +29,11 @@ export type SetRowControl =
   | {
       readonly kind: 'membership';
       /**
-       * How one Theme includes the Set. Three-valued rather than a boolean,
-       * because that is what a Theme PERSISTS per Set (`ThemeSetConfig.status`)
-       * and what the active Theme's union resolves a Set's status from — a
-       * boolean here would quietly delete a Theme's ability to mark a Set
-       * reference-only.
+       * How one Token Theme includes the Set. Three-valued rather than a
+       * boolean, because that is what a Token Theme PERSISTS per Set
+       * (`TokenThemeSetConfig.status`) and what the active Token Theme's union
+       * resolves a Set's status from — a boolean here would quietly delete a
+       * Token Theme's ability to mark a Set reference-only.
        */
       readonly status: TokenSetStatus;
       readonly onChange: (next: TokenSetStatus) => void;
@@ -43,8 +43,8 @@ export type SetRowControl =
  * The words each question uses for the same three values. The vocabulary is one
  * — the store spells all of these `enabled | reference-only | disabled` — but
  * "Enabled" is an answer about the document and "Included" is an answer about a
- * Theme, and a row that said "Enabled" inside a Theme form would be asking the
- * user to hold both meanings at once.
+ * Token Theme, and a row that said "Enabled" inside a Token Theme form would be
+ * asking the user to hold both meanings at once.
  */
 const LABEL: Record<SetRowControl['kind'], Record<TokenSetStatus, string>> = {
   status: {

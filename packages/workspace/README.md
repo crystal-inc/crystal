@@ -157,9 +157,9 @@ ydoc
 │     └── <pageId>     Y.Map                   — sys:id, sys:name, sys:index, sys:version, nodes
 │           └── nodes  Y.Map<nodeId, Y.Map>    — managed by engine's SceneGraph
 ├── tokenSets          Y.Map<tokenSetId, Y.Map> — Token Sets with nested `tokens`
-├── themes             Y.Map<themeId, Y.Map>    — Themes with `tokenSetStatuses`
-├── themeGroups        Y.Map<themeGroupId, Y.Map> — Theme Groups with `themeIds`
-├── activeThemes       Y.Map<themeGroupId, themeId> — shared Theme context
+├── themes             Y.Map<themeId, Y.Map>    — Token Themes with `tokenSetStatuses`
+├── themeGroups        Y.Map<themeGroupId, Y.Map> — Token Theme Groups with `themeIds`
+├── activeThemes       Y.Map<themeGroupId, themeId> — shared Token Theme context
 ├── tokenSetStatuses   Y.Map<tokenSetId, 'enabled' | 'reference-only' | 'disabled'>
 └── editingSessions    Y.Map<clientId, nodeId | null>  — per-client text-editing target
 ```

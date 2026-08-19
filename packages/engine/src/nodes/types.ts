@@ -408,7 +408,7 @@ export interface ValueSourcesComponent {
   sources: Record<string, ValueSource>;
 }
 
-export interface ThemeOverridesComponent {
+export interface TokenThemeOverridesComponent {
   overrides: Record<string, string>; // themeGroupId → themeId
 }
 
@@ -459,7 +459,7 @@ export interface NodeComponents {
 
   // ── Tokens ──────────────────────
   valueSources?: ValueSourcesComponent;
-  themeOverrides?: ThemeOverridesComponent;
+  themeOverrides?: TokenThemeOverridesComponent;
 }
 
 /**

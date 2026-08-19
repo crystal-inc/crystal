@@ -9,10 +9,10 @@ import { TokensView } from '@/features/tokens/panel';
  * into, so this region contributes bounds and nothing else: the shell titlebar
  * above names the surface and closes it.
  *
- * It deliberately does NOT scroll. The panel is split into a Themes + Sets
- * region and a Tokens region that scroll independently, so a scroll here would
- * be a third one wrapping both — the split would slide off the top as soon as
- * either side overflowed.
+ * It deliberately does NOT scroll. The panel is split into a Token Themes +
+ * Sets region and a Tokens region that scroll independently, so a scroll here
+ * would be a third one wrapping both — the split would slide off the top as
+ * soon as either side overflowed.
  */
 export function WorkSpaceTokens() {
   return (

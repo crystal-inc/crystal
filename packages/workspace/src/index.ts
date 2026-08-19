@@ -166,6 +166,6 @@ export {
   type SetPropertySourceInput,
   type NodeAwareResolutionOptions,
 } from './operations/values';
-export * from './operations/themes';
+export * from './operations/tokenThemes';
 export * from './operations/tokenSets';
 export * from './operations/tokens';

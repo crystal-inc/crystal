@@ -1,4 +1,4 @@
-import type { ThemeSetConfig, TokenSetStatus, ThemeGroup, Theme } from './types';
+import type { TokenThemeSetConfig, TokenSetStatus, TokenThemeGroup, TokenTheme } from './types';
 import { deepFreeze } from '@repo/shared';
 import { assertValidIdentityString, TokenDataValidationError } from './validation';
 
@@ -13,20 +13,20 @@ export function isTokenSetStatus(value: unknown): value is TokenSetStatus {
  * import, and CRDT shadow materialization. It validates before cloning and
  * never freezes or aliases caller-owned records.
  */
-export function prepareTheme(theme: Theme): Theme {
-  assertValidIdentityString(theme.id, 'modes.id');
-  if (!Array.isArray(theme.sets)) {
+export function prepareTokenTheme(tokenTheme: TokenTheme): TokenTheme {
+  assertValidIdentityString(tokenTheme.id, 'modes.id');
+  if (!Array.isArray(tokenTheme.sets)) {
     throw new TokenDataValidationError({
       reason: 'InvalidRelation',
       field: 'theme.sets',
-      value: String(theme.sets),
+      value: String(tokenTheme.sets),
     });
   }
 
-  const sets: ThemeSetConfig[] = [];
+  const sets: TokenThemeSetConfig[] = [];
   const seenSetIds = new Set<string>();
-  for (let index = 0; index < theme.sets.length; index += 1) {
-    const selected = theme.sets[index] as ThemeSetConfig | null | undefined;
+  for (let index = 0; index < tokenTheme.sets.length; index += 1) {
+    const selected = tokenTheme.sets[index] as TokenThemeSetConfig | null | undefined;
     if (selected === null || typeof selected !== 'object' || Array.isArray(selected)) {
       throw new TokenDataValidationError({
         reason: 'InvalidRelation',
@@ -54,14 +54,14 @@ export function prepareTheme(theme: Theme): Theme {
   }
 
   return deepFreeze({
-    id: theme.id,
-    name: theme.name,
-    groupId: theme.groupId,
+    id: tokenTheme.id,
+    name: tokenTheme.name,
+    groupId: tokenTheme.groupId,
     sets,
   });
 }
 
-export function prepareThemeGroup(group: ThemeGroup): ThemeGroup {
+export function prepareTokenThemeGroup(group: TokenThemeGroup): TokenThemeGroup {
   assertValidIdentityString(group.id, 'collections.id');
   if (!Array.isArray(group.themeIds)) {
     throw new TokenDataValidationError({

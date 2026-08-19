@@ -31,7 +31,7 @@ import {
   PreferencesSection,
   PathEditSection,
   ComponentSection,
-  ThemeOverrideSection,
+  TokenThemeOverrideSection,
   LayoutChildInputs,
   AlignDistributeSection,
   ExportSection,
@@ -244,7 +244,7 @@ function SelectionInspector() {
       )}
       {singleTarget?.target.kind === 'node' &&
         hasComponent(singleTarget.node, 'children') && (
-          <ThemeOverrideSection nodeId={singleTarget.target.nodeId} />
+          <TokenThemeOverrideSection nodeId={singleTarget.target.nodeId} />
         )}
       {has('appearance') && (
         <PropertyDecisionBoundary

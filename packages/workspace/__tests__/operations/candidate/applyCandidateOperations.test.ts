@@ -272,12 +272,12 @@ describe('applyCandidateOperations', () => {
       workspace.tokenStore.getTokenAtPath('candidate-set', 'brand'),
     ).toMatchObject({ kind: 'Found' });
     expect(
-      workspace.tokenStore.getThemeGroup('candidate-collection')
+      workspace.tokenStore.getTokenThemeGroup('candidate-collection')
         ?.themeIds,
     ).toEqual(['candidate-mode']);
     expect(
       workspace.tokenStore
-        .getActiveThemes()
+        .getActiveTokenThemes()
         .get('candidate-collection'),
     ).toBe('candidate-mode');
     expect(page.sceneGraph.getNode('instance-1')?.components.instance).toEqual({

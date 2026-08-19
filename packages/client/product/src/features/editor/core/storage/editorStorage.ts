@@ -25,7 +25,7 @@ export const EDITOR_STORAGE_KEYS = {
   workSpaceCollapsed: 'panel:workSpace:collapsed',
   /** Whether the reader dismissed the canvas-side Tokens module. */
   canvasTokensRequested: 'canvasTokensRequested',
-  /** Height of the Themes + Sets region above the Tokens list. */
+  /** Height of the Token Themes + Sets region above the Tokens list. */
   tokensTopHeight: 'panel:tokens:top:height',
   canvasPreferences: 'canvasPreferences',
   /** User-defined frame sizes shown in the "Create Frame" inspector's Custom group. */

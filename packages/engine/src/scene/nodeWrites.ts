@@ -29,7 +29,7 @@ import type {
   PointsComponent,
   TextComponent,
   ValueSourcesComponent,
-  ThemeOverridesComponent,
+  TokenThemeOverridesComponent,
 } from '../nodes/types';
 import type { AddNodeOptions } from './SceneGraphLike';
 import type { RadialShapeComponent } from '../nodes/radialShape';
@@ -98,7 +98,7 @@ import {
   LAYOUT_GRIDS_PRESENT,
   LAYOUT_GRID_ORDER_PREFIX,
   LAYOUT_GRID_ROW_PREFIX,
-  THEME_OVERRIDES,
+  TOKEN_THEME_OVERRIDES,
   PATH,
   POINTS,
   RADIAL_SHAPE_INNER_RATIO,
@@ -520,7 +520,7 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
     case 'themeOverrides':
       writeModeOverrides(
         yNode,
-        partial as Partial<ThemeOverridesComponent>,
+        partial as Partial<TokenThemeOverridesComponent>,
       );
       return;
     default: {
@@ -697,7 +697,7 @@ export function clearComponent(
       yNode.delete(VALUE_SOURCES);
       return;
     case 'themeOverrides':
-      yNode.delete(THEME_OVERRIDES);
+      yNode.delete(TOKEN_THEME_OVERRIDES);
       return;
     default: {
       const _exhaustive: never = key;
@@ -805,13 +805,13 @@ function writeValueSources(
 
 function writeModeOverrides(
   yNode: Y.Map<unknown>,
-  m: Partial<ThemeOverridesComponent>,
+  m: Partial<TokenThemeOverridesComponent>,
 ): void {
   if (!m.overrides) return;
-  let yMap = yNode.get(THEME_OVERRIDES) as Y.Map<string> | undefined;
+  let yMap = yNode.get(TOKEN_THEME_OVERRIDES) as Y.Map<string> | undefined;
   if (!yMap) {
     yMap = new Y.Map<string>();
-    yNode.set(THEME_OVERRIDES, yMap);
+    yNode.set(TOKEN_THEME_OVERRIDES, yMap);
   }
   // Diff-based update — wipe-and-refill loses concurrent edits in yjs.
   const nextKeys = new Set(Object.keys(m.overrides));

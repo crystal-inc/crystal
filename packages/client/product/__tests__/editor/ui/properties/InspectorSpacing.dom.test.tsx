@@ -9,10 +9,10 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { EffectsInputs } from '@/features/editor/ui/properties/sections/EffectsInputs';
-import { ThemeOverrideSection } from '@/features/editor/ui/properties/sections/ThemeOverrideSection';
+import { TokenThemeOverrideSection } from '@/features/editor/ui/properties/sections/TokenThemeOverrideSection';
 
 vi.mock('@/features/tokens/shared/hooks', () => ({
-  useThemeOverrides: () => ({
+  useTokenThemeOverrides: () => ({
     overrides: {},
     themeGroups: new Map([
       ['scheme', { id: 'scheme', name: 'Scheme', themeIds: ['light'] }],
@@ -79,7 +79,7 @@ describe('inspector product spacing', () => {
   });
 
   it('does not duplicate the Section body inset in Theme Overrides', () => {
-    render(<ThemeOverrideSection nodeId='node' />);
+    render(<TokenThemeOverrideSection nodeId='node' />);
     const header = screen.getByRole('button', {
       name: 'Theme Overrides',
     }).parentElement;

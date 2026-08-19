@@ -23,9 +23,9 @@ export interface TokenRecordChange {
   readonly path?: string;
 }
 
-export interface ActiveThemeChange {
+export interface ActiveTokenThemeChange {
   readonly themeGroupId: string;
-  readonly previousThemeId?: string;
+  readonly previousTokenThemeId?: string;
   readonly themeId?: string;
 }
 
@@ -36,9 +36,9 @@ export interface TokenStoreChange {
   readonly changedPaths: readonly string[];
   readonly affectedPaths: readonly string[];
   readonly changedSetIds: readonly string[];
-  readonly changedThemeIds: readonly string[];
-  readonly changedThemeGroupIds: readonly string[];
-  readonly activeThemeChanges: readonly ActiveThemeChange[];
+  readonly changedTokenThemeIds: readonly string[];
+  readonly changedTokenThemeGroupIds: readonly string[];
+  readonly activeTokenThemeChanges: readonly ActiveTokenThemeChange[];
   readonly changedSetStatusIds: readonly string[];
   readonly previewTokenIds: readonly TokenId[];
   readonly previewOwners: readonly TokenPreviewOwner[];
@@ -60,7 +60,7 @@ export interface MutableTokenRecordChange {
 export interface MutableActiveModeChange {
   readonly themeGroupId: string;
   readonly hadPrevious: boolean;
-  readonly previousThemeId?: string;
+  readonly previousTokenThemeId?: string;
   hasCurrent: boolean;
   themeId?: string;
 }
@@ -70,9 +70,9 @@ export interface MutableTokenStoreChange {
   readonly tokenChanges: Map<TokenId, MutableTokenRecordChange>;
   readonly changedPaths: Set<string>;
   readonly changedSetIds: Set<string>;
-  readonly changedThemeIds: Set<string>;
-  readonly changedThemeGroupIds: Set<string>;
-  readonly activeThemeChanges: Map<string, MutableActiveModeChange>;
+  readonly changedTokenThemeIds: Set<string>;
+  readonly changedTokenThemeGroupIds: Set<string>;
+  readonly activeTokenThemeChanges: Map<string, MutableActiveModeChange>;
   readonly changedSetStatusIds: Set<string>;
   readonly previewTokenIds: Set<TokenId>;
   readonly previewOwners: Set<TokenPreviewOwner>;
@@ -90,9 +90,9 @@ export type TokenStoreChangeInput = Partial<
   readonly tokenChanges?: Iterable<MutableTokenRecordChange>;
   readonly changedPaths?: Iterable<string>;
   readonly changedSetIds?: Iterable<string>;
-  readonly changedThemeIds?: Iterable<string>;
-  readonly changedThemeGroupIds?: Iterable<string>;
-  readonly activeThemeChanges?: Iterable<MutableActiveModeChange>;
+  readonly changedTokenThemeIds?: Iterable<string>;
+  readonly changedTokenThemeGroupIds?: Iterable<string>;
+  readonly activeTokenThemeChanges?: Iterable<MutableActiveModeChange>;
   readonly changedSetStatusIds?: Iterable<string>;
   readonly previewTokenIds?: Iterable<TokenId>;
   readonly previewOwners?: Iterable<TokenPreviewOwner>;
@@ -107,9 +107,9 @@ export function createMutableTokenStoreChange(): MutableTokenStoreChange {
     tokenChanges: new Map(),
     changedPaths: new Set(),
     changedSetIds: new Set(),
-    changedThemeIds: new Set(),
-    changedThemeGroupIds: new Set(),
-    activeThemeChanges: new Map(),
+    changedTokenThemeIds: new Set(),
+    changedTokenThemeGroupIds: new Set(),
+    activeTokenThemeChanges: new Map(),
     changedSetStatusIds: new Set(),
     previewTokenIds: new Set(),
     previewOwners: new Set(),
@@ -135,13 +135,13 @@ export function mergeTokenStoreChange(
   }
   for (const path of input.changedPaths ?? []) target.changedPaths.add(path);
   for (const setId of input.changedSetIds ?? []) target.changedSetIds.add(setId);
-  for (const themeId of input.changedThemeIds ?? []) target.changedThemeIds.add(themeId);
-  for (const themeGroupId of input.changedThemeGroupIds ?? [])
-    target.changedThemeGroupIds.add(themeGroupId);
-  for (const change of input.activeThemeChanges ?? []) {
-    const existing = target.activeThemeChanges.get(change.themeGroupId);
+  for (const themeId of input.changedTokenThemeIds ?? []) target.changedTokenThemeIds.add(themeId);
+  for (const themeGroupId of input.changedTokenThemeGroupIds ?? [])
+    target.changedTokenThemeGroupIds.add(themeGroupId);
+  for (const change of input.activeTokenThemeChanges ?? []) {
+    const existing = target.activeTokenThemeChanges.get(change.themeGroupId);
     if (!existing) {
-      target.activeThemeChanges.set(change.themeGroupId, { ...change });
+      target.activeTokenThemeChanges.set(change.themeGroupId, { ...change });
       continue;
     }
     existing.hasCurrent = change.hasCurrent;
@@ -186,16 +186,16 @@ export function materializeTokenStoreChange(
       ];
     });
   const changedPaths = Object.freeze([...source.changedPaths].sort(compareCodeUnits));
-  const activeThemeChanges = [...source.activeThemeChanges.values()]
+  const activeTokenThemeChanges = [...source.activeTokenThemeChanges.values()]
     .sort((left, right) => compareCodeUnits(left.themeGroupId, right.themeGroupId))
-    .flatMap((change): ActiveThemeChange[] => {
+    .flatMap((change): ActiveTokenThemeChange[] => {
       if (!change.hadPrevious && !change.hasCurrent) return [];
       return [
         Object.freeze({
           themeGroupId: change.themeGroupId,
-          ...(change.previousThemeId === undefined
+          ...(change.previousTokenThemeId === undefined
             ? {}
-            : { previousThemeId: change.previousThemeId }),
+            : { previousTokenThemeId: change.previousTokenThemeId }),
           ...(change.themeId === undefined ? {} : { themeId: change.themeId }),
         }),
       ];
@@ -207,11 +207,11 @@ export function materializeTokenStoreChange(
     changedPaths,
     affectedPaths: Object.freeze([...affectedPathsFor(changedPaths)]),
     changedSetIds: Object.freeze([...source.changedSetIds].sort(compareCodeUnits)),
-    changedThemeIds: Object.freeze([...source.changedThemeIds].sort(compareCodeUnits)),
-    changedThemeGroupIds: Object.freeze(
-      [...source.changedThemeGroupIds].sort(compareCodeUnits),
+    changedTokenThemeIds: Object.freeze([...source.changedTokenThemeIds].sort(compareCodeUnits)),
+    changedTokenThemeGroupIds: Object.freeze(
+      [...source.changedTokenThemeGroupIds].sort(compareCodeUnits),
     ),
-    activeThemeChanges: Object.freeze(activeThemeChanges),
+    activeTokenThemeChanges: Object.freeze(activeTokenThemeChanges),
     changedSetStatusIds: Object.freeze(
       [...source.changedSetStatusIds].sort(compareCodeUnits),
     ),

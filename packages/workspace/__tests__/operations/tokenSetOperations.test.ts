@@ -220,25 +220,26 @@ describe('duplicateTokenSet', () => {
   });
 
   /**
-   * Duplicating a Set must not disturb the Theme selection.
+   * Duplicating a Set must not disturb the Token Theme selection.
    *
-   * Clearing active Themes is correct for a MANUAL status change — the point of
-   * one is that the document stops deriving statuses from a Theme. A duplicate
-   * is not that: it creates a Set nobody has selected into any Theme, so the
-   * user's Theme context has to survive it untouched.
+   * Clearing active Token Themes is correct for a MANUAL status change — the
+   * point of one is that the document stops deriving statuses from a Token
+   * Theme. A duplicate is not that: it creates a Set nobody has selected into
+   * any Token Theme, so the user's Token Theme context has to survive it
+   * untouched.
    */
   it('keeps the active Theme when a Set is duplicated', async () => {
     const doc = await seededDoc('duplicate-set-keeps-theme');
     try {
-      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.tokenThemeStore.createTokenTheme({
         id: 'dark',
         name: 'Dark',
         groupId: 'scheme',
         sets: [{ setId: 'core', status: 'enabled' }],
       });
-      doc.themeStore.selectTheme('scheme', 'dark');
-      expect(doc.themeStore.getActiveThemes()).toEqual(
+      doc.tokenThemeStore.selectTokenTheme('scheme', 'dark');
+      expect(doc.tokenThemeStore.getActiveTokenThemes()).toEqual(
         new Map([['scheme', 'dark']]),
       );
 
@@ -249,11 +250,11 @@ describe('duplicateTokenSet', () => {
       if (!outcome.ok) throw outcome.error.cause;
       if (!outcome.value.ok) throw new Error(`refused: ${outcome.value.reason}`);
 
-      expect(doc.themeStore.getActiveThemes()).toEqual(
+      expect(doc.tokenThemeStore.getActiveTokenThemes()).toEqual(
         new Map([['scheme', 'dark']]),
       );
-      // The Theme still decides which Sets the document reads, and it never
-      // mentioned the copy — so the copy is inert until someone adds it.
+      // The Token Theme still decides which Sets the document reads, and it
+      // never mentioned the copy — so the copy is inert until someone adds it.
       expect(doc.tokenStore.getTokenSetStatus('core')).toBe('enabled');
       expect(doc.tokenStore.getTokenSetStatus(outcome.value.setId)).toBe(
         'disabled',
@@ -265,20 +266,20 @@ describe('duplicateTokenSet', () => {
 
   /**
    * The other half of the same rule: a MANUAL status change still clears the
-   * active Themes. Fixing the duplicate must not disarm the path the clearing
-   * exists for.
+   * active Token Themes. Fixing the duplicate must not disarm the path the
+   * clearing exists for.
    */
   it('still clears the active Theme when a status is set by hand', async () => {
     const doc = await seededDoc('manual-status-still-clears');
     try {
-      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.tokenThemeStore.createTokenTheme({
         id: 'dark',
         name: 'Dark',
         groupId: 'scheme',
         sets: [{ setId: 'core', status: 'enabled' }],
       });
-      doc.themeStore.selectTheme('scheme', 'dark');
+      doc.tokenThemeStore.selectTokenTheme('scheme', 'dark');
 
       const outcome = await new WorkspaceActionRunner(doc).run(
         'Set manual status',
@@ -287,7 +288,7 @@ describe('duplicateTokenSet', () => {
       );
       if (!outcome.ok) throw outcome.error.cause;
 
-      expect(doc.themeStore.getActiveThemes()).toEqual(new Map());
+      expect(doc.tokenThemeStore.getActiveTokenThemes()).toEqual(new Map());
       expect(doc.tokenStore.getTokenSetStatus('core')).toBe('reference-only');
     } finally {
       await doc.destroy();

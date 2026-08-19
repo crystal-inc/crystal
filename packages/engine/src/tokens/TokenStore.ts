@@ -18,7 +18,7 @@ import type {
   ResolvedValue,
   TokenSetStatus,
   Token,
-  ThemeGroup,
+  TokenThemeGroup,
   TokenBatchRenameMove,
   TokenBatchRenameResult,
   TokenBatchDuplicateInput,
@@ -35,7 +35,7 @@ import type {
   MaterializedTokenSet,
   TokenMoveInput,
   TokenMoveResult,
-  Theme,
+  TokenTheme,
   TokenPathResult,
   TokenRemoveResult,
   TokenRenameResult,
@@ -45,10 +45,10 @@ import type {
   TokenWriteResult,
 } from './types';
 import type {
-  ThemeGroupRecordCreateResult,
-  ThemeGroupRecordUpdateResult,
-  ThemeRecordCreateResult,
-  ThemeRecordUpdateResult,
+  TokenThemeGroupRecordCreateResult,
+  TokenThemeGroupRecordUpdateResult,
+  TokenThemeRecordCreateResult,
+  TokenThemeRecordUpdateResult,
   TokenNameConflictState,
   TokenSetCreateResult,
   TokenSetReorderResult,
@@ -86,8 +86,8 @@ import { hydrateTokenStoreState } from './hydrateTokenStore';
 import { installPreviewSync } from './tokenStorePreviewSync';
 import { onSetsChanged } from './observers/onSetsChanged';
 import {
-  onActiveThemesChanged,
-  onThemeGroupsChanged,
+  onActiveTokenThemesChanged,
+  onTokenThemeGroupsChanged,
   onModesChanged,
   onSetStatusesChanged,
 } from './observers/changeObservers';
@@ -118,16 +118,16 @@ import {
   renameTokensBatch,
 } from './ops/renameOps';
 import {
-  addThemeGroup,
-  addTheme,
-  clearActiveTheme,
-  clearAllActiveThemes,
-  removeThemeGroup,
-  removeTheme,
-  setActiveTheme,
-  updateThemeGroup,
-  updateTheme,
-} from './ops/themeOps';
+  addTokenThemeGroup,
+  addTokenTheme,
+  clearActiveTokenTheme,
+  clearAllActiveTokenThemes,
+  removeTokenThemeGroup,
+  removeTokenTheme,
+  setActiveTokenTheme,
+  updateTokenThemeGroup,
+  updateTokenTheme,
+} from './ops/tokenThemeOps';
 import {
   allocateTokenIdentities,
   chooseTokenIdentity,
@@ -144,7 +144,7 @@ import {
 } from './queries';
 
 export type {
-  ActiveThemeChange,
+  ActiveTokenThemeChange,
   TokenRecordChange,
   TokenStoreChange,
 } from './storeChanges';
@@ -156,9 +156,9 @@ export type {
 export class TokenStore {
   private readonly ydoc: Y.Doc;
   private readonly ySets: Y.Map<Y.Map<unknown>>;
-  private readonly yThemes: Y.Map<Y.Map<unknown>>;
-  private readonly yThemeGroups: Y.Map<Y.Map<unknown>>;
-  private readonly yActiveThemes: Y.Map<string>;
+  private readonly yTokenThemes: Y.Map<Y.Map<unknown>>;
+  private readonly yTokenThemeGroups: Y.Map<Y.Map<unknown>>;
+  private readonly yActiveTokenThemes: Y.Map<string>;
   private readonly ySetStatuses: Y.Map<string>;
   private readonly origin: unknown;
   private readonly tokenIdGenerator: () => string;
@@ -168,9 +168,9 @@ export class TokenStore {
 
   private readonly setStates = new Map<string, TokenSetState>();
   private setSnapshots = emptyPersistentOrderedMap<string, MaterializedTokenSet>();
-  private themeShadow = emptyPersistentOrderedMap<string, Theme>();
-  private themeGroupShadow = emptyPersistentOrderedMap<string, ThemeGroup>();
-  private activeThemesShadow = emptyPersistentOrderedMap<string, string>();
+  private tokenThemeShadow = emptyPersistentOrderedMap<string, TokenTheme>();
+  private tokenThemeGroupShadow = emptyPersistentOrderedMap<string, TokenThemeGroup>();
+  private activeTokenThemesShadow = emptyPersistentOrderedMap<string, string>();
   private readonly ownershipIndex: NameOwnershipIndex;
   private readonly resolutionCache: ResolutionCache;
 
@@ -186,9 +186,9 @@ export class TokenStore {
   private readonly dependencyIndex = new TokenDependencyIndex();
 
   private readonly setsObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
-  private readonly themesObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
-  private readonly themeGroupsObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
-  private readonly activeThemesObserver: (event: Y.YMapEvent<string>) => void;
+  private readonly tokenThemesObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
+  private readonly tokenThemeGroupsObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
+  private readonly activeTokenThemesObserver: (event: Y.YMapEvent<string>) => void;
   private readonly setStatusesObserver: (event: Y.YMapEvent<string>) => void;
 
   /** Facade context handed to every extracted op + observer. Built once below. */
@@ -197,18 +197,18 @@ export class TokenStore {
   constructor(
     ydoc: Y.Doc,
     ySets: Y.Map<Y.Map<unknown>>,
-    yThemes: Y.Map<Y.Map<unknown>>,
-    yThemeGroups: Y.Map<Y.Map<unknown>>,
-    yActiveThemes: Y.Map<string>,
+    yTokenThemes: Y.Map<Y.Map<unknown>>,
+    yTokenThemeGroups: Y.Map<Y.Map<unknown>>,
+    yActiveTokenThemes: Y.Map<string>,
     ySetStatuses: Y.Map<string>,
     origin: unknown,
     options: TokenStoreOptions = {},
   ) {
     this.ydoc = ydoc;
     this.ySets = ySets;
-    this.yThemes = yThemes;
-    this.yThemeGroups = yThemeGroups;
-    this.yActiveThemes = yActiveThemes;
+    this.yTokenThemes = yTokenThemes;
+    this.yTokenThemeGroups = yTokenThemeGroups;
+    this.yActiveTokenThemes = yActiveTokenThemes;
     this.ySetStatuses = ySetStatuses;
     this.origin = origin;
     this.tokenIdGenerator = options.tokenIdGenerator ?? createTokenId;
@@ -223,11 +223,11 @@ export class TokenStore {
         setIds: () => this.setStates.keys(),
         getTokenLocation: (tokenId) => this.getTokenLocation(tokenId),
         getTokenAtPath: (setId, path) => this.getTokenAtPath(setId, path),
-        getActiveModes: () => this.activeThemesShadow,
+        getActiveModes: () => this.activeTokenThemesShadow,
         forEachActiveMode: (cb) =>
-          this.yActiveThemes.forEach((themeId, themeGroupId) => cb(themeId, themeGroupId)),
-        getMode: (themeId) => this.themeShadow.get(themeId),
-        getCollection: (themeGroupId) => this.themeGroupShadow.get(themeGroupId),
+          this.yActiveTokenThemes.forEach((themeId, themeGroupId) => cb(themeId, themeGroupId)),
+        getMode: (themeId) => this.tokenThemeShadow.get(themeId),
+        getCollection: (themeGroupId) => this.tokenThemeGroupShadow.get(themeGroupId),
       },
       this.previewStore,
     );
@@ -235,25 +235,25 @@ export class TokenStore {
     this.ownershipIndex = new NameOwnershipIndex(options.onOwnershipIndexRebuild);
     const shadows = hydrateTokenStoreState({
       ySets: this.ySets,
-      yThemes: this.yThemes,
-      yThemeGroups: this.yThemeGroups,
-      yActiveThemes: this.yActiveThemes,
+      yTokenThemes: this.yTokenThemes,
+      yTokenThemeGroups: this.yTokenThemeGroups,
+      yActiveTokenThemes: this.yActiveTokenThemes,
       setStates: this.setStates,
       ownershipIndex: this.ownershipIndex,
       dependencyIndex: this.dependencyIndex,
       previewStore: this.previewStore,
     });
     this.setSnapshots = shadows.setSnapshots;
-    this.themeShadow = shadows.themeShadow;
-    this.themeGroupShadow = shadows.themeGroupShadow;
-    this.activeThemesShadow = shadows.activeThemesShadow;
+    this.tokenThemeShadow = shadows.tokenThemeShadow;
+    this.tokenThemeGroupShadow = shadows.tokenThemeGroupShadow;
+    this.activeTokenThemesShadow = shadows.activeTokenThemesShadow;
 
     this.internals = {
       ydoc: this.ydoc,
       ySets: this.ySets,
-      yThemes: this.yThemes,
-      yThemeGroups: this.yThemeGroups,
-      yActiveThemes: this.yActiveThemes,
+      yTokenThemes: this.yTokenThemes,
+      yTokenThemeGroups: this.yTokenThemeGroups,
+      yActiveTokenThemes: this.yActiveTokenThemes,
       ySetStatuses: this.ySetStatuses,
       origin: this.origin,
       ownershipIndex: this.ownershipIndex,
@@ -265,12 +265,12 @@ export class TokenStore {
       setStates: this.setStates,
       getSetSnapshots: () => this.setSnapshots,
       setSetSnapshots: (next) => void (this.setSnapshots = next),
-      getThemeShadow: () => this.themeShadow,
-      setThemeShadow: (next) => void (this.themeShadow = next),
-      getThemeGroupShadow: () => this.themeGroupShadow,
-      setThemeGroupShadow: (next) => void (this.themeGroupShadow = next),
-      getActiveThemesShadow: () => this.activeThemesShadow,
-      setActiveModesShadow: (next) => void (this.activeThemesShadow = next),
+      getTokenThemeShadow: () => this.tokenThemeShadow,
+      setTokenThemeShadow: (next) => void (this.tokenThemeShadow = next),
+      getTokenThemeGroupShadow: () => this.tokenThemeGroupShadow,
+      setTokenThemeGroupShadow: (next) => void (this.tokenThemeGroupShadow = next),
+      getActiveTokenThemesShadow: () => this.activeTokenThemesShadow,
+      setActiveModesShadow: (next) => void (this.activeTokenThemesShadow = next),
       clearSetOrderCache: () => void (this.setOrderCache = null),
       getBaseFontSizeValue: () => this.baseFontSize,
       setBaseFontSizeValue: (value) => void (this.baseFontSize = value),
@@ -283,23 +283,23 @@ export class TokenStore {
     );
 
     this.setsObserver = (events) => onSetsChanged(this.internals, events);
-    this.themesObserver = (events) => onModesChanged(this.internals, events);
-    this.themeGroupsObserver = (events) => onThemeGroupsChanged(this.internals, events);
-    this.activeThemesObserver = (event) => onActiveThemesChanged(this.internals, event);
+    this.tokenThemesObserver = (events) => onModesChanged(this.internals, events);
+    this.tokenThemeGroupsObserver = (events) => onTokenThemeGroupsChanged(this.internals, events);
+    this.activeTokenThemesObserver = (event) => onActiveTokenThemesChanged(this.internals, event);
     this.setStatusesObserver = (event) => onSetStatusesChanged(this.internals, event);
 
     this.ySets.observeDeep(this.setsObserver);
-    this.yThemes.observeDeep(this.themesObserver);
-    this.yThemeGroups.observeDeep(this.themeGroupsObserver);
-    this.yActiveThemes.observe(this.activeThemesObserver);
+    this.yTokenThemes.observeDeep(this.tokenThemesObserver);
+    this.yTokenThemeGroups.observeDeep(this.tokenThemeGroupsObserver);
+    this.yActiveTokenThemes.observe(this.activeTokenThemesObserver);
     this.ySetStatuses.observe(this.setStatusesObserver);
   }
 
   destroy(): void {
     this.ySets.unobserveDeep(this.setsObserver);
-    this.yThemes.unobserveDeep(this.themesObserver);
-    this.yThemeGroups.unobserveDeep(this.themeGroupsObserver);
-    this.yActiveThemes.unobserve(this.activeThemesObserver);
+    this.yTokenThemes.unobserveDeep(this.tokenThemesObserver);
+    this.yTokenThemeGroups.unobserveDeep(this.tokenThemeGroupsObserver);
+    this.yActiveTokenThemes.unobserve(this.activeTokenThemesObserver);
     this.ySetStatuses.unobserve(this.setStatusesObserver);
     this.unsubscribePreviews();
   }
@@ -366,20 +366,21 @@ export class TokenStore {
     return reorderSets(this.internals, newOrder);
   }
 
-  /** Effective status: the active Theme's union, else the manual fallback. */
+  /** Effective status: the active Token Theme's union, else the manual fallback. */
   getTokenSetStatus(id: string): TokenSetStatus {
     return getTokenSetStatus(this.internals, id);
   }
 
-  /** Persisted manual fallback, independent of active Theme selections. */
+  /** Persisted manual fallback, independent of active Token Theme selections. */
   getManualTokenSetStatus(id: string): TokenSetStatus {
     return getManualTokenSetStatus(this.internals, id);
   }
 
   /**
    * Assert a manual status. This IS the act of saying the document no longer
-   * derives statuses from a Theme, so it clears every active Theme. Seeding a
-   * NEW Set's fallback goes through `addSet`'s `status` option instead.
+   * derives statuses from a Token Theme, so it clears every active Token Theme.
+   * Seeding a NEW Set's fallback goes through `addSet`'s `status` option
+   * instead.
    */
   setTokenSetStatus(id: string, status: TokenSetStatus): void {
     setTokenSetStatus(this.internals, id, status);
@@ -513,72 +514,72 @@ export class TokenStore {
     return duplicateTokensBatch(this.internals, inputs);
   }
 
-  // --- Themes ---
+  // --- Token Themes ---
 
-  getTheme(id: string): Theme | undefined {
-    return this.themeShadow.get(id);
+  getTokenTheme(id: string): TokenTheme | undefined {
+    return this.tokenThemeShadow.get(id);
   }
 
-  getThemes(): ReadonlyMap<string, Theme> {
-    return this.themeShadow;
+  getTokenThemes(): ReadonlyMap<string, TokenTheme> {
+    return this.tokenThemeShadow;
   }
 
-  addTheme(mode: Theme): ThemeRecordCreateResult {
-    return addTheme(this.internals, mode);
+  addTokenTheme(mode: TokenTheme): TokenThemeRecordCreateResult {
+    return addTokenTheme(this.internals, mode);
   }
 
-  updateTheme(
+  updateTokenTheme(
     id: string,
-    partial: Partial<Omit<Theme, 'id'>>,
-  ): ThemeRecordUpdateResult {
-    return updateTheme(this.internals, id, partial);
+    partial: Partial<Omit<TokenTheme, 'id'>>,
+  ): TokenThemeRecordUpdateResult {
+    return updateTokenTheme(this.internals, id, partial);
   }
 
-  removeTheme(id: string): void {
-    removeTheme(this.internals, id);
+  removeTokenTheme(id: string): void {
+    removeTokenTheme(this.internals, id);
   }
 
-  // --- Theme Groups ---
+  // --- Token Theme Groups ---
 
-  getThemeGroup(id: string): ThemeGroup | undefined {
-    return this.themeGroupShadow.get(id);
+  getTokenThemeGroup(id: string): TokenThemeGroup | undefined {
+    return this.tokenThemeGroupShadow.get(id);
   }
 
-  getThemeGroups(): ReadonlyMap<string, ThemeGroup> {
-    return this.themeGroupShadow;
+  getTokenThemeGroups(): ReadonlyMap<string, TokenThemeGroup> {
+    return this.tokenThemeGroupShadow;
   }
 
-  addThemeGroup(collection: ThemeGroup): ThemeGroupRecordCreateResult {
-    return addThemeGroup(this.internals, collection);
+  addTokenThemeGroup(collection: TokenThemeGroup): TokenThemeGroupRecordCreateResult {
+    return addTokenThemeGroup(this.internals, collection);
   }
 
-  updateThemeGroup(
+  updateTokenThemeGroup(
     id: string,
-    partial: Partial<Omit<ThemeGroup, 'id'>>,
-  ): ThemeGroupRecordUpdateResult {
-    return updateThemeGroup(this.internals, id, partial);
+    partial: Partial<Omit<TokenThemeGroup, 'id'>>,
+  ): TokenThemeGroupRecordUpdateResult {
+    return updateTokenThemeGroup(this.internals, id, partial);
   }
 
-  removeThemeGroup(id: string): void {
-    removeThemeGroup(this.internals, id);
+  removeTokenThemeGroup(id: string): void {
+    removeTokenThemeGroup(this.internals, id);
   }
 
-  // --- Active Themes (shared in Y.Doc) ---
+  // --- Active Token Themes (shared in Y.Doc) ---
 
-  getActiveThemes(): ReadonlyMap<string, string> {
-    return this.activeThemesShadow;
+  getActiveTokenThemes(): ReadonlyMap<string, string> {
+    return this.activeTokenThemesShadow;
   }
 
-  setActiveTheme(themeGroupId: string, themeId: string): void {
-    setActiveTheme(this.internals, themeGroupId, themeId);
+  setActiveTokenTheme(themeGroupId: string, themeId: string): void {
+    setActiveTokenTheme(this.internals, themeGroupId, themeId);
   }
 
-  clearActiveTheme(themeGroupId: string): void {
-    clearActiveTheme(this.internals, themeGroupId);
+  clearActiveTokenTheme(themeGroupId: string): void {
+    clearActiveTokenTheme(this.internals, themeGroupId);
   }
 
-  clearAllActiveThemes(): void {
-    clearAllActiveThemes(this.internals);
+  clearAllActiveTokenThemes(): void {
+    clearAllActiveTokenThemes(this.internals);
   }
 
   // --- Resolver views (delegated to ResolutionCache) ---

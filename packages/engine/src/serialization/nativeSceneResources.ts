@@ -19,9 +19,9 @@ export const NATIVE_SCENE_RESOURCE_LIMITS = Object.freeze({
   maxFonts: 128,
   maxImages: 512,
   maxTokenSets: 256,
-  maxThemes: 256,
-  maxThemeGroups: 128,
-  maxActiveThemes: 128,
+  maxTokenThemes: 256,
+  maxTokenThemeGroups: 128,
+  maxActiveTokenThemes: 128,
   maxTokensPerSet: 10_000,
   maxEntryBytes: 20 * 1024 * 1024,
   maxBundleBytes: 128 * 1024 * 1024,
@@ -89,7 +89,7 @@ export interface NativeSceneTokenSetResourceV2 {
   readonly contentHash: string;
 }
 
-export interface NativeSceneThemeResourceV2 {
+export interface NativeSceneTokenThemeResourceV2 {
   readonly id: string;
   readonly name: string;
   readonly themeGroupId: string;
@@ -100,14 +100,14 @@ export interface NativeSceneThemeResourceV2 {
   readonly contentHash: string;
 }
 
-export interface NativeSceneThemeGroupResourceV2 {
+export interface NativeSceneTokenThemeGroupResourceV2 {
   readonly id: string;
   readonly name: string;
   readonly themeIds: readonly string[];
   readonly contentHash: string;
 }
 
-export interface NativeSceneActiveThemeResourceV2 {
+export interface NativeSceneActiveTokenThemeResourceV2 {
   readonly themeGroupId: string;
   readonly themeId: string;
   readonly contentHash: string;
@@ -122,9 +122,9 @@ export interface NativeSceneResourceBundleV2 {
   readonly tokenSetStatuses: Readonly<
     Record<string, 'enabled' | 'reference-only' | 'disabled'>
   >;
-  readonly themes: readonly NativeSceneThemeResourceV2[];
-  readonly themeGroups: readonly NativeSceneThemeGroupResourceV2[];
-  readonly activeThemes: readonly NativeSceneActiveThemeResourceV2[];
+  readonly themes: readonly NativeSceneTokenThemeResourceV2[];
+  readonly themeGroups: readonly NativeSceneTokenThemeGroupResourceV2[];
+  readonly activeThemes: readonly NativeSceneActiveTokenThemeResourceV2[];
 }
 
 type WithoutHash<T> = Omit<T, 'contentHash'> & {
@@ -139,9 +139,9 @@ export interface NativeSceneResourceBundleInputV2 {
   readonly tokenSetStatuses?: Readonly<
     Record<string, 'enabled' | 'reference-only' | 'disabled'>
   >;
-  readonly themes: readonly WithoutHash<NativeSceneThemeResourceV2>[];
-  readonly themeGroups: readonly WithoutHash<NativeSceneThemeGroupResourceV2>[];
-  readonly activeThemes: readonly WithoutHash<NativeSceneActiveThemeResourceV2>[];
+  readonly themes: readonly WithoutHash<NativeSceneTokenThemeResourceV2>[];
+  readonly themeGroups: readonly WithoutHash<NativeSceneTokenThemeGroupResourceV2>[];
+  readonly activeThemes: readonly WithoutHash<NativeSceneActiveTokenThemeResourceV2>[];
 }
 
 const HASH_PATTERN = /^sha256:[a-f0-9]{64}$/;
@@ -402,7 +402,7 @@ function validateResourceEntryShape(
       string(entry.name, `${label}.name`);
       if (!Array.isArray(entry.themeIds))
         throw new Error(`${label}.themeIds must be an array`);
-      if (entry.themeIds.length > NATIVE_SCENE_RESOURCE_LIMITS.maxThemes)
+      if (entry.themeIds.length > NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes)
         throw new Error(`${label}.themeIds has too many entries`);
       const themeIds = new Set<string>();
       entry.themeIds.forEach((themeId, modeIndex) => {
@@ -595,15 +595,15 @@ export function decodeNativeSceneResourceBundle(
     ],
     [
       'resource bundle.themes',
-      NATIVE_SCENE_RESOURCE_LIMITS.maxThemes,
+      NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes,
     ],
     [
       'resource bundle.themeGroups',
-      NATIVE_SCENE_RESOURCE_LIMITS.maxThemeGroups,
+      NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemeGroups,
     ],
     [
       'resource bundle.activeThemes',
-      NATIVE_SCENE_RESOURCE_LIMITS.maxActiveThemes,
+      NATIVE_SCENE_RESOURCE_LIMITS.maxActiveTokenThemes,
     ],
   ]);
   const input = cloneCanonicalJson(candidate, {
@@ -660,7 +660,7 @@ export function decodeNativeSceneResourceBundle(
       if (/^resource bundle\.themeGroups\[(?:0|[1-9]\d*)\]\.themeIds$/.test(path)) {
         assertNativeSceneLimit(
           length,
-          NATIVE_SCENE_RESOURCE_LIMITS.maxThemes,
+          NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes,
           `${path} count`,
         );
       }
@@ -715,16 +715,16 @@ export function decodeNativeSceneResourceBundle(
     throw new Error('Too many image resources');
   if (tokenSets.length > NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets)
     throw new Error('Too many Token Sets');
-  if (themes.length > NATIVE_SCENE_RESOURCE_LIMITS.maxThemes)
+  if (themes.length > NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes)
     throw new Error('Too many Themes');
   if (
     themeGroups.length >
-    NATIVE_SCENE_RESOURCE_LIMITS.maxThemeGroups
+    NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemeGroups
   )
     throw new Error('Too many Theme Groups');
   if (
     activeThemes.length >
-    NATIVE_SCENE_RESOURCE_LIMITS.maxActiveThemes
+    NATIVE_SCENE_RESOURCE_LIMITS.maxActiveTokenThemes
   )
     throw new Error('Too many active Themes');
 
@@ -836,24 +836,24 @@ export function decodeNativeSceneResourceBundle(
           `Theme Group "${collection.id}" references missing Theme "${themeId}"`,
         );
   }
-  const ownerByThemeId = new Map<string, NativeSceneThemeGroupResourceV2>();
+  const ownerByTokenThemeId = new Map<string, NativeSceneTokenThemeGroupResourceV2>();
   for (const group of value.themeGroups) {
     for (const themeId of group.themeIds) {
-      const existingOwner = ownerByThemeId.get(themeId);
+      const existingOwner = ownerByTokenThemeId.get(themeId);
       if (existingOwner)
         throw new Error(
           `Theme "${themeId}" has multiple Theme Group owners "${existingOwner.id}" and "${group.id}"`,
         );
-      ownerByThemeId.set(themeId, group);
+      ownerByTokenThemeId.set(themeId, group);
     }
   }
-  for (const theme of value.themes) {
-    const owner = ownerByThemeId.get(theme.id);
+  for (const tokenTheme of value.themes) {
+    const owner = ownerByTokenThemeId.get(tokenTheme.id);
     if (!owner)
-      throw new Error(`Theme "${theme.id}" is orphaned without a Theme Group owner`);
-    if (owner.id !== theme.themeGroupId)
+      throw new Error(`Theme "${tokenTheme.id}" is orphaned without a Theme Group owner`);
+    if (owner.id !== tokenTheme.themeGroupId)
       throw new Error(
-        `Theme "${theme.id}" names Theme Group "${theme.themeGroupId}" but is owned by "${owner.id}"`,
+        `Theme "${tokenTheme.id}" names Theme Group "${tokenTheme.themeGroupId}" but is owned by "${owner.id}"`,
       );
   }
   for (const active of value.activeThemes) {
