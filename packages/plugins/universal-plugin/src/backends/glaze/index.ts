@@ -14,6 +14,15 @@ import type { GlazeSurface } from './surface';
  * adapter module (`./adapter`).
  */
 export const createGlazeBackend = (surface: GlazeSurface): HostBackend => createBackend(glazeAdapter(surface));
+/**
+ * The glaze host converter, exported beside {@link glazeRichNodeToNeutral} so a
+ * host binding has BOTH directions.
+ *
+ * The read direction alone is not enough for anything that has to write back
+ * what it read: a caller with only `glazeRichNodeToNeutral` would have to invent
+ * its own neutral → host mapping, and two mappings of one boundary drift.
+ */
+export { glazeConverter } from '../../convert/glaze';
 export { createGlazeRpcBackend } from './rpc';
 export type { GlazeRpc } from './rpc';
 

@@ -52,8 +52,37 @@ export function CanvasSyncPanel() {
               <ul>
                 {sync.pairings.map((pairing) => (
                   <li key={pairing.sessionToken}>
-                    {pairing.pageName} — {pairing.mappedNodes} in sync,{' '}
-                    {pairing.connected ? 'connected' : 'disconnected'}
+                    <div>
+                      {pairing.pageName} — {pairing.mappedNodes} in sync,{' '}
+                      {pairing.connected ? 'connected' : 'disconnected'}
+                    </div>
+                    {/*
+                      What sync cannot carry is CUT, and the designer is told
+                      which element and why. Silence here would look exactly
+                      like a page that came across whole.
+                    */}
+                    {pairing.rejected.length > 0 && (
+                      <ul className='opacity-70'>
+                        {pairing.rejected.map((cut) => (
+                          <li key={cut.nodeKey}>
+                            Not carried: {cut.name === '' ? cut.nodeKey : cut.name} ({cut.kind}) — {cut.detail}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {pairing.cutProperties.length > 0 && (
+                      <p className='opacity-70'>
+                        Not carried on any element:{' '}
+                        {pairing.cutProperties.map((cut) => cut.property).join(', ')}.
+                      </p>
+                    )}
+                    {pairing.pendingClientOperations.length > 0 && (
+                      <p className='opacity-70'>
+                        {pairing.pendingClientOperations.length} change
+                        {pairing.pendingClientOperations.length === 1 ? '' : 's'} the paired page has
+                        not accepted yet.
+                      </p>
+                    )}
                   </li>
                 ))}
               </ul>
