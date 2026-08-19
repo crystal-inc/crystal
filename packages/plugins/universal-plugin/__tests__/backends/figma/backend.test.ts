@@ -7,7 +7,7 @@ import { solid, linearGradient, radialGradient, imageFill } from '../../../src/p
 import { stroke } from '../../../src/stroke';
 import { effect } from '../../../src/effect';
 import { Unavailable } from '../../../src/errors';
-import { createFakeFigma, type FakeNode } from './_fakeFigma';
+import { createFakeFigma, type FakeNode } from '../../../src/testing/fakeFigma';
 import { flexChildLayout, flexLayout } from '../../../src/flexLayout';
 import { colorVariable, numberVariable, variableRef, variableSetRef } from '../../../src/variable';
 

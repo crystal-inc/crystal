@@ -15,7 +15,7 @@ import { createRecorder } from '../../src/frontends/universal/recorder';
 import { figmaAdapter } from '../../src/backends/figma/adapter';
 import { glazeAdapter } from '../../src/backends/glaze/adapter';
 import { penpotAdapter } from '../../src/backends/penpot/adapter';
-import { createFakeFigma } from '../backends/figma/_fakeFigma';
+import { createFakeFigma } from '../../src/testing/fakeFigma';
 import { createFakeGlaze } from '../backends/glaze/_fakeGlaze';
 import { createFakePenpot } from '../backends/penpot/_fakePenpot';
 import {

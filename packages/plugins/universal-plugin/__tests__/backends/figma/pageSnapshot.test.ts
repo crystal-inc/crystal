@@ -4,7 +4,7 @@ import { createUniversal } from '../../../src/frontends/universal/universal';
 import { Unavailable } from '../../../src/errors';
 import { nodeId } from '../../../src/ir/operation';
 import { fakeBackend } from '../../_fakeBackend';
-import { createFakeFigma } from './_fakeFigma';
+import { createFakeFigma } from '../../../src/testing/fakeFigma';
 
 describe('figma page snapshot', () => {
   it('reads the page by identity and placement', async () => {

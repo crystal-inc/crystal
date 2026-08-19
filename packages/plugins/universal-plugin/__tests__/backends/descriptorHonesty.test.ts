@@ -13,7 +13,7 @@ import { effect } from '../../src/effect';
 import type { GlazeEffect } from '../../src/backends/glaze/surface';
 import type { DegradeWarning } from '../../src/degrade';
 import type { HostBackend } from '../../src/backends/HostBackend';
-import { createFakeFigma } from './figma/_fakeFigma';
+import { createFakeFigma } from '../../src/testing/fakeFigma';
 import { createFakePenpot } from './penpot/_fakePenpot';
 import { createFakeGlaze, type RecordedNode } from './glaze/_fakeGlaze';
 
