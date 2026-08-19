@@ -4,6 +4,16 @@ import type { PageNodeRead, PageSnapshot, RichNodeSnapshot } from '../ir/read';
 import type { DegradeWarning } from '../degrade';
 
 /**
+ * Told the host's real id for each `ref` a LANDED commit materialized.
+ *
+ * An optional out-channel rather than a change to what `commit` resolves to: a
+ * caller that does not create nodes — every caller until now — should not have
+ * to read past a field it has no use for. Never called for a commit that rolled
+ * back, because nothing was created.
+ */
+export type CreatedSink = (created: ReadonlyMap<NodeId, NodeId>) => void;
+
+/**
  * The shared frontend↔backend contract: the read/write port every host backend
  * satisfies. The engine (`createBackend`) RETURNS one; the universal frontend
  * (`createUniversal`) CONSUMES one. Host-agnostic — figma/glaze/penpot each
@@ -24,7 +34,7 @@ export interface HostBackend {
    * BACK (a throw during apply) rejects and reports no warnings. Consumers that
    * don't surface degrades simply discard the array.
    */
-  commit(label: string, ops: Operation[]): Promise<DegradeWarning[]>;
+  commit(label: string, ops: Operation[], onCreated?: CreatedSink): Promise<DegradeWarning[]>;
   newId(): NodeId;
 
   getNodeRich?(id: NodeId): Promise<RichNodeSnapshot | null>;

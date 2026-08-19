@@ -1000,6 +1000,9 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       const node = await figma.getNodeByIdAsync(String(id));
       return node ? (node as SceneNode) : null;
     },
+    // figma is an IMMEDIATE host: `createNode` hands back a node that already
+    // exists, so its id is available the moment the commit lands.
+    identify: (handle) => nodeId(handle.id),
     hydrate: async (ids) => {
       const out = new Map<NodeId, NodeSnapshot>();
       for (const id of ids) {

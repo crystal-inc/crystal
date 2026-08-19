@@ -1,4 +1,4 @@
-import type { HostBackend } from './HostBackend';
+import type { CreatedSink, HostBackend } from './HostBackend';
 import { type NodeId, type Operation } from '../ir/operation';
 import { validateOps } from '../ir/validate';
 import { routeSetOp } from '../ir/route';
@@ -255,7 +255,7 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
     newId: () => adapter.newId(),
     ...richReadPort,
 
-    commit: async (_label: string, ops: Operation[]) => {
+    commit: async (_label: string, ops: Operation[], onCreated?: CreatedSink) => {
       validateOps(ops);
       // Atomic pre-flight over the WHOLE stream BEFORE any mutation — a HANDLE-FREE
       // degrade (radial gradient, non-empty stroke, unmappable scalar) throws here,
@@ -400,6 +400,20 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
           }
         }
         throw err;
+      }
+
+      // Only now — the commit landed, so every created ref names a node that
+      // really exists. A host that cannot answer synchronously (a deferred one,
+      // which has no id until flush) simply reports nothing rather than a
+      // placeholder that would read like an id.
+      if (onCreated !== undefined && adapter.identify !== undefined) {
+        const identify = adapter.identify;
+        const ids = new Map<NodeId, NodeId>();
+        for (const ref of [...created, ...grouped]) {
+          const handle = ctx.get(ref);
+          if (handle !== undefined) ids.set(ref, identify(handle));
+        }
+        onCreated(ids);
       }
 
       return dedupeLanded(warnings);
