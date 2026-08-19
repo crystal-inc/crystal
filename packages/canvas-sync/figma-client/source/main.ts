@@ -15,11 +15,19 @@
  * inside `startReading`, which only runs once the iframe reports that the person
  * pressed Connect.
  *
- * The one hard problem lives here: this plugin acts as this user, so Figma's
- * change event cannot tell our own writes from the user's hand. The filter is
- * `@repo/canvas-sync/observe` — a mirror of the page as we last knew it, updated
- * when we report a value AND when we write one, compared per property type.
- * This file's only job in that is to perform the reads it asks for.
+ * Three decisions live here and nowhere else:
+ *
+ * 1. **The paired page is a page, not "the current page".** Every read names the
+ *    page this session paired, so an edit a collaborator makes there still
+ *    arrives while this user is looking at a different page. Every WRITE is
+ *    confined to that same page — a product choice about where sync may act,
+ *    not a platform limit, since a loaded page is perfectly writable.
+ * 2. **The whole page is read exactly once**, at pairing. After that a change
+ *    event is answered with the narrowest read that can answer it, decided by
+ *    `@repo/canvas-sync/observe`.
+ * 3. **This plugin acts as this user**, so Figma's change event cannot tell our
+ *    own writes from the user's hand. The filter is the page mirror; this file's
+ *    only job in it is to perform the reads it asks for.
  */
 
 import {
@@ -27,7 +35,9 @@ import {
   encodeFrame,
   isHostMessage,
   parseHostFrame,
+  type CreatedNode,
   type ObservedNode,
+  type PageAdoption,
   type PageOperation,
   type RejectedNode,
 } from '../../src/protocol';
@@ -35,16 +45,24 @@ import {
   absorbChanges,
   materializePage,
   noteWrite,
+  type AppliedOperation,
   type ObservedChange,
   type PageMirror,
   type PageReader,
 } from '../../src/observe';
-import { nodeId, type Universal } from '@glaze/universal-plugin';
+import type { SyncPropertyBag, SyncPropertyValue } from '../../src/properties';
+import { nodeId, type NodeId, type PageNodeSnapshot, type Staged, type Tx, type Universal } from '@glaze/universal-plugin';
 
 /** Figma injects the built `ui.html` here. */
 declare const __html__: string;
 
-const CLIENT = { name: 'figma-canvas-sync', version: '1.0.0' } as const;
+/**
+ * The host profile this client's abilities are registered under in the
+ * capability registry. Crystal derives the boundary from it, so a kind or
+ * property the registry marks unavailable HERE is cut rather than attempted.
+ */
+const CAPABILITY_HOST = 'figma';
+const CLIENT = { name: 'figma-canvas-sync', version: '2.0.0', capabilityHost: CAPABILITY_HOST } as const;
 const SESSION_TOKEN_KEY = 'crystal.canvas-sync.sessionToken';
 /** Coalesce a drag's flood of document changes into one read. */
 const CHANGE_DEBOUNCE_MS = 120;
@@ -54,7 +72,7 @@ const WRITE_LABEL = 'Sync from Crystal';
 /** What the iframe sends up. Closed, like the wire protocol it feeds. */
 type UiMessage =
   | { readonly type: 'ui.ready' }
-  | { readonly type: 'ui.connected' }
+  | { readonly type: 'ui.connected'; readonly adopt: PageAdoption }
   | { readonly type: 'ui.disconnected'; readonly reason: 'closed' | 'refused' }
   | { readonly type: 'ui.frame'; readonly frame: string };
 
@@ -64,25 +82,71 @@ type MainMessage =
   | { readonly type: 'main.frame'; readonly frame: string }
   | { readonly type: 'main.status'; readonly text: string };
 
-/**
- * Figma's own type words, kept out of the protocol and mapped here.
- *
- * This is the client's job precisely because the protocol must not know which
- * design tool is calling. A type with no neutral word travels verbatim, so
- * Crystal can name what it dropped.
- */
-const FIGMA_KIND_TO_NEUTRAL: Record<string, string | undefined> = {
-  rect: 'rectangle',
-  ellipse: 'ellipse',
-  frame: 'frame',
-  text: 'text',
-  line: 'line',
-  polygon: 'polygon',
-  star: 'star',
-};
-
 let frameCounter = 0;
 const nextFrameId = (): string => `figma-${++frameCounter}`;
+
+/**
+ * The SDK's neutral paint / stroke / effect structures, seen as the JSON they
+ * already are.
+ *
+ * Every field in them is a number, a string, a boolean or another such
+ * structure, so the value crossing the wire is unchanged — but TypeScript will
+ * not accept an `interface` where an index signature is expected, so the
+ * crossing is stated ONCE here rather than at each call site. Canvas sync
+ * deliberately does not model these shapes: it moves and compares them, and a
+ * second definition of a paint would be a copy of the SDK's, free to drift.
+ */
+const asJson = (value: readonly unknown[]): SyncPropertyValue => value as SyncPropertyValue;
+
+/**
+ * Every carried property this node has, and none it does not.
+ *
+ * Absence is a FACT here, not a gap: a rectangle has no `characters` and a group
+ * has no `fills`, and the reconciler treats "cannot report" differently from
+ * "reports empty". The SDK's page read already makes that distinction, so this
+ * only has to preserve it.
+ */
+const propertiesOf = (node: PageNodeSnapshot): SyncPropertyBag => ({
+  x: node.x,
+  y: node.y,
+  width: node.width,
+  height: node.height,
+  rotation: node.rotation,
+  name: node.name,
+  opacity: node.opacity,
+  visible: node.visible,
+  locked: node.locked,
+  ...(node.blendMode === undefined ? {} : { blendMode: node.blendMode }),
+  ...(node.cornerRadius === undefined ? {} : { cornerRadius: node.cornerRadius }),
+  ...(node.fills === undefined ? {} : { fills: asJson(node.fills) }),
+  ...(node.strokes === undefined ? {} : { strokes: asJson(node.strokes) }),
+  ...(node.effects === undefined ? {} : { effects: asJson(node.effects) }),
+  ...(node.characters === undefined ? {} : { characters: node.characters }),
+});
+
+const observed = (node: PageNodeSnapshot): ObservedNode => ({
+  nodeKey: String(node.id),
+  kind: node.kind,
+  parentKey: node.parentId === null ? null : String(node.parentId),
+  index: node.index,
+  properties: propertiesOf(node),
+});
+
+/**
+ * Which properties this node kind can hold, so a write never asks a rectangle
+ * for characters.
+ *
+ * The staged handle's shape already says this at the type level; the runtime
+ * list mirrors it because an operation arrives as data and has to be checked
+ * against the kind it names.
+ */
+const WRITABLE_BY_KIND: Readonly<Record<string, ReadonlySet<string>>> = {
+  rect: new Set(['x', 'y', 'width', 'height', 'rotation', 'name', 'opacity', 'visible', 'locked', 'blendMode', 'cornerRadius', 'fills', 'strokes', 'effects']),
+  ellipse: new Set(['x', 'y', 'width', 'height', 'rotation', 'name', 'opacity', 'visible', 'locked', 'blendMode', 'fills', 'strokes', 'effects']),
+  frame: new Set(['x', 'y', 'width', 'height', 'rotation', 'name', 'opacity', 'visible', 'locked', 'blendMode', 'cornerRadius', 'fills', 'strokes', 'effects']),
+  text: new Set(['x', 'y', 'width', 'height', 'rotation', 'name', 'opacity', 'visible', 'locked', 'blendMode', 'fills', 'characters']),
+  line: new Set(['x', 'y', 'width', 'height', 'rotation', 'name', 'opacity', 'visible', 'locked', 'blendMode', 'strokes', 'effects']),
+};
 
 export async function run(universal: Universal): Promise<void> {
   // One source builds an artifact per host, and only Figma has the document,
@@ -92,6 +156,7 @@ export async function run(universal: Universal): Promise<void> {
   let connected = false;
   let paired = false;
   let reading = false;
+  let adopt: PageAdoption = 'client';
   let pending: ReturnType<typeof setTimeout> | undefined;
   /** The page as we last knew it. The echo filter's whole memory. */
   let mirror: PageMirror = materializePage('', []);
@@ -114,21 +179,22 @@ export async function run(universal: Universal): Promise<void> {
 
   const toUi = (message: MainMessage): void => figma.ui.postMessage(message);
 
-  const observed = (node: { id: string; kind: string; name: string; x: number; y: number }): ObservedNode => ({
-    nodeKey: String(node.id),
-    kind: FIGMA_KIND_TO_NEUTRAL[node.kind] ?? node.kind,
-    name: node.name,
-    x: node.x,
-    y: node.y,
-  });
-
+  /**
+   * The paired page, read whole.
+   *
+   * Named explicitly rather than taken as `figma.currentPage`: this session is
+   * bound to ONE page, and re-reading whatever the user happens to be looking at
+   * would silently start describing a different document.
+   */
   const readWholePage = async (): Promise<{ pageKey: string; pageName: string; nodes: ObservedNode[] }> => {
-    const page = await universal.readPage();
+    const page = await universal.readPage(mirror.pageKey === '' ? undefined : mirror.pageKey);
     const nodes: ObservedNode[] = page.nodes.map(observed);
-    // A node the neutral model has no kind for still travels, under the host's
-    // own word, so Crystal reports it as cut instead of never hearing about it.
+    // A node the neutral model cannot carry still travels, under the host's own
+    // word, so Crystal reports it as cut instead of never hearing about it. It
+    // is reported at the page root: it is cut either way, and its position is
+    // not something either side is going to act on.
     for (const dropped of page.dropped) {
-      nodes.push({ nodeKey: String(dropped.id), kind: dropped.hostKind, name: dropped.name, x: 0, y: 0 });
+      nodes.push({ nodeKey: String(dropped.id), kind: dropped.hostKind, parentKey: null, index: 0, properties: { name: dropped.name } });
     }
     return { pageKey: page.pageId, pageName: page.name, nodes };
   };
@@ -136,7 +202,10 @@ export async function run(universal: Universal): Promise<void> {
   const sendPair = async (): Promise<void> => {
     const { pageKey, pageName, nodes } = await readWholePage();
     mirror = materializePage(pageKey, nodes);
-    toUi({ type: 'main.frame', frame: encodeFrame(clientMessage('page.pair', nextFrameId(), { pageKey, pageName, nodes })) });
+    toUi({
+      type: 'main.frame',
+      frame: encodeFrame(clientMessage('page.pair', nextFrameId(), { pageKey, pageName, adopt, nodes })),
+    });
   };
 
   const sendState = (observedAt: number): void => {
@@ -158,7 +227,7 @@ export async function run(universal: Universal): Promise<void> {
     },
     readNodes: async (nodeKeys) => {
       const read = await universal.readNodes(nodeKeys.map((key) => nodeId(key)));
-      return read.map(observed);
+      return read.nodes.map(observed);
     },
   };
 
@@ -210,6 +279,44 @@ export async function run(universal: Universal): Promise<void> {
     scheduleReport();
   };
 
+  /** Stage the properties an operation carries, skipping any this kind lacks. */
+  const applyProperties = (handle: Staged, kind: string, properties: SyncPropertyBag): void => {
+    const writable = WRITABLE_BY_KIND[kind] ?? new Set<string>();
+    const staged = handle as unknown as Record<string, unknown>;
+    for (const [property, value] of Object.entries(properties)) {
+      if (value === undefined || !writable.has(property)) continue;
+      staged[property] = value;
+    }
+  };
+
+  /**
+   * A created handle, widened to the shape every write site here uses.
+   *
+   * `createRectangle` and friends hand back a per-kind handle — a line has no
+   * `fills` — which is exactly right for a plugin author writing code against
+   * one kind. This client works from DATA instead, so it checks the kind against
+   * {@link WRITABLE_BY_KIND} at runtime and needs one handle type to hold.
+   */
+  const createByKind = (tx: Tx, kind: string): Staged | null => {
+    switch (kind) {
+      case 'rect':
+        return tx.createRectangle() as Staged;
+      case 'ellipse':
+        return tx.createEllipse() as Staged;
+      case 'frame':
+        return tx.createFrame() as Staged;
+      case 'text':
+        return tx.createText() as Staged;
+      case 'line':
+        return tx.createLine() as Staged;
+      default:
+        // Crystal's boundary already cut everything else, so reaching here means
+        // this client and the registry disagree. Refusing loudly is the only
+        // honest answer — a silent skip would look like a successful sync.
+        return null;
+    }
+  };
+
   /**
    * Apply what Crystal asked for, and say where the page ended up.
    *
@@ -221,39 +328,129 @@ export async function run(universal: Universal): Promise<void> {
     if (!paired || pageKey !== mirror.pageKey) return;
 
     const known = new Set(mirror.nodes.map((node) => node.nodeKey));
+    const refs = new Set(operations.flatMap((operation) => (operation.kind === 'create' ? [operation.ref] : [])));
     const rejected: RejectedNode[] = [];
+
+    // A named node has to be one this page holds, or one this very frame is
+    // about to create. Anything else is refused by name rather than skipped.
+    const reachable = (key: string | null): boolean => key === null || known.has(key) || refs.has(key);
     const applicable = operations.filter((operation) => {
-      if (known.has(operation.nodeKey)) return true;
-      rejected.push({ nodeKey: operation.nodeKey, name: '', kind: '', reason: 'UnmappedNode' });
+      const target = operation.kind === 'create' ? operation.ref : operation.nodeKey;
+      const missing =
+        (operation.kind !== 'create' && !known.has(operation.nodeKey)) ||
+        ((operation.kind === 'create' || operation.kind === 'place') && !reachable(operation.parentKey));
+      if (!missing) return true;
+      rejected.push({ nodeKey: target, name: '', kind: '', reason: 'UnmappedNode', detail: 'this page has no such node' });
       return false;
     });
 
+    const hydrate: NodeId[] = [];
+    for (const operation of applicable) {
+      if (operation.kind !== 'create') hydrate.push(nodeId(operation.nodeKey));
+      if ((operation.kind === 'create' || operation.kind === 'place') && operation.parentKey !== null && !refs.has(operation.parentKey)) {
+        hydrate.push(nodeId(operation.parentKey));
+      }
+    }
+
     let applied = 0;
+    const created: CreatedNode[] = [];
+    const staged: AppliedOperation[] = [];
+
     if (applicable.length > 0) {
       try {
-        // ONE labeled edit for the whole frame: Crystal's user made one action,
-        // so this side grows one step back, exactly as the reverse direction
-        // does.
+        /** ref → the temporary handle id, so the real ids can be bound after the commit. */
+        const refOfTemp = new Map<string, string>();
         await universal.edit(
           WRITE_LABEL,
-          { hydrate: applicable.map((operation) => nodeId(operation.nodeKey)) },
+          {
+            hydrate,
+            onCreated: (realIds) => {
+              for (const [temp, real] of realIds) {
+                const ref = refOfTemp.get(String(temp));
+                if (ref !== undefined) created.push({ ref, nodeKey: String(real) });
+              }
+            },
+          },
           (tx) => {
+            const handles = new Map<string, Staged>();
+            const handleOf = (key: string): Staged => handles.get(key) ?? tx.node(nodeId(key));
+            const parentOf = (key: string | null): Staged | null => (key === null ? null : handleOf(key));
+
             for (const operation of applicable) {
-              const node = tx.node(nodeId(operation.nodeKey));
-              node.x = operation.x;
-              node.y = operation.y;
+              switch (operation.kind) {
+                case 'create': {
+                  const handle = createByKind(tx, operation.nodeKind);
+                  if (handle === null) {
+                    rejected.push({
+                      nodeKey: operation.ref,
+                      name: '',
+                      kind: operation.nodeKind,
+                      reason: 'UnsupportedNodeKind',
+                      detail: `this client cannot create a "${operation.nodeKind}"`,
+                    });
+                    break;
+                  }
+                  handles.set(operation.ref, handle);
+                  refOfTemp.set(String(handle.ref), operation.ref);
+                  applyProperties(handle, operation.nodeKind, operation.properties);
+                  tx.placeNode(handle as never, parentOf(operation.parentKey) as never, operation.index);
+                  break;
+                }
+                case 'delete':
+                  handleOf(operation.nodeKey).remove();
+                  break;
+                case 'place':
+                  tx.placeNode(handleOf(operation.nodeKey) as never, parentOf(operation.parentKey) as never, operation.index);
+                  break;
+                case 'update': {
+                  const node = mirror.nodes.find((entry) => entry.nodeKey === operation.nodeKey);
+                  applyProperties(handleOf(operation.nodeKey), node?.kind ?? '', operation.properties);
+                  break;
+                }
+              }
             }
           },
         );
-        mirror = noteWrite(mirror, applicable);
-        applied = applicable.length;
+
+        // The mirror learns what we did in the CLIENT's own key space, which is
+        // why the created ids had to come back first.
+        const realOf = new Map(created.map((entry) => [entry.ref, entry.nodeKey]));
+        const resolve = (key: string | null): string | null => (key === null ? null : (realOf.get(key) ?? key));
+        for (const operation of applicable) {
+          if (operation.kind === 'create') {
+            const nodeKey = realOf.get(operation.ref);
+            if (nodeKey === undefined) continue;
+            staged.push({
+              kind: 'create',
+              nodeKey,
+              nodeKind: operation.nodeKind,
+              parentKey: resolve(operation.parentKey),
+              index: operation.index,
+              properties: operation.properties,
+            });
+            continue;
+          }
+          if (operation.kind === 'place') {
+            staged.push({ kind: 'place', nodeKey: operation.nodeKey, parentKey: resolve(operation.parentKey), index: operation.index });
+            continue;
+          }
+          staged.push(operation);
+        }
+        mirror = noteWrite(mirror, staged);
+        applied = staged.length;
       } catch {
         // A locked node, a page that closed, a host that said no. The report
         // still goes back: Crystal only advances its baseline when the client
         // confirms, so a refusal that never arrived would leave the two pages
         // unequal with nothing to say so.
         for (const operation of applicable) {
-          rejected.push({ nodeKey: operation.nodeKey, name: '', kind: '', reason: 'WriteRefused' });
+          rejected.push({
+            nodeKey: operation.kind === 'create' ? operation.ref : operation.nodeKey,
+            name: '',
+            kind: '',
+            reason: 'WriteRefused',
+            detail: 'this document refused the change',
+          });
         }
       }
     }
@@ -264,6 +461,7 @@ export async function run(universal: Universal): Promise<void> {
         pageKey: mirror.pageKey,
         observedAt: Date.now(),
         applied,
+        created,
         rejected,
         nodes: mirror.nodes,
       })),
@@ -278,7 +476,8 @@ export async function run(universal: Universal): Promise<void> {
     if (reading) return;
     reading = true;
     // `documentchange` is unavailable under dynamic-page access until every page
-    // is loaded, and an edit on another page is still an edit we have to hear.
+    // is loaded, and an edit a collaborator makes on the paired page while this
+    // user is looking at another one is still an edit we have to hear.
     await figma.loadAllPagesAsync();
     figma.on('documentchange', onDocumentChange);
   };
@@ -297,11 +496,15 @@ export async function run(universal: Universal): Promise<void> {
     if (isHostMessage(message, 'page.paired')) {
       paired = true;
       const cut = message.body.rejected.length;
+      const cutProperties = message.body.cutProperties.map((entry) => entry.property).join(', ');
       toUi({
         type: 'main.status',
-        text: cut === 0
-          ? `Paired with ${message.body.documentPage.name} — ${message.body.mapped} in sync.`
-          : `Paired with ${message.body.documentPage.name} — ${message.body.mapped} in sync, ${cut} not carried.`,
+        text: [
+          `Paired with ${message.body.documentPage.name} — ${message.body.mapped} in sync.`,
+          cut === 0 ? '' : `${cut} element${cut === 1 ? '' : 's'} not carried:\n` +
+            message.body.rejected.map((entry) => `• ${entry.name || entry.nodeKey} (${entry.kind}) — ${entry.detail}`).join('\n'),
+          cutProperties === '' ? '' : `Not carried on any element: ${cutProperties}.`,
+        ].filter((line) => line !== '').join('\n'),
       });
       return;
     }
@@ -314,7 +517,7 @@ export async function run(universal: Universal): Promise<void> {
     }
   };
 
-  figma.showUI(__html__, { width: 320, height: 320, title: 'Crystal canvas sync' });
+  figma.showUI(__html__, { width: 340, height: 420, title: 'Crystal canvas sync' });
 
   figma.ui.onmessage = (raw: unknown): void => {
     const message = raw as UiMessage;
@@ -326,6 +529,10 @@ export async function run(universal: Universal): Promise<void> {
         return;
       case 'ui.connected':
         connected = true;
+        // The person chose which page survives the first pass. There is no
+        // default here on purpose: the two pages have no shared history yet, and
+        // every automatic way of matching them up mis-pairs on a real page.
+        adopt = message.adopt === 'document' ? 'document' : 'client';
         toUi({
           type: 'main.frame',
           frame: encodeFrame(clientMessage('session.hello', nextFrameId(), { client: CLIENT })),

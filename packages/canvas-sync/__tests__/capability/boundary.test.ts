@@ -30,7 +30,7 @@ describe('the boundary is the capability registry', () => {
     const b = boundary();
 
     // `node.create` is core, so `map` on every host.
-    expect(b.carriesKind('rectangle')).toBe(true);
+    expect(b.carriesKind('rect')).toBe(true);
     expect(b.carriesKind('ellipse')).toBe(true);
     expect(b.carriesKind('frame')).toBe(true);
     expect(b.carriesKind('text')).toBe(true);
@@ -130,11 +130,11 @@ describe('adding a registry entry changes behaviour, with no other edit', () => 
   it('cuts everything when the registry is empty, rather than falling back to a default', () => {
     const b = boundary([]);
     expect(b.properties).toEqual([]);
-    expect(b.carriesKind('rectangle')).toBe(false);
+    expect(b.carriesKind('rect')).toBe(false);
     expect(b.structure('delete').carried).toBe(false);
   });
 
   it('treats a host the registry row never mentions as unavailable', () => {
-    expect(boundary(REGISTRY, ['glaze', 'sketch']).carriesKind('rectangle')).toBe(false);
+    expect(boundary(REGISTRY, ['glaze', 'sketch']).carriesKind('rect')).toBe(false);
   });
 });

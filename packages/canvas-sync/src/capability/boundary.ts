@@ -61,9 +61,15 @@ const UNAVAILABLE = 'unavailable';
  * Method names follow the registry's own convention, where `node.create` carries
  * the createable core (`rect` · `ellipse` · `frame` · `text`) and a kind outside
  * it earns a row of its own, as `node.create.line` already does.
+ *
+ * The KEYS are the SDK's neutral read vocabulary verbatim, so a client that has
+ * already mapped its host words to neutral ones hands them straight over. A word
+ * absent from this table — a host type with no neutral reading, which travels
+ * under the host's own word — is cut, which is what lets the message name the
+ * element the designer is looking at.
  */
 export const SYNC_KIND_CAPABILITY = {
-  rectangle: 'node.create',
+  rect: 'node.create',
   ellipse: 'node.create',
   frame: 'node.create',
   text: 'node.create',

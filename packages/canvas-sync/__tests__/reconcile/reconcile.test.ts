@@ -28,7 +28,7 @@ interface NodeOptions {
 
 const node = (nodeKey: string, options: NodeOptions = {}): SyncNodeState => ({
   nodeKey,
-  kind: options.kind ?? 'rectangle',
+  kind: options.kind ?? 'rect',
   parentKey: options.parentKey ?? null,
   index: options.index ?? 0,
   properties: { name: nodeKey, x: 0, y: 0, ...options.properties },
