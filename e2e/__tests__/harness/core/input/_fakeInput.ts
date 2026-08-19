@@ -11,6 +11,7 @@ import type {
   RelativePoint,
   WheelOptions,
 } from '../../../../harness/core/input/input.ts';
+import { POINTER_AIM_QUESTION } from '../../../../harness/core/input/controlActivation.ts';
 import type { PointerTargetActions } from '../../../../harness/editor/pointerTarget.ts';
 
 function noopComposer(): InputComposer {
@@ -314,3 +315,22 @@ export function expectedPointerTargetCalls(
     },
   ];
 }
+
+// ── A fake DOM element the pointer is aimed at ──────────────────────────────
+
+/**
+ * Control activation asks a web (or embedded) element TWO things through the
+ * same `execute` channel: its bounds, and what the pointer would hit at them.
+ * A fake that answers its bounds to both reports an obstruction that is not
+ * there, so every fake element a pointer is aimed at branches on the question.
+ *
+ * The question arrives as the argument named by
+ * {@link POINTER_AIM_QUESTION}; the answer below says the point is the
+ * control's own.
+ */
+export function isPointerAimQuestion(question: unknown): boolean {
+  return question === POINTER_AIM_QUESTION;
+}
+
+/** What a fake DOM answers when nothing is between the pointer and the control. */
+export const UNOBSTRUCTED_AIM = 'null';

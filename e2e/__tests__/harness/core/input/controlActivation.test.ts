@@ -14,6 +14,7 @@ import {
   type NativePerformSuccess,
   type NativePointerProgramRequest,
 } from "../../../../services/nativeRuntime/pointerProtocol.ts";
+import { isPointerAimQuestion, UNOBSTRUCTED_AIM } from './_fakeInput.ts';
 
 test("embedded control activation uses the transformed DOM rect for its ordinary native click", async () => {
   const layoutRect = { x: 10, y: 20, width: 80, height: 40 } as const;
@@ -68,7 +69,8 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
     async scrollIntoView(options: unknown) {
       scrollCalls.push(options);
     },
-    async execute() {
+    async execute(_script: unknown, question?: unknown) {
+      if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
       domRectCalls.push("embedded-toolbar-control");
       return JSON.stringify(visualRect);
     },

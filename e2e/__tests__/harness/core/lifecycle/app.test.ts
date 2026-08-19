@@ -31,6 +31,7 @@ import {
   type NativePerformSuccess,
   type NativePointerProgramRequest,
 } from "../../../../services/nativeRuntime/pointerProtocol.ts";
+import { isPointerAimQuestion, UNOBSTRUCTED_AIM } from '../input/_fakeInput.ts';
 
 interface FakeElement {
   readonly name: string;
@@ -100,7 +101,8 @@ function installScenarioBrowser(
       name,
       elementId: name,
       async scrollIntoView() {},
-      async execute() {
+      async execute(_script: unknown, question?: unknown) {
+        if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
         return JSON.stringify(rects.get(name));
       },
       async $$() {
