@@ -30,12 +30,9 @@ describe('buildTokensTree', () => {
   });
 
   it("puts a folder's own Tokens above its sub-folders, whatever order they arrive in", () => {
-    const nested = tokenAt('color.primary.500');
-    const own = tokenAt('color.400');
-
     const tree = buildTokensTree([
-      [nested.id, nested.path, nested],
-      [own.id, own.path, own],
+      entry('color.primary.500'),
+      entry('color.400'),
     ]);
 
     // `color.400` is a SIBLING of the `primary` folder, not one of its shades.
@@ -50,13 +47,7 @@ describe('buildTokensTree', () => {
   });
 
   it('keeps arrival order within the Tokens of one folder', () => {
-    const five = tokenAt('color.500');
-    const four = tokenAt('color.400');
-
-    const tree = buildTokensTree([
-      [five.id, five.path, five],
-      [four.id, four.path, four],
-    ]);
+    const tree = buildTokensTree([entry('color.500'), entry('color.400')]);
 
     // The rule reorders across the folder/Token boundary and nowhere else —
     // it is not a sort, so the caller's order still decides among siblings.
@@ -68,13 +59,25 @@ describe('buildTokensTree', () => {
   });
 });
 
-function tokenAt(path: string): Token {
-  return {
-    id: path as TokenId,
-    setId: 'set',
+/**
+ * One `buildTokensTree` entry for a Token at `path`.
+ *
+ * It returns the TUPLE rather than the Token because `Token.id` and
+ * `Token.path` are both optional — reading them back off the record to build
+ * the tuple would hand the builder `TokenId | undefined`.
+ */
+function entry(path: string): [TokenId, string, Token] {
+  const id = path as TokenId;
+  return [
+    id,
     path,
-    name: path,
-    type: 'color',
-    value: { type: 'color', source: '#000000' },
-  };
+    {
+      id,
+      setId: 'set',
+      path,
+      name: path,
+      type: 'color',
+      value: { type: 'color', source: '#000000' },
+    },
+  ];
 }
