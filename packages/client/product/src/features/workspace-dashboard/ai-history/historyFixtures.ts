@@ -10,8 +10,3 @@ export const PROJECT_CHAT_GROUPS = [
     chats: ['Audit tab bar spacing', 'Generate dark variants'],
   },
 ] as const;
-
-export const STANDALONE_CHAT_TITLES = [
-  'Landing page exploration',
-  'Continue canvas testing',
-] as const;
