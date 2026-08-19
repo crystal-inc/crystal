@@ -83,7 +83,7 @@ export function PageTab({
           onContextMenu={onContextMenu}
           onDoubleClick={onStartRename}
           className={cn(
-            'flex w-full min-w-0 items-center justify-center px-3 text-label font-medium leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
+            'flex w-full min-w-0 items-center px-3 text-label font-medium leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
             connected
               ? PAGE_TAB_CONNECTED_CENTER_CLASS_NAME
               : active
@@ -190,7 +190,7 @@ function PageTabNameInput({
            field being edited has the caret and its own selection saying so,
            and a ring around the tab it lives in reads as a second border. */
         className={cn(
-          'h-full w-full appearance-none border-0 bg-transparent px-3 text-center text-label font-medium leading-[1.25] outline-none',
+          'h-full w-full appearance-none border-0 bg-transparent px-3 text-label font-medium leading-[1.25] outline-none',
           connected
             ? 'rounded-t-[10px] rounded-b-none'
             : PAGE_TAB_RADIUS_CLASS_NAME,
