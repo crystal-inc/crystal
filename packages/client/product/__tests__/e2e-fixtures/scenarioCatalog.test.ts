@@ -21,6 +21,7 @@ import {
   INITIAL_E2E_SCENARIO,
   SELECTION_TRANSFORM_E2E_CASES,
   TEXT_PROPERTIES_PROBE_REGION,
+  TOKENS_CHROME_RECTS,
   type E2EScenarioId,
 } from '@/features/e2e-fixtures/scenarioCatalog';
 import { sceneFingerprint } from '@/features/e2e-fixtures/scenarioWorkspace';
@@ -570,13 +571,21 @@ describe('scenarioCatalog', () => {
       'Text',
     ]);
 
+    // The exact placement, pinned. These are the numbers the chrome table in
+    // the catalogue was solved for, so moving one without re-solving it fails
+    // here before it can quietly read a panel's white fill on the canvas.
+    for (const [name, transform] of [
+      ['Rectangle', { x: 710, y: 10, width: 190, height: 130 }],
+      ['Shadowed', { x: 710, y: 165, width: 190, height: 130 }],
+      ['Auto Frame', { x: 430, y: 235, width: 250, height: 220 }],
+      ['Text', { x: 710, y: 325, width: 140, height: 70 }],
+    ] as const) {
+      expect(nodesByName.get(name)?.components.transform, name).toMatchObject(
+        transform,
+      );
+    }
+
     const rectangle = nodesByName.get('Rectangle');
-    expect(rectangle?.components.transform).toMatchObject({
-      x: 460,
-      y: 40,
-      width: 190,
-      height: 130,
-    });
     expect(
       rectangle?.components.fills?.fills.map((fill) => fill.paint.type),
     ).toEqual(['solid', 'solid']);
@@ -623,18 +632,33 @@ describe('scenarioCatalog', () => {
       JSON.stringify(textFragmentToPmJson(text!.components.text!.doc)),
     ).toContain('Tokens');
 
-    // Each subject needs a canvas of its own: the specs sample a pixel at every
-    // centre, and every root sits inside the band the Tokens work space and the
-    // inspector leave visible at the default viewport.
+    // Each subject needs a canvas of its own. The chrome floats OVER the canvas
+    // instead of shrinking it, and all of it is opaque, so a subject under a
+    // panel or a floating card reads as that surface's white fill to a pixel
+    // probe — a green assertion about the wrong thing. Checking against every
+    // measured surface rather than a pair of side margins is what makes this
+    // fail on a floating card, which is how the earlier placement put the
+    // Rectangle entirely beneath the Layers card.
+    const { canvas, layersCardExpanded, ...occluders } = TOKENS_CHROME_RECTS;
     const roots = main
       .getRootIds()
       .map((id) => ({ id, bounds: getNodeRotatedVisualBounds(main, id) }));
-    for (const { bounds } of roots) {
-      expect(bounds.x).toBeGreaterThanOrEqual(440);
-      expect(bounds.x + bounds.width).toBeLessThanOrEqual(900);
-      expect(bounds.y).toBeGreaterThanOrEqual(20);
-      expect(bounds.y + bounds.height).toBeLessThanOrEqual(560);
+    for (const { id, bounds } of roots) {
+      expect(bounds.x).toBeGreaterThanOrEqual(canvas.x);
+      expect(bounds.y).toBeGreaterThanOrEqual(canvas.y);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(
+        canvas.x + canvas.width,
+      );
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(
+        canvas.y + canvas.height,
+      );
       expect(Math.min(bounds.width, bounds.height)).toBeGreaterThanOrEqual(40);
+      for (const [surface, rect] of Object.entries(occluders)) {
+        expect(
+          getIntersectionArea(bounds, rect),
+          `${id} sits under the ${surface}`,
+        ).toBe(0);
+      }
     }
     for (const [index, left] of roots.entries()) {
       for (const right of roots.slice(index + 1)) {
@@ -642,6 +666,32 @@ describe('scenarioCatalog', () => {
           getIntersectionArea(left.bounds, right.bounds),
           `${left.id} overlaps ${right.id}`,
         ).toBe(0);
+      }
+    }
+
+    // The Layers card is the one surface sized by the document it lists, so its
+    // lower edge is a measurement rather than a constant: reaching an
+    // auto-layout child expands the tree and pushes it down two rows. Every
+    // centre a spec can aim at — the children included — has to clear that
+    // reach too. The three column subjects do it structurally, by sitting to
+    // the card's right, where growing downward cannot follow them.
+    for (const node of main.getAllNodes().values()) {
+      const bounds = getNodeRotatedVisualBounds(main, node.id);
+      const centre = {
+        x: bounds.x + bounds.width / 2,
+        y: bounds.y + bounds.height / 2,
+      };
+      for (const [surface, rect] of Object.entries({
+        ...occluders,
+        layersCardExpanded,
+      })) {
+        expect(
+          centre.x >= rect.x &&
+            centre.x <= rect.x + rect.width &&
+            centre.y >= rect.y &&
+            centre.y <= rect.y + rect.height,
+          `the centre of ${node.name} falls under the ${surface}`,
+        ).toBe(false);
       }
     }
 

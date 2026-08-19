@@ -1175,24 +1175,82 @@ const TOKENS_TEXT_PROPERTIES: TextCreationProperties = {
 };
 
 /**
+ * The editor chrome a Tokens spec runs underneath, in WORLD units.
+ *
+ * Measured in a real browser at 1200 x 687 with the `tokens` scenario prepared
+ * and the Tokens work space open. The renderer surface is the whole window and
+ * this scenario freezes the viewport at `{ x: 0, y: 0, scale: 1 }`, so a world
+ * point lands at `screen = world + (6, 42)` — 42 for the top bar, 6 for the
+ * work-surface gutter. Each rect below is the measured screen rect shifted back
+ * by that offset.
+ *
+ *   surface        screen                   world
+ *   top bar          0..1200 x   0.. 42     -6..1194 x -42..  0
+ *   work space       0.. 420 x  42..687     -6.. 414 x   0..645
+ *   Layers card    432.. 696 x  84..250    426.. 690 x  42..208
+ *   inspector      924..1200 x  84..687    918..1194 x  42..645
+ *   AI prompt      575..1045 x 517..687    569..1039 x 475..645
+ *
+ * Every one of them is OPAQUE and floats OVER the canvas rather than shrinking
+ * it, so a fixture underneath one is not merely hard to click — it reads as
+ * that surface's white fill to a pixel probe, which is a passing assertion
+ * about the wrong thing.
+ *
+ * Three edges are structural rather than observed, and hold on any window: the
+ * work space is 420 wide, the Layers card is 264 wide one gutter in from it,
+ * and the inspector is 264 wide inset 12 from the right — which is what puts
+ * its left edge on screen 924 here. The inspector is absent until something is
+ * selected, and every apply case selects first, so it is present for all of
+ * them.
+ *
+ * Two edges MOVE, in opposite directions, and the placement answers to both:
+ *
+ * - The AI prompt is anchored to the BOTTOM. The E2E window is 1200 x 800,
+ *   where the whole stack sits 113px lower and this bound stops binding; 687 is
+ *   the tighter dev-loop window, so its measurement is the one to place against.
+ * - The Layers card is anchored to the TOP and sized by the document it lists.
+ *   250 is where it ends with the tree as prepared — four roots, every parent
+ *   collapsed. Revealing a selection expands ancestors, so a spec reaching an
+ *   auto-layout child adds two 28px rows and pushes that edge to 306.
+ *   `layersCardExpanded` is that reach. It is also why the three subjects a
+ *   spec samples a pixel on sit to the RIGHT of the card rather than merely
+ *   below it: clearing 264 fixed pixels sideways is a fact about the card,
+ *   while clearing however many rows happen to be showing is a measurement.
+ */
+export const TOKENS_CHROME_RECTS = {
+  canvas: { x: -6, y: -42, width: 1200, height: 687 },
+  topBar: { x: -6, y: -42, width: 1200, height: 42 },
+  workSpace: { x: -6, y: 0, width: 420, height: 645 },
+  layersCard: { x: 426, y: 42, width: 264, height: 166 },
+  layersCardExpanded: { x: 426, y: 42, width: 264, height: 222 },
+  inspector: { x: 918, y: 42, width: 276, height: 603 },
+  aiPromptStack: { x: 569, y: 475, width: 470, height: 170 },
+} as const;
+
+/**
  * Scene data only. Token Sets and Tokens are deliberately absent: authoring
  * them through the real panel is part of the behaviour under test, and a
  * seeded Set would let a spec pass without ever exercising it.
  *
- * Geometry answers to two pieces of chrome the specs put over the canvas. The
- * viewport is frozen at reset, so the Tokens work space — which opens AFTER
- * that and is 420px wide — covers world x below ~430; the inspector overlays
- * the right edge from world x ~918 on the narrower (1200px) web window. Every
- * fixture therefore sits inside x 460..880, with a clear interior of at least
- * 40 x 40 world units around its centre so a canvas pixel probe reads the node
- * rather than its contents or its neighbour.
+ * Geometry answers to `TOKENS_CHROME_RECTS`, which leaves an L: a 228-wide
+ * column to the right of the Layers card, and the band underneath the card.
+ * The three subjects a spec probes on the canvas take the column, because the
+ * column is the part that stays clear when the layer tree grows. Auto Frame is
+ * 250 wide and cannot fit there, so it takes the band — the right trade, since
+ * auto-layout is read back through the properties panel and never off the
+ * canvas, and its centre clears the expanded card anyway.
+ *
+ * Subjects keep at least 20 world units between their boxes so a probe aimed at
+ * one centre cannot land on a neighbour, and every centre — the two auto-layout
+ * children included — clears `layersCardExpanded`. What is left over is the
+ * pocket below `Text`, which `tokens.edges` draws its fresh shape into.
  */
 function buildTokensScenario(context: E2EScenarioBuildContext): void {
   const graph = requirePage(context, MAIN_PAGE.key);
 
   graph.addNode({
     ...createNode('rect', {
-      transform: { x: 460, y: 40, width: 190, height: 130, rotation: 0 },
+      transform: { x: 710, y: 10, width: 190, height: 130, rotation: 0 },
       fills: { fills: [...TOKENS_RECTANGLE_FILLS] },
       strokes: { strokes: [...TOKENS_RECTANGLE_STROKES] },
     }),
@@ -1202,7 +1260,11 @@ function buildTokensScenario(context: E2EScenarioBuildContext): void {
 
   graph.addNode({
     ...createNode('rect', {
-      transform: { x: 690, y: 40, width: 190, height: 130, rotation: 0 },
+      // Its shadow reaches 12 world units past the box in every direction as
+      // far as `getNodeRotatedVisualBounds` is concerned, so this is the
+      // widest of the three column subjects and the one that sets how far the
+      // column can be pushed either way.
+      transform: { x: 710, y: 165, width: 190, height: 130, rotation: 0 },
       effects: { effects: [...TOKENS_SHADOW_EFFECTS] },
     }),
     id: 'e2e-tokens-shadowed',
@@ -1214,7 +1276,7 @@ function buildTokensScenario(context: E2EScenarioBuildContext): void {
   const autoFrameId = 'e2e-tokens-auto-frame';
   graph.addNode({
     ...createNode('frame', {
-      transform: { x: 460, y: 220, width: 250, height: 220, rotation: 0 },
+      transform: { x: 430, y: 235, width: 250, height: 220, rotation: 0 },
       children: { clipContent: false, layout: TOKENS_AUTO_LAYOUT },
     }),
     id: autoFrameId,
@@ -1246,7 +1308,7 @@ function buildTokensScenario(context: E2EScenarioBuildContext): void {
 
   const textBase = createNode(
     'text',
-    { transform: { x: 740, y: 220, width: 140, height: 70, rotation: 0 } },
+    { transform: { x: 710, y: 325, width: 140, height: 70, rotation: 0 } },
     { creationProperties: TOKENS_TEXT_PROPERTIES },
   );
   const textComponent = textBase.components.text;
