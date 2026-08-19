@@ -21,6 +21,7 @@ import {
   type CreatedNode,
   type ObservedNode,
   type PageAdoption,
+  type DroppedElement,
   type PageOperation,
   type RejectedNode,
 } from '@repo/canvas-sync/protocol';
@@ -73,6 +74,12 @@ export interface FakeCanvasClient {
   readonly clock: { skew: number };
   /** Make this client's document refuse every write, the way a locked node does. */
   refuseWrites(): void;
+  /**
+   * The node is still on the page, but the client's own read can no longer
+   * describe it — a gradient with no neutral shape painted onto it. Pass `null`
+   * to make it readable again.
+   */
+  refuseToRead(nodeKey: string, detail: string | null): void;
   /**
    * Announce EVERY node as changed, without changing any of them.
    *
@@ -153,6 +160,8 @@ export function fakeCanvasClient(options: {
   );
   const sentKinds: string[] = [];
   const clock = { skew: 0 };
+  /** Nodes this page still holds that this client's own read refuses. */
+  const unreadable = new Map<string, DroppedElement>();
   let refusing = false;
   let minted = 0;
   const observedNow = (): number => Date.now() + clock.skew;
@@ -173,7 +182,11 @@ export function fakeCanvasClient(options: {
     };
   };
 
-  const wholePage = (): ObservedNode[] => [...nodes.keys()].map(observed);
+  const wholePage = (): ObservedNode[] =>
+    [...nodes.keys()].filter((key) => !unreadable.has(key)).map(observed);
+
+  /** What this client's read cannot describe, in its own words. */
+  const dropped = (): DroppedElement[] => [...unreadable.values()];
 
   const writeProperties = (node: ClientNode, properties: SyncPropertyBag): void => {
     const next: Record<string, SyncPropertyValue> = { ...node.properties } as Record<string, SyncPropertyValue>;
@@ -205,15 +218,22 @@ export function fakeCanvasClient(options: {
         pageKey: mirror.pageKey,
         observedAt,
         nodes: mirror.nodes,
-        dropped: [],
+        dropped: dropped(),
       })),
       'page.state',
     );
   };
 
   const reader: PageReader = {
-    readPage: async () => ({ pageKey: options.pageKey, nodes: wholePage() }),
-    readNodes: async (nodeKeys) => nodeKeys.filter((key) => nodes.has(key)).map(observed),
+    readPage: async () => ({
+      pageKey: options.pageKey,
+      nodes: wholePage(),
+      unreadable: [...unreadable.keys()],
+    }),
+    readNodes: async (nodeKeys) => ({
+      nodes: nodeKeys.filter((key) => nodes.has(key) && !unreadable.has(key)).map(observed),
+      unreadable: nodeKeys.filter((key) => unreadable.has(key)),
+    }),
   };
 
   /**
@@ -337,7 +357,7 @@ export function fakeCanvasClient(options: {
         created,
         rejected,
         nodes: mirror.nodes,
-        dropped: [],
+        dropped: dropped(),
       })),
       'page.written',
     );
@@ -360,6 +380,18 @@ export function fakeCanvasClient(options: {
     clock,
     refuseWrites() {
       refusing = true;
+    },
+    refuseToRead(nodeKey, detail) {
+      if (detail === null) unreadable.delete(nodeKey);
+      else {
+        unreadable.set(nodeKey, {
+          nodeKey,
+          kind: nodes.get(nodeKey)?.kind ?? 'rect',
+          name: nodeKey,
+          reason: 'UnreadableProperty',
+          detail,
+        });
+      }
     },
     position(nodeKey) {
       const node = nodes.get(nodeKey)!;
@@ -385,7 +417,7 @@ export function fakeCanvasClient(options: {
           pageName: options.pageName,
           adopt,
           nodes: mirror.nodes,
-          dropped: [],
+          dropped: dropped(),
         })),
         'page.pair',
       );

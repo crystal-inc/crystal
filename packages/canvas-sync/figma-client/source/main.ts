@@ -226,6 +226,10 @@ export async function run(universal: Universal): Promise<void> {
    * created" about a rectangle whose gradient simply had no neutral reading.
    * The element and the reason travel together, from the place that knows both.
    */
+  /** Node ids a read named as undescribable, in the filter's own key space. */
+  const refusedKeys = (elements: readonly DroppedNode[]): string[] =>
+    elements.map((element) => String(element.id));
+
   const asDropped = (dropped: readonly DroppedNode[]): DroppedElement[] =>
     dropped.map((element) => ({
       nodeKey: String(element.id),
@@ -244,6 +248,7 @@ export async function run(universal: Universal): Promise<void> {
     pageName: string;
     nodes: ObservedNode[];
     dropped: DroppedElement[];
+    unreadable: string[];
   }> => {
     const page = await universal.readPage(mirror.pageKey === '' ? undefined : mirror.pageKey);
     return {
@@ -251,6 +256,7 @@ export async function run(universal: Universal): Promise<void> {
       pageName: page.name,
       nodes: page.nodes.map(observed),
       dropped: asDropped(page.dropped),
+      unreadable: refusedKeys(page.dropped),
     };
   };
 
@@ -259,7 +265,7 @@ export async function run(universal: Universal): Promise<void> {
 
   const sendPair = async (): Promise<void> => {
     const page = await readWholePage();
-    mirror = materializePage(page.pageKey, page.nodes);
+    mirror = materializePage(page.pageKey, page.nodes, page.unreadable);
     dropped = page.dropped;
     toUi({
       type: 'main.frame',
@@ -290,7 +296,7 @@ export async function run(universal: Universal): Promise<void> {
     readPage: async () => {
       const page = await readWholePage();
       dropped = page.dropped;
-      return { pageKey: page.pageKey, nodes: page.nodes };
+      return { pageKey: page.pageKey, nodes: page.nodes, unreadable: page.unreadable };
     },
     readNodes: async (nodeKeys) => {
       const read = await universal.readNodes(nodeKeys.map((key) => nodeId(key)));
@@ -298,7 +304,11 @@ export async function run(universal: Universal): Promise<void> {
       // going quiet; one that has become readable leaves it.
       const asked = new Set(nodeKeys);
       dropped = [...dropped.filter((element) => !asked.has(element.nodeKey)), ...asDropped(read.dropped)];
-      return read.nodes.map(observed);
+      // Told to the filter EXPLICITLY rather than left as an absence. A key
+      // missing from a read is a node that is gone, and the filter has to be
+      // able to tell that from a node that is there and cannot be described —
+      // the first is a deletion to carry and the second is one to report.
+      return { nodes: read.nodes.map(observed), unreadable: refusedKeys(read.dropped) };
     },
   };
 

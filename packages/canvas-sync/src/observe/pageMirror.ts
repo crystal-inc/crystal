@@ -49,6 +49,31 @@ import type { ObservedNode } from '../protocol';
 export interface PageMirror {
   readonly pageKey: string;
   readonly nodes: readonly ObservedNode[];
+  /**
+   * Nodes the mirror still HOLDS but can no longer read — a gradient painted on
+   * one after it was materialized, say.
+   *
+   * They stay in {@link nodes}, carrying the last value both sides agreed on,
+   * for the same reason Crystal keeps its own unreadable nodes: a node dropped
+   * from a page report is indistinguishable from a node somebody deleted, and
+   * the reconciler would remove the counterpart. What this set is for is saying
+   * so — a key ENTERING or LEAVING it is a change worth reporting, so the drop
+   * travels once rather than never (the old behaviour) or on every keystroke.
+   */
+  readonly unreadable: readonly string[];
+}
+
+/**
+ * What one read could describe, and what it could not.
+ *
+ * A key in neither list is a node that is GONE. A key in `unreadable` is a node
+ * that is there and has no neutral reading right now. The two are different
+ * facts and only the first is a deletion — collapsing them is how a fill nobody
+ * could read turned into a node nobody could get back.
+ */
+export interface NodeRead {
+  readonly nodes: readonly ObservedNode[];
+  readonly unreadable: readonly string[];
 }
 
 /** One thing the host said happened. */
@@ -270,8 +295,46 @@ function withDescendants(nodes: readonly ObservedNode[], keys: readonly string[]
 }
 
 /** The baseline read, performed once per connection. */
-export function materializePage(pageKey: string, nodes: readonly ObservedNode[]): PageMirror {
-  return { pageKey, nodes: nodes.map((node) => ({ ...node, properties: { ...node.properties } })) };
+export function materializePage(
+  pageKey: string,
+  nodes: readonly ObservedNode[],
+  unreadable: readonly string[] = [],
+): PageMirror {
+  const held = new Set(nodes.map((node) => node.nodeKey));
+  return {
+    pageKey,
+    nodes: nodes.map((node) => ({ ...node, properties: { ...node.properties } })),
+    // A node the FIRST read could not describe was never materialized, so it is
+    // not one this mirror holds and cannot become unreadable later. Only keys
+    // the mirror actually has belong here.
+    unreadable: unreadable.filter((key) => held.has(key)),
+  };
+}
+
+/**
+ * The mirror's unreadable set after one read.
+ *
+ * A key leaves it by coming back readable, or by the node going away. A key
+ * joins it when the read named it and the mirror holds it. Whether the set moved
+ * at all is the second answer, and it is the one that decides whether anything
+ * is reported.
+ */
+function foldUnreadable(
+  known: readonly string[],
+  read: readonly ObservedNode[],
+  unreadable: readonly string[],
+  held: (nodeKey: string) => boolean,
+): { readonly unreadable: readonly string[]; readonly changed: boolean } {
+  const readable = new Set(read.map((node) => node.nodeKey));
+  const next = new Set<string>();
+  for (const key of known) {
+    if (!readable.has(key) && held(key)) next.add(key);
+  }
+  for (const key of unreadable) {
+    if (held(key)) next.add(key);
+  }
+  const changed = next.size !== known.length || known.some((key) => !next.has(key));
+  return { unreadable: [...next], changed };
 }
 
 /**
@@ -325,8 +388,15 @@ export function patchMirror(
   mirror: PageMirror,
   read: readonly ObservedNode[],
   removed: readonly string[] = [],
+  unreadable: readonly string[] = [],
 ): MirrorUpdate {
-  if (read.length === 0 && removed.length === 0) return { mirror, changed: false };
+  // A read that came back with NOTHING used to end here, reporting no change —
+  // which is exactly what a re-read refused for every node it was asked about
+  // looks like. The mirror kept its old values, no frame went out, and the two
+  // pages differed with nobody told. An unreadable node is now news.
+  if (read.length === 0 && removed.length === 0 && unreadable.length === 0) {
+    return { mirror, changed: false };
+  }
 
   const going = withDescendants(mirror.nodes, removed);
   const byKey = new Map(read.map((node) => [node.nodeKey, node]));
@@ -357,19 +427,41 @@ export function patchMirror(
   }
 
   const fresh = new Set(read.map((node) => node.nodeKey));
-  return { mirror: { pageKey: mirror.pageKey, nodes: renormalize(nodes, fresh) }, changed };
+  const held = new Set(nodes.map((node) => node.nodeKey));
+  const folded = foldUnreadable(mirror.unreadable, read, unreadable, (key) => held.has(key));
+  return {
+    mirror: { pageKey: mirror.pageKey, nodes: renormalize(nodes, fresh), unreadable: folded.unreadable },
+    changed: changed || folded.changed,
+  };
 }
 
-/** Fold a whole-page re-read into the mirror, node set included. */
+/**
+ * Fold a whole-page re-read into the mirror, node set included.
+ *
+ * A node the mirror holds that this read could not DESCRIBE is kept, carrying
+ * the last value both sides agreed on. Dropping it would be reporting a page
+ * without it, which reads as a deletion on the other side — content destroyed
+ * because a fill had no neutral shape. A node that is in neither list really is
+ * gone, and really does leave.
+ */
 export function replaceMirror(
   mirror: PageMirror,
   pageKey: string,
   read: readonly ObservedNode[],
+  unreadable: readonly string[] = [],
 ): MirrorUpdate {
-  if (pageKey !== mirror.pageKey) return { mirror: materializePage(pageKey, read), changed: true };
+  if (pageKey !== mirror.pageKey) {
+    return { mirror: materializePage(pageKey, read, unreadable), changed: true };
+  }
 
   const known = new Map(mirror.nodes.map((node) => [node.nodeKey, node]));
-  let changed = read.length !== mirror.nodes.length;
+  const refused = new Set(unreadable);
+  // Kept because they are undescribable, not because they are gone. Their
+  // `index` still says where each sits among its siblings, which is the only
+  // ordering the reconciler reads; the array position is a tie-break nothing
+  // uses on this path.
+  const kept = mirror.nodes.filter((node) => refused.has(node.nodeKey) && !read.some((fresh) => fresh.nodeKey === node.nodeKey));
+  let changed = read.length + kept.length !== mirror.nodes.length;
 
   const nodes = read.map((fresh, index) => {
     const previous = known.get(fresh.nodeKey);
@@ -383,7 +475,13 @@ export function replaceMirror(
     return absorbed.node;
   });
 
-  return { mirror: { pageKey, nodes }, changed };
+  const all = [...nodes, ...kept];
+  const held = new Set(all.map((node) => node.nodeKey));
+  const folded = foldUnreadable(mirror.unreadable, read, unreadable, (key) => held.has(key));
+  return {
+    mirror: { pageKey, nodes: all, unreadable: folded.unreadable },
+    changed: changed || folded.changed,
+  };
 }
 
 /**
@@ -394,9 +492,15 @@ export function replaceMirror(
  */
 export interface PageReader {
   /** The whole page, with its identity. Performed once per connection. */
-  readPage(): Promise<{ readonly pageKey: string; readonly nodes: readonly ObservedNode[] }>;
-  /** Just these nodes. Order does not matter; a node that is gone may be absent. */
-  readNodes(nodeKeys: readonly string[]): Promise<readonly ObservedNode[]>;
+  readPage(): Promise<{ readonly pageKey: string } & NodeRead>;
+  /**
+   * Just these nodes. Order does not matter.
+   *
+   * A key that comes back in neither list is a node that is GONE. A key in
+   * `unreadable` is a node that is still there and has no neutral reading right
+   * now, which is a different fact and never a deletion.
+   */
+  readNodes(nodeKeys: readonly string[]): Promise<NodeRead>;
 }
 
 /**
@@ -415,10 +519,11 @@ export async function absorbChanges(
   const plan = planPageRead(changes, mirror);
   if (plan.kind === 'page') {
     const page = await reader.readPage();
-    return replaceMirror(mirror, page.pageKey, page.nodes);
+    return replaceMirror(mirror, page.pageKey, page.nodes, page.unreadable);
   }
   if (plan.kind === 'none') return patchMirror(mirror, [], plan.removed);
-  return patchMirror(mirror, await reader.readNodes(plan.nodeKeys), plan.removed);
+  const read = await reader.readNodes(plan.nodeKeys);
+  return patchMirror(mirror, read.nodes, plan.removed, read.unreadable);
 }
 
 /**
@@ -473,5 +578,13 @@ export function noteWrite(mirror: PageMirror, applied: readonly AppliedOperation
     }
   }
 
-  return { pageKey: mirror.pageKey, nodes: renormalize(nodes, fresh) };
+  // A node we just WROTE we can describe again: the value we wrote is the value
+  // it now has, so whatever refused to read before has been replaced.
+  const written = new Set(applied.map((operation) => operation.nodeKey));
+  const held = new Set(nodes.map((node) => node.nodeKey));
+  return {
+    pageKey: mirror.pageKey,
+    nodes: renormalize(nodes, fresh),
+    unreadable: mirror.unreadable.filter((key) => held.has(key) && !written.has(key)),
+  };
 }
