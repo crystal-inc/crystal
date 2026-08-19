@@ -1,0 +1,29 @@
+/**
+ * Where a Token row's TEXT begins, in pixels: the menu item's own `px-2`, then
+ * the type icon (`size-3.5`) and the row's `gap-2.5` past it.
+ *
+ * A type row leads with an icon and the rows beneath it do not, so matching the
+ * BUTTON edges would leave their words starting in two different columns. The
+ * buttons do all start together — each is full-width and this is padding inside
+ * it, so the hover surface is the whole row at every depth — and it is the text
+ * that is lined up.
+ */
+export const TEXT_ORIGIN = 8 + 14 + 10;
+
+/** One level of nesting, matching the shell sidebar's own `ml-2`. */
+export const INDENT_STEP = 8;
+
+/** A folder's name sits where its type's does, then one step per level below. */
+export function folderIndent(level: number): number {
+  return TEXT_ORIGIN + INDENT_STEP * level;
+}
+
+/**
+ * Tokens take no step of their own — they line up with whatever NAMES them: the
+ * folder holding them, or the type row itself when nothing does. That grouping
+ * is already said above them, and saying it twice only walks the list toward
+ * the right edge.
+ */
+export function tokenBandIndent(level: number): number {
+  return TEXT_ORIGIN + INDENT_STEP * Math.max(0, level - 1);
+}

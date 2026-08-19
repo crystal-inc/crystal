@@ -14,10 +14,24 @@ import {
   WORK_SURFACE_GUTTER,
 } from '@/shared/app-shell';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
+import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
+import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useWorkSpace } from './WorkSpaceContext';
 
 /** How many tasks the list shows before the "Show more" affordance appears. */
 const COLLAPSED_TASK_COUNT = 5;
+
+/**
+ * The floor the Tokens module keeps beside the canvas, in pixels: its heading
+ * plus roughly three type groups with a row of chips each. Below that it stops
+ * being a place to pick from and becomes a scrollbar with a title.
+ *
+ * It is a floor for Tokens and therefore a CEILING for Layers, which would
+ * otherwise grow to `max-h-full` and leave nothing. Stated once, as a number
+ * rather than a fraction of the viewport, because what has to fit is rows —
+ * and a row is a fixed height whatever the window is doing.
+ */
+const CANVAS_TOKENS_MIN_HEIGHT = 220;
 
 const ACTION_CONTROL_CLASS =
   'flex shrink-0 items-center justify-center rounded-xl bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
@@ -41,6 +55,7 @@ export function SidebarHomeView() {
     ? workSpace.tasks
     : workSpace.tasks.slice(0, COLLAPSED_TASK_COUNT);
   const hasLayers = rootLayerIds.length > 0;
+  const canvasTokensShown = useCanvasTokensStore((state) => state.shown);
 
   return (
     <Layers.Provider scrollContainerRef={layersScrollContainerRef}>
@@ -156,7 +171,14 @@ export function SidebarHomeView() {
             as='section'
             aria-labelledby='sidebar-layers-heading'
             radius={RIGHT_PANEL_MODULE_RADIUS}
-            className='pointer-events-auto flex h-fit min-h-0 max-h-full flex-col px-1 py-2'
+            className='pointer-events-auto flex h-fit min-h-0 flex-col px-1 py-2'
+            // Capped so the Tokens module below always has its floor. Without
+            // one open, the whole column is still the layers' to take.
+            style={{
+              maxHeight: canvasTokensShown
+                ? `calc(100% - ${CANVAS_TOKENS_MIN_HEIGHT + CONTROL_ROW_INSET}px)`
+                : '100%',
+            }}
           >
             <div
               id='sidebar-layers-heading'
@@ -176,6 +198,10 @@ export function SidebarHomeView() {
               </div>
             </ScrollArea>
           </FloatingContainer>
+        ) : null}
+
+        {canvasTokensShown ? (
+          <CanvasTokensModule minHeight={CANVAS_TOKENS_MIN_HEIGHT} />
         ) : null}
       </div>
     </Layers.Provider>
