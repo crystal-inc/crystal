@@ -131,8 +131,10 @@ export function PageTab({
             // share a middle with: the connected tab runs 6..43 with 6px of
             // bottom padding and a plain one is 28px centred in the strip, so
             // both put their text on 21.5 — and so does this.
+            // Hover only — the active tab does not keep it. `focus-visible`
+            // stays because a keyboard user would otherwise tab onto a control
+            // that is not on screen.
             'absolute right-1.5 top-1/2 z-30 flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-foreground-secondary opacity-0 transition-[opacity,color,background-color] hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100',
-            active && 'opacity-100',
             PAGE_STRIP_FOCUS_RING_CLASS_NAME,
           )}
         >
