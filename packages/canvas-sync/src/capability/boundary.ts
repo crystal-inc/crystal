@@ -82,6 +82,9 @@ export const SYNC_KIND_CAPABILITY = {
   slice: 'node.create.slice',
   polygon: 'node.create.polygon',
   star: 'node.create.star',
+  component: 'node.create.component',
+  componentSet: 'node.create.componentSet',
+  instance: 'node.create.instance',
 } as const satisfies Record<string, string>;
 
 /** A node kind canvas sync has a translation for. Others are cut by name. */
@@ -112,6 +115,9 @@ export const SYNC_PROPERTY_CAPABILITY = {
   effects: 'node.dropShadow',
   characters: 'text.setCharacters',
   isMask: 'node.isMask',
+  variantProperties: 'node.variantProps',
+  componentProperties: 'node.componentProperties',
+  instanceOverrides: 'node.instanceOverrides',
 } as const satisfies Record<SyncProperty, string>;
 
 /**
@@ -134,12 +140,39 @@ export const SYNC_PROPERTY_CAPABILITY = {
  */
 export const SYNC_CONSTITUTIVE_PROPERTIES: ReadonlySet<SyncProperty> = new Set<SyncProperty>(['isMask']);
 
+/**
+ * Why an instance's per-layer overrides are NOT in the set above, though they
+ * look like they belong there.
+ *
+ * A mask is a rectangle whose entire purpose is the flag, so a rectangle without
+ * it is a different node. An instance is not like that: it is an instance of a
+ * component, placed here, and it is still exactly that with one label left at
+ * the component's default. The override is a detail lost, not the node's reason
+ * for existing — and treating it as constitutive would cut nearly every instance
+ * on a real design-system page, which would make "an instance carries across"
+ * true only of instances nobody had touched.
+ *
+ * So it is cut as a PROPERTY and named once for the pairing, which is what the
+ * ticket asks for: supported overrides round-trip, unsupported ones are cut and
+ * named. The loss is real and it is stated; it is not silent.
+ */
+
 /** The capabilities a structural change needs, beside the per-kind create row. */
 export const SYNC_STRUCTURE_CAPABILITY = {
   /** Moving a node to a different parent, or to a different place among its siblings. */
   place: 'node.reparent',
   /** Removing a node the other side removed. */
   delete: 'node.remove',
+  /**
+   * Repointing an existing instance at a different component.
+   *
+   * No host can, so this is refused for every pairing and said once at pairing
+   * time. It is here rather than nowhere because a pairing that cannot rebind
+   * has to tell someone: an instance whose two sides come to disagree about
+   * which component it is of is cut and named at that moment, and this is the
+   * sentence that explains why beforehand.
+   */
+  bind: 'node.instanceSwap',
 } as const;
 
 export type SyncStructuralChange = keyof typeof SYNC_STRUCTURE_CAPABILITY;

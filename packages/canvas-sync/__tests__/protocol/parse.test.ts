@@ -287,7 +287,7 @@ describe('parseHostFrame', () => {
     const write = hostMessage('page.write', 'h1', {
       pageKey: 'page-1',
       operations: [
-        { kind: 'create', ref: 'sk-1', nodeKind: 'rect', parentKey: null, after: null, properties: { x: 1, name: 'New' } },
+        { kind: 'create', ref: 'sk-1', nodeKind: 'rect', parentKey: null, after: null, componentKey: null, properties: { x: 1, name: 'New' } },
         { kind: 'place', nodeKey: 'n1', parentKey: 'sk-1', after: null },
         { kind: 'update', nodeKey: 'n1', properties: { fills: [{ type: 'solid' }] } },
         { kind: 'delete', nodeKey: 'n2' },

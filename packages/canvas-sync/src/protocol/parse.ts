@@ -164,7 +164,13 @@ function parseObservedNode(value: unknown): ObservedNode | null {
   const index = ordinal(value.index);
   const properties = parsePropertyBag(value.properties);
   if (nodeKey === null || kind === null || parentKey === null || index === null || properties === null) return null;
-  return { nodeKey, kind, parentKey: parentKey.key, index, properties };
+  // ABSENT and `null` are different facts here: absent means "not an instance",
+  // `null` means "an instance of nothing". Only the second describes a node the
+  // reconciler has to cut, so the two must survive parsing separately.
+  if (value.componentKey === undefined) return { nodeKey, kind, parentKey: parentKey.key, index, properties };
+  const componentKey = optionalKey(value.componentKey);
+  if (componentKey === null) return null;
+  return { nodeKey, kind, parentKey: parentKey.key, index, properties, componentKey: componentKey.key };
 }
 
 function parseObservedNodes(value: unknown): readonly ObservedNode[] | null {
@@ -249,9 +255,19 @@ function parsePageOperation(value: unknown): PageOperation | null {
       const nodeKind = text(value.nodeKind);
       const parentKey = optionalKey(value.parentKey);
       const after = optionalKey(value.after);
+      const componentKey = optionalKey(value.componentKey);
       const properties = parsePropertyBag(value.properties);
       if (ref === null || nodeKind === null || parentKey === null || after === null || properties === null) return null;
-      return { kind: 'create', ref, nodeKind, parentKey: parentKey.key, after: after.key, properties };
+      if (componentKey === null) return null;
+      return {
+        kind: 'create',
+        ref,
+        nodeKind,
+        parentKey: parentKey.key,
+        after: after.key,
+        componentKey: componentKey.key,
+        properties,
+      };
     }
     case 'delete': {
       const nodeKey = text(value.nodeKey);

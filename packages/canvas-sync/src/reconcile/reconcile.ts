@@ -239,6 +239,56 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     });
   }
 
+  // An instance is an instance OF something. If that something does not cross —
+  // it was cut, or it is gone, or the two sides no longer name the same one —
+  // then what would arrive on the far side is a container with the right box and
+  // none of the meaning. That is the fidelity rule's exact case: cut it, and say
+  // which of the three it was, because a designer acts differently on each.
+  //
+  // Run AFTER the ancestor pass, so a cut component takes its instances with it
+  // in the same sweep it takes its children.
+  const componentKeyOf = (key: string, side: ReadonlyMap<string, SyncNodeState>): string | null | undefined =>
+    side.get(key)?.componentKey;
+
+  // Stated once. A pairing whose hosts could both rebind would carry the change
+  // instead of cutting the node, and this sentence would never be reached.
+  const rebind = boundary.structure('bind');
+  const rebindDetail = rebind.carried
+    ? 'this pairing carries a rebinding'
+    : describeVerdict(rebind);
+
+  for (const key of keys) {
+    if (cutReason.has(key)) continue;
+    const node = stateOf(key);
+    if (node?.kind !== 'instance') continue;
+
+    const client = componentKeyOf(key, clientNodes);
+    const document = componentKeyOf(key, documentNodes);
+    // A side that does not hold the node at all has no opinion; only two sides
+    // that BOTH hold it and name different components have disagreed.
+    const disagree = client !== undefined && document !== undefined && (client ?? null) !== (document ?? null);
+    const componentKey = node.componentKey ?? null;
+
+    const detail = disagree
+      ? `the two sides disagree about which component this is an instance of, and ${rebindDetail}`
+      : componentKey === null
+        ? 'it is an instance of no component'
+        : cutReason.has(componentKey)
+          ? `the component it is of does not cross: ${cutReason.get(componentKey)?.detail ?? ''}`
+          : stateOf(componentKey) === undefined
+            ? 'the component it is of is not on this page'
+            : null;
+    if (detail === null) continue;
+
+    cutReason.set(key, {
+      nodeKey: key,
+      name: nameOf(node),
+      kind: node.kind,
+      reason: 'UnboundInstance',
+      detail,
+    });
+  }
+
   for (const key of keys) {
     const rejection = cutReason.get(key);
     if (rejection !== undefined) rejected.push(rejection);
@@ -316,12 +366,30 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     nodeKind: node.kind,
     parentKey: placement?.parentKey ?? node.parentKey,
     after: placement === undefined ? null : neighbourBefore(order, placement, key),
+    componentKey: node.componentKey ?? null,
     properties: carriedBag(node.properties),
   });
 
-  // Parents before children, so a subtree arrives as one ordered list.
+  /**
+   * Parents before children — and a component before anything that is an
+   * instance of it.
+   *
+   * Depth alone is not enough: an instance may sit at the top of the page while
+   * the component it is of lives three frames deep, and a side asked to make the
+   * instance first has nothing to make it FROM. Counting the component as one
+   * more step of depth puts them in the only order that can be applied.
+   */
+  const depthOf = (key: string, seen: ReadonlySet<string> = new Set()): number => {
+    if (seen.has(key)) return 0;
+    const node = stateOf(key);
+    const componentKey = node?.componentKey ?? null;
+    const own = ancestorsOf(key, parentOf).length;
+    if (componentKey === null) return own;
+    return Math.max(own, depthOf(componentKey, new Set([...seen, key])) + 1);
+  };
+
   const creationOrder = (keys_: readonly string[]): readonly string[] =>
-    [...keys_].sort((left, right) => ancestorsOf(left, parentOf).length - ancestorsOf(right, parentOf).length);
+    [...keys_].sort((left, right) => depthOf(left) - depthOf(right));
 
   for (const key of creationOrder(createOnDocument)) {
     const node = clientNodes.get(key);
@@ -467,6 +535,7 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
       kind: node.kind,
       parentKey: placement?.parentKey ?? node.parentKey,
       index: placement?.rank ?? node.index,
+      componentKey: node.componentKey ?? null,
       properties: agreedProperties.get(key) ?? {},
     });
   }

@@ -270,6 +270,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         parentKey: node.parentKey === null ? null : (mapping.syncOfClient.get(node.parentKey) ?? null),
         index: node.index,
         properties: node.properties,
+        // A component the client names but this page does not hold resolves to
+        // `null`, which the reconciler reads as "an instance of nothing" and
+        // cuts. That is the honest reading: we cannot carry what we cannot name.
+        ...(node.componentKey === undefined
+          ? {}
+          : { componentKey: node.componentKey === null ? null : (mapping.syncOfClient.get(node.componentKey) ?? null) }),
       })),
     };
   };
@@ -284,6 +290,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       parentKey: node.parentId === null ? null : (pairing.mapping.syncOfDocument.get(node.parentId) ?? null),
       index: node.index,
       properties: node.properties,
+      ...(node.componentId === undefined
+        ? {}
+        : {
+            componentKey:
+              node.componentId === null ? null : (pairing.mapping.syncOfDocument.get(node.componentId) ?? null),
+          }),
     }));
   };
 
@@ -304,7 +316,13 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   const translate = <TOperation>(
     operations: readonly SyncOperation[],
     idOf: ReadonlyMap<string, string>,
-    build: (operation: SyncOperation, target: string, parent: string | null, after: string | null) => TOperation,
+    build: (
+      operation: SyncOperation,
+      target: string,
+      parent: string | null,
+      after: string | null,
+      component: string | null,
+    ) => TOperation,
   ): TOperation[] => {
     const created = new Set(operations.flatMap((operation) => (operation.kind === 'create' ? [operation.nodeKey] : [])));
     const parentOf = (parentKey: string | null): { readonly parent: string | null } | null => {
@@ -321,18 +339,26 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // so the next report derives whatever is still outstanding again.
       const target = operation.kind === 'create' ? operation.nodeKey : idOf.get(operation.nodeKey);
       if (target === undefined) return [];
-      if (operation.kind === 'delete' || operation.kind === 'update') return [build(operation, target, null, null)];
+      if (operation.kind === 'delete' || operation.kind === 'update') return [build(operation, target, null, null, null)];
       const parent = parentOf(operation.parentKey);
       if (parent === null) return [];
       // An anchor that does not resolve means "first": the neighbour we meant
       // is not on that side, so there is nothing to sit after.
       const after = operation.after === null ? null : (parentOf(operation.after)?.parent ?? null);
-      return [build(operation, target, parent.parent, after)];
+      if (operation.kind !== 'create') return [build(operation, target, parent.parent, after, null)];
+      // The component, on the other hand, is NOT optional. A create that names
+      // one we cannot resolve on this side would ask for an instance of nothing,
+      // so it is dropped and re-derived next pass — the same rule the target and
+      // the parent already follow, for the same reason.
+      if (operation.componentKey === null) return [build(operation, target, parent.parent, after, null)];
+      const component = parentOf(operation.componentKey);
+      if (component === null || component.parent === null) return [];
+      return [build(operation, target, parent.parent, after, component.parent)];
     });
   };
 
   const toDocumentOperations = (mapping: Mapping, operations: readonly SyncOperation[]): SyncDocumentOperation[] =>
-    translate(operations, mapping.documentOfSync, (operation, nodeId, parentId, after): SyncDocumentOperation => {
+    translate(operations, mapping.documentOfSync, (operation, nodeId, parentId, after, componentId): SyncDocumentOperation => {
       switch (operation.kind) {
         case 'create':
           return {
@@ -341,6 +367,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
             nodeKind: operation.nodeKind,
             parentId,
             after,
+            componentId,
             properties: operation.properties,
           };
         case 'delete':
@@ -353,7 +380,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     });
 
   const toPageOperations = (mapping: Mapping, operations: readonly SyncOperation[]): PageOperation[] =>
-    translate(operations, mapping.clientOfSync, (operation, nodeKey, parentKey, after): PageOperation => {
+    translate(operations, mapping.clientOfSync, (operation, nodeKey, parentKey, after, componentKey): PageOperation => {
       switch (operation.kind) {
         case 'create':
           return {
@@ -362,6 +389,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
             nodeKind: operation.nodeKind,
             parentKey,
             after,
+            componentKey,
             properties: operation.properties,
           };
         case 'delete':
@@ -527,6 +555,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   const STRUCTURE_NAMES: Record<SyncStructuralChange, string> = {
     place: 'reparenting and reordering',
     delete: 'deletion',
+    bind: 'changing which component an instance points at',
   };
 
   const cutPropertiesFor = (boundary: SyncCapabilityBoundary): CutProperty[] => [

@@ -74,7 +74,28 @@ export type SyncProperty =
    * CONSTITUTIVE, so a node that has it cannot cross at all while the registry
    * refuses it, instead of crossing with one fewer detail.
    */
-  | 'isMask';
+  | 'isMask'
+  /**
+   * A variant component's coordinates on its set's axes, keyed by AXIS NAME.
+   *
+   * By name because the two hosts have no common key space — one names an axis
+   * and the other mints an id for it — so a raw host key is meaningless to
+   * anyone but its host. The name is what the designer typed on both.
+   */
+  | 'variantProperties'
+  /** An instance's typed component-property values, keyed by property NAME. */
+  | 'componentProperties'
+  /**
+   * Whether this instance carries per-layer overrides.
+   *
+   * Reported by nobody and carried by nobody — it exists so the pairing can SAY
+   * so. The registry declares `node.instanceOverrides` unavailable (figma
+   * exposes overrides only as the sublayer nodes themselves, glaze carries an
+   * explicit layer-path model, and neither reads as the other), and naming it
+   * here is what puts it in the pairing's cut list instead of leaving a designer
+   * to discover that an overridden label crossed as the component's default.
+   */
+  | 'instanceOverrides';
 
 /**
  * The measurement a property IS — the thing a tolerance can be stated about.
@@ -93,7 +114,10 @@ export type SyncPropertyType =
   | 'blend-token'
   | 'paint-set'
   | 'stroke-set'
-  | 'effect-set';
+  | 'effect-set'
+  | 'variant-map'
+  | 'component-property-map'
+  | 'override-set';
 
 export const SYNC_PROPERTY_TYPES = {
   x: 'length-px',
@@ -112,6 +136,9 @@ export const SYNC_PROPERTY_TYPES = {
   effects: 'effect-set',
   characters: 'text',
   isMask: 'flag',
+  variantProperties: 'variant-map',
+  componentProperties: 'component-property-map',
+  instanceOverrides: 'override-set',
 } as const satisfies Record<SyncProperty, SyncPropertyType>;
 
 /**
@@ -149,6 +176,13 @@ export const SYNC_PROPERTY_TOLERANCE = {
   'paint-set': null,
   'stroke-set': null,
   'effect-set': null,
+  // A variant coordinate is a WORD off a closed list ("Large"), a component
+  // property is a word or a flag, and an override set is not measured at all.
+  // None of the three has a distance between two readings to be tolerant about,
+  // and none is re-derived through a matrix, so exact is both right and safe.
+  'variant-map': null,
+  'component-property-map': null,
+  'override-set': null,
 } as const satisfies Record<SyncPropertyType, number | null>;
 
 /** A caller's per-TYPE widening. There is deliberately no per-property one. */

@@ -93,6 +93,15 @@ export interface ObservedNode {
   /** Position among ALL its siblings on the client, back-to-front. */
   readonly index: number;
   readonly properties: SyncPropertyBag;
+  /**
+   * The client node id of the component this node is an INSTANCE of.
+   *
+   * Absent on every other kind, and `null` when the client says the instance has
+   * no component left. The two are different facts: absent means "not an
+   * instance", `null` means "an instance of nothing", and only the second is a
+   * broken node.
+   */
+  readonly componentKey?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -132,6 +141,16 @@ export type PageOperation =
        * neighbour moves nothing a person did not move.
        */
       readonly after: string | null;
+      /**
+       * The component to make this an instance OF — an existing node key, or a
+       * `ref` created earlier in this same frame, exactly like `parentKey`.
+       *
+       * `null` on every other kind. It rides on the create and nowhere else,
+       * because no host can repoint an existing instance at a different
+       * component; a pairing whose two sides come to disagree about one cuts the
+       * node and names it rather than pretending to fix it.
+       */
+      readonly componentKey: string | null;
       readonly properties: SyncPropertyBag;
     }
   | { readonly kind: 'delete'; readonly nodeKey: string }
@@ -335,6 +354,8 @@ export type RejectionReason =
   | 'UnsupportedProperty'
   /** Its container could not cross, so there is nothing to put it in. */
   | 'UnsupportedAncestor'
+  /** It is an instance of a component that does not cross, or of none. */
+  | 'UnboundInstance'
   /** The operation named a node this side does not have. */
   | 'UnmappedNode'
   /** The side asked to make the change tried, and its document refused. */
@@ -345,6 +366,7 @@ export const REJECTION_REASONS = {
   UnsupportedNodeKind: true,
   UnsupportedProperty: true,
   UnsupportedAncestor: true,
+  UnboundInstance: true,
   UnmappedNode: true,
   WriteRefused: true,
 } as const satisfies Record<RejectionReason, true>;

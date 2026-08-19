@@ -31,6 +31,16 @@ export interface SyncNodeState {
   readonly index: number;
   /** Every carried property this side can report. Absent means "cannot report". */
   readonly properties: SyncPropertyBag;
+  /**
+   * The sync key of the component this node is an INSTANCE of, or `null`.
+   *
+   * A reference, which is why it sits beside `parentKey` rather than among the
+   * properties: properties are opaque values the reconciler moves and compares,
+   * and this is a name in the pairing's own key space that each side resolves
+   * against its own document. It is also not optional in meaning — an instance
+   * without it is not an instance, it is a detached copy.
+   */
+  readonly componentKey?: string | null;
 }
 
 /** One page, as one side sees it, at one moment. */
@@ -88,6 +98,15 @@ export type SyncOperation =
       readonly parentKey: string | null;
       /** The carried sibling to sit immediately after, or `null` for first. */
       readonly after: string | null;
+      /**
+       * The component to make this an instance OF — a sync key, resolvable to a
+       * node created earlier in the SAME batch, exactly like `parentKey`.
+       *
+       * `null` on every other kind. It rides on the create and nowhere else
+       * because no host can repoint an existing instance: see
+       * `SYNC_STRUCTURE_CAPABILITY.bind`.
+       */
+      readonly componentKey: string | null;
       readonly properties: SyncPropertyBag;
     }
   | { readonly kind: 'delete'; readonly nodeKey: string }
@@ -127,7 +146,17 @@ export type SyncRejectionReason =
    */
   | 'UnsupportedProperty'
   /** Its container could not cross, so there is nothing to put it in. */
-  | 'UnsupportedAncestor';
+  | 'UnsupportedAncestor'
+  /**
+   * It is an instance of a component that does not cross — or the two sides
+   * have come to disagree about which component that is.
+   *
+   * Its own reason, and not `UnsupportedAncestor`, because a component is not
+   * an instance's container: the instance may sit anywhere on the page. What is
+   * missing is the thing it is an instance OF, and a designer reading the
+   * message has to be told that rather than sent looking at its parent.
+   */
+  | 'UnboundInstance';
 
 /** A cut node, named together with its reason so the product can say both. */
 export interface SyncRejection {

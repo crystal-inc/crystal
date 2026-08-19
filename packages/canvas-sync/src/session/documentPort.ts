@@ -30,6 +30,13 @@ export interface SyncDocumentNode {
   /** Position among ALL its siblings, back-to-front. */
   readonly index: number;
   readonly properties: SyncPropertyBag;
+  /**
+   * The document id of the component this node is an INSTANCE of.
+   *
+   * Absent on every other kind; `null` when it is an instance of nothing. The
+   * two are different facts and only the second describes a broken node.
+   */
+  readonly componentId?: string | null;
 }
 
 /**
@@ -58,6 +65,12 @@ export type SyncDocumentOperation =
        * locally — find the sibling, insert after it — and nothing else moves.
        */
       readonly after: string | null;
+      /**
+       * The component to make this an instance OF — an existing node id, or a
+       * `ref` created earlier in this batch, exactly like `parentId`. `null` on
+       * every other kind.
+       */
+      readonly componentId: string | null;
       readonly properties: SyncPropertyBag;
     }
   | { readonly kind: 'delete'; readonly nodeId: string }
