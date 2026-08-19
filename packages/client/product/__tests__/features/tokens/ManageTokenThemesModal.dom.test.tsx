@@ -9,7 +9,7 @@
  * not the document's Set status and must never be written as one.
  */
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 import { ManageTokenThemesModal } from '@/features/tokens/themes/components/ManageTokenThemesModal';
@@ -181,5 +181,52 @@ describe('Manage Themes — the Set list inside the Theme form', () => {
           .getAttribute('aria-checked'),
       ).toBe('true'),
     );
+  });
+});
+
+/**
+ * Putting it away. A full-screen modal that cannot be dismissed is worse than a
+ * missing feature — it takes the whole document with it — and this one had two
+ * separate ways of failing to go: a ✕ nothing could address, and an Escape that
+ * stopped being heard the moment Save unmounted the button holding focus.
+ */
+describe('Manage Themes — closing', () => {
+  afterEach(cleanup);
+
+  it('offers a close control that says which surface it closes', async () => {
+    const onClose = vi.fn();
+    const { user } = await renderWithDoc(
+      <ManageTokenThemesModal open onClose={onClose} />,
+    );
+
+    await user.click(
+      dialog().getByRole('button', { name: 'Close Manage Themes' }),
+    );
+
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('closes on Escape after Save has taken the focus away', async () => {
+    const onClose = vi.fn();
+    const { user } = await renderWithDoc(
+      <ManageTokenThemesModal open onClose={onClose} />,
+      { setup: seedSets },
+    );
+
+    await openCreateForm(user);
+    await user.type(screen.getByLabelText('Theme Group'), 'Appearance');
+    await user.type(screen.getByLabelText('Theme name'), 'Light');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Save closes the form, so the button that had focus is gone with it —
+    // the exact state in which a dialog-local key handler goes deaf.
+    await waitFor(() => expect(screen.queryByLabelText('Theme name')).toBeNull());
+    expect(
+      screen.getByRole('dialog').contains(document.activeElement),
+    ).toBe(false);
+
+    await user.keyboard('{Escape}');
+
+    expect(onClose).toHaveBeenCalled();
   });
 });

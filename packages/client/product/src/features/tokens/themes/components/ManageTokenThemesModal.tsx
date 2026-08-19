@@ -73,12 +73,16 @@ export function ManageTokenThemesModal({ open, onClose }: ManageTokenThemesModal
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
         <span className="text-title font-medium text-[var(--foreground)]">Manage Themes</span>
+        {/* Named after what it closes, not after itself: this dialog can stand
+         *  over the Tokens panel while another surface holds its own ✕, and a
+         *  button called only "Close" says nothing about which one goes. */}
         <button
           type="button"
+          aria-label="Close Manage Themes"
           className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
           onClick={onClose}
         >
-          <X size={14} />
+          <X aria-hidden="true" size={14} />
         </button>
       </div>
 
