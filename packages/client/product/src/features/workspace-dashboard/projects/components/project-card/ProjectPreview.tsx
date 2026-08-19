@@ -1,7 +1,6 @@
 import type { MouseEvent } from 'react';
 import { Plus } from '@repo/ui-kit/icons';
 import type { Project, WorkspaceSummary } from '@repo/workspace';
-import { previewStyle } from '@/shared/utils/workspaceGradient';
 import { WorkspacePreviewImage } from '../../../workspace-collection/workspace-card/WorkspacePreviewImage';
 import { projectTileSlots } from './projectTileSlots';
 
@@ -90,7 +89,6 @@ export function ProjectPreview({
               >
                 <WorkspacePreviewImage
                   workspaceId={workspace.id}
-                  placeholder={previewStyle(workspace.id)}
                   className='size-full rounded-md'
                   imageClassName='size-full object-cover'
                 />
