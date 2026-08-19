@@ -4,7 +4,10 @@ import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
-import { RIGHT_PANEL_MODULE_RADIUS } from '@/shared/app-shell';
+import {
+  CONTROL_ROW_INSET,
+  RIGHT_PANEL_MODULE_RADIUS,
+} from '@/shared/app-shell';
 import { useEnabledTokens } from '../../shared/hooks';
 import { CanvasTokenList } from './CanvasTokenList';
 import { CanvasTokenSettings } from './CanvasTokenSettings';
@@ -32,12 +35,20 @@ export function CanvasTokensModule({
 }: CanvasTokensModuleProps) {
   const tokens = useEnabledTokens();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTrigger, setSettingsTrigger] = useState<HTMLElement | null>(
+  const [settingsTrigger, setSettingsTrigger] = useState<HTMLDivElement | null>(
     null,
   );
 
   return (
-    <div className='flex min-h-0 shrink-0 flex-col' style={{ minHeight }}>
+    // The settings card is anchored to the MODULE, not to the control that
+    // opens it: it sits beside this card, and the control happens to live a few
+    // pixels inside its trailing edge. Anchoring to the button put the card
+    // over the Tokens it is meant to sit next to.
+    <div
+      ref={setSettingsTrigger}
+      className='flex min-h-0 shrink-0 flex-col'
+      style={{ minHeight }}
+    >
       <FloatingContainer
         as='section'
         aria-labelledby={HEADING_ID}
@@ -56,17 +67,15 @@ export function CanvasTokensModule({
           {/* What is active decides what this list even contains, so the way to
            *  change it opens FROM here — to the side, leaving the Tokens in
            *  view while the choice is made. */}
-          <span ref={setSettingsTrigger} className='flex'>
-            <IconButton
-              icon={Settings2}
-              size={12}
-              variant='compact'
-              active={settingsOpen}
-              ariaLabel='Themes and Token Sets'
-              title='Themes and Token Sets'
-              onClick={() => setSettingsOpen((open) => !open)}
-            />
-          </span>
+          <IconButton
+            icon={Settings2}
+            size={12}
+            variant='compact'
+            active={settingsOpen}
+            ariaLabel='Themes and Token Sets'
+            title='Themes and Token Sets'
+            onClick={() => setSettingsOpen((open) => !open)}
+          />
           {/* Appearing on its own means it needs a way out that does not involve
            *  opening the panel it is standing in for. */}
           <IconButton
@@ -96,7 +105,9 @@ export function CanvasTokensModule({
           anchor={settingsTrigger}
           onClose={() => setSettingsOpen(false)}
           placement='right-start'
-          gap={6}
+          // The same distance the modules keep from each other in the column,
+          // so the card reads as one more of them rather than a thing pinned on.
+          gap={CONTROL_ROW_INSET}
           surface='bare'
         >
           <FloatingContainer
