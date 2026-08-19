@@ -3,11 +3,12 @@ import type {
   WorkspaceActions,
 } from '@repo/workspace/surface';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
-import type { InvalidNodeGeometryError } from '@repo/engine/nodes';
-import { parseNodeTransformGeometry } from '@repo/engine/nodes';
+import type { InvalidNodeGeometryError, NodeType } from '@repo/engine/nodes';
+import { NODE_TYPES, parseNodeTransformGeometry } from '@repo/engine/nodes';
 import { createVariableId } from '@repo/engine/variables';
 import { generateId } from '@repo/shared';
 import type {
+  CreateInstanceInput,
   InsertNodeInput,
   UpdateComponentInput,
   SetInstancePropertyInput,
@@ -73,6 +74,14 @@ type NormalizeGlazeInsertNodeResult =
   | { ok: true; value: InsertNodeInput }
   | { ok: false; error: InvalidNodeGeometryError };
 
+/** A neutral read kind narrowed to a type this document can actually insert. */
+function asNodeType(kind: string): NodeType {
+  if (!(NODE_TYPES as readonly string[]).includes(kind)) {
+    throw new Error(`the plugin host cannot insert a "${kind}"`);
+  }
+  return kind as NodeType;
+}
+
 export function normalizeGlazeInsertNode(
   input: Parameters<GlazeSurface['insertNode']>[0],
 ): NormalizeGlazeInsertNodeResult {
@@ -86,7 +95,13 @@ export function normalizeGlazeInsertNode(
     value: {
       parentId: input.parentId,
       node: {
-        type: node.type,
+        // The neutral READ vocabulary is wider than what glaze can insert — it
+        // names a component, a set and an instance, none of which is a node
+        // TYPE here. None of them reaches this path: the SDK's glaze adapter
+        // routes each to its own command and materializes a component-elect as
+        // a `frame`. A word that did reach here is a disagreement between that
+        // adapter and this one, so it is refused rather than coerced.
+        type: asNodeType(node.type),
         ...(node.name === undefined ? {} : { name: node.name }),
         components: {
           ...componentOverrides,
@@ -293,6 +308,40 @@ function createGlazeSurface(
       return getActions().replaceCollectionItems(input);
     },
     setTextContent: (input) => getActions().setTextContent(input),
+    // A component set is made FROM nodes that already exist, which is exactly
+    // what this document's `createComponent` does — it takes the nodes and
+    // returns the set wrapping them as variants. There is no empty set to make
+    // and fill, on this host or on the one the neutral operation was written
+    // against, which is why the neutral shape takes its members too.
+    createComponentSet: async (input) => {
+      const result = await getActions().createComponent({ nodeIds: input.nodeIds });
+      const setId = result.data?.setId;
+      if (!result.ok || setId === undefined) {
+        return {
+          ok: false,
+          error: result.error ?? { code: 'create-component-failed', message: 'createComponent returned no set id' },
+        };
+      }
+      return {
+        ok: true,
+        data: { setId: String(setId), variantIds: (result.data?.variantIds ?? []).map(String) },
+      };
+    },
+    createInstance: async (input) => {
+      const result = await getActions().createInstance({
+        componentSetId: input.componentSetId,
+        variantId: input.variantId,
+        position: input.position,
+      } as CreateInstanceInput);
+      const instanceId = result.data?.instanceId;
+      if (!result.ok || instanceId === undefined) {
+        return {
+          ok: false,
+          error: result.error ?? { code: 'create-instance-failed', message: 'createInstance returned no instance id' },
+        };
+      }
+      return { ok: true, data: { instanceId: String(instanceId) } };
+    },
     setInstanceProperty: (input) =>
       getActions().setInstanceProperty({
         instanceId: input.nodeId,
