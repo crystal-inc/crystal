@@ -95,4 +95,26 @@ describe('Canvas Tokens module', () => {
 
     expect(dismissed).toBe(true);
   });
+
+  it('opens the same Themes and Sets controls the panel uses', async () => {
+    const { user } = await renderWithDoc(
+      <CanvasTokensModule minHeight={220} onDismiss={() => {}} />,
+      { setup: seedThreeStatuses },
+    );
+
+    // Closed until asked for: what is active decides what this list contains,
+    // but it is not what a designer came here to read.
+    expect(screen.queryByRole('combobox', { name: 'Active themes' })).toBeNull();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Themes and Token Sets' }),
+    );
+
+    // The panel's own controls, not read-only copies — a Set's status is what
+    // decides whether its Tokens are in the list behind this.
+    expect(
+      await screen.findByRole('combobox', { name: 'Active themes' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Token sets' })).toBeTruthy();
+  });
 });
