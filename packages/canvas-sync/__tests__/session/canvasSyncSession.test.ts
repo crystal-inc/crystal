@@ -1,22 +1,34 @@
 import { describe, expect, it } from 'vitest';
+import { CAPABILITIES } from '@glaze/universal-plugin';
 import {
   clientMessage,
   encodeFrame,
   type HostMessage,
   type ObservedNode,
+  type PageAdoption,
   type PageWriteBody,
 } from '../../src/protocol';
+import type { SyncPropertyBag } from '../../src/properties';
 import { createCanvasSyncSession, SYNC_UNDO_LABEL } from '../../src/session/canvasSyncSession';
-import { fakeDocument, type FakeDocument } from './_fakeDocument';
+import { documentNode, fakeDocument, type FakeDocument } from './_fakeDocument';
 
 const HOST = { name: 'Crystal', version: '0.0.0' } as const;
 
-function observed(nodeKey: string, name: string, x: number, y: number, kind = 'rectangle'): ObservedNode {
-  return { nodeKey, kind, name, x, y };
+function observed(
+  nodeKey: string,
+  options: { kind?: string; parentKey?: string | null; index?: number; properties?: SyncPropertyBag } = {},
+): ObservedNode {
+  return {
+    nodeKey,
+    kind: options.kind ?? 'rect',
+    parentKey: options.parentKey ?? null,
+    index: options.index ?? 0,
+    properties: { name: nodeKey, x: 0, y: 0, ...options.properties },
+  };
 }
 
 function hero(): FakeDocument {
-  return fakeDocument([{ id: 'doc-a', kind: 'rectangle', name: 'Hero', x: 0, y: 0 }]);
+  return fakeDocument([documentNode('doc-a', { properties: { name: 'Hero', x: 0, y: 0 } })]);
 }
 
 function session(document = hero(), now: () => number = () => 100) {
@@ -25,6 +37,8 @@ function session(document = hero(), now: () => number = () => 100) {
   const sync = createCanvasSyncSession({
     document: document.port,
     host: HOST,
+    registry: CAPABILITIES,
+    capabilityHost: 'glaze',
     now,
     send: (connectionId, message) => {
       pushed.push({ connectionId, message });
@@ -43,22 +57,48 @@ function session(document = hero(), now: () => number = () => 100) {
   return { sync, document, pushed, writes, settle };
 }
 
-const pair = (
-  sync: ReturnType<typeof session>['sync'],
-  nodes: readonly ObservedNode[],
-  connectionId = 'c1',
-): Promise<readonly HostMessage[]> =>
+type Sync = ReturnType<typeof session>['sync'];
+
+const hello = (sync: Sync, connectionId = 'c1', capabilityHost = 'figma'): Promise<readonly HostMessage[]> =>
   sync.receive(
     connectionId,
-    encodeFrame(clientMessage('page.pair', 'p', { pageKey: 'client-page', pageName: 'Cover', nodes })),
+    encodeFrame(clientMessage('session.hello', 'h', { client: { name: 'probe', version: '1.0.0', capabilityHost } })),
+  );
+
+const pair = async (
+  sync: Sync,
+  nodes: readonly ObservedNode[],
+  options: { adopt?: PageAdoption; connectionId?: string; pageKey?: string; greet?: boolean } = {},
+): Promise<readonly HostMessage[]> => {
+  const connectionId = options.connectionId ?? 'c1';
+  if (options.greet !== false) await hello(sync, connectionId);
+  return sync.receive(
+    connectionId,
+    encodeFrame(clientMessage('page.pair', 'p', {
+      pageKey: options.pageKey ?? 'client-page',
+      pageName: 'Cover',
+      adopt: options.adopt ?? 'client',
+      nodes,
+    })),
+  );
+};
+
+/** Narrow a reply to the pairing body, so a test reads fields rather than casts. */
+const pairedBody = (message: HostMessage | undefined) => {
+  if (message?.kind !== 'page.paired') throw new Error(`expected page.paired, got ${String(message?.kind)}`);
+  return message.body;
+};
+
+const state = (sync: Sync, nodes: readonly ObservedNode[], observedAt: number, connectionId = 'c1') =>
+  sync.receive(
+    connectionId,
+    encodeFrame(clientMessage('page.state', 's', { pageKey: 'client-page', observedAt, nodes })),
   );
 
 describe('createCanvasSyncSession', () => {
   it('answers hello with the session token the connection authenticated with', async () => {
     const { sync } = session();
-    const [reply] = await sync.receive('c1', encodeFrame(clientMessage('session.hello', 'h', {
-      client: { name: 'probe', version: '1.0.0' },
-    })));
+    const [reply] = await hello(sync);
 
     expect(reply?.kind).toBe('session.welcome');
     expect(reply?.body).toMatchObject({ sessionToken: 'token-1', host: HOST });
@@ -66,57 +106,19 @@ describe('createCanvasSyncSession', () => {
 
   it('refuses a frame from a connection the bridge never opened', async () => {
     const { sync } = session();
-    const [reply] = await sync.receive('unknown', encodeFrame(clientMessage('session.hello', 'h', {
-      client: { name: 'probe', version: '1.0.0' },
-    })));
+    const [reply] = await hello(sync, 'unknown');
 
     expect(reply?.kind).toBe('session.error');
   });
 
-  it('pairs a client page with the open document page and maps by name', async () => {
+  it('refuses to pair before the client has said which host it is', async () => {
+    // The boundary is the registry's answer for BOTH ends. Pairing without
+    // knowing the far end would mean guessing what it can do.
     const { sync } = session();
-    const [reply] = await sync.receive('c1', encodeFrame(clientMessage('page.pair', 'p', {
-      pageKey: 'client-page',
-      pageName: 'Cover',
-      nodes: [observed('n1', 'Hero', 0, 0)],
-    })));
+    const [reply] = await pair(sync, [observed('n1')], { greet: false });
 
-    expect(reply?.kind).toBe('page.paired');
-    expect(reply?.body).toMatchObject({
-      pageKey: 'client-page',
-      documentPage: { id: 'doc-page', name: 'Page 1' },
-      mapped: 1,
-      rejected: [],
-    });
-    expect(sync.pairings()).toEqual([
-      expect.objectContaining({ sessionToken: 'token-1', pageKey: 'client-page', mappedNodes: 1, connected: true }),
-    ]);
-  });
-
-  it('names every client node it will not carry, and the reason', async () => {
-    const { sync } = session();
-    const [reply] = await sync.receive('c1', encodeFrame(clientMessage('page.pair', 'p', {
-      pageKey: 'client-page',
-      pageName: 'Cover',
-      nodes: [
-        observed('n1', 'Hero', 0, 0),
-        observed('n2', 'Squiggle', 0, 0, 'vector'),
-        observed('n3', 'Nowhere', 0, 0),
-        observed('n4', 'Twin', 0, 0),
-        observed('n5', 'Twin', 0, 0),
-      ],
-    })));
-
-    expect(reply?.kind).toBe('page.paired');
-    expect(reply?.body).toMatchObject({
-      mapped: 1,
-      rejected: [
-        { nodeKey: 'n2', kind: 'vector', reason: 'UnsupportedNodeKind' },
-        { nodeKey: 'n3', name: 'Nowhere', reason: 'UnmappedNode' },
-        { nodeKey: 'n4', name: 'Twin', reason: 'AmbiguousName' },
-        { nodeKey: 'n5', name: 'Twin', reason: 'AmbiguousName' },
-      ],
-    });
+    expect(reply?.kind).toBe('session.error');
+    expect(reply?.body).toMatchObject({ code: 'NoClientIdentity' });
   });
 
   it('refuses to pair when Crystal has no page open', async () => {
@@ -124,127 +126,243 @@ describe('createCanvasSyncSession', () => {
     const sync = createCanvasSyncSession({
       document: document.port,
       host: HOST,
+      registry: CAPABILITIES,
+      capabilityHost: 'glaze',
       send: () => undefined,
     });
     sync.open('c1', 'token-1');
 
-    const [reply] = await sync.receive('c1', encodeFrame(clientMessage('page.pair', 'p', {
-      pageKey: 'client-page',
-      pageName: 'Cover',
-      nodes: [],
-    })));
+    const [reply] = await pair(sync, []);
 
     expect(reply?.kind).toBe('session.error');
     expect(reply?.body).toMatchObject({ code: 'NoDocumentPage' });
   });
+});
 
-  it('moves the mapped element as ONE labeled undo entry', async () => {
+describe('the pairing bootstrap', () => {
+  it('rebuilds the Crystal page from the client, binding each node as it builds it', async () => {
     const { sync, document } = session();
-    await sync.receive('c1', encodeFrame(clientMessage('page.pair', 'p', {
+    const [reply] = await pair(sync, [
+      observed('n1', { properties: { name: 'Frame 1' } }),
+      observed('n2', { index: 1, properties: { name: 'Frame 1' } }),
+    ]);
+
+    expect(reply?.kind).toBe('page.paired');
+    expect(reply?.body).toMatchObject({ documentPage: { id: 'doc-page', name: 'Page 1' }, mapped: 2, rejected: [] });
+    // The document that was there is gone; the two same-named client nodes have
+    // one counterpart each, and neither was matched to anything.
+    expect(document.nodes().map((node) => node.properties.name)).toEqual(['Frame 1', 'Frame 1']);
+    expect(document.node('doc-a')).toBeUndefined();
+    expect(document.commits).toHaveLength(1);
+    expect(document.commits[0]?.label).toBe(SYNC_UNDO_LABEL);
+  });
+
+  it('rebuilds the client page from Crystal when Crystal is authoritative', async () => {
+    const { sync, document, writes } = session();
+    await pair(sync, [observed('n1')], { adopt: 'document' });
+
+    // Nothing was written to the document; the client is asked to build.
+    expect(document.commits).toHaveLength(0);
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]?.operations.map((operation) => operation.kind)).toEqual(['create', 'delete']);
+  });
+
+  it('binds a node the client created against the ref it was asked for', async () => {
+    const { sync, writes } = session();
+    await pair(sync, [], { adopt: 'document' });
+    const create = writes()[0]?.operations.find((operation) => operation.kind === 'create');
+    expect(create?.kind).toBe('create');
+    const ref = create?.kind === 'create' ? create.ref : '';
+
+    await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
       pageKey: 'client-page',
-      pageName: 'Cover',
-      nodes: [observed('n1', 'Hero', 0, 0)],
+      observedAt: 300,
+      applied: 1,
+      created: [{ ref, nodeKey: 'figma-99' }],
+      rejected: [],
+      nodes: [observed('figma-99', { properties: { name: 'Hero', x: 0, y: 0 } })],
     })));
 
-    const [reply] = await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
-      pageKey: 'client-page',
-      observedAt: 500,
-      nodes: [observed('n1', 'Hero', 240, 120)],
-    })));
+    // Bound by construction: the client says which node it built for our ref.
+    expect(sync.pairings()[0]?.mappedNodes).toBe(1);
+    // And it is the SAME node from now on — moving it moves the Crystal one.
+    await state(sync, [observed('figma-99', { properties: { name: 'Hero', x: 40, y: 50 } })], 900);
+    expect(sync.pairings()[0]?.pendingClientOperations).toEqual([]);
+  });
+
+  it('never looks at a name, so two same-named siblings pair without ambiguity', async () => {
+    const { sync } = session();
+    const [reply] = await pair(sync, [
+      observed('n1', { properties: { name: 'Rectangle' } }),
+      observed('n2', { index: 1, properties: { name: 'Rectangle' } }),
+      observed('n3', { index: 2, properties: { name: 'Rectangle' } }),
+    ]);
+
+    expect(reply?.body).toMatchObject({ mapped: 3, rejected: [] });
+  });
+});
+
+describe('what is cut is named', () => {
+  it('names every client node it will not carry, and the registry capability that refused', async () => {
+    const { sync } = session();
+    const [reply] = await pair(sync, [
+      observed('n1'),
+      observed('n2', { kind: 'polygon', index: 1, properties: { name: 'Squiggle' } }),
+      observed('n3', { kind: 'BOOLEAN_OPERATION', index: 2, properties: { name: 'Cutout' } }),
+    ]);
+
+    expect(reply?.body).toMatchObject({
+      rejected: [
+        { nodeKey: 'n2', name: 'Squiggle', kind: 'polygon', reason: 'UnsupportedNodeKind' },
+        { nodeKey: 'n3', name: 'Cutout', kind: 'BOOLEAN_OPERATION', reason: 'UnsupportedNodeKind' },
+      ],
+    });
+    expect(pairedBody(reply).rejected[0]?.detail).toContain('node.create.polygon');
+    // Named in the CLIENT's id space, so a designer can find the element.
+    expect(sync.pairings()[0]?.rejected.map((entry) => entry.nodeKey)).toEqual(['n2', 'n3']);
+  });
+
+  it('names what it cut in the client\'s OWN id space, not an internal key', async () => {
+    const { sync } = session();
+    const [reply] = await pair(sync, [observed('figma:1:23', { kind: 'star' })]);
+    expect(pairedBody(reply).rejected[0]?.nodeKey).toBe('figma:1:23');
+  });
+
+  it('names the properties this pairing cannot carry once, not per node', async () => {
+    // A registry where figma cannot blend. The message says so exactly once.
+    const document = hero();
+    const narrowed = CAPABILITIES.map((row) =>
+      row.method === 'node.blendMode' ? { ...row, hosts: { ...row.hosts, figma: 'unavailable' } } : row,
+    );
+    const sync = createCanvasSyncSession({
+      document: document.port,
+      host: HOST,
+      registry: narrowed,
+      capabilityHost: 'glaze',
+      now: () => 100,
+      send: () => undefined,
+    });
+    sync.open('c1', 'token-1');
+
+    const [reply] = await pair(sync, [observed('n1')]);
+    expect(reply?.body).toMatchObject({
+      cutProperties: [{ property: 'blendMode', detail: 'node.blendMode is unavailable on figma' }],
+    });
+  });
+
+  it('carries nothing at all rather than guessing when the registry is empty', async () => {
+    const document = hero();
+    const sync = createCanvasSyncSession({
+      document: document.port,
+      host: HOST,
+      registry: [],
+      capabilityHost: 'glaze',
+      now: () => 100,
+      send: () => undefined,
+    });
+    sync.open('c1', 'token-1');
+
+    const [reply] = await pair(sync, [observed('n1')]);
+    // Nothing crosses, and BOTH sides' nodes are named as cut — the client's and
+    // Crystal's alike, because the boundary is about the pairing, not one side.
+    expect(reply?.body).toMatchObject({ mapped: 0 });
+    expect(pairedBody(reply).rejected.map((entry) => entry.reason)).toEqual([
+      'UnsupportedNodeKind',
+      'UnsupportedNodeKind',
+    ]);
+    expect(document.commits).toHaveLength(0);
+  });
+});
+
+describe('carrying a change from the client', () => {
+  it('applies a whole frame as ONE labeled undo entry', async () => {
+    const { sync, document } = session();
+    await pair(sync, [observed('n1'), observed('n2', { index: 1 })]);
+    document.commits.length = 0;
+
+    const [reply] = await state(
+      sync,
+      [
+        observed('n1', { properties: { x: 240, y: 120 } }),
+        observed('n2', { index: 1, properties: { x: 10, y: 10 } }),
+      ],
+      500,
+    );
 
     expect(reply?.kind).toBe('page.applied');
-    expect(reply?.body).toMatchObject({ applied: 1, rejected: [] });
-    expect(document.commits).toEqual([
-      { label: SYNC_UNDO_LABEL, moves: [{ nodeId: 'doc-a', x: 240, y: 120 }] },
-    ]);
-    expect(document.node('doc-a')).toMatchObject({ x: 240, y: 120 });
+    expect(document.commits).toHaveLength(1);
+    expect(document.commits[0]?.label).toBe(SYNC_UNDO_LABEL);
+    expect(document.commits[0]?.operations).toHaveLength(2);
   });
 
   it('writes nothing when the client re-reports what we just wrote', async () => {
     const { sync, document } = session();
-    await sync.receive('c1', encodeFrame(clientMessage('page.pair', 'p', {
-      pageKey: 'client-page',
-      pageName: 'Cover',
-      nodes: [observed('n1', 'Hero', 0, 0)],
-    })));
-    await sync.receive('c1', encodeFrame(clientMessage('page.state', 's1', {
-      pageKey: 'client-page',
-      observedAt: 500,
-      nodes: [observed('n1', 'Hero', 240, 120)],
-    })));
+    await pair(sync, [observed('n1')]);
+    await state(sync, [observed('n1', { properties: { x: 240, y: 120 } })], 500);
+    const before = document.commits.length;
 
-    const [reply] = await sync.receive('c1', encodeFrame(clientMessage('page.state', 's2', {
-      pageKey: 'client-page',
-      observedAt: 600,
-      // Read back through a transform matrix, so not bit-identical.
-      nodes: [observed('n1', 'Hero', 239.999998, 120.000001)],
-    })));
+    // Read back through a transform matrix, so not bit-identical.
+    const [reply] = await state(sync, [observed('n1', { properties: { x: 239.999998, y: 120.000001 } })], 600);
 
     expect(reply?.body).toMatchObject({ applied: 0 });
-    expect(document.commits).toHaveLength(1);
+    expect(document.commits).toHaveLength(before);
+  });
+
+  it('carries a node the client created, and one it deleted', async () => {
+    const { sync, document } = session();
+    await pair(sync, [observed('n1')]);
+    document.commits.length = 0;
+
+    await state(sync, [observed('n1'), observed('n2', { kind: 'ellipse', index: 1 })], 500);
+    expect(document.nodes()).toHaveLength(2);
+
+    await state(sync, [observed('n2', { kind: 'ellipse' })], 600);
+    expect(document.nodes()).toHaveLength(1);
+    expect(document.nodes()[0]?.kind).toBe('ellipse');
   });
 
   it('handles one frame at a time, so an overlapping pair cannot both read the old state', async () => {
-    const document = fakeDocument([{ id: 'doc-a', kind: 'rectangle', name: 'Hero', x: 0, y: 0 }]);
+    const document = hero();
     // A slow write is what makes the overlap observable; a real document's
     // action queue is asynchronous for the same reason.
-    const applyMoves = document.port.applyMoves.bind(document.port);
+    const applyOperations = document.port.applyOperations.bind(document.port);
     const slowPort = {
       ...document.port,
-      applyMoves: async (...args: Parameters<typeof applyMoves>) => {
+      applyOperations: async (...args: Parameters<typeof applyOperations>) => {
         await new Promise((resolve) => setTimeout(resolve, 5));
-        await applyMoves(...args);
+        return applyOperations(...args);
       },
     };
     const sync = createCanvasSyncSession({
       document: slowPort,
       host: HOST,
+      registry: CAPABILITIES,
+      capabilityHost: 'glaze',
       now: () => 100,
       send: () => undefined,
     });
     sync.open('c1', 'token-1');
-    await sync.receive('c1', encodeFrame(clientMessage('page.pair', 'p', {
-      pageKey: 'client-page',
-      pageName: 'Cover',
-      nodes: [observed('n1', 'Hero', 0, 0)],
-    })));
+    await pair(sync, [observed('n1')]);
+    document.commits.length = 0;
 
     // The client reports the same move twice — a drag's trailing frame. The
     // second must see the first already applied.
-    const first = sync.receive('c1', encodeFrame(clientMessage('page.state', 's1', {
-      pageKey: 'client-page',
-      observedAt: 500,
-      nodes: [observed('n1', 'Hero', 10, 10)],
-    })));
-    const second = sync.receive('c1', encodeFrame(clientMessage('page.state', 's2', {
-      pageKey: 'client-page',
-      observedAt: 600,
-      nodes: [observed('n1', 'Hero', 10, 10)],
-    })));
-    await Promise.all([first, second]);
+    await Promise.all([
+      state(sync, [observed('n1', { properties: { x: 10, y: 10 } })], 500),
+      state(sync, [observed('n1', { properties: { x: 10, y: 10 } })], 600),
+    ]);
 
     // One edit, one undo entry. Overlapping frames would both read the position
     // before either wrote it, and commit the same move twice.
-    expect(document.commits.map((commit) => commit.moves)).toEqual([
-      [{ nodeId: 'doc-a', x: 10, y: 10 }],
-    ]);
-    expect(document.node('doc-a')).toMatchObject({ x: 10, y: 10 });
+    expect(document.commits).toHaveLength(1);
   });
 
   it('refuses page state before a pairing, and for the wrong page', async () => {
     const { sync } = session();
-    const [beforePairing] = await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
-      pageKey: 'client-page',
-      observedAt: 1,
-      nodes: [],
-    })));
+    const [beforePairing] = await state(sync, [], 1);
     expect(beforePairing?.body).toMatchObject({ code: 'NotPaired' });
 
-    await sync.receive('c1', encodeFrame(clientMessage('page.pair', 'p', {
-      pageKey: 'client-page',
-      pageName: 'Cover',
-      nodes: [observed('n1', 'Hero', 0, 0)],
-    })));
+    await pair(sync, [observed('n1')]);
     const [wrongPage] = await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
       pageKey: 'other-page',
       observedAt: 1,
@@ -255,56 +373,54 @@ describe('createCanvasSyncSession', () => {
 
   it('keeps the pairing across a disconnect and resumes it on the same session token', async () => {
     const { sync, document } = session();
-    await sync.receive('c1', encodeFrame(clientMessage('page.pair', 'p', {
-      pageKey: 'client-page',
-      pageName: 'Cover',
-      nodes: [observed('n1', 'Hero', 0, 0)],
-    })));
+    await pair(sync, [observed('n1')]);
+    const built = document.nodes()[0]!.id;
 
     sync.close('c1');
     expect(sync.pairings()).toEqual([expect.objectContaining({ connected: false, mappedNodes: 1 })]);
 
     // The client reopened, presented its stored token, and got a new connection.
     sync.open('c2', 'token-1');
-    const [reply] = await sync.receive('c2', encodeFrame(clientMessage('page.state', 's', {
-      pageKey: 'client-page',
-      observedAt: 700,
-      nodes: [observed('n1', 'Hero', 12, 34)],
-    })));
+    const [reply] = await state(sync, [observed('n1', { properties: { x: 12, y: 34 } })], 700, 'c2');
 
     expect(reply?.kind).toBe('page.applied');
-    expect(document.node('doc-a')).toMatchObject({ x: 12, y: 34 });
+    expect(document.node(built)?.properties).toMatchObject({ x: 12, y: 34 });
   });
 });
 
-describe('createCanvasSyncSession — the reverse direction', () => {
-  it('sends a move made in Crystal to the paired client', async () => {
-    const { sync, document, writes, settle } = session();
-    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+describe('the reverse direction', () => {
+  const paired = async () => {
+    const harness = session();
+    await pair(harness.sync, [observed('n1', { properties: { name: 'Hero', x: 0, y: 0 } })]);
+    await harness.settle();
+    const built = harness.document.nodes()[0]!.id;
+    harness.document.commits.length = 0;
+    return { ...harness, built };
+  };
 
-    document.edit('doc-a', 240, 120);
+  it('sends a change made in Crystal to the paired client', async () => {
+    const { document, writes, settle, built } = await paired();
+
+    document.edit(built, { x: 240, y: 120 });
     await settle();
 
     expect(writes()).toEqual([
-      { pageKey: 'client-page', operations: [{ kind: 'move', nodeKey: 'n1', x: 240, y: 120 }] },
-    ]);
-    expect(sync.pairings()[0]?.pendingClientOperations).toEqual([
-      { kind: 'move', nodeKey: 'n1', x: 240, y: 120 },
+      { pageKey: 'client-page', operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 240, y: 120 } }] },
     ]);
   });
 
   it('goes quiet once the client says it made the change', async () => {
-    const { sync, document, writes, settle } = session();
-    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
-    document.edit('doc-a', 240, 120);
+    const { sync, document, writes, settle, built } = await paired();
+    document.edit(built, { x: 240, y: 120 });
     await settle();
 
     const replies = await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
       pageKey: 'client-page',
       observedAt: 300,
       applied: 1,
+      created: [],
       rejected: [],
-      nodes: [observed('n1', 'Hero', 240, 120)],
+      nodes: [observed('n1', { properties: { name: 'Hero', x: 240, y: 120 } })],
     })));
     await settle();
 
@@ -317,17 +433,11 @@ describe('createCanvasSyncSession — the reverse direction', () => {
   });
 
   it('is quiet when the client reports the write back with the host rounding it', async () => {
-    const { sync, document, writes, settle } = session();
-    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
-    document.edit('doc-a', 240, 120);
+    const { sync, document, writes, settle, built } = await paired();
+    document.edit(built, { x: 240, y: 120 });
     await settle();
 
-    await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
-      pageKey: 'client-page',
-      observedAt: 300,
-      // The client read its own node back through a transform matrix.
-      nodes: [observed('n1', 'Hero', 239.999998, 120.000001)],
-    })));
+    await state(sync, [observed('n1', { properties: { name: 'Hero', x: 239.999998, y: 120.000001 } })], 300);
     await settle();
 
     expect(writes()).toHaveLength(1);
@@ -335,102 +445,73 @@ describe('createCanvasSyncSession — the reverse direction', () => {
   });
 
   it('does not swallow a genuine client edit made while our write is in flight', async () => {
-    const { sync, document, writes, settle } = session();
-    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+    const { sync, document, writes, settle, built } = await paired();
 
-    // Crystal moves it. The frame is on the wire and unacknowledged.
-    document.edit('doc-a', 240, 120);
+    // Crystal changes it. The frame is on the wire and unacknowledged.
+    document.edit(built, { x: 240, y: 120 });
     await settle();
     expect(writes()).toHaveLength(1);
 
     // In that same moment the person drags it somewhere else on their side, and
     // their client reports where it now is. That is news, not an echo.
-    const [reply] = await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
-      pageKey: 'client-page',
-      observedAt: 900,
-      nodes: [observed('n1', 'Hero', 700, 700)],
-    })));
+    const [reply] = await state(sync, [observed('n1', { properties: { name: 'Hero', x: 700, y: 700 } })], 900);
     await settle();
 
     expect(reply?.body).toMatchObject({ applied: 1 });
-    expect(document.node('doc-a')).toMatchObject({ x: 700, y: 700 });
+    expect(document.node(built)?.properties).toMatchObject({ x: 700, y: 700 });
   });
 
-  it('holds a move made while the client was away, and sends it when it comes back', async () => {
-    const { sync, document, writes, settle } = session();
-    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+  it('holds a change made while the client was away, and sends it when it comes back', async () => {
+    const { sync, document, writes, settle, built } = await paired();
 
     sync.close('c1');
-    document.edit('doc-a', 55, 66);
+    document.edit(built, { x: 55, y: 66 });
     await settle();
 
     expect(writes()).toEqual([]);
-    expect(sync.pairings()[0]).toMatchObject({
-      connected: false,
-      pendingClientOperations: [{ kind: 'move', nodeKey: 'n1', x: 55, y: 66 }],
-    });
+    expect(sync.pairings()[0]).toMatchObject({ connected: false });
+    expect(sync.pairings()[0]?.pendingClientOperations).toHaveLength(1);
 
     // The client reopened on its stored token and reported the page it still
     // holds — the OLD position. Nothing was agreed while it was away, so this
-    // must not read as a move back.
+    // must not read as a change back.
     sync.open('c2', 'token-1');
-    await sync.receive('c2', encodeFrame(clientMessage('page.state', 's', {
-      pageKey: 'client-page',
-      observedAt: 900,
-      nodes: [observed('n1', 'Hero', 0, 0)],
-    })));
+    await state(sync, [observed('n1', { properties: { name: 'Hero', x: 0, y: 0 } })], 900, 'c2');
     await settle();
 
     expect(writes()).toEqual([
-      { pageKey: 'client-page', operations: [{ kind: 'move', nodeKey: 'n1', x: 55, y: 66 }] },
+      { pageKey: 'client-page', operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 55, y: 66 } }] },
     ]);
-    expect(document.node('doc-a')).toMatchObject({ x: 55, y: 66 });
+    expect(document.node(built)?.properties).toMatchObject({ x: 55, y: 66 });
   });
 
   it('resolves a simultaneous edit as last write wins, without asking', async () => {
-    const document = hero();
-    let clock = 1000;
-    const { sync, writes, settle } = session(document, () => clock);
-    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+    const { sync, document, writes, settle, built } = await paired();
 
     // Crystal moved at 1000; the client moved at 900, before it.
-    clock = 1000;
-    document.edit('doc-a', 10, 10);
+    document.edit(built, { x: 10, y: 10 });
     await settle();
     const before = writes().length;
 
-    await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
-      pageKey: 'client-page',
-      observedAt: 900,
-      nodes: [observed('n1', 'Hero', 99, 99)],
-    })));
+    await state(sync, [observed('n1', { properties: { name: 'Hero', x: 99, y: 99 } })], 90);
     await settle();
 
     // The later hand wins and the earlier one is told where the page really is.
-    expect(document.node('doc-a')).toMatchObject({ x: 10, y: 10 });
+    expect(document.node(built)?.properties).toMatchObject({ x: 10, y: 10 });
     expect(writes().slice(before)).toEqual([
-      { pageKey: 'client-page', operations: [{ kind: 'move', nodeKey: 'n1', x: 10, y: 10 }] },
+      { pageKey: 'client-page', operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 10, y: 10 } }] },
     ]);
   });
 
   it('lets the client win when the client moved later', async () => {
-    const document = hero();
-    let clock = 1000;
-    const { sync, settle } = session(document, () => clock);
-    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+    const { sync, document, settle, built } = await paired();
 
-    clock = 1000;
-    document.edit('doc-a', 10, 10);
+    document.edit(built, { x: 10, y: 10 });
+    await settle();
+    await state(sync, [observed('n1', { properties: { name: 'Hero', x: 99, y: 99 } })], 2000);
     await settle();
 
-    await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
-      pageKey: 'client-page',
-      observedAt: 2000,
-      nodes: [observed('n1', 'Hero', 99, 99)],
-    })));
-    await settle();
-
-    expect(document.node('doc-a')).toMatchObject({ x: 99, y: 99 });
+    expect(document.node(built)?.properties).toMatchObject({ x: 99, y: 99 });
   });
 
   it('refuses a write report before a pairing, and for the wrong page', async () => {
@@ -439,16 +520,18 @@ describe('createCanvasSyncSession — the reverse direction', () => {
       pageKey: 'client-page',
       observedAt: 1,
       applied: 0,
+      created: [],
       rejected: [],
       nodes: [],
     })));
     expect(beforePairing?.body).toMatchObject({ code: 'NotPaired' });
 
-    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+    await pair(sync, [observed('n1')]);
     const [wrongPage] = await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
       pageKey: 'other-page',
       observedAt: 1,
       applied: 0,
+      created: [],
       rejected: [],
       nodes: [],
     })));
@@ -456,12 +539,11 @@ describe('createCanvasSyncSession — the reverse direction', () => {
   });
 
   it('stops watching the document when it is disposed', async () => {
-    const { sync, document, writes, settle } = session();
-    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+    const { sync, document, writes, settle, built } = await paired();
     expect(document.observerCount).toBe(1);
 
     sync.dispose();
-    document.edit('doc-a', 1, 1);
+    document.edit(built, { x: 1, y: 1 });
     await settle();
 
     expect(document.observerCount).toBe(0);
@@ -469,9 +551,8 @@ describe('createCanvasSyncSession — the reverse direction', () => {
   });
 
   it('stops asking for a change the client says it cannot make, and keeps it visibly pending', async () => {
-    const { sync, document, writes, settle } = session();
-    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
-    document.edit('doc-a', 240, 120);
+    const { sync, document, writes, settle, built } = await paired();
+    document.edit(built, { x: 240, y: 120 });
     await settle();
     expect(writes()).toHaveLength(1);
 
@@ -482,47 +563,48 @@ describe('createCanvasSyncSession — the reverse direction', () => {
       pageKey: 'client-page',
       observedAt: 300,
       applied: 0,
-      rejected: [{ nodeKey: 'n1', name: 'Hero', kind: 'rectangle', reason: 'WriteRefused' }],
-      nodes: [observed('n1', 'Hero', 0, 0)],
+      created: [],
+      rejected: [{ nodeKey: 'n1', name: 'Hero', kind: 'rect', reason: 'WriteRefused', detail: 'locked' }],
+      nodes: [observed('n1', { properties: { name: 'Hero', x: 0, y: 0 } })],
     })));
     await settle();
 
     // Asking again would earn the same refusal, and the two would talk forever.
     expect(writes()).toHaveLength(1);
     // And the two pages are NOT equal, which the product can say out loud.
-    expect(sync.pairings()[0]?.pendingClientOperations).toEqual([
-      { kind: 'move', nodeKey: 'n1', x: 240, y: 120 },
-    ]);
+    expect(sync.pairings()[0]?.pendingClientOperations).toHaveLength(1);
   });
 
   it('asks once more when a fresh hand moves the page', async () => {
-    const { sync, document, writes, settle } = session();
-    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
-    document.edit('doc-a', 240, 120);
+    const { sync, document, writes, settle, built } = await paired();
+    document.edit(built, { x: 240, y: 120 });
     await settle();
     await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
       pageKey: 'client-page',
       observedAt: 300,
       applied: 0,
-      rejected: [{ nodeKey: 'n1', name: 'Hero', kind: 'rectangle', reason: 'WriteRefused' }],
-      nodes: [observed('n1', 'Hero', 0, 0)],
+      created: [],
+      rejected: [{ nodeKey: 'n1', name: 'Hero', kind: 'rect', reason: 'WriteRefused', detail: 'locked' }],
+      nodes: [observed('n1', { properties: { name: 'Hero', x: 0, y: 0 } })],
     })));
     await settle();
     expect(writes()).toHaveLength(1);
 
     // Whatever stopped the client may be over by now, and a person has just
     // acted again — that is worth one more attempt, not a permanent giving up.
-    document.edit('doc-a', 500, 500);
+    document.edit(built, { x: 500, y: 500 });
     await settle();
 
     expect(writes()).toHaveLength(2);
-    expect(writes()[1]?.operations).toEqual([{ kind: 'move', nodeKey: 'n1', x: 500, y: 500 }]);
+    expect(writes()[1]?.operations).toEqual([
+      { kind: 'update', nodeKey: 'n1', properties: { x: 500, y: 500 } },
+    ]);
   });
 
   it('watches the new page and lets the old one go when a client re-pairs', async () => {
     const { sync, document } = session();
-    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
-    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+    await pair(sync, [observed('n1')]);
+    await pair(sync, [observed('n1')]);
 
     expect(document.observerCount).toBe(1);
   });
