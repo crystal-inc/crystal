@@ -50,13 +50,14 @@ describe('page tab visual states', () => {
       '[data-page-tab-shoulder]',
     );
 
-    expect(active.classList.contains('min-w-[72px]')).toBe(true);
-    expect(active.classList.contains('h-[36px]')).toBe(true);
+    // 37px of border box, bottom-anchored: 36 of shape above the bar's bottom
+    // edge plus the one pixel the tab laps onto the canvas. The 6px of bottom
+    // padding is what keeps its label on the same line as every other tab's.
+    expect(active.classList.contains('h-[37px]')).toBe(true);
     expect(active.classList.contains('self-end')).toBe(true);
     expect(active.classList.contains('rounded-t-[10px]')).toBe(true);
     expect(active.classList.contains('rounded-b-none')).toBe(true);
-    expect(active.classList.contains('box-content')).toBe(true);
-    expect(active.classList.contains('pb-px')).toBe(true);
+    expect(active.classList.contains('pb-[6px]')).toBe(true);
     expect(active.classList.contains('bg-[var(--page-tab-connected-bg)]')).toBe(
       true,
     );
@@ -92,7 +93,6 @@ describe('page tab visual states', () => {
     expect(active.getAttribute('aria-selected')).toBe('true');
     expect(workSurfaceBridge.candidateRef).toHaveBeenCalledWith(activeWrapper);
 
-    expect(inactive.classList.contains('min-w-[52px]')).toBe(true);
     expect(inactive.classList.contains('border')).toBe(false);
     expect(inactive.classList.contains('bg-[var(--page-tab-active-bg)]')).toBe(
       false,
@@ -117,6 +117,16 @@ describe('page tab visual states', () => {
     const strip = screen.getByRole('tablist', { name: 'Pages' });
     expect(strip.classList.contains('h-[calc(100%+1px)]')).toBe(true);
     expect(strip.classList.contains('-mb-px')).toBe(true);
+
+    // Width is a property of the STRIP ITEM, not of the tab's own state: every
+    // tab asks for the same one and they narrow together, so the active and
+    // inactive tabs cannot drift apart as the strip fills.
+    for (const tab of [active, inactive]) {
+      const stripItem = tab.parentElement?.parentElement;
+      expect(stripItem?.classList.contains('w-[118px]')).toBe(true);
+      expect(stripItem?.classList.contains('min-w-[72px]')).toBe(true);
+      expect(stripItem?.classList.contains('shrink-0')).toBe(false);
+    }
   });
 
   it('falls back to an active capsule when the tab cannot connect', async () => {
@@ -149,7 +159,7 @@ describe('page tab visual states', () => {
     const center = input.parentElement;
     const wrapper = center?.parentElement;
 
-    expect(center?.classList.contains('h-[36px]')).toBe(true);
+    expect(center?.classList.contains('h-[37px]')).toBe(true);
     expect(center?.classList.contains('self-end')).toBe(true);
     expect(center?.classList.contains('rounded-t-[10px]')).toBe(true);
     expect(center?.classList.contains('rounded-b-none')).toBe(true);
