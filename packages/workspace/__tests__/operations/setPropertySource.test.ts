@@ -143,9 +143,162 @@ describe('setPropertySource', () => {
     }
   });
 
-  it('rejects direct binding from a Reference-only Set and recovers when enabled', async () => {
+  /**
+   * A Set whose status keeps its Tokens off layers refuses the WHOLE act, not
+   * half of it.
+   *
+   * The half that used to happen is the bug this pins: the value write was
+   * refused and the source was recorded anyway, so the Property ended up naming
+   * a Token that — by its Set's own status — could drive nothing, and said so
+   * in the panel while the paint stayed where it was. A refusal that leaves a
+   * trace is worse than either clean answer, because the trace is a claim the
+   * document cannot honour.
+   *
+   * Both statuses are covered here, because from the planner they do not look
+   * alike: `reference-only` is refused by name, while a disabled Set is simply
+   * absent from the resolution context and comes back as `missing-reference` —
+   * the very code a DELETED Token produces, which must still be retained. Only
+   * the document can tell those two absences apart.
+   */
+  it('refuses a direct binding from a Set that withholds its Tokens, writing neither half', async () => {
     const doc = await WorkspaceTesting.open({
-      workspaceId: 'reference-only-initial-property-source',
+      workspaceId: 'withheld-set-initial-property-source',
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const runner = new WorkspaceActionRunner(doc);
+      const cases = [
+        {
+          setId: 'primitives',
+          setName: 'Primitives',
+          status: 'reference-only',
+          code: 'reference-only',
+          path: 'primitive.size',
+          nodeId: 'reference-only-card',
+        },
+        {
+          setId: 'retired',
+          setName: 'Retired',
+          status: 'disabled',
+          code: 'missing-reference',
+          path: 'retired.size',
+          nodeId: 'disabled-card',
+        },
+      ] as const;
+
+      for (const entry of cases) {
+        doc.tokenStore.addSet({
+          id: entry.setId,
+          name: entry.setName,
+          tokens: {},
+        });
+        const tokenId = parseTokenId(`${entry.setId}-size`);
+        doc.tokenStore.setToken(entry.setId, tokenId, {
+          id: tokenId,
+          setId: entry.setId,
+          path: entry.path,
+          name: entry.path,
+          type: 'sizing',
+          value: { type: 'sizing', source: '32px' },
+        });
+        doc.tokenStore.setTokenSetStatus(entry.setId, entry.status);
+        const card = createTestNode('rect');
+        card.id = entry.nodeId;
+        await doc.atomic('Add card', () => graph.addNode(card));
+      }
+      const initialWidth = graph.getNode(cases[0].nodeId)!.components.transform
+        .width;
+      const undoDepth = doc.undo.undoStackLength;
+
+      for (const entry of cases) {
+        const address = {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: entry.nodeId },
+          bindingTarget: { kind: 'transform', field: 'width' },
+        } as const;
+
+        const refused = await runner.run('Bind withheld size', (mutation) =>
+          setPropertySource(doc, mutation, {
+            ...address,
+            authoredSource: `{${entry.path}}`,
+          }),
+        );
+
+        expect(refused.ok && refused.value, entry.status).toMatchObject({
+          ok: false,
+          error: {
+            code: entry.code,
+            // The designer is told which Set, and what its status is. The
+            // engine's own wording for the disabled case is "does not exist",
+            // which is false where it matters: the chip is in the panel.
+            message: `Token '${entry.path}' belongs to '${entry.setName}', a ${entry.status} Set`,
+          },
+        });
+        expect(
+          graph.getNode(entry.nodeId)?.components.transform.width,
+          entry.status,
+        ).toBe(initialWidth);
+        expect(
+          graph.getNode(entry.nodeId)?.components.valueSources?.sources[
+            'transform:width'
+          ],
+          entry.status,
+        ).toBeUndefined();
+        // Nothing to diagnose either: a diagnostic addresses a consumer, and
+        // the refusal left none.
+        expect(
+          doc.propertySourceDiagnostics.get(address),
+          entry.status,
+        ).toBeUndefined();
+      }
+
+      // A refused act is not an act: no document write means no undo entry to
+      // step back over.
+      expect(doc.undo.undoStackLength).toBe(undoDepth);
+
+      // Enabling the Set does not resurrect a binding that was never made —
+      // there is nothing indexed to propagate to. The Token is simply
+      // applicable now.
+      const enabled = await runner.run('Enable primitives', (mutation) => {
+        mutation.tokens().setTokenSetStatus('primitives', 'enabled');
+        return propagateAllValueSources(doc, mutation);
+      });
+      expect(enabled.ok && enabled.value).toEqual([]);
+      expect(
+        graph.getNode('reference-only-card')?.components.transform.width,
+      ).toBe(initialWidth);
+
+      const applied = await runner.run('Bind enabled size', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: 'reference-only-card' },
+          bindingTarget: { kind: 'transform', field: 'width' },
+          authoredSource: '{primitive.size}',
+        }),
+      );
+      expect(applied.ok && applied.value.ok).toBe(true);
+      expect(
+        graph.getNode('reference-only-card')?.components.transform.width,
+      ).toBe(32);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  /**
+   * The other side of the same rule: a binding that WAS legal when it was made
+   * keeps both halves when its Set is turned off underneath it. Nothing is
+   * rewritten — the source is already what a rewrite would have written — and
+   * the diagnostic makes the Set's decision queryable rather than silent.
+   *
+   * Then, pointing that Property at a withheld Token must not disturb it: a
+   * refused act cannot replace a working declaration with a broken one, which
+   * is the same half-write seen from a Property that already has a source.
+   */
+  it('keeps a binding whose Set is withheld afterwards, and refuses to overwrite it', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'withheld-set-existing-property-source',
     });
     try {
       const page = doc.getPages()[0]!;
@@ -153,55 +306,79 @@ describe('setPropertySource', () => {
       const runner = new WorkspaceActionRunner(doc);
       const card = createTestNode('rect');
       card.id = 'card';
-      const initialWidth = card.components.transform.width;
-      doc.tokenStore.addSet({
-        id: 'primitives',
-        name: 'Primitives',
-        tokens: {},
-      });
-      const tokenId = parseTokenId('primitive-size');
-      doc.tokenStore.setToken('primitives', tokenId, {
-        id: tokenId,
-        setId: 'primitives',
-        path: 'primitive.size',
-        name: 'primitive.size',
+      doc.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
+      doc.tokenStore.addSet({ id: 'retired', name: 'Retired', tokens: {} });
+      const coreId = parseTokenId('core-size');
+      doc.tokenStore.setToken('core', coreId, {
+        id: coreId,
+        setId: 'core',
+        path: 'core.size',
+        name: 'core.size',
         type: 'sizing',
-        value: { type: 'sizing', source: '32px' },
+        value: { type: 'sizing', source: '24px' },
       });
-      doc.tokenStore.setTokenSetStatus('primitives', 'reference-only');
+      const retiredId = parseTokenId('retired-size');
+      doc.tokenStore.setToken('retired', retiredId, {
+        id: retiredId,
+        setId: 'retired',
+        path: 'retired.size',
+        name: 'retired.size',
+        type: 'sizing',
+        value: { type: 'sizing', source: '48px' },
+      });
+      doc.tokenStore.setTokenSetStatus('retired', 'disabled');
       await doc.atomic('Add card', () => graph.addNode(card));
+      const address = {
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: card.id },
+        bindingTarget: { kind: 'transform', field: 'width' },
+      } as const;
 
-      const rejected = await runner.run(
-        'Bind Reference-only size',
-        (mutation) =>
-          setPropertySource(doc, mutation, {
-            pageId: page.id,
-            sceneTarget: { kind: 'node', nodeId: card.id },
-            bindingTarget: { kind: 'transform', field: 'width' },
-            authoredSource: '{primitive.size}',
-          }),
+      await runner.run('Bind core size', (mutation) =>
+        setPropertySource(doc, mutation, {
+          ...address,
+          authoredSource: '{core.size}',
+        }),
+      );
+      expect(graph.getNode(card.id)?.components.transform.width).toBe(24);
+
+      const overwritten = await runner.run('Bind retired size', (mutation) =>
+        setPropertySource(doc, mutation, {
+          ...address,
+          authoredSource: '{retired.size}',
+        }),
       );
 
-      expect(rejected.ok && rejected.value).toMatchObject({
+      expect(overwritten.ok && overwritten.value).toMatchObject({
         ok: false,
-        error: { code: 'reference-only' },
+        error: { code: 'missing-reference' },
       });
-      expect(graph.getNode(card.id)?.components.transform.width).toBe(
-        initialWidth,
-      );
+      expect(graph.getNode(card.id)?.components.transform.width).toBe(24);
       expect(
         graph.getNode(card.id)?.components.valueSources?.sources[
           'transform:width'
         ],
-      ).toEqual({ source: '{primitive.size}' });
+      ).toEqual({ source: '{core.size}' });
+      expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
 
-      const recovered = await runner.run('Enable primitives', (mutation) => {
-        mutation.tokens().setTokenSetStatus('primitives', 'enabled');
+      const withheld = await runner.run('Withhold core', (mutation) => {
+        mutation.tokens().setTokenSetStatus('core', 'reference-only');
         return propagateAllValueSources(doc, mutation);
       });
 
-      expect(recovered.ok && recovered.value).toMatchObject([{ ok: true }]);
-      expect(graph.getNode(card.id)?.components.transform.width).toBe(32);
+      expect(withheld.ok && withheld.value).toMatchObject([
+        { ok: false, error: { code: 'reference-only' } },
+      ]);
+      expect(graph.getNode(card.id)?.components.transform.width).toBe(24);
+      expect(
+        graph.getNode(card.id)?.components.valueSources?.sources[
+          'transform:width'
+        ],
+      ).toEqual({ source: '{core.size}' });
+      expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
+        code: 'reference-only',
+        consumerAddress: address,
+      });
     } finally {
       await doc.destroy();
     }

@@ -257,6 +257,90 @@ describe('Sizing Property-source public lifecycle', () => {
     await doc.destroy();
   });
 
+  /**
+   * Clicking a Token whose Set withholds it changes NOTHING — not the paint,
+   * and not what the Property says it is driven by.
+   *
+   * The chip is present and clickable whatever its Set's status: the panel is
+   * where Tokens are authored and moved, and the apply offer is computed from
+   * the NODE, so neither the chip nor the menu entry disappears. The rule is
+   * about what the click can DO, and it used to do half of it — no paint, but a
+   * recorded binding, so the Fill row announced a Token that could drive
+   * nothing. Colour is the property that shows this, because it is the one that
+   * publishes a binding readout.
+   */
+  it('refuses to apply a Token from a withheld Set, leaving neither paint nor binding', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `withheld-set-apply-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    for (const [id, name, path, status] of [
+      ['retired', 'Retired', 'retired.color.legacy', 'disabled'],
+      ['primitives', 'Primitives', 'primitives.color.base', 'reference-only'],
+    ] as const) {
+      addTestSet(doc.tokenStore, {
+        id,
+        name,
+        tokens: {
+          [path]: {
+            name: path,
+            type: 'color',
+            value: { type: 'color', source: '#ff00ff' },
+          },
+        },
+      });
+      doc.tokenStore.setTokenSetStatus(id, status);
+    }
+    const page = doc.getPages()[0]!;
+    const detachGraph = attachSceneGraph(page.sceneGraph);
+    useActivePageStore.getState().setActivePageId(page.id);
+    const card = createNode('rect');
+    await doc.atomic('Add card', () => page.sceneGraph.addNode(card));
+    useSelectionStore.getState().setSelection([nodeSceneTarget(card.id)]);
+    const paintBefore = page.sceneGraph.getNode(card.id)?.components.fills
+      ?.fills[0]?.paint;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    );
+    const apply = renderHook(() => useApplyToken(), { wrapper });
+
+    for (const [path, setName, status] of [
+      ['retired.color.legacy', 'Retired', 'disabled'],
+      ['primitives.color.base', 'Primitives', 'reference-only'],
+    ] as const) {
+      clearAllToasts();
+      let result: Awaited<ReturnType<typeof apply.result.current>>;
+      await act(async () => {
+        result = await apply.result.current({ name: path, type: 'color' });
+      });
+
+      expect(result!, status).toEqual({
+        applied: 0,
+        skipped: 1,
+        total: 1,
+        toggledOff: false,
+      });
+      const node = page.sceneGraph.getNode(card.id);
+      expect(node?.components.fills?.fills[0]?.paint, status).toEqual(
+        paintBefore,
+      );
+      expect(node?.components.valueSources?.sources ?? {}, status).toEqual({});
+      // The only thing the designer gets is the reason, naming the Set rather
+      // than claiming the Token they can see in the panel does not exist.
+      expect(getToastsSnapshot(), status).toEqual([
+        expect.objectContaining({
+          error: true,
+          message: `Token '${path}' belongs to '${setName}', a ${status} Set`,
+        }),
+      ]);
+    }
+
+    apply.unmount();
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
   it('binds Number and Dimension to Width/Height through the picker hook', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `numeric-picker-width-${crypto.randomUUID()}`,
