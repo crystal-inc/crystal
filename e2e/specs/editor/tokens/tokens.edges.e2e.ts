@@ -4,7 +4,6 @@ import {
   waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
 } from '../../../harness/core/accessibility/element.ts';
-import type { DialogHarness } from '../../../harness/editor/dialog.ts';
 import {
   channelDistance,
   formatPixel,
@@ -22,12 +21,15 @@ import {
   libraryNumberText,
   librarySwatch,
   libraryTokenOfType,
+  openTokenForm,
   prepareTokensLibrary,
   prepareTokensScenario,
   readPropertyValue,
   readTokenBinding,
+  readTokenChipLines,
   rectangleComposite,
   runTokensCase,
+  saveTokenForm,
   selectNode,
   solidPixel,
   tokenChipControl,
@@ -36,7 +38,7 @@ import {
 } from './_tokensTestKit.ts';
 
 /**
- * The fourteen edge cases of the Token domain — the places where applying a
+ * The fifteen edge cases of the Token domain — the places where applying a
  * Token is not simply "the value lands on the property".
  *
  * Unlike every sibling Tokens spec, this file prepares the scenario PER CASE
@@ -52,26 +54,28 @@ import {
  * reference, the modifier and the arithmetic. What a case then DOES through the
  * real UI is whatever it is about.
  *
- * Five cases are about authoring or editing a Token, so they keep driving the
+ * Six cases are about authoring or editing a Token, so they keep driving the
  * modal, the rename field, the delete confirmation, the shape tool or the
  * colour picker: 009 (editing a value), 011 (renaming), 012 (deleting), 013 (a
- * shape drawn a moment ago) and 014 (a fill turned into a gradient). One case,
- * 010, cannot use the library at all — switching Theme needs two Sets holding
- * the SAME path, and the library's three Sets deliberately share none — so it
- * opens on `tokens` and writes its own world, which is what it is about.
+ * shape drawn a moment ago), 014 (a fill turned into a gradient) and 015 (two
+ * Tokens written to name each other). One case, 010, cannot use the library at
+ * all — switching Theme needs two Sets holding the SAME path, and the library's
+ * three Sets deliberately share none — so it opens on `tokens` and writes its
+ * own world, which is what it is about.
  */
 
 /** How far two sampled colours may drift and still be the same paint. */
 const PIXEL_TOLERANCE = 8;
 
 /** Rows the Token chip's own context menu offers besides the apply targets. */
-const EDIT_TOKEN_ROW = 'Edit…';
 const DELETE_TOKEN_ROW = 'Delete Token';
 
-/** How the Token form names itself while it is editing an existing Token. */
-const EDIT_TOKEN_DIALOG = 'Edit Token';
-/** …and how the delete confirmation names itself. */
+/** How the delete confirmation names itself. */
 const DELETE_TOKEN_DIALOG = 'Delete Token';
+
+/** The Token colour picker, as the Token form names its two controls. */
+const EDIT_TOKEN_COLOR = 'Edit token color';
+const HEX_COLOR = 'Hex color';
 
 const SAVE = 'Save';
 
@@ -93,6 +97,13 @@ const ARITHMETIC = TOKENS_LIBRARY_CASES.arithmetic;
 const LENGTH = libraryTokenOfType('dimension').path;
 const COUNT = libraryTokenOfType('number').path;
 const SIZING = libraryTokenOfType('sizing').path;
+
+/** The two Tokens the cycle case writes, each naming the other. */
+const CYCLE_A = 'cycle.first';
+const CYCLE_B = 'cycle.second';
+
+/** How a chip reports a value the resolver could not work out. */
+const UNRESOLVED = 'Resolved: unresolved';
 
 /** The colour controls of the seeded `Rectangle`, in paint order. */
 const FILL_1_COLOR = 'Fill 1 color';
@@ -189,31 +200,20 @@ function brightness(pixel: CanvasPixel): number {
 // ── The Token's own context menu ────────────────────────────────────────────
 
 /**
- * Open one Token's form through the chip's own menu, the way a designer edits
- * a Token they can see.
+ * Rewrite the colour a Token holds, through the picker its swatch opens.
  *
- * The returned {@link DialogHarness} is what makes this usable WHILE A NODE IS
- * SELECTED: the form's fields are called `Name` and `Value`, and so are the
- * inspector's, so a document-scoped lookup can only call that an ambiguity.
+ * The picker is left OPEN, exactly as the authoring kit leaves it: pressing into
+ * the form's own Name field does not close it, and Escape closes the picker AND
+ * the form under it, taking the unsaved draft along. Saving unmounts both.
  */
-async function openTokenForm(
+async function editTokenColour(
   harness: Harness,
-  path: string,
-): Promise<DialogHarness> {
-  await harness.editor.contextMenu.openOn(await tokenChipControl(harness, path));
-  await harness.editor.contextMenu.select([EDIT_TOKEN_ROW]);
-  const form = harness.editor.dialog(EDIT_TOKEN_DIALOG);
-  await form.waitForOpen();
-  return form;
-}
-
-/** Commit the open Token form and settle on it closing. */
-async function saveTokenForm(
-  harness: Harness,
-  form: DialogHarness,
+  hex: string,
 ): Promise<void> {
-  await (await harness.editor.property(SAVE)).click();
-  await form.waitForClosed();
+  await (await harness.editor.property(EDIT_TOKEN_COLOR)).click();
+  const hexField = await harness.editor.property(HEX_COLOR);
+  await hexField.setValue(hex);
+  await hexField.waitForValue(hex.toUpperCase());
 }
 
 /** Delete one Token through its chip, confirming as the product asks. */
@@ -505,29 +505,68 @@ describe('editor tokens — edge cases', () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
 
+      // A COLOUR, and not the length this case used to move. The claim is that
+      // the change reaches every SHAPE, and `nodePixel` samples inside the
+      // node's own box: a width the shape shrinks to leaves the centre of what
+      // remains looking exactly as it did, so the panel could be right and the
+      // canvas stale and no sample would ever say so. A colour is visible at
+      // the one place the probe can look.
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      await applyToken(harness, LENGTH);
-      await waitForPropertyValue(harness, 'Width', libraryNumberText(LENGTH));
+      await applyToken(harness, BRAND_COLOUR);
+      await waitForPaint(harness, 'fill', 1, librarySwatch(BRAND_COLOUR));
+      const rectangleBefore = await harness.editor.canvas.waitForNodePixel(
+        TOKENS_FIXTURE.rectangle,
+        rectangleComposite(librarySwatch(BRAND_COLOUR)),
+        { tolerance: PIXEL_TOLERANCE },
+      );
 
       await selectNode(harness, [TOKENS_FIXTURE.shadowed]);
-      await applyToken(harness, LENGTH);
-      await waitForPropertyValue(harness, 'Width', libraryNumberText(LENGTH));
+      await applyToken(harness, BRAND_COLOUR);
+      await waitForPaint(harness, 'fill', 1, librarySwatch(BRAND_COLOUR));
+      const shadowedBefore = await harness.editor.canvas.waitForNodePixel(
+        TOKENS_FIXTURE.shadowed,
+        solidPixel(librarySwatch(BRAND_COLOUR)),
+        { tolerance: PIXEL_TOLERANCE },
+      );
 
       // The edit itself is the subject, so it runs through the real form — with
       // a node still selected, which is the whole point: nobody deselects
       // before changing a Token, and the two surfaces name their fields the
       // same.
-      const edited = '80';
-      const form = await openTokenForm(harness, LENGTH);
-      await (await form.property('Value')).setValue(edited);
-      await saveTokenForm(harness, form);
+      const edited = '#12b886';
+      const form = await openTokenForm(harness, BRAND_COLOUR);
+      await editTokenColour(harness, edited);
+      await saveTokenForm(form);
 
-      await waitForPropertyValue(harness, 'Width', edited);
-      expect(await readTokenBinding(harness, 'Width')).toBe(LENGTH);
+      // The shape whose Token was edited while it was selected — panel first,
+      // then the picture.
+      await waitForPaint(harness, 'fill', 1, edited);
+      expect(await readTokenBinding(harness, FILL_1_COLOR)).toBe(BRAND_COLOUR);
+      expectDifferentPixel(
+        await harness.editor.canvas.waitForNodePixel(
+          TOKENS_FIXTURE.shadowed,
+          solidPixel(edited),
+          { tolerance: PIXEL_TOLERANCE },
+        ),
+        shadowedBefore,
+        'editing a Token must repaint the shape that was bound to it',
+      );
 
+      // And the OTHER shape, which nobody has touched since it was bound. This
+      // is the half the panel cannot answer on its own: a stale canvas shows
+      // the old colour under a readout that already says the new one.
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      await waitForPropertyValue(harness, 'Width', edited);
-      expect(await readTokenBinding(harness, 'Width')).toBe(LENGTH);
+      await waitForPaint(harness, 'fill', 1, edited);
+      expect(await readTokenBinding(harness, FILL_1_COLOR)).toBe(BRAND_COLOUR);
+      expectDifferentPixel(
+        await harness.editor.canvas.waitForNodePixel(
+          TOKENS_FIXTURE.rectangle,
+          rectangleComposite(edited),
+          { tolerance: PIXEL_TOLERANCE },
+        ),
+        rectangleBefore,
+        'a Token edit must reach a shape that was not selected while it was made',
+      );
     });
   });
 
@@ -612,7 +651,7 @@ describe('editor tokens — edge cases', () => {
       const renamed = 'dimension.compact';
       const form = await openTokenForm(harness, LENGTH);
       await (await form.property('Name')).setValue(renamed);
-      await saveTokenForm(harness, form);
+      await saveTokenForm(form);
 
       // The binding followed the name, and the value it was driving never moved
       // — tidying names is not an edit to the design.
@@ -627,19 +666,38 @@ describe('editor tokens — edge cases', () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
+
+      // A colour AND a length on the same shape: the length is what the panel
+      // answers about, and the colour is what the CANVAS can be asked about.
+      // Deleting a Token is a question about the picture too — the shape must
+      // keep the paint the Token last gave it rather than reverting to what it
+      // had before, or disappearing with the Token.
       await applyToken(harness, SIZING);
       await waitForTokenBinding(harness, 'Width', SIZING);
+      await applyToken(harness, BRAND_COLOUR);
+      await waitForTokenBinding(harness, FILL_1_COLOR, BRAND_COLOUR);
+      const painted = await harness.editor.canvas.waitForNodePixel(
+        TOKENS_FIXTURE.rectangle,
+        rectangleComposite(librarySwatch(BRAND_COLOUR)),
+        { tolerance: PIXEL_TOLERANCE },
+      );
 
       // Deleting is the subject, so it goes through the chip's own menu and the
       // confirmation the product asks for.
       await deleteToken(harness, SIZING);
+      await deleteToken(harness, BRAND_COLOUR);
 
-      // The Token is gone from the panel — a chip is named by the LEAF of its
+      // The Tokens are gone from the panel — a chip is named by the LEAF of its
       // path, which is what disappears…
       await waitForAbsentByAccessibleName(
         harness.target,
         harness.automationProfile,
         'card',
+      );
+      await waitForAbsentByAccessibleName(
+        harness.target,
+        harness.automationProfile,
+        '500',
       );
       // …and the node still SAYS what it is asking for. A deleted Token becomes
       // a broken reference the designer can see and repair, not a property that
@@ -647,6 +705,20 @@ describe('editor tokens — edge cases', () => {
       expect(await readTokenBinding(harness, 'Width')).toBe(SIZING);
       expect(await readPropertyValue(harness, 'Width')).toBe(
         libraryNumberText(SIZING),
+      );
+      expect(await readTokenBinding(harness, FILL_1_COLOR)).toBe(BRAND_COLOUR);
+      expect(await readPaint(harness, 'fill', 1)).toBe(
+        librarySwatch(BRAND_COLOUR),
+      );
+
+      // And the shape is still THERE, still wearing the colour it was given.
+      // This is the half a panel reading cannot reach: a broken reference that
+      // blanked the paint, or dropped the node out of the scene, would leave
+      // every readout above unchanged.
+      expectSamePixel(
+        await harness.editor.canvas.nodePixel(TOKENS_FIXTURE.rectangle),
+        painted,
+        'a deleted Token must leave the shape painted as it last was',
       );
 
       // Nothing exploded: the editor still answers about another node.
@@ -732,6 +804,61 @@ describe('editor tokens — edge cases', () => {
 
       await applyToken(harness, ACCENT_COLOUR);
       await waitForPaint(harness, 'stroke', 1, librarySwatch(ACCENT_COLOUR));
+    });
+  });
+
+  it('TOK-EDGE-015 — two Tokens that name each other resolve to nothing, visibly', async () => {
+    await runTokensCase(async (harness) => {
+      await prepare(harness);
+
+      // The two Tokens are WRITTEN rather than seeded, because the order is the
+      // only order a designer could make a cycle in: the first names a Token
+      // that does not exist yet — a dangling reference the form accepts, since
+      // a reference is resolved when it is read and not when it is typed — and
+      // the second closes the loop.
+      await authorToken(harness, {
+        type: 'dimension',
+        path: CYCLE_A,
+        value: `{${CYCLE_B}}`,
+      });
+      await authorToken(harness, {
+        type: 'dimension',
+        path: CYCLE_B,
+        value: `{${CYCLE_A}}`,
+      });
+
+      // What the panel SHOWS. A value that cannot be worked out is reported as
+      // unresolved on both ends of the loop — not as a number nobody chose, and
+      // not as a blank that reads like a Token nobody has finished writing.
+      expect(await readTokenChipLines(harness, CYCLE_A)).toContain(UNRESOLVED);
+      expect(await readTokenChipLines(harness, CYCLE_B)).toContain(UNRESOLVED);
+
+      // Putting one on a layer is ALLOWED — its Set is enabled and the panel
+      // offers the chip like any other — and the layer is given nothing it was
+      // not given before. That is the same answer the product already gives for
+      // a Token that is DELETED while something points at it (case 012): the
+      // binding stays visible, naming what the layer is asking for, and the
+      // value it last had is the value it keeps. A loop is that state from the
+      // start, so it would be a third rule for a fourth situation to refuse it —
+      // and refusing it silently is what a designer cannot repair.
+      //
+      // What must NOT happen is a number appearing from nowhere: a value the
+      // chain cannot produce is not a value, and writing one would be a fault
+      // nobody could trace back to the loop that caused it.
+      await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
+      const width = await readPropertyValue(harness, 'Width');
+
+      await applyToken(harness, CYCLE_A);
+
+      expect(await readPropertyValue(harness, 'Width')).toBe(width);
+      expect(await readTokenBinding(harness, 'Width')).toBe(CYCLE_A);
+
+      // Nothing hung and nothing fell over — which is half of what this case is
+      // for. The editor still answers about a different layer, and the panel
+      // still holds both chips and still says what it said about them.
+      await selectNode(harness, [TOKENS_FIXTURE.shadowed]);
+      expect(await readTokenBinding(harness, 'Width')).toBe(UNBOUND);
+      expect(await readTokenChipLines(harness, CYCLE_B)).toContain(UNRESOLVED);
     });
   });
 });
