@@ -51,6 +51,7 @@ import {
 } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { VariablesSpace } from '@/features/variables/space';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
+import { liveDraftDependencies, useLiveDraft } from '@/features/live-draft';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { TopBarPages } from './TopBarPages';
@@ -190,6 +191,19 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
     open: !workSpacePanel.state.collapsed,
     toggle: workSpacePanel.actions.toggle,
   });
+  /*
+   * ONE run for the whole editor, created here rather than inside the panel.
+   * `AiChatSpace` is keyed by task id and unmounts when the panel closes, and a
+   * draft projects onto the CANVAS — a run owned by the panel would be disposed
+   * mid-stream by switching tasks or collapsing the panel, abandoning a draft the
+   * user can still see.
+   *
+   * DEV-only, like the editor devtools: the draft route answers 403 outside
+   * development by design, so offering generation in a shipped build would promise
+   * something that cannot happen. `AiChatSpace` renders chat alone without it.
+   */
+  const liveDraft = useLiveDraft(liveDraftDependencies());
+  const draft = import.meta.env.DEV ? liveDraft : undefined;
   const activeView = workSpace.view;
   const activeTask =
     activeView.kind === 'chat'
@@ -277,8 +291,19 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                         style={{ paddingLeft: WORK_SURFACE_GUTTER }}
                       >
                         <TopBarWorkspace panelCloseVisible={workSpace.open} />
-                        <div className='pointer-events-none ml-3 flex h-full min-w-0 items-center'>
-                          <div className='pointer-events-auto max-w-[50vw]'>
+                        {/* The strip needs a DEFINITE height: its tablist is
+                          `h-[calc(100%+1px)]`, the 1px being how the active tab
+                          overlaps the work surface below it. Against an
+                          auto-height parent that percentage does not resolve,
+                          the list falls back to its content height, and the tab
+                          stops one pixel short of the bar — leaving a white
+                          hairline between the tab and the canvas. */}
+                        {/* The strip stands well clear of the workspace name:
+                          an ACTIVE first tab flares a 10px shoulder out to its
+                          left at the bar's bottom edge, so whatever gap is set
+                          here is 10px smaller than it looks in the markup. */}
+                        <div className='pointer-events-none ml-6 flex h-full min-w-0 items-center'>
+                          <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
                             <TopBarPages />
                           </div>
                         </div>
@@ -310,6 +335,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                               onSendMessage={(content) =>
                                 workSpace.sendMessage(activeTask.id, content)
                               }
+                              draft={draft}
                             />
                           ) : (
                             <VariablesSpace />
@@ -330,7 +356,17 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                             bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
                           }}
                         >
-                          <div className='pointer-events-auto'>
+                          {/*
+                            The column takes no pointer events; each child claims them. As a single
+                            `pointer-events-auto` box it would size to its widest child, so the gap
+                            band and the flanks either side of the narrower toolbar became invisible
+                            surface swallowing canvas clicks.
+
+                            Prompt entry does NOT belong here. The editor already has two: the
+                            toolbar's AI input and the left panel's AI surface, which is where
+                            generation lives. A third floating box over the canvas duplicated both.
+                          */}
+                          <div className='pointer-events-none flex flex-col items-center gap-2 [&>*]:pointer-events-auto'>
                             <PrimaryToolbar
                               key={activePageId ?? 'no-active-page'}
                               forceAiOpen={showEmptyCanvasIntro}

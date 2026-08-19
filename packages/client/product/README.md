@@ -1,0 +1,174 @@
+# @repo/product
+
+The editor product itself — every screen, feature, store and interaction a user
+meets. `apps/web` and `apps/native` are composition roots of a handful of files
+each; they install a `ClientHost` and render this package's `ProductApp`. When a
+change sounds like "the editor does X", it belongs here.
+
+This is where Zustand lives. `@repo/renderer` and `@repo/engine` below it are
+state-management-free by contract, and this package supplies the adapter that
+bridges its stores to the renderer's `CanvasStateProvider` interface.
+
+**Dependencies:** `@repo/engine`, `@repo/workspace`, `@repo/renderer`,
+`@repo/ui-kit`, `@repo/paint`, `@repo/shared`, `@repo/api-contracts`, React 19,
+Zustand, TanStack Router.
+
+## Where it sits
+
+```
+apps/web · apps/native  — composition roots: install a ClientHost, render ProductApp
+    └── @repo/product         — THIS PACKAGE: UI, stores, features, interactions
+            └── @repo/renderer      — render-core host, interactions, chrome projection
+                    └── @repo/engine      — pure TypeScript domain model (zero deps)
+```
+
+## Public surface
+
+Consumers import through explicit subpaths — there is no root barrel.
+
+| Import | What |
+| --- | --- |
+| `@repo/product/ProductApp` | the whole application, rendered by a host |
+| `@repo/product/composition` | service composition for the running app |
+| `@repo/product/createLocalProductServices` | the local (browser/native) service set |
+| `@repo/product/platform` | `ClientHost` contract + registry |
+| `@repo/product/styles.css` | the product stylesheet |
+
+## `ClientHost` — the one platform seam
+
+Anything that genuinely differs between a browser and a Tauri shell enters
+through one injected object, never through runtime platform detection:
+
+```ts
+interface ClientHost {
+  navigation: NavigationHost;
+  files: FileHost;
+  renderer: RendererHost;
+  detachedRenderer: SceneRasterizerHostFactoryV1;
+  configureViewport(document: Document): () => void;
+  /** Present only when the shell can place native glass below the webview. */
+  toolbarGlass?: ToolbarGlassHost;
+}
+```
+
+A host is installed once, at startup, by its application. Product code reads
+capabilities off the host; it never asks *which* platform it is running on.
+
+For the rarer case where the difference is in the module itself rather than in a
+capability, resolution picks a platform-suffixed file:
+
+```
+feature.web.tsx  →  feature.tsx      (web target)
+feature.tauri.tsx →  feature.tsx     (native target)
+```
+
+Reach for a suffix only when the browser and the shell need genuinely different
+implementations. Shared product code is the default, and a capability on
+`ClientHost` is the better answer whenever the difference is behavioural.
+
+## Folder layout
+
+```
+src/
+├── ProductApp.tsx        — the application root
+├── composition.ts        — service composition
+├── createLocalProductServices.ts
+├── navigation/           — router provider + route table
+├── platform/             — ClientHost contract, registry, probes (.web / .tauri), saveFile
+├── shared/               — cross-feature: api client, app-shell, panel, overlays,
+│                           components, stores, capability, render-core glue
+├── features/             — one folder per product feature (see below)
+├── dev/                  — development-only surfaces
+├── assets/ · styles/
+└── env.ts
+```
+
+### Features
+
+```
+editor                — the canvas editor (by far the largest; see below)
+text-editor           — ProseMirror text editing surface
+variables             — variable manager, binding UI, import/export
+plugin-host           — plugin runtime adapters, permission UI, sandboxed plugin panel
+workspace-catalog     — the workspace list
+workspace-dashboard   — a workspace's landing surface
+workspace-preview     — offscreen preview baking (has its own README)
+workspace-surface     — the WorkspaceSurface implementation
+figma-import          — .fig file import
+web-import            — captured web page → design tree conversion
+live-draft            — streamed draft generation surface
+assisted-draft        — assisted generation
+frontier-dev · frontier-render · frontier-evaluator — generation program surfaces
+e2e-fixtures          — deterministic scenarios the E2E suite prepares
+```
+
+### Inside `features/editor`
+
+```
+core/                 — the editor's domain layer (no JSX)
+│   ├── stores/          — Zustand stores: scene, selection, viewport, tools, editing,
+│   │                      activePage, frameLock, rendererStatus, canvasPreferences, …
+│   ├── hooks/           — the ONLY sanctioned way to read a store (useScene, usePage,
+│   │                      useEditing, useRendererStatus, …)
+│   ├── engine/          — stateProvider.ts: the CanvasStateProvider adapter
+│   ├── operations/      — user-level scene operations composed from engine primitives
+│   ├── selection/ · creation-property-memory/ · preview/ · text/ · values/ · variables/
+│   ├── accessibility/   — the DOM spatial mirror E2E measures
+│   ├── fonts/ · images/ · storage/ · workspace/ · render-core/
+├── ui/                  — compound components, structure only (its own README)
+│   └── editor/ · toolbar/ · panel/ · layers/ · properties/ · values/ · tasks/ · ai/
+├── templates/primary/   — the layout that composes those compounds
+├── ai-chat/ · devtools/ · bench/ · spike/
+```
+
+## The three layers, and the rule that keeps them apart
+
+```
+hooks (core/hooks)  →  compounds (ui/)  →  templates (templates/)
+```
+
+- **Domain hooks wrap the stores.** A component never imports a Zustand store
+  directly; it calls a hook from `core/hooks/`. That indirection is what lets a
+  store be split, renamed, or backed by something else without touching the UI.
+- **Compound components are structure only** — zero domain logic — and expose
+  React context in the `{ state, actions, meta }` shape.
+- **Templates compose compounds into a layout.** Swapping the template swaps the
+  UI style without touching a feature.
+
+React 19 throughout: `use()` rather than `useContext()`, ref as an ordinary
+prop, no `forwardRef`.
+
+## House rules
+
+- **Product code never detects its platform at runtime.** Read a capability off
+  `ClientHost`, or add one. `.web` / `.tauri` suffixes are for module-level
+  differences, not for branching on an environment check.
+- **Components never import a store.** Go through `core/hooks/`.
+- **Compounds hold no domain logic**; templates hold no domain logic either.
+- **Never re-export another workspace's symbol.** Import `@repo/engine/scene`,
+  `@repo/workspace`, `@repo/ui-kit/...` directly at the call site — a local
+  bridge module that only forwards a symbol is banned repo-wide.
+- **Every insertion or reparent calls `canAcceptChild`** (`canAcceptChildInGraph`
+  when a graph is at hand) before writing. The scene graph does not enforce
+  placement rules; the caller does.
+- **User-visible mutations go through `doc.atomic(label, fn)`** so the action
+  lands as one labelled undo entry. Live gesture previews use
+  `doc.ephemeralLive` plus one `atomic` on release.
+- **Colours come from theme tokens**, never hardcoded values.
+
+## Testing
+
+```bash
+pnpm --filter @repo/product test
+pnpm --filter @repo/product test:watch
+pnpm --filter @repo/product check-types
+pnpm --filter @repo/product lint
+```
+
+`test:production-bundles` asserts that development-only surfaces stay out of
+production bundles.
+
+DOM tests are `*.dom.test.tsx` and run under jsdom through `renderWithDoc`,
+which opens a real in-memory `WorkspaceDoc`. Prefer integration-style tests that
+drive a whole feature the way a user does over isolated component tests — see
+the repo's testing conventions.

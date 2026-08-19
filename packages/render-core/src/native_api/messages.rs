@@ -21,15 +21,29 @@
 //!     every `ExportNode` / `ExportRegion` gets its own turn and its own reply.
 //!     A per-step message would be a thread round-trip per few milliseconds of
 //!     work, and there is nothing left to take afterwards.
+//!   * `renderer_build_id` / `renderer_build_id_len` — the id names which
+//!     separately-loaded artifact the host got. `render_core.wasm` is fetched at
+//!     runtime and can be stale against its glue; native links render-core into
+//!     the application binary, so there is no second artifact to identify.
 //!   * `unregister_font` — a wasm no-op stub (no removal API on
 //!     `TypefaceFontProvider` in v1; a re-register replaces). It mutates no
 //!     `RenderState`, so there's nothing to marshal onto the render thread —
 //!     unlike `unregister_asset`, which DOES evict and so carries `UnregisterAsset`.
 //!
-//! And the one VARIANT with no export twin (besides the lifecycle-only
-//! `Shutdown`): `FrameCommit`. It is a native TRANSPORT concern — the wasm host's
-//! calls are already atomic within one JS tick, so it has nothing to batch.
-//! `tests/native_api_parity.rs` exempts it explicitly.
+//! And the VARIANTS with no export twin (besides the lifecycle-only `Shutdown`).
+//! Both exist because the native renderer lives on its OWN thread while the wasm
+//! one runs inside the caller's tick, so each is a native transport concern the
+//! browser host has no question to ask about:
+//!   * `FrameCommit` — batching. A native frame ships scene delta, viewport,
+//!     chrome, background and modifiers as ONE message so the loop can never
+//!     paint a half-applied frame. The wasm host's calls are already atomic
+//!     within one JS tick, so it has nothing to batch.
+//!   * `WaitUntilFull` — explicit drive. A native caller that needs a settled
+//!     surface must ASK the loop to drain and await the reply. The wasm host
+//!     drains by calling `render` until it reports Full — no marshalling, no
+//!     reply to wait for.
+//!
+//! `tests/native_api_parity.rs` exempts both explicitly.
 
 use std::sync::mpsc::SyncSender;
 

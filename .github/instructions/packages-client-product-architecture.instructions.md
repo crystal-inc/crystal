@@ -1,0 +1,1 @@
+../../.oneagent/rules/packages-client-product-architecture.md

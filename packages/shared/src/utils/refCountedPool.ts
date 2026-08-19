@@ -64,7 +64,6 @@ export function createRefCountedPool<T>(deferMs = 100): RefCountedPool<T> {
       entry.holders -= 1;
       if (entry.holders > 0) return Promise.resolve();
       if (entry.holders < 0) {
-        // eslint-disable-next-line no-console
         console.warn(
           `[refCountedPool] over-release detected for key="${key}" — caller released more times than acquired`,
         );
@@ -120,7 +119,6 @@ async function runTeardown(
   try {
     await teardown();
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error(`[refCountedPool] teardown failed for key="${key}"`, err);
   }
 }

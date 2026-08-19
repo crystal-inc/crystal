@@ -359,6 +359,7 @@ export function paragraphAttrsFor(node: NodeChange): {
  * against text pasted in from other sources.
  */
 export function splitTextIntoLineSegments(characters: string): { text: string; start: number }[] {
+  // eslint-disable-next-line no-control-regex -- the separators above ARE control characters
   const pattern = /\r\n|[\n\r\v\f\x1c\x1d\x1e\u0085\u2028\u2029]/g;
   const segments: { text: string; start: number }[] = [];
   let last = 0;

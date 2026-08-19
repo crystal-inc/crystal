@@ -5,7 +5,7 @@ globs: "e2e/**"
 applyTo: "e2e/**"
 ---
 
-# Glaze E2E
+# Crystal E2E
 
 The E2E workspace owns the product-level test runner, its public CLI, the
 cross-platform harness, and generated failure artifacts. Product fixtures live

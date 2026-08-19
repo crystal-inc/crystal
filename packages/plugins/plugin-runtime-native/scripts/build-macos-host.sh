@@ -32,13 +32,39 @@ OUT_DIR=$(CDPATH= cd -- "$OUT_DIR" && pwd)
 # Serialize concurrent builds writing the SAME destination (cargo has its own lock
 # for the compile; this guards the staging → destination copy).
 LOCK="$OUT_DIR/.build-lock"
+
+# `mkdir` is the atomic primitive; the pid beside it is what makes the lock
+# RECOVERABLE. A build killed with SIGKILL — or one whose parent died first —
+# never reaches the trap below, and the bare spin then waited forever on an owner
+# that no longer existed. That wedged EVERY later build, with no child process, no
+# CPU and no output: the only symptom was `cargo` sitting on `glaze-native(build)`.
+lock_owner_alive() {
+  [ -r "$LOCK/pid" ] || return 1
+  read -r owner <"$LOCK/pid" 2>/dev/null || return 1
+  [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null
+}
+
+waited=0
 until mkdir "$LOCK" 2>/dev/null; do
+  if ! lock_owner_alive; then
+    rm -rf "$LOCK"
+    continue
+  fi
   sleep 0.1
+  waited=$((waited + 1))
+  # A real concurrent build finishes in minutes. Past that, say so and fail rather
+  # than hang — an unexplained wait is the failure mode this whole block exists to
+  # remove.
+  if [ "$waited" -ge 6000 ]; then
+    echo "build-macos-host: gave up after 10 min waiting for $LOCK" >&2
+    exit 1
+  fi
 done
+printf '%s\n' "$$" >"$LOCK/pid"
 STAGING=$(mktemp -d "${TMPDIR:-/tmp}/glaze-plugin-host.XXXXXX")
 CONTENTS="$STAGING/GlazePluginHost.xpc/Contents"
 DESTINATION="$OUT_DIR/GlazePluginHost.xpc"
-trap 'rm -rf "$STAGING"; rmdir "$LOCK"' EXIT HUP INT TERM
+trap 'rm -rf "$STAGING"; rm -rf "$LOCK"' EXIT HUP INT TERM
 
 # 1. Compile the service bin (links libxpc via libSystem).
 MACOSX_DEPLOYMENT_TARGET=13.0 cargo build \
