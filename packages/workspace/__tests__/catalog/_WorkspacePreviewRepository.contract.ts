@@ -223,14 +223,14 @@ export function defineWorkspacePreviewRepositoryContract(
         const team = await catalog.getCurrentTeam();
         await markStale(previews, id, 'revision', 1);
         const before = await catalog.listWorkspaces({ kind: 'drafts', teamId: team.id, userId: identity.userId });
-        expect(before.find((entry) => entry.id === id)?.thumbnail).toBeNull();
+        expect(before[0]?.thumbnail).toBeNull();
         const fresh = await commit(previews, id, 'revision-2', 3, asset(4, 5, 6));
         const bytes = await previews.readAsset(fresh.reference!);
         const after = await catalog.listWorkspaces({ kind: 'drafts', teamId: team.id, userId: identity.userId });
 
         expect(fresh.reference).toBeTruthy();
         expect(bytes).toEqual(asset(4, 5, 6));
-        expect(after.find((entry) => entry.id === id)?.thumbnail).toBe(fresh.reference);
+        expect(after[0]?.thumbnail).toBe(fresh.reference);
       });
     });
 
