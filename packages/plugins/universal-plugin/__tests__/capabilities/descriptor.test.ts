@@ -277,9 +277,10 @@ describe('compat facts (folded into the descriptor)', () => {
       const into = everywhereUnavailable ? blocked : available;
       for (const channel of ['calls', 'qualifiedCalls', 'writes', 'reads', 'config'] as const) {
         for (const spelling of descriptor.syntax?.[channel] ?? []) {
-          (into.get(`${channel}:${spelling}`) ?? into.set(`${channel}:${spelling}`, []).get(`${channel}:${spelling}`)!).push(
-            descriptor.method,
-          );
+          const key = `${channel}:${spelling}`;
+          const owners = into.get(key);
+          if (owners === undefined) into.set(key, [descriptor.method]);
+          else owners.push(descriptor.method);
         }
       }
     }

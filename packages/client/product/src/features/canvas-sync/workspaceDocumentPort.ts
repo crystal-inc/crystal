@@ -770,21 +770,24 @@ function neutralCorner(value: SyncPropertyValue): CornerRadius {
  * pass, which no reconstruction can tell from a replacement.
  */
 function heldVisibility(arriving: readonly Paint[], held: readonly Fill[]): (boolean | undefined)[] {
-  const taken = new Set<number>();
+  // Slots of the HELD list that some arriving paint has already claimed. Both
+  // passes index that same list — the second one happens to use the arriving
+  // position as a held slot, which is exactly what "by position" means.
+  const claimedHeld = new Set<number>();
   const matched: (boolean | undefined)[] = arriving.map(() => undefined);
 
   arriving.forEach((paint, index) => {
-    const at = held.findIndex((candidate, slot) => !taken.has(slot) && equalPaint(candidate.paint, paint));
-    if (at === -1) return;
-    taken.add(at);
-    matched[index] = held[at]!.visible;
+    const slot = held.findIndex((candidate, at) => !claimedHeld.has(at) && equalPaint(candidate.paint, paint));
+    if (slot === -1) return;
+    claimedHeld.add(slot);
+    matched[index] = held[slot]!.visible;
   });
 
   arriving.forEach((_, index) => {
-    if (matched[index] !== undefined || taken.has(index)) return;
+    if (matched[index] !== undefined || claimedHeld.has(index)) return;
     const candidate = held[index];
     if (candidate === undefined) return;
-    taken.add(index);
+    claimedHeld.add(index);
     matched[index] = candidate.visible;
   });
 

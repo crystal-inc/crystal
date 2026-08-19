@@ -91,14 +91,17 @@ const EDITOR_WORK_SURFACE_STYLE: EditorWorkSurfaceStyle = {
 const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_PANEL_TOP + CONTROL_HEIGHT + 8;
 
 /**
- * What each work-space surface is called, in the one place both the region's
- * accessible name and its close control read from.
+ * Everything that follows from WHICH surface the work space is showing.
+ *
+ * One row per surface, so the region's accessible name, the control that closes
+ * it and the frame it wears cannot disagree — a region labelled "Variables"
+ * over a canvas-sync panel is the failure this replaces.
  */
-const WORK_SPACE_LABELS = {
-  chat: 'AI chat',
-  sync: 'Canvas sync',
-  variables: 'Variables',
-} as const;
+const WORK_SPACE_SURFACES = {
+  chat: { label: 'AI chat', variant: 'flush' },
+  sync: { label: 'Canvas sync', variant: 'framed' },
+  variables: { label: 'Variables', variant: 'framed' },
+} as const satisfies Record<string, { label: string; variant: 'flush' | 'framed' }>;
 
 export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   useDisableBrowserZoom();
@@ -216,9 +219,9 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   // The chat is not a `kind` of its own here because it is a view of a TASK: it
   // shows only while that task still exists, which is a fact about the task list
   // rather than about the view.
-  const workSpaceSurface: 'chat' | 'sync' | 'variables' =
+  const workSpaceSurface: keyof typeof WORK_SPACE_SURFACES =
     activeTask !== null ? 'chat' : activeView.kind === 'sync' ? 'sync' : 'variables';
-  const workSpaceLabel = WORK_SPACE_LABELS[workSpaceSurface];
+  const { label: workSpaceLabel, variant: workSpaceVariant } = WORK_SPACE_SURFACES[workSpaceSurface];
   const closeWorkSpaceLabel = `Close ${workSpaceLabel}`;
 
   return (
@@ -322,10 +325,12 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                       <Panel.Provider {...workSpacePanel}>
                         <AppShell.WorkSpace
                           aria-label={workSpaceLabel}
-                          variant={
-                            workSpaceSurface === 'chat' ? 'flush' : 'framed'
-                          }
+                          variant={workSpaceVariant}
                         >
+                          {/* Branching on the TASK rather than on the surface
+                              because the chat needs the task itself, and only
+                              this test narrows it away from null. The surface is
+                              derived from exactly the same fact. */}
                           {activeTask !== null ? (
                             <AiChatSpace
                               key={activeTask.id}

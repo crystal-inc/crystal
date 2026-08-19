@@ -45,6 +45,34 @@ function change(nodeKey: string, properties: readonly string[]): ObservedChange 
   return { kind: 'properties', nodeKey, properties };
 }
 
+/**
+ * A client that can perform the two reads, and remembers which it was asked for.
+ *
+ * `unreadable` names nodes it still HOLDS but can no longer describe — they are
+ * absent from what a read returns and named in its refusal list, which is the
+ * distinction the mirror is built on.
+ */
+function reader(nodes: readonly ObservedNode[], unreadable: readonly string[] = [], pageKey = 'page-1') {
+  const calls: string[] = [];
+  const refused = new Set(unreadable);
+  return {
+    calls,
+    reader: {
+      readPage: async () => {
+        calls.push('page');
+        return { pageKey, nodes: nodes.filter((entry) => !refused.has(entry.nodeKey)), unreadable };
+      },
+      readNodes: async (nodeKeys: readonly string[]) => {
+        calls.push(`nodes:${nodeKeys.join(',')}`);
+        return {
+          nodes: nodes.filter((entry) => nodeKeys.includes(entry.nodeKey) && !refused.has(entry.nodeKey)),
+          unreadable: nodeKeys.filter((key) => refused.has(key)),
+        };
+      },
+    },
+  };
+}
+
 describe('planPageRead', () => {
   it('reads nothing at all for a change to a property sync does not carry', () => {
     // The cheapest possible outcome, and the common one: a person editing
@@ -258,26 +286,6 @@ describe('patchMirror', () => {
 });
 
 describe('absorbChanges', () => {
-  function reader(nodes: readonly ObservedNode[], unreadable: readonly string[] = [], pageKey = 'page-1') {
-    const calls: string[] = [];
-    const refused = new Set(unreadable);
-    return {
-      calls,
-      reader: {
-        readPage: async () => {
-          calls.push('page');
-          return { pageKey, nodes: nodes.filter((entry) => !refused.has(entry.nodeKey)), unreadable };
-        },
-        readNodes: async (nodeKeys: readonly string[]) => {
-          calls.push(`nodes:${nodeKeys.join(',')}`);
-          return {
-            nodes: nodes.filter((entry) => nodeKeys.includes(entry.nodeKey) && !refused.has(entry.nodeKey)),
-            unreadable: nodeKeys.filter((key) => refused.has(key)),
-          };
-        },
-      },
-    };
-  }
 
   it('reads nothing at all when nothing sync carries changed', async () => {
     const { reader: pageReader, calls } = reader([HERO, BADGE]);
@@ -429,48 +437,39 @@ describe('an instance is what it is an instance OF', () => {
 });
 
 describe('a node that stops being readable is news, not silence', () => {
-  const reader = (nodes: readonly ObservedNode[], unreadable: readonly string[]) => ({
-    readPage: async () => ({
-      pageKey: 'page-1',
-      nodes: nodes.filter((entry) => !unreadable.includes(entry.nodeKey)),
-      unreadable,
-    }),
-    readNodes: async (nodeKeys: readonly string[]) => ({
-      nodes: nodes.filter((entry) => nodeKeys.includes(entry.nodeKey) && !unreadable.includes(entry.nodeKey)),
-      unreadable: nodeKeys.filter((key) => unreadable.includes(key)),
-    }),
-  });
+  /** The shared harness, told which nodes this client can no longer describe. */
+  const refusing = (unreadable: readonly string[]) => reader([HERO, BADGE], unreadable).reader;
 
   it('reports a change when a re-read comes back with nothing but a refusal', async () => {
     // The defect: an empty read and no removals ended the batch reporting no
     // change at all, which is exactly what "every node we asked about refused"
     // looks like. Nothing was sent, the mirror kept its old values, and the two
     // pages differed with nobody told.
-    const update = await absorbChanges(mirror(), [change('a', ['fills'])], reader([HERO, BADGE], ['a']));
+    const update = await absorbChanges(mirror(), [change('a', ['fills'])], refusing(['a']));
 
     expect(update.changed).toBe(true);
     expect(update.mirror.unreadable).toEqual(['a']);
   });
 
   it('KEEPS the node, because a page reported without it reads as a deletion', async () => {
-    const update = await absorbChanges(mirror(), [change('a', ['fills'])], reader([HERO, BADGE], ['a']));
+    const update = await absorbChanges(mirror(), [change('a', ['fills'])], refusing(['a']));
 
     expect(update.mirror.nodes.map((entry) => entry.nodeKey)).toEqual(['a', 'b']);
     expect(update.mirror.nodes[0]?.properties).toMatchObject({ x: 100, y: 40 });
   });
 
   it('says so once, not on every later batch', async () => {
-    const refusing = reader([HERO, BADGE], ['a']);
-    const first = await absorbChanges(mirror(), [change('a', ['fills'])], refusing);
-    const second = await absorbChanges(first.mirror, [change('a', ['fills'])], refusing);
+    const stuck = refusing(['a']);
+    const first = await absorbChanges(mirror(), [change('a', ['fills'])], stuck);
+    const second = await absorbChanges(first.mirror, [change('a', ['fills'])], stuck);
 
     expect(first.changed).toBe(true);
     expect(second.changed).toBe(false);
   });
 
   it('is news again the moment it can be read', async () => {
-    const first = await absorbChanges(mirror(), [change('a', ['fills'])], reader([HERO, BADGE], ['a']));
-    const back = await absorbChanges(first.mirror, [change('a', ['fills'])], reader([HERO, BADGE], []));
+    const first = await absorbChanges(mirror(), [change('a', ['fills'])], refusing(['a']));
+    const back = await absorbChanges(first.mirror, [change('a', ['fills'])], refusing([]));
 
     expect(back.changed).toBe(true);
     expect(back.mirror.unreadable).toEqual([]);
