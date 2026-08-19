@@ -3,6 +3,8 @@ import test from 'node:test';
 
 import { _setGlobal } from '@wdio/globals';
 
+import { isAccessibleNameQuery } from '../core/accessibility/_fakeAccessibility.ts';
+
 import { noopInput } from '../core/input/_fakeInput.ts';
 import {
   MACOS_MAC2_PROFILE,
@@ -40,6 +42,7 @@ function collectionBrowser(
     'browser',
     {
       async $$(selector: string) {
+        if (!isAccessibleNameQuery(selector)) return [];
         selectors.push(selector);
         const name = selector.replace(/^aria\//, '');
         if (!present.has(name)) return [];
@@ -117,6 +120,7 @@ test('Mac2 aims at both the appearance menu trigger and its menu item', async ()
     'browser',
     {
       async $$(selector: string) {
+        if (!isAccessibleNameQuery(selector)) return [];
         return [{ elementId: selector }];
       },
       async waitUntil(condition: () => Promise<boolean>) {
@@ -169,6 +173,7 @@ test('hasControl observes an accessible control once without waiting', async () 
     'browser',
     {
       async $$(selector: string) {
+        if (!isAccessibleNameQuery(selector)) return [];
         selectors.push(selector);
         return [];
       },
@@ -198,6 +203,7 @@ test('waitForCount polls indexed row visibility until the expected count appears
     'browser',
     {
       async $$(selector: string) {
+        if (!isAccessibleNameQuery(selector)) return [];
         selectors.push(selector);
         const match = /^aria\/Fill (\d+)$/.exec(selector);
         return match !== null && Number(match[1]) <= count ? [{}] : [];
@@ -236,6 +242,7 @@ test('appearance collections wait for an indexed control to become visible', asy
     'browser',
     {
       async $$(selector: string) {
+        if (!isAccessibleNameQuery(selector)) return [];
         selectors.push(selector);
         if (selector !== 'aria/Effect 1 radius' || !radiusVisible) return [];
         return [
@@ -289,6 +296,7 @@ test('Mac2 uses the same indexed names through native title selectors', async ()
     'browser',
     {
       async $$(selector: string) {
+        if (!isAccessibleNameQuery(selector)) return [];
         selectors.push(selector);
         const match = /title == '(.+)'/.exec(selector);
         if (match === null || !present.has(match[1] ?? '')) return [];

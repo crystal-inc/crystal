@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { _setGlobal } from '@wdio/globals';
 
+import { isAccessibleNameQuery } from '../core/accessibility/_fakeAccessibility.ts';
 import { noopInput } from '../core/input/_fakeInput.ts';
 import {
   MACOS_MAC2_PROFILE,
@@ -39,9 +40,16 @@ interface FakeScreen {
   dialogQueries: number;
 }
 
-function controlElement(where: string, control: FakeControlSpec) {
+// Two controls are two DOM nodes, so they get two element ids — a real driver
+// never hands the same reference back for different elements, and the merge
+// that de-duplicates a doubly-matched control relies on exactly that.
+function controlElement(
+  where: string,
+  control: FakeControlSpec,
+  slot: number,
+) {
   return {
-    elementId: `${where}::${control.name}`,
+    elementId: `${where}::${control.name}#${slot}`,
     async getValue(): Promise<string> {
       return control.value ?? '';
     },
@@ -68,11 +76,17 @@ function dialogElement(screen: FakeScreen, index: number, spec: FakeDialogSpec) 
       return null;
     },
     async $$(selector: string) {
+      // This screen's fields are named by `aria-label`, not by a wrapping
+      // label, so it has nothing to answer the supplementary query with.
+      if (!isAccessibleNameQuery(selector)) return [];
       const name = ariaName(selector);
       assert.ok(name !== null, `unexpected dialog-scoped selector ${selector}`);
       return spec.controls
-        .filter((control) => control.name === name)
-        .map((control) => controlElement(`dialog-${index}`, control));
+        .map((control, slot) => ({ control, slot }))
+        .filter(({ control }) => control.name === name)
+        .map(({ control, slot }) =>
+          controlElement(`dialog-${index}`, control, slot),
+        );
     },
   };
 }
@@ -82,6 +96,7 @@ function installFakeScreen(screen: FakeScreen, maxAttempts = 4): void {
     'browser',
     {
       async $$(selector: string) {
+        if (!isAccessibleNameQuery(selector)) return [];
         if (selector === DIALOG_SELECTOR) {
           screen.dialogQueries += 1;
           return screen.dialogs.map((spec, index) =>
@@ -107,12 +122,18 @@ function installFakeScreen(screen: FakeScreen, maxAttempts = 4): void {
           // Document-scoped: the inspector's controls AND every dialog's.
           return [
             ...screen.outside
-              .filter((control) => control.name === name)
-              .map((control) => controlElement('document', control)),
+              .map((control, slot) => ({ control, slot }))
+              .filter(({ control }) => control.name === name)
+              .map(({ control, slot }) =>
+                controlElement('document', control, slot),
+              ),
             ...screen.dialogs.flatMap((spec, index) =>
               spec.controls
-                .filter((control) => control.name === name)
-                .map((control) => controlElement(`dialog-${index}`, control)),
+                .map((control, slot) => ({ control, slot }))
+                .filter(({ control }) => control.name === name)
+                .map(({ control, slot }) =>
+                  controlElement(`dialog-${index}`, control, slot),
+                ),
             ),
           ];
         }

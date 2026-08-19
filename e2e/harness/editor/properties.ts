@@ -2,11 +2,13 @@ import { browser } from '@wdio/globals';
 import { inspectorScrollContainer } from './inspector.ts';
 
 import {
+  dedupeElements,
   findAllByAccessibleName,
   findAllElements,
   isRetryableElementLookupError,
   readElementEnabled,
   readElementFocused,
+  selectorForWrappingLabelName,
   waitForUniqueByAccessibleName,
   type AccessibleNameSearchRoot,
 } from '../core/accessibility/element.ts';
@@ -127,18 +129,40 @@ async function filterWebInteractiveElements(
   return elements.filter((_, index) => interactive[index] === true);
 }
 
+/**
+ * The controls named `name`, as a PROPERTY lookup means it.
+ *
+ * A property control is a form control, and a form control in this product is
+ * routinely named by the `<label>` that wraps it — markup WDIO's `aria/` cannot
+ * see (see `selectorForWrappingLabelName`). So the supplementary query is asked
+ * HERE, beside the interactive filter that finishes the job: `aria/` answers
+ * with the label's `<span>`, the supplement answers with the control, and the
+ * filter below keeps the one a user can type into.
+ *
+ * It is asked here rather than in `findAllByAccessibleName` on purpose. Only a
+ * form control can be named this way, so only the lookup that is FOR form
+ * controls should pay the extra query — a button or a panel found by
+ * `aria-label` would gain nothing and spend a round trip on every poll.
+ */
 async function findPropertyControls(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
   scope: PropertyScope,
 ): Promise<readonly WebdriverIO.Element[]> {
-  const matches = await findAllByAccessibleName(
+  const root = await scope();
+  const wrappingLabel = selectorForWrappingLabelName(
     target,
     automationProfile,
     name,
-    await scope(),
   );
+  const [named, wrapped] = await Promise.all([
+    findAllByAccessibleName(target, automationProfile, name, root),
+    wrappingLabel === null
+      ? Promise.resolve<readonly WebdriverIO.Element[]>([])
+      : findAllElements<WebdriverIO.Element>(root, wrappingLabel),
+  ]);
+  const matches = dedupeElements([...named, ...wrapped]);
   if (accessibilityAdapterKey(target, automationProfile) !== 'web-aria') {
     return matches;
   }
