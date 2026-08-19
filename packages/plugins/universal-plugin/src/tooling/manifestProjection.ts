@@ -35,6 +35,13 @@ export interface FigmaProjectionOptions {
   readonly distribution: FigmaDistributionProfile;
   /** Defaults to `dynamic-page`. */
   readonly documentAccess?: FigmaDocumentAccess;
+  /**
+   * Match patterns the plugin may reach in every artifact, unioned with the
+   * canonical policy's origins. This is where a pattern the Glaze origin policy
+   * cannot express — a `ws://` scheme, a loopback literal — enters the Figma
+   * manifest, so it does not have to be smuggled into a canonical grant.
+   */
+  readonly allowedDomains?: readonly string[];
   /** Match patterns reachable only while the plugin runs in development. */
   readonly devAllowedDomains?: readonly string[];
   /** Why the plugin needs its allowed domains. Figma requires this for local and development servers. */
@@ -54,7 +61,7 @@ export type PermissionProjection =
 export interface ManifestProjectionLoss {
   readonly kind:
     | 'ExactNetworkPolicyUnavailable'
-    | 'FigmaPluginIdentityMissing'
+    | 'FigmaTargetUnconfigured'
     | 'ExternalIdentityUnverified'
     | 'NetworkReasoningMissing'
     | 'NetworkReasoningUnused'
@@ -121,25 +128,38 @@ function figmaProjection(
         status: 'unavailable',
         permissionProjection,
         losses: [{
-          kind: 'FigmaPluginIdentityMissing',
-          field: 'id',
-          detail: 'Figma assigns plugin IDs; a registered ID is required to generate a runnable manifest.',
+          kind: 'FigmaTargetUnconfigured',
+          field: 'figma',
+          detail:
+            'Projecting a Figma manifest needs the Figma-assigned plugin id, its status, and a distribution '
+            + 'profile. None was supplied, so there is nothing to project.',
         }],
       },
     };
   }
 
   const identityUnverified = figma.pluginIdStatus === 'fixture-placeholder';
-  // `["none"]` is Figma's documented "block all external network resources" list.
+
+  // Two gates, two runtimes. `manifest.network.allowedOrigins` is the canonical
+  // policy the Glaze sandbox enforces at runtime, and it is deliberately narrow:
+  // canonical HTTPS origins, no `ws`, no IP literals. Figma's `allowedDomains`
+  // governs a different runtime with a different grammar, and it has to express
+  // patterns the Glaze gate does not — a local bridge on `ws://127.0.0.1` among
+  // them. So the caller supplies those separately and the two are unioned here.
+  // Do NOT collapse this by widening the Glaze origin policy: that gate decides
+  // what plugins running inside Crystal may reach, and loosening it to satisfy
+  // Figma's manifest would weaken the sandbox boundary for every plugin.
   const grantedOrigins = manifest.network?.allowedOrigins ?? [];
-  const allowedDomains = grantedOrigins.length > 0 ? [...grantedOrigins] : ['none'];
+  const grantedDomains = [...new Set([...grantedOrigins, ...(figma.allowedDomains ?? [])])];
+  // `["none"]` is Figma's documented "block all external network resources" list.
+  const allowedDomains = grantedDomains.length > 0 ? grantedDomains : ['none'];
   // Development origins open a local channel while the plugin is loaded from its
   // own manifest. A public Community artifact is built without them rather than
-  // carrying a development server into a release.
+  // carrying a development-only server into a release.
   const requestedDevDomains = figma.devAllowedDomains ?? [];
   const shipsDevDomains = figma.distribution === 'development';
   // A reasoning explains the granted domains, so with none granted there is nothing to explain.
-  const emitsReasoning = figma.networkReasoning !== undefined && grantedOrigins.length > 0;
+  const emitsReasoning = figma.networkReasoning !== undefined && grantedDomains.length > 0;
 
   // Every loss is collected before the refusal below, so refusing for one reason
   // never hides the others.
@@ -155,7 +175,9 @@ function figmaProjection(
     losses.push({
       kind: 'DevelopmentNetworkExcluded',
       field: 'networkAccess.devAllowedDomains',
-      detail: 'A public Community artifact is built without the caller\'s development-only origins.',
+      detail:
+        'A public Community artifact keeps its allowedDomains and is built without the caller\'s '
+        + 'development-only origins.',
     });
   }
   if (figma.networkReasoning !== undefined && !emitsReasoning) {

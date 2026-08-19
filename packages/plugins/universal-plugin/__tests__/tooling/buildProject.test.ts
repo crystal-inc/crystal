@@ -120,7 +120,10 @@ describe('buildUniversalPlugin', () => {
           pluginId: '123456789012345678',
           pluginIdStatus: 'registered',
           distribution,
+          // The canonical policy can express neither of these, which is the point.
+          allowedDomains: ['ws://127.0.0.1:8787'],
           devAllowedDomains: ['ws://localhost:8787'],
+          networkReasoning: 'Crystal syncs the paired page over a local bridge.',
         },
       });
 
@@ -132,7 +135,11 @@ describe('buildUniversalPlugin', () => {
       projection: { distribution: 'development', losses: [] },
     });
     expect(JSON.parse(await readFile(join(root, 'development/figma/manifest.json'), 'utf8'))).toMatchObject({
-      networkAccess: { allowedDomains: ['none'], devAllowedDomains: ['ws://localhost:8787'] },
+      networkAccess: {
+        allowedDomains: ['ws://127.0.0.1:8787'],
+        reasoning: 'Crystal syncs the paired page over a local bridge.',
+        devAllowedDomains: ['ws://localhost:8787'],
+      },
     });
 
     expect(community.targets.find((target) => target.host === 'figma')).toMatchObject({
@@ -142,9 +149,15 @@ describe('buildUniversalPlugin', () => {
         losses: [{ kind: 'DevelopmentNetworkExcluded' }],
       },
     });
-    expect(
-      JSON.parse(await readFile(join(root, 'public-community/figma/manifest.json'), 'utf8')).networkAccess,
-    ).not.toHaveProperty('devAllowedDomains');
+    // The released artifact keeps the bridge it needs and its reasoning, and drops only the dev-only origin.
+    const releasedNetworkAccess = JSON.parse(
+      await readFile(join(root, 'public-community/figma/manifest.json'), 'utf8'),
+    ).networkAccess;
+    expect(releasedNetworkAccess).toMatchObject({
+      allowedDomains: ['ws://127.0.0.1:8787'],
+      reasoning: 'Crystal syncs the paired page over a local bridge.',
+    });
+    expect(releasedNetworkAccess).not.toHaveProperty('devAllowedDomains');
   });
 
   it('executes the exact generated Glaze artifact through async sandbox RPC', async () => {
