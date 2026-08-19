@@ -43,12 +43,12 @@ describe('SetRow status interactions', () => {
     expect(onStatusChange).not.toHaveBeenCalled();
   });
 
-  it('offers Reference only from the status context menu', async () => {
+  it('offers Reference from the status context menu', async () => {
     const { user, onRowClick, onStatusChange } = renderRow('enabled');
     const status = screen.getByRole('button', { name: 'Set status: Enabled' });
 
     await user.pointer({ keys: '[MouseRight]', target: status });
-    await user.click(await screen.findByRole('menuitem', { name: 'Reference only' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reference' }));
 
     expect(onStatusChange).toHaveBeenCalledExactlyOnceWith('reference-only');
     expect(onRowClick).not.toHaveBeenCalled();
@@ -57,7 +57,7 @@ describe('SetRow status interactions', () => {
   /**
    * A row-level menu must wrap only the NAME button. A `ContextMenu` rendered
    * inside another one's trigger is read as a SUBMENU by the floating tree and
-   * never opens on right-click, which would silently remove Reference only
+   * never opens on right-click, which would silently remove Reference
    * from every surface that adds a row menu.
    */
   it('keeps the status menu reachable when a row-level menu wraps the row', async () => {
@@ -89,7 +89,7 @@ describe('SetRow status interactions', () => {
       target: screen.getByRole('button', { name: 'Set status: Enabled' }),
     });
     await user.click(
-      await screen.findByRole('menuitem', { name: 'Reference only' }),
+      await screen.findByRole('menuitem', { name: 'Reference' }),
     );
 
     expect(onStatusChange).toHaveBeenCalledExactlyOnceWith('reference-only');

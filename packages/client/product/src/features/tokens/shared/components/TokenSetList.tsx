@@ -76,8 +76,14 @@ export function TokenSetList({
 }: TokenSetListProps) {
   const sets = useTokenSets();
   const { updateTokenSet, removeTokenSet } = useTokenActions();
-  const { setOrder, visibleNodes, isFolderCollapsed, toggleFolder, moveSet, drag } =
-    useTokenSetTree({ visibleSetIds });
+  const {
+    setOrder,
+    visibleNodes,
+    isFolderCollapsed,
+    toggleFolder,
+    moveSet,
+    drag,
+  } = useTokenSetTree({ visibleSetIds });
   const [renamingSetId, setRenamingSetId] = useState<string | null>(null);
 
   const deleteSet = async (setId: string) => {
@@ -143,7 +149,7 @@ export function TokenSetList({
               // The menu wraps only the NAME button: a ContextMenu nested
               // inside another one's trigger is read as a submenu and never
               // opens, which would make the trailing control's own
-              // "Reference only" entry unreachable.
+              // "Reference" entry unreachable.
               menu={(nameButton) => (
                 <TokenSetRowMenu
                   context={{
