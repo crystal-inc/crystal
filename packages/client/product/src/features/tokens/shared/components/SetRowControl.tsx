@@ -49,12 +49,12 @@ export type SetRowControl =
 const LABEL: Record<SetRowControl['kind'], Record<TokenSetStatus, string>> = {
   status: {
     enabled: 'Enabled',
-    'reference-only': 'Reference only',
+    'reference-only': 'Reference',
     disabled: 'Disabled',
   },
   membership: {
     enabled: 'Included',
-    'reference-only': 'Reference only',
+    'reference-only': 'Reference',
     disabled: 'Not included',
   },
 };
@@ -63,13 +63,13 @@ const TITLE: Record<SetRowControl['kind'], Record<TokenSetStatus, string>> = {
   status: {
     enabled: 'Enabled — tokens in this set are used on the canvas',
     'reference-only':
-      "Reference only — tokens are available for other sets to reference, but aren't applied to the canvas directly",
+      "Reference — tokens are available for other sets to reference, but aren't applied to the canvas directly",
     disabled: 'Disabled — this set is ignored completely',
   },
   membership: {
     enabled: 'Included — this Theme turns the Set on',
     'reference-only':
-      "Reference only — this Theme offers the Set's tokens to other sets, but doesn't apply them",
+      "Reference — this Theme offers the Set's tokens to other sets, but doesn't apply them",
     disabled: 'Not included — this Theme leaves the Set off',
   },
 };
@@ -107,7 +107,10 @@ interface SetRowControlViewProps {
  * reaches for; the deliberate Reference-only state lives in the control's
  * context menu, for both questions, so the gesture is learned once.
  */
-export function SetRowControlView({ control, setName }: SetRowControlViewProps) {
+export function SetRowControlView({
+  control,
+  setName,
+}: SetRowControlViewProps) {
   const { kind, status, onChange } = control;
   const toggled = status === 'enabled' ? 'disabled' : 'enabled';
 
@@ -156,7 +159,7 @@ export function SetRowControlView({ control, setName }: SetRowControlViewProps) 
             disabled={status === 'reference-only'}
             onSelect={() => onChange('reference-only')}
           >
-            Reference only
+            Reference
           </ContextMenu.Item>
         </ContextMenu.Content>
       </ContextMenu>

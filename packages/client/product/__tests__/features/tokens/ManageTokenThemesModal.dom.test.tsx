@@ -106,7 +106,7 @@ describe('Manage Themes — the Set list inside the Theme form', () => {
     expect(doc.tokenStore.getManualTokenSetStatus('core')).toBe('disabled');
   });
 
-  it('offers Reference only, so a Theme can still author the third state', async () => {
+  it('offers Reference, so a Theme can still author the third state', async () => {
     const { user } = await renderWithDoc(
       <ManageTokenThemesModal open onClose={() => {}} />,
       { setup: seedSets },
@@ -119,7 +119,7 @@ describe('Manage Themes — the Set list inside the Theme form', () => {
       target: dialog().getByRole('checkbox', { name: 'core in this Theme' }),
     });
     await user.click(
-      await screen.findByRole('menuitem', { name: 'Reference only' }),
+      await screen.findByRole('menuitem', { name: 'Reference' }),
     );
 
     await waitFor(() =>

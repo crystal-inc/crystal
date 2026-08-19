@@ -358,7 +358,7 @@ describe('Tokens panel — Token Sets', () => {
     expect(doc.tokenStore.getTokenSetStatus('brand')).toBe('enabled');
   });
 
-  it('toggles enabled/disabled from the status control and offers Reference only', async () => {
+  it('toggles enabled/disabled from the status control and offers Reference', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
 
     const statusControls = screen.getAllByRole('button', {
@@ -374,7 +374,7 @@ describe('Tokens panel — Token Sets', () => {
       target: screen.getAllByRole('button', { name: /^Set status:/ })[0]!,
     });
     await user.click(
-      await screen.findByRole('menuitem', { name: 'Reference only' }),
+      await screen.findByRole('menuitem', { name: 'Reference' }),
     );
     await waitFor(() =>
       expect(doc.tokenStore.getTokenSetStatus('core')).toBe('reference-only'),
@@ -541,13 +541,13 @@ describe('Tokens panel — effective Set status union', () => {
     ).toBeTruthy();
   });
 
-  it('prefers Reference only over disabled', async () => {
+  it('prefers Reference over disabled', async () => {
     const { user } = await renderTokensPanel({ setup: seedUnion('reference-only', 'disabled') });
 
     await activateBoth(user);
 
     expect(
-      await screen.findByRole('button', { name: 'Set status: Reference only' }),
+      await screen.findByRole('button', { name: 'Set status: Reference' }),
     ).toBeTruthy();
   });
 
