@@ -77,13 +77,12 @@ is safe whether or not a global object exists and turns a genuinely missing host
 `__tests__/tooling/sandboxArtifact.test.ts` runs the built artifact in a bare V8 realm with
 `globalThis` and both text codecs deleted, so an assumption cannot creep back in at load.
 
-One assumption is still there and is pinned rather than fixed: the plugin-data guard in the
-Figma adapter calls `@glaze/plugin-runtime`'s `validatePrivatePluginDataEntry`, which
-measures a UTF-8 quota with a `TextEncoder`. It is built on first use, so it costs nothing
-at load, but a plugin that WRITES plugin data on Figma's main thread will still throw. The
-artifact test pins the count at exactly one so this cannot grow silently. Fixing it means
-the SDK no longer importing runtime values at all — see the responsibility split in
-`../README.md`.
+The same test pins the artifact's codec-construction budget at **zero**. Lazy construction
+alone was not enough to get there: a deferred codec still throws the first time a runtime
+without one reaches it, and the plugin-data write path — `validatePrivatePluginDataEntry`,
+called from the Figma adapter on Figma's main thread — was exactly such a path. Quotas are
+therefore COUNTED with `@glaze/plugin-runtime`'s `utf8ByteLength` rather than measured with
+a codec. Zero is the only budget that cannot hide a crash on a path a fixture never takes.
 
 The Figma target takes a **distribution profile** — `development` (loaded locally from its
 manifest) or `public-community` (submitted for release) — so one source yields either

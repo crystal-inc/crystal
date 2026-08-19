@@ -144,16 +144,15 @@ describe('the generated host artifact, run in a plugin sandbox', () => {
     expect(artifacts.penpot).not.toMatch(throughAGlobalObject);
   });
 
-  it('carries one text codec, lazily built, where it used to carry nine at module scope', async () => {
-    const { figma } = await buildArtifact('export async function run() {}');
+  it('constructs no text codec at all, where it used to construct nine', async () => {
+    const artifacts = await buildArtifact('export async function run() {}');
 
-    // Every module-scope codec is gone, so the bundler drops the archive, manifest,
-    // digest and RPC-codec modules a plugin never reaches. The one that remains is
-    // the lazy accessor in `plugin-runtime/src/text/utf8.ts`, pulled in because the
-    // figma adapter's plugin-data guard calls `validatePrivatePluginDataEntry` to
-    // measure a UTF-8 quota. It costs nothing at load — which is what the run test
-    // above proves — but it does throw if a plugin writes plugin data, so this count
-    // stays pinned until the SDK stops importing runtime values.
-    expect(figma.match(/new TextEncoder|new TextDecoder/g) ?? []).toEqual(['new TextEncoder']);
+    // A budget, not a snapshot. Running the artifact (above) proves nothing is
+    // constructed at LOAD; it cannot prove anything about a path this fixture never
+    // takes. Plugin-data writes were exactly that path: the count sat at one, lazy
+    // and invisible, and still threw the first time a plugin wrote plugin data.
+    // Zero is the only number that cannot hide one of those.
+    expect(artifacts.figma.match(/new TextEncoder|new TextDecoder/g) ?? []).toEqual([]);
+    expect(artifacts.penpot.match(/new TextEncoder|new TextDecoder/g) ?? []).toEqual([]);
   });
 });

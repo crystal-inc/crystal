@@ -1,4 +1,4 @@
-import { utf8Encoder } from '../text/utf8';
+import { utf8ByteLength } from '../text/utf8';
 
 export const RPC_PROTOCOL = 'glaze.plugin-rpc' as const;
 export const RPC_PROTOCOL_VERSION = 1 as const;
@@ -54,7 +54,7 @@ export function isOpaqueRpcId(value: unknown): value is string {
     typeof value === 'string' &&
     value.length > 0 &&
     !value.includes('\0') &&
-    utf8Encoder().encode(value).byteLength <= MAX_RPC_ID_BYTES
+    utf8ByteLength(value) <= MAX_RPC_ID_BYTES
   );
 }
 
@@ -67,7 +67,7 @@ export function parseOpaqueDocumentHandle(value: unknown): OpaqueDocumentHandleR
     typeof value !== 'string' ||
     value.length === 0 ||
     value.includes('\0') ||
-    utf8Encoder().encode(value).byteLength > MAX_OPAQUE_HANDLE_BYTES
+    utf8ByteLength(value) > MAX_OPAQUE_HANDLE_BYTES
   ) {
     return { ok: false, error: { kind: 'InvalidDocumentHandle' } };
   }
