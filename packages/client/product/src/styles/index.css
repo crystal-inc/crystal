@@ -97,6 +97,25 @@
   --panel-gutter: 20px;
 }
 
+/* The connected tab's fill, which stops short of its own bottom edge so the
+   document arriving underneath is seen rather than covered. `TitlebarSurface`
+   opens the bar over exactly this band; the two heights are stated together in
+   `TITLEBAR_CANVAS_PEEK_HEIGHT` and its 1px of overlap onto the canvas.
+
+   The blur needs the renderer in the document's backdrop, which is where the
+   web host puts it. The Tauri host composites a native Metal surface behind a
+   transparent webview, so there the opening simply shows it, unblurred — the
+   continuity holds either way. */
+.page-tab-connected-surface {
+  background-image: linear-gradient(
+    to bottom,
+    var(--page-tab-connected-bg) calc(100% - 11px),
+    transparent
+  );
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
 /* The selection is deliberately quieter than the shared glass bar/chat surfaces. */
 [data-native-toolbar-glass='selection'] {
   background: color-mix(in srgb, var(--foreground) 10%, transparent);

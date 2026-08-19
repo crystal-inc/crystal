@@ -159,7 +159,15 @@ describe('primary editor AppShell composition', () => {
       name: 'Workspace actions',
     });
 
-    expect(pagesTitlebar.style.backgroundColor).toBe('var(--app-surface-bg)');
+    // The bar no longer paints itself: `TitlebarSurface` does, because it is
+    // the only thing that knows where to stop for the active tab.
+    expect(pagesTitlebar.style.backgroundColor).toBe('transparent');
+    const titlebarSurface = pagesTitlebar.querySelector<HTMLElement>(
+      '[data-editor-titlebar-surface]',
+    );
+    expect(titlebarSurface?.style.backgroundImage).toContain(
+      'var(--app-surface-bg)',
+    );
     expect(canvasSurface?.contains(workspaceActions)).toBe(true);
   });
 
