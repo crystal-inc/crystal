@@ -39,6 +39,12 @@ export const WORK_SPACE_MAX_WIDTH = 900;
 
 export const SIDEBAR_OFFSET = 0;
 export const RIGHT_PANEL_OFFSET = 12;
+/**
+ * The gutter the work space keeps on its leading edge, so whatever it holds —
+ * Tokens, a chat, anything later — sits off the shell's edge by the same amount
+ * the right panel does. A property of the SLOT, not of its occupant.
+ */
+export const WORK_SPACE_LEADING_INSET = RIGHT_PANEL_OFFSET;
 
 export const RIGHT_PANEL_MODULE_RADIUS = 10;
 export const WORK_SURFACE_CORNER_RADIUS = 10;

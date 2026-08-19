@@ -92,7 +92,9 @@ describe('<AppShell.WorkSpace>', () => {
     expect(surface.style.top).toBe('0px');
     expect(surface.style.right).toBe('0px');
     expect(surface.style.bottom).toBe('0px');
-    expect(surface.style.left).toBe('0px');
+    // Flush means no FRAME, not flush to the shell's edge — the leading gutter
+    // belongs to the slot and every occupant keeps it.
+    expect(surface.style.left).toBe('12px');
     expect(surface.style.borderRadius).toBe('0px');
     expect(
       space.querySelector('[data-app-shell-work-space-border]'),
