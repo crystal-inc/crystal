@@ -18,6 +18,17 @@ export interface FakeLocalBridge {
   connect(connection: Partial<LocalBridgeConnectionV1> & { connectionId: string }): string;
   /** Stand in for a frame arriving off the wire. */
   deliver(connectionId: string, frame: string): Promise<void>;
+  /** Watch what Crystal pushes out, the way a connected client would. */
+  onSent(listener: (message: { connectionId: string; frame: string }) => void): () => void;
+  /**
+   * Wait until nothing more is happening.
+   *
+   * "Quiet" is the property canvas sync has to have, so a test needs a way to
+   * ask for it that is not a fixed sleep: settle when no frame has moved for
+   * several turns of the event loop, and give up rather than hang if one never
+   * stops moving.
+   */
+  settle(): Promise<void>;
   disconnect(connectionId: string): void;
   readonly started: boolean;
   readonly issuedCodes: string[];
@@ -27,6 +38,7 @@ export function fakeLocalBridge(port = LOCAL_BRIDGE_PORT): FakeLocalBridge {
   const openListeners: ((connection: LocalBridgeConnectionV1) => void)[] = [];
   const frameListeners: ((message: { connectionId: string; frame: string }) => void)[] = [];
   const closeListeners: ((message: { connectionId: string }) => void)[] = [];
+  const sentListeners: ((message: { connectionId: string; frame: string }) => void)[] = [];
   const sent: { connectionId: string; frame: string }[] = [];
   const issuedCodes: string[] = [];
   let started = false;
@@ -41,9 +53,24 @@ export function fakeLocalBridge(port = LOCAL_BRIDGE_PORT): FakeLocalBridge {
     };
   };
 
+  const settle = async (): Promise<void> => {
+    const deadline = Date.now() + 2000;
+    let seen = -1;
+    let quiet = 0;
+    while (quiet < 4 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      if (sent.length === seen) quiet += 1;
+      else {
+        seen = sent.length;
+        quiet = 0;
+      }
+    }
+  };
+
   const bridge: FakeLocalBridge = {
     sent,
     issuedCodes,
+    settle,
     get started() {
       return started;
     },
@@ -62,11 +89,13 @@ export function fakeLocalBridge(port = LOCAL_BRIDGE_PORT): FakeLocalBridge {
       },
       async send(connectionId, frame) {
         sent.push({ connectionId, frame });
+        for (const listener of [...sentListeners]) listener({ connectionId, frame });
       },
       onOpen: (listener) => subscribe(openListeners, listener),
       onFrame: (listener) => subscribe(frameListeners, listener),
       onClose: (listener) => subscribe(closeListeners, listener),
     },
+    onSent: (listener) => subscribe(sentListeners, listener),
     connect(connection) {
       const sessionToken = connection.sessionToken ?? `token-${++tokenCounter}`;
       for (const listener of openListeners) {
@@ -80,15 +109,10 @@ export function fakeLocalBridge(port = LOCAL_BRIDGE_PORT): FakeLocalBridge {
       return sessionToken;
     },
     async deliver(connectionId, frame) {
-      const before = sent.length;
       for (const listener of frameListeners) listener({ connectionId, frame });
       // The shell's relay is fire-and-forget, and applying a frame goes through
-      // the document's action queue, so there is no promise to await here. Every
-      // accepted frame answers, so the reply IS the completion signal.
-      const deadline = Date.now() + 2000;
-      while (sent.length === before && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 1));
-      }
+      // the document's action queue, so there is no promise to await here.
+      await settle();
     },
     disconnect(connectionId) {
       for (const listener of closeListeners) listener({ connectionId });

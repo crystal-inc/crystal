@@ -16,6 +16,7 @@ import { SYNC_UNDO_LABEL } from '@repo/canvas-sync/session';
 import { createCanvasSyncBridge } from '@/features/canvas-sync/canvasSyncBridge';
 import { createWorkspaceDocumentPort } from '@/features/canvas-sync/workspaceDocumentPort';
 import { fakeLocalBridge, type FakeLocalBridge } from './_fakeLocalBridge';
+import { fakeCanvasClient, type FakeCanvasClient } from './_fakeCanvasClient';
 
 function rect(id: string, name: string, x = 0, y = 0): BaseNode {
   return {
@@ -225,5 +226,161 @@ describe('canvas sync — a rectangle moved by a client moves in the document', 
     }));
 
     expect(SYNC_UNDO_LABEL).toBe('Sync from paired page');
+  });
+});
+
+describe('canvas sync — both directions, with a client that cannot tell our writes apart', () => {
+  let doc: WorkspaceDoc;
+  let bridge: FakeLocalBridge;
+  let sync: ReturnType<typeof createCanvasSyncBridge>;
+  let client: FakeCanvasClient;
+  let pageId: string;
+
+  beforeEach(async () => {
+    doc = await WorkspaceTesting.open({
+      workspaceId: `canvas-sync-two-way-${Math.random().toString(36).slice(2)}`,
+    });
+    const page = doc.getPages()[0]!;
+    pageId = page.id;
+    await doc.atomic('Seed', () => {
+      page.sceneGraph.addNode(rect('doc-hero', 'Hero'));
+      page.sceneGraph.addNode(rect('doc-badge', 'Badge', 300, 300));
+    });
+
+    bridge = fakeLocalBridge();
+    sync = createCanvasSyncBridge({
+      bridge: bridge.host,
+      document: createWorkspaceDocumentPort({ doc, currentPageId: () => pageId }),
+      host: { name: 'Crystal', version: 'test' },
+    });
+    await sync.start();
+
+    client = fakeCanvasClient({
+      bridge,
+      connectionId: 'c1',
+      pageKey: 'client-page-1',
+      pageName: 'Cover',
+      nodes: {
+        'fig-1': { kind: 'rectangle', name: 'Hero', x: 0, y: 0 },
+        'fig-2': { kind: 'rectangle', name: 'Badge', x: 300, y: 300 },
+      },
+    });
+    await client.pair();
+  });
+
+  afterEach(async () => {
+    await sync.stop();
+    await doc.destroy();
+  });
+
+  const nodeAt = (id: string) => doc.getPage(pageId)!.sceneGraph.getNode(id)!.components.transform;
+
+  /** A person moving something on the Crystal canvas. */
+  const moveInCrystal = async (nodeId: string, x: number, y: number): Promise<void> => {
+    await doc.atomic('Move', () => {
+      doc.getPage(pageId)!.sceneGraph.updateComponent(nodeId, 'transform', { x, y });
+    });
+    await bridge.settle();
+  };
+
+  it('moves the rectangle in the client when it is moved in Crystal', async () => {
+    await moveInCrystal('doc-hero', 420, 260);
+
+    expect(client.position('fig-1')).toMatchObject({ x: expect.closeTo(420, 3), y: expect.closeTo(260, 3) });
+    expect(client.position('fig-2')).toMatchObject({ x: expect.closeTo(300, 3) });
+  });
+
+  it('stops when the hand stops — one move each way, then silence', async () => {
+    await moveInCrystal('doc-hero', 420, 260);
+    await client.drag('fig-2', 88, 99);
+
+    const framesAfterInput = bridge.sent.length;
+    const undoAfterInput = doc.undo.undoStackLength;
+
+    await bridge.settle();
+    await bridge.settle();
+
+    expect(bridge.sent.length).toBe(framesAfterInput);
+    expect(doc.undo.undoStackLength).toBe(undoAfterInput);
+    expect(nodeAt('doc-badge')).toMatchObject({ x: expect.closeTo(88, 3), y: expect.closeTo(99, 3) });
+    expect(client.position('fig-1')).toMatchObject({ x: expect.closeTo(420, 3) });
+  });
+
+  it('drives edits from both sides and ends with both pages equal and quiet', async () => {
+    const script: (() => Promise<void>)[] = [
+      () => moveInCrystal('doc-hero', 10, 10),
+      () => client.drag('fig-2', 20, 20),
+      () => moveInCrystal('doc-badge', 30, 30),
+      () => client.drag('fig-1', 40, 40),
+      () => moveInCrystal('doc-hero', 50, 50),
+      () => client.drag('fig-1', 60, 60),
+      () => moveInCrystal('doc-badge', 70, 70),
+      () => client.drag('fig-2', 80, 80),
+    ];
+    for (const step of script) await step();
+
+    // Nothing has touched either document since the last step. Whatever the two
+    // are doing now, they are doing to each other.
+    const undoAfterInput = doc.undo.undoStackLength;
+    const framesAfterInput = bridge.sent.length;
+    await bridge.settle();
+    await bridge.settle();
+    await bridge.settle();
+
+    // QUIET: zero operations produced after the last input, not merely a state
+    // that happens to agree. An oscillation converges over and over.
+    expect(doc.undo.undoStackLength).toBe(undoAfterInput);
+    expect(bridge.sent.length).toBe(framesAfterInput);
+    expect(sync.pairings()[0]?.pendingClientOperations).toEqual([]);
+
+    // EQUAL: the last hand on each rectangle is where both pages have it.
+    expect(nodeAt('doc-hero')).toMatchObject({ x: expect.closeTo(60, 3), y: expect.closeTo(60, 3) });
+    expect(nodeAt('doc-badge')).toMatchObject({ x: expect.closeTo(80, 3), y: expect.closeTo(80, 3) });
+    expect(client.position('fig-1')).toMatchObject({ x: expect.closeTo(60, 3), y: expect.closeTo(60, 3) });
+    expect(client.position('fig-2')).toMatchObject({ x: expect.closeTo(80, 3), y: expect.closeTo(80, 3) });
+  });
+
+  it('does not swallow a genuine client edit made while one of our writes is in flight', async () => {
+    // Crystal moves the badge, and the frame carrying it is on the wire.
+    await doc.atomic('Move', () => {
+      doc.getPage(pageId)!.sceneGraph.updateComponent('doc-badge', 'transform', { x: 500, y: 500 });
+    });
+    // The person drags the OTHER rectangle in the same moment — no waiting for
+    // the write to land, no waiting for its echo.
+    await client.drag('fig-1', 700, 700);
+    await bridge.settle();
+
+    expect(nodeAt('doc-hero')).toMatchObject({ x: expect.closeTo(700, 3), y: expect.closeTo(700, 3) });
+    expect(client.position('fig-2')).toMatchObject({ x: expect.closeTo(500, 3), y: expect.closeTo(500, 3) });
+  });
+
+  it('does not swallow a genuine edit to the very node our write is in flight for', async () => {
+    await doc.atomic('Move', () => {
+      doc.getPage(pageId)!.sceneGraph.updateComponent('doc-hero', 'transform', { x: 500, y: 500 });
+    });
+    await bridge.settle();
+
+    // The person now drags the same rectangle somewhere else. Their hand is the
+    // later one, so it wins — and it must reach Crystal at all.
+    client.clock.now += 10_000;
+    await client.drag('fig-1', 120, 120);
+    await bridge.settle();
+
+    expect(nodeAt('doc-hero')).toMatchObject({ x: expect.closeTo(120, 3), y: expect.closeTo(120, 3) });
+    expect(client.position('fig-1')).toMatchObject({ x: expect.closeTo(120, 3), y: expect.closeTo(120, 3) });
+  });
+
+  it('never writes anything into the client to support the filter', async () => {
+    await moveInCrystal('doc-hero', 42, 42);
+    await client.drag('fig-2', 24, 24);
+
+    // Every frame Crystal sent, from the pairing on. A marker would have to
+    // travel as an operation, and the operation vocabulary has one member.
+    const operations = bridge.sent
+      .map(({ frame }) => parseHostFrame(frame))
+      .flatMap((message) => (message?.kind === 'page.write' ? message.body.operations : []));
+
+    expect(operations.length).toBeGreaterThan(0);
+    expect(operations.every((operation) => operation.kind === 'move')).toBe(true);
   });
 });
