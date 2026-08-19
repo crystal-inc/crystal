@@ -101,37 +101,30 @@
    document arriving underneath is seen rather than covered. `TitlebarSurface`
    opens the bar over exactly this band.
 
-   The mask is what makes the join a join. `backdrop-filter` blurs across the
-   boundary, so an unmasked band ends up DARKER than the sharp canvas an inch
-   below it and reads as a light seam between the two. Demasking the last few
-   pixels hands those back to the raw backdrop: at the edge the tab shows
-   exactly what the canvas shows, and the blur arrives above it.
-
-   The blur needs the renderer in the document's backdrop, which is where the
-   web host puts it. The Tauri host composites a native Metal surface behind a
-   transparent webview, so there the opening simply shows it, unblurred — the
-   continuity holds either way. */
+   NO BLUR, and that is the point rather than an omission. A `backdrop-filter`
+   samples a neighbourhood, so at the bar's edge it reports content from BELOW
+   the edge — pulling a shape that has not arrived yet up into the tab while the
+   real pixels just under the bar stay empty. The result is a dark smear, a
+   light gap and then the shape: three bands where there should be one
+   continuous surface. What is painted here instead is the document itself,
+   given way to by the tab's own colour, so the two are the same image and there
+   is nothing for a seam to form between. */
 .page-tab-connected-surface {
   background-image: linear-gradient(
     to bottom,
     var(--page-tab-connected-bg) calc(100% - 11px),
     transparent
   );
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  mask-image: linear-gradient(to top, transparent, #000 6px);
-  -webkit-mask-image: linear-gradient(to top, transparent, #000 6px);
 }
 
-/* A shoulder is the canvas reaching out from under the tab, so it fades on the
-   same schedule the tab's own fill does — its box IS the band. Without this the
-   document stops at the tab's two vertical edges and the fillets stay a flat
-   colour, which is the join the shoulders exist to hide. */
+/* A shoulder is the canvas reaching out from under the tab, so it gives way on
+   the same schedule the tab's fill does — its box IS the band. A radial
+   gradient cannot also carry a vertical fade, so the mask carries it. Without
+   this the document stops at the tab's two vertical edges and the fillets stay
+   a flat colour, which is the join the shoulders exist to hide. */
 .page-tab-shoulder-surface {
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  mask-image: linear-gradient(to top, transparent, #000 6px);
-  -webkit-mask-image: linear-gradient(to top, transparent, #000 6px);
+  mask-image: linear-gradient(to top, transparent, #000);
+  -webkit-mask-image: linear-gradient(to top, transparent, #000);
 }
 
 /* The selection is deliberately quieter than the shared glass bar/chat surfaces. */
