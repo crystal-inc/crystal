@@ -5,56 +5,117 @@ import type { BindingTarget } from './binding/targets';
 import { TYPOGRAPHY_FIELDS } from './binding/textFields';
 import { hasComponent } from '../nodes/guards';
 import { canBindToken } from './binding/scoping';
+import {
+  propertyTargetForBindingTarget,
+  type TokenPropertyTarget,
+} from './propertyContracts';
 
 /**
- * Returns the targets that a click-without-explicit-target apply should
- * fan out to. **The single source of truth for left-click defaults** —
- * mirrors Tokens Studio's behaviour:
+ * What one left click means for one Token type: the Properties it may land
+ * on, in the order it prefers them, and how far a single click spreads.
+ */
+interface DefaultApplyPolicy {
+  readonly properties: readonly TokenPropertyTarget[];
+  /**
+   * `'one'` — the first preferred Property the layer actually has.
+   * `'all'` — every target of every listed Property, because the type names a
+   * whole set rather than one slot: a size is both axes, a stroke width is the
+   * width of every stroke.
+   */
+  readonly spread: 'one' | 'all';
+}
+
+/**
+ * Where a left click puts each Token type — the table a designer would argue
+ * with, written down instead of emerging from the order in which
+ * `collectAvailableTargets` happens to push things.
  *
- *   - `sizing`      → both `transform.width` AND `transform.height` (TS "all")
- *   - `strokeWidth` → every stroke's `width` (TS "all sides" — one binding per stroke)
- *   - everything else → a single-element array carrying the heuristic default
- *     (or `[]` when no compatible target exists on this node)
+ * Exhaustive over `TokenType` on purpose: a new type cannot compile until
+ * someone has answered "and where does a click put THIS one?".
  *
- * Right-click "Apply as …" overrides bypass this and pass an explicit
- * `target` to `applyToken`. Callers wanting the canonical scalar
- * default can read `defaultTargetsForToken(...)[0]`.
+ * A type names more than one Property only where those Properties are the
+ * same idea wearing different clothes. A colour is paint, and a layer's paint
+ * is its fill, then its stroke, then a shadow's colour — each is still "the
+ * colour of this layer". `spacing` names only `layout.gap`, because the rest
+ * of its `appliesTo` — positions, shadow geometry — are different ideas that
+ * merely happen to be measured in the same units.
+ *
+ * The three composite types name the Property they own for the record only.
+ * The composite apply path claims them before this one is consulted, and
+ * `collectAvailableTargets` never emits a composite target, so they resolve
+ * to nothing here either way.
+ */
+const DEFAULT_APPLY: Readonly<Record<TokenType, DefaultApplyPolicy>> = {
+  color: {
+    properties: ['fill.paint', 'stroke.paint', 'effect.color'],
+    spread: 'one',
+  },
+  number: { properties: ['geometry.width'], spread: 'one' },
+  dimension: { properties: ['geometry.width'], spread: 'one' },
+  opacity: { properties: ['appearance.opacity'], spread: 'one' },
+  sizing: {
+    properties: ['geometry.width', 'geometry.height'],
+    spread: 'all',
+  },
+  spacing: { properties: ['layout.gap'], spread: 'one' },
+  borderRadius: { properties: ['cornerRadius.all'], spread: 'one' },
+  strokeWidth: { properties: ['stroke.width'], spread: 'all' },
+  fontSize: { properties: ['text.fontSize'], spread: 'one' },
+  letterSpacing: { properties: ['text.letterSpacing'], spread: 'one' },
+  fontFamily: { properties: ['text.fontFamily'], spread: 'one' },
+  fontWeight: { properties: ['text.fontWeight'], spread: 'one' },
+  textCase: { properties: ['text.textCase'], spread: 'one' },
+  textDecoration: { properties: ['text.textDecoration'], spread: 'one' },
+  typography: { properties: ['text.typography'], spread: 'one' },
+  shadow: { properties: ['effect.boxShadow'], spread: 'one' },
+  stroke: { properties: ['border.all'], spread: 'one' },
+};
+
+/**
+ * The targets a click-without-explicit-target applies to. **The single source
+ * of truth for left-click defaults.**
+ *
+ * The rule, in one sentence: a click writes the first Property its Token type
+ * names as a default and the layer actually has, and when the layer has none
+ * of them it writes NOTHING.
+ *
+ * What that replaces is a blanket "otherwise take the first compatible
+ * target" fallback. It read as a safety net and was really a coin toss on the
+ * order of a list nobody wrote for this purpose: `spacing` on a layer with no
+ * auto-layout has no gap to set, so the click fell through to whatever came
+ * first in its `appliesTo` — the layer's X on a plain shape, the shadow's blur
+ * on a shadowed one. Both write a Property the user did not ask for, and one
+ * of them visibly slides the shape sideways. A click that cannot honour its
+ * type's default declines instead; right-click still offers every compatible
+ * target, so nothing becomes unreachable — the user is only asked which one.
+ *
+ * Right-click "Apply as …" bypasses this and passes an explicit `target` to
+ * `applyToken`. Callers wanting the canonical scalar default can read
+ * `defaultTargetsForToken(...)[0]`.
  */
 export function defaultTargetsForToken(
   node: BaseNode,
   tokenType: TokenType,
 ): BindingTarget[] {
-  if (tokenType === 'sizing') {
-    return [
-      { kind: 'transform', field: 'width' },
-      { kind: 'transform', field: 'height' },
-    ];
-  }
-  if (tokenType === 'strokeWidth') {
-    return compatibleTargetsForToken(node, tokenType).filter(
-      (target) => target.kind === 'stroke' && target.field === 'width',
+  const { properties, spread } = DEFAULT_APPLY[tokenType];
+  const compatible = compatibleTargetsForToken(node, tokenType);
+  const isProperty =
+    (property: TokenPropertyTarget) =>
+    (target: BindingTarget): boolean =>
+      propertyTargetForBindingTarget(target) === property;
+
+  if (spread === 'all') {
+    // Preference order doubles as write order, so `sizing` still emits width
+    // before height however the node's targets happen to be collected.
+    return properties.flatMap((property) =>
+      compatible.filter(isProperty(property)),
     );
   }
-  const compatible = compatibleTargetsForToken(node, tokenType);
-  const preferred =
-    tokenType === 'number' || tokenType === 'dimension'
-      ? compatible.find(
-          (target) => target.kind === 'transform' && target.field === 'width',
-        )
-      : tokenType === 'opacity'
-        ? compatible.find((target) => target.kind === 'appearance')
-        : tokenType === 'spacing'
-          ? compatible.find(
-              (target) => target.kind === 'layout' && target.field === 'gap',
-            )
-          : tokenType === 'borderRadius'
-            ? compatible.find(
-                (target) =>
-                  target.kind === 'cornerRadius' && target.field === 'all',
-              )
-            : undefined;
-  const first = preferred ?? compatible[0];
-  return first ? [first] : [];
+  for (const property of properties) {
+    const target = compatible.find(isProperty(property));
+    if (target) return [target];
+  }
+  return [];
 }
 
 /**
