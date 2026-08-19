@@ -11,6 +11,7 @@
     "./properties": "./src/properties/index.ts",
     "./protocol": "./src/protocol/index.ts",
     "./reconcile": "./src/reconcile/index.ts",
+    "./record": "./src/record/index.ts",
     "./session": "./src/session/index.ts"
   },
   "scripts": {
