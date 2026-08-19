@@ -159,7 +159,15 @@ describe('primary editor AppShell composition', () => {
       name: 'Workspace actions',
     });
 
-    expect(pagesTitlebar.style.backgroundColor).toBe('var(--app-surface-bg)');
+    // The bar no longer paints itself: `TitlebarSurface` does, because it is
+    // the only thing that knows where to stop for the active tab.
+    expect(pagesTitlebar.style.backgroundColor).toBe('transparent');
+    const titlebarSurface = pagesTitlebar.querySelector<HTMLElement>(
+      '[data-editor-titlebar-surface]',
+    );
+    expect(titlebarSurface?.style.backgroundImage).toContain(
+      'var(--app-surface-bg)',
+    );
     expect(canvasSurface?.contains(workspaceActions)).toBe(true);
   });
 
@@ -240,7 +248,7 @@ describe('primary editor AppShell composition', () => {
     expect(column?.classList.contains('[&>*]:pointer-events-auto')).toBe(true);
   });
 
-  it('left-aligns the pages after the workspace and uses the 12px trailing-edge rhythm', () => {
+  it('left-aligns the pages clear of the workspace and uses the 12px trailing-edge rhythm', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const play = screen.getByRole('button', { name: 'Play preview' });
@@ -249,7 +257,7 @@ describe('primary editor AppShell composition', () => {
     const pagesViewport = pagesRail?.firstElementChild;
 
     expect(pagesRail?.classList.contains('absolute')).toBe(false);
-    expect(pagesRail?.classList.contains('ml-3')).toBe(true);
+    expect(pagesRail?.classList.contains('ml-6')).toBe(true);
     expect(pagesRail?.classList.contains('min-w-0')).toBe(true);
     expect(pagesViewport?.classList.contains('max-w-[50vw]')).toBe(true);
     expect(trailing?.classList.contains('gap-1.5')).toBe(true);

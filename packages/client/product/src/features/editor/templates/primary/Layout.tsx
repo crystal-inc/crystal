@@ -58,6 +58,7 @@ import { TopBarPages } from './TopBarPages';
 import { TopBarPlay } from './TopBarPlay';
 import { TopBarResources } from './TopBarResources';
 import { TopBarWorkspace } from './TopBarWorkspace';
+import { TitlebarSurface } from './TitlebarSurface';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
 import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
@@ -76,8 +77,12 @@ interface NavigationActions {
   forward(): void;
 }
 
+/* Transparent, because `TitlebarSurface` paints the bar instead — it is the
+   only thing that knows where to stop for the active tab. `bg-app-shell` rides
+   on the bar as a class, so the flat colour has to be cleared here or the
+   shell's grey sits in the opening. */
 const EDITOR_CHROME_SURFACE_STYLE = {
-  backgroundColor: 'var(--app-surface-bg)',
+  backgroundColor: 'transparent',
 } satisfies CSSProperties;
 
 interface EditorWorkSurfaceStyle extends CSSProperties {
@@ -251,6 +256,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                     <AppShell.TopBar
                       aria-label='Editor titlebar'
                       style={EDITOR_CHROME_SURFACE_STYLE}
+                      backdrop={<TitlebarSurface />}
                     >
                       {workSpace.open ? (
                         <div
