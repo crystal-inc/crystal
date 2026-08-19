@@ -1,5 +1,6 @@
 import type { CSSProperties, MouseEvent } from 'react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
+import { X } from '@repo/ui-kit/icons';
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { PageStripInsertionIndicator } from './PageStripInsertionIndicator';
@@ -22,6 +23,8 @@ interface PageTabProps {
   editing: boolean;
   insertBefore: boolean;
   insertAfter: boolean;
+  /** Absent when this page cannot be removed — the last one standing. */
+  onDelete?: () => void;
   onActivate: (event: MouseEvent<HTMLButtonElement>) => void;
   onContextMenu: () => void;
   onStartRename: () => void;
@@ -38,6 +41,7 @@ export function PageTab({
   editing,
   insertBefore,
   insertAfter,
+  onDelete,
   onActivate,
   onContextMenu,
   onStartRename,
@@ -50,12 +54,15 @@ export function PageTab({
   const wrapperStyle = connected
     ? ({ '--page-tab-connected-bg': canvasColor } as CSSProperties)
     : undefined;
+  // Not while renaming: the field wants the whole tab, and a delete control
+  // beside a half-typed name is an easy mis-click.
+  const deletable = onDelete !== undefined && !editing;
 
   return (
     <span
       ref={candidateRef}
       className={cn(
-        'relative flex h-full w-full min-w-0 items-center',
+        'group relative flex h-full w-full min-w-0 items-center',
         connected && 'z-10',
         isDragging && 'opacity-40',
       )}
@@ -83,7 +90,10 @@ export function PageTab({
           onContextMenu={onContextMenu}
           onDoubleClick={onStartRename}
           className={cn(
-            'flex w-full min-w-0 items-center px-4 text-label font-medium leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
+            'flex w-full min-w-0 items-center text-label font-medium leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
+            // The label stops short of the delete control rather than sliding
+            // under it, so a long name ellipsises where the X begins.
+            deletable ? 'pl-4 pr-7' : 'px-4',
             connected
               ? PAGE_TAB_CONNECTED_CENTER_CLASS_NAME
               : active
@@ -107,6 +117,28 @@ export function PageTab({
           <span className='truncate'>{name}</span>
         </button>
       )}
+      {deletable ? (
+        <button
+          type='button'
+          aria-label={`Delete ${name}`}
+          title={`Delete ${name}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onDelete();
+          }}
+          className={cn(
+            // Centred on the WRAPPER, which is the one box both tab shapes
+            // share a middle with: the connected tab runs 6..43 with 6px of
+            // bottom padding and a plain one is 28px centred in the strip, so
+            // both put their text on 21.5 — and so does this.
+            'absolute right-1.5 top-1/2 z-30 flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-foreground-secondary opacity-0 transition-[opacity,color,background-color] hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100',
+            active && 'opacity-100',
+            PAGE_STRIP_FOCUS_RING_CLASS_NAME,
+          )}
+        >
+          <X aria-hidden='true' size={12} strokeWidth={2} />
+        </button>
+      ) : null}
       {insertAfter ? <PageStripInsertionIndicator side='after' /> : null}
     </span>
   );
