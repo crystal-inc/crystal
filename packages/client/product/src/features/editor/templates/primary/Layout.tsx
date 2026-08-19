@@ -262,7 +262,8 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                                 Tokens
                               </h2>
                               {/* Sends the Tokens to the canvas: closes this
-                               *  panel, and clears any earlier dismissal —
+                               *  panel and records the ask, which is the ONLY
+                               *  thing that puts the module on the canvas —
                                *  pressing it IS asking to see them. Next to the
                                *  name because it acts on what the name refers
                                *  to, unlike the panel toggle at the far edge. */}
