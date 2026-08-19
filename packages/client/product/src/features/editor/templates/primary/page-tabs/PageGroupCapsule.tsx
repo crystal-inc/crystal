@@ -113,10 +113,10 @@ function GroupNameInput({
         bindings.onBlur();
         onFinish();
       }}
+      /* No focus ring, for the reason the page-tab rename input has none. */
       className={cn(
         'w-[110px] shrink-0 appearance-none border-0 bg-transparent px-2.5 text-label font-medium leading-[1.25] text-foreground outline-none',
         PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME,
-        PAGE_STRIP_FOCUS_RING_CLASS_NAME,
       )}
     />
   );

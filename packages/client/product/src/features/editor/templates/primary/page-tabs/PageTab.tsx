@@ -189,12 +189,15 @@ function PageTabNameInput({
           bindings.onBlur();
           onFinish();
         }}
+        /* No focus ring. Every other page-strip control gets one because a
+           keyboard user has no other sign it is the one that will act; a text
+           field being edited has the caret and its own selection saying so,
+           and a ring around the tab it lives in reads as a second border. */
         className={cn(
           'h-full w-full appearance-none border-0 bg-transparent px-3 text-label font-medium leading-[1.25] outline-none',
           connected
             ? 'rounded-t-[10px] rounded-b-none'
             : PAGE_TAB_RADIUS_CLASS_NAME,
-          PAGE_STRIP_FOCUS_RING_CLASS_NAME,
         )}
       />
     </div>
