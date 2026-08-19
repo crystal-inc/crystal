@@ -70,6 +70,42 @@ async function compositeFields(type: 'typography' | 'shadow' | 'stroke') {
   };
 }
 
+/**
+ * The typed-into parts a NEW composite opens empty, filled with the registry's
+ * own former defaults.
+ *
+ * A create form no longer arrives holding values nobody chose, so the parts
+ * these cases used to inherit have to be authored. They are authored to the
+ * SAME sources the registry used to seed, so every expectation below still
+ * reads as "what the author typed".
+ */
+const TYPOGRAPHY_REQUIRED: readonly (readonly [string, string])[] = [
+  ['fontFamily', 'Inter'],
+  ['fontSize', '16'],
+  ['fontWeight', '400'],
+  ['lineHeight', '24'],
+  ['letterSpacing', '0'],
+];
+
+const SHADOW_REQUIRED_NUMBERS: readonly (readonly [string, string])[] = [
+  ['x', '0'],
+  ['y', '4'],
+  ['blur', '8'],
+  ['spread', '0'],
+];
+
+async function fillFields(
+  user: Awaited<ReturnType<typeof renderPanel>>['user'],
+  field: (key: string) => HTMLElement,
+  entries: readonly (readonly [string, string])[],
+) {
+  // No `clear` first: these are the parts a NEW Token opens blank, and this
+  // file's cost is per keystroke — see `renderPanel`.
+  for (const [key, source] of entries) {
+    await user.type(field(key), source);
+  }
+}
+
 function seedOneSet(doc: WorkspaceDoc) {
   doc.tokenStore.addSet({ id: 'core', name: 'core', tokens: {} });
   setTestToken(doc.tokenStore, 'core', 'color.brand', {
@@ -274,6 +310,7 @@ describe('Tokens panel — composite value editors', () => {
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('type.plain');
+    await fillFields(user, await compositeFields('typography'), TYPOGRAPHY_REQUIRED);
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(readParts(doc, 'type.plain')).toBeTruthy());
@@ -304,13 +341,16 @@ describe('Tokens panel — composite value editors', () => {
     const field = await compositeFields('shadow');
 
     // The registry default is already translucent, so the control must SHOW the
-    // alpha rather than present an opaque value the user cannot get back.
+    // alpha rather than present an opaque value the user cannot get back. A
+    // COLOUR part still opens on its default — a swatch has to paint something
+    // — where the numbers beside it now open blank.
     expect((field('color') as HTMLInputElement).value).toBe('#00000040');
 
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('shadow.card');
     await user.clear(field('color'));
     await user.type(field('color'), '#ff000080');
+    await fillFields(user, field, SHADOW_REQUIRED_NUMBERS);
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(readParts(doc, 'shadow.card')).toBeTruthy());
@@ -333,6 +373,12 @@ describe('Tokens panel — composite value editors', () => {
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('shadow.stack');
+
+    // The FIRST entry is the create seed, so its numbers are blank; the entries
+    // added below start from the registry defaults, because adding one is a
+    // deliberate act on a form already being filled in. Fill the seed before
+    // adding any, while its controls are still the only ones on screen.
+    await fillFields(user, await compositeFields('shadow'), SHADOW_REQUIRED_NUMBERS);
 
     await user.click(within(dialog).getByRole('button', { name: /Add entry/ }));
     await user.click(within(dialog).getByRole('button', { name: /Add entry/ }));
@@ -375,6 +421,13 @@ describe('Tokens panel — composite value editors', () => {
 
     const byKey = await compositeFields('typography');
 
+    // The three parts this case does not otherwise touch are still required,
+    // and a new Token opens with them blank.
+    await fillFields(user, byKey, [
+      ['fontFamily', 'Inter'],
+      ['fontSize', '16'],
+      ['fontWeight', '400'],
+    ]);
     // Units have to survive: line height authored in rem, letter spacing in %.
     await user.clear(byKey('lineHeight'));
     await user.type(byKey('lineHeight'), '1.5rem');
@@ -456,6 +509,12 @@ describe('Tokens panel — composite value editors', () => {
     await user.keyboard('type.display');
     const fields = registryFields('typography');
     const field = await compositeFields('typography');
+    await fillFields(user, field, [
+      ['fontFamily', 'Inter'],
+      ['fontSize', '16'],
+      ['fontWeight', '400'],
+      ['letterSpacing', '0'],
+    ]);
     await user.clear(field('lineHeight'));
     await user.type(field('lineHeight'), '120%');
     await user.clear(field('paragraphSpacing'));

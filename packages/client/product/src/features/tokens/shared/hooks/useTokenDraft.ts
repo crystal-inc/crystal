@@ -2,7 +2,6 @@ import { useCallback, useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { CreateTokenFailure } from '@repo/workspace';
 import {
-  getDefaultTokenValue,
   validateTokenValue,
   validateName,
   type Token,
@@ -22,6 +21,10 @@ import {
 } from '@/features/editor/core/engine/currentLocalScene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { TokenLiveEditSession } from '@/features/editor/core/workspace/projections/TokenLiveEditProjection';
+import {
+  emptyTokenValue,
+  firstEmptyValueLabel,
+} from '../domain/emptyTokenValue';
 import { DEFAULT_CREATE_TOKEN_TYPE } from '../domain/tokenTypeGroups';
 import { useUsageCount } from './useUsageCount';
 
@@ -35,6 +38,15 @@ function computeValidationError(
   if (isEmpty) return null;
   const nameCheck = validateName(name);
   if (!nameCheck.ok) return nameCheck.reason;
+  // A Token opens with NO value (`emptyTokenValue`), so the "say what this is
+  // before it can be saved" the name already enforces has to cover the value
+  // too. Without it the form that starts empty would simply ship `''` where it
+  // used to ship `0` — an unresolvable source in the store instead of a wrong
+  // number, which is strictly worse. This runs BEFORE the structural check
+  // because an empty `source` is structurally fine: `validateTokenValue` asks
+  // whether the value has the right SHAPE, not whether anyone filled it in.
+  const emptySlot = firstEmptyValueLabel(type, value);
+  if (emptySlot !== null) return `${emptySlot} cannot be empty`;
   const tokenCheck = validateTokenValue(type, value);
   if (!tokenCheck.ok) return tokenCheck.reason;
   return null;
@@ -168,8 +180,10 @@ export function useTokenDraft(
   const targetSetId =
     isEditMode && editSetId !== null ? editSetId : (setId ?? '');
   const destinationLookup = useTokenAtPath(targetSetId, path);
+  // EDIT opens on the Token's real value; CREATE opens on nothing the author
+  // has not chosen (`emptyTokenValue`).
   const [value, setValue] = useState<TokenValue>(
-    existing?.value ?? getDefaultTokenValue(type),
+    existing?.value ?? emptyTokenValue(type),
   );
   const [description, setDescription] = useState(existing?.description ?? '');
   const [updateConsumers, setUpdateConsumers] = useState(true);
@@ -177,7 +191,7 @@ export function useTokenDraft(
   const liveEditRef = useRef<TokenLiveEditSession | null>(null);
   const draftRef = useRef({
     name: initialName,
-    value: existing?.value ?? getDefaultTokenValue(type),
+    value: existing?.value ?? emptyTokenValue(type),
     description: existing?.description ?? '',
     updateConsumers: true,
     dirty: new Set<'path' | 'name' | 'value' | 'description'>(),
@@ -372,7 +386,7 @@ export function useTokenDraft(
   return {
     type,
     name: resolutionError ? (editPath ?? '') : name,
-    value: resolutionError ? getDefaultTokenValue(type) : value,
+    value: resolutionError ? emptyTokenValue(type) : value,
     description: resolutionError ? '' : description,
     updateConsumers,
     isEditMode,

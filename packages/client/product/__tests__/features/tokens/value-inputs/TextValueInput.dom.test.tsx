@@ -86,7 +86,10 @@ describe('TextValueInput — sizing/dimension persistence', () => {
     expect(onChange.mock.calls.at(-1)?.[0]).toEqual({ type: 'sizing', source: '1rem' });
   });
 
-  it('clearing the field commits source="0" (numeric fallback)', async () => {
+  // A cleared field commits EMPTY. It used to fall back to '0' — a number
+  // nobody chose, indistinguishable from one somebody did. The form refuses to
+  // save an empty value, so the emptiness is a question, not a stored source.
+  it('clearing the field commits an empty source, not a 0 nobody typed', async () => {
     const onChange = vi.fn();
     const { user } = await renderWithDoc(
       <Harness initial={{ type: 'sizing', source: '5' }} onChangeSpy={onChange} />,
@@ -96,6 +99,6 @@ describe('TextValueInput — sizing/dimension persistence', () => {
     await user.clear(input);
     await user.keyboard('{Enter}');
 
-    expect(onChange.mock.calls.at(-1)?.[0]).toEqual({ type: 'sizing', source: '0' });
+    expect(onChange.mock.calls.at(-1)?.[0]).toEqual({ type: 'sizing', source: '' });
   });
 });
