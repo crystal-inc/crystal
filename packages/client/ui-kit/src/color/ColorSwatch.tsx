@@ -15,8 +15,8 @@ const COLOR_SWATCH_APPEARANCE_CLASS_NAME: Record<
   string
 > = {
   default:
-    'rounded-[5px] border border-border transition-shadow hover:border-border-hover',
-  flat: 'rounded-[6px] border-0',
+    'rounded-md border border-border transition-shadow hover:border-border-hover',
+  flat: 'rounded-md border-0',
 };
 
 interface ColorSwatchProps {

@@ -206,7 +206,7 @@ export function ImportFromWebButton({
                 }}
                 placeholder='stripe.com'
                 aria-label='Website URL'
-                className='h-10 w-full pl-9 pr-3 rounded-lg text-title bg-[var(--panel-input-bg)] text-[var(--foreground)] placeholder:text-[var(--foreground-muted)] border border-transparent outline-none focus:border-[var(--primary)] transition-colors disabled:opacity-50'
+                className='h-10 w-full pl-9 pr-3 rounded-md text-title bg-[var(--panel-input-bg)] text-[var(--foreground)] placeholder:text-[var(--foreground-muted)] border border-transparent outline-none focus:border-[var(--primary)] transition-colors disabled:opacity-50'
               />
             </div>
           )}

@@ -55,7 +55,7 @@ export function CreateProjectDialog({
             if (createMutation.isError) createMutation.reset();
           }}
           disabled={createMutation.isPending}
-          className='h-9 w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-title text-foreground outline-none transition-colors focus:border-primary disabled:opacity-50'
+          className='h-9 w-full rounded-md border border-transparent bg-[var(--panel-input-bg)] px-3 text-title text-foreground outline-none transition-colors focus:border-primary disabled:opacity-50'
         />
         {createMutation.isError ? (
           <p role='alert' className='text-section-label text-foreground-muted'>

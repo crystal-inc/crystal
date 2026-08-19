@@ -1,3 +1,4 @@
+import { RADIUS } from '@repo/ui-kit/theme/radius';
 import { describe, expect, it } from 'vitest';
 import {
   APP_SHELL_BAR_HEIGHT,
@@ -20,7 +21,7 @@ describe('AppShell metrics', () => {
   it('owns the product-global shell geometry', () => {
     expect(APP_SHELL_BAR_HEIGHT).toBe(42);
     expect(WORK_SURFACE_GUTTER).toBe(6);
-    expect(WORK_SURFACE_CORNER_RADIUS).toBe(10);
+    expect(WORK_SURFACE_CORNER_RADIUS).toBe(RADIUS.surface);
     expect(NAVIGATION_PANEL_DEFAULT_WIDTH).toBe(208);
     expect(CANVAS_SIDEBAR_DEFAULT_WIDTH).toBe(240);
     expect(HISTORY_PANEL_DEFAULT_WIDTH).toBe(240);
@@ -30,7 +31,7 @@ describe('AppShell metrics', () => {
       RIGHT_PANEL_OFFSET,
     );
     expect(RIGHT_TRACK_PANEL_OFFSET).toBeGreaterThanOrEqual(0);
-    expect(RIGHT_PANEL_MODULE_RADIUS).toBe(10);
+    expect(RIGHT_PANEL_MODULE_RADIUS).toBe(RADIUS.surface);
   });
 
   it('derives right-side vertical positions from the shared bar height', () => {

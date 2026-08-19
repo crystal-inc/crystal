@@ -28,7 +28,7 @@ export function ChannelSelector({
             type="button"
             disabled={disabled}
             onClick={onAll}
-            className="rounded bg-black/30 px-2 py-0.5 enabled:hover:bg-black/50 disabled:opacity-50"
+            className="rounded-md bg-black/30 px-2 py-0.5 enabled:hover:bg-black/50 disabled:opacity-50"
           >
             All
           </button>
@@ -36,7 +36,7 @@ export function ChannelSelector({
             type="button"
             disabled={disabled}
             onClick={onNone}
-            className="rounded bg-black/30 px-2 py-0.5 enabled:hover:bg-black/50 disabled:opacity-50"
+            className="rounded-md bg-black/30 px-2 py-0.5 enabled:hover:bg-black/50 disabled:opacity-50"
           >
             None
           </button>

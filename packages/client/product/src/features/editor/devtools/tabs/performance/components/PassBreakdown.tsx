@@ -3,7 +3,7 @@ import type { PassBreakdown, TsStageBreakdown } from '../profilerReducers';
 /** A horizontal stacked bar of the per-pass µs (DOM flex, fraction-widthed). */
 export function StackedBar({ breakdown }: { breakdown: PassBreakdown }) {
   return (
-    <div className="flex h-3 w-full overflow-hidden rounded bg-black/20">
+    <div className="flex h-3 w-full overflow-hidden rounded-sm bg-black/20">
       {breakdown.segments
         .filter((s) => s.fraction > 0)
         .map((s) => (
@@ -35,7 +35,7 @@ export function PassLegend({ breakdown }: { breakdown: PassBreakdown }) {
 /** The ts-engine per-stage stacked bar (fraction-widthed, ms). */
 export function TsStackedBar({ breakdown }: { breakdown: TsStageBreakdown }) {
   return (
-    <div className="flex h-3 w-full overflow-hidden rounded bg-black/20">
+    <div className="flex h-3 w-full overflow-hidden rounded-sm bg-black/20">
       {breakdown.segments
         .filter((s) => s.fraction > 0)
         .map((s) => (

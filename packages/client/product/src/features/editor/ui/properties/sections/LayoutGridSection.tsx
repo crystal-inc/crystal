@@ -85,7 +85,7 @@ export function LayoutGridSection({
               <div
                 ref={setFloating}
                 {...getFloatingProps()}
-                className='z-50 rounded shadow-lg py-1 min-w-[120px]'
+                className='z-50 rounded-xl shadow-lg py-1 min-w-[120px]'
                 style={{
                   ...floatingStyles,
                   background: 'var(--panel-bg)',

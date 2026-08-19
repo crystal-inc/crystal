@@ -40,7 +40,7 @@ export const BackgroundHistory = memo(function BackgroundHistory({
           <button
             type="button"
             onClick={onOpen}
-            className="rounded bg-black/30 px-2 py-0.5 hover:bg-black/50"
+            className="rounded-md bg-black/30 px-2 py-0.5 hover:bg-black/50"
           >
             Open history
           </button>
@@ -66,7 +66,7 @@ export const BackgroundHistory = memo(function BackgroundHistory({
           <button
             type="button"
             onClick={onRefresh}
-            className="rounded bg-black/30 px-2 py-0.5 hover:bg-black/50"
+            className="rounded-md bg-black/30 px-2 py-0.5 hover:bg-black/50"
           >
             Refresh history
           </button>
@@ -74,14 +74,14 @@ export const BackgroundHistory = memo(function BackgroundHistory({
             type="button"
             onClick={onCopy}
             disabled={!snapshot}
-            className="rounded bg-black/30 px-2 py-0.5 enabled:hover:bg-black/50 disabled:opacity-50"
+            className="rounded-md bg-black/30 px-2 py-0.5 enabled:hover:bg-black/50 disabled:opacity-50"
           >
             Copy history JSON
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="rounded bg-black/30 px-2 py-0.5 hover:bg-black/50"
+            className="rounded-md bg-black/30 px-2 py-0.5 hover:bg-black/50"
           >
             Close history
           </button>
@@ -104,7 +104,7 @@ export const BackgroundHistory = memo(function BackgroundHistory({
           ) : null}
           <ol
             aria-label="Background trace entries"
-            className="mt-2 max-h-48 space-y-1 overflow-y-auto overscroll-contain rounded bg-black/20 p-2"
+            className="mt-2 max-h-48 space-y-1 overflow-y-auto overscroll-contain rounded-md bg-black/20 p-2"
           >
             {snapshot.entries.length === 0 ? (
               <li className="text-foreground-muted">no matching entries</li>

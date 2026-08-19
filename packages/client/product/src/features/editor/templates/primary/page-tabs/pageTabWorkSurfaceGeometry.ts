@@ -1,12 +1,17 @@
 import type { WorkSurfaceTopExtension } from '@/shared/app-shell/components/work-surface-frame/contour';
+import { RADIUS } from '@repo/ui-kit/theme/radius';
 import {
   WORK_SURFACE_CORNER_RADIUS,
   WORK_SURFACE_GUTTER,
 } from '@/shared/app-shell/metrics';
 
 const CONNECTED_PAGE_TAB_HEIGHT = 36;
-const CONNECTED_PAGE_TAB_SHOULDER_RADIUS = 10;
-const CONNECTED_PAGE_TAB_TOP_RADIUS = 10;
+/* The tab's corners are the work surface's corners — it IS that surface,
+   reaching up into the bar — so both read the shared step rather than a number
+   of their own. `PageTab`'s CSS carries the same value; the two are pinned to
+   each other by `pageTabShoulderGeometry.test.ts`. */
+const CONNECTED_PAGE_TAB_SHOULDER_RADIUS = RADIUS.surface;
+const CONNECTED_PAGE_TAB_TOP_RADIUS = RADIUS.surface;
 
 export interface RectLike {
   left: number;

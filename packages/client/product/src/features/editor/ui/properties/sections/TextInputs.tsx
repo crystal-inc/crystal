@@ -140,7 +140,7 @@ function ToggleGroup<T extends string>({
             aria-pressed={isActive}
             value={isActive ? 'selected' : 'not-selected'}
             onClick={() => onChange(o.value)}
-            className={`h-7 min-w-7 px-1.5 flex items-center justify-center rounded text-caption cursor-pointer transition-colors ${
+            className={`h-7 min-w-7 px-1.5 flex items-center justify-center rounded-md text-caption cursor-pointer transition-colors ${
               isActive
                 ? 'bg-primary/10 text-primary'
                 : 'text-foreground-muted hover:text-foreground'

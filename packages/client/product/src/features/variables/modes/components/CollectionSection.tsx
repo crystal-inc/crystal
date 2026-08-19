@@ -47,20 +47,20 @@ export function CollectionSection({
           return (
             <div
               key={modeId}
-              className="flex items-center justify-between h-7 pl-5 pr-1 rounded hover:bg-[var(--surface-hover)] group"
+              className="flex items-center justify-between h-7 pl-5 pr-1 rounded-md hover:bg-[var(--surface-hover)] group"
             >
               <span className="text-label text-[var(--foreground)]">{mode.name}</span>
               <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                 <button
                   type="button"
-                  className="px-2 h-5 rounded text-caption text-[var(--foreground-muted)] hover:bg-[var(--panel-input-bg)] transition-colors"
+                  className="px-2 h-5 rounded-sm text-caption text-[var(--foreground-muted)] hover:bg-[var(--panel-input-bg)] transition-colors"
                   onClick={() => onEditMode(modeId)}
                 >
                   Edit
                 </button>
                 <button
                   type="button"
-                  className="p-0.5 rounded text-[var(--foreground-muted)] hover:text-red-400 transition-colors"
+                  className="p-0.5 rounded-sm text-[var(--foreground-muted)] hover:text-red-400 transition-colors"
                   onClick={() => onDeleteMode(modeId)}
                 >
                   <Trash2 size={12} />

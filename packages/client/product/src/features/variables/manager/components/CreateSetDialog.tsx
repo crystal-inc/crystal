@@ -78,9 +78,9 @@ export function CreateSetDialog({ open, onCancel, onCreate }: CreateSetDialogPro
             <span className="text-caption text-red-400/80">A set with this name already exists</span>
           ) : (
             <span className="text-caption text-[var(--foreground-muted)]">
-              Use <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">/</code> to group sets — e.g. <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">colors/light</code> and{' '}
-              <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">colors/dark</code> appear under a{' '}
-              <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">colors</code> folder.
+              Use <code className="px-1 rounded-sm bg-[var(--panel-input-bg)] text-[var(--foreground)]">/</code> to group sets — e.g. <code className="px-1 rounded-sm bg-[var(--panel-input-bg)] text-[var(--foreground)]">colors/light</code> and{' '}
+              <code className="px-1 rounded-sm bg-[var(--panel-input-bg)] text-[var(--foreground)]">colors/dark</code> appear under a{' '}
+              <code className="px-1 rounded-sm bg-[var(--panel-input-bg)] text-[var(--foreground)]">colors</code> folder.
             </span>
           )}
         </fieldset>

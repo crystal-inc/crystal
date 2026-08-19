@@ -37,7 +37,7 @@ export function ModeSwitcher() {
                   setActiveVariableMode(collectionId, v);
                 }
               }}
-              className="h-5 px-1 rounded text-caption bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+              className="h-5 px-1 rounded-sm text-caption bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
             >
               <option value="">None</option>
               {collectionModes.map((mode) => (

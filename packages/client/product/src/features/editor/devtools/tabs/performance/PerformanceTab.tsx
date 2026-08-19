@@ -68,7 +68,7 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
               style={{ width: '100%', height: SPARK_H }}
               onClick={onSparkClick}
               title="Click a bar to drill into that frame's paint breakdown"
-              className="cursor-pointer rounded bg-black/20"
+              className="cursor-pointer rounded-md bg-black/20"
             />
             <div className="mt-0.5 flex items-center justify-between text-foreground-muted">
               <span>
@@ -157,7 +157,7 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
                 <input
                   type="number"
                   aria-label="Spike threshold ms"
-                  className="w-12 rounded bg-black/20 px-1"
+                  className="w-12 rounded-sm bg-black/20 px-1"
                   value={thresholdMs}
                   step={1}
                   onChange={(e) => setThreshold(Number(e.target.value) || FRAME_BUDGET_MS)}
@@ -168,7 +168,7 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
                 {recording && <span className="text-red-400">● rec {recordCount}</span>}
                 <button
                   type="button"
-                  className="rounded bg-black/30 px-2 py-0.5 hover:bg-black/50"
+                  className="rounded-md bg-black/30 px-2 py-0.5 hover:bg-black/50"
                   onClick={recording ? stopRecording : startRecording}
                 >
                   {recording ? 'stop + export' : 'record'}

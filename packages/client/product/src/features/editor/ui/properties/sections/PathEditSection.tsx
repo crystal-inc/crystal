@@ -146,7 +146,7 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
                 const [si, vi] = e.target.value.split('-').map(Number);
                 setSelectedVertex({ si: si!, vi: vi! });
               }}
-              className='flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground'
+              className='flex-1 h-7 text-label rounded-md px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground'
               style={{ background: 'var(--panel-input-bg)' }}
             >
               {vertexOptions.map((opt) => (
@@ -190,7 +190,7 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
                       vertexType: e.target.value as VertexType,
                     })
                   }
-                  className='flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground'
+                  className='flex-1 h-7 text-label rounded-md px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground'
                   style={{ background: 'var(--panel-input-bg)' }}
                 >
                   {VERTEX_TYPES.map((vt) => (
@@ -206,7 +206,7 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
               <button
                 type='button'
                 onClick={() => toggleClosed(sel.si)}
-                className='h-7 text-label rounded px-3 transition-colors cursor-pointer hover:bg-surface-hover text-foreground-secondary'
+                className='h-7 text-label rounded-md px-3 transition-colors cursor-pointer hover:bg-surface-hover text-foreground-secondary'
                 style={{ background: 'var(--panel-input-bg)' }}
               >
                 {currentSubPath.closed ? 'Open path' : 'Close path'}
@@ -216,7 +216,7 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
             <button
               type='button'
               onClick={() => deleteVertex(sel.si, sel.vi)}
-              className='h-7 text-label rounded px-3 transition-colors cursor-pointer hover:bg-red-500/20 text-red-400'
+              className='h-7 text-label rounded-md px-3 transition-colors cursor-pointer hover:bg-red-500/20 text-red-400'
               style={{ background: 'var(--panel-input-bg)' }}
             >
               Delete vertex

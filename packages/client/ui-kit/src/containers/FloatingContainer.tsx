@@ -5,6 +5,7 @@ import {
   type ReactNode,
 } from 'react';
 import { cn } from '../utils/cn';
+import { RADIUS } from '../theme/radius';
 
 /**
  * Surface tone. `light` is the default chrome card; `inverted` is the dark
@@ -65,7 +66,7 @@ export function FloatingContainer({
   elementRef,
   tone = 'light',
   as: Element = 'div',
-  radius = 12,
+  radius = RADIUS.surface,
   elevated = true,
   className,
   style,

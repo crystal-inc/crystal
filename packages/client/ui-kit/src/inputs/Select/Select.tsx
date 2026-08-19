@@ -200,7 +200,7 @@ export function Select({
                     {...getItemProps({ onClick: () => choose(item.value) })}
                     style={{ paddingLeft: INDENT_BASE + item.depth * INDENT_STEP }}
                     className={cn(
-                      'flex h-7 w-full items-center gap-1.5 rounded-[5px] pr-2 text-left text-label outline-none transition-colors',
+                      'flex h-7 w-full items-center gap-1.5 rounded-md pr-2 text-left text-label outline-none transition-colors',
                       selected
                         ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
                         : active

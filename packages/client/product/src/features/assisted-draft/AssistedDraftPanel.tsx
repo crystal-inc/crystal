@@ -92,7 +92,7 @@ function BriefForm({
           {ASSISTED_DRAFT_COPY.briefLabel}
         </span>
         <textarea
-          className="h-24 w-full rounded-lg border border-border bg-[var(--panel-input-bg)] p-2 text-label text-foreground"
+          className="h-24 w-full rounded-md border border-border bg-[var(--panel-input-bg)] p-2 text-label text-foreground"
           onChange={(event) => setBrief(event.target.value)}
           value={brief}
         />

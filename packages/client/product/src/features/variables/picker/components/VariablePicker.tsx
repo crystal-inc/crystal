@@ -38,7 +38,7 @@ export function VariablePicker({
     <FloatingPortal>
       <div
         ref={setFloating}
-        className='w-[240px] rounded-lg overflow-hidden'
+        className='w-[240px] rounded-xl overflow-hidden'
         style={{
           ...floatingStyles,
           zIndex: VARIABLE_PICKER_Z_INDEX,

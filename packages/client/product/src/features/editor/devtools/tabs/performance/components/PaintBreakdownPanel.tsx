@@ -24,7 +24,7 @@ export function PaintBreakdownPanel({ frame, onClose }: { frame: ProfilerFrame; 
   return (
     <section
       aria-label="Paint breakdown"
-      className="mt-2 rounded border border-border bg-black/30 p-2 text-caption"
+      className="mt-2 rounded-xl border border-border bg-black/30 p-2 text-caption"
     >
       <div className="mb-1 flex items-center justify-between">
         <span className="font-semibold text-foreground">paint breakdown (selected frame)</span>

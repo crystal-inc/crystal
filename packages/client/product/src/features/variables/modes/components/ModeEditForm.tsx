@@ -111,7 +111,7 @@ export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNa
               key={node.setId}
               type="button"
               style={{ paddingLeft: INDENT_BASE + INDENT_STEP * node.level }}
-              className="flex items-center gap-2 h-6 pr-2 rounded text-label text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
+              className="flex items-center gap-2 h-6 pr-2 rounded-md text-label text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
               onClick={() => cycleStatus(node.setId)}
             >
               <span className="w-4 text-center">{STATUS_ICON[status]}</span>

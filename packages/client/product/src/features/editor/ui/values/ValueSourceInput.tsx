@@ -218,7 +218,7 @@ export function ValueSourceInput({
           <div
             ref={setFloating}
             style={{ ...floatingStyles, width: inputEl?.offsetWidth }}
-            className="z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded shadow-lg max-h-40 overflow-y-auto"
+            className="z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded-xl shadow-lg max-h-40 overflow-y-auto"
             {...getFloatingProps()}
           >
             {suggestions.map(({ path, setName }) => (

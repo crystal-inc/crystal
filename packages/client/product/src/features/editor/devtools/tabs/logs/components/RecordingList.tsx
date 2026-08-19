@@ -42,7 +42,7 @@ export function RecordingList({
           <button
             type="button"
             onClick={isRecording ? onStop : onStart}
-            className="rounded bg-black/30 px-3 py-0.5 hover:bg-black/50"
+            className="rounded-md bg-black/30 px-3 py-0.5 hover:bg-black/50"
           >
             {isRecording ? "Stop" : "Start"}
           </button>
@@ -56,7 +56,7 @@ export function RecordingList({
             type="button"
             disabled={recordings.length === 0}
             onClick={onClear}
-            className="rounded bg-black/30 px-2 py-0.5 enabled:hover:bg-black/50 disabled:opacity-50"
+            className="rounded-md bg-black/30 px-2 py-0.5 enabled:hover:bg-black/50 disabled:opacity-50"
           >
             Clear recordings
           </button>
@@ -69,7 +69,7 @@ export function RecordingList({
               <li
                 key={recording.id}
                 aria-label="Completed recording"
-                className="rounded bg-black/20 p-2"
+                className="rounded-md bg-black/20 p-2"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -97,7 +97,7 @@ export function RecordingList({
                       type="button"
                       aria-label="Copy recording JSON"
                       onClick={() => onCopy(recording)}
-                      className="rounded bg-black/30 px-2 py-0.5 hover:bg-black/50"
+                      className="rounded-md bg-black/30 px-2 py-0.5 hover:bg-black/50"
                     >
                       Copy JSON
                     </button>
@@ -105,7 +105,7 @@ export function RecordingList({
                       type="button"
                       aria-label="Delete recording"
                       onClick={() => onDelete(recording.id)}
-                      className="rounded bg-black/30 px-2 py-0.5 hover:bg-black/50"
+                      className="rounded-md bg-black/30 px-2 py-0.5 hover:bg-black/50"
                     >
                       Delete
                     </button>

@@ -29,7 +29,7 @@ export function TaskNameInput({
           bindings.onBlur();
           onFinish();
         }}
-        className='h-full w-full rounded-[10px] bg-app-control-hover px-2 text-section-label font-normal text-foreground outline-none'
+        className='h-full w-full rounded-lg bg-app-control-hover px-2 text-section-label font-normal text-foreground outline-none'
       />
     </div>
   );

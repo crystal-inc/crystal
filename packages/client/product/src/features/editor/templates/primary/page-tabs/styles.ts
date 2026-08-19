@@ -1,7 +1,12 @@
-export const PAGE_GROUP_GEOMETRY_CLASS_NAME = 'h-[32px] rounded-[12px]';
+export const PAGE_GROUP_GEOMETRY_CLASS_NAME = 'h-[32px] rounded-xl';
 
 export const PAGE_TAB_HEIGHT_CLASS_NAME = 'h-[28px]';
-export const PAGE_TAB_RADIUS_CLASS_NAME = 'rounded-[10px]';
+/* The whole strip carries the SURFACE radius, active or not. The connected tab
+   has no choice — it is the work surface reaching up into the bar and has to
+   match its corner — and a plain tab sitting beside it at a tighter one would
+   make the two read as different objects, which is the one thing a tab strip
+   must not do. */
+export const PAGE_TAB_RADIUS_CLASS_NAME = 'rounded-xl';
 /**
  * How wide a tab is — a BROWSER's answer rather than a label's. Every tab asks
  * for the same comfortable width and they all narrow together as the strip
@@ -35,7 +40,7 @@ export const PAGE_TAB_CAPSULE_SURFACE_CLASS_NAME =
  * where theirs already is.
  */
 export const PAGE_TAB_CONNECTED_CENTER_CLASS_NAME =
-  'page-tab-connected-surface h-[37px] self-end rounded-t-[10px] rounded-b-none pb-[6px] text-foreground';
+  'page-tab-connected-surface h-[37px] self-end rounded-t-xl rounded-b-none pb-[6px] text-foreground';
 
 export const PAGE_STRIP_FOCUS_RING_CLASS_NAME =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]';

@@ -1,3 +1,5 @@
+import { RADIUS } from '@repo/ui-kit/theme/radius';
+
 export const APP_SHELL_BAR_HEIGHT = 42;
 export const APP_SHELL_FOREGROUND_Z_INDEX = 50;
 export const TRAFFIC_LIGHT_RESERVE = 112;
@@ -40,8 +42,11 @@ export const WORK_SPACE_MAX_WIDTH = 900;
 export const SIDEBAR_OFFSET = 0;
 export const RIGHT_PANEL_OFFSET = 12;
 
-export const RIGHT_PANEL_MODULE_RADIUS = 10;
-export const WORK_SURFACE_CORNER_RADIUS = 10;
+/* Both are the shared surface step. They are named separately because they
+   answer to different owners — a right-panel module and the canvas frame — but
+   they are the SAME corner and must never be tuned apart. */
+export const RIGHT_PANEL_MODULE_RADIUS = RADIUS.surface;
+export const WORK_SURFACE_CORNER_RADIUS = RADIUS.surface;
 export const WORK_SURFACE_GUTTER = 6;
 export const RIGHT_TRACK_PANEL_OFFSET = Math.max(
   0,

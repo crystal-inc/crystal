@@ -64,7 +64,7 @@ export function ReferenceInput({
       <div className="flex items-center gap-1 flex-1">
         <button
           type="button"
-          className="flex-1 text-left px-1.5 py-0.5 text-caption font-mono bg-[var(--color-accent)]/10 text-[var(--color-accent)] rounded truncate"
+          className="flex-1 text-left px-1.5 py-0.5 text-caption font-mono bg-[var(--color-accent)]/10 text-[var(--color-accent)] rounded-md truncate"
           onClick={() => {
             setEditing(true);
             setQuery(referencePath);
@@ -107,14 +107,14 @@ export function ReferenceInput({
           }}
           onBlur={() => setEditing(false)}
           placeholder="variable.path"
-          className="w-full px-1.5 py-0.5 text-caption font-mono bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded border border-[var(--color-accent)] outline-none"
+          className="w-full px-1.5 py-0.5 text-caption font-mono bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded-md border border-[var(--color-accent)] outline-none"
         />
         {dropdownOpen && (
           <FloatingPortal>
             <div
               ref={setFloating}
               style={{ ...floatingStyles, width: inputEl?.offsetWidth }}
-              className="z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded shadow-lg max-h-32 overflow-y-auto"
+              className="z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded-xl shadow-lg max-h-32 overflow-y-auto"
               {...getFloatingProps()}
             >
               {suggestions.map(({ path, setName }) => (

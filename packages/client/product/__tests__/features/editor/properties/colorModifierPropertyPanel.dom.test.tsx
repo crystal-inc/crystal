@@ -1,3 +1,4 @@
+import { RADIUS } from '@repo/ui-kit/theme/radius';
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 /**
  * Integration test — structured color modifiers in the property-panel COLOR
@@ -278,7 +279,7 @@ describe('Fill row opacity integration', () => {
 
     const picker = screen.getByRole('dialog', { name: 'Color picker' });
     expect(picker.style.width).toBe('264px');
-    expect(picker.style.borderRadius).toBe('10px');
+    expect(picker.style.borderRadius).toBe(`${RADIUS.surface}px`);
     expect(readFillPaint(s).color.a).toBe(0.5);
     expect(readFillOpacity(s)).toBe(0.8);
 

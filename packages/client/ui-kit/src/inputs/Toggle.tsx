@@ -28,7 +28,7 @@ export function Toggle({
   return (
     <label
       className={cn(
-        'relative inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
+        'relative inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border transition-colors',
         disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer',
         checked
           ? 'border-primary bg-primary text-primary-foreground'

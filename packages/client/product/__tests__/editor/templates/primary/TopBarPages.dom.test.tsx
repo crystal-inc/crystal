@@ -55,7 +55,7 @@ describe('page tab visual states', () => {
     // padding is what keeps its label on the same line as every other tab's.
     expect(active.classList.contains('h-[37px]')).toBe(true);
     expect(active.classList.contains('self-end')).toBe(true);
-    expect(active.classList.contains('rounded-t-[10px]')).toBe(true);
+    expect(active.classList.contains('rounded-t-xl')).toBe(true);
     expect(active.classList.contains('rounded-b-none')).toBe(true);
     expect(active.classList.contains('pb-[6px]')).toBe(true);
     expect(active.classList.contains('page-tab-connected-surface')).toBe(true);
@@ -97,7 +97,7 @@ describe('page tab visual states', () => {
     );
     expect(inactive.classList.contains('text-foreground-secondary')).toBe(true);
     expect(inactive.classList.contains('h-[28px]')).toBe(true);
-    expect(inactive.classList.contains('rounded-[10px]')).toBe(true);
+    expect(inactive.classList.contains('rounded-xl')).toBe(true);
     expect(
       inactive.classList.contains(
         'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)]',
@@ -136,7 +136,7 @@ describe('page tab visual states', () => {
 
     expect(active.getAttribute('aria-selected')).toBe('true');
     expect(active.classList.contains('h-[28px]')).toBe(true);
-    expect(active.classList.contains('rounded-[10px]')).toBe(true);
+    expect(active.classList.contains('rounded-xl')).toBe(true);
     expect(active.classList.contains('border')).toBe(true);
     expect(
       active.classList.contains('border-[var(--page-tab-active-edge)]'),
@@ -159,7 +159,7 @@ describe('page tab visual states', () => {
 
     expect(center?.classList.contains('h-[37px]')).toBe(true);
     expect(center?.classList.contains('self-end')).toBe(true);
-    expect(center?.classList.contains('rounded-t-[10px]')).toBe(true);
+    expect(center?.classList.contains('rounded-t-xl')).toBe(true);
     expect(center?.classList.contains('rounded-b-none')).toBe(true);
     expect(center?.classList.contains('page-tab-connected-surface')).toBe(true);
     expect(center?.classList.contains('border')).toBe(false);
@@ -183,7 +183,7 @@ describe('page groups in the top bar', () => {
 
     expect(grouped.getAttribute('aria-selected')).toBe('true');
     expect(grouped.classList.contains('h-[28px]')).toBe(true);
-    expect(grouped.classList.contains('rounded-[10px]')).toBe(true);
+    expect(grouped.classList.contains('rounded-xl')).toBe(true);
     expect(
       grouped.parentElement?.querySelector('[data-page-tab-shoulder]'),
     ).toBeNull();
@@ -202,7 +202,7 @@ describe('page groups in the top bar', () => {
     const groupLabel = screen.getByRole('button', { name: 'Collapse Design' });
 
     expect(group.classList.contains('h-[32px]')).toBe(true);
-    expect(group.classList.contains('rounded-[12px]')).toBe(true);
+    expect(group.classList.contains('rounded-xl')).toBe(true);
     expect(group.classList.contains('p-0.5')).toBe(true);
     expect(group.classList.contains('bg-[var(--page-group-bg)]')).toBe(true);
     expect(group.style.backgroundColor).toBe('');
@@ -217,7 +217,7 @@ describe('page groups in the top bar', () => {
     const addPageIcon = addPage.querySelector('svg');
 
     expect(addPage.classList.contains('size-7')).toBe(true);
-    expect(addPage.classList.contains('rounded-[9px]')).toBe(true);
+    expect(addPage.classList.contains('rounded-lg')).toBe(true);
     expect(addPageIcon?.getAttribute('width')).toBe('14');
     expect(addPageIcon?.getAttribute('height')).toBe('14');
 
@@ -267,7 +267,7 @@ describe('page groups in the top bar', () => {
     const chip = await screen.findByRole('button', { name: 'Design · Home' });
 
     expect(chip.classList.contains('h-[32px]')).toBe(true);
-    expect(chip.classList.contains('rounded-[12px]')).toBe(true);
+    expect(chip.classList.contains('rounded-xl')).toBe(true);
     expect(chip.classList.contains('py-0.5')).toBe(true);
     expect(chip.classList.contains('active:scale-95')).toBe(false);
     expect(chip.classList.contains('bg-[var(--app-toolbar-active-bg)]')).toBe(

@@ -55,7 +55,7 @@ export function FramePresetRow({
           type='button'
           onClick={onRemove}
           aria-label={`Remove ${preset.name}`}
-          className='ml-1.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-app-label-muted opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:text-foreground'
+          className='ml-1.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-app-label-muted opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:text-foreground'
         >
           <X size={10} />
         </button>

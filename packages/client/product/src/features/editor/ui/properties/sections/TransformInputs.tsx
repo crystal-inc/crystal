@@ -88,7 +88,7 @@ function SizingToggle({
       title={`${axis === 'W' ? 'Width' : 'Height'} sizing: ${
         mode === 'hug' ? 'Hug contents' : 'Fixed'
       } — click to toggle`}
-      className='flex items-center justify-center w-4 h-4 rounded text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer'
+      className='flex items-center justify-center w-4 h-4 rounded-sm text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer'
     >
       {mode === 'hug' ? <HugIcon /> : <FixedIcon />}
     </button>
