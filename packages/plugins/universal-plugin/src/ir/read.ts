@@ -68,7 +68,16 @@ export type DropReason =
   | 'UnsupportedNodeKind'
   /** Its container had none, so there is nothing to hold it. */
   | 'UnsupportedAncestor'
-  /** The kind maps, but one of the node's own values has no neutral reading. */
+  /**
+   * The node itself could not be read.
+   *
+   * NOT one value with no neutral reading — that is {@link UnreadableProperty},
+   * which leaves the node in `nodes` with the value absent and named. This is
+   * the read of the NODE failing: a host getter that threw something other than
+   * a typed capability refusal, so nothing here can say which part of the answer
+   * is trustworthy. A node read half-way is not a node, and carrying it would
+   * describe a document that does not exist.
+   */
   | 'UnreadableProperty';
 
 /**
@@ -80,10 +89,14 @@ export type DropReason =
  * the node is named by its HOST type and carried beside the readable ones, and
  * whoever consumes the snapshot decides what to say about it.
  *
- * A node whose kind maps but whose PAINT (or stroke, or effect) has no neutral
- * reading is dropped whole rather than carried without it. Carrying it stripped
- * would tell the caller "this node has no fill", which is a different and false
- * statement — and exactly the silent loss this shape exists to prevent.
+ * A node whose kind maps but whose PAINT (or stroke, or effect, or blend mode)
+ * has no neutral reading is NOT here: it is in `nodes`, with that one value
+ * absent and named in {@link PageNodeSnapshot.unreadable}. The silent loss this
+ * shape exists to prevent is a stripped value nobody is told about, and naming
+ * it prevents that at the cost of one property rather than the whole element —
+ * which matters because a refused value is ordinary. `PASS_THROUGH` is figma's
+ * default blend mode on every frame and group, so dropping the node for it took
+ * every container in every real document, and everything inside it, away.
  */
 export interface DroppedNode {
   readonly id: NodeId;
@@ -96,6 +109,23 @@ export interface DroppedNode {
 }
 
 /**
+ * One value of a node the neutral model has no reading for.
+ *
+ * The node still crosses — a frame without its blend mode is still that frame —
+ * so the loss is stated per PROPERTY rather than taken out on the element. It is
+ * what makes an absent style field unambiguous: absent with no entry here means
+ * "this node does not have that property", absent WITH one means "it has one and
+ * we could not read it". Without the second, a stripped value would say the
+ * first, which is false and silent at the same time.
+ */
+export interface UnreadableProperty {
+  /** The field of {@link PageNodeSnapshot} that is therefore absent. */
+  readonly property: string;
+  /** What refused, in the host's own words. */
+  readonly detail: string;
+}
+
+/**
  * One node in a page read: where it sits, and everything about it the neutral
  * model can carry.
  *
@@ -103,7 +133,8 @@ export interface DroppedNode {
  * adds the two facts a page read is FOR — the parent and the position among
  * siblings — and it makes the style fields OPTIONAL, because a group has no
  * fills and a rectangle has no characters. Absent means "this node does not have
- * that property"; it never means "empty".
+ * that property", UNLESS {@link unreadable} names it, in which case it means the
+ * host has one with no neutral reading.
  *
  * It claims no capability the registry does not already carry: every field comes
  * off reads the host already performs for `hydrate` and for the neutral
@@ -159,6 +190,14 @@ export interface PageNodeSnapshot extends NodeSnapshot {
    * PROPERTY NAME, for the same reason as {@link variantProperties}.
    */
   readonly componentProperties?: Record<string, ComponentPropertyValue>;
+  /**
+   * The values of this node the read refused, each with the reason.
+   *
+   * ABSENT when nothing was refused, rather than an empty array, so the common
+   * node carries no extra shape at all. Every entry names a field above that is
+   * therefore absent — see {@link UnreadableProperty}.
+   */
+  readonly unreadable?: readonly UnreadableProperty[];
 }
 
 /**
