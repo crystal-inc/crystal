@@ -312,6 +312,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     pairing.documentChangedAt = now();
     // Through the same queue as an inbound frame, so a change we are still
     // applying cannot be reconciled against the state it is about to leave.
+    //
+    // A failure here has nowhere to be reported — nobody asked for this pass —
+    // but it is not lost either: the baseline only advances on success, so the
+    // next change or the client's next report derives the same operations again.
     void serialize(sessionToken, async () => {
       await syncPairing(pairing, pairing.clientState);
     }).catch(() => undefined);

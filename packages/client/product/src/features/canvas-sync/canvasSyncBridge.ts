@@ -72,7 +72,13 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
           }));
         }),
         options.bridge.onFrame(({ connectionId, frame }) => {
-          void relay(connectionId, frame);
+          // A frame that cannot be handled is written down rather than
+          // disappearing. It is not retried here: the session's baseline only
+          // advances on success, so the client's next report derives the same
+          // work again.
+          void relay(connectionId, frame).catch((cause: unknown) => {
+            devTrace('canvas-sync.frame-failed', () => ({ connectionId, cause: String(cause) }));
+          });
         }),
         options.bridge.onClose(({ connectionId }) => {
           session.close(connectionId);
