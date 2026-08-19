@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import { GripVertical } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
+import { menuItemClassName } from '@/shared/app-shell';
 import { InlineRenameInput } from './InlineRenameInput';
+import { setRowIndent } from './tokenRowIndent';
 import type { TokenSetStatus } from '@repo/engine/tokens';
 
 interface SetRowProps {
@@ -163,15 +165,15 @@ export function SetRow({
   }
 
   const dimmed = status === 'disabled';
-  const paddingClass = level > 0 ? 'pr-3 py-1.5' : 'px-3 py-1.5';
-  const leftPadStyle = level > 0 ? { paddingLeft: 12 + 5 * level } : undefined;
   const nameButton = (
     <button
       type="button"
-      style={leftPadStyle}
-      className={`flex items-center gap-2 flex-1 min-w-0 ${paddingClass} text-label text-left ${
-        selected ? 'text-[var(--foreground)]' : 'text-[var(--foreground-muted)]'
-      }`}
+      aria-pressed={selected}
+      style={{ paddingLeft: setRowIndent(level) }}
+      className={menuItemClassName(
+        'interactive',
+        'min-w-0 flex-1 cursor-pointer text-left',
+      )}
       onClick={onClick}
     >
       {draggable && (

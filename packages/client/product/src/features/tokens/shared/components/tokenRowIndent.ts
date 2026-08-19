@@ -27,3 +27,12 @@ export function folderIndent(level: number): number {
 export function tokenBandIndent(level: number): number {
   return TEXT_ORIGIN + INDENT_STEP * Math.max(0, level - 1);
 }
+
+/**
+ * A Token Set's row. Sets carry no leading glyph — the type rows do — so they
+ * start from the menu item's own `px-2` rather than past an icon, one step in
+ * from the section that heads them and one more per level of the slash tree.
+ */
+export function setRowIndent(level: number): number {
+  return 8 + INDENT_STEP * (level + 1);
+}

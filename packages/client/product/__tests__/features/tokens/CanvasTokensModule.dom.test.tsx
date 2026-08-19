@@ -18,14 +18,17 @@ function seedThreeStatuses(doc: WorkspaceDoc): void {
   addTestSet(doc.tokenStore, { id: 'off', name: 'Off', tokens: {} });
 
   setTestToken(doc.tokenStore, 'on', 'brand.primary', {
+    name: 'brand.primary',
     type: 'color',
     value: { type: 'color', source: '#ff0000ff' },
   });
   setTestToken(doc.tokenStore, 'ref', 'internal.scale', {
+    name: 'internal.scale',
     type: 'number',
     value: { type: 'number', source: '4' },
   });
   setTestToken(doc.tokenStore, 'off', 'legacy.gap', {
+    name: 'legacy.gap',
     type: 'spacing',
     value: { type: 'spacing', source: '8' },
   });
