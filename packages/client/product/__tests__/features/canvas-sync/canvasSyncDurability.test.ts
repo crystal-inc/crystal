@@ -1,0 +1,287 @@
+/**
+ * What a designer needs before they will trust sync twice: a synchronization
+ * record undo cannot reach, a pairing that survives closing Crystal, and a pause
+ * that genuinely stops both directions.
+ *
+ * Everything here runs against a real `WorkspaceDoc`, a real
+ * `WorkspaceActionRunner`, the real session and the real reconciler. Only the
+ * socket and the far-side document are faked, and the far side uses the shipped
+ * filter — so a test that ends quiet is evidence about the shipped code.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+import type { BaseNode } from '@repo/engine';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { canvasSyncRecordsFor, type WorkspaceDoc } from '@repo/workspace';
+import { parseStoredPairing, type StoredPairing } from '@repo/canvas-sync/record';
+import { createCanvasSyncBridge, type CanvasSyncBridge } from '@/features/canvas-sync/canvasSyncBridge';
+import { createWorkspaceDocumentPort } from '@/features/canvas-sync/workspaceDocumentPort';
+import { fakeLocalBridge, type FakeLocalBridge } from './_fakeLocalBridge';
+import { fakeCanvasClient, type ClientNode, type FakeCanvasClient } from './_fakeCanvasClient';
+
+/** The two rectangles both sides start from. */
+const PAGE: Record<string, Partial<ClientNode>> = {
+  'fig-1': { kind: 'rect', index: 0, properties: { name: 'Hero', x: 0, y: 0 } },
+  'fig-2': { kind: 'rect', index: 1, properties: { name: 'Badge', x: 300, y: 300 } },
+};
+
+interface Harness {
+  readonly doc: WorkspaceDoc;
+  readonly bridge: FakeLocalBridge;
+  readonly sync: CanvasSyncBridge;
+  readonly client: FakeCanvasClient;
+  readonly pageId: string;
+}
+
+describe('canvas sync — a pairing a designer can trust twice', () => {
+  let harness: Harness;
+  let open: WorkspaceDoc[];
+
+  /** Everything above the socket, wired to one document. */
+  const wire = (doc: WorkspaceDoc): Omit<Harness, 'client'> => {
+    const pageId = doc.getPages()[0]!.id;
+    const bridge = fakeLocalBridge();
+    const sync = createCanvasSyncBridge({
+      bridge: bridge.host,
+      document: createWorkspaceDocumentPort({ doc, currentPageId: () => pageId }),
+      records: canvasSyncRecordsFor(doc),
+      host: { name: 'Crystal', version: 'test' },
+    });
+    return { doc, bridge, sync, pageId };
+  };
+
+  const client = (bridge: FakeLocalBridge, connectionId: string): FakeCanvasClient =>
+    fakeCanvasClient({
+      bridge,
+      connectionId,
+      pageKey: 'client-page-1',
+      pageName: 'Cover',
+      nodes: PAGE,
+    });
+
+  beforeEach(async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `canvas-sync-durable-${Math.random().toString(36).slice(2)}`,
+    });
+    open = [doc];
+    const wired = wire(doc);
+    await wired.sync.start();
+    harness = { ...wired, client: client(wired.bridge, 'c1') };
+    // The client's page is authoritative, so every correspondence is one this
+    // pairing built rather than one it inferred.
+    await harness.client.pair('client');
+    await harness.bridge.settle();
+  });
+
+  afterEach(async () => {
+    await harness.sync.stop();
+    for (const doc of open) await doc.destroy();
+  });
+
+  const graph = (doc = harness.doc, pageId = harness.pageId) => doc.getPage(pageId)!.sceneGraph;
+  const built = (name: string, doc = harness.doc, pageId = harness.pageId): BaseNode =>
+    [...graph(doc, pageId).getAllNodes().values()].find((node) => node.name === name)!;
+
+  /** A person moving something on the Crystal canvas, as one labeled action. */
+  const moveInCrystal = async (name: string, x: number, y: number): Promise<void> => {
+    const id = built(name).id;
+    await harness.doc.atomic('Move', () => {
+      graph().updateComponent(id, 'transform', { x, y });
+    });
+    await harness.bridge.settle();
+  };
+
+  const record = (doc = harness.doc): StoredPairing => {
+    const [value] = [...canvasSyncRecordsFor(doc).read().values()];
+    const parsed = parseStoredPairing(value);
+    if (parsed === null) throw new Error('the document holds no readable pairing record');
+    return parsed;
+  };
+
+  const pairingId = (): string => harness.sync.pairings()[0]!.pairingId;
+
+  describe('a synchronization record undo cannot reach', () => {
+    it('survives undoing the very design change it describes', async () => {
+      const hero = built('Hero').id;
+      expect(record().nodes[hero]?.isSynchronized).toEqual({ figma: true });
+
+      // The client goes away, so a move made now cannot land — and the record
+      // says exactly that. This is what makes the assertion after the undo
+      // mean something: the value it must NOT be rolled back to is different.
+      harness.bridge.disconnect('c1');
+      await moveInCrystal('Hero', 420, 260);
+      expect(record().nodes[hero]?.isSynchronized).toEqual({ figma: false });
+      const outstanding = record();
+
+      harness.doc.undo.undo();
+
+      // Read with nothing awaited in between: this is the state the undo itself
+      // left behind, before any reconcile could rewrite it.
+      expect(built('Hero').components.transform).toMatchObject({ x: 0, y: 0 });
+      expect(record()).toEqual(outstanding);
+      expect(record().nodes[hero]?.isSynchronized).toEqual({ figma: false });
+    });
+
+    it('spends no undo entry of its own, so Cmd-Z stays the designer’s', async () => {
+      const depth = harness.doc.undo.manager.undoStack.length;
+
+      await moveInCrystal('Hero', 12, 12);
+      await moveInCrystal('Hero', 24, 24);
+
+      // Two moves, two entries. The record was rewritten several times in
+      // between and contributed none.
+      expect(harness.doc.undo.manager.undoStack.length).toBe(depth + 2);
+    });
+
+    it('is re-derived from state after an undo, rather than replayed from it', async () => {
+      await moveInCrystal('Hero', 420, 260);
+      expect(harness.client.position('fig-1').x).toBeCloseTo(420, 3);
+
+      harness.doc.undo.undo();
+      await harness.bridge.settle();
+
+      // The undo is an ordinary change to the page, so the two sides converge on
+      // where the page IS. Nothing was replayed: the record never held an
+      // operation to replay.
+      expect(harness.client.position('fig-1').x).toBeCloseTo(0, 3);
+      expect(record().nodes[built('Hero').id]?.isSynchronized).toEqual({ figma: true });
+    });
+  });
+
+  describe('a pairing that survives closing Crystal', () => {
+    /** Tear the document down and open a fresh one from its persisted state. */
+    const reopen = async (): Promise<Harness> => {
+      const update = Y.encodeStateAsUpdate(harness.doc.ydoc);
+      await harness.sync.stop();
+      await harness.doc.destroy();
+      open = [];
+
+      const reopened = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: `canvas-sync-durable-${Math.random().toString(36).slice(2)}` },
+        update,
+      );
+      open = [reopened];
+      const wired = wire(reopened);
+      await wired.sync.start();
+      const next: Harness = { ...wired, client: client(wired.bridge, 'c2') };
+      harness = next;
+      return next;
+    };
+
+    it('comes back paired before the other tool has even connected', async () => {
+      const before = harness.sync.pairings()[0];
+      const after = (await reopen()).sync.pairings()[0];
+
+      expect(after).toMatchObject({
+        pairingId: before!.pairingId,
+        pageKey: 'client-page-1',
+        pageName: 'Cover',
+        target: 'figma',
+        connected: false,
+        // The credential deliberately did NOT survive: a workspace document
+        // synchronizes to everyone who can open it.
+        sessionToken: null,
+      });
+      expect(after!.mappedNodes).toBe(before!.mappedNodes);
+    });
+
+    it('reconciles on reconnect without duplicating or dropping a single element', async () => {
+      const namesBefore = [...graph().getAllNodes().values()].map((node) => node.name).sort();
+
+      const next = await reopen();
+      await next.client.pair('client');
+      await next.bridge.settle();
+
+      expect([...graph().getAllNodes().values()].map((node) => node.name).sort()).toEqual(namesBefore);
+      expect(next.sync.pairings()[0]?.connected).toBe(true);
+      expect(next.sync.pairings()[0]?.unsynchronizedNodes).toBe(0);
+    });
+
+    it('carries an edit made while the other tool was away across the restart', async () => {
+      // Crystal is edited with nothing connected, so the change is outstanding
+      // when the application closes.
+      harness.bridge.disconnect('c1');
+      await moveInCrystal('Hero', 420, 260);
+      expect(harness.sync.pairings()[0]?.unsynchronizedNodes).toBe(1);
+
+      const next = await reopen();
+      await next.client.pair('client');
+      await next.bridge.settle();
+
+      // The client comes back holding the page as it was before that edit. The
+      // record is what says who moved: Crystal's edit crosses rather than being
+      // read as the client having moved it back.
+      expect(next.client.position('fig-1').x).toBeCloseTo(420, 3);
+      expect(next.client.position('fig-1').y).toBeCloseTo(260, 3);
+      expect(built('Hero').components.transform).toMatchObject({ x: 420, y: 260 });
+    });
+
+    it('carries an edit the other tool made while Crystal was closed', async () => {
+      const next = await reopen();
+      next.client.change('fig-2', { x: 700, y: 700 });
+      await next.client.pair('client');
+      await next.bridge.settle();
+
+      // Recorded as agreed when Crystal closed, so the difference can only be
+      // the client's — and it lands.
+      expect(built('Badge').components.transform).toMatchObject({ x: 700, y: 700 });
+    });
+  });
+
+  describe('a pause that genuinely stops both directions', () => {
+    it('sends nothing to the other tool while it holds', async () => {
+      harness.sync.pause(pairingId());
+
+      await moveInCrystal('Hero', 420, 260);
+
+      expect(harness.client.position('fig-1')).toMatchObject({ x: 0, y: 0 });
+    });
+
+    it('applies nothing to the document while it holds', async () => {
+      harness.sync.pause(pairingId());
+
+      await harness.client.drag('fig-2', 700, 700);
+      await harness.bridge.settle();
+
+      expect(built('Badge').components.transform).toMatchObject({ x: 300, y: 300 });
+    });
+
+    it('resumes by reconciling both pages as they are, in one action each way', async () => {
+      const depth = harness.doc.undo.manager.undoStack.length;
+      harness.sync.pause(pairingId());
+
+      // Both sides move, on different nodes, several times each.
+      await moveInCrystal('Hero', 100, 100);
+      await moveInCrystal('Hero', 200, 200);
+      await moveInCrystal('Hero', 420, 260);
+      await harness.client.drag('fig-2', 500, 500);
+      await harness.client.drag('fig-2', 700, 700);
+      await harness.bridge.settle();
+
+      await harness.sync.resume(pairingId());
+      await harness.bridge.settle();
+
+      // Each side ends where the other's hand left it — and the document grew
+      // exactly ONE entry for the whole resume, not one per edit missed. A queue
+      // drained after a pause would have produced a step per operation.
+      expect(harness.client.position('fig-1').x).toBeCloseTo(420, 3);
+      expect(harness.client.position('fig-1').y).toBeCloseTo(260, 3);
+      expect(built('Badge').components.transform).toMatchObject({ x: 700, y: 700 });
+      expect(harness.doc.undo.manager.undoStack.length).toBe(depth + 3 + 1);
+      expect(harness.sync.pairings()[0]?.paused).toBe(false);
+      expect(harness.sync.pairings()[0]?.unsynchronizedNodes).toBe(0);
+    });
+
+    it('unpairs by forgetting the correspondence and the record together', async () => {
+      harness.sync.unpair(pairingId());
+
+      expect(harness.sync.pairings()).toEqual([]);
+      expect(canvasSyncRecordsFor(harness.doc).read().size).toBe(0);
+
+      // The two pages diverge from here: a move in Crystal reaches nobody.
+      await moveInCrystal('Hero', 420, 260);
+      expect(harness.client.position('fig-1')).toMatchObject({ x: 0, y: 0 });
+    });
+  });
+});
