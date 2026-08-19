@@ -166,6 +166,7 @@ export function TokensView() {
           editTokenId={actions.editingTokenId}
           editPath={actions.editingPath}
           defaultType={actions.creatingType}
+          namePrefix={actions.creatingPrefix}
           onClose={actions.handleCloseEdit}
           onCreatedInSet={setSelectedSetId}
           anchor={actions.anchor ?? undefined}

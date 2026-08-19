@@ -20,9 +20,12 @@ type UserEvent = ReturnType<typeof userEvent.setup>;
 
 const SET_ID = 'create-set';
 
-function openCreateModal(defaultType: TokenType | null = null) {
+function openCreateModal(
+  defaultType: TokenType | null = null,
+  namePrefix: string | null = null,
+) {
   return renderWithDoc(
-    <EditTokenModal setId={SET_ID} editSetId={null} editTokenId={null} editPath={null} defaultType={defaultType} onClose={() => {}} />,
+    <EditTokenModal setId={SET_ID} editSetId={null} editTokenId={null} editPath={null} defaultType={defaultType} namePrefix={namePrefix} onClose={() => {}} />,
     {
       setup: (doc) => {
         doc.tokenStore.addSet({ id: SET_ID, name: 'Tokens', tokens: {} });
@@ -113,5 +116,24 @@ describe('EditTokenModal — create-flow type picker', () => {
     const created = getTestToken(doc.tokenStore, SET_ID, 'brand');
     expect(created).toBeDefined();
     expect(Object.hasOwn(created as object, 'scopes')).toBe(false);
+  });
+
+  it('creates INTO the group whose plus was pressed, from an empty field', async () => {
+    const { user, doc } = await openCreateModal('color', 'brand.surface');
+
+    // The field asks for the leaf only — the group is what pressing that `+`
+    // already said, and it is shown rather than typed.
+    const nameInput = screen.getByLabelText('Name') as HTMLInputElement;
+    expect(nameInput.value).toBe('');
+    expect(screen.getByText('brand.surface.')).toBeTruthy();
+
+    await typeName(user, 'raised');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Stored at the joined path: a Token's path IS its identity, and no field
+    // on the record holds a folder.
+    expect(
+      getTestToken(doc.tokenStore, SET_ID, 'brand.surface.raised')?.type,
+    ).toBe('color');
   });
 });

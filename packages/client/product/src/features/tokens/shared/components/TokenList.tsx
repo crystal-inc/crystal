@@ -41,7 +41,12 @@ interface TokenListProps {
     path: string,
     anchor?: TriggerAnchor,
   ) => void;
-  onCreateToken?: (type: TokenType, anchor?: TriggerAnchor) => void;
+  /** `prefix` names the group the Token joins, when a folder's `+` opened it. */
+  onCreateToken?: (
+    type: TokenType,
+    anchor?: TriggerAnchor,
+    prefix?: string,
+  ) => void;
   onDeleteToken?: (path: string) => void;
   /** Copy one Token beside itself, through the canonical duplicate command. */
   onDuplicateToken?: (path: string) => void;
@@ -250,6 +255,7 @@ export function TokenList({
               onEditToken={onEditToken}
               onDeleteToken={onDeleteToken}
               onDuplicateToken={onDuplicateToken}
+              onCreateToken={onCreateToken}
               moveToSet={moveToSet}
               onRenameGroup={onRenameGroup}
               onDuplicateGroup={onDuplicateGroup}
@@ -349,9 +355,12 @@ export function TokenList({
 
 interface TreeRowsProps {
   setId: string;
-  /** Group key — a concrete registry `TokenType`; used only to
-   *  namespace folder-collapse state, so a plain string is sufficient. */
-  type: string;
+  /**
+   * The group's concrete registry type. It namespaces folder-collapse state,
+   * and it is the type a Token created from a folder's `+` is created AS — so
+   * it has to be the real thing, not a key that happens to read like one.
+   */
+  type: TokenType;
   nodes: TokensTreeNode[];
   /**
    * The full `setId`-scoped tokens map. Used to validate folder rename
@@ -372,6 +381,11 @@ interface TreeRowsProps {
   onDeleteToken?: (path: string) => void;
   /** Copy one Token beside itself, through the canonical duplicate command. */
   onDuplicateToken?: (path: string) => void;
+  onCreateToken?: (
+    type: TokenType,
+    anchor?: TriggerAnchor,
+    prefix?: string,
+  ) => void;
   moveToSet?: MoveToSetAction | undefined;
   onRenameGroup?: (oldPath: string, newPath: string) => Promise<boolean>;
   onDuplicateGroup?: (prefix: string) => void;
@@ -389,6 +403,7 @@ function TreeRows({
   onEditToken,
   onDeleteToken,
   onDuplicateToken,
+  onCreateToken,
   moveToSet,
   onRenameGroup,
   onDuplicateGroup,
@@ -478,6 +493,7 @@ function TreeRows({
               onDuplicate={() => onDuplicateGroup?.(node.path)}
               onDelete={() => onDeleteGroup?.(node.path)}
             >
+              <div className="group relative">
               <button
                 type="button"
                 aria-expanded={!isCollapsed}
@@ -500,6 +516,20 @@ function TreeRows({
                   className="shrink-0 text-foreground-subtle"
                 />
               </button>
+              {/* Creates INTO this folder: the form opens with an empty name,
+               *  because the group is what pressing this said. */}
+              <SectionAddButton
+                label={`Add token in ${node.label}`}
+                className="absolute right-1 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                onClick={(e) =>
+                  onCreateToken?.(
+                    type,
+                    anchorBesideTrigger(e.currentTarget),
+                    node.path,
+                  )
+                }
+              />
+              </div>
             </RenameDuplicateDeleteMenu>
           );
         }
