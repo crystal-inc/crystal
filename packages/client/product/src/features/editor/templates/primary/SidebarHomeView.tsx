@@ -30,13 +30,13 @@ import { useWorkSpace } from './WorkSpaceContext';
  * coincidence of two numbers that happen to match. It is a heading and about
  * four rows — enough to see what is there and know there is more.
  *
- * Nothing here is calculated against anything else. A module that is absent, or
- * shorter than its cap, simply does not take the room — and flex hands what is
- * left to Layers. That is what lets the column breathe on a document with no
- * Tokens without any of these numbers knowing about the others.
+ * Nothing here is calculated against anything else. Every module sizes to what
+ * it holds; the two references stop at their cap and scroll, and Layers — the
+ * only one allowed to shrink — gives way when the column runs out, scrolling
+ * instead. So a document with two layers shows a card two layers tall, and one
+ * with two hundred shows everything the column can spare.
  */
 const REFERENCE_MODULE_MAX_HEIGHT = 160;
-const LAYERS_MIN_HEIGHT = 160;
 
 const ACTION_CONTROL_CLASS =
   'flex shrink-0 items-center justify-center rounded-xl bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
@@ -179,12 +179,10 @@ export function SidebarHomeView() {
             as='section'
             aria-labelledby='sidebar-layers-heading'
             radius={RIGHT_PANEL_MODULE_RADIUS}
-            className='pointer-events-auto flex min-h-0 flex-1 flex-col px-1 py-2'
-            // Capped so the Tokens module below always has its floor. Without
-            // one open, the whole column is still the layers' to take.
-            // No ceiling: Layers takes whatever the capped modules leave, which
-            // is what makes it the largest whatever else is on screen.
-            style={{ minHeight: LAYERS_MIN_HEIGHT }}
+            // Sized by its content, and the only module that may shrink — so it
+            // fills what the capped ones leave when the tree is long, and takes
+            // only what the tree needs when it is short.
+            className='pointer-events-auto flex min-h-0 flex-col px-1 py-2'
           >
             <div
               id='sidebar-layers-heading'
