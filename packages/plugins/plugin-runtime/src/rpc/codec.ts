@@ -1,4 +1,5 @@
 import { permissionsForRpcMethod } from '../permissions/permissionRegistry';
+import { strictUtf8Decoder, utf8Encoder } from '../text/utf8';
 import {
   MAX_RPC_MESSAGE_BYTES,
   RPC_PROTOCOL,
@@ -28,8 +29,6 @@ export type RpcEncodeResult =
   | { readonly ok: true; readonly bytes: Uint8Array }
   | { readonly ok: false; readonly error: RpcCodecError };
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder('utf-8', { fatal: true });
 const cancellationReasons = new Set<CancellationReason>([
   'plugin-request',
   'host-request',
@@ -169,7 +168,7 @@ export function decodeRpcEnvelope(bytes: Uint8Array): RpcDecodeResult {
   }
   let source: string;
   try {
-    source = decoder.decode(bytes);
+    source = strictUtf8Decoder().decode(bytes);
   } catch {
     return { ok: false, error: { kind: 'MalformedUtf8' } };
   }
@@ -190,7 +189,7 @@ export function encodeRpcEnvelope(envelope: RpcEnvelope): RpcEncodeResult {
     return { ok: false, error: { kind: 'InvalidEnvelope', detail: 'envelope inspection failed' } };
   }
   if (!validated.ok) return validated;
-  const bytes = encoder.encode(JSON.stringify(envelope));
+  const bytes = utf8Encoder().encode(JSON.stringify(envelope));
   if (bytes.byteLength > MAX_RPC_MESSAGE_BYTES) {
     return {
       ok: false,

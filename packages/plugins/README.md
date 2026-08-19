@@ -50,9 +50,12 @@ src/
 ├── storage/       quota-aware storage session and backend contract
 ├── pluginData/    private/shared plugin-data validation
 ├── network/       exact-origin policy parsing and authorization
+├── text/          UTF-8 codecs, constructed on first use
 ├── vm/            host-neutral PluginVm interface
 └── web/           QuickJS worker implementation and generated WASM glue
 ```
+
+No module in `src/` constructs a `TextEncoder` or a `TextDecoder` at module scope. A plugin's main thread is not a browser — Figma's exposes neither — and a `new` expression is a side effect no bundler can prove pure, so a module-scope codec is neither dropped nor deferred: it ships to every host the module reaches and throws `ReferenceError` on import, before any plugin code runs. `text/utf8.ts` constructs both on first use instead; `__tests__/text/utf8.test.ts` evaluates every module here with the codecs deleted from the global scope, so the rule cannot silently lapse.
 
 Artifact storage is injected through `PluginArtifactStore`. The browser host implements it with IndexedDB in `apps/web`; the Tauri host implements it with its application-data directory in `apps/native`. Storage location and catalog persistence therefore remain host concerns, while lifecycle rules stay shared.
 

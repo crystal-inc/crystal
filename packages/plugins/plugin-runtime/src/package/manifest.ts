@@ -4,6 +4,7 @@ import { PERMISSION_NAMES } from '../permissions/types';
 import type { PluginManifest, PluginPackageError, PluginPackageLimits } from './types';
 import { PLUGIN_ID_PATTERN } from '../pluginData/contract';
 import { parseExactNetworkOrigin } from '../network/originPolicy';
+import { strictUtf8Decoder, utf8Encoder } from '../text/utf8';
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const sha256 = /^[a-f0-9]{64}$/;
@@ -31,9 +32,6 @@ const manifestSchema = z
   })
   .strict();
 
-const decoder = new TextDecoder('utf-8', { fatal: true });
-const encoder = new TextEncoder();
-
 function validateEntrypointPath(path: string, limits: PluginPackageLimits): string | undefined {
   if (path.startsWith('/') || path.startsWith('\\') || path.includes('\\') || path.includes('\0')) {
     return 'entrypoint paths must be relative POSIX paths';
@@ -42,7 +40,7 @@ function validateEntrypointPath(path: string, limits: PluginPackageLimits): stri
   if (segments.some((segment) => segment.length === 0 || segment === '.' || segment === '..')) {
     return 'entrypoint paths must be normalized';
   }
-  if (encoder.encode(path).length > limits.maxPathBytes || segments.length > limits.maxPathDepth) {
+  if (utf8Encoder().encode(path).length > limits.maxPathBytes || segments.length > limits.maxPathDepth) {
     return 'entrypoint path exceeds package limits';
   }
   if (path !== path.normalize('NFC')) return 'entrypoint paths must use Unicode NFC normalization';
@@ -63,7 +61,7 @@ export function parsePluginManifest(
 
   let json: unknown;
   try {
-    json = JSON.parse(decoder.decode(bytes));
+    json = JSON.parse(strictUtf8Decoder().decode(bytes));
   } catch {
     return { ok: false, error: { kind: 'InvalidManifest', issues: Object.freeze(['manifest must be valid UTF-8 JSON']) } };
   }
