@@ -2,7 +2,20 @@ export const PAGE_GROUP_GEOMETRY_CLASS_NAME = 'h-[32px] rounded-[12px]';
 
 export const PAGE_TAB_HEIGHT_CLASS_NAME = 'h-[28px]';
 export const PAGE_TAB_RADIUS_CLASS_NAME = 'rounded-[10px]';
-export const PAGE_TAB_MAX_WIDTH_CLASS_NAME = 'max-w-[168px]';
+/**
+ * How wide a tab is — a BROWSER's answer rather than a label's. Every tab asks
+ * for the same comfortable width and they all narrow together as the strip
+ * fills, down to a floor past which the strip scrolls instead of shrinking
+ * further. 168 was already the widest a tab was allowed to grow to; it is now
+ * the width each one starts at, so a strip holding two pages reads like a
+ * strip rather than like two chips.
+ *
+ * Shrinking is the DEFAULT `flex-shrink`, so this deliberately does not say
+ * `shrink-0` — every element on the sizing chain (the context-menu trigger,
+ * the tab's own wrapper, the button) has to stay shrinkable or the floor is
+ * the only width there is.
+ */
+export const PAGE_TAB_WIDTH_CLASS_NAME = 'w-[168px] min-w-[72px]';
 
 export const PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME = `${PAGE_TAB_HEIGHT_CLASS_NAME} ${PAGE_TAB_RADIUS_CLASS_NAME}`;
 

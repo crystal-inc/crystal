@@ -10,7 +10,6 @@ import {
   PAGE_STRIP_FOCUS_RING_CLASS_NAME,
   PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME,
   PAGE_TAB_HEIGHT_CLASS_NAME,
-  PAGE_TAB_MAX_WIDTH_CLASS_NAME,
   PAGE_TAB_RADIUS_CLASS_NAME,
 } from './styles';
 
@@ -56,7 +55,7 @@ export function PageTab({
     <span
       ref={candidateRef}
       className={cn(
-        'relative flex h-full shrink-0 items-center',
+        'relative flex h-full w-full min-w-0 items-center',
         connected && 'z-10',
         isDragging && 'opacity-40',
       )}
@@ -84,19 +83,17 @@ export function PageTab({
           onContextMenu={onContextMenu}
           onDoubleClick={onStartRename}
           className={cn(
-            'flex shrink-0 items-center justify-center px-3 text-label font-medium leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
-            PAGE_TAB_MAX_WIDTH_CLASS_NAME,
+            'flex w-full min-w-0 items-center justify-center px-3 text-label font-medium leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
             connected
-              ? ['min-w-[72px]', PAGE_TAB_CONNECTED_CENTER_CLASS_NAME]
+              ? PAGE_TAB_CONNECTED_CENTER_CLASS_NAME
               : active
                 ? [
-                    'min-w-[72px]',
                     'border border-[var(--page-tab-active-edge)]',
                     PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME,
                     PAGE_TAB_CAPSULE_SURFACE_CLASS_NAME,
                   ]
                 : [
-                    'min-w-[52px] text-foreground-secondary hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground',
+                    'text-foreground-secondary hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground',
                     PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME,
                   ],
             PAGE_STRIP_FOCUS_RING_CLASS_NAME,
@@ -167,8 +164,7 @@ function PageTabNameInput({
   return (
     <div
       className={cn(
-        'min-w-[120px] shrink-0',
-        PAGE_TAB_MAX_WIDTH_CLASS_NAME,
+        'w-full min-w-0',
         connected
           ? PAGE_TAB_CONNECTED_CENTER_CLASS_NAME
           : PAGE_TAB_HEIGHT_CLASS_NAME,

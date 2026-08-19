@@ -299,7 +299,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                           stops one pixel short of the bar — leaving a white
                           hairline between the tab and the canvas. */}
                         <div className='pointer-events-none ml-3 flex h-full min-w-0 items-center'>
-                          <div className='pointer-events-auto h-full max-w-[50vw]'>
+                          <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
                             <TopBarPages />
                           </div>
                         </div>
