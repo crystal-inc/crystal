@@ -1,5 +1,6 @@
 /// <reference types="@figma/plugin-typings" />
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type ReadableNodeKind, nodeId } from '../../ir/operation';
+import type { DroppedNode } from '../../ir/read';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Stroke } from '../../stroke';
 import type { Constraints } from '../../constraints';
@@ -844,6 +845,23 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       return out;
     },
     selection: async () => figma.currentPage.selection.map((n) => nodeId(n.id)),
+    getPageSnapshot: async () => {
+      const page = figma.currentPage;
+      const nodes: NodeSnapshot[] = [];
+      const dropped: DroppedNode[] = [];
+      for (const child of page.children) {
+        const id = nodeId(child.id);
+        // A real page is full of node types the neutral model has no kind for,
+        // so an unmappable child is NAMED here rather than throwing the whole
+        // page read away — the caller decides what to say about it.
+        if (FIGMA_TYPE_TO_KIND[child.type] === undefined) {
+          dropped.push({ id, hostKind: child.type, name: child.name });
+          continue;
+        }
+        nodes.push(toSnapshot(id, child));
+      }
+      return { pageId: page.id, name: page.name, nodes, dropped };
+    },
     newId: () => nodeId(`figma-tmp-${++tmp}`),
     flush: async () => {
       const writes = [...pendingText];

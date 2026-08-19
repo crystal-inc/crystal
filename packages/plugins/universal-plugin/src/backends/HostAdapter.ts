@@ -1,7 +1,7 @@
 import type { HostId } from '../host';
 import type { Capabilities } from '../capabilities';
 import type { CornerRadius, NodeId, NodeKind, NodeSnapshot, Operation } from '../ir/operation';
-import type { RichNodeSnapshot } from '../ir/read';
+import type { PageSnapshot, RichNodeSnapshot } from '../ir/read';
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
 import type { Effect } from '../effect';
@@ -182,4 +182,13 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   getSelectionRich?(): Promise<RichNodeSnapshot[]>;
   /** The page root, rich (or `null` for an empty page). */
   getPageRoot?(): Promise<RichNodeSnapshot | null>;
+  /**
+   * The current page, read FLAT by identity and placement.
+   *
+   * Separate from the rich port because it answers a different question: not
+   * "what does this node look like" but "what is on this page, and where". A
+   * host that can answer the second without the first (the one-shot recorder
+   * adapters) implements this alone.
+   */
+  getPageSnapshot?(): Promise<PageSnapshot>;
 }

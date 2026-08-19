@@ -244,6 +244,7 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
     ...(adapter.findAll ? { findAll: (filter?: Parameters<NonNullable<HostAdapter<H, S, V>['findAll']>>[0]) => adapter.findAll!(filter) } : {}),
     ...(adapter.getSelectionRich ? { getSelectionRich: () => adapter.getSelectionRich!() } : {}),
     ...(adapter.getPageRoot ? { getPageRoot: () => adapter.getPageRoot!() } : {}),
+    ...(adapter.getPageSnapshot ? { getPageSnapshot: () => adapter.getPageSnapshot!() } : {}),
   };
 
   return {
