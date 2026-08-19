@@ -20,16 +20,16 @@ tool reset, and undo. Each matching spec runs its assigned cases from
 `creation.contracts.ts`. Frame is separate because its click size is
 session-sticky rather than responsive.
 
-| test                              | what it checks                                                              |
-| --------------------------------- | --------------------------------------------------------------------------- |
-| `CMN-CREATE-001 — Rectangle`      | the full creation contract for a rectangle                                  |
-| `CMN-CREATE-002 — Ellipse`        | the same contract for an ellipse                                            |
-| `CMN-CREATE-002 — Arrow — <case>` | the linear-segment contract for an arrow, one case per label                |
-| `CMN-CREATE-002 — Line — <case>`  | the same for a line                                                         |
-| `CMN-CREATE-003 — Polygon`        | the contract for a polygon                                                  |
-| `CMN-CREATE-004 — Star`           | the contract for a star                                                     |
-| `CMN-CREATE-006 — Section`        | the contract for a section, whose discrete click does not capture siblings   |
-| `CMN-CREATE-007 — Slice`          | the contract for a slice, whose interior is click-through                   |
+| test                              | what it checks                                                             |
+| --------------------------------- | -------------------------------------------------------------------------- |
+| `CMN-CREATE-001 — Rectangle`      | the full creation contract for a rectangle                                 |
+| `CMN-CREATE-002 — Ellipse`        | the same contract for an ellipse                                           |
+| `CMN-CREATE-002 — Arrow — <case>` | the linear-segment contract for an arrow, one case per label               |
+| `CMN-CREATE-002 — Line — <case>`  | the same for a line                                                        |
+| `CMN-CREATE-003 — Polygon`        | the contract for a polygon                                                 |
+| `CMN-CREATE-004 — Star`           | the contract for a star                                                    |
+| `CMN-CREATE-006 — Section`        | the contract for a section, whose discrete click does not capture siblings |
+| `CMN-CREATE-007 — Slice`          | the contract for a slice, whose interior is click-through                  |
 
 Frame has its own sticky-size creation contract:
 
@@ -41,10 +41,10 @@ Frame has its own sticky-size creation contract:
 Frame also has a held-pointer capture journey, on the two profiles that observe
 the document itself — web and macOS embedded:
 
-| test                                                                                  | what it checks                                                                                                                                                   |
-| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FRAME-CAPTURE-001 — held pixels reveal content before one-step hierarchy settlement` | a held frame stays transparent over visible content, then reveals its fill, captures the child in Layers, and restores the exact hierarchy through undo and redo |
-| `FRAME-CAPTURE-002 — <target> paints identically in the first settled frame` | run once for a component and once for an instance: what the held frame covered is still painted the frame after release, and stays painted through opening the inspector and selecting it in Layers |
+| test                                                                                  | what it checks                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FRAME-CAPTURE-001 — held pixels reveal content before one-step hierarchy settlement` | a held frame stays transparent over visible content, then reveals its fill, captures the child in Layers, and restores the exact hierarchy through undo and redo                                    |
+| `FRAME-CAPTURE-002 — <target> paints identically in the first settled frame`          | run once for a component and once for an instance: what the held frame covered is still painted the frame after release, and stays painted through opening the inspector and selecting it in Layers |
 
 ### Native pointer gates (explicit-only, not part of `full`)
 
@@ -115,10 +115,10 @@ you selected, the last thing you typed, a variable, a paste, another session.
 
 | test                                                                                 | what it checks                                                                                                       |
 | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| `TXT-DEF-025 — resolves one uniform token source and creates raw properties`      | text bound to a Token creates from the Token's resolved value                                                  |
+| `TXT-DEF-025 — resolves one uniform token source and creates raw properties`         | text bound to a Token creates from the Token's resolved value                                                        |
 | `TXT-DEF-026 — treats a fixture as mixed provenance even when resolved values match` | two runs whose numbers agree but whose sources differ are still mixed, so creation does not adopt a value nobody set |
-| `TXT-DEF-027 — an unresolvable token preserves the previous complete snapshot`    | a broken binding falls back to the last good snapshot rather than the baseline                                       |
-| `TXT-DEF-028 — resolves a typography token to the seven raw creation fields`      | a composite typography token expands into every field it defines                                                     |
+| `TXT-DEF-027 — an unresolvable token preserves the previous complete snapshot`       | a broken binding falls back to the last good snapshot rather than the baseline                                       |
+| `TXT-DEF-028 — resolves a typography token to the seven raw creation fields`         | a composite typography token expands into every field it defines                                                     |
 | `TXT-DEF-029 — properties outside the seven-field snapshot do not propagate`         | fields the snapshot does not cover are left alone                                                                    |
 
 ### Context and history
@@ -207,10 +207,10 @@ Background and failure-reading:
 
 ### Entry — how far one click goes
 
-| test                                                                                                    | what it checks                                                                                                                                                            |
-| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CMP-ENTER-001 — a completed double click enters a logical child that fills its instance`               | the positive half of the contract: two complete press/release pairs hand over the layer that covers its instance                                                     |
-| `CMP-ENTER-002 — an open instance still does not give up its covering layer to one click`               | the half an ordinary drill gets wrong, and the one that tells the guard apart: with the instance already open, a single click must leave the instance selected        |
+| test                                                                                      | what it checks                                                                                                                                                 |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CMP-ENTER-001 — a completed double click enters a logical child that fills its instance` | the positive half of the contract: two complete press/release pairs hand over the layer that covers its instance                                               |
+| `CMP-ENTER-002 — an open instance still does not give up its covering layer to one click` | the half an ordinary drill gets wrong, and the one that tells the guard apart: with the instance already open, a single click must leave the instance selected |
 
 ### Rendering — what is actually on the canvas
 
@@ -238,3 +238,121 @@ accessibility names, panel fields, and final document bounds.
 
 Exact radial live-vs-commit geometry belongs to render-core. Transform E2E owns
 only these two public lifecycle journeys.
+
+---
+
+## editor / tokens — every Token type, every reachable property
+
+The suite a designer's own hands would run: found a Set, write a Token, choose a
+shape, click the Token, look at the canvas. Only the scene is seeded — Sets and
+Tokens are authored through the real panel, because authoring is part of what is
+under test.
+
+Six files, one question each. `apply-targets` proves every property a Token can
+reach is reachable BY NAME through the right-click menu. `apply-defaults` proves
+a plain click lands on the right property without asking. `type-scope` proves the
+opposite of a reach — that a narrow type REFUSES what its umbrella would offer,
+which is the only thing that makes a narrow type worth having. `sets` proves a
+Set's status decides what its Tokens may do. `selection` proves the act belongs
+to the selection, not to one shape. `edges` holds the fourteen places the model
+can bend.
+
+Composites (`typography`, `shadow`, `stroke`) and `border.width` appear only in
+`apply-defaults`: the right-click menu is built from `collectAvailableTargets`,
+which never emits a composite or a `border` target, so those four travel the
+left-click road exclusively. A lane, not a gap.
+
+- `TOK-TARGET-001` — A colour Token chosen for the first fill paints that fill, and the second fill keeps its own colour.
+- `TOK-TARGET-002` — A number Token chosen for the first fill's opacity binds that fill's opacity and no other fill's.
+- `TOK-TARGET-003` — A dimension Token chosen for the stroke width binds the stroke's width.
+- `TOK-TARGET-004` — A colour Token chosen for the stroke paints the outline and leaves the fill untouched.
+- `TOK-TARGET-005` — A number Token chosen for the stroke's opacity binds the stroke's opacity.
+- `TOK-TARGET-006` — A dimension Token chosen for every corner rounds all four of them on the canvas.
+- `TOK-TARGET-007` — A dimension Token chosen for the top-left corner binds that corner and not its neighbour.
+- `TOK-TARGET-008` — A dimension Token chosen for the top-right corner binds that corner and leaves the top-left corner's Token in place.
+- `TOK-TARGET-009` — A dimension Token chosen for the bottom-right corner binds that corner and not its neighbour.
+- `TOK-TARGET-010` — A dimension Token chosen for the bottom-left corner binds that corner and leaves the bottom-right corner's Token in place.
+- `TOK-TARGET-011` — A dimension Token chosen under Sizing → Width binds the width and leaves the height unbound.
+- `TOK-TARGET-012` — A dimension Token chosen under Sizing → Height binds the height and leaves the width's own Token in place.
+- `TOK-TARGET-013` — A dimension Token chosen for X binds the horizontal position and leaves Y unbound.
+- `TOK-TARGET-014` — A dimension Token chosen for Y binds the vertical position and leaves X's own Token in place.
+- `TOK-TARGET-015` — A number Token chosen for Rotation turns the rectangle to the Token's angle.
+- `TOK-TARGET-016` — A number Token chosen for the layer opacity binds the layer, not the fill that already carries an opacity Token.
+- `TOK-TARGET-017` — A dimension Token chosen under Spacing → Gap binds the gap between children.
+- `TOK-TARGET-018` — A dimension Token chosen under Spacing → Top binds the top padding alone.
+- `TOK-TARGET-019` — A dimension Token chosen under Spacing → Right binds the right padding alone.
+- `TOK-TARGET-020` — A dimension Token chosen under Spacing → Bottom binds the bottom padding and leaves the top padding's Token in place.
+- `TOK-TARGET-021` — A dimension Token chosen under Spacing → Left binds the left padding and leaves the right padding's Token in place.
+- `TOK-TARGET-022` — A dimension Token chosen for Minimum Width clamps that child's minimum width and nothing else.
+- `TOK-TARGET-023` — A dimension Token chosen for Maximum Width clamps that child's maximum width and leaves its minimum where it was.
+- `TOK-TARGET-024` — A dimension Token chosen for Minimum Height clamps that child's minimum height and nothing else.
+- `TOK-TARGET-025` — A dimension Token chosen for Maximum Height clamps that child's maximum height and leaves its minimum where it was.
+- `TOK-TARGET-026` — A dimension Token chosen for Font Size binds the text's size.
+- `TOK-TARGET-027` — A dimension Token chosen for Line Height binds the line height and not the tracking.
+- `TOK-TARGET-028` — A dimension Token chosen for Letter Spacing binds the tracking and leaves the line height's Token in place.
+- `TOK-TARGET-029` — A dimension Token chosen for Paragraph Spacing binds the gap between paragraphs.
+- `TOK-TARGET-030` — A dimension Token chosen for Paragraph Indent disturbs no other text property.
+- `TOK-TARGET-031` — A number Token chosen for Font Weight binds the weight.
+- `TOK-TARGET-032` — A font-family Token chosen for Font Family binds the family and leaves the weight's Token in place.
+- `TOK-TARGET-033` — A text-case Token chosen for Text Case binds the casing and not the decoration.
+- `TOK-TARGET-034` — A text-decoration Token chosen for Text Decoration binds the decoration and leaves the casing's Token in place.
+- `TOK-TARGET-035` — A dimension Token chosen for the shadow's blur binds the blur and not the spread.
+- `TOK-TARGET-036` — A dimension Token chosen for Shadow Spread binds the spread and leaves the blur's Token in place.
+- `TOK-TARGET-037` — A dimension Token chosen for Shadow Offset X binds the horizontal offset and not the vertical one.
+- `TOK-TARGET-038` — A dimension Token chosen for Shadow Offset Y binds the vertical offset and leaves the horizontal one's Token in place.
+- `TOK-TARGET-039` — A colour Token chosen for Shadow Color colours the shadow.
+- `TOK-DEF-001` — Clicking a colour Token paints the layer's FIRST fill; the second fill and the stroke keep the colours they had, and the canvas shows the Token's colour composited under the 20% white fill above it.
+- `TOK-DEF-002` — Clicking a border-radius Token rounds all four corners at once and does not touch the layer's size; the rounded corner really repaints on canvas.
+- `TOK-DEF-003` — Clicking a sizing Token sets BOTH width and height from the one Token, and does not move the layer; the renderer paints the shape out to its new far corner.
+- `TOK-DEF-004` — Clicking a stroke-width Token sets the width of EVERY stroke on the layer, not just the first, and leaves stroke opacity alone.
+- `TOK-DEF-005` — Clicking a stroke Token writes the whole border — its colour and its width together — and leaves stroke opacity alone.
+- `TOK-DEF-006` — Clicking an opacity Token dims the whole layer, not one of its fills.
+- `TOK-DEF-007` — Clicking a number Token sets the layer's width, and never its position.
+- `TOK-DEF-008` — Clicking a dimension Token sets the layer's width, and never its position.
+- `TOK-DEF-009` — Clicking a spacing Token on an auto-layout frame sets the gap between its children, not the frame's own position or size.
+- `TOK-DEF-010` — Clicking a shadow Token writes the whole drop shadow — colour, both offsets, blur and spread — and does not touch the layer's size.
+- `TOK-DEF-011` — Clicking a font-size Token sets the text size, not its line height.
+- `TOK-DEF-012` — Clicking a letter-spacing Token sets the space between glyphs, not the space between lines.
+- `TOK-DEF-013` — Clicking a font-family Token sets the family, not the weight.
+- `TOK-DEF-014` — Clicking a font-weight Token sets the weight, not the line height.
+- `TOK-DEF-015` — Clicking a text-case Token sets the case, and leaves decoration as it was.
+- `TOK-DEF-016` — Clicking a text-decoration Token sets the decoration, and does not reach the line height.
+- `TOK-DEF-017` — Clicking a typography Token writes every text field at once, taking over even the fields that already named a Token of their own.
+- `TOK-DEF-018` — Clicking a spacing Token on a layer with NO auto-layout applies nothing: there is no distance between children to set, so the layer keeps its bindings and does not slide sideways.
+- `TOK-SCOPE-001` — A colour Token offers every paint slot the shape has — each of its two fills separately, and its stroke — and never an opacity.
+- `TOK-SCOPE-002` — A number Token offers every numeric property of an auto-layout frame — its size, its gap and paddings, its corners, its position, its rotation and the opacities — grouped under Sizing / Spacing / Border radius so thirty entries stay readable.
+- `TOK-SCOPE-003` — A dimension Token offers the same lengths on that frame but neither its rotation nor any opacity: an angle and a ratio are not lengths.
+- `TOK-SCOPE-004` — An opacity Token offers the layer's own opacity and one per paint slot, and refuses the width the same shape offers a dimension Token.
+- `TOK-SCOPE-005` — A sizing Token offers a laid-out item's width, height and its four min/max bounds, and refuses the position the same item offers a dimension Token.
+- `TOK-SCOPE-006` — A spacing Token offers a frame's gap, its four paddings and its position, and refuses the width the same frame offers a dimension Token.
+- `TOK-SCOPE-007` — A border-radius Token offers the shared corner plus the four individual ones, and refuses the width the same shape offers a dimension Token.
+- `TOK-SCOPE-008` — A stroke-width Token offers the stroke's own width, and refuses the shape's width — two lengths on one shape, and the type means only one of them.
+- `TOK-SCOPE-009` — A font-size Token offers the font size alone, and refuses the line height the same text offers a dimension Token.
+- `TOK-SCOPE-010` — A letter-spacing Token offers the letter spacing alone, and refuses the font size the same text offers a dimension Token.
+- `TOK-SCOPE-011` — A font-family Token offers the font family alone.
+- `TOK-SCOPE-012` — A font-weight Token offers the font weight alone, and refuses the font size the same text offers a number Token.
+- `TOK-SCOPE-013` — A text-case Token offers the text case alone.
+- `TOK-SCOPE-014` — A text-decoration Token offers the text decoration alone.
+- `TOK-SCOPE-015` — A typography Token offers no single property to choose between: it is the whole text style, applied by one left click.
+- `TOK-SCOPE-016` — A shadow Token offers no single property to choose between: it is the whole shadow, applied by one left click.
+- `TOK-SCOPE-017` — A stroke Token offers no single property to choose between: it is the whole border, applied by one left click.
+- `TOK-SET-001` — A Token in an enabled Set can be put on a property: clicking it with a rectangle chosen paints the rectangle's fill in the Token's colour, in the fill row and on the canvas.
+- `TOK-SET-002` — A Token in a disabled Set can go nowhere: its chip is still listed and still clickable, and clicking it leaves the chosen layer's fill exactly as it was.
+- `TOK-SET-003` — A Token in a reference-only Set cannot be put on a property directly, for the same reason and with the same outcome: the fill does not change.
+- `TOK-SET-004` — But a reference-only Set still lends its Tokens to other Tokens: an enabled Token whose whole value is a reference into that Set applies, the property reports the referenced value, and the canvas shows it — which is what makes reference-only a different thing from disabled rather than a broken version of it.
+- `TOK-SEL-001` — Choosing two layers and clicking a Token once applies it to both: each shows the Token's colour in its fill row and on the canvas, and neither has anything else bound as a side effect.
+- `TOK-SEL-002` — Choosing two layers where the Token fits only one and clicking it once applies it where it fits and passes silently over the rest: the text layer takes the font size, and the rectangle keeps its size with nothing newly bound.
+- `TOK-EDGE-001` — applying the same Token to the same property a second time unbinds it: one gesture both takes a decision and reverses it; the chosen fill moves while its sibling fill and the stroke do not, and unbinding releases the property while leaving the value it last wrote.
+- `TOK-EDGE-002` — a partly bound fan-out binds what is missing instead of unbinding what is there: a type that fans out to two properties, with one already bound, completes the pair rather than reading it as "already applied" and undoing it.
+- `TOK-EDGE-003` — a second Token applied to the same property replaces the first: a property answers to one Token at a time, and the newer one wins.
+- `TOK-EDGE-004` — typing a value by hand releases the property from its Token: writing a number is how a designer says "not this Token any more"; the Token itself is untouched.
+- `TOK-EDGE-005` — applying a Token is one step in history, and undo puts the property back: one gesture is one entry: undo restores both the value and the absence of the binding, and redo restores both again.
+- `TOK-EDGE-006` — a Token that references another resolves through the chain: a property bound to an alias reports the alias and carries the value the chain ends on.
+- `TOK-EDGE-007` — a Token written as arithmetic resolves to the computed value: `{spacing.base} * 2` is a value, not a label.
+- `TOK-EDGE-008` — a colour Token carrying a modifier renders the modified colour: the canvas shows the modified colour, not the authored base.
+- `TOK-EDGE-009` — editing a Token value updates every property bound to it: changing a Token is one decision that reaches every shape that took it, with no re-apply and without deselecting.
+- `TOK-EDGE-010` — switching Theme gives a different value on the same untouched binding: the active Theme decides which Set a path resolves in; the binding never changes.
+- `TOK-EDGE-011` — renaming a used Token carries its bindings to the new name: tidying names is not an edit to the design.
+- `TOK-EDGE-012` — deleting a used Token leaves the binding visible rather than failing silently: a deleted Token becomes a broken reference the designer can see and repair, not a property that quietly kept an untraceable value.
+- `TOK-EDGE-013` — a Token applies to a shape that has only just been drawn: a shape nobody has touched is a legal target: the fill is really repainted, not merely reported bound.
+- `TOK-EDGE-014` — a gradient fill is not a colour target, so the colour falls through to the next solid paint: a colour Token offers itself only to solid paints, and takes the first one in order: the second fill while it is solid, the stroke once it is not.
