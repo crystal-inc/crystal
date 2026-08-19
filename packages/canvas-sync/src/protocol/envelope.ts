@@ -376,6 +376,16 @@ export interface PageAppliedBody {
   /** Operations Crystal applied to its own document from this frame. */
   readonly applied: number;
   readonly rejected: readonly RejectedNode[];
+  /**
+   * The host is not carrying anything in either direction right now.
+   *
+   * A person paused this pairing to experiment on one side without polluting the
+   * other. It rides on every reply rather than being announced once, because a
+   * client that heard a one-off announcement and then reconnected would believe
+   * sync was running while nothing crossed — a report of `applied: 0` is
+   * otherwise indistinguishable from "there was nothing to do".
+   */
+  readonly paused: boolean;
 }
 
 /**

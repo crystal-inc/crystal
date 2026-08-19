@@ -23,8 +23,31 @@
  * Every correspondence is then one this pairing CREATED, node by node, as it
  * built the counterpart. There is nothing to infer and nothing to get wrong.
  *
- * Nothing is written into the user's file to support any of this: the mapping is
- * in-process, and the client is asked only for ordinary document changes.
+ * Nothing is written into the user's FILE to support any of this: the client is
+ * asked only for ordinary document changes. The mapping is written into
+ * CRYSTAL's document, which is a different thing — see below.
+ *
+ * ## What survives, and where it is kept
+ *
+ * A pairing outlives the application. Its record — the page binding, the
+ * identity mapping, whether it is paused, and what each destination already
+ * holds — lives in the Crystal document, outside undo scope, so that reopening
+ * Crystal finds the correspondence rather than having to rebuild one page from
+ * the other. See `../record`, which says what is deliberately NOT stored and
+ * why.
+ *
+ * The BASELINE is not part of that record. A reconnecting client reports its
+ * whole page, which is what re-establishes the baseline — the same full read a
+ * first connection already does. Storing it would put a second copy of every
+ * carried property inside the document it describes.
+ *
+ * ## Paused
+ *
+ * A paused pairing reads nothing into the document and sends nothing to the
+ * client. It keeps LISTENING, because a mirror of the far side is state rather
+ * than a queue: resuming reconciles the two pages as they are NOW, in one pass,
+ * and never replays what happened during the pause. That is the same property
+ * that lets a week-old baseline converge, applied to a deliberate gap.
  *
  * The session owns no socket. It is handed frames and hands frames back, so the
  * whole chain is drivable by a fake client in a test.
@@ -59,6 +82,14 @@ import {
   type SyncOperation,
   type SyncPageState,
 } from '../reconcile';
+import {
+  pairingRecordKey,
+  readStoredPairings,
+  STORED_PAIRING_VERSION,
+  type NodeSyncState,
+  type StoredPairing,
+  type SyncRecordStore,
+} from '../record';
 import type { SyncDocumentNode, SyncDocumentOperation, SyncDocumentPort } from './documentPort';
 
 /** The undo entry one incoming frame produces on the Crystal side. */
@@ -80,6 +111,14 @@ export interface CanvasSyncSessionOptions {
   readonly registry: readonly CapabilityRow[];
   /** The host profile Crystal's own document is registered under in that registry. */
   readonly capabilityHost: string;
+  /**
+   * Where pairing records are kept — the document, in production.
+   *
+   * Required rather than optional on purpose. A session built without one would
+   * work perfectly until the application was restarted, which is the one moment
+   * durability matters and the one moment nobody tests by hand.
+   */
+  readonly records: SyncRecordStore;
   /** Crystal's clock, injected so a test can make a tie deterministic. */
   readonly now?: () => number;
   /**
@@ -95,12 +134,40 @@ export interface CanvasSyncSessionOptions {
 
 /** One paired client page, as the product surfaces it. */
 export interface CanvasSyncPairingStatus {
-  readonly sessionToken: string;
+  /**
+   * This pairing's durable identity — the document page and the destination.
+   *
+   * The handle the product pauses, resumes and unpairs by. NOT the session
+   * token: a pairing restored from the document after a restart has no token
+   * until its client comes back, and it is still a pairing a designer can see
+   * and can unpair.
+   */
+  readonly pairingId: string;
+  /** The destination this pairing carries to — the client's host profile. */
+  readonly target: string;
+  /** The credential the live connection authenticated with, or `null`. */
+  readonly sessionToken: string | null;
   readonly pageKey: string;
   readonly pageName: string;
   readonly documentPageId: string;
   readonly mappedNodes: number;
   readonly connected: boolean;
+  /** Paused pairings read and write nothing until they are resumed. */
+  readonly paused: boolean;
+  /**
+   * Nodes this pairing carries that the destination does not hold yet.
+   *
+   * Derived from state on every pass, never accumulated. A node counts here
+   * because the two pages differ about it right now, and stops counting because
+   * they stopped differing — nothing is queued and nothing is replayed.
+   */
+  readonly unsynchronizedNodes: number;
+  /**
+   * When this pairing last had nothing outstanding, or `null` when something is.
+   *
+   * Survives a restart, because the per-node records it is derived from do.
+   */
+  readonly synchronizedAt: number | null;
   /** Nodes this pairing will not carry, each with the registry's reason. */
   readonly rejected: readonly RejectedNode[];
   /** Properties this pairing will not carry, named once for the whole pairing. */
@@ -120,6 +187,31 @@ export interface CanvasSyncSession {
   receive(connectionId: string, frame: unknown): Promise<readonly HostMessage[]>;
   close(connectionId: string): void;
   pairings(): readonly CanvasSyncPairingStatus[];
+  /**
+   * Stop carrying anything, in either direction, until `resume`.
+   *
+   * What it is FOR: experimenting in one tool without polluting the other. So it
+   * has to be a real stop rather than a filter — nothing is applied to this
+   * document and nothing is sent to the client while it holds.
+   */
+  pause(pairingId: string): void;
+  /**
+   * Start carrying again, from where the two pages ARE.
+   *
+   * Not a flush. The pause left no queue to drain: what happened on either side
+   * is in that side's current state, and one reconcile pass settles it. A gap of
+   * a week converges exactly like a gap of a second.
+   */
+  resume(pairingId: string): Promise<void>;
+  /**
+   * Let the two pages diverge deliberately: forget the correspondence, stop
+   * watching, and drop the record from the document.
+   *
+   * The client finds out on its next frame, which is refused as unpaired. There
+   * is deliberately no frame that says "we are done" — a message the client
+   * might never receive is a worse contract than one it discovers by asking.
+   */
+  unpair(pairingId: string): void;
   /** Stop watching every paired document page. Pairings themselves are kept. */
   dispose(): void;
 }
@@ -139,18 +231,35 @@ interface Mapping {
 }
 
 interface Pairing {
+  /** `documentPageId` + destination. Stable across restarts; the durable key. */
+  readonly pairingId: string;
+  /** The destination — the host profile the client declared. */
+  readonly target: string;
   readonly pageKey: string;
   readonly pageName: string;
   readonly documentPageId: string;
   readonly mapping: Mapping;
   readonly boundary: SyncCapabilityBoundary;
+  /** The credential the client authenticated with, or `null` before it returns. */
+  sessionToken: string | null;
+  /** Nothing is applied and nothing is sent while this holds. */
+  paused: boolean;
   baseline: SyncBaseline;
   /**
    * The client's page as Crystal last knew it — Crystal's own mirror of the far
    * side. A change made HERE has no inbound frame to compare against, so without
    * it the reverse direction would have nothing to reconcile with.
+   *
+   * `null` on a pairing restored from the document whose client has not come
+   * back yet. That is a different thing from an EMPTY page, and the difference
+   * decides behaviour: an empty page would reconcile as "the client deleted
+   * everything", while "we have not heard from it" reconciles as nothing at all.
    */
-  clientState: SyncPageState;
+  clientState: SyncPageState | null;
+  /** Document node id → what each destination holds of it. */
+  nodeSync: Map<string, NodeSyncState>;
+  /** The record as last written, so an unchanged pairing writes nothing. */
+  lastWritten: string | null;
   /** When this page last moved. Not when it was last read — those differ. */
   documentChangedAt: number;
   pendingClientOperations: readonly SyncOperation[];
@@ -184,6 +293,12 @@ function emptyMapping(): Mapping {
 
 export function createCanvasSyncSession(options: CanvasSyncSessionOptions): CanvasSyncSession {
   const now = options.now ?? (() => Date.now());
+  /**
+   * Every pairing, by its DURABLE id rather than by a session token.
+   *
+   * A pairing restored from the document has no token until its client comes
+   * back, and it is still a pairing the designer can see, pause and unpair.
+   */
   const pairings = new Map<string, Pairing>();
   const connections = new Map<string, string>();
   /** The host profile each session's client declared in `session.hello`. */
@@ -202,6 +317,14 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   let syncKeyCounter = 0;
   /** Belongs to neither side, so a node only one side has still has a name. */
   const mintSyncKey = (): string => `sk-${++syncKeyCounter}`;
+
+  /** The pairing a live session token is currently bound to. */
+  const pairingOf = (sessionToken: string): Pairing | undefined => {
+    for (const pairing of pairings.values()) {
+      if (pairing.sessionToken === sessionToken) return pairing;
+    }
+    return undefined;
+  };
 
   const serialize = async <T>(sessionToken: string, task: () => Promise<T>): Promise<T> => {
     const queued = (queues.get(sessionToken) ?? Promise.resolve()).then(task, task);
@@ -297,6 +420,46 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
               node.componentId === null ? null : (pairing.mapping.syncOfDocument.get(node.componentId) ?? null),
           }),
     }));
+  };
+
+  /**
+   * The baseline a pairing restored from the document starts its first pass
+   * from — derived from what the record says each destination HELD.
+   *
+   * This is the one place the record is more than a status line, and the reason
+   * it is worth keeping. After a restart there is no in-memory baseline: the two
+   * sides report where they are, and a property they disagree about could have
+   * been moved by either of them while Crystal was closed. Two clocks cannot
+   * answer that — neither side can truthfully say when its page last changed
+   * before anyone was listening — so guessing by time would revert somebody's
+   * work about half the time.
+   *
+   * The record CAN answer it, per node:
+   *
+   * - Recorded SYNCHRONIZED means the two sides agreed about this node when
+   *   Crystal closed, and Crystal has not run since — so the document still
+   *   holds the agreed value, and any difference is the client's doing. The
+   *   document's current state is therefore the honest baseline entry, and the
+   *   client wins the difference.
+   * - Recorded BEHIND means Crystal held a change this destination had not
+   *   taken. The agreed value is older than what the document holds, so the
+   *   document counts as moved and the client does not: the client's current
+   *   state is the baseline entry, and the document wins.
+   *
+   * Only nodes BOTH sides currently hold get an entry, so existence is untouched
+   * — nothing is deleted on the strength of a record, and nothing is dropped.
+   */
+  const resumeBaseline = (pairing: Pairing, client: SyncPageState): SyncBaseline => {
+    const clientByKey = new Map(client.nodes.map((node) => [node.nodeKey, node]));
+    const nodes: SyncNodeState[] = [];
+    for (const node of documentStateFor(pairing)) {
+      const counterpart = clientByKey.get(node.nodeKey);
+      if (counterpart === undefined) continue;
+      const nodeId = pairing.mapping.documentOfSync.get(node.nodeKey);
+      const held = nodeId === undefined ? undefined : pairing.nodeSync.get(nodeId);
+      nodes.push(held?.isSynchronized[pairing.target] === true ? node : counterpart);
+    }
+    return { nodes };
   };
 
   /**
@@ -418,6 +581,69 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     );
   };
 
+  /**
+   * Write this pairing's record into the document, if it says anything new.
+   *
+   * Guarded by comparison rather than written every pass: a quiet page would
+   * otherwise put an identical record into the document once per document
+   * change, and the document keeps its history.
+   */
+  const persist = (pairing: Pairing): void => {
+    const record: StoredPairing = {
+      version: STORED_PAIRING_VERSION,
+      documentPageId: pairing.documentPageId,
+      target: pairing.target,
+      pageKey: pairing.pageKey,
+      pageName: pairing.pageName,
+      paused: pairing.paused,
+      documentChangedAt: pairing.documentChangedAt,
+      clientOfSync: Object.fromEntries(pairing.mapping.clientOfSync),
+      documentOfSync: Object.fromEntries(pairing.mapping.documentOfSync),
+      nodes: Object.fromEntries(pairing.nodeSync),
+    };
+    const serialized = JSON.stringify(record);
+    if (serialized === pairing.lastWritten) return;
+    pairing.lastWritten = serialized;
+    options.records.write(pairing.pairingId, record);
+  };
+
+  /**
+   * What each destination now holds of each node this pairing CARRIES.
+   *
+   * Derived from the pass that just ran, never accumulated: a node is behind
+   * because an operation for it is outstanding, and it catches up because none
+   * is. A node the boundary cut has no entry at all — it is not behind, it is
+   * not carried, and it is already named in `rejected` with the reason.
+   *
+   * The timestamp says when a node's answer last CHANGED, so a node that has
+   * been in agreement for an hour keeps saying since when rather than looking
+   * as though it was only just checked.
+   */
+  const recordNodeSync = (
+    pairing: Pairing,
+    documentNodes: readonly SyncNodeState[],
+    outstanding: readonly SyncOperation[],
+    cut: ReadonlySet<string>,
+  ): void => {
+    const behind = new Set(outstanding.map((operation) => operation.nodeKey));
+    const at = now();
+    const next = new Map<string, NodeSyncState>();
+    for (const node of documentNodes) {
+      if (cut.has(node.nodeKey)) continue;
+      const nodeId = pairing.mapping.documentOfSync.get(node.nodeKey);
+      if (nodeId === undefined) continue;
+      const held = !behind.has(node.nodeKey);
+      const previous = pairing.nodeSync.get(nodeId);
+      next.set(
+        nodeId,
+        previous !== undefined && previous.isSynchronized[pairing.target] === held
+          ? previous
+          : { isSynchronized: { ...previous?.isSynchronized, [pairing.target]: held }, syncedAt: at },
+      );
+    }
+    pairing.nodeSync = next;
+  };
+
   /** Forget sync keys for nodes neither side holds any more. */
   const prune = (pairing: Pairing, client: SyncPageState, document: readonly SyncNodeState[]): void => {
     const alive = new Set([...client.nodes, ...document].map((node) => node.nodeKey));
@@ -443,9 +669,25 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    */
   const syncPairing = async (
     pairing: Pairing,
-    clientState: SyncPageState,
+    clientState: SyncPageState | null,
     adopt?: PageAdoption,
   ): Promise<{ applied: number; rejected: RejectedNode[] }> => {
+    // Two reasons to do nothing at all, and neither is a filter applied later.
+    //
+    // PAUSED is a deliberate stop: the point of it is to experiment in one tool
+    // without polluting the other, so nothing may be applied here and nothing
+    // may be sent there. The client's reports are still recorded, because they
+    // are STATE — resuming reconciles the two pages as they are then, which is
+    // why resuming is not a flush.
+    //
+    // NO CLIENT STATE is a pairing restored from the document whose client has
+    // not come back. Treating that as an empty page would read as "the client
+    // deleted everything", and the honest answer is that we have not heard.
+    if (pairing.paused || clientState === null) {
+      persist(pairing);
+      return { applied: 0, rejected: [...pairing.rejected] };
+    }
+
     // Whatever the CLIENT could not read is already a refusal, in the client's
     // own words. Re-deriving a reason for it here would put the wrong sentence
     // on the screen — "this kind cannot be created" for a gradient that simply
@@ -510,18 +752,39 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     ];
     pairing.rejected = rejected;
     prune(pairing, clientState, documentNodes);
+    // Against the page as this pass FOUND it. Anything this pass just built or
+    // removed lands in the record on the very next one, because applying to the
+    // document is itself a document change and the observer answers it.
+    recordNodeSync(
+      pairing,
+      documentNodes,
+      result.client,
+      new Set(result.rejected.map((rejection) => rejection.nodeKey)),
+    );
+    persist(pairing);
 
     return { applied: documentOperations.length, rejected };
   };
 
   /** Crystal's own page moved. Nothing asked us; we noticed. */
-  const onDocumentChanged = (sessionToken: string): void => {
-    const pairing = pairings.get(sessionToken);
+  const onDocumentChanged = (pairingId: string): void => {
+    const pairing = pairings.get(pairingId);
     if (pairing === undefined) return;
     pairing.documentChangedAt = now();
     // A fresh hand on this page is a fresh reason to try: whatever the client
     // refused last time, it is asked once more.
     pairing.refusedByClient.clear();
+
+    const sessionToken = pairing.sessionToken;
+    // Nobody to reconcile with — a paused pairing, or one restored from the
+    // document whose client has not come back. The page still MOVED, and that
+    // has to be written down: reopening with a change time of "now" would make
+    // Crystal the later hand in every tie it had no part in.
+    if (sessionToken === null || pairing.paused || pairing.clientState === null) {
+      persist(pairing);
+      return;
+    }
+
     // Through the same queue as an inbound frame, so a change we are still
     // applying cannot be reconciled against the state it is about to leave.
     //
@@ -582,15 +845,32 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       return error(message.id, 'NoDocumentPage', 'Crystal has no page open to pair with.');
     }
 
-    const existing = pairings.get(sessionToken);
-    if (existing !== undefined && existing.pageKey === message.body.pageKey && existing.documentPageId === page.id) {
+    // The DURABLE identity of a pairing: this page, and the destination the
+    // client speaks for. A pairing found here has either been alive all along or
+    // been read back out of the document since Crystal last started, and the two
+    // cases are deliberately indistinguishable from this point on.
+    const pairingId = pairingRecordKey(page.id, capabilityHost);
+    const existing = pairings.get(pairingId);
+
+    if (existing !== undefined && existing.pageKey === message.body.pageKey) {
       // A RESUME, not a first meeting. Adoption rebuilds one page from the
       // other, which is exactly right the first time and catastrophic the
       // second: the correspondence already exists, and re-adopting would
       // delete everything done on the non-authoritative side while the client
       // was away. The client cannot know it is resuming — it has a stored token
       // and a page, nothing more — so the session decides.
+      //
+      // After a restart the correspondence came from the document rather than
+      // from memory, and that is the whole point: without it, every node on both
+      // pages would look new to the other and the pairing would duplicate the
+      // lot.
       const clientState = clientStateFor(existing.mapping, message.body.nodes, now());
+      // The FIRST meeting since a restart. There is no baseline in memory, and
+      // the record is what says who moved what while Crystal was closed — see
+      // `resumeBaseline`. A pairing that has been running all along keeps the
+      // baseline it earned.
+      if (existing.clientState === null) existing.baseline = resumeBaseline(existing, clientState);
+      existing.sessionToken = sessionToken;
       existing.clientState = clientState;
       existing.droppedByClient = message.body.dropped;
       existing.connectionId = connectionFor(sessionToken);
@@ -608,7 +888,14 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       ];
     }
 
-    existing?.unobserve();
+    // A DIFFERENT client page wants this Crystal page and this destination. The
+    // old binding is replaced rather than kept beside it — a page is paired with
+    // one page — and its record goes with it, so nothing outlives the pairing it
+    // described.
+    if (existing !== undefined) {
+      existing.unobserve();
+      options.records.forget(existing.pairingId);
+    }
 
     const boundary = createCapabilityBoundary({
       registry: options.registry,
@@ -616,6 +903,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     });
     const mapping = emptyMapping();
     const pairing: Pairing = {
+      pairingId,
+      target: capabilityHost,
+      sessionToken,
+      paused: false,
       pageKey: message.body.pageKey,
       pageName: message.body.pageName,
       documentPageId: page.id,
@@ -626,6 +917,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // other rather than by matching them up.
       baseline: EMPTY_BASELINE,
       clientState: clientStateFor(mapping, message.body.nodes, now()),
+      nodeSync: new Map(),
+      lastWritten: null,
       documentChangedAt: now(),
       pendingClientOperations: [],
       rejected: [],
@@ -635,8 +928,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       connectionId: connectionFor(sessionToken),
       unobserve: () => undefined,
     };
-    pairings.set(sessionToken, pairing);
-    pairing.unobserve = options.document.observe(page.id, () => onDocumentChanged(sessionToken));
+    pairings.set(pairingId, pairing);
+    pairing.unobserve = options.document.observe(page.id, () => onDocumentChanged(pairingId));
 
     const { rejected } = await syncPairing(pairing, pairing.clientState, message.body.adopt);
 
@@ -655,7 +948,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     sessionToken: string,
     message: Extract<ClientMessage, { kind: 'page.state' }>,
   ): Promise<HostMessage[]> => {
-    const pairing = pairings.get(sessionToken);
+    const pairing = pairingOf(sessionToken);
     if (pairing === undefined) {
       return error(message.id, 'NotPaired', 'Pair a page before reporting its state.');
     }
@@ -663,6 +956,9 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       return error(message.id, 'PageMismatch', 'That page is not the one this session paired.');
     }
 
+    // Recorded even while paused. A mirror of the far side is STATE, not a
+    // queue: keeping it current is what lets resuming reconcile the two pages
+    // as they are then, in one pass, instead of replaying a pause.
     const clientState = clientStateFor(pairing.mapping, message.body.nodes, message.body.observedAt);
     pairing.clientState = clientState;
     pairing.droppedByClient = message.body.dropped;
@@ -671,7 +967,18 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     pairing.refusedByClient.clear();
     const { applied, rejected } = await syncPairing(pairing, clientState);
 
-    return [hostMessage('page.applied', message.id, { pageKey: pairing.pageKey, applied, rejected })];
+    return [
+      hostMessage('page.applied', message.id, {
+        pageKey: pairing.pageKey,
+        applied,
+        rejected,
+        // Said on every reply rather than announced once. A client that heard a
+        // one-off announcement and then reconnected would believe sync was
+        // running while nothing crossed, which is the dishonest status this
+        // whole ticket is about.
+        paused: pairing.paused,
+      }),
+    ];
   };
 
   /**
@@ -687,7 +994,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     sessionToken: string,
     message: Extract<ClientMessage, { kind: 'page.written' }>,
   ): Promise<HostMessage[]> => {
-    const pairing = pairings.get(sessionToken);
+    const pairing = pairingOf(sessionToken);
     if (pairing === undefined) {
       return error(message.id, 'NotPaired', 'Pair a page before reporting a write.');
     }
@@ -714,10 +1021,74 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     return [];
   };
 
+  /**
+   * Bring one stored record back to life.
+   *
+   * Everything the record holds is restored; the BASELINE deliberately is not.
+   * A reconnecting client reports its whole page, which re-establishes it —
+   * exactly the full read a first connection already does — and what the mapping
+   * gives in the meantime is the thing that actually matters: both sides' nodes
+   * land on the same sync keys, so a node present on both is one node rather
+   * than two, and nothing is duplicated.
+   *
+   * The pairing watches its page straight away even though it will not reconcile
+   * until its client returns: a change made now still MOVED the page, and losing
+   * that would hand Crystal every simultaneous-edit tie on reconnect.
+   */
+  const restore = (stored: StoredPairing): void => {
+    const mapping = emptyMapping();
+    for (const [syncKey, clientKey] of Object.entries(stored.clientOfSync)) {
+      bindClientTo(mapping, syncKey, clientKey);
+    }
+    for (const [syncKey, nodeId] of Object.entries(stored.documentOfSync)) {
+      bindDocumentTo(mapping, syncKey, nodeId);
+    }
+    // A minted key must never collide with a restored one, so the counter starts
+    // above every number already in use.
+    for (const syncKey of mapping.clientOfSync.keys()) {
+      const minted = /^sk-(\d+)$/.exec(syncKey);
+      if (minted !== null) syncKeyCounter = Math.max(syncKeyCounter, Number(minted[1]));
+    }
+
+    const boundary = createCapabilityBoundary({
+      registry: options.registry,
+      hosts: [options.capabilityHost, stored.target],
+    });
+    const pairing: Pairing = {
+      pairingId: pairingRecordKey(stored.documentPageId, stored.target),
+      target: stored.target,
+      sessionToken: null,
+      paused: stored.paused,
+      pageKey: stored.pageKey,
+      pageName: stored.pageName,
+      documentPageId: stored.documentPageId,
+      mapping,
+      boundary,
+      baseline: EMPTY_BASELINE,
+      clientState: null,
+      nodeSync: new Map(Object.entries(stored.nodes)),
+      lastWritten: null,
+      documentChangedAt: stored.documentChangedAt,
+      pendingClientOperations: [],
+      rejected: [],
+      droppedByClient: [],
+      cutProperties: cutPropertiesFor(boundary),
+      refusedByClient: new Set(),
+      connectionId: null,
+      unobserve: () => undefined,
+    };
+    pairings.set(pairing.pairingId, pairing);
+    pairing.unobserve = options.document.observe(stored.documentPageId, () =>
+      onDocumentChanged(pairing.pairingId),
+    );
+  };
+
+  for (const stored of readStoredPairings(options.records)) restore(stored);
+
   return {
     open(connectionId, sessionToken) {
       connections.set(connectionId, sessionToken);
-      const pairing = pairings.get(sessionToken);
+      const pairing = pairingOf(sessionToken);
       if (pairing !== undefined) pairing.connectionId = connectionId;
     },
 
@@ -757,24 +1128,72 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     close(connectionId) {
       const sessionToken = connections.get(connectionId);
       connections.delete(connectionId);
-      const pairing = sessionToken === undefined ? undefined : pairings.get(sessionToken);
+      const pairing = sessionToken === undefined ? undefined : pairingOf(sessionToken);
       if (pairing !== undefined && pairing.connectionId === connectionId) pairing.connectionId = null;
     },
 
     pairings() {
-      return [...pairings].map(([sessionToken, pairing]) => ({
-        sessionToken,
-        pageKey: pairing.pageKey,
-        pageName: pairing.pageName,
-        documentPageId: pairing.documentPageId,
-        mappedNodes: carriedCount(pairing.mapping),
-        // The same field the reverse direction sends on, so what the product
-        // shows and where a frame goes cannot disagree.
-        connected: pairing.connectionId !== null,
-        rejected: pairing.rejected,
-        cutProperties: pairing.cutProperties,
-        pendingClientOperations: pairing.pendingClientOperations,
-      }));
+      return [...pairings.values()].map((pairing) => {
+        const held = [...pairing.nodeSync.values()];
+        const behind = held.filter((state) => state.isSynchronized[pairing.target] !== true);
+        return {
+          pairingId: pairing.pairingId,
+          target: pairing.target,
+          sessionToken: pairing.sessionToken,
+          pageKey: pairing.pageKey,
+          pageName: pairing.pageName,
+          documentPageId: pairing.documentPageId,
+          mappedNodes: carriedCount(pairing.mapping),
+          // The same field the reverse direction sends on, so what the product
+          // shows and where a frame goes cannot disagree.
+          connected: pairing.connectionId !== null,
+          paused: pairing.paused,
+          unsynchronizedNodes: behind.length,
+          // Claimed only when there is nothing outstanding. A time attached to a
+          // pairing that is still behind would read as "up to date as of then",
+          // which is the one thing it is not.
+          synchronizedAt:
+            behind.length > 0 || held.length === 0
+              ? null
+              : held.reduce((latest, state) => Math.max(latest, state.syncedAt), 0),
+          rejected: pairing.rejected,
+          cutProperties: pairing.cutProperties,
+          pendingClientOperations: pairing.pendingClientOperations,
+        };
+      });
+    },
+
+    pause(pairingId) {
+      const pairing = pairings.get(pairingId);
+      if (pairing === undefined || pairing.paused) return;
+      pairing.paused = true;
+      persist(pairing);
+    },
+
+    async resume(pairingId) {
+      const pairing = pairings.get(pairingId);
+      if (pairing === undefined || !pairing.paused) return;
+      pairing.paused = false;
+      // Whatever the client refused before the pause is worth asking again: the
+      // pause is itself the fresh event.
+      pairing.refusedByClient.clear();
+      persist(pairing);
+      // ONE reconcile against the two pages as they are now. There is no queue
+      // to drain, because a pause never built one — what happened on either side
+      // is in that side's state, and the reconciler settles it in a single pass
+      // whether the gap was a second or a week.
+      if (pairing.sessionToken === null) return;
+      await serialize(pairing.sessionToken, async () => {
+        await syncPairing(pairing, pairing.clientState);
+      });
+    },
+
+    unpair(pairingId) {
+      const pairing = pairings.get(pairingId);
+      if (pairing === undefined) return;
+      pairing.unobserve();
+      pairings.delete(pairingId);
+      options.records.forget(pairingId);
     },
 
     dispose() {

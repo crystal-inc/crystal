@@ -34,6 +34,12 @@ describe('pairing record key', () => {
     expect(pairingRecordKey('page-1', 'figma')).not.toBe(pairingRecordKey('page-2', 'figma'));
     expect(pairingRecordKey('page-1', 'figma')).toBe(pairingRecordKey('page-1', 'figma'));
   });
+
+  it('cannot be made to collide by a destination that contains the separator', () => {
+    // The destination is a name a CLIENT chose. Plain concatenation would let
+    // one claim another pairing's record by putting the separator in its name.
+    expect(pairingRecordKey('page-1 x', 'figma')).not.toBe(pairingRecordKey('page-1', 'x figma'));
+  });
 });
 
 describe('stored pairing, read back', () => {
