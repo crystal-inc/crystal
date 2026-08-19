@@ -2,14 +2,30 @@
  * The reconciler: three states in, two operation lists plus a new baseline out.
  *
  * Pure by construction — no I/O, no host API, no CRDT, no clock of its own. Both
- * sides are symmetric here even though the tracer only wires one direction; the
- * symmetry is what makes "both sides changed yields exactly one winner" a table
- * test today instead of a rewrite when the return path lands.
+ * sides are symmetric, which is what makes "both sides changed yields exactly one
+ * winner" a table test rather than a pair of nearly-identical code paths.
+ *
+ * Four questions are answered here, in this order, and nothing else is:
+ *
+ * 1. **What can cross at all.** The capability boundary — derived from the
+ *    capability registry — is asked about every node's kind. A refused node is
+ *    cut and named, together with its children, and never appears in an
+ *    operation. There is no list of exceptions here to drift from the registry.
+ * 2. **What exists.** A node one side has and the other does not is either a
+ *    creation to carry or a deletion to carry, decided by whether the two sides
+ *    ever agreed it existed.
+ * 3. **What it looks like.** Every carried property is compared through the
+ *    per-type tolerance table, and a difference is resolved per property, so two
+ *    people editing two properties of one node both keep their edit.
+ * 4. **Where it sits.** A node's parent and its rank among its carried siblings
+ *    are one placement, resolved as one.
  */
 
-import { sameValue, type SyncToleranceOverrides } from '../properties';
+import { sameValue, type SyncProperty, type SyncPropertyBag, type SyncToleranceOverrides } from '../properties';
+import type { SyncCapabilityBoundary } from '../capability';
+import { describeVerdict } from '../capability';
 import {
-  SUPPORTED_NODE_KINDS,
+  type SyncAdoption,
   type SyncBaseline,
   type SyncNodeState,
   type SyncOperation,
@@ -19,10 +35,18 @@ import {
 
 export interface ReconcileInput {
   readonly baseline: SyncBaseline;
-  /** The paired client's page. */
+  /** The paired client's page, in sync-key space. */
   readonly client: SyncPageState;
-  /** Crystal's own page, labelled with the same node keys through the identity mapping. */
+  /** Crystal's own page, in the same sync-key space. */
   readonly document: SyncPageState;
+  /** What the capability registry says can cross between these two hosts. */
+  readonly boundary: SyncCapabilityBoundary;
+  /**
+   * Set ONLY on a pairing's first pass. Names which side's content is
+   * authoritative, so the two pages meet by adoption rather than by a guess —
+   * see {@link SyncAdoption}.
+   */
+  readonly adopt?: SyncAdoption;
   /**
    * Widen one property TYPE's tolerance. There is deliberately no single number
    * here: what counts as the same reading is a fact about the unit, so a caller
@@ -42,75 +66,328 @@ export interface ReconcileResult {
   readonly rejected: readonly SyncRejection[];
 }
 
+/** A node's placement: which parent, and where among the CARRIED siblings. */
+interface Placement {
+  readonly parentKey: string | null;
+  readonly rank: number;
+}
+
 function byKey(nodes: readonly SyncNodeState[]): ReadonlyMap<string, SyncNodeState> {
   return new Map(nodes.map((node) => [node.nodeKey, node]));
 }
 
+function nameOf(node: SyncNodeState | undefined): string {
+  const name = node?.properties.name;
+  return typeof name === 'string' ? name : '';
+}
+
 /**
- * Same place? Asked per property, through the shared table, so the answer for a
- * length is a length's answer and never a borrowed epsilon.
+ * Rank every node among the siblings that will survive this pass.
  *
- * Only placement decides an operation. A node that was renamed but not moved is
- * the same placement, and a rename is not something this tracer carries — so it
- * must not be laundered into a move.
+ * Restricting to surviving keys is what stops a delete or a create from being
+ * answered with a reorder of everything after it: a node only one side has is
+ * absent from BOTH rank tables, so the ranks either side computes still line up.
  */
-function samePlacement(
-  left: SyncNodeState,
-  right: SyncNodeState,
-  tolerances: SyncToleranceOverrides | undefined,
-): boolean {
-  return sameValue('x', left.x, right.x, tolerances) && sameValue('y', left.y, right.y, tolerances);
+function placements(
+  nodes: readonly SyncNodeState[],
+  surviving: ReadonlySet<string>,
+): ReadonlyMap<string, Placement> {
+  const kept = nodes.filter((node) => surviving.has(node.nodeKey));
+  const byParent = new Map<string, SyncNodeState[]>();
+  for (const node of kept) {
+    const parent = node.parentKey ?? '';
+    const siblings = byParent.get(parent);
+    if (siblings === undefined) byParent.set(parent, [node]);
+    else siblings.push(node);
+  }
+
+  const result = new Map<string, Placement>();
+  for (const siblings of byParent.values()) {
+    const ordered = [...siblings].sort((left, right) => left.index - right.index);
+    ordered.forEach((node, rank) => result.set(node.nodeKey, { parentKey: node.parentKey, rank }));
+  }
+  return result;
+}
+
+function samePlacement(left: Placement | undefined, right: Placement | undefined): boolean {
+  if (left === undefined || right === undefined) return left === right;
+  return left.parentKey === right.parentKey && left.rank === right.rank;
+}
+
+/**
+ * Which side's value stands.
+ *
+ * A tie goes to the document, so the outcome of two indistinguishable clocks is
+ * still deterministic. A side that did not move cannot win, which is what makes
+ * one side's edit survive the other side merely reporting where it already was.
+ */
+function clientWins(clientMoved: boolean, documentMoved: boolean, client: SyncPageState, document: SyncPageState): boolean {
+  return clientMoved && (!documentMoved || client.observedAt > document.observedAt);
+}
+
+/** Every ancestor of `key`, nearest first, guarded against a malformed cycle. */
+function ancestorsOf(key: string, parentOf: ReadonlyMap<string, string | null>): readonly string[] {
+  const chain: string[] = [];
+  const seen = new Set<string>([key]);
+  let current = parentOf.get(key) ?? null;
+  while (current !== null && !seen.has(current)) {
+    chain.push(current);
+    seen.add(current);
+    current = parentOf.get(current) ?? null;
+  }
+  return chain;
 }
 
 export function reconcile(input: ReconcileInput): ReconcileResult {
-  const tolerances = input.tolerances;
+  const { boundary, tolerances } = input;
   const baseline = byKey(input.baseline.nodes);
+  const clientNodes = byKey(input.client.nodes);
   const documentNodes = byKey(input.document.nodes);
+
+  const keys = [...new Set([...clientNodes.keys(), ...documentNodes.keys(), ...baseline.keys()])];
+  const stateOf = (key: string): SyncNodeState | undefined =>
+    clientNodes.get(key) ?? documentNodes.get(key) ?? baseline.get(key);
+
+  // ---- 1. What can cross at all -------------------------------------------
+  //
+  // The fidelity rule: what we cannot represent is cut and NAMED, never
+  // approximated, and never quietly present in the operations. Every answer here
+  // comes from the capability registry.
+
+  const parentOf = new Map<string, string | null>(keys.map((key) => [key, stateOf(key)?.parentKey ?? null]));
+  const rejected: SyncRejection[] = [];
+  const cutReason = new Map<string, SyncRejection>();
+
+  for (const key of keys) {
+    const node = stateOf(key);
+    if (node === undefined) continue;
+    const verdict = boundary.kind(node.kind);
+    if (verdict.carried) continue;
+    cutReason.set(key, {
+      nodeKey: key,
+      name: nameOf(node),
+      kind: node.kind,
+      reason: 'UnsupportedNodeKind',
+      detail: describeVerdict(verdict),
+    });
+  }
+
+  for (const key of keys) {
+    if (cutReason.has(key)) continue;
+    // A node whose container cannot cross cannot cross either — there would be
+    // nothing on the other side to put it in.
+    const cutAncestor = ancestorsOf(key, parentOf).find((ancestor) => cutReason.get(ancestor)?.reason !== undefined);
+    if (cutAncestor === undefined) continue;
+    const node = stateOf(key);
+    cutReason.set(key, {
+      nodeKey: key,
+      name: nameOf(node),
+      kind: node?.kind ?? '',
+      reason: 'UnsupportedAncestor',
+      detail: `its container ${cutReason.get(cutAncestor)?.kind ?? ''} does not cross`,
+    });
+  }
+
+  for (const key of keys) {
+    const rejection = cutReason.get(key);
+    if (rejection !== undefined) rejected.push(rejection);
+  }
+
+  const carried = keys.filter((key) => !cutReason.has(key));
+
+  // ---- 2. What exists ------------------------------------------------------
 
   const documentOperations: SyncOperation[] = [];
   const clientOperations: SyncOperation[] = [];
-  const rejected: SyncRejection[] = [];
+  const createOnDocument: string[] = [];
+  const createOnClient: string[] = [];
+  const deleteOnDocument: string[] = [];
+  const deleteOnClient: string[] = [];
+  const common: string[] = [];
+
+  for (const key of carried) {
+    const client = clientNodes.get(key);
+    const document = documentNodes.get(key);
+    const previous = baseline.get(key);
+
+    if (client !== undefined && document !== undefined) {
+      common.push(key);
+      continue;
+    }
+    if (client !== undefined) {
+      // Only the client has it. Either it is new there, or the document removed
+      // it — the baseline is what tells the two apart.
+      if (previous !== undefined) deleteOnClient.push(key);
+      else if (input.adopt === 'document') deleteOnClient.push(key);
+      else createOnDocument.push(key);
+      continue;
+    }
+    if (document !== undefined) {
+      if (previous !== undefined) deleteOnDocument.push(key);
+      else if (input.adopt === 'client') deleteOnDocument.push(key);
+      else createOnClient.push(key);
+      continue;
+    }
+    // Gone from both sides. Nothing to do but forget it.
+  }
+
+  // Two rankings, for two different questions.
+  //
+  // A CREATE is ranked among everything that will exist after this pass, because
+  // that is where the new node actually goes. A PLACEMENT DECISION is ranked
+  // among the nodes both sides already have, because a node only one side holds
+  // shifts every rank behind it on that side alone — and answering that with a
+  // reorder of the whole page is exactly the storm this split avoids.
+  const surviving = new Set([...common, ...createOnDocument, ...createOnClient]);
+  const commonSet = new Set(common);
+  const clientArrivals = placements(input.client.nodes, surviving);
+  const documentArrivals = placements(input.document.nodes, surviving);
+  const clientPlacements = placements(input.client.nodes, commonSet);
+  const documentPlacements = placements(input.document.nodes, commonSet);
+  const baselinePlacements = placements(input.baseline.nodes, commonSet);
+
+  /** Only what BOTH the boundary carries and this side actually reported. */
+  const carriedBag = (bag: SyncPropertyBag): SyncPropertyBag => {
+    const picked: { [K in SyncProperty]?: SyncPropertyBag[K] } = {};
+    for (const property of boundary.properties) {
+      if (bag[property] !== undefined) picked[property] = bag[property];
+    }
+    return picked;
+  };
+
+  const createOperation = (key: string, node: SyncNodeState, placement: Placement | undefined): SyncOperation => ({
+    kind: 'create',
+    nodeKey: key,
+    nodeKind: node.kind,
+    parentKey: placement?.parentKey ?? node.parentKey,
+    index: placement?.rank ?? node.index,
+    properties: carriedBag(node.properties),
+  });
+
+  // Parents before children, so a subtree arrives as one ordered list.
+  const creationOrder = (keys_: readonly string[]): readonly string[] =>
+    [...keys_].sort((left, right) => ancestorsOf(left, parentOf).length - ancestorsOf(right, parentOf).length);
+
+  for (const key of creationOrder(createOnDocument)) {
+    const node = clientNodes.get(key);
+    if (node !== undefined) documentOperations.push(createOperation(key, node, clientArrivals.get(key)));
+  }
+  for (const key of creationOrder(createOnClient)) {
+    const node = documentNodes.get(key);
+    if (node !== undefined) clientOperations.push(createOperation(key, node, documentArrivals.get(key)));
+  }
+
+  // ---- 3. What it looks like ----------------------------------------------
+
+  const agreedProperties = new Map<string, SyncPropertyBag>();
+
+  for (const key of common) {
+    const client = clientNodes.get(key)!;
+    const document = documentNodes.get(key)!;
+    const previous = baseline.get(key);
+
+    const toDocument: { [K in SyncProperty]?: SyncPropertyBag[K] } = {};
+    const toClient: { [K in SyncProperty]?: SyncPropertyBag[K] } = {};
+    const agreed: { [K in SyncProperty]?: SyncPropertyBag[K] } = {};
+
+    for (const property of boundary.properties) {
+      const clientValue = client.properties[property];
+      const documentValue = document.properties[property];
+      // A property only ONE side reports is not a boundary the registry drew —
+      // it is a node that does not have it (a rectangle has no characters).
+      // Carrying it would be inventing content on the side that cannot hold it.
+      if (clientValue === undefined || documentValue === undefined) continue;
+
+      if (sameValue(property, clientValue, documentValue, tolerances)) {
+        agreed[property] = documentValue;
+        continue;
+      }
+
+      const previousValue = previous?.properties[property];
+      const clientMoved = previous === undefined || !sameValue(property, clientValue, previousValue, tolerances);
+      const documentMoved = previous === undefined || !sameValue(property, documentValue, previousValue, tolerances);
+
+      if (clientWins(clientMoved, documentMoved, input.client, input.document)) {
+        toDocument[property] = clientValue;
+        agreed[property] = clientValue;
+      } else {
+        toClient[property] = documentValue;
+        agreed[property] = documentValue;
+      }
+    }
+
+    if (Object.keys(toDocument).length > 0) {
+      documentOperations.push({ kind: 'update', nodeKey: key, properties: toDocument });
+    }
+    if (Object.keys(toClient).length > 0) {
+      clientOperations.push({ kind: 'update', nodeKey: key, properties: toClient });
+    }
+    agreedProperties.set(key, agreed);
+  }
+
+  // ---- 4. Where it sits ----------------------------------------------------
+
+  const agreedPlacement = new Map<string, Placement>();
+
+  for (const key of common) {
+    const client = clientPlacements.get(key);
+    const document = documentPlacements.get(key);
+    if (client === undefined || document === undefined) continue;
+
+    if (samePlacement(client, document)) {
+      agreedPlacement.set(key, document);
+      continue;
+    }
+
+    const previous = baselinePlacements.get(key);
+    const clientMoved = previous === undefined || !samePlacement(client, previous);
+    const documentMoved = previous === undefined || !samePlacement(document, previous);
+
+    const clientDecides = clientWins(clientMoved, documentMoved, input.client, input.document);
+    const winner = clientDecides ? client : document;
+    // The side that did NOT decide is the side that has to move.
+    (clientDecides ? documentOperations : clientOperations).push({
+      kind: 'place',
+      nodeKey: key,
+      parentKey: winner.parentKey,
+      index: winner.rank,
+    });
+    agreedPlacement.set(key, winner);
+  }
+
+  // ---- Deletions, children before parents ---------------------------------
+  //
+  // A node whose container is going too does not need its own operation: every
+  // host removes a subtree with its root. Sending both would ask a side to
+  // delete something that no longer exists.
+
+  const deleteOperations = (keys_: readonly string[], into: SyncOperation[]): void => {
+    const going = new Set(keys_);
+    for (const key of keys_) {
+      if (ancestorsOf(key, parentOf).some((ancestor) => going.has(ancestor))) continue;
+      into.push({ kind: 'delete', nodeKey: key });
+    }
+  };
+  deleteOperations(deleteOnDocument, documentOperations);
+  deleteOperations(deleteOnClient, clientOperations);
+
+  // ---- The new baseline ----------------------------------------------------
+  //
+  // What the two sides now agree on. A node that is only about to be created
+  // does NOT appear: the sides have not agreed it exists until the side that has
+  // to build it says it did.
+
   const nextBaseline: SyncNodeState[] = [];
-
-  for (const client of input.client.nodes) {
-    if (!SUPPORTED_NODE_KINDS.has(client.kind)) {
-      // The fidelity rule: what we cannot represent is cut and named, never
-      // approximated, and never quietly present in the operations.
-      rejected.push({ nodeKey: client.nodeKey, name: client.name, kind: client.kind, reason: 'UnsupportedNodeKind' });
-      continue;
-    }
-
-    const document = documentNodes.get(client.nodeKey);
-    if (document === undefined) {
-      // No counterpart on the Crystal side. Creating one is a later ticket, so
-      // the node is cut with a reason rather than silently ignored.
-      rejected.push({ nodeKey: client.nodeKey, name: client.name, kind: client.kind, reason: 'UnmappedNode' });
-      continue;
-    }
-
-    const previous = baseline.get(client.nodeKey);
-    const clientMoved = previous === undefined || !samePlacement(client, previous, tolerances);
-    const documentMoved = previous === undefined || !samePlacement(document, previous, tolerances);
-
-    // Already equal — including the case where what the client reports is
-    // exactly what we last wrote into it. That is echo suppression, and it needs
-    // no marker on the other side to work.
-    if (samePlacement(client, document, tolerances)) {
-      nextBaseline.push({ ...document, nodeKey: client.nodeKey });
-      continue;
-    }
-
-    // Last write wins. A tie goes to the document, so the outcome of two
-    // indistinguishable clocks is still deterministic.
-    const clientWins = clientMoved && (!documentMoved || input.client.observedAt > input.document.observedAt);
-
-    if (clientWins) {
-      documentOperations.push({ kind: 'move', nodeKey: client.nodeKey, x: client.x, y: client.y });
-      nextBaseline.push({ ...client });
-    } else {
-      clientOperations.push({ kind: 'move', nodeKey: client.nodeKey, x: document.x, y: document.y });
-      nextBaseline.push({ ...document, nodeKey: client.nodeKey });
-    }
+  for (const key of common) {
+    const node = documentNodes.get(key)!;
+    const placement = agreedPlacement.get(key) ?? documentPlacements.get(key);
+    nextBaseline.push({
+      nodeKey: key,
+      kind: node.kind,
+      parentKey: placement?.parentKey ?? node.parentKey,
+      index: placement?.rank ?? node.index,
+      properties: agreedProperties.get(key) ?? {},
+    });
   }
 
   return {

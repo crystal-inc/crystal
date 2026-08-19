@@ -1,6 +1,6 @@
 /**
- * The CLIENT half of echo suppression, and the reason a page read is bounded by
- * pairing rather than by editing speed.
+ * The CLIENT half of echo suppression, and the reason a page read happens once
+ * per connection rather than once per change.
  *
  * A client of Crystal's local document API is told about changes to its own
  * document, and it is told about ALL of them — including the ones Crystal just
@@ -15,9 +15,9 @@
  * event names the node and the properties that moved, but never the value they
  * moved FROM. That is enough. We keep a MIRROR of the page as we last knew it —
  * updated both when we report a value and when we write one — and on every
- * change we read the node's current value and compare. Within the property
- * type's tolerance it is our own echo and nothing is sent. Outside it, a person
- * did it, and it is sent.
+ * change we read the affected nodes' current values and compare. Within the
+ * property type's tolerance it is our own echo and nothing is sent. Outside it,
+ * a person did it, and it is sent.
  *
  * Two things this deliberately is NOT:
  *
@@ -29,12 +29,21 @@
  *   stop — and it would mean touching the user's file to support our own
  *   bookkeeping.
  *
+ * ## Materialize once, patch from then on
+ *
+ * The whole page is read exactly once, when the connection pairs. After that a
+ * change event is answered with the narrowest read that can answer it: nothing
+ * at all for a property sync does not carry (the overwhelming majority), the
+ * named nodes for a property it does, and the named node for a creation. A
+ * deletion needs no read at all — the event IS the fact. So the page read is
+ * bounded by pairing rather than by typing speed, which is the whole point.
+ *
  * Pure by construction: plain objects in, plain objects out. The client supplies
  * the reads because only the client can perform them.
  */
 
-import { sameValue, type SyncProperty, type SyncPropertyValue } from '../properties';
-import type { ObservedNode, PageOperation } from '../protocol';
+import { sameValue, SYNC_PROPERTIES, type SyncProperty, type SyncPropertyBag } from '../properties';
+import type { ObservedNode } from '../protocol';
 
 /** The page as the client last knew it, in report order. */
 export interface PageMirror {
@@ -59,10 +68,14 @@ export type ObservedChange =
  * `'none'` is the outcome that matters most: the overwhelming majority of change
  * events name properties sync does not carry, and answering them with no read
  * at all is what keeps a page read bounded by pairing instead of by keystrokes.
+ *
+ * `'page'` is the fallback of last resort — a property change on a node this
+ * mirror has never heard of, which should not happen once creations are being
+ * patched in, but is better answered by re-reading than by guessing.
  */
 export type PageReadPlan =
-  | { readonly kind: 'none' }
-  | { readonly kind: 'nodes'; readonly nodeKeys: readonly string[] }
+  | { readonly kind: 'none'; readonly removed: readonly string[] }
+  | { readonly kind: 'nodes'; readonly nodeKeys: readonly string[]; readonly removed: readonly string[] }
   | { readonly kind: 'page' };
 
 export interface MirrorUpdate {
@@ -72,43 +85,81 @@ export interface MirrorUpdate {
 }
 
 /**
+ * One change this client made to its own page on Crystal's behalf, with every
+ * `ref` already resolved to the id the node actually got.
+ *
+ * The shape mirrors the protocol's `PageOperation` except for that resolution:
+ * the protocol has to name a node that does not exist yet, and the mirror only
+ * ever records nodes that do.
+ */
+export type AppliedOperation =
+  | {
+      readonly kind: 'create';
+      readonly nodeKey: string;
+      readonly nodeKind: string;
+      readonly parentKey: string | null;
+      readonly index: number;
+      readonly properties: SyncPropertyBag;
+    }
+  | { readonly kind: 'delete'; readonly nodeKey: string }
+  | { readonly kind: 'place'; readonly nodeKey: string; readonly parentKey: string | null; readonly index: number }
+  | { readonly kind: 'update'; readonly nodeKey: string; readonly properties: SyncPropertyBag };
+
+/**
  * Host words that mean a property sync carries.
  *
  * Mostly the property's own name, because both hosts the SDK targets call it
- * that. The exception is worth stating: Figma reports a placement change on the
- * node's `relativeTransform`, so a client that only knew `'x'` would read
- * nothing and go silent on exactly the edit this feature exists to carry.
+ * that. Two groups of exception are worth stating: a design tool reports a
+ * placement change on the node's `relativeTransform` rather than on `x`, and it
+ * reports a corner change under whichever corner moved. A client that only knew
+ * the neutral word would read nothing and go silent on exactly the edits this
+ * feature exists to carry.
+ *
+ * TODO: the exact words a live Figma emits are unverified from a terminal — the
+ * hand-off list asks for one drag with `change.properties` logged. A word this
+ * table does not know is SAFE (no read, no loop); it just means that edit does
+ * not travel.
  */
 export const CARRIED_PROPERTY_ALIASES: Readonly<Record<string, SyncProperty>> = {
   x: 'x',
   y: 'y',
   relativeTransform: 'x',
+  absoluteTransform: 'x',
+  width: 'width',
+  height: 'height',
+  size: 'width',
+  rotation: 'rotation',
   name: 'name',
+  opacity: 'opacity',
+  visible: 'visible',
+  locked: 'locked',
+  blendMode: 'blendMode',
+  cornerRadius: 'cornerRadius',
+  topLeftRadius: 'cornerRadius',
+  topRightRadius: 'cornerRadius',
+  bottomLeftRadius: 'cornerRadius',
+  bottomRightRadius: 'cornerRadius',
+  fills: 'fills',
+  strokes: 'strokes',
+  strokeWeight: 'strokes',
+  strokeAlign: 'strokes',
+  dashPattern: 'strokes',
+  effects: 'effects',
+  characters: 'characters',
+  textData: 'characters',
 };
+
+/**
+ * Host words that mean a node moved in the tree rather than changed.
+ *
+ * Structure is not a property — it is what a place operation is about — so these
+ * are answered by re-reading the node's parent and position, not by comparing a
+ * value.
+ */
+export const STRUCTURAL_ALIASES: ReadonlySet<string> = new Set(['parent', 'order', 'index', 'childrenIds']);
 
 /** A mutable copy of a mirrored node, while one is being folded. */
 type NodeDraft = { -readonly [K in keyof ObservedNode]: ObservedNode[K] };
-
-/**
- * How to get one carried property off a node, and how to put it back.
- *
- * ONE record rather than a list beside a pair of switches: the `satisfies`
- * makes it exhaustive over {@link SyncProperty}, so adding a property to that
- * union is a compile error here until it says how it is read and written.
- * A hand-kept list would let a new property silently stop being compared, which
- * is precisely the drift the property table exists to prevent.
- */
-const CARRIED = {
-  x: { get: (node) => node.x, copy: (into, from) => { into.x = from.x; } },
-  y: { get: (node) => node.y, copy: (into, from) => { into.y = from.y; } },
-  name: { get: (node) => node.name, copy: (into, from) => { into.name = from.name; } },
-  kind: { get: (node) => node.kind, copy: (into, from) => { into.kind = from.kind; } },
-} as const satisfies Record<
-  SyncProperty,
-  { get: (node: ObservedNode) => SyncPropertyValue; copy: (into: NodeDraft, from: ObservedNode) => void }
->;
-
-const CARRIED_PROPERTIES = Object.keys(CARRIED) as readonly SyncProperty[];
 
 /**
  * The node as it should now be recorded, and whether anything about it moved.
@@ -117,69 +168,175 @@ const CARRIED_PROPERTIES = Object.keys(CARRIED) as readonly SyncProperty[];
  * rather than adopting the host's rounding. Adopting it would let a long series
  * of echoes ratchet a position away one hundred-thousandth at a time, and the
  * value we hold is the one both sides agreed on.
+ *
+ * Structure is absorbed the same way, except that there is no tolerance to
+ * apply: a parent is a parent.
  */
 function absorb(known: ObservedNode, read: ObservedNode): { node: ObservedNode; changed: boolean } {
-  const moved = CARRIED_PROPERTIES.filter(
-    (property) => !sameValue(property, CARRIED[property].get(known), CARRIED[property].get(read)),
+  const moved = SYNC_PROPERTIES.filter(
+    (property) => !sameValue(property, known.properties[property], read.properties[property]),
   );
-  if (moved.length === 0) return { node: known, changed: false };
+  const replaced = known.parentKey !== read.parentKey || known.index !== read.index || known.kind !== read.kind;
+  if (moved.length === 0 && !replaced) return { node: known, changed: false };
 
-  const draft: NodeDraft = { ...known };
-  for (const property of moved) CARRIED[property].copy(draft, read);
+  const properties: { [K in SyncProperty]?: SyncPropertyBag[K] } = { ...known.properties };
+  for (const property of moved) {
+    if (read.properties[property] === undefined) delete properties[property];
+    else properties[property] = read.properties[property];
+  }
+
+  const draft: NodeDraft = {
+    nodeKey: known.nodeKey,
+    kind: read.kind,
+    parentKey: read.parentKey,
+    index: read.index,
+    properties,
+  };
   return { node: draft, changed: true };
+}
+
+/**
+ * Give every parent's children a dense 0..n-1 order, preserving the order the
+ * indices already imply.
+ *
+ * A narrow read tells us a node's CURRENT index, while its untouched siblings
+ * still carry the index they had before the insert or the removal. Renormalizing
+ * turns those two half-truths back into one consistent order without a second
+ * read of the whole page. A freshly-read node wins a tie, because its index is
+ * the one the host just stated.
+ */
+function renormalize(nodes: readonly ObservedNode[], fresh: ReadonlySet<string>): readonly ObservedNode[] {
+  const order = new Map(nodes.map((node, position) => [node.nodeKey, position]));
+  const ranked = new Map<string, number>();
+
+  const byParent = new Map<string, ObservedNode[]>();
+  for (const node of nodes) {
+    const parent = node.parentKey ?? '';
+    const siblings = byParent.get(parent);
+    if (siblings === undefined) byParent.set(parent, [node]);
+    else siblings.push(node);
+  }
+
+  for (const siblings of byParent.values()) {
+    const sorted = [...siblings].sort((left, right) => {
+      if (left.index !== right.index) return left.index - right.index;
+      const freshness = Number(fresh.has(right.nodeKey)) - Number(fresh.has(left.nodeKey));
+      return freshness !== 0 ? freshness : (order.get(left.nodeKey) ?? 0) - (order.get(right.nodeKey) ?? 0);
+    });
+    sorted.forEach((node, rank) => ranked.set(node.nodeKey, rank));
+  }
+
+  return nodes.map((node) => {
+    const rank = ranked.get(node.nodeKey) ?? node.index;
+    return rank === node.index ? node : { ...node, index: rank };
+  });
+}
+
+/** Every key in `keys`, plus everything beneath them. */
+function withDescendants(nodes: readonly ObservedNode[], keys: readonly string[]): ReadonlySet<string> {
+  const going = new Set(keys);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const node of nodes) {
+      if (node.parentKey !== null && going.has(node.parentKey) && !going.has(node.nodeKey)) {
+        going.add(node.nodeKey);
+        grew = true;
+      }
+    }
+  }
+  return going;
 }
 
 /** The baseline read, performed once per connection. */
 export function materializePage(pageKey: string, nodes: readonly ObservedNode[]): PageMirror {
-  return { pageKey, nodes: nodes.map((node) => ({ ...node })) };
+  return { pageKey, nodes: nodes.map((node) => ({ ...node, properties: { ...node.properties } })) };
 }
 
 /**
  * Decide what to re-read from a batch of change events.
  *
- * Anything that moves the node SET — a creation, a removal, or a property change
- * on a node this mirror has never heard of — falls back to the whole page. The
- * client cannot patch its way to a node it does not hold, and inventing one from
- * a change event would be guessing.
+ * A creation names a node to read. A removal names a node to forget, and needs
+ * no read at all — nothing about a node that is gone can be read anyway. Only a
+ * property change on a node the mirror has never heard of falls back to the
+ * whole page, because the client cannot patch its way to a node it does not
+ * hold and inventing one from a change event would be guessing.
  */
 export function planPageRead(changes: readonly ObservedChange[], mirror: PageMirror): PageReadPlan {
   const known = new Set(mirror.nodes.map((node) => node.nodeKey));
   const nodeKeys: string[] = [];
+  const removed: string[] = [];
+
+  const wanted = (nodeKey: string): void => {
+    if (!nodeKeys.includes(nodeKey)) nodeKeys.push(nodeKey);
+  };
 
   for (const change of changes) {
-    if (change.kind !== 'properties') return { kind: 'page' };
+    if (change.kind === 'removed') {
+      known.delete(change.nodeKey);
+      if (!removed.includes(change.nodeKey)) removed.push(change.nodeKey);
+      continue;
+    }
+    if (change.kind === 'created') {
+      known.add(change.nodeKey);
+      wanted(change.nodeKey);
+      continue;
+    }
     if (!known.has(change.nodeKey)) return { kind: 'page' };
-    const carries = change.properties.some((property) => CARRIED_PROPERTY_ALIASES[property] !== undefined);
-    if (!carries) continue;
-    if (!nodeKeys.includes(change.nodeKey)) nodeKeys.push(change.nodeKey);
+    const carries = change.properties.some(
+      (property) => CARRIED_PROPERTY_ALIASES[property] !== undefined || STRUCTURAL_ALIASES.has(property),
+    );
+    if (carries) wanted(change.nodeKey);
   }
 
-  return nodeKeys.length === 0 ? { kind: 'none' } : { kind: 'nodes', nodeKeys };
+  const pending = nodeKeys.filter((nodeKey) => !removed.includes(nodeKey));
+  return pending.length === 0 ? { kind: 'none', removed } : { kind: 'nodes', nodeKeys: pending, removed };
 }
 
-/** Fold a partial re-read into the mirror. */
-export function patchMirror(mirror: PageMirror, read: readonly ObservedNode[]): MirrorUpdate {
-  if (read.length === 0) return { mirror, changed: false };
+/**
+ * Fold a partial re-read, and a set of removals, into the mirror.
+ *
+ * A node that is gone takes its subtree with it: every host removes children
+ * with their container, and leaving them behind would make the mirror describe a
+ * page that does not exist.
+ */
+export function patchMirror(
+  mirror: PageMirror,
+  read: readonly ObservedNode[],
+  removed: readonly string[] = [],
+): MirrorUpdate {
+  if (read.length === 0 && removed.length === 0) return { mirror, changed: false };
 
+  const going = withDescendants(mirror.nodes, removed);
   const byKey = new Map(read.map((node) => [node.nodeKey, node]));
   let changed = false;
 
-  const nodes = mirror.nodes.map((known) => {
+  const nodes: ObservedNode[] = [];
+  for (const known of mirror.nodes) {
+    if (going.has(known.nodeKey)) {
+      changed = true;
+      continue;
+    }
     const fresh = byKey.get(known.nodeKey);
-    if (fresh === undefined) return known;
+    if (fresh === undefined) {
+      nodes.push(known);
+      continue;
+    }
     byKey.delete(known.nodeKey);
     const absorbed = absorb(known, fresh);
     if (absorbed.changed) changed = true;
-    return absorbed.node;
-  });
+    nodes.push(absorbed.node);
+  }
 
   // A read that names a node the mirror does not hold is news by definition.
   for (const arrived of byKey.values()) {
-    nodes.push({ ...arrived });
+    if (going.has(arrived.nodeKey)) continue;
+    nodes.push({ ...arrived, properties: { ...arrived.properties } });
     changed = true;
   }
 
-  return { mirror: { pageKey: mirror.pageKey, nodes }, changed };
+  const fresh = new Set(read.map((node) => node.nodeKey));
+  return { mirror: { pageKey: mirror.pageKey, nodes: renormalize(nodes, fresh) }, changed };
 }
 
 /** Fold a whole-page re-read into the mirror, node set included. */
@@ -197,7 +354,7 @@ export function replaceMirror(
     const previous = known.get(fresh.nodeKey);
     if (previous === undefined) {
       changed = true;
-      return { ...fresh };
+      return { ...fresh, properties: { ...fresh.properties } };
     }
     if (mirror.nodes[index]?.nodeKey !== fresh.nodeKey) changed = true;
     const absorbed = absorb(previous, fresh);
@@ -215,7 +372,7 @@ export function replaceMirror(
  * decided ABOUT those reads stays here, where it is a table test.
  */
 export interface PageReader {
-  /** The whole page, with its identity. Used when the node set has moved. */
+  /** The whole page, with its identity. Performed once per connection. */
   readPage(): Promise<{ readonly pageKey: string; readonly nodes: readonly ObservedNode[] }>;
   /** Just these nodes. Order does not matter; a node that is gone may be absent. */
   readNodes(nodeKeys: readonly string[]): Promise<readonly ObservedNode[]>;
@@ -235,12 +392,12 @@ export async function absorbChanges(
   reader: PageReader,
 ): Promise<MirrorUpdate> {
   const plan = planPageRead(changes, mirror);
-  if (plan.kind === 'none') return { mirror, changed: false };
   if (plan.kind === 'page') {
     const page = await reader.readPage();
     return replaceMirror(mirror, page.pageKey, page.nodes);
   }
-  return patchMirror(mirror, await reader.readNodes(plan.nodeKeys));
+  if (plan.kind === 'none') return patchMirror(mirror, [], plan.removed);
+  return patchMirror(mirror, await reader.readNodes(plan.nodeKeys), plan.removed);
 }
 
 /**
@@ -250,15 +407,49 @@ export async function absorbChanges(
  * write then reads back equal to the mirror and goes no further, and a genuine
  * edit made in the same moment reads back different and does.
  */
-export function noteWrite(mirror: PageMirror, operations: readonly PageOperation[]): PageMirror {
-  if (operations.length === 0) return mirror;
+export function noteWrite(mirror: PageMirror, applied: readonly AppliedOperation[]): PageMirror {
+  if (applied.length === 0) return mirror;
 
-  const written = new Map(operations.map((operation) => [operation.nodeKey, operation]));
-  return {
-    pageKey: mirror.pageKey,
-    nodes: mirror.nodes.map((node) => {
-      const operation = written.get(node.nodeKey);
-      return operation === undefined ? node : { ...node, x: operation.x, y: operation.y };
-    }),
-  };
+  let nodes: ObservedNode[] = mirror.nodes.map((node) => node);
+  const fresh = new Set<string>();
+
+  for (const operation of applied) {
+    switch (operation.kind) {
+      case 'create': {
+        nodes.push({
+          nodeKey: operation.nodeKey,
+          kind: operation.nodeKind,
+          parentKey: operation.parentKey,
+          index: operation.index,
+          properties: { ...operation.properties },
+        });
+        fresh.add(operation.nodeKey);
+        break;
+      }
+      case 'delete': {
+        const going = withDescendants(nodes, [operation.nodeKey]);
+        nodes = nodes.filter((node) => !going.has(node.nodeKey));
+        break;
+      }
+      case 'place': {
+        nodes = nodes.map((node) =>
+          node.nodeKey === operation.nodeKey
+            ? { ...node, parentKey: operation.parentKey, index: operation.index }
+            : node,
+        );
+        fresh.add(operation.nodeKey);
+        break;
+      }
+      case 'update': {
+        nodes = nodes.map((node) =>
+          node.nodeKey === operation.nodeKey
+            ? { ...node, properties: { ...node.properties, ...operation.properties } }
+            : node,
+        );
+        break;
+      }
+    }
+  }
+
+  return { pageKey: mirror.pageKey, nodes: renormalize(nodes, fresh) };
 }

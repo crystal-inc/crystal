@@ -7,42 +7,91 @@
  * the real adapter speaks to a live `WorkspaceDoc`.
  */
 
+import type { SyncPropertyBag } from '../properties';
+
 export interface SyncDocumentPage {
   readonly id: string;
   readonly name: string;
 }
 
-/** One element of a Crystal page, in the same vocabulary a client reports. */
+/**
+ * One element of a Crystal page, in the neutral vocabulary a client reports.
+ *
+ * `properties` is partial: a property absent from the bag is one this node does
+ * not have, never one whose value happens to be empty. The reconciler treats the
+ * two differently, and collapsing them here would lose the distinction before it
+ * got there.
+ */
 export interface SyncDocumentNode {
   readonly id: string;
   readonly kind: string;
-  readonly name: string;
-  readonly x: number;
-  readonly y: number;
+  /** The document id of this node's parent, or `null` for a page child. */
+  readonly parentId: string | null;
+  /** Position among ALL its siblings, back-to-front. */
+  readonly index: number;
+  readonly properties: SyncPropertyBag;
 }
 
-export interface SyncDocumentMove {
+/**
+ * One change to make to the document.
+ *
+ * `create` names itself by `ref` because the node does not exist yet and only
+ * the document can say what its id will be. Any LATER operation in the same
+ * batch may name that `ref` where it would name a node id — that is how a whole
+ * subtree arrives as one action — and the port reports each `ref`'s real id
+ * back so the session can bind the correspondence.
+ */
+export type SyncDocumentOperation =
+  | {
+      readonly kind: 'create';
+      readonly ref: string;
+      readonly nodeKind: string;
+      /** An existing node id, a `ref` created earlier in this batch, or `null`. */
+      readonly parentId: string | null;
+      readonly index: number;
+      readonly properties: SyncPropertyBag;
+    }
+  | { readonly kind: 'delete'; readonly nodeId: string }
+  | {
+      readonly kind: 'place';
+      readonly nodeId: string;
+      readonly parentId: string | null;
+      readonly index: number;
+    }
+  | { readonly kind: 'update'; readonly nodeId: string; readonly properties: SyncPropertyBag };
+
+/** One node the document brought into existence for a `ref`. */
+export interface SyncDocumentCreated {
+  readonly ref: string;
   readonly nodeId: string;
-  readonly x: number;
-  readonly y: number;
 }
 
 export interface SyncDocumentPort {
   /** The page a pairing binds to, or `null` when no document is open. */
   activePage(): SyncDocumentPage | null;
-  /** The page's elements right now. */
+  /** The page's whole tree right now, parents before children. */
   readPage(pageId: string): readonly SyncDocumentNode[];
   /**
-   * Apply every move as EXACTLY ONE labeled undo entry.
+   * Apply every operation as EXACTLY ONE labeled undo entry.
    *
    * One incoming frame is one user action on the other side, so it has to be one
    * step back on this one. An implementation that loops and writes per node is
-   * wrong even though it produces the same positions.
+   * wrong even though it produces the same document.
+   *
+   * A node the port cannot build — a kind it has no constructor for, a property
+   * it cannot set — is a THROW, not a quiet skip. The boundary above has already
+   * removed everything the capability registry refuses, so anything reaching
+   * here that cannot be applied is a disagreement between this adapter and the
+   * registry, and a sync that looked correct while dropping it would hide that.
    */
-  applyMoves(pageId: string, label: string, moves: readonly SyncDocumentMove[]): Promise<void>;
+  applyOperations(
+    pageId: string,
+    label: string,
+    operations: readonly SyncDocumentOperation[],
+  ): Promise<readonly SyncDocumentCreated[]>;
   /**
-   * Call `onChanged` whenever anything on this page moves — including the moves
-   * this port itself just applied.
+   * Call `onChanged` whenever anything on this page changes — including the
+   * changes this port itself just applied.
    *
    * It deliberately carries no payload. The session re-reads the page and
    * compares it against the baseline, which is the same decision it makes for

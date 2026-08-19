@@ -4,33 +4,60 @@
  *
  * Crystal reconciles, so Crystal holds the state. The client is a reader and a
  * writer, never a decider — it reports what it sees and applies what it is told.
- * Concretely that means the identity mapping lives HERE, keyed by the client's
- * node id, and nothing is ever written into the client's file.
+ * Concretely that means the identity mapping lives HERE, and nothing is ever
+ * written into the client's file.
+ *
+ * ## The identity mapping, and how a pairing bootstraps it
+ *
+ * Every node is named by a **sync key** the pairing mints, and the mapping is two
+ * dictionaries beside it: sync key ↔ client node id, and sync key ↔ document
+ * node id. Neither side's id is the key, which is what lets a node that exists on
+ * only one side be talked about at all — the case a shared id space cannot
+ * express, and the reason creation could not round-trip before.
+ *
+ * The bootstrap is the hard part, and it is deliberately not a guess. A real page
+ * has repeated names, names change freely, and two documents are not the same
+ * shape, so matching on names or on tree positions MIS-PAIRS — and mis-pairing is
+ * worse than not pairing, because it silently moves the wrong thing. Instead the
+ * first pairing names one side as authoritative and rebuilds the other from it.
+ * Every correspondence is then one this pairing CREATED, node by node, as it
+ * built the counterpart. There is nothing to infer and nothing to get wrong.
+ *
+ * Nothing is written into the user's file to support any of this: the mapping is
+ * in-process, and the client is asked only for ordinary document changes.
  *
  * The session owns no socket. It is handed frames and hands frames back, so the
  * whole chain is drivable by a fake client in a test.
  */
 
 import {
+  createCapabilityBoundary,
+  describeVerdict,
+  type CapabilityRow,
+  type SyncCapabilityBoundary,
+} from '../capability';
+import { SYNC_PROPERTIES } from '../properties';
+import {
   hostMessage,
   parseClientFrame,
   type ClientMessage,
+  type CutProperty,
   type HostMessage,
   type LocalApiErrorCode,
   type ObservedNode,
+  type PageAdoption,
   type PageOperation,
   type RejectedNode,
 } from '../protocol';
 import {
   EMPTY_BASELINE,
   reconcile,
-  SUPPORTED_NODE_KINDS,
   type SyncBaseline,
   type SyncNodeState,
   type SyncOperation,
   type SyncPageState,
 } from '../reconcile';
-import type { SyncDocumentNode, SyncDocumentPort } from './documentPort';
+import type { SyncDocumentNode, SyncDocumentOperation, SyncDocumentPort } from './documentPort';
 
 /** The undo entry one incoming frame produces on the Crystal side. */
 export const SYNC_UNDO_LABEL = 'Sync from paired page';
@@ -43,6 +70,14 @@ export interface CanvasSyncHostIdentity {
 export interface CanvasSyncSessionOptions {
   readonly document: SyncDocumentPort;
   readonly host: CanvasSyncHostIdentity;
+  /**
+   * The capability registry, verbatim. The boundary of what sync carries is
+   * derived from it at runtime, per pairing, once the client has said which host
+   * profile its own abilities are registered under.
+   */
+  readonly registry: readonly CapabilityRow[];
+  /** The host profile Crystal's own document is registered under in that registry. */
+  readonly capabilityHost: string;
   /** Crystal's clock, injected so a test can make a tie deterministic. */
   readonly now?: () => number;
   /**
@@ -64,6 +99,10 @@ export interface CanvasSyncPairingStatus {
   readonly documentPageId: string;
   readonly mappedNodes: number;
   readonly connected: boolean;
+  /** Nodes this pairing will not carry, each with the registry's reason. */
+  readonly rejected: readonly RejectedNode[];
+  /** Properties this pairing will not carry, named once for the whole pairing. */
+  readonly cutProperties: readonly CutProperty[];
   /**
    * Reverse-direction operations sent and not yet acknowledged, or waiting for a
    * connection to send them on. Empty is the resting state; anything else means
@@ -83,12 +122,26 @@ export interface CanvasSyncSession {
   dispose(): void;
 }
 
+/**
+ * The identity mapping: one sync key per node, and each side's id beside it.
+ *
+ * Kept as four dictionaries rather than one, because every lookup in the session
+ * goes one specific way and a single structure would make three of the four a
+ * scan.
+ */
+interface Mapping {
+  readonly syncOfClient: Map<string, string>;
+  readonly clientOfSync: Map<string, string>;
+  readonly syncOfDocument: Map<string, string>;
+  readonly documentOfSync: Map<string, string>;
+}
+
 interface Pairing {
   readonly pageKey: string;
   readonly pageName: string;
   readonly documentPageId: string;
-  /** Client node id → Crystal node id. The mapping the parent spec puts on this side. */
-  readonly mapping: Map<string, string>;
+  readonly mapping: Mapping;
+  readonly boundary: SyncCapabilityBoundary;
   baseline: SyncBaseline;
   /**
    * The client's page as Crystal last knew it — Crystal's own mirror of the far
@@ -99,6 +152,8 @@ interface Pairing {
   /** When this page last moved. Not when it was last read — those differ. */
   documentChangedAt: number;
   pendingClientOperations: readonly SyncOperation[];
+  rejected: readonly RejectedNode[];
+  readonly cutProperties: readonly CutProperty[];
   /**
    * Nodes the client said it could not write.
    *
@@ -114,75 +169,21 @@ interface Pairing {
   unobserve: () => void;
 }
 
-function toRejected(nodeKey: string, node: ObservedNode | undefined, reason: RejectedNode['reason']): RejectedNode {
-  return { nodeKey, name: node?.name ?? '', kind: node?.kind ?? '', reason };
-}
-
-/**
- * Build the identity mapping once, at pairing time, by matching supported nodes
- * on their name.
- *
- * A name is the only thing the two documents already share, so it is what the
- * tracer bootstraps from. It is deliberately strict: a name that is not unique
- * on one of the two sides is ambiguous and is refused rather than guessed. Once
- * bound the mapping is authoritative, so a later rename breaks nothing.
- *
- * The consequence, stated plainly because neither the ticket nor the spec picks
- * a bootstrap: a client node moves its Crystal counterpart only when a page-level
- * element of a supported kind already carries the same name. Everything else is
- * reported as `UnmappedNode` rather than guessed at or created.
- *
- * TODO: a durable, name-independent bootstrap — and a way to bind a pair by
- * hand — is later ticket work. This mapping lives for as long as the pairing
- * does, and a Crystal restart drops it with the rest of the session state.
- */
-function buildMapping(
-  clientNodes: readonly ObservedNode[],
-  documentNodes: readonly SyncDocumentNode[],
-): { mapping: Map<string, string>; rejected: RejectedNode[] } {
-  const mapping = new Map<string, string>();
-  const rejected: RejectedNode[] = [];
-
-  const documentByName = new Map<string, SyncDocumentNode | null>();
-  for (const node of documentNodes) {
-    if (!SUPPORTED_NODE_KINDS.has(node.kind)) continue;
-    documentByName.set(node.name, documentByName.has(node.name) ? null : node);
-  }
-
-  const clientNameCounts = new Map<string, number>();
-  for (const node of clientNodes) {
-    if (!SUPPORTED_NODE_KINDS.has(node.kind)) continue;
-    clientNameCounts.set(node.name, (clientNameCounts.get(node.name) ?? 0) + 1);
-  }
-
-  for (const node of clientNodes) {
-    if (!SUPPORTED_NODE_KINDS.has(node.kind)) {
-      rejected.push(toRejected(node.nodeKey, node, 'UnsupportedNodeKind'));
-      continue;
-    }
-    if ((clientNameCounts.get(node.name) ?? 0) > 1) {
-      rejected.push(toRejected(node.nodeKey, node, 'AmbiguousName'));
-      continue;
-    }
-    const match = documentByName.get(node.name);
-    if (match === undefined) {
-      rejected.push(toRejected(node.nodeKey, node, 'UnmappedNode'));
-      continue;
-    }
-    if (match === null) {
-      rejected.push(toRejected(node.nodeKey, node, 'AmbiguousName'));
-      continue;
-    }
-    mapping.set(node.nodeKey, match.id);
-  }
-
-  return { mapping, rejected };
+function emptyMapping(): Mapping {
+  return {
+    syncOfClient: new Map(),
+    clientOfSync: new Map(),
+    syncOfDocument: new Map(),
+    documentOfSync: new Map(),
+  };
 }
 
 export function createCanvasSyncSession(options: CanvasSyncSessionOptions): CanvasSyncSession {
   const now = options.now ?? (() => Date.now());
   const pairings = new Map<string, Pairing>();
   const connections = new Map<string, string>();
+  /** The host profile each session's client declared in `session.hello`. */
+  const clientCapabilityHost = new Map<string, string>();
   /**
    * One frame at a time per pairing.
    *
@@ -193,6 +194,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * session's job, not the transport's.
    */
   const queues = new Map<string, Promise<unknown>>();
+
+  let syncKeyCounter = 0;
+  /** Belongs to neither side, so a node only one side has still has a name. */
+  const mintSyncKey = (): string => `sk-${++syncKeyCounter}`;
 
   const serialize = async <T>(sessionToken: string, task: () => Promise<T>): Promise<T> => {
     const queued = (queues.get(sessionToken) ?? Promise.resolve()).then(task, task);
@@ -216,31 +221,128 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     return null;
   };
 
-  const toNodeStates = (nodes: readonly ObservedNode[]): SyncNodeState[] =>
-    nodes.map((node) => ({ nodeKey: node.nodeKey, kind: node.kind, name: node.name, x: node.x, y: node.y }));
+  // -------------------------------------------------------------------------
+  // Translation between the two id spaces and the sync-key space.
+  // -------------------------------------------------------------------------
 
-  /**
-   * Crystal's page, relabelled with the client's node keys. Only mapped nodes
-   * appear, because an unmapped node has no counterpart to compare against.
-   */
-  const documentStateFor = (pairing: Pairing): SyncNodeState[] => {
-    const byId = new Map(options.document.readPage(pairing.documentPageId).map((node) => [node.id, node]));
-    const state: SyncNodeState[] = [];
-    for (const [nodeKey, nodeId] of pairing.mapping) {
-      const node = byId.get(nodeId);
-      if (node === undefined) continue;
-      state.push({ nodeKey, kind: node.kind, name: node.name, x: node.x, y: node.y });
-    }
-    return state;
+  const bindClient = (mapping: Mapping, clientKey: string): string => {
+    const existing = mapping.syncOfClient.get(clientKey);
+    if (existing !== undefined) return existing;
+    const syncKey = mintSyncKey();
+    mapping.syncOfClient.set(clientKey, syncKey);
+    mapping.clientOfSync.set(syncKey, clientKey);
+    return syncKey;
   };
 
-  const toPageOperations = (operations: readonly SyncOperation[]): PageOperation[] =>
-    operations.map((operation) => ({
-      kind: 'move' as const,
-      nodeKey: operation.nodeKey,
-      x: operation.x,
-      y: operation.y,
+  const bindDocument = (mapping: Mapping, nodeId: string): string => {
+    const existing = mapping.syncOfDocument.get(nodeId);
+    if (existing !== undefined) return existing;
+    const syncKey = mintSyncKey();
+    mapping.syncOfDocument.set(nodeId, syncKey);
+    mapping.documentOfSync.set(syncKey, nodeId);
+    return syncKey;
+  };
+
+  const bindDocumentTo = (mapping: Mapping, syncKey: string, nodeId: string): void => {
+    mapping.syncOfDocument.set(nodeId, syncKey);
+    mapping.documentOfSync.set(syncKey, nodeId);
+  };
+
+  const bindClientTo = (mapping: Mapping, syncKey: string, clientKey: string): void => {
+    mapping.syncOfClient.set(clientKey, syncKey);
+    mapping.clientOfSync.set(syncKey, clientKey);
+  };
+
+  /** The client's page in sync-key space. Every node it names gets a key here. */
+  const clientStateFor = (mapping: Mapping, nodes: readonly ObservedNode[], observedAt: number): SyncPageState => {
+    // Two passes: every node earns a key before any parent is resolved, so a
+    // child that arrives before its parent still finds one.
+    for (const node of nodes) bindClient(mapping, node.nodeKey);
+    return {
+      observedAt,
+      nodes: nodes.map((node) => ({
+        nodeKey: mapping.syncOfClient.get(node.nodeKey)!,
+        kind: node.kind,
+        parentKey: node.parentKey === null ? null : (mapping.syncOfClient.get(node.parentKey) ?? null),
+        index: node.index,
+        properties: node.properties,
+      })),
+    };
+  };
+
+  /** Crystal's page in the same sync-key space. */
+  const documentStateFor = (pairing: Pairing): SyncNodeState[] => {
+    const nodes: readonly SyncDocumentNode[] = options.document.readPage(pairing.documentPageId);
+    for (const node of nodes) bindDocument(pairing.mapping, node.id);
+    return nodes.map((node) => ({
+      nodeKey: pairing.mapping.syncOfDocument.get(node.id)!,
+      kind: node.kind,
+      parentKey: node.parentId === null ? null : (pairing.mapping.syncOfDocument.get(node.parentId) ?? null),
+      index: node.index,
+      properties: node.properties,
     }));
+  };
+
+  /**
+   * A sync-space operation in the document's own id space.
+   *
+   * A parent that is being created in the SAME batch has no document id yet, so
+   * its `ref` — which is its sync key — travels instead, and the port resolves
+   * it against the nodes it built earlier in the batch.
+   */
+  const toDocumentOperations = (
+    mapping: Mapping,
+    operations: readonly SyncOperation[],
+  ): SyncDocumentOperation[] => {
+    const parentId = (parentKey: string | null): string | null =>
+      parentKey === null ? null : (mapping.documentOfSync.get(parentKey) ?? parentKey);
+
+    return operations.flatMap((operation): SyncDocumentOperation[] => {
+      if (operation.kind === 'create') {
+        return [{
+          kind: 'create',
+          ref: operation.nodeKey,
+          nodeKind: operation.nodeKind,
+          parentId: parentId(operation.parentKey),
+          index: operation.index,
+          properties: operation.properties,
+        }];
+      }
+      const nodeId = mapping.documentOfSync.get(operation.nodeKey);
+      if (nodeId === undefined) return [];
+      if (operation.kind === 'delete') return [{ kind: 'delete', nodeId }];
+      if (operation.kind === 'place') {
+        return [{ kind: 'place', nodeId, parentId: parentId(operation.parentKey), index: operation.index }];
+      }
+      return [{ kind: 'update', nodeId, properties: operation.properties }];
+    });
+  };
+
+  /** The same translation for the client's id space. */
+  const toPageOperations = (mapping: Mapping, operations: readonly SyncOperation[]): PageOperation[] => {
+    const parentKey = (key: string | null): string | null =>
+      key === null ? null : (mapping.clientOfSync.get(key) ?? key);
+
+    return operations.flatMap((operation): PageOperation[] => {
+      if (operation.kind === 'create') {
+        return [{
+          kind: 'create',
+          ref: operation.nodeKey,
+          nodeKind: operation.nodeKind,
+          parentKey: parentKey(operation.parentKey),
+          index: operation.index,
+          properties: operation.properties,
+        }];
+      }
+      const nodeKey = mapping.clientOfSync.get(operation.nodeKey);
+      if (nodeKey === undefined) return [];
+      if (operation.kind === 'delete') return [{ kind: 'delete', nodeKey }];
+      if (operation.kind === 'place') {
+        return [{ kind: 'place', nodeKey, parentKey: parentKey(operation.parentKey), index: operation.index }];
+      }
+      return [{ kind: 'update', nodeKey, properties: operation.properties }];
+    });
+  };
 
   /**
    * Ask the client to make these changes.
@@ -251,13 +353,26 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    */
   const sendWrite = (pairing: Pairing, operations: readonly SyncOperation[]): void => {
     if (pairing.connectionId === null) return;
+    const page = toPageOperations(pairing.mapping, operations);
+    if (page.length === 0) return;
     options.send(
       pairing.connectionId,
-      hostMessage('page.write', nextHostFrameId(), {
-        pageKey: pairing.pageKey,
-        operations: toPageOperations(operations),
-      }),
+      hostMessage('page.write', nextHostFrameId(), { pageKey: pairing.pageKey, operations: page }),
     );
+  };
+
+  /** Forget sync keys for nodes neither side holds any more. */
+  const prune = (pairing: Pairing, client: SyncPageState, document: readonly SyncNodeState[]): void => {
+    const alive = new Set([...client.nodes, ...document].map((node) => node.nodeKey));
+    for (const syncKey of [...pairing.mapping.clientOfSync.keys(), ...pairing.mapping.documentOfSync.keys()]) {
+      if (alive.has(syncKey)) continue;
+      const clientKey = pairing.mapping.clientOfSync.get(syncKey);
+      const nodeId = pairing.mapping.documentOfSync.get(syncKey);
+      if (clientKey !== undefined) pairing.mapping.syncOfClient.delete(clientKey);
+      if (nodeId !== undefined) pairing.mapping.syncOfDocument.delete(nodeId);
+      pairing.mapping.clientOfSync.delete(syncKey);
+      pairing.mapping.documentOfSync.delete(syncKey);
+    }
   };
 
   /**
@@ -272,22 +387,30 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   const syncPairing = async (
     pairing: Pairing,
     clientState: SyncPageState,
+    adopt?: PageAdoption,
   ): Promise<{ applied: number; rejected: RejectedNode[] }> => {
+    const documentNodes = documentStateFor(pairing);
     const result = reconcile({
       baseline: pairing.baseline,
       client: clientState,
       // When this page last MOVED, not when it was last read. A read time is
       // always "now", which would win every simultaneous-edit tie for Crystal
       // whether or not Crystal was the later hand.
-      document: { observedAt: pairing.documentChangedAt, nodes: documentStateFor(pairing) },
+      document: { observedAt: pairing.documentChangedAt, nodes: documentNodes },
+      boundary: pairing.boundary,
+      ...(adopt === undefined ? {} : { adopt }),
     });
 
-    const moves = result.document.flatMap((operation) => {
-      const nodeId = pairing.mapping.get(operation.nodeKey);
-      return nodeId === undefined ? [] : [{ nodeId, x: operation.x, y: operation.y }];
-    });
-    if (moves.length > 0) {
-      await options.document.applyMoves(pairing.documentPageId, SYNC_UNDO_LABEL, moves);
+    const documentOperations = toDocumentOperations(pairing.mapping, result.document);
+    if (documentOperations.length > 0) {
+      const created = await options.document.applyOperations(
+        pairing.documentPageId,
+        SYNC_UNDO_LABEL,
+        documentOperations,
+      );
+      // The correspondence exists from this moment, and it exists because we
+      // built it — never because two nodes looked alike.
+      for (const entry of created) bindDocumentTo(pairing.mapping, entry.ref, entry.nodeId);
     }
 
     // The baseline is what the two sides have AGREED on, so it moves only when
@@ -311,15 +434,19 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     }
     pairing.pendingClientOperations = result.client;
 
-    return {
-      applied: moves.length,
-      rejected: result.rejected.map((rejection) => ({
-        nodeKey: rejection.nodeKey,
-        name: rejection.name,
-        kind: rejection.kind,
-        reason: rejection.reason,
-      })),
-    };
+    const rejected = result.rejected.map((rejection): RejectedNode => ({
+      // Named in the CLIENT's own id space when it has one, so a designer
+      // looking at the plugin can find the element being talked about.
+      nodeKey: pairing.mapping.clientOfSync.get(rejection.nodeKey) ?? rejection.nodeKey,
+      name: rejection.name,
+      kind: rejection.kind,
+      reason: rejection.reason,
+      detail: rejection.detail,
+    }));
+    pairing.rejected = rejected;
+    prune(pairing, clientState, documentNodes);
+
+    return { applied: documentOperations.length, rejected };
   };
 
   /** Crystal's own page moved. Nothing asked us; we noticed. */
@@ -341,7 +468,21 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     }).catch(() => undefined);
   };
 
-  const handlePair = (sessionToken: string, message: Extract<ClientMessage, { kind: 'page.pair' }>): HostMessage[] => {
+  /** What this pairing cannot carry, stated once rather than per node. */
+  const cutPropertiesFor = (boundary: SyncCapabilityBoundary): CutProperty[] =>
+    SYNC_PROPERTIES.flatMap((property) => {
+      const verdict = boundary.property(property);
+      return verdict.carried ? [] : [{ property, detail: describeVerdict(verdict) }];
+    });
+
+  const handlePair = async (
+    sessionToken: string,
+    message: Extract<ClientMessage, { kind: 'page.pair' }>,
+  ): Promise<HostMessage[]> => {
+    const capabilityHost = clientCapabilityHost.get(sessionToken);
+    if (capabilityHost === undefined) {
+      return error(message.id, 'NoClientIdentity', 'Say hello before pairing — the boundary needs your host profile.');
+    }
     const page = options.document.activePage();
     if (page === null) {
       return error(message.id, 'NoDocumentPage', 'Crystal has no page open to pair with.');
@@ -349,34 +490,42 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
 
     pairings.get(sessionToken)?.unobserve();
 
-    const { mapping, rejected } = buildMapping(message.body.nodes, options.document.readPage(page.id));
+    const boundary = createCapabilityBoundary({
+      registry: options.registry,
+      hosts: [options.capabilityHost, capabilityHost],
+    });
+    const mapping = emptyMapping();
     const pairing: Pairing = {
       pageKey: message.body.pageKey,
       pageName: message.body.pageName,
       documentPageId: page.id,
       mapping,
+      boundary,
+      // Both sides start from nothing agreed. The adoption pass below is what
+      // turns that into a full correspondence, by building one side from the
+      // other rather than by matching them up.
       baseline: EMPTY_BASELINE,
-      clientState: { observedAt: now(), nodes: toNodeStates(message.body.nodes) },
+      clientState: clientStateFor(mapping, message.body.nodes, now()),
       documentChangedAt: now(),
       pendingClientOperations: [],
+      rejected: [],
+      cutProperties: cutPropertiesFor(boundary),
       refusedByClient: new Set(),
       connectionId: connectionFor(sessionToken),
       unobserve: () => undefined,
     };
-    // The baseline starts at what Crystal holds. Without it every node would
-    // look changed on BOTH sides at the first report, which is not a conflict —
-    // it is simply the moment before anything has happened. Seeding it here
-    // means the first real edit on either side is the first thing that moves.
-    pairing.baseline = { nodes: documentStateFor(pairing) };
     pairings.set(sessionToken, pairing);
     pairing.unobserve = options.document.observe(page.id, () => onDocumentChanged(sessionToken));
+
+    const { rejected } = await syncPairing(pairing, pairing.clientState, message.body.adopt);
 
     return [
       hostMessage('page.paired', message.id, {
         pageKey: pairing.pageKey,
         documentPage: { id: page.id, name: page.name },
-        mapped: mapping.size,
+        mapped: pairing.mapping.clientOfSync.size,
         rejected,
+        cutProperties: pairing.cutProperties,
       }),
     ];
   };
@@ -393,10 +542,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       return error(message.id, 'PageMismatch', 'That page is not the one this session paired.');
     }
 
-    const clientState: SyncPageState = {
-      observedAt: message.body.observedAt,
-      nodes: toNodeStates(message.body.nodes),
-    };
+    const clientState = clientStateFor(pairing.mapping, message.body.nodes, message.body.observedAt);
     pairing.clientState = clientState;
     // The client is reporting of its own accord, so whatever it refused before
     // is worth one more try.
@@ -411,9 +557,9 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    *
    * This frame is what settles the race the reverse direction creates: a report
    * the client sent before our write reached it describes a page that no longer
-   * exists, and this one describes the page that does. Reconciling it is
-   * ordinarily a no-op — the client is exactly where we put it — and is not one
-   * precisely when a person moved something in the same moment.
+   * exists, and this one describes the page that does. It also carries the ids
+   * of everything the client just created, which is the moment those nodes gain
+   * a correspondence.
    */
   const handleWritten = async (
     sessionToken: string,
@@ -428,11 +574,15 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     }
 
     pairing.pendingClientOperations = [];
-    for (const refusal of message.body.rejected) pairing.refusedByClient.add(refusal.nodeKey);
-    const clientState: SyncPageState = {
-      observedAt: message.body.observedAt,
-      nodes: toNodeStates(message.body.nodes),
-    };
+    // Bind BEFORE reading the reported page, so the nodes the client just built
+    // arrive under the key we asked for rather than under a fresh one.
+    for (const created of message.body.created) bindClientTo(pairing.mapping, created.ref, created.nodeKey);
+    for (const refusal of message.body.rejected) {
+      const syncKey = pairing.mapping.syncOfClient.get(refusal.nodeKey) ?? refusal.nodeKey;
+      pairing.refusedByClient.add(syncKey);
+    }
+
+    const clientState = clientStateFor(pairing.mapping, message.body.nodes, message.body.observedAt);
     pairing.clientState = clientState;
     await syncPairing(pairing, clientState);
 
@@ -463,6 +613,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       return serialize(sessionToken, async () => {
         switch (message.kind) {
           case 'session.hello':
+            clientCapabilityHost.set(sessionToken, message.body.client.capabilityHost);
             return [
               hostMessage('session.welcome', message.id, {
                 protocolVersion: message.protocolVersion,
@@ -493,10 +644,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         pageKey: pairing.pageKey,
         pageName: pairing.pageName,
         documentPageId: pairing.documentPageId,
-        mappedNodes: pairing.mapping.size,
+        mappedNodes: pairing.mapping.clientOfSync.size,
         // The same field the reverse direction sends on, so what the product
         // shows and where a frame goes cannot disagree.
         connected: pairing.connectionId !== null,
+        rejected: pairing.rejected,
+        cutProperties: pairing.cutProperties,
         pendingClientOperations: pairing.pendingClientOperations,
       }));
     },

@@ -1,178 +1,398 @@
 import { describe, expect, it } from 'vitest';
-import { reconcile } from '../../src/reconcile/reconcile';
-import { EMPTY_BASELINE, type SyncNodeState } from '../../src/reconcile/state';
+import { CAPABILITIES } from '@glaze/universal-plugin';
+import { createCapabilityBoundary, type CapabilityRow } from '../../src/capability';
+import {
+  EMPTY_BASELINE,
+  reconcile,
+  type SyncBaseline,
+  type SyncNodeState,
+  type SyncOperation,
+  type SyncPageState,
+} from '../../src/reconcile';
+import type { SyncPropertyBag } from '../../src/properties';
 
-function rect(nodeKey: string, x: number, y: number, name = nodeKey): SyncNodeState {
-  return { nodeKey, kind: 'rectangle', name, x, y };
+/**
+ * Every test below is a table over literals. Nothing here constructs a document,
+ * a socket or a host — which is the whole point of the reconciler being pure.
+ */
+
+const REGISTRY: readonly CapabilityRow[] = CAPABILITIES;
+const boundary = createCapabilityBoundary({ registry: REGISTRY, hosts: ['glaze', 'figma'] });
+
+interface NodeOptions {
+  readonly kind?: string;
+  readonly parentKey?: string | null;
+  readonly index?: number;
+  readonly properties?: SyncPropertyBag;
 }
 
-describe('reconcile', () => {
-  it('emits nothing when the client reports exactly what we last wrote', () => {
-    const written = rect('a', 100, 40);
-    const result = reconcile({
-      baseline: { nodes: [written] },
-      client: { observedAt: 20, nodes: [written] },
-      document: { observedAt: 10, nodes: [written] },
+const node = (nodeKey: string, options: NodeOptions = {}): SyncNodeState => ({
+  nodeKey,
+  kind: options.kind ?? 'rectangle',
+  parentKey: options.parentKey ?? null,
+  index: options.index ?? 0,
+  properties: { name: nodeKey, x: 0, y: 0, ...options.properties },
+});
+
+const page = (nodes: readonly SyncNodeState[], observedAt = 1_000): SyncPageState => ({ observedAt, nodes });
+const baselineOf = (nodes: readonly SyncNodeState[]): SyncBaseline => ({ nodes });
+
+const run = (
+  input: Partial<Parameters<typeof reconcile>[0]> & { client: SyncPageState; document: SyncPageState },
+) => reconcile({ baseline: EMPTY_BASELINE, boundary, ...input });
+
+const kinds = (operations: readonly SyncOperation[]) => operations.map((operation) => operation.kind);
+
+describe('the boundary is the registry, and a cut node is named', () => {
+  it('cuts a node whose kind the registry cannot create, and says which capability refused', () => {
+    const result = run({
+      adopt: 'client',
+      client: page([node('a'), node('b', { kind: 'polygon' })]),
+      document: page([]),
     });
+
+    expect(result.rejected).toEqual([
+      {
+        nodeKey: 'b',
+        name: 'b',
+        kind: 'polygon',
+        reason: 'UnsupportedNodeKind',
+        detail: 'node.create.polygon is not a capability this build carries',
+      },
+    ]);
+    // Cut means CUT: it is in no operation on either side.
+    expect(result.document.map((operation) => operation.nodeKey)).toEqual(['a']);
+    expect(result.client).toEqual([]);
+  });
+
+  it('cuts a host kind the neutral model has no word for at all, under that word', () => {
+    const result = run({
+      adopt: 'client',
+      client: page([node('mask', { kind: 'BOOLEAN_OPERATION' })]),
+      document: page([]),
+    });
+    expect(result.rejected[0]?.kind).toBe('BOOLEAN_OPERATION');
+    expect(result.document).toEqual([]);
+  });
+
+  it('cuts the children of a cut container, because there is nothing to put them in', () => {
+    const result = run({
+      adopt: 'client',
+      client: page([node('group', { kind: 'group' }), node('child', { parentKey: 'group' })]),
+      document: page([]),
+    });
+
+    expect(result.rejected.map((rejection) => [rejection.nodeKey, rejection.reason])).toEqual([
+      ['group', 'UnsupportedNodeKind'],
+      ['child', 'UnsupportedAncestor'],
+    ]);
+    expect(result.document).toEqual([]);
+  });
+
+  it('changes what it cuts when the registry changes, and nothing else is edited', () => {
+    const grown = createCapabilityBoundary({
+      registry: [...REGISTRY, { method: 'node.create.polygon', hosts: { figma: 'map', glaze: 'map', penpot: 'map' } }],
+      hosts: ['glaze', 'figma'],
+    });
+    const client = page([node('b', { kind: 'polygon' })]);
+
+    expect(run({ adopt: 'client', client, document: page([]) }).rejected).toHaveLength(1);
+    expect(
+      reconcile({ baseline: EMPTY_BASELINE, boundary: grown, adopt: 'client', client, document: page([]) }).rejected,
+    ).toEqual([]);
+  });
+
+  it('carries only the properties the registry allows, and drops the rest from the operations', () => {
+    const narrow = createCapabilityBoundary({
+      registry: REGISTRY.map((row) =>
+        row.method === 'node.blendMode' ? { ...row, hosts: { ...row.hosts, figma: 'unavailable' } } : row,
+      ),
+      hosts: ['glaze', 'figma'],
+    });
+
+    const client = page([node('a', { properties: { x: 5, blendMode: 'multiply' } })]);
+    const created = reconcile({
+      baseline: EMPTY_BASELINE,
+      boundary: narrow,
+      adopt: 'client',
+      client,
+      document: page([]),
+    }).document[0];
+
+    expect(created?.kind).toBe('create');
+    expect(created?.kind === 'create' && created.properties.x).toBe(5);
+    expect(created?.kind === 'create' && 'blendMode' in created.properties).toBe(false);
+  });
+});
+
+describe('the first pairing adopts rather than guesses', () => {
+  const client = page([node('c1', { properties: { name: 'Frame 1' } }), node('c2', { properties: { name: 'Frame 1' } })]);
+  const document = page([node('d1', { properties: { name: 'Frame 1' } })]);
+
+  it('rebuilds the document from the client when the client is authoritative', () => {
+    const result = run({ adopt: 'client', client, document });
+
+    expect(kinds(result.document)).toEqual(['create', 'create', 'delete']);
+    expect(result.document.map((operation) => operation.nodeKey)).toEqual(['c1', 'c2', 'd1']);
+    expect(result.client).toEqual([]);
+  });
+
+  it('rebuilds the client from the document when the document is authoritative', () => {
+    const result = run({ adopt: 'document', client, document });
+
+    expect(kinds(result.client)).toEqual(['create', 'delete', 'delete']);
+    expect(result.document).toEqual([]);
+  });
+
+  it('pairs two same-named siblings without ambiguity, because it never looks at a name', () => {
+    // The case a name matcher cannot answer: `Frame 1` twice on one side and
+    // once on the other. Adoption gives each node a counterpart it CREATED, so
+    // there is nothing to mis-pair.
+    const result = run({ adopt: 'client', client, document });
+    const created = result.document.filter((operation) => operation.kind === 'create');
+    expect(created.map((operation) => operation.nodeKey)).toEqual(['c1', 'c2']);
+  });
+
+  it('carries a rename after pairing rather than re-pairing on it', () => {
+    const paired = baselineOf([node('k', { properties: { name: 'Hero' } })]);
+    const result = run({
+      baseline: paired,
+      client: page([node('k', { properties: { name: 'Hero renamed' } })], 2_000),
+      document: page([node('k', { properties: { name: 'Hero' } })], 1_000),
+    });
+
+    expect(result.document).toEqual([{ kind: 'update', nodeKey: 'k', properties: { name: 'Hero renamed' } }]);
+    expect(result.client).toEqual([]);
+  });
+
+  it('treats a node deleted and recreated as a delete and a create, never as the old node', () => {
+    // Within a pairing, the recreated node arrives under a key the baseline has
+    // never seen; the old key is gone from both sides. Silently re-binding the
+    // two is what would move the wrong thing.
+    const paired = baselineOf([node('old')]);
+    const result = run({
+      baseline: paired,
+      client: page([node('new', { properties: { name: 'new' } })]),
+      document: page([node('old')]),
+    });
+
+    expect(kinds(result.document)).toEqual(['create', 'delete']);
+    expect(result.document.map((operation) => operation.nodeKey)).toEqual(['new', 'old']);
+  });
+
+  it('parents before children, so a subtree arrives as one ordered list', () => {
+    const result = run({
+      adopt: 'client',
+      client: page([
+        node('leaf', { parentKey: 'inner' }),
+        node('inner', { kind: 'frame', parentKey: 'outer' }),
+        node('outer', { kind: 'frame' }),
+      ]),
+      document: page([]),
+    });
+
+    expect(result.document.map((operation) => operation.nodeKey)).toEqual(['outer', 'inner', 'leaf']);
+  });
+});
+
+describe('creating, deleting and reparenting round-trip', () => {
+  const paired = baselineOf([node('a'), node('b', { index: 1 })]);
+
+  it('carries a node created on the client into the document', () => {
+    const result = run({
+      baseline: paired,
+      client: page([node('a'), node('b', { index: 1 }), node('c', { index: 2, kind: 'ellipse' })]),
+      document: page([node('a'), node('b', { index: 1 })]),
+    });
+
+    expect(result.document).toEqual([
+      { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', parentKey: null, index: 2, properties: { name: 'c', x: 0, y: 0 } },
+    ]);
+    expect(result.client).toEqual([]);
+  });
+
+  it('carries a node created in the document out to the client', () => {
+    const result = run({
+      baseline: paired,
+      client: page([node('a'), node('b', { index: 1 })]),
+      document: page([node('a'), node('b', { index: 1 }), node('c', { index: 2 })]),
+    });
+
+    expect(kinds(result.client)).toEqual(['create']);
+    expect(result.document).toEqual([]);
+  });
+
+  it('carries a deletion, so neither page accumulates what the other removed', () => {
+    const fromClient = run({
+      baseline: paired,
+      client: page([node('a')]),
+      document: page([node('a'), node('b', { index: 1 })]),
+    });
+    expect(fromClient.document).toEqual([{ kind: 'delete', nodeKey: 'b' }]);
+
+    const fromDocument = run({
+      baseline: paired,
+      client: page([node('a'), node('b', { index: 1 })]),
+      document: page([node('a')]),
+    });
+    expect(fromDocument.client).toEqual([{ kind: 'delete', nodeKey: 'b' }]);
+  });
+
+  it('deletes a subtree with one operation rather than one per node', () => {
+    const withTree = baselineOf([
+      node('frame', { kind: 'frame' }),
+      node('child', { parentKey: 'frame' }),
+      node('grandchild', { parentKey: 'child' }),
+    ]);
+    const result = run({
+      baseline: withTree,
+      client: page([]),
+      document: page([
+        node('frame', { kind: 'frame' }),
+        node('child', { parentKey: 'frame' }),
+        node('grandchild', { parentKey: 'child' }),
+      ]),
+    });
+
+    expect(result.document).toEqual([{ kind: 'delete', nodeKey: 'frame' }]);
+  });
+
+  it('carries a reparent', () => {
+    const withFrame = baselineOf([node('frame', { kind: 'frame' }), node('a', { index: 1 })]);
+    const result = run({
+      baseline: withFrame,
+      client: page([node('frame', { kind: 'frame' }), node('a', { parentKey: 'frame' })], 2_000),
+      document: page([node('frame', { kind: 'frame' }), node('a', { index: 1 })], 1_000),
+    });
+
+    expect(result.document).toEqual([{ kind: 'place', nodeKey: 'a', parentKey: 'frame', index: 0 }]);
+  });
+
+  it('carries a reorder as a move of the node that moved, not of everything after it', () => {
+    const three = baselineOf([node('a'), node('b', { index: 1 }), node('c', { index: 2 })]);
+    const result = run({
+      baseline: three,
+      client: page([node('c'), node('a', { index: 1 }), node('b', { index: 2 })], 2_000),
+      document: page([node('a'), node('b', { index: 1 }), node('c', { index: 2 })], 1_000),
+    });
+
+    // `c` came to the front; `a` and `b` each slid one place, so all three ranks
+    // genuinely differ. What matters is that the ranks are computed over the
+    // CARRIED siblings, so an unrelated create or delete cannot cause this.
+    expect(result.document.every((operation) => operation.kind === 'place')).toBe(true);
+    expect(result.document).toContainEqual({ kind: 'place', nodeKey: 'c', parentKey: null, index: 0 });
+  });
+
+  it('does not reorder anything because a sibling was created on one side only', () => {
+    const two = baselineOf([node('a'), node('b', { index: 1 })]);
+    const result = run({
+      baseline: two,
+      // The client inserted `new` at the front, so `a` and `b` are at 1 and 2
+      // there and still at 0 and 1 in the document.
+      client: page([node('new', { kind: 'ellipse' }), node('a', { index: 1 }), node('b', { index: 2 })], 2_000),
+      document: page([node('a'), node('b', { index: 1 })], 1_000),
+    });
+
+    expect(kinds(result.document)).toEqual(['create']);
+    expect(result.client).toEqual([]);
+  });
+
+  it('does not reorder anything because a sibling was deleted on one side only', () => {
+    const three = baselineOf([node('a'), node('b', { index: 1 }), node('c', { index: 2 })]);
+    const result = run({
+      baseline: three,
+      client: page([node('a'), node('c', { index: 1 })], 2_000),
+      document: page([node('a'), node('b', { index: 1 }), node('c', { index: 2 })], 1_000),
+    });
+
+    expect(result.document).toEqual([{ kind: 'delete', nodeKey: 'b' }]);
+  });
+});
+
+describe('properties round-trip in both directions', () => {
+  const paired = baselineOf([node('k', { properties: { x: 0, y: 0, name: 'k' } })]);
+
+  const carries = (property: string, before: unknown, after: unknown) => {
+    const result = run({
+      baseline: baselineOf([node('k', { properties: { [property]: before } as SyncPropertyBag })]),
+      client: page([node('k', { properties: { [property]: after } as SyncPropertyBag })], 2_000),
+      document: page([node('k', { properties: { [property]: before } as SyncPropertyBag })], 1_000),
+    });
+    return result.document;
+  };
+
+  it.each([
+    ['x', 0, 120],
+    ['y', 0, 40],
+    ['width', 100, 220],
+    ['height', 100, 60],
+    ['rotation', 0, 45],
+    ['opacity', 1, 0.5],
+    ['visible', true, false],
+    ['locked', false, true],
+    ['blendMode', 'normal', 'multiply'],
+    ['cornerRadius', 0, [4, 4, 8, 8]],
+    ['characters', 'Hello', 'Goodbye'],
+    ['fills', [], [{ type: 'solid', color: { r: 1, g: 0, b: 0 } }]],
+    ['strokes', [], [{ weight: 2, paint: { type: 'solid' } }]],
+    ['effects', [], [{ type: 'drop-shadow', radius: 4 }]],
+  ])('carries %s', (property, before, after) => {
+    expect(carries(property, before, after)).toEqual([
+      { kind: 'update', nodeKey: 'k', properties: { [property]: after } },
+    ]);
+  });
+
+  it('sends only the properties that changed, not the whole node', () => {
+    const result = run({
+      baseline: paired,
+      client: page([node('k', { properties: { x: 10, y: 0, name: 'k' } })], 2_000),
+      document: page([node('k', { properties: { x: 0, y: 0, name: 'k' } })], 1_000),
+    });
+    expect(result.document).toEqual([{ kind: 'update', nodeKey: 'k', properties: { x: 10 } }]);
+  });
+
+  it('lets two people edit two properties of one node and keeps both', () => {
+    const result = run({
+      baseline: paired,
+      client: page([node('k', { properties: { x: 10, y: 0, name: 'k' } })], 2_000),
+      document: page([node('k', { properties: { x: 0, y: 0, name: 'renamed' } })], 1_000),
+    });
+
+    expect(result.document).toEqual([{ kind: 'update', nodeKey: 'k', properties: { x: 10 } }]);
+    expect(result.client).toEqual([{ kind: 'update', nodeKey: 'k', properties: { name: 'renamed' } }]);
+  });
+
+  it('skips a property only one side can report, rather than inventing it', () => {
+    // A rectangle has no `characters`. Carrying the other side's value would be
+    // inventing content on the side that cannot hold it, and asking for it
+    // forever would be a loop.
+    const result = run({
+      baseline: baselineOf([node('k')]),
+      client: page([node('k', { properties: { characters: 'Hello' } })], 2_000),
+      document: page([node('k')], 1_000),
+    });
+    expect(result.document).toEqual([]);
+    expect(result.client).toEqual([]);
+  });
+});
+
+describe('the canvas goes quiet', () => {
+  it('emits nothing when the client reports exactly what we last wrote', () => {
+    const agreed = baselineOf([node('k', { properties: { x: 100, y: 40, name: 'k' } })]);
+    const same = page([node('k', { properties: { x: 100, y: 40, name: 'k' } })]);
+    const result = run({ baseline: agreed, client: same, document: same });
 
     expect(result.document).toEqual([]);
     expect(result.client).toEqual([]);
-    expect(result.rejected).toEqual([]);
-    expect(result.baseline.nodes).toEqual([written]);
+    expect(result.baseline.nodes).toHaveLength(1);
   });
 
   it('treats a normalized read-back as the same position', () => {
-    const result = reconcile({
-      baseline: { nodes: [rect('a', 100, 40)] },
-      client: { observedAt: 20, nodes: [rect('a', 99.99999, 40.000004)] },
-      document: { observedAt: 10, nodes: [rect('a', 100, 40)] },
-    });
-
-    expect(result.document).toEqual([]);
-    expect(result.client).toEqual([]);
-  });
-
-  it('carries a client move into the document', () => {
-    const result = reconcile({
-      baseline: { nodes: [rect('a', 0, 0)] },
-      client: { observedAt: 20, nodes: [rect('a', 120, 55)] },
-      document: { observedAt: 10, nodes: [rect('a', 0, 0)] },
-    });
-
-    expect(result.document).toEqual([{ kind: 'move', nodeKey: 'a', x: 120, y: 55 }]);
-    expect(result.client).toEqual([]);
-    expect(result.baseline.nodes).toEqual([rect('a', 120, 55)]);
-  });
-
-  it('carries a document move back to the client', () => {
-    const result = reconcile({
-      baseline: { nodes: [rect('a', 0, 0)] },
-      client: { observedAt: 20, nodes: [rect('a', 0, 0)] },
-      document: { observedAt: 30, nodes: [rect('a', 7, 8)] },
-    });
-
-    expect(result.document).toEqual([]);
-    expect(result.client).toEqual([{ kind: 'move', nodeKey: 'a', x: 7, y: 8 }]);
-  });
-
-  it('gives a simultaneous edit exactly one winner — the later write', () => {
-    const bothChanged = {
-      baseline: { nodes: [rect('a', 0, 0)] },
-      client: { observedAt: 200, nodes: [rect('a', 10, 10)] },
-      document: { observedAt: 100, nodes: [rect('a', 20, 20)] },
-    } as const;
-
-    const clientLater = reconcile(bothChanged);
-    expect(clientLater.document).toEqual([{ kind: 'move', nodeKey: 'a', x: 10, y: 10 }]);
-    expect(clientLater.client).toEqual([]);
-
-    const documentLater = reconcile({
-      ...bothChanged,
-      client: { observedAt: 100, nodes: [rect('a', 10, 10)] },
-      document: { observedAt: 200, nodes: [rect('a', 20, 20)] },
-    });
-    expect(documentLater.document).toEqual([]);
-    expect(documentLater.client).toEqual([{ kind: 'move', nodeKey: 'a', x: 20, y: 20 }]);
-  });
-
-  it('breaks an exact clock tie for the document, deterministically', () => {
-    const result = reconcile({
-      baseline: { nodes: [rect('a', 0, 0)] },
-      client: { observedAt: 500, nodes: [rect('a', 10, 10)] },
-      document: { observedAt: 500, nodes: [rect('a', 20, 20)] },
-    });
-
-    expect(result.document).toEqual([]);
-    expect(result.client).toEqual([{ kind: 'move', nodeKey: 'a', x: 20, y: 20 }]);
-  });
-
-  it('cuts an unsupported element into the rejected set and never into the operations', () => {
-    const result = reconcile({
-      baseline: EMPTY_BASELINE,
-      client: {
-        observedAt: 20,
-        nodes: [{ nodeKey: 'v', kind: 'vector', name: 'Squiggle', x: 5, y: 5 }, rect('a', 1, 1)],
-      },
-      document: { observedAt: 10, nodes: [rect('a', 0, 0)] },
-    });
-
-    expect(result.rejected).toEqual([
-      { nodeKey: 'v', name: 'Squiggle', kind: 'vector', reason: 'UnsupportedNodeKind' },
-    ]);
-    expect(result.document.map((operation) => operation.nodeKey)).toEqual(['a']);
-    expect(result.baseline.nodes.map((node) => node.nodeKey)).toEqual(['a']);
-  });
-
-  it('cuts a client node with no counterpart rather than inventing one', () => {
-    const result = reconcile({
-      baseline: EMPTY_BASELINE,
-      client: { observedAt: 20, nodes: [rect('ghost', 5, 5, 'Ghost')] },
-      document: { observedAt: 10, nodes: [] },
-    });
-
-    expect(result.rejected).toEqual([
-      { nodeKey: 'ghost', name: 'Ghost', kind: 'rectangle', reason: 'UnmappedNode' },
-    ]);
-    expect(result.document).toEqual([]);
-  });
-
-  it('converges a week-old baseline in one pass instead of replaying history', () => {
-    const weekOld = { nodes: [rect('a', 0, 0)] };
-    const result = reconcile({
-      baseline: weekOld,
-      // The client moved this rectangle many times since; only where it ended matters.
-      client: { observedAt: 900, nodes: [rect('a', 640, 480)] },
-      document: { observedAt: 100, nodes: [rect('a', 0, 0)] },
-    });
-
-    expect(result.document).toEqual([{ kind: 'move', nodeKey: 'a', x: 640, y: 480 }]);
-    expect(result.baseline.nodes).toEqual([rect('a', 640, 480)]);
-  });
-
-  it('accumulates a disconnected period on both sides without losing either', () => {
-    const result = reconcile({
-      baseline: { nodes: [rect('a', 0, 0), rect('b', 0, 0)] },
-      // While disconnected the client moved `a` and the document moved `b`.
-      client: { observedAt: 900, nodes: [rect('a', 300, 0), rect('b', 0, 0)] },
-      document: { observedAt: 800, nodes: [rect('a', 0, 0), rect('b', 0, 400)] },
-    });
-
-    expect(result.document).toEqual([{ kind: 'move', nodeKey: 'a', x: 300, y: 0 }]);
-    expect(result.client).toEqual([{ kind: 'move', nodeKey: 'b', x: 0, y: 400 }]);
-    expect(result.baseline.nodes).toEqual([rect('a', 300, 0), rect('b', 0, 400)]);
-  });
-
-  it('adopts the document position for a node it has never seen before', () => {
-    const result = reconcile({
-      baseline: EMPTY_BASELINE,
-      client: { observedAt: 20, nodes: [rect('a', 10, 10)] },
-      document: { observedAt: 30, nodes: [rect('a', 10, 10)] },
-    });
-
-    expect(result.document).toEqual([]);
-    expect(result.client).toEqual([]);
-    expect(result.baseline.nodes).toEqual([rect('a', 10, 10)]);
-  });
-
-  it('honours a caller-supplied tolerance, per property TYPE', () => {
-    const input = {
-      baseline: { nodes: [rect('a', 0, 0)] },
-      client: { observedAt: 20, nodes: [rect('a', 0.5, 0)] },
-      document: { observedAt: 10, nodes: [rect('a', 0, 0)] },
-    } as const;
-
-    expect(reconcile(input).document).toHaveLength(1);
-    expect(reconcile({ ...input, tolerances: { 'length-px': 1 } }).document).toHaveLength(0);
-  });
-
-  it('does not launder a rename into a move', () => {
-    // A name is not measured, so the two sides differ on it exactly — and it is
-    // still not a placement, so nothing moves. Comparing whole nodes with one
-    // epsilon would emit a move here for a node that never moved.
-    const result = reconcile({
-      baseline: { nodes: [rect('a', 10, 10, 'Hero')] },
-      client: { observedAt: 20, nodes: [rect('a', 10, 10, 'Hero renamed')] },
-      document: { observedAt: 10, nodes: [rect('a', 10, 10, 'Hero')] },
+    const agreed = baselineOf([node('k', { properties: { x: 100, y: 40 } })]);
+    const result = run({
+      baseline: agreed,
+      client: page([node('k', { properties: { x: 99.99999, y: 40.000004 } })], 2_000),
+      document: page([node('k', { properties: { x: 100, y: 40 } })], 1_000),
     });
 
     expect(result.document).toEqual([]);
@@ -180,20 +400,94 @@ describe('reconcile', () => {
   });
 
   it('suppresses a whole page of normalized read-backs, not just one node', () => {
-    // The loop this prevents is per node: one node classified wrongly is enough
-    // to write, re-read, and go round again.
-    const baseline = [rect('a', 100, 40), rect('b', 300, 300), rect('c', 0, 0)];
-    const result = reconcile({
-      baseline: { nodes: baseline },
-      client: {
-        observedAt: 20,
-        nodes: [rect('a', 99.99999, 40.000004), rect('b', 300.0000001, 299.999999), rect('c', 0, -0.0000003)],
-      },
-      document: { observedAt: 10, nodes: baseline },
-    });
+    const nodes = Array.from({ length: 50 }, (_, index) =>
+      node(`n${index}`, { index, properties: { x: index * 10, y: 0 } }),
+    );
+    const noisy = nodes.map((entry) =>
+      node(entry.nodeKey, { index: entry.index, properties: { x: (entry.properties.x as number) + 0.000004, y: 0 } }),
+    );
+    const result = run({ baseline: baselineOf(nodes), client: page(noisy, 2_000), document: page(nodes, 1_000) });
 
     expect(result.document).toEqual([]);
     expect(result.client).toEqual([]);
-    expect(result.baseline.nodes).toEqual(baseline);
+  });
+
+  it('does not launder a rename into a move', () => {
+    const agreed = baselineOf([node('k', { properties: { x: 0, y: 0, name: 'Hero' } })]);
+    const result = run({
+      baseline: agreed,
+      client: page([node('k', { properties: { x: 0, y: 0, name: 'Villain' } })], 2_000),
+      document: page([node('k', { properties: { x: 0, y: 0, name: 'Hero' } })], 1_000),
+    });
+
+    expect(result.document).toEqual([{ kind: 'update', nodeKey: 'k', properties: { name: 'Villain' } }]);
+  });
+});
+
+describe('simultaneous edits resolve without a prompt', () => {
+  const agreed = baselineOf([node('k', { properties: { x: 0, y: 0 } })]);
+
+  it('gives a simultaneous edit exactly one winner', () => {
+    const later = run({
+      baseline: agreed,
+      client: page([node('k', { properties: { x: 10, y: 0 } })], 2_000),
+      document: page([node('k', { properties: { x: 20, y: 0 } })], 1_000),
+    });
+    expect(later.document).toEqual([{ kind: 'update', nodeKey: 'k', properties: { x: 10 } }]);
+    expect(later.client).toEqual([]);
+
+    const earlier = run({
+      baseline: agreed,
+      client: page([node('k', { properties: { x: 10, y: 0 } })], 1_000),
+      document: page([node('k', { properties: { x: 20, y: 0 } })], 2_000),
+    });
+    expect(earlier.client).toEqual([{ kind: 'update', nodeKey: 'k', properties: { x: 20 } }]);
+    expect(earlier.document).toEqual([]);
+  });
+
+  it('breaks an exact clock tie for the document, deterministically', () => {
+    const result = run({
+      baseline: agreed,
+      client: page([node('k', { properties: { x: 10, y: 0 } })], 1_000),
+      document: page([node('k', { properties: { x: 20, y: 0 } })], 1_000),
+    });
+    expect(result.client).toEqual([{ kind: 'update', nodeKey: 'k', properties: { x: 20 } }]);
+  });
+
+  it('lets the side that moved win against a side that merely reported', () => {
+    const result = run({
+      baseline: agreed,
+      // The client is where it always was; the document moved. The client's
+      // later clock must not win a race it did not enter.
+      client: page([node('k', { properties: { x: 0, y: 0 } })], 9_000),
+      document: page([node('k', { properties: { x: 20, y: 0 } })], 1_000),
+    });
+    expect(result.client).toEqual([{ kind: 'update', nodeKey: 'k', properties: { x: 20 } }]);
+    expect(result.document).toEqual([]);
+  });
+});
+
+describe('a stale baseline', () => {
+  it('converges a week-old baseline in one pass rather than replaying a week', () => {
+    const week = baselineOf([node('a', { properties: { x: 0, y: 0 } })]);
+    const result = run({
+      baseline: week,
+      client: page([node('a', { properties: { x: 900, y: 900 } }), node('b', { index: 1 })], 2_000),
+      document: page([node('a', { properties: { x: 0, y: 0 } })], 1_000),
+    });
+
+    expect(kinds(result.document)).toEqual(['create', 'update']);
+  });
+
+  it('accumulates a disconnected period on both sides without losing either', () => {
+    const before = baselineOf([node('a'), node('b', { index: 1 })]);
+    const result = run({
+      baseline: before,
+      client: page([node('a', { properties: { x: 5 } }), node('b', { index: 1 }), node('c', { index: 2 })], 2_000),
+      document: page([node('a'), node('b', { index: 1, properties: { y: 7 } })], 1_000),
+    });
+
+    expect(kinds(result.document)).toEqual(['create', 'update']);
+    expect(result.client).toEqual([{ kind: 'update', nodeKey: 'b', properties: { y: 7 } }]);
   });
 });

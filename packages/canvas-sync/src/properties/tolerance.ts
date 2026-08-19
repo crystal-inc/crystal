@@ -13,64 +13,155 @@
  * The fix is NOT one epsilon. A tolerance is a statement about a unit: a
  * thousandth of a pixel is below anything a person can place, while a
  * thousandth of anything else may be enormous or meaningless. So the tolerance
- * belongs to the property's TYPE, and a property with no measurement — a name,
- * a kind word — carries `null` rather than a `0` that reads like a very small
- * epsilon.
+ * belongs to the property's TYPE, and a property with no single measurement
+ * carries `null` rather than a `0` that reads like a very small epsilon.
+ *
+ * Two kinds of property carry `null`, for two different reasons:
+ *
+ * - **Unmeasured** — a name, a flag, a blend word. There is no distance between
+ *   two of them to be tolerant about.
+ * - **Composite in MIXED units** — a paint set holds colour channels on 0..1
+ *   next to gradient stops on 0..1 next to an image scale; a stroke set holds
+ *   channels next to a weight in pixels; an effect set holds a radius in pixels
+ *   next to a colour. No single number is a tolerance for all of them, and
+ *   inventing one would be the borrowed epsilon this table exists to refuse. They
+ *   are compared exactly, structurally. That is safe for the same reason
+ *   placement is not: these values are stored as written, not re-derived through
+ *   a matrix, so a host does not hand them back rounded.
+ *
+ * A composite in ONE unit is different again — a per-corner radius is four
+ * pixels — so it keeps a real numeric tolerance and applies it to every number
+ * inside.
  *
  * Two compile-time guards keep the table honest: {@link SYNC_PROPERTY_TYPES} is
  * exhaustive over {@link SyncProperty}, and {@link SYNC_PROPERTY_TOLERANCE} is
  * exhaustive over {@link SyncPropertyType}. Adding a property therefore forces
  * naming its type, and adding a type forces stating how close is close enough.
+ *
+ * What this table does NOT decide is whether a property is carried at all. That
+ * is the capability registry's answer, derived at runtime in `../capability`.
  */
 
 /**
  * Every property canvas sync compares across the boundary.
  *
- * TODO: breadth is later tickets' work. When rotation arrives it declares an
- * `'angle-deg'` type (degrees wrap at 360 and a matrix decomposition is noisier
- * than a translation, so it is NOT the length tolerance), and opacity declares a
- * `'ratio'` type on 0..1. Neither may reuse `'length-px'`.
+ * Deliberately not `kind`, and not the parent or the sibling order: those are a
+ * node's STRUCTURE, they are what a create / delete / place operation is about,
+ * and folding them in here would let a structural difference be answered with a
+ * property update.
  */
-export type SyncProperty = 'x' | 'y' | 'name' | 'kind';
+export type SyncProperty =
+  | 'x'
+  | 'y'
+  | 'width'
+  | 'height'
+  | 'rotation'
+  | 'name'
+  | 'opacity'
+  | 'visible'
+  | 'locked'
+  | 'blendMode'
+  | 'cornerRadius'
+  | 'fills'
+  | 'strokes'
+  | 'effects'
+  | 'characters';
 
 /**
  * The measurement a property IS — the thing a tolerance can be stated about.
  *
- * `'text'` and `'kind-token'` are separate even though both compare exactly:
- * they are different vocabularies, and collapsing them would mean the next
- * text-like property silently inherits whatever the kind word decided.
+ * `'text'`, `'flag'` and `'blend-token'` are separate even though all three
+ * compare exactly: they are different vocabularies, and collapsing them would
+ * mean the next text-like property silently inherits whatever a boolean decided.
  */
-export type SyncPropertyType = 'length-px' | 'text' | 'kind-token';
+export type SyncPropertyType =
+  | 'length-px'
+  | 'angle-deg'
+  | 'ratio'
+  | 'corner-radius'
+  | 'text'
+  | 'flag'
+  | 'blend-token'
+  | 'paint-set'
+  | 'stroke-set'
+  | 'effect-set';
 
 export const SYNC_PROPERTY_TYPES = {
   x: 'length-px',
   y: 'length-px',
+  width: 'length-px',
+  height: 'length-px',
+  rotation: 'angle-deg',
   name: 'text',
-  kind: 'kind-token',
+  opacity: 'ratio',
+  visible: 'flag',
+  locked: 'flag',
+  blendMode: 'blend-token',
+  cornerRadius: 'corner-radius',
+  fills: 'paint-set',
+  strokes: 'stroke-set',
+  effects: 'effect-set',
+  characters: 'text',
 } as const satisfies Record<SyncProperty, SyncPropertyType>;
+
+/**
+ * Every carried property, in one order.
+ *
+ * `Object.keys` of the type table rather than a second literal list: a property
+ * that named its type but was left out of a hand-written list would silently
+ * stop being compared, which is the exact drift this whole module exists to
+ * prevent.
+ */
+export const SYNC_PROPERTIES = Object.keys(SYNC_PROPERTY_TYPES) as readonly SyncProperty[];
 
 /**
  * How far apart two readings of one type may be and still be the same reading.
  *
- * `null` means the type is not measured at all, so no distance exists to be
- * tolerant about and the values are compared exactly.
+ * `null` means no single distance exists over the type — see the header for the
+ * two ways that happens — so the values are compared exactly.
  *
  * A thousandth of a pixel: transform-matrix normalization moves a placement by
  * around a hundred-thousandth, and no design tool lets a person place anything
  * that finely, so this is comfortably above the noise and comfortably below
- * intent.
+ * intent. A rotation is DECOMPOSED out of the same matrix, so it is noisier
+ * still in principle, but a thousandth of a degree is likewise far below intent.
+ * A ratio lives on 0..1, where a thousandth would be a visible step, so it is
+ * three orders tighter.
  */
 export const SYNC_PROPERTY_TOLERANCE = {
   'length-px': 0.001,
+  'angle-deg': 0.001,
+  ratio: 0.000001,
+  'corner-radius': 0.001,
   text: null,
-  'kind-token': null,
+  flag: null,
+  'blend-token': null,
+  'paint-set': null,
+  'stroke-set': null,
+  'effect-set': null,
 } as const satisfies Record<SyncPropertyType, number | null>;
 
 /** A caller's per-TYPE widening. There is deliberately no per-property one. */
 export type SyncToleranceOverrides = Partial<Record<SyncPropertyType, number>>;
 
-/** The value shapes a carried property can hold. */
-export type SyncPropertyValue = number | string;
+/**
+ * The value shapes a carried property can hold — JSON, and nothing else.
+ *
+ * A paint, a stroke and an effect cross the boundary as the neutral structures
+ * both sides already speak. Canvas sync deliberately does not model them: it
+ * compares them and moves them, and a package that understood their fields
+ * would be a second, drifting copy of the SDK's read model.
+ */
+export type SyncPropertyValue =
+  | number
+  | string
+  | boolean
+  | null
+  | readonly SyncPropertyValue[]
+  | { readonly [key: string]: SyncPropertyValue };
+
+/** A partial bag of carried properties, as one side reports them. */
+export type SyncPropertyBag = { readonly [K in SyncProperty]?: SyncPropertyValue };
 
 /** How close two readings of `property` may be. `null` when it is not measured. */
 export function toleranceFor(property: SyncProperty, overrides?: SyncToleranceOverrides): number | null {
@@ -78,26 +169,85 @@ export function toleranceFor(property: SyncProperty, overrides?: SyncToleranceOv
   return overrides?.[type] ?? SYNC_PROPERTY_TOLERANCE[type];
 }
 
+/** Exact, structural equality. Key ORDER never matters; key SET always does. */
+function sameExactly(left: SyncPropertyValue, right: SyncPropertyValue): boolean {
+  if (left === null || right === null) return left === right;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    return left.every((entry, index) => sameExactly(entry, right[index] as SyncPropertyValue));
+  }
+  if (typeof left === 'object' || typeof right === 'object') {
+    if (typeof left !== 'object' || typeof right !== 'object') return false;
+    const leftKeys = Object.keys(left);
+    const rightKeys = Object.keys(right);
+    if (leftKeys.length !== rightKeys.length) return false;
+    return leftKeys.every(
+      (key) => key in right && sameExactly(left[key] as SyncPropertyValue, right[key] as SyncPropertyValue),
+    );
+  }
+  return typeof left === typeof right && left === right;
+}
+
+/**
+ * Numeric equality within `tolerance`, over a value that is a number or a
+ * homogeneous structure of numbers in ONE unit (a per-corner radius).
+ *
+ * Anything non-numeric inside is NOT equal rather than falling back to an exact
+ * comparison, because a mixed structure reaching a numeric type means the type
+ * was chosen wrongly, and a quiet fallback would hide that behind a sync that
+ * looks correct.
+ */
+function sameWithin(left: SyncPropertyValue, right: SyncPropertyValue, tolerance: number): boolean {
+  if (typeof left === 'number' || typeof right === 'number') {
+    if (typeof left !== 'number' || typeof right !== 'number') return false;
+    // A non-finite length names no position, so it is equal to nothing —
+    // including itself.
+    if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
+    return Math.abs(left - right) <= tolerance;
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    return left.every((entry, index) => sameWithin(entry, right[index] as SyncPropertyValue, tolerance));
+  }
+  return false;
+}
+
 /**
  * Are these two readings of the same property the same reading?
  *
  * Mismatched shapes are NOT equal and are never coerced — a `'100'` arriving
  * where a number belongs is a client bug, and quietly agreeing with it would
- * hide the bug behind a correct-looking sync. Non-finite lengths are never
- * equal to anything, including themselves, because there is no position they
- * name.
+ * hide the bug behind a correct-looking sync.
+ *
+ * A property ABSENT on one side and present on the other is not equal either:
+ * absence means "this side cannot report it", and treating that as agreement
+ * would let a side that stopped reporting a property silently freeze it.
  */
 export function sameValue(
   property: SyncProperty,
-  left: SyncPropertyValue,
-  right: SyncPropertyValue,
+  left: SyncPropertyValue | undefined,
+  right: SyncPropertyValue | undefined,
   overrides?: SyncToleranceOverrides,
 ): boolean {
+  if (left === undefined || right === undefined) return left === right;
   const tolerance = toleranceFor(property, overrides);
-  if (tolerance === null) {
-    return typeof left === typeof right && left === right;
+  return tolerance === null ? sameExactly(left, right) : sameWithin(left, right, tolerance);
+}
+
+/** Every property in either bag whose two readings differ. Stable order. */
+export function changedProperties(
+  left: SyncPropertyBag,
+  right: SyncPropertyBag,
+  overrides?: SyncToleranceOverrides,
+): readonly SyncProperty[] {
+  return SYNC_PROPERTIES.filter((property) => !sameValue(property, left[property], right[property], overrides));
+}
+
+/** Keep only the properties a boundary carries. */
+export function pickProperties(bag: SyncPropertyBag, carried: (property: SyncProperty) => boolean): SyncPropertyBag {
+  const picked: { [K in SyncProperty]?: SyncPropertyValue } = {};
+  for (const property of SYNC_PROPERTIES) {
+    if (bag[property] !== undefined && carried(property)) picked[property] = bag[property];
   }
-  if (typeof left !== 'number' || typeof right !== 'number') return false;
-  if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
-  return Math.abs(left - right) <= tolerance;
+  return picked;
 }

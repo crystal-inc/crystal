@@ -1,0 +1,218 @@
+/**
+ * The boundary — what canvas sync can carry — DERIVED from the capability
+ * registry at runtime.
+ *
+ * The rule this module exists to enforce: **there is no hand-maintained list of
+ * exceptions.** A second list drifts from the first and the drift is invisible,
+ * so the only thing kept here is a TRANSLATION — which registry capability a
+ * node kind or a carried property needs — and the registry alone decides whether
+ * that capability exists and is available on both sides. A kind or property
+ * whose capability the registry does not carry is cut, automatically, with no
+ * edit here.
+ *
+ * The corollary is the other half of the ticket: **no new design capability is
+ * introduced by syncing.** If the registry says a host cannot do it, sync cannot
+ * do it either — it is cut and named, never approximated and never built.
+ *
+ * The registry itself is passed in as DATA rather than imported, for the same
+ * reason nothing else in this package imports a host SDK: the reconciler and
+ * everything it rests on stay plain objects in and plain objects out, so every
+ * decision below is a table test over literals. `@glaze/universal-plugin`'s
+ * `CAPABILITIES` satisfies {@link CapabilityRow} structurally, so the production
+ * wiring hands over the real registry with no adapter in between.
+ */
+
+import { SYNC_PROPERTIES, type SyncProperty } from '../properties';
+
+/**
+ * The part of a capability-registry row this package needs.
+ *
+ * Structural on purpose: the registry's own row carries a route, analyzer
+ * syntax, a tier and create-config metadata, none of which says anything about
+ * whether two documents can exchange a value. Naming only the two fields that do
+ * keeps this from becoming a second definition of a capability.
+ */
+export interface CapabilityRow {
+  readonly method: string;
+  /** Host id → the registry's audited support word for that host. */
+  readonly hosts: Readonly<Record<string, string>>;
+}
+
+/**
+ * The one support word that means "cut it".
+ *
+ * Everything else the registry can say — `map`, `emulate`, `degrade` — means the
+ * value crosses, possibly with a loss the registry has already audited and
+ * accepted. Sync does not re-litigate those: a degrade is the host's documented
+ * behaviour, not an approximation canvas sync invented.
+ */
+const UNAVAILABLE = 'unavailable';
+
+/**
+ * Every node kind the neutral read model can hand us, and the registry
+ * capability creating one would need.
+ *
+ * This is a translation, NOT a decision. A kind whose method is absent from the
+ * registry — or unavailable on either side — is cut. Several entries below name
+ * a method no row carries today (`node.create.polygon`, `node.create.group`, …):
+ * that is the point. They are cut for exactly as long as the registry has no row
+ * for them, and adding one is the whole edit.
+ *
+ * Method names follow the registry's own convention, where `node.create` carries
+ * the createable core (`rect` · `ellipse` · `frame` · `text`) and a kind outside
+ * it earns a row of its own, as `node.create.line` already does.
+ */
+export const SYNC_KIND_CAPABILITY = {
+  rectangle: 'node.create',
+  ellipse: 'node.create',
+  frame: 'node.create',
+  text: 'node.create',
+  line: 'node.create.line',
+  group: 'node.create.group',
+  section: 'node.create.section',
+  image: 'node.create.image',
+  path: 'node.create.path',
+  arrow: 'node.create.arrow',
+  slice: 'node.create.slice',
+  polygon: 'node.create.polygon',
+  star: 'node.create.star',
+} as const satisfies Record<string, string>;
+
+/** A node kind canvas sync has a translation for. Others are cut by name. */
+export type SyncNodeKind = keyof typeof SYNC_KIND_CAPABILITY;
+
+/**
+ * Which registry capability each carried property rides on.
+ *
+ * Exhaustive over {@link SyncProperty} by construction, so a property added to
+ * the table in `../properties` is a compile error here until it says which
+ * capability carries it. That is what keeps "the registry decides" true for
+ * every property rather than for the ones somebody remembered.
+ */
+export const SYNC_PROPERTY_CAPABILITY = {
+  x: 'node.transform',
+  y: 'node.transform',
+  width: 'node.transform',
+  height: 'node.transform',
+  rotation: 'node.transform',
+  name: 'node.transform',
+  opacity: 'node.opacity',
+  visible: 'node.visible',
+  locked: 'node.locked',
+  blendMode: 'node.blendMode',
+  cornerRadius: 'node.cornerRadius',
+  fills: 'node.solidFill',
+  strokes: 'node.solidStroke',
+  effects: 'node.dropShadow',
+  characters: 'text.setCharacters',
+} as const satisfies Record<SyncProperty, string>;
+
+/** The capabilities a structural change needs, beside the per-kind create row. */
+export const SYNC_STRUCTURE_CAPABILITY = {
+  /** Moving a node to a different parent, or to a different place among its siblings. */
+  place: 'node.reparent',
+  /** Removing a node the other side removed. */
+  delete: 'node.remove',
+} as const;
+
+export type SyncStructuralChange = keyof typeof SYNC_STRUCTURE_CAPABILITY;
+
+/**
+ * Why the boundary cut something, in the registry's own terms.
+ *
+ * Two distinct facts, kept apart because a designer reading the message can act
+ * on them differently: an unknown kind may become known when the product grows,
+ * while an unavailable one is a decision the registry has already audited.
+ */
+export type CapabilityVerdict =
+  | { readonly carried: true }
+  | {
+      readonly carried: false;
+      /** The registry method that would have carried it. */
+      readonly method: string;
+      /** The host whose cell refused, or `null` when no row exists at all. */
+      readonly host: string | null;
+    };
+
+const CARRIED: CapabilityVerdict = { carried: true };
+
+/**
+ * What one pairing can carry.
+ *
+ * Built once per pairing from the registry and the two host ids involved, then
+ * asked. Both hosts have to be able to do a thing for it to cross: a property
+ * Crystal can hold but the client cannot write is not a property that
+ * round-trips, and carrying it one way would be the silent half-loss the
+ * fidelity rule refuses.
+ */
+export interface SyncCapabilityBoundary {
+  /** The host ids this boundary was built for, in the order they were given. */
+  readonly hosts: readonly string[];
+  kind(kind: string): CapabilityVerdict;
+  property(property: SyncProperty): CapabilityVerdict;
+  structure(change: SyncStructuralChange): CapabilityVerdict;
+  /** Every carried property, so a caller can filter a bag without asking one by one. */
+  readonly properties: readonly SyncProperty[];
+  carriesProperty(property: SyncProperty): boolean;
+  carriesKind(kind: string): boolean;
+}
+
+export interface SyncCapabilityBoundaryOptions {
+  /** The capability registry, verbatim. */
+  readonly registry: readonly CapabilityRow[];
+  /**
+   * The host ids on both ends of the pairing — Crystal's own, and the client's.
+   * A capability has to be available on every one of them to be carried.
+   */
+  readonly hosts: readonly string[];
+}
+
+export function createCapabilityBoundary(options: SyncCapabilityBoundaryOptions): SyncCapabilityBoundary {
+  const rows = new Map(options.registry.map((row) => [row.method, row]));
+
+  const verdicts = new Map<string, CapabilityVerdict>();
+  const verdictFor = (method: string): CapabilityVerdict => {
+    const cached = verdicts.get(method);
+    if (cached !== undefined) return cached;
+
+    const row = rows.get(method);
+    let verdict: CapabilityVerdict;
+    if (row === undefined) {
+      // No row at all. Not an oversight to be worked around here — the registry
+      // is where a capability comes into existence.
+      verdict = { carried: false, method, host: null };
+    } else {
+      const refusing = options.hosts.find((host) => (row.hosts[host] ?? UNAVAILABLE) === UNAVAILABLE);
+      verdict = refusing === undefined ? CARRIED : { carried: false, method, host: refusing };
+    }
+    verdicts.set(method, verdict);
+    return verdict;
+  };
+
+  const kind = (name: string): CapabilityVerdict => {
+    const method = (SYNC_KIND_CAPABILITY as Record<string, string | undefined>)[name];
+    // A kind with no translation is a kind the neutral read model has no word
+    // for. It is cut under its own host word, which is what lets the message
+    // name the element the designer is looking at.
+    return method === undefined ? { carried: false, method: `node.create.${name}`, host: null } : verdictFor(method);
+  };
+
+  const property = (name: SyncProperty): CapabilityVerdict => verdictFor(SYNC_PROPERTY_CAPABILITY[name]);
+
+  return {
+    hosts: options.hosts,
+    kind,
+    property,
+    structure: (change) => verdictFor(SYNC_STRUCTURE_CAPABILITY[change]),
+    properties: SYNC_PROPERTIES.filter((name) => property(name).carried),
+    carriesProperty: (name) => property(name).carried,
+    carriesKind: (name) => kind(name).carried,
+  };
+}
+
+/** One sentence a designer reads, naming the element and the reason. */
+export function describeVerdict(verdict: Extract<CapabilityVerdict, { carried: false }>): string {
+  return verdict.host === null
+    ? `${verdict.method} is not a capability this build carries`
+    : `${verdict.method} is unavailable on ${verdict.host}`;
+}

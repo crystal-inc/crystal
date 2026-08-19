@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import { CAPABILITIES } from '@glaze/universal-plugin';
+import {
+  createCapabilityBoundary,
+  describeVerdict,
+  SYNC_KIND_CAPABILITY,
+  SYNC_PROPERTY_CAPABILITY,
+  type CapabilityRow,
+} from '../../src/capability';
+import { SYNC_PROPERTIES } from '../../src/properties';
+
+/** The registry as the product ships it, seen through the shape this package needs. */
+const REGISTRY: readonly CapabilityRow[] = CAPABILITIES;
+
+/** The two ends of a real pairing: Crystal, and a Figma client. */
+const PAIR = ['glaze', 'figma'] as const;
+
+const boundary = (registry: readonly CapabilityRow[] = REGISTRY, hosts: readonly string[] = PAIR) =>
+  createCapabilityBoundary({ registry, hosts });
+
+/** A copy of the registry with ONE cell changed, and nothing else touched. */
+function withCell(method: string, host: string, support: string): readonly CapabilityRow[] {
+  return REGISTRY.map((row) =>
+    row.method === method ? { ...row, hosts: { ...row.hosts, [host]: support } } : row,
+  );
+}
+
+describe('the boundary is the capability registry', () => {
+  it('carries the kinds the registry can create, and cuts the ones it cannot', () => {
+    const b = boundary();
+
+    // `node.create` is core, so `map` on every host.
+    expect(b.carriesKind('rectangle')).toBe(true);
+    expect(b.carriesKind('ellipse')).toBe(true);
+    expect(b.carriesKind('frame')).toBe(true);
+    expect(b.carriesKind('text')).toBe(true);
+    // `node.create.line` exists, and is `map` on both ends of THIS pairing.
+    expect(b.carriesKind('line')).toBe(true);
+
+    // No row creates any of these, so they are cut — with no list of exceptions
+    // anywhere in this package saying so.
+    expect(b.carriesKind('polygon')).toBe(false);
+    expect(b.carriesKind('star')).toBe(false);
+    expect(b.carriesKind('group')).toBe(false);
+    expect(b.carriesKind('image')).toBe(false);
+    expect(b.carriesKind('slice')).toBe(false);
+  });
+
+  it('cuts a host kind the neutral model has no word for at all', () => {
+    const verdict = boundary().kind('BOOLEAN_OPERATION');
+    expect(verdict.carried).toBe(false);
+    expect(verdict.carried === false && verdict.host).toBeNull();
+  });
+
+  it('carries a kind only where BOTH ends of the pairing can create it', () => {
+    // `node.create.line` is `unavailable` on penpot and `map` on the other two.
+    expect(boundary(REGISTRY, ['glaze', 'figma']).carriesKind('line')).toBe(true);
+    expect(boundary(REGISTRY, ['glaze', 'penpot']).carriesKind('line')).toBe(false);
+  });
+
+  it('names the method and the refusing host, so the message can say both', () => {
+    const verdict = boundary(REGISTRY, ['glaze', 'penpot']).kind('line');
+    expect(verdict).toEqual({ carried: false, method: 'node.create.line', host: 'penpot' });
+    expect(describeVerdict(verdict as Extract<typeof verdict, { carried: false }>)).toBe(
+      'node.create.line is unavailable on penpot',
+    );
+  });
+
+  it('carries every property the registry marks available on both ends', () => {
+    const b = boundary();
+    // `text.setCharacters` is `degrade` everywhere — an audited loss, not an
+    // absence, so text content still crosses.
+    expect(b.carriesProperty('characters')).toBe(true);
+    expect(b.properties).toEqual(SYNC_PROPERTIES);
+  });
+
+  it('has a registry capability for every property the table carries', () => {
+    for (const property of SYNC_PROPERTIES) {
+      expect(SYNC_PROPERTY_CAPABILITY[property]).toBeTypeOf('string');
+    }
+  });
+});
+
+describe('adding a registry entry changes behaviour, with no other edit', () => {
+  it('starts by cutting polygons', () => {
+    expect(boundary().carriesKind('polygon')).toBe(false);
+  });
+
+  it('carries polygons once the registry has a row for creating one', () => {
+    // The ONLY edit: one new registry row. No file in `@repo/canvas-sync`
+    // changes, no exception list is touched, and the kind starts crossing.
+    const grown: readonly CapabilityRow[] = [
+      ...REGISTRY,
+      { method: SYNC_KIND_CAPABILITY.polygon, hosts: { figma: 'map', glaze: 'map', penpot: 'unavailable' } },
+    ];
+
+    expect(boundary(grown).carriesKind('polygon')).toBe(true);
+    // And the same row still refuses the pairing whose host it does not cover.
+    expect(boundary(grown, ['glaze', 'penpot']).carriesKind('polygon')).toBe(false);
+  });
+
+  it('cuts a kind the moment the registry marks its creator unavailable', () => {
+    expect(boundary().carriesKind('line')).toBe(true);
+    expect(boundary(withCell('node.create.line', 'figma', 'unavailable')).carriesKind('line')).toBe(false);
+  });
+
+  it('cuts a property the moment the registry marks its capability unavailable', () => {
+    expect(boundary().carriesProperty('blendMode')).toBe(true);
+
+    const without = boundary(withCell('node.blendMode', 'figma', 'unavailable'));
+    expect(without.carriesProperty('blendMode')).toBe(false);
+    expect(without.properties).not.toContain('blendMode');
+    // Nothing else moved.
+    expect(without.carriesProperty('fills')).toBe(true);
+    expect(without.carriesProperty('cornerRadius')).toBe(true);
+  });
+
+  it('cuts every geometry property together, because one row carries them all', () => {
+    const without = boundary(withCell('node.transform', 'glaze', 'unavailable'));
+    expect(without.properties).toEqual(['opacity', 'visible', 'locked', 'blendMode', 'cornerRadius', 'fills', 'strokes', 'effects', 'characters']);
+  });
+
+  it('stops reparenting and deleting when the registry withdraws those rows', () => {
+    expect(boundary().structure('place').carried).toBe(true);
+    expect(boundary().structure('delete').carried).toBe(true);
+    expect(boundary(withCell('node.reparent', 'figma', 'unavailable')).structure('place').carried).toBe(false);
+    expect(boundary(withCell('node.remove', 'glaze', 'unavailable')).structure('delete').carried).toBe(false);
+  });
+
+  it('cuts everything when the registry is empty, rather than falling back to a default', () => {
+    const b = boundary([]);
+    expect(b.properties).toEqual([]);
+    expect(b.carriesKind('rectangle')).toBe(false);
+    expect(b.structure('delete').carried).toBe(false);
+  });
+
+  it('treats a host the registry row never mentions as unavailable', () => {
+    expect(boundary(REGISTRY, ['glaze', 'sketch']).carriesKind('rectangle')).toBe(false);
+  });
+});
