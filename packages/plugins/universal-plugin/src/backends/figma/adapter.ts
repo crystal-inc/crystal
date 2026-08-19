@@ -672,11 +672,29 @@ const toPageNode = (
 };
 
 /**
+ * Every node beneath a dropped container, NAMED rather than forgotten.
+ *
+ * A dropped container's children cannot be carried — there is nothing on the
+ * other side to hold them — but they must not vanish either. A real page is
+ * full of groups, and a group has no neutral kind, so a walk that returned at
+ * the container would silently omit most of the document. Reporting them as
+ * dropped is the difference between "we cannot carry these" and a smaller page
+ * than the one in front of the user.
+ */
+const dropSubtree = (children: readonly SceneNode[], into: DroppedNode[], detail: string): void => {
+  for (const child of children) {
+    into.push({ id: nodeId(child.id), hostKind: child.type, name: child.name, reason: 'UnsupportedAncestor', detail });
+    const grandchildren = asStyled(child).children;
+    if (grandchildren !== undefined) dropSubtree(grandchildren, into, detail);
+  }
+};
+
+/**
  * The page tree, parents before children.
  *
- * A dropped container takes its subtree with it: there would be nothing on the
- * other side to hold the children, and reporting them parented to a node the
- * caller never received would describe a document that does not exist.
+ * A dropped container takes its subtree with it — reporting a child parented to
+ * a node the caller never received would describe a document that does not
+ * exist — but the subtree is named on the way out.
  */
 const walkPage = (
   children: readonly SceneNode[],
@@ -687,12 +705,15 @@ const walkPage = (
 ): void => {
   children.forEach((child, index) => {
     const read = toPageNode(child, parentId, index, mixed);
+    const grandchildren = asStyled(child).children;
     if ('dropped' in read) {
       dropped.push(read.dropped);
+      if (grandchildren !== undefined) {
+        dropSubtree(grandchildren, dropped, `its container "${child.name}" (${child.type}) could not be carried`);
+      }
       return;
     }
     nodes.push(read.node);
-    const grandchildren = asStyled(child).children;
     if (grandchildren !== undefined) walkPage(grandchildren, nodeId(child.id), nodes, dropped, mixed);
   });
 };

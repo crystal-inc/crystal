@@ -4,6 +4,7 @@ import {
   clientMessage,
   encodeFrame,
   type HostMessage,
+  type DroppedElement,
   type ObservedNode,
   type PageAdoption,
   type PageWriteBody,
@@ -68,7 +69,13 @@ const hello = (sync: Sync, connectionId = 'c1', capabilityHost = 'figma'): Promi
 const pair = async (
   sync: Sync,
   nodes: readonly ObservedNode[],
-  options: { adopt?: PageAdoption; connectionId?: string; pageKey?: string; greet?: boolean } = {},
+  options: {
+    adopt?: PageAdoption;
+    connectionId?: string;
+    pageKey?: string;
+    greet?: boolean;
+    dropped?: readonly DroppedElement[];
+  } = {},
 ): Promise<readonly HostMessage[]> => {
   const connectionId = options.connectionId ?? 'c1';
   if (options.greet !== false) await hello(sync, connectionId);
@@ -79,6 +86,7 @@ const pair = async (
       pageName: 'Cover',
       adopt: options.adopt ?? 'client',
       nodes,
+      dropped: options.dropped ?? [],
     })),
   );
 };
@@ -92,7 +100,7 @@ const pairedBody = (message: HostMessage | undefined) => {
 const state = (sync: Sync, nodes: readonly ObservedNode[], observedAt: number, connectionId = 'c1') =>
   sync.receive(
     connectionId,
-    encodeFrame(clientMessage('page.state', 's', { pageKey: 'client-page', observedAt, nodes })),
+    encodeFrame(clientMessage('page.state', 's', { pageKey: 'client-page', observedAt, nodes, dropped: [] })),
   );
 
 describe('createCanvasSyncSession', () => {
@@ -181,6 +189,7 @@ describe('the pairing bootstrap', () => {
       created: [{ ref, nodeKey: 'figma-99' }],
       rejected: [],
       nodes: [observed('figma-99', { properties: { name: 'Hero', x: 0, y: 0 } })],
+      dropped: [],
     })));
 
     // Bound by construction: the client says which node it built for our ref.
@@ -367,6 +376,7 @@ describe('carrying a change from the client', () => {
       pageKey: 'other-page',
       observedAt: 1,
       nodes: [],
+      dropped: [],
     })));
     expect(wrongPage?.body).toMatchObject({ code: 'PageMismatch' });
   });
@@ -421,6 +431,7 @@ describe('the reverse direction', () => {
       created: [],
       rejected: [],
       nodes: [observed('n1', { properties: { name: 'Hero', x: 240, y: 120 } })],
+      dropped: [],
     })));
     await settle();
 
@@ -523,6 +534,7 @@ describe('the reverse direction', () => {
       created: [],
       rejected: [],
       nodes: [],
+      dropped: [],
     })));
     expect(beforePairing?.body).toMatchObject({ code: 'NotPaired' });
 
@@ -534,6 +546,7 @@ describe('the reverse direction', () => {
       created: [],
       rejected: [],
       nodes: [],
+      dropped: [],
     })));
     expect(wrongPage?.body).toMatchObject({ code: 'PageMismatch' });
   });
@@ -566,6 +579,7 @@ describe('the reverse direction', () => {
       created: [],
       rejected: [{ nodeKey: 'n1', name: 'Hero', kind: 'rect', reason: 'WriteRefused', detail: 'locked' }],
       nodes: [observed('n1', { properties: { name: 'Hero', x: 0, y: 0 } })],
+      dropped: [],
     })));
     await settle();
 
@@ -586,6 +600,7 @@ describe('the reverse direction', () => {
       created: [],
       rejected: [{ nodeKey: 'n1', name: 'Hero', kind: 'rect', reason: 'WriteRefused', detail: 'locked' }],
       nodes: [observed('n1', { properties: { name: 'Hero', x: 0, y: 0 } })],
+      dropped: [],
     })));
     await settle();
     expect(writes()).toHaveLength(1);
@@ -607,5 +622,83 @@ describe('the reverse direction', () => {
     await pair(sync, [observed('n1')]);
 
     expect(document.observerCount).toBe(1);
+  });
+});
+
+describe('a client that pairs again is resuming, not starting over', () => {
+  it('does not rebuild either page when the same session re-pairs the same page', async () => {
+    const { sync, document, writes } = session();
+    await pair(sync, [observed('n1', { properties: { name: 'Hero' } })]);
+    const built = document.nodes()[0]!.id;
+    document.commits.length = 0;
+
+    // A person did some work in Crystal while the plugin was closed.
+    document.edit(built, { name: 'Hero, reworked' });
+
+    // The plugin reopened on its stored token and paired again, reporting the
+    // page as it last knew it. Adoption here would delete the rework.
+    sync.close('c1');
+    sync.open('c2', 'token-1');
+    const [reply] = await pair(sync, [observed('n1', { properties: { name: 'Hero' } })], {
+      connectionId: 'c2',
+      greet: false,
+    });
+
+    expect(reply?.kind).toBe('page.paired');
+    expect(document.nodes()).toHaveLength(1);
+    expect(document.node(built)).toBeDefined();
+    // Nothing was rebuilt; the rework is carried OUT to the client instead.
+    expect(document.commits.filter((commit) => commit.operations.some((operation) => operation.kind === 'create'))).toEqual([]);
+    expect(writes().at(-1)?.operations).toEqual([
+      { kind: 'update', nodeKey: 'n1', properties: { name: 'Hero, reworked' } },
+    ]);
+  });
+
+  it('adopts again when the client pairs a DIFFERENT page', async () => {
+    const { sync, document } = session();
+    await pair(sync, [observed('n1', { properties: { name: 'Hero' } })]);
+    const first = document.nodes()[0]!.id;
+
+    await pair(sync, [observed('m1', { properties: { name: 'Other' } })], { pageKey: 'another-page', greet: false });
+
+    // A different page is a different pairing, and the first meeting of two
+    // pages is the one moment adoption is for.
+    expect(document.node(first)).toBeUndefined();
+    expect(document.nodes().map((node) => node.properties.name)).toEqual(['Other']);
+  });
+});
+
+describe('what the CLIENT could not read is reported in the client\'s own words', () => {
+  const gradient = {
+    nodeKey: 'fig-9',
+    kind: 'RECTANGLE',
+    name: 'Sunset',
+    reason: 'UnsupportedNodeKind' as const,
+    detail: 'this gradient has no neutral reading',
+  };
+
+  it('repeats the reason the client gave rather than deriving one', async () => {
+    const { sync } = session();
+    const [reply] = await pair(sync, [observed('n1')], { dropped: [gradient] });
+
+    // Re-deriving would say "node.create.RECTANGLE is not a capability this
+    // build carries" — which is false, and about the wrong thing.
+    expect(pairedBody(reply).rejected).toContainEqual(gradient);
+    expect(sync.pairings()[0]?.rejected).toContainEqual(gradient);
+  });
+
+  it('keeps saying so on every later report, and stops when the client can read it again', async () => {
+    const { sync } = session();
+    await pair(sync, [observed('n1')], { dropped: [gradient] });
+    expect(sync.pairings()[0]?.rejected).toHaveLength(1);
+
+    await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
+      pageKey: 'client-page',
+      observedAt: 900,
+      nodes: [observed('n1')],
+      dropped: [],
+    })));
+
+    expect(sync.pairings()[0]?.rejected).toEqual([]);
   });
 });

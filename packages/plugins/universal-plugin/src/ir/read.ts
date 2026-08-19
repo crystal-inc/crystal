@@ -59,11 +59,17 @@ export interface ComponentPropertyValue {
 /**
  * Why a node the host holds is not in the readable set.
  *
- * Two distinct facts, kept apart because a reading tool says different things
- * about them: the neutral model has no KIND for this node, or it has the kind
- * but one of the node's own values could not be read back faithfully.
+ * Three distinct facts, kept apart because a reading tool says different things
+ * about each — and all three are REPORTED, because a node that is neither in
+ * `nodes` nor in `dropped` is a node the caller will never know it lost.
  */
-export type DropReason = 'UnsupportedNodeKind' | 'UnreadableProperty';
+export type DropReason =
+  /** The neutral model has no kind for this node. */
+  | 'UnsupportedNodeKind'
+  /** Its container had none, so there is nothing to hold it. */
+  | 'UnsupportedAncestor'
+  /** The kind maps, but one of the node's own values has no neutral reading. */
+  | 'UnreadableProperty';
 
 /**
  * A node the host holds but the neutral model cannot carry.

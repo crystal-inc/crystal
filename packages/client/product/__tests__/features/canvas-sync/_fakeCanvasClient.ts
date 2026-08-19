@@ -168,6 +168,7 @@ export function fakeCanvasClient(options: {
         pageKey: mirror.pageKey,
         observedAt,
         nodes: mirror.nodes,
+        dropped: [],
       })),
       'page.state',
     );
@@ -268,6 +269,7 @@ export function fakeCanvasClient(options: {
         created,
         rejected,
         nodes: mirror.nodes,
+        dropped: [],
       })),
       'page.written',
     );
@@ -315,6 +317,7 @@ export function fakeCanvasClient(options: {
           pageName: options.pageName,
           adopt,
           nodes: mirror.nodes,
+          dropped: [],
         })),
         'page.pair',
       );

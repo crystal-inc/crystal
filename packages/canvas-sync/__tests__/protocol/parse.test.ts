@@ -34,11 +34,13 @@ describe('parseClientFrame', () => {
       pageName: 'Cover',
       adopt: 'client',
       nodes: [node()],
+      dropped: [],
     });
     const state = clientMessage('page.state', 'f3', {
       pageKey: 'page-1',
       observedAt: 1234,
       nodes: [node()],
+      dropped: [],
     });
     const written = clientMessage('page.written', 'f4', {
       pageKey: 'page-1',
@@ -47,6 +49,7 @@ describe('parseClientFrame', () => {
       created: [{ ref: 'sk-7', nodeKey: 'n9' }],
       rejected: [{ nodeKey: 'n2', kind: 'rect', name: 'Gone', reason: 'UnmappedNode', detail: 'no such node' }],
       nodes: [node()],
+      dropped: [{ nodeKey: 'n3', kind: 'GROUP', name: 'Layers', reason: 'UnsupportedNodeKind', detail: 'no neutral kind' }],
     });
 
     for (const message of [hello, pair, state, written]) {
@@ -61,7 +64,7 @@ describe('parseClientFrame', () => {
     const parsed = parseClientFrame({
       ...envelope,
       kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [{ ...node(), properties: { fills } }] },
+      body: { pageKey: 'p', observedAt: 1, nodes: [{ ...node(), properties: { fills } }], dropped: [] },
     });
     expect(parsed.ok).toBe(true);
     if (parsed.ok && parsed.message.kind === 'page.state') {
@@ -224,7 +227,7 @@ describe('parseClientFrame', () => {
     const parsed = parseClientFrame({
       ...envelope,
       kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [{ ...node(), properties: { fills: [{ color: null }] } }] },
+      body: { pageKey: 'p', observedAt: 1, nodes: [{ ...node(), properties: { fills: [{ color: null }] } }], dropped: [] },
     });
     expect(parsed.ok).toBe(true);
     if (parsed.ok && parsed.message.kind === 'page.state') {
@@ -236,7 +239,7 @@ describe('parseClientFrame', () => {
     const parsed = parseClientFrame({
       ...envelope,
       kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [{ ...node(), properties: { name: '' } }] },
+      body: { pageKey: 'p', observedAt: 1, nodes: [{ ...node(), properties: { name: '' } }], dropped: [] },
     });
     expect(parsed.ok).toBe(true);
   });
@@ -245,7 +248,7 @@ describe('parseClientFrame', () => {
     const parsed = parseClientFrame({
       ...envelope,
       kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [{ ...node(), kind: 'BOOLEAN_OPERATION' }] },
+      body: { pageKey: 'p', observedAt: 1, nodes: [{ ...node(), kind: 'BOOLEAN_OPERATION' }], dropped: [] },
     });
     expect(parsed.ok).toBe(true);
     if (parsed.ok && parsed.message.kind === 'page.state') {

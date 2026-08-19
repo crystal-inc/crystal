@@ -491,3 +491,39 @@ describe('a stale baseline', () => {
     expect(result.client).toEqual([{ kind: 'update', nodeKey: 'b', properties: { y: 7 } }]);
   });
 });
+
+describe('the registry governs structure too, not only kinds and properties', () => {
+  const withoutMethod = (method: string) =>
+    createCapabilityBoundary({
+      registry: REGISTRY.map((row) =>
+        row.method === method ? { ...row, hosts: { ...row.hosts, figma: 'unavailable' } } : row,
+      ),
+      hosts: ['glaze', 'figma'],
+    });
+
+  it('does not move a node when the registry cannot reparent on both sides', () => {
+    const withFrame = baselineOf([node('frame', { kind: 'frame' }), node('a', { index: 1 })]);
+    const input = {
+      baseline: withFrame,
+      client: page([node('frame', { kind: 'frame' }), node('a', { parentKey: 'frame' })], 2_000),
+      document: page([node('frame', { kind: 'frame' }), node('a', { index: 1 })], 1_000),
+    };
+
+    expect(reconcile({ ...input, boundary }).document).toHaveLength(1);
+    // The registry says no, so the placement is not carried — not attempted and
+    // half-applied, and not silently approximated either.
+    expect(reconcile({ ...input, boundary: withoutMethod('node.reparent') }).document).toEqual([]);
+  });
+
+  it('does not delete a node when the registry cannot remove on both sides', () => {
+    const paired = baselineOf([node('a'), node('b', { index: 1 })]);
+    const input = {
+      baseline: paired,
+      client: page([node('a')]),
+      document: page([node('a'), node('b', { index: 1 })]),
+    };
+
+    expect(reconcile({ ...input, boundary }).document).toEqual([{ kind: 'delete', nodeKey: 'b' }]);
+    expect(reconcile({ ...input, boundary: withoutMethod('node.remove') }).document).toEqual([]);
+  });
+});

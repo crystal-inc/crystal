@@ -36,6 +36,7 @@ import {
   isHostMessage,
   parseHostFrame,
   type CreatedNode,
+  type DroppedElement,
   type ObservedNode,
   type PageAdoption,
   type PageOperation,
@@ -51,7 +52,15 @@ import {
   type PageReader,
 } from '../../src/observe';
 import type { SyncPropertyBag, SyncPropertyValue } from '../../src/properties';
-import { nodeId, type NodeId, type PageNodeSnapshot, type Staged, type Tx, type Universal } from '@glaze/universal-plugin';
+import {
+  nodeId,
+  type DroppedNode,
+  type NodeId,
+  type PageNodeSnapshot,
+  type Staged,
+  type Tx,
+  type Universal,
+} from '@glaze/universal-plugin';
 
 /** Figma injects the built `ui.html` here. */
 declare const __html__: string;
@@ -132,22 +141,6 @@ const observed = (node: PageNodeSnapshot): ObservedNode => ({
   properties: propertiesOf(node),
 });
 
-/**
- * Which properties this node kind can hold, so a write never asks a rectangle
- * for characters.
- *
- * The staged handle's shape already says this at the type level; the runtime
- * list mirrors it because an operation arrives as data and has to be checked
- * against the kind it names.
- */
-const WRITABLE_BY_KIND: Readonly<Record<string, ReadonlySet<string>>> = {
-  rect: new Set(['x', 'y', 'width', 'height', 'rotation', 'name', 'opacity', 'visible', 'locked', 'blendMode', 'cornerRadius', 'fills', 'strokes', 'effects']),
-  ellipse: new Set(['x', 'y', 'width', 'height', 'rotation', 'name', 'opacity', 'visible', 'locked', 'blendMode', 'fills', 'strokes', 'effects']),
-  frame: new Set(['x', 'y', 'width', 'height', 'rotation', 'name', 'opacity', 'visible', 'locked', 'blendMode', 'cornerRadius', 'fills', 'strokes', 'effects']),
-  text: new Set(['x', 'y', 'width', 'height', 'rotation', 'name', 'opacity', 'visible', 'locked', 'blendMode', 'fills', 'characters']),
-  line: new Set(['x', 'y', 'width', 'height', 'rotation', 'name', 'opacity', 'visible', 'locked', 'blendMode', 'strokes', 'effects']),
-};
-
 export async function run(universal: Universal): Promise<void> {
   // One source builds an artifact per host, and only Figma has the document,
   // iframe and storage this client is written against.
@@ -186,25 +179,54 @@ export async function run(universal: Universal): Promise<void> {
    * bound to ONE page, and re-reading whatever the user happens to be looking at
    * would silently start describing a different document.
    */
-  const readWholePage = async (): Promise<{ pageKey: string; pageName: string; nodes: ObservedNode[] }> => {
+  /**
+   * What this read could not carry, in the reason the READ gave.
+   *
+   * Not folded into the node list under a made-up kind: Crystal would then have
+   * to re-derive a reason from the host word, and would say "this kind cannot be
+   * created" about a rectangle whose gradient simply had no neutral reading.
+   * The element and the reason travel together, from the place that knows both.
+   */
+  const asDropped = (dropped: readonly DroppedNode[]): DroppedElement[] =>
+    dropped.map((element) => ({
+      nodeKey: String(element.id),
+      kind: element.hostKind,
+      name: element.name,
+      reason: element.reason === 'UnsupportedAncestor' ? 'UnsupportedAncestor' : 'UnsupportedNodeKind',
+      detail: element.detail,
+    }));
+
+  const readWholePage = async (): Promise<{
+    pageKey: string;
+    pageName: string;
+    nodes: ObservedNode[];
+    dropped: DroppedElement[];
+  }> => {
     const page = await universal.readPage(mirror.pageKey === '' ? undefined : mirror.pageKey);
-    const nodes: ObservedNode[] = page.nodes.map(observed);
-    // A node the neutral model cannot carry still travels, under the host's own
-    // word, so Crystal reports it as cut instead of never hearing about it. It
-    // is reported at the page root: it is cut either way, and its position is
-    // not something either side is going to act on.
-    for (const dropped of page.dropped) {
-      nodes.push({ nodeKey: String(dropped.id), kind: dropped.hostKind, parentKey: null, index: 0, properties: { name: dropped.name } });
-    }
-    return { pageKey: page.pageId, pageName: page.name, nodes };
+    return {
+      pageKey: page.pageId,
+      pageName: page.name,
+      nodes: page.nodes.map(observed),
+      dropped: asDropped(page.dropped),
+    };
   };
 
+  /** What the last whole-page read refused, kept so every report can repeat it. */
+  let dropped: DroppedElement[] = [];
+
   const sendPair = async (): Promise<void> => {
-    const { pageKey, pageName, nodes } = await readWholePage();
-    mirror = materializePage(pageKey, nodes);
+    const page = await readWholePage();
+    mirror = materializePage(page.pageKey, page.nodes);
+    dropped = page.dropped;
     toUi({
       type: 'main.frame',
-      frame: encodeFrame(clientMessage('page.pair', nextFrameId(), { pageKey, pageName, adopt, nodes })),
+      frame: encodeFrame(clientMessage('page.pair', nextFrameId(), {
+        pageKey: page.pageKey,
+        pageName: page.pageName,
+        adopt,
+        nodes: page.nodes,
+        dropped,
+      })),
     });
   };
 
@@ -215,6 +237,7 @@ export async function run(universal: Universal): Promise<void> {
         pageKey: mirror.pageKey,
         observedAt,
         nodes: mirror.nodes,
+        dropped,
       })),
     });
   };
@@ -222,11 +245,16 @@ export async function run(universal: Universal): Promise<void> {
   /** The two reads the filter asks for, and the only judgement this file makes. */
   const reader: PageReader = {
     readPage: async () => {
-      const { pageKey, nodes } = await readWholePage();
-      return { pageKey, nodes };
+      const page = await readWholePage();
+      dropped = page.dropped;
+      return { pageKey: page.pageKey, nodes: page.nodes };
     },
     readNodes: async (nodeKeys) => {
       const read = await universal.readNodes(nodeKeys.map((key) => nodeId(key)));
+      // A node that has just become unreadable joins the drop list rather than
+      // going quiet; one that has become readable leaves it.
+      const asked = new Set(nodeKeys);
+      dropped = [...dropped.filter((element) => !asked.has(element.nodeKey)), ...asDropped(read.dropped)];
       return read.nodes.map(observed);
     },
   };
@@ -263,6 +291,34 @@ export async function run(universal: Universal): Promise<void> {
   };
 
   /**
+   * Which page a node sits on, walking up until a page is reached.
+   *
+   * Needed because `loadAllPagesAsync` is what makes `documentchange` fire at
+   * all under this manifest's access mode, and it makes it fire for EVERY page.
+   * A change somewhere else in the file is not this pairing's business.
+   */
+  const pageOf = (node: BaseNode | null): string | null => {
+    let cursor: BaseNode | null = node;
+    while (cursor !== null && cursor.type !== 'PAGE') {
+      cursor = 'parent' in cursor ? cursor.parent : null;
+    }
+    return cursor === null ? null : cursor.id;
+  };
+
+  /**
+   * Is this change about the page we paired?
+   *
+   * A node we already hold is on it by definition. Anything else is asked
+   * directly, and a node whose page cannot be determined — a deletion, whose
+   * node is already detached — is kept only when the mirror knew it.
+   */
+  const onPairedPage = (change: DocumentChange): boolean => {
+    if (mirror.nodes.some((node) => node.nodeKey === String(change.id))) return true;
+    if (change.type === 'DELETE') return false;
+    return pageOf(('node' in change ? change.node : null) as BaseNode | null) === mirror.pageKey;
+  };
+
+  /**
    * Figma's change events, translated into the neutral vocabulary the filter
    * reads. Property NAMES travel verbatim — the filter owns which words mean a
    * property sync carries, so that decision stays in one testable place.
@@ -270,6 +326,10 @@ export async function run(universal: Universal): Promise<void> {
   const onDocumentChange = (event: DocumentChangeEvent): void => {
     announcedAt = Date.now();
     for (const change of event.documentChanges) {
+      // Scoped HERE rather than in the filter: only this side knows which page
+      // a node is on, and letting an off-page node through would have Crystal
+      // build a counterpart for something the pairing never agreed to watch.
+      if (!onPairedPage(change)) continue;
       if (change.type === 'CREATE') announced.push({ kind: 'created', nodeKey: String(change.id) });
       else if (change.type === 'DELETE') announced.push({ kind: 'removed', nodeKey: String(change.id) });
       else if (change.type === 'PROPERTY_CHANGE') {
@@ -279,13 +339,23 @@ export async function run(universal: Universal): Promise<void> {
     scheduleReport();
   };
 
-  /** Stage the properties an operation carries, skipping any this kind lacks. */
-  const applyProperties = (handle: Staged, kind: string, properties: SyncPropertyBag): void => {
-    const writable = WRITABLE_BY_KIND[kind] ?? new Set<string>();
+  /**
+   * Stage every property the operation carries.
+   *
+   * Deliberately NOT filtered against a per-kind allowlist here. Such a list
+   * would be a second answer to what can cross, free to drift from the
+   * capability registry that gives the first — and it would drop a write
+   * SILENTLY, which is the one thing this feature promises never to do. A
+   * property a node cannot hold is refused by the host at commit, loudly, and
+   * comes back to Crystal as a refusal it can show.
+   *
+   * In practice it does not arise: Crystal only asks for a property this node
+   * REPORTED, and a rectangle does not report characters.
+   */
+  const applyProperties = (handle: Staged, properties: SyncPropertyBag): void => {
     const staged = handle as unknown as Record<string, unknown>;
     for (const [property, value] of Object.entries(properties)) {
-      if (value === undefined || !writable.has(property)) continue;
-      staged[property] = value;
+      if (value !== undefined) staged[property] = value;
     }
   };
 
@@ -392,7 +462,7 @@ export async function run(universal: Universal): Promise<void> {
                   }
                   handles.set(operation.ref, handle);
                   refOfTemp.set(String(handle.ref), operation.ref);
-                  applyProperties(handle, operation.nodeKind, operation.properties);
+                  applyProperties(handle, operation.properties);
                   tx.placeNode(handle as never, parentOf(operation.parentKey) as never, operation.index);
                   break;
                 }
@@ -402,11 +472,9 @@ export async function run(universal: Universal): Promise<void> {
                 case 'place':
                   tx.placeNode(handleOf(operation.nodeKey) as never, parentOf(operation.parentKey) as never, operation.index);
                   break;
-                case 'update': {
-                  const node = mirror.nodes.find((entry) => entry.nodeKey === operation.nodeKey);
-                  applyProperties(handleOf(operation.nodeKey), node?.kind ?? '', operation.properties);
+                case 'update':
+                  applyProperties(handleOf(operation.nodeKey), operation.properties);
                   break;
-                }
               }
             }
           },
@@ -464,6 +532,7 @@ export async function run(universal: Universal): Promise<void> {
         created,
         rejected,
         nodes: mirror.nodes,
+        dropped,
       })),
     });
   };
