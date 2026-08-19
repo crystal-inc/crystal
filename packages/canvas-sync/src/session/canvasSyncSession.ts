@@ -468,6 +468,16 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     }).catch(() => undefined);
   };
 
+  /**
+   * How many nodes this pairing actually CARRIES — one counterpart on each side.
+   *
+   * Not how many keys have been minted: a node that was cut still earns a key so
+   * it can be named, and counting those would report a pairing as healthier than
+   * it is.
+   */
+  const carriedCount = (mapping: Mapping): number =>
+    [...mapping.clientOfSync.keys()].filter((syncKey) => mapping.documentOfSync.has(syncKey)).length;
+
   /** What this pairing cannot carry, stated once rather than per node. */
   const cutPropertiesFor = (boundary: SyncCapabilityBoundary): CutProperty[] =>
     SYNC_PROPERTIES.flatMap((property) => {
@@ -523,7 +533,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       hostMessage('page.paired', message.id, {
         pageKey: pairing.pageKey,
         documentPage: { id: page.id, name: page.name },
-        mapped: pairing.mapping.clientOfSync.size,
+        mapped: carriedCount(pairing.mapping),
         rejected,
         cutProperties: pairing.cutProperties,
       }),
@@ -644,7 +654,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         pageKey: pairing.pageKey,
         pageName: pairing.pageName,
         documentPageId: pairing.documentPageId,
-        mappedNodes: pairing.mapping.clientOfSync.size,
+        mappedNodes: carriedCount(pairing.mapping),
         // The same field the reverse direction sends on, so what the product
         // shows and where a frame goes cannot disagree.
         connected: pairing.connectionId !== null,

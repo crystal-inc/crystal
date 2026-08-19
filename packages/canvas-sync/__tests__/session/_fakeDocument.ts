@@ -1,44 +1,75 @@
+import type { SyncPropertyBag } from '../../src/properties';
 import type {
-  SyncDocumentMove,
+  SyncDocumentCreated,
   SyncDocumentNode,
+  SyncDocumentOperation,
   SyncDocumentPage,
   SyncDocumentPort,
 } from '../../src/session/documentPort';
 
 export interface FakeDocument {
   readonly port: SyncDocumentPort;
-  /** One entry per `applyMoves` call — the undo entries a real document would grow. */
-  readonly commits: { label: string; moves: readonly SyncDocumentMove[] }[];
+  /** One entry per `applyOperations` call — the undo entries a real document grows. */
+  readonly commits: { label: string; operations: readonly SyncDocumentOperation[] }[];
   node(id: string): SyncDocumentNode | undefined;
+  nodes(): readonly SyncDocumentNode[];
   setPage(page: SyncDocumentPage | null): void;
-  /** A person moving something in Crystal, with no client involved. */
-  edit(id: string, x: number, y: number): void;
+  /** A person changing something in Crystal, with no client involved. */
+  edit(id: string, properties: SyncPropertyBag): void;
   readonly observerCount: number;
 }
 
 export function fakeDocument(
-  nodes: readonly SyncDocumentNode[],
+  seed: readonly SyncDocumentNode[],
   page: SyncDocumentPage | null = { id: 'doc-page', name: 'Page 1' },
 ): FakeDocument {
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  const commits: { label: string; moves: readonly SyncDocumentMove[] }[] = [];
+  const byId = new Map(seed.map((node) => [node.id, node]));
+  const commits: { label: string; operations: readonly SyncDocumentOperation[] }[] = [];
   const observers = new Set<() => void>();
   let activePage = page;
+  let minted = 0;
 
   const announce = (): void => {
     // A copy, because an observer is free to unsubscribe while being told.
     for (const observer of [...observers]) observer();
   };
 
+  /** Dense 0..n-1 per parent, so an insert or a removal leaves a real order. */
+  const renumber = (): void => {
+    const byParent = new Map<string, SyncDocumentNode[]>();
+    for (const node of byId.values()) {
+      const parent = node.parentId ?? '';
+      const siblings = byParent.get(parent);
+      if (siblings === undefined) byParent.set(parent, [node]);
+      else siblings.push(node);
+    }
+    for (const siblings of byParent.values()) {
+      [...siblings]
+        .sort((left, right) => left.index - right.index)
+        .forEach((node, index) => byId.set(node.id, { ...node, index }));
+    }
+  };
+
+  const descendants = (id: string): string[] => {
+    const going = [id];
+    for (let cursor = 0; cursor < going.length; cursor += 1) {
+      for (const node of byId.values()) {
+        if (node.parentId === going[cursor] && !going.includes(node.id)) going.push(node.id);
+      }
+    }
+    return going;
+  };
+
   return {
     commits,
     node: (id) => byId.get(id),
+    nodes: () => [...byId.values()],
     setPage(next) {
       activePage = next;
     },
-    edit(id, x, y) {
+    edit(id, properties) {
       const node = byId.get(id);
-      if (node) byId.set(id, { ...node, x, y });
+      if (node) byId.set(id, { ...node, properties: { ...node.properties, ...properties } });
       announce();
     },
     get observerCount() {
@@ -47,20 +78,74 @@ export function fakeDocument(
     port: {
       activePage: () => activePage,
       readPage: (pageId) => (pageId === activePage?.id ? [...byId.values()] : []),
-      applyMoves: async (_pageId, label, moves) => {
-        commits.push({ label, moves });
-        for (const move of moves) {
-          const node = byId.get(move.nodeId);
-          if (node) byId.set(move.nodeId, { ...node, x: move.x, y: move.y });
+      applyOperations: async (_pageId, label, operations) => {
+        commits.push({ label, operations });
+        const created: SyncDocumentCreated[] = [];
+        // A `ref` may name a node created earlier in this same batch, so the
+        // resolution table is built as the batch is applied.
+        const realOf = new Map<string, string>();
+        const resolve = (key: string | null): string | null =>
+          key === null ? null : (realOf.get(key) ?? key);
+
+        for (const operation of operations) {
+          switch (operation.kind) {
+            case 'create': {
+              const id = `doc-${++minted}`;
+              realOf.set(operation.ref, id);
+              created.push({ ref: operation.ref, nodeId: id });
+              byId.set(id, {
+                id,
+                kind: operation.nodeKind,
+                parentId: resolve(operation.parentId),
+                index: operation.index,
+                properties: { ...operation.properties },
+              });
+              break;
+            }
+            case 'delete':
+              for (const id of descendants(operation.nodeId)) byId.delete(id);
+              break;
+            case 'place': {
+              const node = byId.get(operation.nodeId);
+              if (node) byId.set(node.id, { ...node, parentId: resolve(operation.parentId), index: operation.index });
+              break;
+            }
+            case 'update': {
+              const node = byId.get(operation.nodeId);
+              if (node) byId.set(node.id, { ...node, properties: { ...node.properties, ...operation.properties } });
+              break;
+            }
+          }
         }
+        renumber();
         // A real document tells its observers about OUR writes too, and the
         // session depends on hearing them: they are what moves the baseline.
         announce();
+        return created;
       },
       observe: (_pageId, onChanged) => {
         observers.add(onChanged);
         return () => observers.delete(onChanged);
       },
     },
+  };
+}
+
+/** A document node with the boilerplate filled in. */
+export function documentNode(
+  id: string,
+  options: {
+    kind?: string;
+    parentId?: string | null;
+    index?: number;
+    properties?: SyncPropertyBag;
+  } = {},
+): SyncDocumentNode {
+  return {
+    id,
+    kind: options.kind ?? 'rect',
+    parentId: options.parentId ?? null,
+    index: options.index ?? 0,
+    properties: { name: id, x: 0, y: 0, ...options.properties },
   };
 }
