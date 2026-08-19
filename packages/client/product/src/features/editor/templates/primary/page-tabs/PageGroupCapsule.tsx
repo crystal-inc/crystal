@@ -50,7 +50,10 @@ export function PageGroupCapsule({
       id={`page-group-${groupId}`}
       data-page-group-id={groupId}
       className={cn(
-        'relative flex shrink-0 items-center gap-0.5 bg-[var(--page-group-bg)] p-0.5',
+        /* Shrinkable, so the tabs INSIDE a group narrow with the strip the
+           same way loose ones do. A `shrink-0` capsule would hold its group at
+           full width and make every tab outside it absorb the whole squeeze. */
+        'relative flex min-w-0 items-center gap-0.5 bg-[var(--page-group-bg)] p-0.5',
         PAGE_GROUP_GEOMETRY_CLASS_NAME,
         dropActive && PAGE_STRIP_DROP_RING_CLASS_NAME,
         isDragging && 'opacity-40',
@@ -113,10 +116,10 @@ function GroupNameInput({
         bindings.onBlur();
         onFinish();
       }}
+      /* No focus ring, for the reason the page-tab rename input has none. */
       className={cn(
         'w-[110px] shrink-0 appearance-none border-0 bg-transparent px-2.5 text-label font-medium leading-[1.25] text-foreground outline-none',
         PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME,
-        PAGE_STRIP_FOCUS_RING_CLASS_NAME,
       )}
     />
   );
