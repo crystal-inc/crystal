@@ -8,6 +8,7 @@ import {
   type ObservedNode,
   type PageAdoption,
   type PageWriteBody,
+  type UnreadableProperty,
 } from '../../src/protocol';
 import type { SyncPropertyBag } from '../../src/properties';
 import { createMemorySyncRecordStore } from '../../src/record';
@@ -90,6 +91,7 @@ const pair = async (
     pageKey?: string;
     greet?: boolean;
     dropped?: readonly DroppedElement[];
+    unreadable?: readonly UnreadableProperty[];
   } = {},
 ): Promise<readonly HostMessage[]> => {
   const connectionId = options.connectionId ?? 'c1';
@@ -102,6 +104,7 @@ const pair = async (
       adopt: options.adopt ?? 'client',
       nodes,
       dropped: options.dropped ?? [],
+      unreadable: options.unreadable ?? [],
     })),
   );
 };
@@ -801,6 +804,76 @@ describe('what the CLIENT could not read is reported in the client\'s own words'
     })));
 
     expect(sync.pairings()[0]?.rejected).toEqual([]);
+  });
+});
+
+describe('a value the client could not read costs that value, not its element', () => {
+  /** figma's default blend mode on every frame and group — no neutral reading. */
+  const passThrough: UnreadableProperty = {
+    nodeKey: 'fig-1',
+    kind: 'FRAME',
+    name: 'Frame 1',
+    property: 'blendMode',
+    detail: 'Capability "node.blendMode" is unavailable on host "figma": figma blend mode "PASS_THROUGH" has no neutral reading',
+  };
+
+  it('carries the element, and its children, and names the value it left out', async () => {
+    const { sync } = session();
+
+    const [reply] = await pair(
+      sync,
+      [observed('fig-1', { kind: 'frame' }), observed('fig-2', { parentKey: 'fig-1' })],
+      { unreadable: [passThrough] },
+    );
+
+    expect(reply?.kind).toBe('page.paired');
+    // Both elements crossed. Before this, the frame was dropped for its blend
+    // mode and the rectangle went with it for the ordinary containment reason,
+    // so a page of one frame and one rectangle synced NOTHING.
+    expect(pairedBody(reply).mapped).toBe(2);
+    expect(pairedBody(reply).rejected).toEqual([]);
+    // And the loss is stated — element, property and reason together.
+    expect(sync.pairings()[0]?.unreadableProperties).toEqual([passThrough]);
+  });
+
+  it('says it apart from the elements it cut and apart from what the pairing never carries', async () => {
+    // Three different facts, and folding any two together says something false:
+    // this element DID cross (so it is not `rejected`), and its blend mode
+    // crosses on every other element (so it is not `cutProperties`).
+    const { sync } = session();
+    await pair(sync, [observed('fig-1', { kind: 'frame' })], { unreadable: [passThrough] });
+
+    const pairing = sync.pairings()[0];
+    expect(pairing?.rejected).toEqual([]);
+    expect(pairing?.cutProperties.map((cut) => cut.property)).not.toContain('blendMode');
+    expect(pairing?.unreadableProperties).toEqual([passThrough]);
+  });
+
+  it('stops saying so once the client can read the value again', async () => {
+    const { sync } = session();
+    await pair(sync, [observed('fig-1', { kind: 'frame' })], { unreadable: [passThrough] });
+    expect(sync.pairings()[0]?.unreadableProperties).toHaveLength(1);
+
+    // The designer set the frame's blend mode to something with a neutral
+    // reading. The next report simply does not name it.
+    await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
+      pageKey: 'client-page',
+      observedAt: 900,
+      nodes: [observed('fig-1', { kind: 'frame' })],
+      dropped: [],
+      unreadable: [],
+    })));
+
+    expect(sync.pairings()[0]?.unreadableProperties).toEqual([]);
+  });
+
+  it('reads a client that says nothing about unreadable values as having none', async () => {
+    // Older artifact, same session. It reports no such list because it had none
+    // to report — it dropped those elements instead.
+    const { sync } = session();
+    await pair(sync, [observed('fig-1', { kind: 'frame' })]);
+
+    expect(sync.pairings()[0]?.unreadableProperties).toEqual([]);
   });
 });
 

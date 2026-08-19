@@ -37,6 +37,7 @@ export {
   type SessionErrorBody,
   type SessionHelloBody,
   type SessionWelcomeBody,
+  type UnreadableProperty,
 } from './envelope';
 export { clientMessage, encodeFrame, hostMessage } from './encode';
 export { LOCAL_BRIDGE_HOST, LOCAL_BRIDGE_PORT, localBridgeUrl } from './transport';

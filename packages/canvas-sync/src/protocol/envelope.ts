@@ -235,6 +235,34 @@ export interface DroppedElement {
   readonly detail: string;
 }
 
+/**
+ * One VALUE of an element that DID cross, which the client's own read had no
+ * neutral reading for.
+ *
+ * The third answer a read gives, and the one that was missing. A client that
+ * knew only "carried" and "dropped" had to drop a whole element for one value it
+ * could not read — and since a container's default blend mode is routinely such
+ * a value, that meant dropping containers, and everything inside them, on
+ * ordinary pages. Naming the property instead keeps the element and keeps the
+ * promise: the loss is stated, in the client's own words, against the element it
+ * happened to.
+ *
+ * Distinct from {@link CutProperty}, which is a fact about the whole PAIRING —
+ * "this property never crosses, on anything". This one is a fact about one
+ * element, and saying it as the other would tell a designer that no element
+ * carries its blend mode when almost every one of them does.
+ */
+export interface UnreadableProperty {
+  readonly nodeKey: string;
+  /** The client's own type word for the element, verbatim. */
+  readonly kind: string;
+  readonly name: string;
+  /** The property with no neutral reading, in the client's own vocabulary. */
+  readonly property: string;
+  /** What refused, in the client's own words. */
+  readonly detail: string;
+}
+
 /** Bind one client page to the document page Crystal currently has open. */
 export interface PagePairBody {
   readonly pageKey: string;
@@ -242,8 +270,19 @@ export interface PagePairBody {
   /** Which side's content survives the first pass. */
   readonly adopt: PageAdoption;
   /** What the client sees on that page right now — the pairing baseline. */
-  readonly nodes: readonly ObservedNode[];  /** Elements on that page the client's own read could not carry. */
+  readonly nodes: readonly ObservedNode[];
+  /** Elements on that page the client's own read could not carry. */
   readonly dropped: readonly DroppedElement[];
+  /**
+   * Values of elements that DID cross which the client could not read.
+   *
+   * OPTIONAL on the wire, and only here: a client built before this field
+   * existed reports nothing, which is exactly what it knew — it dropped those
+   * elements instead, and said so in {@link dropped}. Treating absence as an
+   * empty list is therefore true of that client rather than lenient, and it is
+   * what lets an already-installed plugin keep working without a protocol bump.
+   */
+  readonly unreadable?: readonly UnreadableProperty[];
 }
 
 /** The client's current view of a paired page. */
@@ -251,8 +290,11 @@ export interface PageStateBody {
   readonly pageKey: string;
   /** Client clock, used only to break a simultaneous-edit tie. */
   readonly observedAt: number;
-  readonly nodes: readonly ObservedNode[];  /** Elements on that page the client's own read could not carry. */
+  readonly nodes: readonly ObservedNode[];
+  /** Elements on that page the client's own read could not carry. */
   readonly dropped: readonly DroppedElement[];
+  /** Values of elements that DID cross which the client could not read. */
+  readonly unreadable?: readonly UnreadableProperty[];
 }
 
 /**
@@ -279,6 +321,8 @@ export interface PageWrittenBody {
   readonly nodes: readonly ObservedNode[];
   /** Elements on that page the client's own read could not carry. */
   readonly dropped: readonly DroppedElement[];
+  /** Values of elements that DID cross which the client could not read. */
+  readonly unreadable?: readonly UnreadableProperty[];
 }
 
 export type ClientMessage =
