@@ -97,6 +97,16 @@ const pair = async (
   );
 };
 
+/**
+ * Every `page.write` in a list of frames.
+ *
+ * A write produced while ANSWERING a pair request comes back as part of that
+ * answer rather than being pushed ahead of it — a client only knows it is paired
+ * once `page.paired` has arrived, and a write that overtook it would be dropped.
+ */
+const writeBodies = (frames: readonly HostMessage[]): PageWriteBody[] =>
+  frames.flatMap((message) => (message.kind === 'page.write' ? [message.body] : []));
+
 /** Narrow a reply to the pairing body, so a test reads fields rather than casts. */
 const pairedBody = (message: HostMessage | undefined) => {
   if (message?.kind !== 'page.paired') throw new Error(`expected page.paired, got ${String(message?.kind)}`);
@@ -173,19 +183,21 @@ describe('the pairing bootstrap', () => {
   });
 
   it('rebuilds the client page from Crystal when Crystal is authoritative', async () => {
-    const { sync, document, writes } = session();
-    await pair(sync, [observed('n1')], { adopt: 'document' });
+    const { sync, document } = session();
+    const replies = await pair(sync, [observed('n1')], { adopt: 'document' });
 
     // Nothing was written to the document; the client is asked to build.
     expect(document.commits).toHaveLength(0);
-    expect(writes()).toHaveLength(1);
-    expect(writes()[0]?.operations.map((operation) => operation.kind)).toEqual(['create', 'delete']);
+    // AFTER the pairing answer, in the same batch of frames — never ahead of it.
+    expect(replies.map((frame) => frame.kind)).toEqual(['page.paired', 'page.write']);
+    expect(writeBodies(replies)).toHaveLength(1);
+    expect(writeBodies(replies)[0]?.operations.map((operation) => operation.kind)).toEqual(['create', 'delete']);
   });
 
   it('binds a node the client created against the ref it was asked for', async () => {
-    const { sync, writes } = session();
-    await pair(sync, [], { adopt: 'document' });
-    const create = writes()[0]?.operations.find((operation) => operation.kind === 'create');
+    const { sync } = session();
+    const replies = await pair(sync, [], { adopt: 'document' });
+    const create = writeBodies(replies)[0]?.operations.find((operation) => operation.kind === 'create');
     expect(create?.kind).toBe('create');
     const ref = create?.kind === 'create' ? create.ref : '';
 
@@ -979,8 +991,11 @@ describe('what a pairing remembers about each node', () => {
 
 describe('a pairing that outlives the application', () => {
   /** Everything a restart keeps: the same document, the same records, a new session. */
-  const restart = (document: FakeDocument, records: ReturnType<typeof createMemorySyncRecordStore>) =>
-    session(document, () => 200, records);
+  const restart = (document: FakeDocument, records: ReturnType<typeof createMemorySyncRecordStore>) => ({
+    ...session(document, () => 200, records),
+    /** The frames the reconnecting pair request answered with, in order. */
+    reconnected: [] as readonly HostMessage[],
+  });
 
   it('comes back paired, with the correspondence it had, without adopting anything', async () => {
     const first = session();
@@ -1027,12 +1042,12 @@ describe('a pairing that outlives the application', () => {
 
   /** Reconnect after a restart: a fresh connection, a fresh token, the same page. */
   const reconnect = async (
-    second: ReturnType<typeof session>,
+    second: ReturnType<typeof session> & { reconnected: readonly HostMessage[] },
     nodes: readonly ObservedNode[],
   ): Promise<void> => {
     second.sync.open('c9', 'token-9');
     await hello(second.sync, 'c9');
-    await second.sync.receive('c9', encodeFrame(clientMessage('page.pair', 'p2', {
+    second.reconnected = await second.sync.receive('c9', encodeFrame(clientMessage('page.pair', 'p2', {
       pageKey: 'client-page',
       pageName: 'Cover',
       adopt: 'client',
@@ -1081,8 +1096,10 @@ describe('a pairing that outlives the application', () => {
 
     // Crystal's edit is not read as the client having moved it back.
     expect(second.document.node(built)?.properties.x).toBe(55);
-    const [write] = second.writes();
-    expect(write?.operations).toEqual([{ kind: 'update', nodeKey: 'n1', properties: { x: 55 } }]);
+    expect(second.reconnected.map((frame) => frame.kind)).toEqual(['page.paired', 'page.write']);
+    expect(writeBodies(second.reconnected)[0]?.operations).toEqual([
+      { kind: 'update', nodeKey: 'n1', properties: { x: 55 } },
+    ]);
   });
 
   it('does not reconcile a restored pairing until its client comes back', async () => {

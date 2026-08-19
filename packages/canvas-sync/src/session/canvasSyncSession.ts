@@ -337,6 +337,13 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     hostMessage('session.error', id, { code, message }),
   ];
 
+  /**
+   * Writes produced while answering a pair request, kept back until the answer
+   * has been returned. Never more than one pairing at a time — a frame is
+   * handled to completion before the next one starts.
+   */
+  let heldWrites: { pairing: Pairing; frames: HostMessage[] } | null = null;
+
   /** Correlation ids for the frames nobody asked for. */
   let hostFrameCounter = 0;
   const nextHostFrameId = (): string => `host-${++hostFrameCounter}`;
@@ -575,10 +582,14 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     if (pairing.connectionId === null) return;
     const page = toPageOperations(pairing.mapping, operations);
     if (page.length === 0) return;
-    options.send(
-      pairing.connectionId,
-      hostMessage('page.write', nextHostFrameId(), { pageKey: pairing.pageKey, operations: page }),
-    );
+    const message = hostMessage('page.write', nextHostFrameId(), { pageKey: pairing.pageKey, operations: page });
+    // A write produced while ANSWERING a pair request must not overtake the
+    // answer. The client only knows it is paired when `page.paired` arrives, so
+    // a write that lands first describes a pairing it has never heard of and is
+    // dropped — silently, and for good, because the client has no reason to ask
+    // again. Held here and returned after the reply instead, in order.
+    if (heldWrites !== null && heldWrites.pairing === pairing) heldWrites.frames.push(message);
+    else options.send(pairing.connectionId, message);
   };
 
   /**
@@ -836,6 +847,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     sessionToken: string,
     message: Extract<ClientMessage, { kind: 'page.pair' }>,
   ): Promise<HostMessage[]> => {
+    /** Whatever the pairing pass wanted to write, to go out after the answer. */
+    let heldFrames: readonly HostMessage[] = [];
     const capabilityHost = clientCapabilityHost.get(sessionToken);
     if (capabilityHost === undefined) {
       return error(message.id, 'NoClientIdentity', 'Say hello before pairing — the boundary needs your host profile.');
@@ -875,7 +888,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       existing.droppedByClient = message.body.dropped;
       existing.connectionId = connectionFor(sessionToken);
       existing.refusedByClient.clear();
-      const resumed = await syncPairing(existing, clientState);
+      heldWrites = { pairing: existing, frames: [] };
+      const resumed = await syncPairing(existing, clientState).finally(() => {
+        heldFrames = heldWrites?.frames ?? [];
+        heldWrites = null;
+      });
 
       return [
         hostMessage('page.paired', message.id, {
@@ -885,6 +902,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
           rejected: resumed.rejected,
           cutProperties: existing.cutProperties,
         }),
+        ...heldFrames,
       ];
     }
 
@@ -931,7 +949,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     pairings.set(pairingId, pairing);
     pairing.unobserve = options.document.observe(page.id, () => onDocumentChanged(pairingId));
 
-    const { rejected } = await syncPairing(pairing, pairing.clientState, message.body.adopt);
+    heldWrites = { pairing, frames: [] };
+    const { rejected } = await syncPairing(pairing, pairing.clientState, message.body.adopt).finally(() => {
+      heldFrames = heldWrites?.frames ?? [];
+      heldWrites = null;
+    });
 
     return [
       hostMessage('page.paired', message.id, {
@@ -941,6 +963,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         rejected,
         cutProperties: pairing.cutProperties,
       }),
+      ...heldFrames,
     ];
   };
 
