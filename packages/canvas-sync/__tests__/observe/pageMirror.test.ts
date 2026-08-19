@@ -258,18 +258,22 @@ describe('patchMirror', () => {
 });
 
 describe('absorbChanges', () => {
-  function reader(nodes: readonly ObservedNode[], pageKey = 'page-1') {
+  function reader(nodes: readonly ObservedNode[], unreadable: readonly string[] = [], pageKey = 'page-1') {
     const calls: string[] = [];
+    const refused = new Set(unreadable);
     return {
       calls,
       reader: {
         readPage: async () => {
           calls.push('page');
-          return { pageKey, nodes };
+          return { pageKey, nodes: nodes.filter((entry) => !refused.has(entry.nodeKey)), unreadable };
         },
         readNodes: async (nodeKeys: readonly string[]) => {
           calls.push(`nodes:${nodeKeys.join(',')}`);
-          return nodes.filter((entry) => nodeKeys.includes(entry.nodeKey));
+          return {
+            nodes: nodes.filter((entry) => nodeKeys.includes(entry.nodeKey) && !refused.has(entry.nodeKey)),
+            unreadable: nodeKeys.filter((key) => refused.has(key)),
+          };
         },
       },
     };
@@ -398,8 +402,11 @@ describe('an instance is what it is an instance OF', () => {
   it('keeps the binding when it re-reads a node, so it is not lost on the first edit', async () => {
     const before = materializePage('page-1', [bound('button')]);
     const after = await absorbChanges(before, [change('use', ['name'])], {
-      readPage: async () => ({ pageKey: 'page-1', nodes: [] }),
-      readNodes: async () => [{ ...bound('button'), properties: { name: 'Renamed', x: 0, y: 0 } }],
+      readPage: async () => ({ pageKey: 'page-1', nodes: [], unreadable: [] }),
+      readNodes: async () => ({
+        nodes: [{ ...bound('button'), properties: { name: 'Renamed', x: 0, y: 0 } }],
+        unreadable: [],
+      }),
     });
 
     expect(after.changed).toBe(true);
@@ -412,11 +419,81 @@ describe('an instance is what it is an instance OF', () => {
     // it makes the node a different thing, so the mirror has to notice.
     const before = materializePage('page-1', [bound('button')]);
     const after = await absorbChanges(before, [change('use', ['name'])], {
-      readPage: async () => ({ pageKey: 'page-1', nodes: [] }),
-      readNodes: async () => [bound('badge')],
+      readPage: async () => ({ pageKey: 'page-1', nodes: [], unreadable: [] }),
+      readNodes: async () => ({ nodes: [bound('badge')], unreadable: [] }),
     });
 
     expect(after.changed).toBe(true);
     expect(after.mirror.nodes[0]?.componentKey).toBe('badge');
+  });
+});
+
+describe('a node that stops being readable is news, not silence', () => {
+  const reader = (nodes: readonly ObservedNode[], unreadable: readonly string[]) => ({
+    readPage: async () => ({
+      pageKey: 'page-1',
+      nodes: nodes.filter((entry) => !unreadable.includes(entry.nodeKey)),
+      unreadable,
+    }),
+    readNodes: async (nodeKeys: readonly string[]) => ({
+      nodes: nodes.filter((entry) => nodeKeys.includes(entry.nodeKey) && !unreadable.includes(entry.nodeKey)),
+      unreadable: nodeKeys.filter((key) => unreadable.includes(key)),
+    }),
+  });
+
+  it('reports a change when a re-read comes back with nothing but a refusal', async () => {
+    // The defect: an empty read and no removals ended the batch reporting no
+    // change at all, which is exactly what "every node we asked about refused"
+    // looks like. Nothing was sent, the mirror kept its old values, and the two
+    // pages differed with nobody told.
+    const update = await absorbChanges(mirror(), [change('a', ['fills'])], reader([HERO, BADGE], ['a']));
+
+    expect(update.changed).toBe(true);
+    expect(update.mirror.unreadable).toEqual(['a']);
+  });
+
+  it('KEEPS the node, because a page reported without it reads as a deletion', async () => {
+    const update = await absorbChanges(mirror(), [change('a', ['fills'])], reader([HERO, BADGE], ['a']));
+
+    expect(update.mirror.nodes.map((entry) => entry.nodeKey)).toEqual(['a', 'b']);
+    expect(update.mirror.nodes[0]?.properties).toMatchObject({ x: 100, y: 40 });
+  });
+
+  it('says so once, not on every later batch', async () => {
+    const refusing = reader([HERO, BADGE], ['a']);
+    const first = await absorbChanges(mirror(), [change('a', ['fills'])], refusing);
+    const second = await absorbChanges(first.mirror, [change('a', ['fills'])], refusing);
+
+    expect(first.changed).toBe(true);
+    expect(second.changed).toBe(false);
+  });
+
+  it('is news again the moment it can be read', async () => {
+    const first = await absorbChanges(mirror(), [change('a', ['fills'])], reader([HERO, BADGE], ['a']));
+    const back = await absorbChanges(first.mirror, [change('a', ['fills'])], reader([HERO, BADGE], []));
+
+    expect(back.changed).toBe(true);
+    expect(back.mirror.unreadable).toEqual([]);
+  });
+
+  it('keeps it through a WHOLE-page re-read too, and forgets one that is really gone', async () => {
+    // The same trap on the wider path. A node the fresh read refused is still
+    // on the page; a node it simply did not mention has been deleted.
+    const kept = replaceMirror(mirror(), 'page-1', [BADGE], ['a']);
+    expect(kept.mirror.nodes.map((entry) => entry.nodeKey)).toEqual(['b', 'a']);
+    expect(kept.mirror.unreadable).toEqual(['a']);
+    expect(kept.changed).toBe(true);
+
+    const gone = replaceMirror(mirror(), 'page-1', [BADGE]);
+    expect(gone.mirror.nodes.map((entry) => entry.nodeKey)).toEqual(['b']);
+    expect(gone.changed).toBe(true);
+  });
+
+  it('counts a node we just WROTE as readable again', () => {
+    // We wrote the value it now holds, so whatever refused before is gone.
+    const refused = { ...mirror(), unreadable: ['a'] };
+    const written = noteWrite(refused, [{ kind: 'update', nodeKey: 'a', properties: { x: 5 } }]);
+
+    expect(written.unreadable).toEqual([]);
   });
 });

@@ -9,6 +9,7 @@ export {
   STRUCTURAL_ALIASES,
   type AppliedOperation,
   type MirrorUpdate,
+  type NodeRead,
   type ObservedChange,
   type PageMirror,
   type PageReader,

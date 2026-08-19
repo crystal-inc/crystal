@@ -639,6 +639,28 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     ]);
   });
 
+  it('says so when the CLIENT stops being able to read a node, instead of going quiet', async () => {
+    // Mid-session, on the other side: a gradient with no neutral shape is
+    // painted onto a node the pairing already carries. The client's own read
+    // refuses it from then on.
+    client.refuseToRead('fig-1', 'this gradient has no neutral reading');
+    // Any change event touching it is enough to notice — the read is what
+    // discovers the refusal, and the read only happens when something moves.
+    await client.change('fig-1', { name: 'Hero' });
+    await bridge.settle();
+
+    expect(sync.pairings()[0]?.rejected.map((entry) => [entry.nodeKey, entry.reason])).toEqual([
+      ['fig-1', 'UnreadableProperty'],
+    ]);
+
+    // Crystal keeps its counterpart: undescribable is not deleted.
+    expect(built('Hero').id).toBeDefined();
+
+    // And the pairing still works for everything else.
+    await moveInCrystal('Badge', 77, 88);
+    expect(client.position('fig-2')).toMatchObject({ x: expect.closeTo(77, 3), y: expect.closeTo(88, 3) });
+  });
+
   it('costs one node, not the pairing, when Crystal holds a fill it cannot read', async () => {
     // An angular gradient has no neutral paint — `convertPaintToNeutral` says
     // so with a typed `Unavailable` rather than inventing one. That refusal
