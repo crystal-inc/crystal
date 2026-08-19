@@ -2,8 +2,9 @@
  * The native `localBridge` client-host capability: Crystal's local document API
  * over the loopback listener in `src-tauri/plugins/tauri-plugin-glaze-local-bridge`.
  *
- * The Rust side owns the socket and the gate — it binds `127.0.0.1` and refuses
- * every connection that does not carry a live pairing code or session token — and
+ * The Rust side owns the socket and the gate — it binds both loopback addresses
+ * (`127.0.0.1` and `::1`) on one port and refuses every connection that does not
+ * carry a live pairing code or session token — and
  * hands over opaque strings. This file only correlates events with connections;
  * it never looks inside a frame, because the protocol and its bounded parser
  * live in the product, where a malformed message can be refused as data.

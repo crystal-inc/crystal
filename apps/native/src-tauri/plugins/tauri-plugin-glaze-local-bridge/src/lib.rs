@@ -7,7 +7,7 @@
 //! behaviour.
 //!
 //! Wire protocol (frontend ⇄ here):
-//!   `local_bridge_start`                    — bind 127.0.0.1 on an ephemeral port
+//!   `local_bridge_start`                    — bind both loopback addresses on one port
 //!   `local_bridge_stop`                     — stop accepting, drop every pairing
 //!   `local_bridge_issue_pairing_code`       — mint a one-time code for the user
 //!   `local_bridge_send { connectionId, frame }` — push one frame to a client
@@ -118,7 +118,7 @@ impl LocalBridgeState {
     }
 }
 
-/// Bind the loopback listener, or report the port of the one already running.
+/// Bind the loopback listeners, or report the port of the pair already running.
 #[tauri::command]
 async fn local_bridge_start<R: Runtime>(
     app: AppHandle<R>,
@@ -132,7 +132,7 @@ async fn local_bridge_start<R: Runtime>(
     let authority = Arc::clone(&state.authority);
     let server = server::start(Arc::new(TauriEventSink { app }), authority, port)
         .await
-        .map_err(|error| format!("the local bridge could not bind 127.0.0.1:{port}: {error}"))?;
+        .map_err(|error| format!("the local bridge could not bind loopback port {port}: {error}"))?;
     let port = server.port();
     *state.server.lock().expect("local bridge state poisoned") = Some(server);
     Ok(BridgeStarted { port })

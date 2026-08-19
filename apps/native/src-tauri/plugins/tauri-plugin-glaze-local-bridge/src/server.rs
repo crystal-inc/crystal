@@ -6,14 +6,17 @@
 //! parser are — if this file ever needs to understand a message, it is doing too
 //! much.
 //!
-//! It binds `127.0.0.1` and nothing else. `0.0.0.0` would additionally put the
-//! app behind the macOS firewall prompt, and there is no caller off this machine
-//! this is meant to serve.
+//! It binds both loopback addresses — `127.0.0.1` and `::1` — and nothing else.
+//! Both, because a client is granted the bridge by NAME: `localhost`, which on
+//! macOS resolves to `::1` first, and a plugin may only connect to what its
+//! manifest granted. Nothing else, because `0.0.0.0` / `::` are every interface
+//! rather than loopback: they would put the app behind the macOS firewall prompt
+//! and expose a port there is no caller off this machine to serve.
 
 use std::{
     collections::HashMap,
     io,
-    net::{Ipv4Addr, SocketAddr},
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex,
@@ -35,8 +38,12 @@ use tokio_tungstenite::tungstenite::{
 
 use crate::auth::{Authenticated, PairingAuthority};
 
-/// The address the bridge binds. Loopback, always — asserted by a test.
-pub const BRIDGE_ADDRESS: Ipv4Addr = Ipv4Addr::LOCALHOST;
+/// The IPv4 address the bridge binds. Loopback, always — asserted by a test.
+pub const BRIDGE_ADDRESS_V4: Ipv4Addr = Ipv4Addr::LOCALHOST;
+
+/// The IPv6 address the bridge binds, on the same port. Loopback, always —
+/// asserted by a test.
+pub const BRIDGE_ADDRESS_V6: Ipv6Addr = Ipv6Addr::LOCALHOST;
 
 /// Longest frame accepted off the wire, matching the protocol's own limit.
 const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
@@ -110,7 +117,36 @@ impl Drop for BridgeServer {
     }
 }
 
-/// Bind the loopback listener and start accepting.
+/// Bind both loopback listeners, on one port.
+///
+/// IPv4 goes first because it is the one that may be handed an ephemeral port:
+/// whatever it lands on is then the port IPv6 must take too, so the single port
+/// the protocol publishes is true of both families. Binding both to `0` would
+/// yield two different ports and make that published port a half-truth.
+///
+/// A failed IPv6 bind fails the whole start, dropping the IPv4 listener with it.
+/// Keeping the half that bound would leave the bridge up on one family only, and
+/// since `localhost` resolves per client, whether a client reached it would be
+/// luck — the exact non-determinism binding both exists to remove. Better to
+/// refuse loudly at startup, where the caller already surfaces the error.
+async fn bind_loopback_pair(port: u16) -> io::Result<(TcpListener, TcpListener)> {
+    let v4 = TcpListener::bind(SocketAddr::from((BRIDGE_ADDRESS_V4, port))).await?;
+    let port = v4.local_addr()?.port();
+    let v6 = TcpListener::bind(SocketAddr::from((BRIDGE_ADDRESS_V6, port)))
+        .await
+        .map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!(
+                    "bound {BRIDGE_ADDRESS_V4}:{port} but not [{BRIDGE_ADDRESS_V6}]:{port} ({error}); \
+                     a client resolving localhost to ::1 would be refused, so neither is kept"
+                ),
+            )
+        })?;
+    Ok((v4, v6))
+}
+
+/// Bind the loopback listeners and start accepting.
 ///
 /// `port` comes from the caller because the protocol publishes it: a client
 /// carries only a pairing code between the two applications, so the address has
@@ -121,20 +157,28 @@ pub async fn start<E: BridgeEvents>(
     authority: Arc<Mutex<PairingAuthority>>,
     port: u16,
 ) -> io::Result<BridgeServer> {
-    let listener = TcpListener::bind(SocketAddr::from((BRIDGE_ADDRESS, port))).await?;
-    let port = listener.local_addr()?.port();
+    let (v4, v6) = bind_loopback_pair(port).await?;
+    let port = v4.local_addr()?.port();
     let connections: Connections = Arc::new(Mutex::new(HashMap::new()));
     let (shutdown, mut shutdown_signal) = oneshot::channel();
 
     let accept_connections = Arc::clone(&connections);
     tokio::spawn(async move {
+        // One loop over both listeners, so the two families share the shutdown
+        // signal and the connection-id sequence — a caller is one connection
+        // here regardless of the address it came in on. Breaking out drops both
+        // listeners together, which is what stops accepting.
         let ids = AtomicU64::new(0);
         loop {
             let stream = tokio::select! {
                 _ = &mut shutdown_signal => break,
-                accepted = listener.accept() => match accepted {
+                accepted = v4.accept() => match accepted {
                     Ok((stream, _peer)) => stream,
                     // A failed accept is one caller's problem, not the listener's.
+                    Err(_) => continue,
+                },
+                accepted = v6.accept() => match accepted {
+                    Ok((stream, _peer)) => stream,
                     Err(_) => continue,
                 },
             };
@@ -324,7 +368,21 @@ mod tests {
         tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
         tokio_tungstenite::tungstenite::Error,
     > {
-        let mut request = format!("ws://127.0.0.1:{port}/?key={key}")
+        connect_to("127.0.0.1", port, key, origin).await
+    }
+
+    /// Dial one named loopback host. IPv6 literals arrive bracketed, as a URL
+    /// wants them — `[::1]`, never a bare `::1`.
+    async fn connect_to(
+        host: &str,
+        port: u16,
+        key: &str,
+        origin: Option<&str>,
+    ) -> Result<
+        tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
+        tokio_tungstenite::tungstenite::Error,
+    > {
+        let mut request = format!("ws://{host}:{port}/?key={key}")
             .into_client_request()
             .expect("a loopback url is a valid request");
         if let Some(origin) = origin {
@@ -341,12 +399,79 @@ mod tests {
         let (events, _observed, authority) = harness();
         let server = start(events, authority, 0).await.expect("the bridge binds");
 
-        assert!(BRIDGE_ADDRESS.is_loopback());
-        // The port is real and reachable on loopback.
+        assert!(BRIDGE_ADDRESS_V4.is_loopback());
+        assert!(BRIDGE_ADDRESS_V6.is_loopback());
+        // The port is real and reachable on both loopback addresses.
         assert!(server.port() > 0);
         assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, server.port()))
             .await
             .is_ok());
+        assert!(TcpStream::connect((Ipv6Addr::LOCALHOST, server.port()))
+            .await
+            .is_ok());
+    }
+
+    /// The ephemeral-port path: the port the caller is handed has to be the port
+    /// BOTH listeners are on, or the one number the protocol publishes is wrong
+    /// for half the clients that use it.
+    #[tokio::test]
+    async fn binds_both_loopback_families_on_one_port() {
+        let (v4, v6) = bind_loopback_pair(0)
+            .await
+            .expect("both loopback listeners bind");
+        let v4_address = v4.local_addr().expect("the ipv4 listener has an address");
+        let v6_address = v6.local_addr().expect("the ipv6 listener has an address");
+
+        assert!(v4_address.is_ipv4(), "{v4_address} is not IPv4");
+        assert!(v6_address.is_ipv6(), "{v6_address} is not IPv6");
+        assert!(v4_address.ip().is_loopback(), "{v4_address} is not loopback");
+        assert!(v6_address.ip().is_loopback(), "{v6_address} is not loopback");
+        assert_ne!(v4_address.port(), 0, "an ephemeral bind resolves to a real port");
+        assert_eq!(
+            v4_address.port(),
+            v6_address.port(),
+            "one published port, both families"
+        );
+    }
+
+    /// A bridge up on one family only is a coin flip per client, so a second
+    /// bind that fails takes the first down with it — loudly, and by name.
+    #[tokio::test]
+    async fn refuses_to_start_on_one_family_when_the_other_is_taken() {
+        let (held, port) = hold_ipv6_loopback_port().await;
+
+        let refused = bind_loopback_pair(port)
+            .await
+            .expect_err("the ipv6 half is taken, so the pair must not bind");
+
+        let reported = refused.to_string();
+        assert!(
+            reported.contains("::1") && reported.contains(&port.to_string()),
+            "the refusal must name the address it could not take, got {reported}"
+        );
+        assert!(
+            TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.is_err(),
+            "the half that did bind must not be left listening"
+        );
+        drop(held);
+    }
+
+    /// Take `[::1]:port` on a port whose IPv4 twin is free, so a test can force
+    /// the SECOND bind to fail rather than the first.
+    async fn hold_ipv6_loopback_port() -> (TcpListener, u16) {
+        for _ in 0..20 {
+            let held = TcpListener::bind(SocketAddr::from((Ipv6Addr::LOCALHOST, 0)))
+                .await
+                .expect("an ephemeral ipv6 loopback port is available");
+            let port = held.local_addr().expect("the held listener has an address").port();
+            // Probe and release: the IPv4 twin has to be free, or the pair would
+            // fail on the first bind and this test would prove nothing.
+            if let Ok(probe) = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).await {
+                drop(probe);
+                return (held, port);
+            }
+        }
+        panic!("no port found where ::1 is taken and 127.0.0.1 is free");
     }
 
     #[tokio::test]
@@ -394,6 +519,42 @@ mod tests {
         // The spent code is refused; the token it minted is not.
         assert!(connect(server.port(), &code, None).await.is_err());
         assert!(connect(server.port(), &session_token, None).await.is_ok());
+    }
+
+    /// The manifest a plugin is granted names `localhost`, not an address, and
+    /// on macOS that resolves to `::1` before `127.0.0.1`. Whichever family the
+    /// client happens to pick has to be answered on the one published port.
+    #[tokio::test]
+    async fn accepts_a_client_on_either_loopback_address() {
+        let (events, mut observed, authority) = harness();
+        let server = start(events, Arc::clone(&authority), 0)
+            .await
+            .expect("the bridge binds");
+
+        // Held open together, so the two are concurrent connections rather than
+        // one socket reused — and so no close lands between the two opens.
+        let mut clients = Vec::new();
+        for host in ["127.0.0.1", "[::1]"] {
+            let code = authority
+                .lock()
+                .expect("authority")
+                .issue_code(Instant::now());
+
+            let paired = connect_to(host, server.port(), &code, None).await;
+            match paired {
+                Ok(client) => clients.push(client),
+                Err(error) => panic!("{host} must answer on the published port, got {error}"),
+            }
+            let Observed::Opened { .. } = next_event(&mut observed).await else {
+                panic!("expected an open from {host}");
+            };
+        }
+
+        assert_eq!(
+            server.connections.lock().expect("connections").len(),
+            2,
+            "both loopback families reach the same bridge"
+        );
     }
 
     #[tokio::test]
@@ -459,5 +620,22 @@ mod tests {
         authority.lock().expect("authority").clear();
 
         assert!(connect(port, &code, None).await.is_err());
+        // Both listeners go, not just the one the client above happened to use.
+        wait_until_refused(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).await;
+        wait_until_refused(SocketAddr::from((Ipv6Addr::LOCALHOST, port))).await;
+    }
+
+    /// Wait for a listener to actually be gone. `stop()` only signals the accept
+    /// loop; the socket closes when that loop is next polled and drops it, so
+    /// asserting immediately would race the runtime rather than the behaviour.
+    async fn wait_until_refused(address: SocketAddr) {
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if TcpStream::connect(address).await.is_err() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("{address} still accepts connections after the bridge stopped");
     }
 }
