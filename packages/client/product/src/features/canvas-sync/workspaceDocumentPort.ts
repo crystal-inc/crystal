@@ -22,16 +22,23 @@
  */
 
 import { applyEditIntents, WorkspaceActionRunner, type WorkspaceDoc } from '@repo/workspace';
+import { removeNodesPreservingComponentInstances } from '@repo/workspace/operations';
 import { componentPatchEditIntents, type EditIntent } from '@repo/engine/operations';
+import { generateId } from '@repo/shared';
 import {
+  createInstanceNode,
   createNode,
+  hasComponent,
   NODE_TYPES,
   readPlainText,
   setPlainTextOnYFragment,
   type BaseNode,
+  type ComponentPropertyDef,
+  type ComponentPropertyType,
   type CornerRadius,
   type NodeType,
 } from '@repo/engine/nodes';
+import { generateVariantAxisId, type VariantAxis, type VariantAxisId } from '@repo/engine/scene';
 import { glazeConverter, glazeRichNodeToNeutral } from '@glaze/universal-plugin/glaze';
 import type { Effect, Fill, Stroke } from '@repo/paint';
 import {
@@ -44,6 +51,7 @@ import type { SyncPropertyBag, SyncPropertyValue } from '@repo/canvas-sync/prope
 import type {
   SyncDocumentCreated,
   SyncDocumentNode,
+  SyncDocumentOperation,
   SyncDocumentPage,
   SyncDocumentPort,
 } from '@repo/canvas-sync/session';
@@ -66,8 +74,86 @@ export const CRYSTAL_CAPABILITY_HOST = 'glaze';
  */
 const isNodeType = (kind: string): kind is NodeType => (NODE_TYPES as readonly string[]).includes(kind);
 
+/**
+ * The one scene-graph method the component writers need, named so they can be
+ * read (and tested) without dragging the whole graph into their signature.
+ */
+type SceneComponentWriter = <K extends keyof BaseNode['components']>(
+  nodeId: string,
+  key: K,
+  patch: Partial<NonNullable<BaseNode['components'][K]>>,
+) => void;
+
 /** A `@repo/paint` value seen as the JSON it already is. */
 const asJson = (value: unknown): SyncPropertyValue => value as SyncPropertyValue;
+
+/**
+ * The neutral kind of a Crystal node.
+ *
+ * Crystal has no `component` node TYPE: a component set is a frame carrying the
+ * `componentSet` marker, a variant is a frame carrying `componentVariant`, and
+ * an instance is a frame carrying `instance`. Figma has three real node types.
+ * The neutral vocabulary is the one both can be said in, so the marker is read
+ * as the kind here — which is what a neutral model is for, and the alternative
+ * would be telling the far side a component set is a frame.
+ */
+const neutralKind = (node: BaseNode): string => {
+  if (hasComponent(node, 'componentSet')) return 'componentSet';
+  if (hasComponent(node, 'componentVariant')) return 'component';
+  if (hasComponent(node, 'instance')) return 'instance';
+  return node.type;
+};
+
+/** The set a variant or an instance belongs to, or `undefined`. */
+const componentSetOf = (
+  graph: { getNode(id: string): BaseNode | undefined },
+  node: BaseNode,
+  parentId: string | null,
+): BaseNode | undefined => {
+  const instance = node.components.instance;
+  const setId = instance === undefined ? parentId : instance.componentSetId;
+  const set = setId === null || setId === undefined ? undefined : graph.getNode(setId);
+  return set !== undefined && hasComponent(set, 'componentSet') ? set : undefined;
+};
+
+/**
+ * A variant's coordinates, keyed by AXIS NAME.
+ *
+ * Crystal stores them against minted axis IDS, which mean nothing on the other
+ * side of a pairing. The name is what the designer typed and what figma keys the
+ * same fact by, so the name is what crosses.
+ */
+const variantPropertiesOf = (set: BaseNode | undefined, node: BaseNode): Record<string, string> | undefined => {
+  const coordinates = node.components.componentVariant?.coordinates;
+  if (coordinates === undefined) return undefined;
+  const axes = set?.components.componentSet?.variantAxes ?? [];
+  const named: Record<string, string> = {};
+  for (const axis of axes) {
+    const value = coordinates[axis.id];
+    if (value !== undefined) named[axis.name] = value;
+  }
+  return named;
+};
+
+/**
+ * An instance's typed component-property values, keyed by property NAME, each
+ * carrying the def's TYPE — see the property's own doc comment for why the type
+ * travels beside the value.
+ */
+const componentPropertiesOf = (
+  set: BaseNode | undefined,
+  node: BaseNode,
+): Record<string, { type: ComponentPropertyType; value: string | boolean }> | undefined => {
+  const values = node.components.componentProperties?.values;
+  if (values === undefined) return undefined;
+  const definitions = set?.components.componentPropertyDefs?.definitions ?? [];
+  const named: Record<string, { type: ComponentPropertyType; value: string | boolean }> = {};
+  for (const definition of definitions) {
+    const value = values[definition.id];
+    if (value !== undefined) named[definition.name] = { type: definition.type, value };
+  }
+  return named;
+};
 
 export interface WorkspaceDocumentPortOptions {
   readonly doc: WorkspaceDoc;
@@ -108,6 +194,68 @@ const transformFrom = (properties: SyncPropertyBag): Record<string, number> => {
 /** Geometry is set at birth, so a create must not re-state it afterwards. */
 const GEOMETRY = new Set(['x', 'y', 'width', 'height', 'rotation']);
 
+/**
+ * The node a create operation asks for, in Crystal's own terms.
+ *
+ * The three component kinds are FRAMES carrying a marker — that is Crystal's
+ * model, and the read above turns the marker back into the neutral kind. A
+ * component set is born with no variant axes and an instance is born bound,
+ * because an instance that had to be pointed at its component afterwards would
+ * exist, briefly, as an instance of nothing.
+ */
+function bornAs(
+  operation: Extract<SyncDocumentOperation, { kind: 'create' }>,
+  transform: Record<string, number>,
+  componentId: string | null,
+  graph: { getNode(id: string): BaseNode | undefined; getParent(id: string): BaseNode | null },
+): BaseNode {
+  switch (operation.nodeKind) {
+    case 'componentSet': {
+      const node = createNode('frame', { transform });
+      // `defaultVariantId` names a variant that does not exist yet; the first
+      // variant to arrive claims it (see `writeVariantProperties`).
+      node.components.componentSet = { defaultVariantId: '', variantAxes: [] };
+      node.components.children = { ...node.components.children, clipContent: false };
+      return node;
+    }
+    case 'component': {
+      const node = createNode('frame', { transform });
+      node.components.componentVariant = { coordinates: {} };
+      return node;
+    }
+    case 'instance': {
+      if (componentId === null) {
+        throw new Error('canvas sync cannot create an instance of no component');
+      }
+      const variant = graph.getNode(componentId);
+      const set = variant === undefined ? null : graph.getParent(componentId);
+      if (variant === undefined || set === null || !hasComponent(set, 'componentSet')) {
+        throw new Error(`canvas sync cannot make an instance of "${componentId}": it is not a variant of any set`);
+      }
+      // An instance is born the size of the variant unless the far side said
+      // otherwise. Geometry is set at BIRTH and never re-stated, so a default
+      // guessed here would persist until somebody happened to resize it.
+      const from = variant.components.transform;
+      return createInstanceNode({
+        componentSetId: set.id,
+        variantId: componentId,
+        transform: {
+          x: transform.x ?? 0,
+          y: transform.y ?? 0,
+          width: transform.width ?? from.width,
+          height: transform.height ?? from.height,
+          rotation: transform.rotation ?? 0,
+        },
+      });
+    }
+    default:
+      if (!isNodeType(operation.nodeKind)) {
+        throw new Error(`canvas sync cannot create a "${operation.nodeKind}"`);
+      }
+      return createNode(operation.nodeKind, { transform });
+  }
+}
+
 export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOptions): SyncDocumentPort {
   const { doc, currentPageId } = options;
   const runner = new WorkspaceActionRunner(doc);
@@ -120,13 +268,15 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
    * be identical to the ones the far side produces or nothing will ever compare
    * equal.
    */
-  const propertiesOf = (node: BaseNode): SyncPropertyBag => {
+  const propertiesOf = (node: BaseNode, set: BaseNode | undefined): SyncPropertyBag => {
     const components = node.components;
     // `baseNodeToGlazeRich` is the host binding the plugin host already uses;
     // `glazeRichNodeToNeutral` is the SDK's own read. Between them the values
     // are byte-for-byte what the far side of a pairing produces from its host,
     // which is what makes a comparison across the boundary mean anything.
     const neutral = glazeRichNodeToNeutral(baseNodeToGlazeRich(node, []));
+    const variantProperties = variantPropertiesOf(set, node);
+    const componentProperties = componentPropertiesOf(set, node);
 
     return {
       x: neutral.x,
@@ -146,7 +296,78 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       ...(components.effects === undefined ? {} : { effects: asJson(neutral.effects) }),
       ...(components.cornerRadius === undefined ? {} : { cornerRadius: asJson(neutral.cornerRadius) }),
       ...(components.text === undefined ? {} : { characters: readPlainText(components.text.doc) }),
+      // Absent on a node that is not a variant / not an instance — which is a
+      // different fact from an empty map, and the one the reconciler needs.
+      ...(variantProperties === undefined ? {} : { variantProperties: asJson(variantProperties) }),
+      ...(componentProperties === undefined ? {} : { componentProperties: asJson(componentProperties) }),
     };
+  };
+
+  /**
+   * Put a variant's coordinates on its set's axes, by AXIS NAME.
+   *
+   * The set is where an axis lives, so an axis the set has never heard of is
+   * MINTED here rather than refused: the coordinate arrived from a page that
+   * genuinely has that axis, and a variant whose value had nowhere to live would
+   * be a variant that crossed and meant nothing. Minting uses Crystal's own
+   * variant model — nothing about the shape of a design system is invented.
+   */
+  const writeVariantProperties = (
+    graph: { getNode(id: string): BaseNode | undefined; updateComponent: SceneComponentWriter },
+    set: BaseNode,
+    node: BaseNode,
+    named: Record<string, string>,
+  ): void => {
+    const axes: VariantAxis[] = [...(set.components.componentSet?.variantAxes ?? [])];
+    const coordinates: Record<VariantAxisId, string> = { ...(node.components.componentVariant?.coordinates ?? {}) };
+
+    for (const [name, value] of Object.entries(named)) {
+      let axis = axes.find((candidate) => candidate.name === name);
+      if (axis === undefined) {
+        axis = { id: generateVariantAxisId(), name, values: [value], defaultValue: value };
+        axes.push(axis);
+      } else if (!axis.values.includes(value)) {
+        axis = { ...axis, values: [...axis.values, value] };
+        axes[axes.findIndex((candidate) => candidate.name === name)] = axis;
+      }
+      coordinates[axis.id] = value;
+    }
+
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: set.components.componentSet?.defaultVariantId ?? node.id,
+      variantAxes: axes,
+    });
+    graph.updateComponent(node.id, 'componentVariant', { coordinates });
+  };
+
+  /**
+   * Put an instance's typed component-property values on it, by property NAME.
+   *
+   * A def the set does not have is minted, with the TYPE the value carried —
+   * which is exactly why the type travels beside the value. Guessing it from the
+   * value would file an instance-swap target as a piece of text, and the
+   * instance would then look configured and behave wrongly.
+   */
+  const writeComponentProperties = (
+    graph: { updateComponent: SceneComponentWriter },
+    set: BaseNode,
+    node: BaseNode,
+    named: Record<string, { type: ComponentPropertyType; value: string | boolean }>,
+  ): void => {
+    const definitions: ComponentPropertyDef[] = [...(set.components.componentPropertyDefs?.definitions ?? [])];
+    const values: Record<string, string | boolean> = { ...(node.components.componentProperties?.values ?? {}) };
+
+    for (const [name, entry] of Object.entries(named)) {
+      let definition = definitions.find((candidate) => candidate.name === name);
+      if (definition === undefined) {
+        definition = { id: generateId(), name, type: entry.type, defaultValue: entry.value };
+        definitions.push(definition);
+      }
+      values[definition.id] = entry.value;
+    }
+
+    graph.updateComponent(set.id, 'componentPropertyDefs', { definitions });
+    graph.updateComponent(node.id, 'componentProperties', { values });
   };
 
   /** Write one carried property onto a node, in the document's own terms. */
@@ -207,6 +428,28 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         setPlainTextOnYFragment(text.doc, String(value));
         return;
       }
+      case 'variantProperties':
+      case 'componentProperties': {
+        const set = componentSetOf(graph, node, graph.getParent(node.id)?.id ?? null);
+        // The boundary only sends these to a node that REPORTED them, and only
+        // a node inside a set can report one. Reaching here without a set is a
+        // disagreement between this adapter and the read above, not a value to
+        // drop quietly.
+        if (set === undefined) {
+          throw new Error(`canvas sync cannot set ${property} on a node that is not in a component set`);
+        }
+        if (property === 'variantProperties') {
+          writeVariantProperties(graph, set, node, value as Record<string, string>);
+        } else {
+          writeComponentProperties(
+            graph,
+            set,
+            node,
+            value as Record<string, { type: ComponentPropertyType; value: string | boolean }>,
+          );
+        }
+        return;
+      }
       default:
         throw new Error(`canvas sync has no way to write "${property}"`);
     }
@@ -232,8 +475,24 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         graph.getChildIds(parentId).forEach((id, index) => {
           const node = graph.getNode(id);
           if (node === undefined) return;
-          nodes.push({ id, kind: node.type, parentId, index, properties: propertiesOf(node) });
-          walk(id);
+          const set = componentSetOf(graph, node, parentId);
+          const instance = node.components.instance;
+          nodes.push({
+            id,
+            kind: neutralKind(node),
+            parentId,
+            index,
+            properties: propertiesOf(node, set),
+            // Which component this is an instance OF: the specific variant, not
+            // the set, because that is what "an instance of THIS" means on both
+            // sides — and it is what the far side has to be handed to make one.
+            ...(instance === undefined ? {} : { componentId: instance.variantId }),
+          });
+          // An instance's sublayers are its component's content resolved here,
+          // and Crystal does not even materialize them as nodes — `getChildIds`
+          // on an instance is empty. The recursion is skipped anyway, so the
+          // rule is STATED rather than left to depend on that.
+          if (instance === undefined) walk(id);
         });
       };
       walk(null);
@@ -259,16 +518,14 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         for (const operation of operations) {
           switch (operation.kind) {
             case 'create': {
-              if (!isNodeType(operation.nodeKind)) {
-                throw new Error(`canvas sync cannot create a "${operation.nodeKind}"`);
-              }
               // Born with its geometry rather than nudged into place afterwards.
               // An edit intent is planned against the document as this action
               // FOUND it, so one aimed at a node this same action just created
               // has nothing to plan against — and a create whose geometry
               // quietly did not land is re-sent on every pass, for ever.
-              const node = createNode(operation.nodeKind, { transform: transformFrom(operation.properties) });
+              const transform = transformFrom(operation.properties);
               const parent = resolve(operation.parentId);
+              const node = bornAs(operation, transform, resolve(operation.componentId), graph);
               graph.addNode(node, parent, indexAfter(graph, parent, resolve(operation.after)));
               realOf.set(operation.ref, node.id);
               created.push({ ref: operation.ref, nodeId: node.id });
@@ -282,7 +539,15 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
               break;
             }
             case 'delete':
-              graph.removeNode(operation.nodeId);
+              // NOT `graph.removeNode`. Deleting a component with a plain remove
+              // leaves every instance of it pointing at nothing — the exact
+              // orphan this has to avoid — so the deletion goes through the
+              // operation that detaches dependent instances first. On a node
+              // nothing depends on it is the same deletion.
+              removeNodesPreservingComponentInstances(doc, mutation, {
+                pageId,
+                nodeIds: [operation.nodeId],
+              });
               break;
             case 'place': {
               const parent = resolve(operation.parentId);
