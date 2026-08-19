@@ -257,6 +257,24 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     ? 'this pairing carries a rebinding'
     : describeVerdict(rebind);
 
+  /**
+   * Is this node about to be removed by this very pass?
+   *
+   * The same question section 2 answers about existence, asked one step early —
+   * because an instance whose component is being deleted has nothing to be an
+   * instance of the moment the pass lands, and waiting for the next report would
+   * mean carrying it once more into a document that cannot hold it.
+   */
+  const goingAway = (key: string): boolean => {
+    const onClient = clientNodes.has(key);
+    const onDocument = documentNodes.has(key);
+    if (onClient && onDocument) return false;
+    // Only one side has it. The baseline is what tells a creation from a
+    // deletion; without one, an adoption pass removes it from the losing side.
+    if (baseline.has(key)) return true;
+    return (input.adopt === 'document' && onClient) || (input.adopt === 'client' && onDocument);
+  };
+
   for (const key of keys) {
     if (cutReason.has(key)) continue;
     const node = stateOf(key);
@@ -277,7 +295,9 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
           ? `the component it is of does not cross: ${cutReason.get(componentKey)?.detail ?? ''}`
           : stateOf(componentKey) === undefined
             ? 'the component it is of is not on this page'
-            : null;
+            : goingAway(componentKey)
+              ? 'the component it is of is being removed'
+              : null;
     if (detail === null) continue;
 
     cutReason.set(key, {
