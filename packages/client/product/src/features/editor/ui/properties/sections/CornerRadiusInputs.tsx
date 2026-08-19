@@ -116,16 +116,38 @@ export function CornerRadiusInputs({
           {showPerCorner ? (
             <Properties.Grid>
               {[
-                { iconCorner: 'tl' as const, field: 'topLeft' as const },
-                { iconCorner: 'tr' as const, field: 'topRight' as const },
-                { iconCorner: 'bl' as const, field: 'bottomLeft' as const },
-                { iconCorner: 'br' as const, field: 'bottomRight' as const },
-              ].map(({ iconCorner, field }) => (
+                {
+                  iconCorner: 'tl' as const,
+                  field: 'topLeft' as const,
+                  name: 'Corner radius top left',
+                },
+                {
+                  iconCorner: 'tr' as const,
+                  field: 'topRight' as const,
+                  name: 'Corner radius top right',
+                },
+                {
+                  iconCorner: 'bl' as const,
+                  field: 'bottomLeft' as const,
+                  name: 'Corner radius bottom left',
+                },
+                {
+                  iconCorner: 'br' as const,
+                  field: 'bottomRight' as const,
+                  name: 'Corner radius bottom right',
+                },
+              ].map(({ iconCorner, field, name }) => (
                 <PropertyInput
                   key={field}
                   nodeId={nodeId}
                   target={{ kind: 'cornerRadius', field }}
                   label={<CornerRadiusIcon corner={iconCorner} />}
+                  // The label is a corner glyph, so the name has to be carried
+                  // here — otherwise the field is nameless and its Token-binding
+                  // readout falls back to `cornerRadius:topLeft`. Qualified after
+                  // the property, like the uniform field's `Corner radius` and
+                  // the per-side `Stroke 1 width top` next door.
+                  ariaLabel={name}
                   value={values[field]}
                   onChange={(v) => setCorner(field, v)}
                   min={0}
