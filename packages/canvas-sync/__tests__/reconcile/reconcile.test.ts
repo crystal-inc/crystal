@@ -978,7 +978,8 @@ describe('a component edit fans out, and the fan-out is not news', () => {
     });
 
     // ONE node changed, so one operation — not one per place the component is
-    // used. The instances are not in the operation list at all.
+    // used. The instances are not in the operation list at all, in EITHER
+    // direction: a storm heading for the client would be just as fatal.
     expect(result.document).toEqual([
       { kind: 'update', nodeKey: 'button', properties: { characters: 'Publish' } },
     ]);
@@ -1035,5 +1036,8 @@ describe('a component edit fans out, and the fan-out is not news', () => {
     expect(first.document).toEqual([
       { kind: 'update', nodeKey: 'button', properties: { characters: 'Publish' } },
     ]);
+    // …and nothing goes back the other way either. Asserting only one direction
+    // would let a storm heading for the client pass unnoticed.
+    expect(first.client).toEqual([]);
   });
 });
