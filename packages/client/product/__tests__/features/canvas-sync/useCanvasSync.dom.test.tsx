@@ -143,6 +143,32 @@ describe('canvas sync on a shell that can listen', () => {
     expect(cut.textContent).toContain('node.create.polygon');
   });
 
+  it('carries a frame whose blend mode it cannot read, its child with it, and says what it left out', async () => {
+    // The reported failure, end to end. `PASS_THROUGH` is figma's DEFAULT blend
+    // mode on every frame and group, so refusing the value used to drop the
+    // frame, and the frame took its child. A page of one frame and one
+    // rectangle synced NOTHING and the panel said so twice.
+    shell.localBridge = bridge.host;
+    const { user } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePage });
+
+    await user.click(screen.getByRole('button', { name: 'Start canvas sync' }));
+    const other = client({
+      'fig-1': { kind: 'frame', index: 0, properties: { name: 'Frame 1' } },
+      'fig-2': { kind: 'rect', parentKey: 'fig-1', index: 0, properties: { name: 'Rectangle 1' } },
+    });
+    other.refuseValue('fig-1', 'blendMode', 'figma blend mode "PASS_THROUGH" has no neutral reading');
+    await other.pair();
+    await bridge.settle();
+
+    // BOTH elements crossed.
+    expect(await screen.findByText(/Cover — 2 in sync/)).toBeTruthy();
+    expect(screen.queryByText(/Not carried:/)).toBeNull();
+
+    // And the one value that did not is named, against the element it was on.
+    const carried = await screen.findByText(/Carried without blendMode: Frame 1/);
+    expect(carried.textContent).toContain('PASS_THROUGH');
+  });
+
   it('leaves no writer behind when start fails, however many times it is retried', async () => {
     shell.localBridge = {
       start: async () => {

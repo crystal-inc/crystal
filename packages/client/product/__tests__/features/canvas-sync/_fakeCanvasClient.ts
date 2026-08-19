@@ -24,6 +24,7 @@ import {
   type DroppedElement,
   type PageOperation,
   type RejectedNode,
+  type UnreadableProperty,
 } from '@repo/canvas-sync/protocol';
 import {
   absorbChanges,
@@ -80,6 +81,12 @@ export interface FakeCanvasClient {
    * to make it readable again.
    */
   refuseToRead(nodeKey: string, detail: string | null): void;
+  /**
+   * The node crosses, but ONE of its values has no neutral reading — a frame
+   * whose blend mode is the host's own `PASS_THROUGH`. The property is left out
+   * of what this client reports and named instead. Pass `null` to read it again.
+   */
+  refuseValue(nodeKey: string, property: string, detail: string | null): void;
   /**
    * Announce EVERY node as changed, without changing any of them.
    *
@@ -162,6 +169,8 @@ export function fakeCanvasClient(options: {
   const clock = { skew: 0 };
   /** Nodes this page still holds that this client's own read refuses. */
   const unreadable = new Map<string, DroppedElement>();
+  /** Values of nodes it DOES carry that its read refuses: node → property → why. */
+  const refusedValues = new Map<string, Map<string, string>>();
   let refusing = false;
   let minted = 0;
   const observedNow = (): number => Date.now() + clock.skew;
@@ -172,12 +181,19 @@ export function fakeCanvasClient(options: {
 
   const observed = (nodeKey: string): ObservedNode => {
     const node = nodes.get(nodeKey)!;
+    const refused = refusedValues.get(nodeKey);
     return {
       nodeKey,
       kind: node.kind,
       parentKey: node.parentKey,
       index: node.index,
-      properties: node.properties,
+      // A refused value is ABSENT from what this client reports — carrying it
+      // would state something the client cannot read — and named separately, so
+      // the absence is not mistaken for "this node has no such property".
+      properties:
+        refused === undefined
+          ? node.properties
+          : Object.fromEntries(Object.entries(node.properties).filter(([key]) => !refused.has(key))),
       ...(node.componentKey === undefined ? {} : { componentKey: node.componentKey }),
     };
   };
@@ -187,6 +203,22 @@ export function fakeCanvasClient(options: {
 
   /** What this client's read cannot describe, in its own words. */
   const dropped = (): DroppedElement[] => [...unreadable.values()];
+
+  /** Values it could not read on nodes it DID carry, named against each node. */
+  const unreadableProperties = (): UnreadableProperty[] =>
+    [...refusedValues].flatMap(([nodeKey, properties]) =>
+      unreadable.has(nodeKey) || !nodes.has(nodeKey)
+        ? []
+        : [...properties].map(([property, detail]) => ({
+            nodeKey,
+            kind: nodes.get(nodeKey)!.kind,
+            // The element's own NAME, the way a real client reports it — that
+            // is the word a designer can find on their canvas.
+            name: String(nodes.get(nodeKey)!.properties.name ?? nodeKey),
+            property,
+            detail,
+          })),
+    );
 
   const writeProperties = (node: ClientNode, properties: SyncPropertyBag): void => {
     const next: Record<string, SyncPropertyValue> = { ...node.properties } as Record<string, SyncPropertyValue>;
@@ -219,6 +251,7 @@ export function fakeCanvasClient(options: {
         observedAt,
         nodes: mirror.nodes,
         dropped: dropped(),
+        unreadable: unreadableProperties(),
       })),
       'page.state',
     );
@@ -358,6 +391,7 @@ export function fakeCanvasClient(options: {
         rejected,
         nodes: mirror.nodes,
         dropped: dropped(),
+        unreadable: unreadableProperties(),
       })),
       'page.written',
     );
@@ -380,6 +414,13 @@ export function fakeCanvasClient(options: {
     clock,
     refuseWrites() {
       refusing = true;
+    },
+    refuseValue(nodeKey, property, detail) {
+      const refused = refusedValues.get(nodeKey) ?? new Map<string, string>();
+      if (detail === null) refused.delete(property);
+      else refused.set(property, detail);
+      if (refused.size === 0) refusedValues.delete(nodeKey);
+      else refusedValues.set(nodeKey, refused);
     },
     refuseToRead(nodeKey, detail) {
       if (detail === null) unreadable.delete(nodeKey);
@@ -418,6 +459,7 @@ export function fakeCanvasClient(options: {
           adopt,
           nodes: mirror.nodes,
           dropped: dropped(),
+          unreadable: unreadableProperties(),
         })),
         'page.pair',
       );
