@@ -75,6 +75,14 @@ manifest, and writes one structured capability/manifest projection report. Host 
 or policy that cannot be proven is reported as unverified or unavailable, never promoted
 to a successful compatibility claim.
 
+The Figma target takes a **distribution profile** — `development` (loaded locally from its
+manifest) or `public-community` (submitted for release) — so one source yields either
+artifact. Only the development profile carries `devAllowedDomains`; withholding them from a
+release is reported as a loss rather than dropped quietly. `documentAccess` and the
+`networkAccess.reasoning` that Figma demands for `*` or local/development domains are
+supplied by the caller — the projection refuses to build a manifest Figma would reject
+rather than inventing a reason. Private-organization distribution is not a target.
+
 ## Current scope
 
 The neutral operation registry covers node creation and edits, hierarchy/grouping, full

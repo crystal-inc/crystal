@@ -5,15 +5,20 @@ import { build } from 'esbuild';
 import type { PluginManifest } from '@glaze/plugin-runtime';
 import { analyzeSource } from '../cli/analyze';
 import { buildReports } from '../cli/report';
-import { projectHostManifest, type BuildHost, type HostManifestProjectionReport } from './manifestProjection';
+import {
+  projectHostManifest,
+  type BuildHost,
+  type FigmaProjectionOptions,
+  type HostManifestProjectionReport,
+} from './manifestProjection';
 
 export interface BuildUniversalPluginInput {
   readonly sourceEntry: string;
   readonly outputDirectory: string;
   readonly manifest: PluginManifest;
   readonly description: string;
-  readonly figmaPluginId?: string;
-  readonly figmaPluginIdStatus?: 'registered' | 'fixture-placeholder';
+  /** Omit to build without a Figma target; the projection then reports Figma as unavailable. */
+  readonly figma?: FigmaProjectionOptions;
   readonly uiEntry?: string;
 }
 
@@ -129,8 +134,7 @@ export async function buildUniversalPlugin(input: BuildUniversalPluginInput): Pr
     for (const host of ['figma', 'penpot'] as const) {
       const projection = projectHostManifest(host, input.manifest, {
         description: input.description,
-        figmaPluginId: input.figmaPluginId,
-        figmaPluginIdStatus: input.figmaPluginIdStatus,
+        figma: input.figma,
       });
       if (!projection.ok) {
         targets.push({

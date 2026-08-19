@@ -1,0 +1,10 @@
+{
+  "name": "Golden universal plugin",
+  "description": "Glaze universal plugin compatibility fixture.",
+  "version": 2,
+  "code": "plugin.js",
+  "permissions": [
+    "content:write",
+    "library:write"
+  ]
+}

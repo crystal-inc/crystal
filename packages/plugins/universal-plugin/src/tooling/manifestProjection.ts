@@ -1,11 +1,42 @@
 import type { PermissionName, PluginManifest } from '@glaze/plugin-runtime';
+import { requiresNetworkReasoning } from './figmaNetworkAccess';
 
 export type BuildHost = 'figma' | 'penpot';
 
+/**
+ * How a built Figma artifact reaches the people who run it. A development
+ * artifact is loaded locally from its manifest; a public Community artifact is
+ * the one submitted for release. Private-organization distribution is not built.
+ */
+export type FigmaDistributionProfile = 'development' | 'public-community';
+
+/**
+ * TODO: Figma documents `dynamic-page` as the only accepted `documentAccess`
+ * value and requires the field on every new plugin. The union exists so the
+ * caller states the choice instead of the projection assuming it, and it grows
+ * if Figma ever accepts a second value.
+ */
+export type FigmaDocumentAccess = 'dynamic-page';
+
+export type FigmaPluginIdStatus = 'registered' | 'fixture-placeholder';
+
+/** Everything only Figma needs, and only the caller can know. */
+export interface FigmaProjectionOptions {
+  /** A Figma-assigned plugin id, or a build-only placeholder standing in for one. */
+  readonly pluginId: string;
+  readonly pluginIdStatus: FigmaPluginIdStatus;
+  readonly distribution: FigmaDistributionProfile;
+  /** Defaults to `dynamic-page`. */
+  readonly documentAccess?: FigmaDocumentAccess;
+  /** Match patterns reachable only while the plugin runs in development. */
+  readonly devAllowedDomains?: readonly string[];
+  /** Why the plugin needs its allowed domains. Figma requires this for local and development servers. */
+  readonly networkReasoning?: string;
+}
+
 export interface HostManifestProjectionOptions {
   readonly description: string;
-  readonly figmaPluginId?: string;
-  readonly figmaPluginIdStatus?: 'registered' | 'fixture-placeholder';
+  readonly figma?: FigmaProjectionOptions;
 }
 
 export type PermissionProjection =
@@ -14,7 +45,12 @@ export type PermissionProjection =
   | { readonly permission: PermissionName; readonly status: 'unavailable' };
 
 export interface ManifestProjectionLoss {
-  readonly kind: 'ExactNetworkPolicyUnavailable' | 'FigmaPluginIdentityMissing' | 'ExternalIdentityUnverified';
+  readonly kind:
+    | 'ExactNetworkPolicyUnavailable'
+    | 'FigmaPluginIdentityMissing'
+    | 'ExternalIdentityUnverified'
+    | 'NetworkReasoningMissing'
+    | 'DevelopmentNetworkExcluded';
   readonly field: string;
   readonly detail: string;
 }
@@ -22,6 +58,8 @@ export interface ManifestProjectionLoss {
 export interface HostManifestProjectionReport {
   readonly host: BuildHost;
   readonly status: 'mapped' | 'unavailable' | 'unverified';
+  /** Present only for Figma, the one host whose artifact differs by distribution. */
+  readonly distribution?: FigmaDistributionProfile;
   readonly permissionProjection: readonly PermissionProjection[];
   readonly losses: readonly ManifestProjectionLoss[];
 }
@@ -60,16 +98,20 @@ function figmaProjection(
   manifest: PluginManifest,
   options: HostManifestProjectionOptions,
 ): HostManifestProjection {
-  if (!options.figmaPluginId || !options.figmaPluginIdStatus) {
+  const figma = options.figma;
+  const permissionProjection: PermissionProjection[] = sortedPermissions(manifest).map((permission) =>
+    permission === 'network'
+      ? { permission, status: 'mapped', values: [...(manifest.network?.allowedOrigins ?? [])] }
+      : { permission, status: 'host-implicit' },
+  );
+
+  if (!figma) {
     return {
       ok: false,
       report: {
         host: 'figma',
         status: 'unavailable',
-        permissionProjection: sortedPermissions(manifest).map((permission) => ({
-          permission,
-          status: 'host-implicit',
-        })),
+        permissionProjection,
         losses: [{
           kind: 'FigmaPluginIdentityMissing',
           field: 'id',
@@ -79,38 +121,72 @@ function figmaProjection(
     };
   }
 
-  const permissionProjection: PermissionProjection[] = sortedPermissions(manifest).map((permission) =>
-    permission === 'network'
-      ? { permission, status: 'mapped', values: [...(manifest.network?.allowedOrigins ?? [])] }
-      : { permission, status: 'host-implicit' },
-  );
+  // `["none"]` is Figma's documented "block all external network resources" list.
+  const allowedDomains = manifest.network?.allowedOrigins.length
+    ? [...manifest.network.allowedOrigins]
+    : ['none'];
+  if (requiresNetworkReasoning(allowedDomains) && !figma.networkReasoning) {
+    return {
+      ok: false,
+      report: {
+        host: 'figma',
+        status: 'unavailable',
+        distribution: figma.distribution,
+        permissionProjection,
+        losses: [{
+          kind: 'NetworkReasoningMissing',
+          field: 'networkAccess.reasoning',
+          detail:
+            'Figma requires networkAccess.reasoning when allowedDomains name "*" or a local or development server, '
+            + 'and the projection will not invent one.',
+        }],
+      },
+    };
+  }
+
+  // Development origins are a development-mode affordance; a public Community
+  // artifact ships without them rather than carrying localhost into a release.
+  const devAllowedDomains = figma.distribution === 'development' ? figma.devAllowedDomains ?? [] : [];
+  const networkAccess: Record<string, unknown> = { allowedDomains };
+  if (figma.networkReasoning) networkAccess.reasoning = figma.networkReasoning;
+  if (devAllowedDomains.length > 0) networkAccess.devAllowedDomains = [...devAllowedDomains];
+
   const projected: Record<string, unknown> = {
     name: manifest.name,
-    id: options.figmaPluginId,
+    id: figma.pluginId,
     api: '1.0.0',
     editorType: ['figma'],
-    documentAccess: 'dynamic-page',
+    documentAccess: figma.documentAccess ?? 'dynamic-page',
     main: 'code.js',
-    networkAccess: {
-      allowedDomains: manifest.network?.allowedOrigins.length ? [...manifest.network.allowedOrigins] : ['none'],
-    },
+    networkAccess,
   };
   if (manifest.ui) projected.ui = 'ui.html';
-  const identityLoss: ManifestProjectionLoss[] = options.figmaPluginIdStatus === 'fixture-placeholder'
-    ? [{
-        kind: 'ExternalIdentityUnverified',
-        field: 'id',
-        detail: 'The fixture placeholder is not a Figma-assigned plugin identity and is not runnable as-is.',
-      }]
-    : [];
+
+  const identityUnverified = figma.pluginIdStatus === 'fixture-placeholder';
+  const losses: ManifestProjectionLoss[] = [];
+  if (identityUnverified) {
+    losses.push({
+      kind: 'ExternalIdentityUnverified',
+      field: 'id',
+      detail: 'The fixture placeholder is not a Figma-assigned plugin identity and is not runnable as-is.',
+    });
+  }
+  if (figma.distribution === 'public-community' && (figma.devAllowedDomains?.length ?? 0) > 0) {
+    losses.push({
+      kind: 'DevelopmentNetworkExcluded',
+      field: 'networkAccess.devAllowedDomains',
+      detail: 'A public Community artifact is built without the caller\'s development-only origins.',
+    });
+  }
   return {
     ok: true,
     manifest: projected,
     report: {
       host: 'figma',
-      status: identityLoss.length === 0 ? 'mapped' : 'unverified',
+      status: identityUnverified ? 'unverified' : 'mapped',
+      distribution: figma.distribution,
       permissionProjection,
-      losses: identityLoss,
+      losses,
     },
   };
 }

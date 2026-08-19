@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PluginManifest } from '@glaze/plugin-runtime';
-import { buildUniversalPlugin } from '../../src/tooling/buildUniversalPlugin';
+import { buildUniversalPlugin, type UniversalPluginBuildReport } from '../../src/tooling/buildUniversalPlugin';
+import type { FigmaDistributionProfile } from '../../src/tooling/manifestProjection';
 
 const temporaryRoots: string[] = [];
 
@@ -40,8 +41,7 @@ describe('buildUniversalPlugin', () => {
       outputDirectory: output,
       manifest,
       description: 'Golden compatibility fixture',
-      figmaPluginId: '123456789012345678',
-      figmaPluginIdStatus: 'registered',
+      figma: { pluginId: '123456789012345678', pluginIdStatus: 'registered', distribution: 'development' },
     });
 
     expect(report.targets.map((target) => [target.host, target.status])).toEqual([
@@ -83,14 +83,73 @@ describe('buildUniversalPlugin', () => {
         permissions: [],
       },
       description: 'Golden compatibility fixture',
-      figmaPluginId: '__FIGMA_PLUGIN_ID__',
-      figmaPluginIdStatus: 'fixture-placeholder',
+      figma: {
+        pluginId: '__FIGMA_PLUGIN_ID__',
+        pluginIdStatus: 'fixture-placeholder',
+        distribution: 'development',
+      },
     });
 
     expect(report.targets.find((target) => target.host === 'figma')).toMatchObject({
       status: 'built-unverified',
-      projection: { status: 'unverified' },
+      projection: { status: 'unverified', distribution: 'development' },
     });
+  });
+
+  it('builds one source into a development and a public Community Figma artifact', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'glaze-universal-build-'));
+    temporaryRoots.push(root);
+    const entry = join(root, 'main.ts');
+    await writeFile(entry, 'export async function run() {}');
+    const manifest: PluginManifest = {
+      manifestVersion: 1,
+      id: 'profiles.universal',
+      name: 'Profiles universal plugin',
+      version: '1.0.0',
+      dialect: 'universal',
+      main: { path: 'main.js' },
+      permissions: [],
+    };
+    const buildProfile = (distribution: FigmaDistributionProfile): Promise<UniversalPluginBuildReport> =>
+      buildUniversalPlugin({
+        sourceEntry: entry,
+        outputDirectory: join(root, distribution),
+        manifest,
+        description: 'Distribution profile fixture',
+        figma: {
+          pluginId: '123456789012345678',
+          pluginIdStatus: 'registered',
+          distribution,
+          devAllowedDomains: ['ws://localhost:8787'],
+          networkReasoning: 'Crystal syncs the paired page over a local bridge.',
+        },
+      });
+
+    const development = await buildProfile('development');
+    const community = await buildProfile('public-community');
+
+    expect(development.targets.find((target) => target.host === 'figma')).toMatchObject({
+      status: 'built',
+      projection: { distribution: 'development', losses: [] },
+    });
+    expect(JSON.parse(await readFile(join(root, 'development/figma/manifest.json'), 'utf8'))).toMatchObject({
+      networkAccess: {
+        allowedDomains: ['none'],
+        reasoning: 'Crystal syncs the paired page over a local bridge.',
+        devAllowedDomains: ['ws://localhost:8787'],
+      },
+    });
+
+    expect(community.targets.find((target) => target.host === 'figma')).toMatchObject({
+      status: 'built',
+      projection: {
+        distribution: 'public-community',
+        losses: [{ kind: 'DevelopmentNetworkExcluded' }],
+      },
+    });
+    expect(
+      JSON.parse(await readFile(join(root, 'public-community/figma/manifest.json'), 'utf8')).networkAccess,
+    ).not.toHaveProperty('devAllowedDomains');
   });
 
   it('executes the exact generated Glaze artifact through async sandbox RPC', async () => {

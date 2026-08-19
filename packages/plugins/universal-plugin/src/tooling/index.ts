@@ -4,9 +4,14 @@ export type {
   UniversalPluginBuildReport,
   UniversalPluginBuildTarget,
 } from './buildUniversalPlugin';
+export { isLocalOrDevelopmentPattern, requiresNetworkReasoning } from './figmaNetworkAccess';
 export { projectHostManifest } from './manifestProjection';
 export type {
   BuildHost,
+  FigmaDistributionProfile,
+  FigmaDocumentAccess,
+  FigmaPluginIdStatus,
+  FigmaProjectionOptions,
   HostManifestProjection,
   HostManifestProjectionOptions,
   HostManifestProjectionReport,

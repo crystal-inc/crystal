@@ -1,1 +1,0 @@
-async function i(a){await a.edit("Build golden fixture",e=>{let r=e.createFrame({name:"Golden frame",width:320,height:180,cornerRadius:[16,16,16,16]});e.createText({name:"Golden title",characters:"Universal plugin",x:24,y:24}).place(r.ref);let n=e.createVariableSet("Golden variables");return e.createVariable(n,"spacing/base",{type:"number",value:8}),r.ref})}export{i as run};
