@@ -7,18 +7,6 @@ interface PanelRegionProps
   extends Omit<ComponentPropsWithoutRef<'div'>, 'children'> {
   children: React.ReactNode;
   as?: 'aside' | 'div' | 'section';
-  /**
-   * How the size is spent.
-   *
-   * `'exact'` (default) takes it all, which is what a docked panel wants: its
-   * edge is where the user put it, full or empty.
-   *
-   * `'content'` treats it as a CEILING — the region is as tall as what it
-   * holds, never more. For a region divided from another by a rule, that is the
-   * difference between the rule sitting under the content and floating in space
-   * below it while the neighbour goes without.
-   */
-  fit?: 'exact' | 'content';
 }
 
 /**
@@ -35,7 +23,6 @@ interface PanelRegionProps
 export function PanelRegion({
   children,
   as: Element = 'div',
-  fit = 'exact',
   className,
   style,
   ...props
@@ -56,11 +43,7 @@ export function PanelRegion({
         horizontal ? 'h-full' : 'w-full',
         className,
       )}
-      style={
-        horizontal
-          ? { [fit === 'content' ? 'maxWidth' : 'width']: size, ...style }
-          : { [fit === 'content' ? 'maxHeight' : 'height']: size, ...style }
-      }
+      style={horizontal ? { width: size, ...style } : { height: size, ...style }}
     >
       {children}
     </Element>
