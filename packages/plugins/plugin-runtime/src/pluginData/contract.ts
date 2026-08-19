@@ -1,4 +1,4 @@
-import { utf8Encoder } from '../text/utf8';
+import { utf8ByteLength } from '../text/utf8';
 
 export const PLUGIN_DATA_ENTRY_MAX_BYTES = 100 * 1024;
 export const PLUGIN_DATA_KEY_MAX_BYTES = 1024;
@@ -19,8 +19,10 @@ export type PluginDataContractResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly error: PluginDataContractError };
 
+// Counted, never encoded: a Figma plugin writing plugin data runs this on its
+// main thread, which has no TextEncoder to construct — lazily or otherwise.
 const byteLength = (...values: readonly string[]): number =>
-  values.reduce((total, value) => total + utf8Encoder().encode(value).byteLength, 0);
+  values.reduce((total, value) => total + utf8ByteLength(value), 0);
 
 function validateKey(key: string): PluginDataContractResult {
   if (key.length === 0 || key.includes('\0') || byteLength(key) > PLUGIN_DATA_KEY_MAX_BYTES) {

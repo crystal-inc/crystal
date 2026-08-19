@@ -4,7 +4,7 @@ import { PERMISSION_NAMES } from '../permissions/types';
 import type { PluginManifest, PluginPackageError, PluginPackageLimits } from './types';
 import { PLUGIN_ID_PATTERN } from '../pluginData/contract';
 import { parseExactNetworkOrigin } from '../network/originPolicy';
-import { strictUtf8Decoder, utf8Encoder } from '../text/utf8';
+import { strictUtf8Decoder, utf8ByteLength } from '../text/utf8';
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const sha256 = /^[a-f0-9]{64}$/;
@@ -40,7 +40,7 @@ function validateEntrypointPath(path: string, limits: PluginPackageLimits): stri
   if (segments.some((segment) => segment.length === 0 || segment === '.' || segment === '..')) {
     return 'entrypoint paths must be normalized';
   }
-  if (utf8Encoder().encode(path).length > limits.maxPathBytes || segments.length > limits.maxPathDepth) {
+  if (utf8ByteLength(path) > limits.maxPathBytes || segments.length > limits.maxPathDepth) {
     return 'entrypoint path exceeds package limits';
   }
   if (path !== path.normalize('NFC')) return 'entrypoint paths must use Unicode NFC normalization';

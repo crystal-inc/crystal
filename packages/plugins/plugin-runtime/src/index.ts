@@ -98,5 +98,6 @@ export type {
   PluginStorageResult,
   PluginStorageSession,
 } from './storage/PluginStorage';
+export { utf8ByteLength } from './text/utf8';
 export { authorizeNetworkUrl, parseExactNetworkOrigin } from './network/originPolicy';
 export type { NetworkOriginPolicyError, NetworkOriginPolicyResult } from './network/originPolicy';

@@ -1,6 +1,6 @@
 import { inflateSync } from 'fflate';
 
-import { strictUtf8Decoder, utf8Encoder } from '../text/utf8';
+import { strictUtf8Decoder, utf8ByteLength } from '../text/utf8';
 import { parsePluginManifest } from './manifest';
 import {
   DEFAULT_PLUGIN_PACKAGE_LIMITS,
@@ -136,7 +136,7 @@ function validatePath(name: string, limits: PluginPackageLimits): string {
   if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
     return fail({ kind: 'InvalidPath', reason: 'entry path is not normalized', entry: name });
   }
-  if (utf8Encoder().encode(name).length > limits.maxPathBytes) {
+  if (utf8ByteLength(name) > limits.maxPathBytes) {
     return fail({ kind: 'LimitExceeded', limit: 'pathBytes', entry: name });
   }
   if (segments.length > limits.maxPathDepth) {

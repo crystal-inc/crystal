@@ -63,29 +63,22 @@ describe('createClientStorage (R5 neutral capability)', () => {
  * `ReferenceError: 'TextEncoder' is not defined` on import, killing every plugin
  * this SDK builds before its own code ran. Observed in Figma Desktop.
  *
- * These run in Node, where the real `TextEncoder` exists, so the count is pinned
- * against it rather than against a second hand-written expectation that could
- * drift the same way the first one would.
+ * The counting itself now lives in `@glaze/plugin-runtime`'s `utf8ByteLength`,
+ * where the exhaustive table pins it against the real `TextEncoder`. What is left
+ * here is what only this capability can say: the cap measures `JSON.stringify` of
+ * the value, and the rejection reports that same number. A representative slice of
+ * inputs is kept so a wiring mistake between the two still shows up here.
  */
 describe('byte measurement without TextEncoder', () => {
   const reference = new TextEncoder();
 
   const HIGH_SURROGATE = String.fromCharCode(0xd800);
-  const LOW_SURROGATE = String.fromCharCode(0xdc00);
 
   const cases: readonly (readonly [string, string])[] = [
     ['ascii', 'hello world'],
-    ['empty', ''],
     ['two-byte latin', 'zażółć gęślą jaźń'],
-    ['two-byte boundary', String.fromCharCode(0x7ff)],
-    ['three-byte boundary', String.fromCharCode(0x800) + String.fromCharCode(0xffff)],
-    ['cjk', '設計ツール'],
     ['surrogate pair, four bytes', '😀🎨'],
-    ['pair beside plain text', 'a😀b'],
     ['lone high surrogate', `a${HIGH_SURROGATE}b`],
-    ['lone low surrogate', `a${LOW_SURROGATE}b`],
-    ['high surrogate at the very end', `a${HIGH_SURROGATE}`],
-    ['reversed surrogates', `${LOW_SURROGATE}${HIGH_SURROGATE}`],
   ];
 
   it.each(cases)('counts %s exactly as TextEncoder does', async (_label, text) => {

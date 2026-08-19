@@ -1,3 +1,4 @@
+import { utf8ByteLength } from '@glaze/plugin-runtime';
 import type { PluginClientStorage } from '../session/types';
 
 /**
@@ -46,40 +47,13 @@ export interface CreateClientStorageOptions {
 }
 
 /**
- * UTF-8 byte length, computed rather than measured with `TextEncoder`.
+ * The serialized byte size of a value (JSON, UTF-8) — the surface the cap measures.
  *
- * A plugin's main thread is not a browser. Figma's has no `TextEncoder`, and the
- * cost of assuming otherwise is not a failed quota check but a dead plugin:
- * constructing one at module scope threw `ReferenceError: 'TextEncoder' is not
- * defined` on import, before any plugin code ran, for every plugin this SDK
- * builds. Observed in Figma Desktop.
- *
- * Counting is exact, including the two cases worth stating: a surrogate PAIR is
- * one code point and four bytes, and a LONE surrogate is what `TextEncoder`
- * substitutes with U+FFFD, which is three. A test pins this against the real
- * `TextEncoder` so the two can never drift.
+ * Counted, never encoded: a plugin's main thread is not a browser and Figma's has
+ * no `TextEncoder`. {@link utf8ByteLength} lives in `@glaze/plugin-runtime`, which
+ * needs the same arithmetic for the plugin-data and RPC-id quotas; one
+ * implementation, pinned against the real `TextEncoder` where it is defined.
  */
-function utf8ByteLength(text: string): number {
-  let bytes = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    if (code < 0x80) {
-      bytes += 1;
-    } else if (code < 0x800) {
-      bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff) {
-      const low = text.charCodeAt(index + 1);
-      const paired = low >= 0xdc00 && low <= 0xdfff;
-      bytes += paired ? 4 : 3;
-      if (paired) index += 1;
-    } else {
-      bytes += 3;
-    }
-  }
-  return bytes;
-}
-
-/** The serialized byte size of a value (JSON, UTF-8) — the surface the cap measures. */
 function measureBytes(value: unknown): number {
   const json = JSON.stringify(value);
   return json === undefined ? 0 : utf8ByteLength(json);

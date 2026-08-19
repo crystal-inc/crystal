@@ -1,5 +1,5 @@
 import { PLUGIN_ID_PATTERN } from '../pluginData/contract';
-import { utf8Encoder } from '../text/utf8';
+import { utf8ByteLength } from '../text/utf8';
 
 export interface PluginStoragePolicy {
   readonly maxKeyBytes: number;
@@ -66,7 +66,7 @@ export class PluginStorage {
     const backend = this.#backend;
     const policy = this.#policy;
     const keyError = (key: string): PluginStorageError | undefined => {
-      const bytes = utf8Encoder().encode(key).byteLength;
+      const bytes = utf8ByteLength(key);
       return key.length === 0 || key.includes('\0') || bytes > policy.maxKeyBytes
         ? { kind: 'InvalidKey' }
         : undefined;
