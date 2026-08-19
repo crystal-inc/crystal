@@ -388,3 +388,35 @@ describe('noteWrite', () => {
     expect(patchMirror(written, [{ ...HERO, parentKey: 'b', index: 0 }]).changed).toBe(false);
   });
 });
+
+describe('an instance is what it is an instance OF', () => {
+  const bound = (componentKey: string | null): ObservedNode => ({
+    ...node('use', { kind: 'instance' }),
+    componentKey,
+  });
+
+  it('keeps the binding when it re-reads a node, so it is not lost on the first edit', async () => {
+    const before = materializePage('page-1', [bound('button')]);
+    const after = await absorbChanges(before, [change('use', ['name'])], {
+      readPage: async () => ({ pageKey: 'page-1', nodes: [] }),
+      readNodes: async () => [{ ...bound('button'), properties: { name: 'Renamed', x: 0, y: 0 } }],
+    });
+
+    expect(after.changed).toBe(true);
+    expect(after.mirror.nodes[0]?.componentKey).toBe('button');
+  });
+
+  it('treats a node pointed at a DIFFERENT component as changed, not as the same node', async () => {
+    // Nothing else about the node moved: same kind, same name, same position.
+    // Only what it is an instance OF changed — which is not a property edit,
+    // it makes the node a different thing, so the mirror has to notice.
+    const before = materializePage('page-1', [bound('button')]);
+    const after = await absorbChanges(before, [change('use', ['name'])], {
+      readPage: async () => ({ pageKey: 'page-1', nodes: [] }),
+      readNodes: async () => [bound('badge')],
+    });
+
+    expect(after.changed).toBe(true);
+    expect(after.mirror.nodes[0]?.componentKey).toBe('badge');
+  });
+});
