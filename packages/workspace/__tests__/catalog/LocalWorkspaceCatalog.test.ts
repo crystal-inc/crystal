@@ -82,7 +82,8 @@ describe('LocalWorkspaceCatalog', () => {
         generateId: vi
           .fn<() => string>()
           .mockReturnValueOnce('subscription-user')
-          .mockReturnValueOnce('subscription-team'),
+          .mockReturnValueOnce('subscription-team')
+          .mockReturnValueOnce('subscription-seed-project'),
       }),
       createLocalWorkspaceCatalog({ dbName }),
     ]);
@@ -133,6 +134,55 @@ describe('LocalWorkspaceCatalog', () => {
     }
   });
 
+  it('opens a fresh catalog on one project named after its user', async () => {
+    const dbName = 'designer-workspace-catalog-v1:test:default-project';
+    const generateId = vi
+      .fn<() => string>()
+      .mockReturnValueOnce('seed-user')
+      .mockReturnValueOnce('seed-team')
+      .mockReturnValueOnce('seed-project');
+    const catalog = await createLocalWorkspaceCatalog({ dbName, generateId });
+
+    try {
+      const identity = await catalog.getLocalIdentity();
+      const team = await catalog.getCurrentTeam();
+
+      await expect(catalog.listProjects(team.id)).resolves.toEqual([
+        expect.objectContaining({
+          id: 'seed-project',
+          teamId: team.id,
+          name: "Default's project",
+          createdBy: identity.userId,
+          trashedAt: null,
+        }),
+      ]);
+    } finally {
+      await catalog.destroy();
+      await deleteDatabase(dbName);
+    }
+  });
+
+  it('seeds the default project once, however many times the catalog is opened', async () => {
+    const dbName = 'designer-workspace-catalog-v1:test:default-project-once';
+    const generated = ['once-user', 'once-team', 'once-project', 'unexpected'];
+    const generateId = vi.fn(() => generated.shift()!);
+    const first = await createLocalWorkspaceCatalog({ dbName, generateId });
+    const team = await first.getCurrentTeam();
+    await first.destroy();
+
+    // `applyBootstrap` runs on every open, not just the first, so the seeded
+    // project has to come back by identity rather than be created again.
+    const reopened = await createLocalWorkspaceCatalog({ dbName, generateId });
+    try {
+      await expect(reopened.listProjects(team.id)).resolves.toEqual([
+        expect.objectContaining({ id: 'once-project' }),
+      ]);
+    } finally {
+      await reopened.destroy();
+      await deleteDatabase(dbName);
+    }
+  });
+
   it('isolates thrown subscriber errors and continues notifying later subscribers', async () => {
     const dbName = 'designer-workspace-catalog-v1:test:listener-errors';
     const catalog = await createLocalWorkspaceCatalog({
@@ -140,7 +190,8 @@ describe('LocalWorkspaceCatalog', () => {
       generateId: vi
         .fn<() => string>()
         .mockReturnValueOnce('listener-user')
-        .mockReturnValueOnce('listener-team'),
+        .mockReturnValueOnce('listener-team')
+        .mockReturnValueOnce('listener-seed-project'),
     });
     const identity = await catalog.getLocalIdentity();
     const team = await catalog.getCurrentTeam();
@@ -176,13 +227,15 @@ describe('LocalWorkspaceCatalog', () => {
 
   it('resolves destroy when an immediate reacquire cancels deferred teardown', async () => {
     const dbName = 'designer-workspace-catalog-v1:test:rapid-reacquire';
-    const localModule = await import('../../src/catalog/local/createLocalWorkspaceCatalog');
+    const localModule =
+      await import('../../src/catalog/local/createLocalWorkspaceCatalog');
     const inspectResources =
       localModule.inspectLocalWorkspaceCatalogResourcesForTests;
     const generateId = vi
       .fn<() => string>()
       .mockReturnValueOnce('reacquire-user')
-      .mockReturnValueOnce('reacquire-team');
+      .mockReturnValueOnce('reacquire-team')
+      .mockReturnValueOnce('reacquire-seed-project');
     const first = await localModule.createLocalWorkspaceCatalog({
       dbName,
       generateId,
@@ -215,7 +268,9 @@ describe('LocalWorkspaceCatalog', () => {
       await expect(reopened.getLocalIdentity()).resolves.toEqual(identity);
       await reopened.destroy();
       expect(inspectResources(dbName)).toBe(0);
-      expect(generateId).toHaveBeenCalledTimes(2);
+      // Three ids per bootstrap — user, team, first project — generated once
+      // however many times the catalog is reopened.
+      expect(generateId).toHaveBeenCalledTimes(3);
     } finally {
       await first.destroy();
       await second.destroy();
@@ -229,7 +284,8 @@ describe('LocalWorkspaceCatalog', () => {
     const generateId = vi
       .fn<() => string>()
       .mockReturnValueOnce('no-broadcast-user')
-      .mockReturnValueOnce('no-broadcast-team');
+      .mockReturnValueOnce('no-broadcast-team')
+      .mockReturnValueOnce('no-broadcast-seed-project');
     const [first, second] = await Promise.all([
       createLocalWorkspaceCatalog({ dbName, generateId }),
       createLocalWorkspaceCatalog({ dbName, generateId }),
@@ -267,7 +323,8 @@ describe('LocalWorkspaceCatalog', () => {
 
   it('shares one pooled resource and tears it down only after the final facade release', async () => {
     const dbName = 'designer-workspace-catalog-v1:test:pool';
-    const localModule = await import('../../src/catalog/local/createLocalWorkspaceCatalog');
+    const localModule =
+      await import('../../src/catalog/local/createLocalWorkspaceCatalog');
     const inspectResources = (
       localModule as unknown as {
         inspectLocalWorkspaceCatalogResourcesForTests(name: string): number;
@@ -276,7 +333,8 @@ describe('LocalWorkspaceCatalog', () => {
     const generateId = vi
       .fn<() => string>()
       .mockReturnValueOnce('pool-user')
-      .mockReturnValueOnce('pool-team');
+      .mockReturnValueOnce('pool-team')
+      .mockReturnValueOnce('pool-seed-project');
     const [first, second] = await Promise.all([
       localModule.createLocalWorkspaceCatalog({ dbName, generateId }),
       localModule.createLocalWorkspaceCatalog({ dbName, generateId }),
@@ -311,7 +369,12 @@ describe('LocalWorkspaceCatalog', () => {
 
   it('persists canonical generated identity and representative metadata across a real reopen', async () => {
     const dbName = 'designer-workspace-catalog-v1:test:reopen';
-    const generated = ['local-user', 'default-team', 'unexpected'];
+    const generated = [
+      'local-user',
+      'default-team',
+      'default-project',
+      'unexpected',
+    ];
     const generateId = vi.fn(() => generated.shift()!);
     const first = await createLocalWorkspaceCatalog({ dbName, generateId });
 
@@ -353,7 +416,10 @@ describe('LocalWorkspaceCatalog', () => {
       try {
         await expect(reopened.getLocalIdentity()).resolves.toEqual(identity);
         await expect(reopened.getCurrentTeam()).resolves.toEqual(team);
+        // The bootstrap's own project is here too, seeded when the catalog
+        // was first created; this pins that the explicit one survives beside it.
         await expect(reopened.listProjects(team.id)).resolves.toEqual([
+          expect.objectContaining({ id: 'default-project' }),
           project,
         ]);
         await expect(
@@ -368,10 +434,11 @@ describe('LocalWorkspaceCatalog', () => {
             lastOpenedAt: 12,
           }),
         ]);
-        expect(generateId).toHaveBeenCalledTimes(2);
+        expect(generateId).toHaveBeenCalledTimes(3);
         expect(generateId.mock.results.map((result) => result.value)).toEqual([
           'local-user',
           'default-team',
+          'default-project',
         ]);
       } finally {
         await reopened.destroy();
@@ -400,7 +467,8 @@ describe('LocalWorkspaceCatalog', () => {
       generateId: vi
         .fn<() => string>()
         .mockReturnValueOnce('new-user')
-        .mockReturnValueOnce('new-team'),
+        .mockReturnValueOnce('new-team')
+        .mockReturnValueOnce('new-seed-project'),
     });
     try {
       const identity = await catalog.getLocalIdentity();
@@ -433,7 +501,8 @@ describe('LocalWorkspaceCatalog', () => {
     const generateId = vi
       .fn<() => string>()
       .mockReturnValueOnce('shared-user')
-      .mockReturnValueOnce('shared-team');
+      .mockReturnValueOnce('shared-team')
+      .mockReturnValueOnce('shared-seed-project');
     const first = await createLocalWorkspaceCatalog({ dbName, generateId });
     vi.resetModules();
     const isolatedModule =
@@ -565,7 +634,7 @@ describe('LocalWorkspaceCatalog', () => {
     try {
       expect(expectedIdentity).toEqual(await second.getLocalIdentity());
       expect(expectedTeam).toEqual(await second.getCurrentTeam());
-      expect(generateId).toHaveBeenCalledTimes(2);
+      expect(generateId).toHaveBeenCalledTimes(3);
     } finally {
       await Promise.all([first.destroy(), second.destroy()]);
     }
@@ -582,7 +651,7 @@ describe('LocalWorkspaceCatalog', () => {
     );
     await expect(reopened.getCurrentTeam()).resolves.toEqual(expectedTeam);
     await reopened.destroy();
-    expect(generateId).toHaveBeenCalledTimes(2);
+    expect(generateId).toHaveBeenCalledTimes(3);
     await deleteDatabase(dbName);
   });
 
@@ -593,7 +662,8 @@ describe('LocalWorkspaceCatalog', () => {
       generateId: vi
         .fn<() => string>()
         .mockReturnValueOnce('visit-user')
-        .mockReturnValueOnce('visit-team'),
+        .mockReturnValueOnce('visit-team')
+        .mockReturnValueOnce('visit-seed-project'),
     });
     const identity = await catalog.getLocalIdentity();
     const team = await catalog.getCurrentTeam();
@@ -651,7 +721,8 @@ describe('LocalWorkspaceCatalog', () => {
       generateId: vi
         .fn<() => string>()
         .mockReturnValueOnce('validation-user')
-        .mockReturnValueOnce('validation-team'),
+        .mockReturnValueOnce('validation-team')
+        .mockReturnValueOnce('validation-seed-project'),
     });
 
     try {
@@ -666,7 +737,9 @@ describe('LocalWorkspaceCatalog', () => {
           at: -1,
         }),
       ).rejects.toThrow();
-      await expect(catalog.listProjects(team.id)).resolves.toEqual([]);
+      await expect(catalog.listProjects(team.id)).resolves.toEqual([
+        expect.objectContaining({ id: 'validation-seed-project' }),
+      ]);
     } finally {
       await catalog.destroy();
       await deleteDatabase(dbName);
