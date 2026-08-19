@@ -259,6 +259,31 @@ describe('what is cut is named', () => {
     });
   });
 
+  it('names a structural ability the registry withholds, not only a property', async () => {
+    // A pairing that cannot reparent is one where moving something into a frame
+    // will not travel. A designer does not care that it is structure rather
+    // than a property; saying nothing would be the silent loss either way.
+    const document = hero();
+    const narrowed = CAPABILITIES.map((row) =>
+      row.method === 'node.reparent' ? { ...row, hosts: { ...row.hosts, figma: 'unavailable' } } : row,
+    );
+    const sync = createCanvasSyncSession({
+      document: document.port,
+      host: HOST,
+      registry: narrowed,
+      capabilityHost: 'glaze',
+      now: () => 100,
+      send: () => undefined,
+    });
+    sync.open('c1', 'token-1');
+
+    const [reply] = await pair(sync, [observed('n1')]);
+    expect(pairedBody(reply).cutProperties).toContainEqual({
+      property: 'reparenting and reordering',
+      detail: 'node.reparent is unavailable on figma',
+    });
+  });
+
   it('carries nothing at all rather than guessing when the registry is empty', async () => {
     const document = hero();
     const sync = createCanvasSyncSession({

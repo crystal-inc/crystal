@@ -35,6 +35,7 @@ import {
   describeVerdict,
   type CapabilityRow,
   type SyncCapabilityBoundary,
+  type SyncStructuralChange,
 } from '../capability';
 import { SYNC_PROPERTIES } from '../properties';
 import {
@@ -314,6 +315,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     };
 
     return operations.flatMap((operation): TOperation[] => {
+      // A key with no id on this side names a node that has gone between the
+      // decision and the translation. Skipping it is not a silence: the
+      // baseline only advances when there is nothing left to tell the client,
+      // so the next report derives whatever is still outstanding again.
       const target = operation.kind === 'create' ? operation.nodeKey : idOf.get(operation.nodeKey);
       if (target === undefined) return [];
       if (operation.kind === 'delete' || operation.kind === 'update') return [build(operation, target, null)];
@@ -506,12 +511,30 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   const carriedCount = (mapping: Mapping): number =>
     [...mapping.clientOfSync.keys()].filter((syncKey) => mapping.documentOfSync.has(syncKey)).length;
 
-  /** What this pairing cannot carry, stated once rather than per node. */
-  const cutPropertiesFor = (boundary: SyncCapabilityBoundary): CutProperty[] =>
-    SYNC_PROPERTIES.flatMap((property) => {
+  /**
+   * What this pairing cannot carry AT ALL, stated once rather than per node.
+   *
+   * Properties and structure together, because a designer does not care which
+   * of the two a thing is: a pairing that cannot reparent is a pairing where
+   * moving something into a frame will not travel, and saying nothing about
+   * that would be the silent loss the whole feature refuses. The boundary is
+   * fixed for the pairing's lifetime, so once is the right number of times.
+   */
+  const STRUCTURE_NAMES: Record<SyncStructuralChange, string> = {
+    place: 'reparenting and reordering',
+    delete: 'deletion',
+  };
+
+  const cutPropertiesFor = (boundary: SyncCapabilityBoundary): CutProperty[] => [
+    ...SYNC_PROPERTIES.flatMap((property) => {
       const verdict = boundary.property(property);
       return verdict.carried ? [] : [{ property, detail: describeVerdict(verdict) }];
-    });
+    }),
+    ...(Object.keys(STRUCTURE_NAMES) as SyncStructuralChange[]).flatMap((change) => {
+      const verdict = boundary.structure(change);
+      return verdict.carried ? [] : [{ property: STRUCTURE_NAMES[change], detail: describeVerdict(verdict) }];
+    }),
+  ];
 
   const handlePair = async (
     sessionToken: string,
