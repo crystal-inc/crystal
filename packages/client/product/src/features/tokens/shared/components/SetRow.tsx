@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { GripVertical } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
-import { menuItemClassName } from '@/shared/app-shell';
 import { InlineRenameInput } from './InlineRenameInput';
 import { setRowIndent } from './tokenRowIndent';
 import type { TokenSetStatus } from '@repo/engine/tokens';
@@ -170,10 +169,12 @@ export function SetRow({
       type="button"
       aria-pressed={selected}
       style={{ paddingLeft: setRowIndent(level) }}
-      className={menuItemClassName(
-        'interactive',
-        'min-w-0 flex-1 cursor-pointer text-left',
-      )}
+      // Its own row, not a menu item: a Set carries a drag handle and a status
+      // control beside its name, which is not the shape a menu entry has. Only
+      // the TYPE SCALE and the ink are shared, so the column reads as one.
+      className={`flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 pr-3 text-left text-menu-item transition-colors ${
+        selected ? 'text-foreground' : 'text-app-menu hover:text-foreground'
+      }`}
       onClick={onClick}
     >
       {draggable && (
