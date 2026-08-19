@@ -129,7 +129,14 @@ export function SetRowControlView({ control, setName }: SetRowControlViewProps) 
     // right-click is stopped here rather than allowed to bubble into the row's.
     <div onContextMenu={(event) => event.stopPropagation()}>
       <ContextMenu>
-        <ContextMenu.Trigger>
+        {/* Flex, so the row's own `items-center` still reaches the control.
+         *  A block trigger would lay the control out as a LINE OF TEXT, and the
+         *  row sets no type size of its own — the strut would come from the
+         *  inherited 16px/24px body text and sit the control below the name it
+         *  is supposed to line up with. The row's name button is a flex item
+         *  for the same reason (see `TokenSetRowMenu`), so both children of a
+         *  Set row are placed by the one rule the row states. */}
+        <ContextMenu.Trigger className='flex items-center'>
           <button
             type='button'
             className={`${PILL_BASE} ${PILL_TONE[status]}`}
