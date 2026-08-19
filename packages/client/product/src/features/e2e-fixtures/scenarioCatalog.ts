@@ -18,8 +18,12 @@ import {
 import type { Effect, Fill, Stroke } from '@repo/paint';
 import {
   parseTokenId,
+  type ColorModifier,
   type Token,
+  type TokenSetStatus,
   type TokenStore,
+  type TokenType,
+  type TokenValue,
 } from '@repo/engine/tokens';
 
 export const E2E_WORKSPACE = {
@@ -44,7 +48,8 @@ export type E2EScenarioId =
   | 'text-properties'
   | 'component-instance-property-overrides'
   | 'selection-transforms'
-  | 'tokens';
+  | 'tokens'
+  | 'tokens-library';
 export type E2ESessionStorageMode = 'clear' | 'preserve';
 
 /**
@@ -273,29 +278,45 @@ function requirePage(
   return page;
 }
 
-function addGlobalSet(
+interface SeededTokenEntry {
+  readonly id: string;
+  readonly path: string;
+  readonly token: Token;
+}
+
+/**
+ * Create one Token Set and write its Tokens into it.
+ *
+ * The status is seeded AT CREATION on purpose: `setTokenSetStatus` asserts a
+ * manual override and clears every active Theme as it does so, which is a
+ * user's decision rather than a precondition. A Set being created has no status
+ * to override, so seeding its fallback here states the starting condition
+ * without also stating that the document stopped deriving statuses.
+ */
+function addSeededSet(
   tokens: TokenStore,
-  entries: readonly {
+  set: {
     readonly id: string;
-    readonly path: string;
-    readonly token: Token;
-  }[] = [],
+    readonly name: string;
+    readonly status?: TokenSetStatus;
+  },
+  entries: readonly SeededTokenEntry[] = [],
 ): void {
-  const setId = 'e2e-global';
-  const result = tokens.addSet({
-    id: setId,
-    name: 'global',
-    tokens: {},
-  });
+  const result = tokens.addSet(
+    { id: set.id, name: set.name, tokens: {} },
+    set.status === undefined ? undefined : { status: set.status },
+  );
   if (!result.ok) {
-    throw new Error(`Could not create the E2E token set: ${result.reason}`);
+    throw new Error(
+      `Could not create the E2E token set ${JSON.stringify(set.name)}: ${result.reason}`,
+    );
   }
   for (const entry of entries) {
     const tokenId = parseTokenId(entry.id);
-    const write = tokens.setToken(setId, tokenId, {
+    const write = tokens.setToken(set.id, tokenId, {
       ...entry.token,
       id: tokenId,
-      setId,
+      setId: set.id,
       path: entry.path,
       name: entry.path,
     });
@@ -305,6 +326,13 @@ function addGlobalSet(
       );
     }
   }
+}
+
+function addGlobalSet(
+  tokens: TokenStore,
+  entries: readonly SeededTokenEntry[] = [],
+): void {
+  addSeededSet(tokens, { id: 'e2e-global', name: 'global' }, entries);
 }
 
 function mark(
@@ -1228,9 +1256,12 @@ export const TOKENS_CHROME_RECTS = {
 } as const;
 
 /**
- * Scene data only. Token Sets and Tokens are deliberately absent: authoring
- * them through the real panel is part of the behaviour under test, and a
- * seeded Set would let a spec pass without ever exercising it.
+ * The four Token subjects as scene data.
+ *
+ * Shared by both Token scenarios rather than copied into each: `tokens` and
+ * `tokens-library` differ ONLY in whether a Token library is seeded, and the
+ * measured placement below is the expensive half. Two copies of it would drift
+ * the moment one of them was re-solved against the chrome.
  *
  * Geometry answers to `TOKENS_CHROME_RECTS`, which leaves an L: a 228-wide
  * column to the right of the Layers card, and the band underneath the card.
@@ -1245,9 +1276,7 @@ export const TOKENS_CHROME_RECTS = {
  * children included — clears `layersCardExpanded`. What is left over is the
  * pocket below `Text`, which `tokens.edges` draws its fresh shape into.
  */
-function buildTokensScenario(context: E2EScenarioBuildContext): void {
-  const graph = requirePage(context, MAIN_PAGE.key);
-
+function seedTokensSubjects(graph: SceneGraphLike): void {
   graph.addNode({
     ...createNode('rect', {
       transform: { x: 710, y: 10, width: 190, height: 130, rotation: 0 },
@@ -1331,6 +1360,507 @@ function buildTokensScenario(context: E2EScenarioBuildContext): void {
   });
 }
 
+/**
+ * Scene data only. Token Sets and Tokens are deliberately absent, which is what
+ * makes this the AUTHORING scenario: writing a Set and a Token through the real
+ * modal is the behaviour those specs are about, and a seeded Set would let one
+ * pass without ever exercising it.
+ *
+ * Every spec that is about something ELSE — applying, type scope, Set statuses,
+ * selection, the edge cases — takes `tokens-library` instead, where the same
+ * four subjects arrive with a Token library already written.
+ */
+function buildTokensScenario(context: E2EScenarioBuildContext): void {
+  seedTokensSubjects(requirePage(context, MAIN_PAGE.key));
+}
+
+// ── The seeded Token library ────────────────────────────────────────────────
+
+/**
+ * The three Token Sets the library is spread across, in cascade order.
+ *
+ * One per status, because a status only means anything against the other two:
+ * `Core` is what a Property may be given, `Primitives` is what a Token may
+ * REFERENCE but a Property may not be given, and `Retired` is neither. Seeding
+ * all three is what lets a status spec start at its assertion instead of
+ * building its own precondition through the panel.
+ *
+ * `Core` comes first because the panel selects the first Set in cascade order,
+ * so the seventeen type exemplars are on screen the moment the panel opens and
+ * a spec that only applies Tokens needs no set-up gesture at all. Nothing else
+ * depends on the order: the three Sets share no path, so none of them shadows
+ * another whatever the cascade does.
+ */
+export const TOKENS_LIBRARY_SETS = {
+  core: { id: 'e2e-tokens-set-core', name: 'Core', status: 'enabled' },
+  primitives: {
+    id: 'e2e-tokens-set-primitives',
+    name: 'Primitives',
+    status: 'reference-only',
+  },
+  retired: {
+    id: 'e2e-tokens-set-retired',
+    name: 'Retired',
+    status: 'disabled',
+  },
+} as const satisfies Record<
+  string,
+  { readonly id: string; readonly name: string; readonly status: TokenSetStatus }
+>;
+
+type TokensLibrarySetKey = keyof typeof TOKENS_LIBRARY_SETS;
+
+/** Cascade order — the order the panel lists the Sets in. */
+const TOKENS_LIBRARY_SET_ORDER: readonly TokensLibrarySetKey[] = [
+  'core',
+  'primitives',
+  'retired',
+];
+
+/**
+ * What the resolver yields for one seeded Token, in the terms a spec compares.
+ *
+ * Resolved rather than authored, because that is the question every apply
+ * assertion asks: a reference, an expression and a literal are three different
+ * Tokens that must land the same value on a Property.
+ */
+export type TokensLibraryResolved =
+  | { readonly kind: 'number'; readonly value: number }
+  /**
+   * Always eight-digit lowercase `#rrggbbaa`. A pixel probe compares the opaque
+   * part, so it slices the first seven characters; the alpha is kept here
+   * because a Token that carries one is a different Token.
+   */
+  | { readonly kind: 'color'; readonly hex: string }
+  | { readonly kind: 'text'; readonly value: string }
+  /** One entry per resolved field; colours inside are the same eight-digit hex. */
+  | {
+      readonly kind: 'composite';
+      readonly fields: Readonly<Record<string, string | number>>;
+    }
+  /**
+   * A Token that does not resolve at all, and the reason. A disabled Set is
+   * absent from the resolution context entirely, so its Tokens have no value
+   * to compare against — which is exactly what a Set-status spec asserts.
+   */
+  | { readonly kind: 'unresolvable'; readonly reason: 'disabled-set' };
+
+/** One seeded Token, said in everything a spec needs to address and check it. */
+export interface TokensLibraryEntry {
+  readonly type: TokenType;
+  /** The dotted path, which is both the Token's identity and its place in the tree. */
+  readonly path: string;
+  /** The Set it lives in, by the name that Set's row carries in the panel. */
+  readonly setName: string;
+  /** The authored source, or `null` when the Token is authored as parts. */
+  readonly source: string | null;
+  /** The authored composite parts, or `null` for a scalar Token. */
+  readonly parts: Readonly<Record<string, string>> | null;
+  /** The colour modifier riding on the source, said as the panel says it. */
+  readonly modifier: string | null;
+  readonly resolved: TokensLibraryResolved;
+}
+
+interface TokensLibrarySeed {
+  readonly type: TokenType;
+  readonly path: string;
+  readonly set: TokensLibrarySetKey;
+  readonly source?: string;
+  readonly parts?: Readonly<Record<string, string>>;
+  readonly modifier?: ColorModifier;
+  readonly resolved: TokensLibraryResolved;
+}
+
+/**
+ * The library, as one table.
+ *
+ * It is the SEED and the published surface at once — the Tokens written into
+ * the document are derived from these rows, and so are the constants a spec
+ * addresses them by. A spec that hard-coded `'color.primary.500'` beside a
+ * fixture that also hard-codes it would eventually be asserting against a
+ * Token that no longer exists, and nothing would say so.
+ *
+ * Every value is chosen to DIFFER visibly from what the four subjects already
+ * carry — the rectangle is 190 x 130 in a blue that is not `#ff00ff`, its
+ * stroke is 4 wide, the auto-layout frame's gap is 20, the text is Inter 32 at
+ * weight 400 — because a Token that resolves to what the node already showed
+ * proves nothing when it is applied.
+ */
+const TOKENS_LIBRARY_SEEDS: readonly TokensLibrarySeed[] = [
+  // The seventeen types, one exemplar each, all in the enabled Set.
+  {
+    type: 'color',
+    path: 'color.primary.500',
+    set: 'core',
+    source: '#ff00ff',
+    resolved: { kind: 'color', hex: '#ff00ffff' },
+  },
+  {
+    // A Token that is a SIBLING of the `color.primary` folder rather than one
+    // of its shades. The tree has to place it above that folder, and only a
+    // Token in this position can say whether it does.
+    type: 'color',
+    path: 'color.400',
+    set: 'core',
+    source: '#00c853',
+    resolved: { kind: 'color', hex: '#00c853ff' },
+  },
+  {
+    type: 'number',
+    path: 'number.rotation',
+    set: 'core',
+    source: '45',
+    resolved: { kind: 'number', value: 45 },
+  },
+  {
+    type: 'dimension',
+    path: 'dimension.md',
+    set: 'core',
+    source: '48',
+    resolved: { kind: 'number', value: 48 },
+  },
+  {
+    type: 'opacity',
+    path: 'opacity.half',
+    set: 'core',
+    source: '0.5',
+    resolved: { kind: 'number', value: 0.5 },
+  },
+  {
+    type: 'sizing',
+    path: 'sizing.card',
+    set: 'core',
+    source: '96',
+    resolved: { kind: 'number', value: 96 },
+  },
+  {
+    type: 'spacing',
+    path: 'spacing.lg',
+    set: 'core',
+    source: '36',
+    resolved: { kind: 'number', value: 36 },
+  },
+  {
+    type: 'borderRadius',
+    path: 'radius.lg',
+    set: 'core',
+    source: '24',
+    resolved: { kind: 'number', value: 24 },
+  },
+  {
+    type: 'strokeWidth',
+    path: 'stroke.width.thick',
+    set: 'core',
+    source: '12',
+    resolved: { kind: 'number', value: 12 },
+  },
+  {
+    type: 'fontSize',
+    path: 'font.size.xl',
+    set: 'core',
+    source: '44',
+    resolved: { kind: 'number', value: 44 },
+  },
+  {
+    type: 'letterSpacing',
+    path: 'font.letterSpacing.wide',
+    set: 'core',
+    source: '6',
+    resolved: { kind: 'number', value: 6 },
+  },
+  {
+    type: 'fontFamily',
+    path: 'font.family.serif',
+    set: 'core',
+    source: 'Georgia',
+    resolved: { kind: 'text', value: 'Georgia' },
+  },
+  {
+    type: 'fontWeight',
+    path: 'font.weight.bold',
+    set: 'core',
+    source: '700',
+    resolved: { kind: 'number', value: 700 },
+  },
+  {
+    type: 'textCase',
+    path: 'text.case.upper',
+    set: 'core',
+    source: 'upper',
+    resolved: { kind: 'text', value: 'upper' },
+  },
+  {
+    type: 'textDecoration',
+    path: 'text.decoration.underline',
+    set: 'core',
+    source: 'underline',
+    resolved: { kind: 'text', value: 'underline' },
+  },
+  {
+    // Every optional field is authored too, so applying it to the text node
+    // moves every text property at once — which is the whole claim a
+    // typography Token makes.
+    type: 'typography',
+    path: 'typography.heading',
+    set: 'core',
+    parts: {
+      fontFamily: 'Georgia',
+      fontSize: '44',
+      fontWeight: '700',
+      lineHeight: '56',
+      letterSpacing: '6',
+      paragraphSpacing: '18',
+      paragraphIndent: '12',
+      textCase: 'upper',
+      textDecoration: 'underline',
+    },
+    // `paragraphIndent` is authored but absent below on purpose. The store's
+    // typography projection has no field for it, so `resolve()` drops it —
+    // while the composite Property contract still maps the PART onto
+    // `text.paragraphIndent`, so applying the Token does write it. A spec that
+    // wants the expected indent reads the authored part; every other field is
+    // the same value either way.
+    resolved: {
+      kind: 'composite',
+      fields: {
+        fontFamily: 'Georgia',
+        fontSize: 44,
+        fontWeight: 700,
+        lineHeight: 56,
+        letterSpacing: 6,
+        paragraphSpacing: 18,
+        textCase: 'upper',
+        textDecoration: 'underline',
+      },
+    },
+  },
+  {
+    // Distinct from `Shadowed`'s own effect in every field, so a spec can tell
+    // "the Token landed" from "the node already looked like that".
+    type: 'shadow',
+    path: 'shadow.raised',
+    set: 'core',
+    parts: {
+      type: 'dropShadow',
+      color: '#ff00ffcc',
+      x: '8',
+      y: '12',
+      blur: '20',
+      spread: '4',
+    },
+    resolved: {
+      kind: 'composite',
+      fields: {
+        type: 'dropShadow',
+        color: '#ff00ffcc',
+        x: 8,
+        y: 12,
+        blur: 20,
+        spread: 4,
+      },
+    },
+  },
+  {
+    // A second sibling-of-a-folder: it sits beside the `stroke.width` folder
+    // that `stroke.width.thick` creates.
+    type: 'stroke',
+    path: 'stroke.accent',
+    set: 'core',
+    parts: { color: '#00c853', width: '12', style: 'dashed' },
+    resolved: {
+      kind: 'composite',
+      fields: { color: '#00c853ff', width: 12, style: 'dashed' },
+    },
+  },
+
+  // The three derived Tokens — a reference, an expression, a modifier. Each
+  // resolves through a different path in the resolver and each lands on a
+  // Property the same way a literal does, which is the claim.
+  {
+    type: 'color',
+    path: 'color.brand',
+    set: 'core',
+    source: '{primitives.color.base}',
+    resolved: { kind: 'color', hex: '#ff6d00ff' },
+  },
+  {
+    // The same base colour, modified. Its resolved value is measured from the
+    // resolver rather than computed by hand: lighten runs in OKLCH, so no hex
+    // written here would be a claim anyone could check by reading it.
+    type: 'color',
+    path: 'color.tint',
+    set: 'core',
+    source: '{primitives.color.base}',
+    modifier: { type: 'lighten', value: '0.35', space: 'srgb' },
+    resolved: { kind: 'color', hex: '#ffd083ff' },
+  },
+  {
+    type: 'spacing',
+    path: 'spacing.double',
+    set: 'core',
+    source: '{primitives.spacing.base} * 2',
+    resolved: { kind: 'number', value: 32 },
+  },
+
+  // The reference-only Set. Its Tokens are what the derived three are built
+  // from, and a Property may not be given either of them directly.
+  {
+    type: 'color',
+    path: 'primitives.color.base',
+    set: 'primitives',
+    source: '#ff6d00',
+    resolved: { kind: 'color', hex: '#ff6d00ff' },
+  },
+  {
+    type: 'spacing',
+    path: 'primitives.spacing.base',
+    set: 'primitives',
+    source: '16',
+    resolved: { kind: 'number', value: 16 },
+  },
+
+  // The disabled Set. Two types rather than one because a paint Property and a
+  // numeric Property are written by different code, so "a disabled Set means
+  // nothing can be applied" is two claims.
+  {
+    type: 'color',
+    path: 'retired.color.legacy',
+    set: 'retired',
+    source: '#b0bec5',
+    resolved: { kind: 'unresolvable', reason: 'disabled-set' },
+  },
+  {
+    type: 'spacing',
+    path: 'retired.spacing.legacy',
+    set: 'retired',
+    source: '99',
+    resolved: { kind: 'unresolvable', reason: 'disabled-set' },
+  },
+];
+
+function tokensLibraryEntry(seed: TokensLibrarySeed): TokensLibraryEntry {
+  return Object.freeze({
+    type: seed.type,
+    path: seed.path,
+    setName: TOKENS_LIBRARY_SETS[seed.set].name,
+    source: seed.source ?? null,
+    parts: seed.parts ? Object.freeze({ ...seed.parts }) : null,
+    modifier:
+      seed.modifier === undefined
+        ? null
+        : `${seed.modifier.type} ${seed.modifier.value}`,
+    resolved: seed.resolved,
+  });
+}
+
+/** Every seeded Token, in the order the Sets and their rows are written. */
+export const TOKENS_LIBRARY_ENTRIES: readonly TokensLibraryEntry[] =
+  Object.freeze(TOKENS_LIBRARY_SEEDS.map(tokensLibraryEntry));
+
+/** The library by path — how a spec looks one Token up. */
+export const TOKENS_LIBRARY_BY_PATH: ReadonlyMap<string, TokensLibraryEntry> =
+  new Map(TOKENS_LIBRARY_ENTRIES.map((entry) => [entry.path, entry]));
+
+/**
+ * One exemplar per Token type — the matrix a per-type spec walks.
+ *
+ * Exactly seventeen rows, and the assertion that it is exactly seventeen lives
+ * in the catalogue test rather than here: a registry that grew an eighteenth
+ * type would otherwise leave this table quietly one short.
+ */
+export const TOKENS_LIBRARY_BY_TYPE: ReadonlyMap<
+  TokenType,
+  TokensLibraryEntry
+> = TOKENS_LIBRARY_ENTRIES.filter(
+  (entry) => entry.setName === TOKENS_LIBRARY_SETS.core.name,
+).reduce<Map<TokenType, TokensLibraryEntry>>(
+  // The FIRST row of each type is its exemplar. The later rows of a type are
+  // the sibling and the derived cases, which exist for their placement or
+  // their resolution — a per-type matrix that walked them would be applying
+  // `color` three times and calling it three types.
+  (byType, entry) =>
+    byType.has(entry.type) ? byType : byType.set(entry.type, entry),
+  new Map(),
+);
+
+/**
+ * The cases that exist for their RESOLUTION or their PLACEMENT rather than for
+ * their type, named so a spec asks for the case instead of remembering which
+ * path happens to carry it.
+ */
+export const TOKENS_LIBRARY_CASES = {
+  /** Resolves through a reference into the reference-only Set. */
+  reference: 'color.brand',
+  /** Resolves through an expression over a Token in the reference-only Set. */
+  arithmetic: 'spacing.double',
+  /** The same base as `reference`, lightened — so the two must not be equal. */
+  modifier: 'color.tint',
+  /** A Token sitting beside a folder, which the tree has to order above it. */
+  folderSibling: 'color.400',
+  /** The folder that sibling sits beside, by one of its members. */
+  folderMember: 'color.primary.500',
+  /** The base both derived colours are built from; not applicable directly. */
+  referenceOnlyBase: 'primitives.color.base',
+  /** A Token in the disabled Set; neither applicable nor referenceable. */
+  disabledColor: 'retired.color.legacy',
+  /** The same, on the numeric write path. */
+  disabledSpacing: 'retired.spacing.legacy',
+} as const;
+
+/**
+ * The authored value, rebuilt from its row.
+ *
+ * The cast is the union's shape rather than a claim: `TokenValue` is a union
+ * over concrete type discriminants, and this table carries the type as data,
+ * so no narrowing exists here to satisfy it. `validateTokenValue` runs on every
+ * row in the catalogue test, which is where the claim is actually checked.
+ */
+function tokensLibraryValue(seed: TokensLibrarySeed): TokenValue {
+  if (seed.parts) return { type: seed.type, parts: seed.parts } as TokenValue;
+  return {
+    type: seed.type,
+    source: seed.source ?? '',
+    ...(seed.modifier ? { modifier: seed.modifier } : {}),
+  } as TokenValue;
+}
+
+function seedTokensLibrary(tokens: TokenStore): void {
+  for (const key of TOKENS_LIBRARY_SET_ORDER) {
+    const set = TOKENS_LIBRARY_SETS[key];
+    addSeededSet(
+      tokens,
+      set,
+      TOKENS_LIBRARY_SEEDS.filter((seed) => seed.set === key).map((seed) => ({
+        id: `e2e-token-${seed.path.replaceAll('.', '-')}`,
+        path: seed.path,
+        token: {
+          name: seed.path,
+          type: seed.type,
+          value: tokensLibraryValue(seed),
+        },
+      })),
+    );
+  }
+}
+
+/**
+ * The same four subjects as `tokens`, plus a Token library already written.
+ *
+ * The split exists because authoring and applying are two contracts. A spec
+ * about applying that wrote its own Tokens first failed inside its authoring
+ * loop and said nothing about applying; it also paid for that loop once per
+ * Token, which capped how many Tokens a spec could afford to cover. Seeded
+ * Tokens are nearly free, so this scenario carries every type and every
+ * resolution shape a spec might want to reach for.
+ *
+ * Sets and Tokens are DOCUMENT DATA, exactly as the nodes are — this seeds them
+ * the way it seeds a rectangle, and performs no user action to do it.
+ */
+function buildTokensLibraryScenario(context: E2EScenarioBuildContext): void {
+  seedTokensSubjects(requirePage(context, MAIN_PAGE.key));
+  seedTokensLibrary(context.tokens);
+}
+
 export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
   empty: {
     id: 'empty',
@@ -1366,6 +1896,13 @@ export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
     activePageKey: MAIN_PAGE.key,
     viewport: { x: 0, y: 0, scale: 1 },
     build: buildTokensScenario,
+  },
+  'tokens-library': {
+    id: 'tokens-library',
+    pages: [MAIN_PAGE],
+    activePageKey: MAIN_PAGE.key,
+    viewport: { x: 0, y: 0, scale: 1 },
+    build: buildTokensLibraryScenario,
   },
 };
 

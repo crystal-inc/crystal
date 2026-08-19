@@ -22,9 +22,16 @@ import {
   SELECTION_TRANSFORM_E2E_CASES,
   TEXT_PROPERTIES_PROBE_REGION,
   TOKENS_CHROME_RECTS,
+  TOKENS_LIBRARY_BY_PATH,
+  TOKENS_LIBRARY_BY_TYPE,
+  TOKENS_LIBRARY_CASES,
+  TOKENS_LIBRARY_ENTRIES,
+  TOKENS_LIBRARY_SETS,
   type E2EScenarioId,
 } from '@/features/e2e-fixtures/scenarioCatalog';
 import { sceneFingerprint } from '@/features/e2e-fixtures/scenarioWorkspace';
+import { isRGBA, rgbaToHex8 } from '@repo/paint';
+import { TOKEN_DOMAIN, validateTokenValue } from '@repo/engine/tokens';
 
 type TestGraph = ReturnType<typeof createStandaloneSceneGraph>;
 
@@ -186,6 +193,7 @@ describe('scenarioCatalog', () => {
       'component-instance-property-overrides',
       'selection-transforms',
       'tokens',
+      'tokens-library',
     ]);
     expect(E2E_SCENARIO_ENTRIES).toEqual([
       INITIAL_E2E_SCENARIO,
@@ -193,6 +201,7 @@ describe('scenarioCatalog', () => {
       E2E_SCENARIOS['component-instance-property-overrides'],
       expect.objectContaining({ id: 'selection-transforms' }),
       expect.objectContaining({ id: 'tokens' }),
+      expect.objectContaining({ id: 'tokens-library' }),
     ]);
     expect(INITIAL_E2E_SCENARIO).toMatchObject({
       id: 'empty',
@@ -542,23 +551,46 @@ describe('scenarioCatalog', () => {
     );
   });
 
-  it('seeds the four Token subjects as scene data alone, unobscured and non-overlapping', () => {
-    const scenario = E2E_SCENARIOS.tokens;
-    expect(scenario).toMatchObject({
-      id: 'tokens',
-      activePageKey: 'main',
-      pages: [{ key: 'main', name: 'Page 1' }],
-      viewport: { x: 0, y: 0, scale: 1 },
+  it.each(['tokens', 'tokens-library'] as const)(
+    'seeds the four Token subjects in %s, unobscured and non-overlapping',
+    (scenarioId) => {
+      const scenario = E2E_SCENARIOS[scenarioId];
+      expect(scenario).toMatchObject({
+        id: scenarioId,
+        activePageKey: 'main',
+        pages: [{ key: 'main', name: 'Page 1' }],
+        viewport: { x: 0, y: 0, scale: 1 },
+      });
+
+      const main = createStandaloneSceneGraph();
+      scenario.build({
+        pages: new Map([['main', main]]),
+        tokens: createStandaloneTokenStore(),
+      });
+      expectTokenSubjects(main);
+
+      const rebuilt = createStandaloneSceneGraph();
+      scenario.build({
+        pages: new Map([['main', rebuilt]]),
+        tokens: createStandaloneTokenStore(),
+      });
+      expect(sceneFingerprint(rebuilt)).toBe(sceneFingerprint(main));
+    },
+  );
+
+  it('leaves the authoring scenario without a single Set, which is what makes it the authoring scenario', () => {
+    const tokens = createStandaloneTokenStore();
+    E2E_SCENARIOS.tokens.build({
+      pages: new Map([['main', createStandaloneSceneGraph()]]),
+      tokens,
     });
 
-    const main = createStandaloneSceneGraph();
-    const tokens = createStandaloneTokenStore();
-    scenario.build({ pages: new Map([['main', main]]), tokens });
-
-    // Sets and Tokens are authored through the real panel by the specs, so a
+    // Sets and Tokens are authored through the real panel by those specs, so a
     // seeded Set would let one pass without ever exercising that authoring.
     expect([...tokens.getSets().values()]).toEqual([]);
+  });
 
+  function expectTokenSubjects(main: TestGraph): void {
     const nodesByName = new Map(
       [...main.getAllNodes().values()].map((node) => [node.name, node]),
     );
@@ -694,13 +726,266 @@ describe('scenarioCatalog', () => {
         ).toBe(false);
       }
     }
+  }
 
-    const rebuilt = createStandaloneSceneGraph();
-    scenario.build({
-      pages: new Map([['main', rebuilt]]),
-      tokens: createStandaloneTokenStore(),
+  /**
+   * A resolved value said the way the catalogue publishes it: colours as
+   * eight-digit hex, everything else as-is, recursively — so a composite's
+   * colour field compares the same way a scalar colour does.
+   */
+  function normalizeResolved(value: unknown): unknown {
+    if (isRGBA(value)) return rgbaToHex8(value);
+    if (Array.isArray(value)) return value.map(normalizeResolved);
+    if (value !== null && typeof value === 'object') {
+      return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>).map(([key, field]) => [
+          key,
+          normalizeResolved(field),
+        ]),
+      );
+    }
+    return value;
+  }
+
+  function buildTokensLibrary() {
+    const main = createStandaloneSceneGraph();
+    const tokens = createStandaloneTokenStore();
+    E2E_SCENARIOS['tokens-library'].build({
+      pages: new Map([['main', main]]),
+      tokens,
     });
-    expect(sceneFingerprint(rebuilt)).toBe(sceneFingerprint(main));
+    return { main, tokens };
+  }
+
+  it('spreads the seeded library across one Set per status, with Core first', () => {
+    const { tokens } = buildTokensLibrary();
+
+    // Cascade order is what the panel lists, and the panel selects the FIRST
+    // Set — so Core being first is why a spec that only applies Tokens opens
+    // the panel already looking at the seventeen exemplars.
+    expect(
+      tokens
+        .getSetOrder()
+        .map((id) => ({ name: tokens.getSet(id)!.name, status: tokens.getTokenSetStatus(id) })),
+    ).toEqual([
+      { name: 'Core', status: 'enabled' },
+      { name: 'Primitives', status: 'reference-only' },
+      { name: 'Retired', status: 'disabled' },
+    ]);
+    expect(Object.values(TOKENS_LIBRARY_SETS).map((set) => set.status)).toEqual([
+      'enabled',
+      'reference-only',
+      'disabled',
+    ]);
+  });
+
+  it('offers exactly one exemplar of every registered Token type, all of them applicable', () => {
+    const registeredTypes = TOKEN_DOMAIN.types.map((summary) => summary.type);
+    expect(registeredTypes).toHaveLength(17);
+    expect([...TOKENS_LIBRARY_BY_TYPE.keys()].toSorted()).toEqual(
+      registeredTypes.toSorted(),
+    );
+
+    // An exemplar has to live in the enabled Set or a spec applying it is
+    // asserting the reference-only refusal by accident.
+    for (const [type, entry] of TOKENS_LIBRARY_BY_TYPE) {
+      expect(entry.type, `${type} exemplar carries its own type`).toBe(type);
+      expect(entry.setName, `${type} exemplar is applicable`).toBe(
+        TOKENS_LIBRARY_SETS.core.name,
+      );
+    }
+  });
+
+  it('writes every published row into the document exactly as published', () => {
+    const { tokens } = buildTokensLibrary();
+
+    expect(new Set(TOKENS_LIBRARY_ENTRIES.map((entry) => entry.path)).size).toBe(
+      TOKENS_LIBRARY_ENTRIES.length,
+    );
+
+    const setIdsByName = new Map(
+      [...tokens.getSets().values()].map((set) => [set.name, set.id]),
+    );
+    for (const entry of TOKENS_LIBRARY_ENTRIES) {
+      const setId = setIdsByName.get(entry.setName);
+      expect(setId, `${entry.path} names a seeded Set`).toBeDefined();
+      const located = tokens.getTokenAtPath(setId!, entry.path);
+      expect(located.kind, `${entry.path} is written`).toBe('Found');
+      if (located.kind !== 'Found') continue;
+      const token = tokens.getToken(located.tokenId);
+      expect(token?.type, `${entry.path} keeps its type`).toBe(entry.type);
+
+      // The published `source` / `parts` are what a spec reads back off the
+      // panel, so they have to be the same strings the record actually holds.
+      const value = token!.value;
+      if (entry.parts === null) {
+        expect(
+          'source' in value ? value.source : null,
+          `${entry.path} authored source`,
+        ).toBe(entry.source);
+      } else {
+        expect('parts' in value ? value.parts : null).toEqual(entry.parts);
+      }
+      expect(
+        validateTokenValue(entry.type, value).ok,
+        `${entry.path} is a valid ${entry.type}`,
+      ).toBe(true);
+    }
+  });
+
+  it('resolves every published value to the value it publishes', () => {
+    const { tokens } = buildTokensLibrary();
+
+    for (const entry of TOKENS_LIBRARY_ENTRIES) {
+      const result = tokens.resolve(entry.path);
+      if (entry.resolved.kind === 'unresolvable') {
+        // A disabled Set is absent from the resolution context outright, which
+        // is the whole of what "disabled" means.
+        expect(result.kind, `${entry.path} does not resolve`).toBe('Missing');
+        continue;
+      }
+      expect(result.kind, `${entry.path} resolves`).toBe('Resolved');
+      const resolved = normalizeResolved(
+        (result as { readonly value: unknown }).value,
+      );
+      switch (entry.resolved.kind) {
+        case 'number':
+          expect(resolved, entry.path).toBe(entry.resolved.value);
+          break;
+        case 'color':
+          expect(resolved, entry.path).toBe(entry.resolved.hex);
+          break;
+        case 'text':
+          expect(resolved, entry.path).toBe(entry.resolved.value);
+          break;
+        case 'composite':
+          expect(resolved, entry.path).toEqual(entry.resolved.fields);
+          break;
+      }
+    }
+  });
+
+  it('resolves the reference chain, the expression and the modifier through the reference-only Set', () => {
+    const { tokens } = buildTokensLibrary();
+    const entry = (path: string) => {
+      const found = TOKENS_LIBRARY_BY_PATH.get(path);
+      expect(found, `${path} is published`).toBeDefined();
+      return found!;
+    };
+
+    const base = entry(TOKENS_LIBRARY_CASES.referenceOnlyBase);
+    const reference = entry(TOKENS_LIBRARY_CASES.reference);
+    const modifier = entry(TOKENS_LIBRARY_CASES.modifier);
+    const arithmetic = entry(TOKENS_LIBRARY_CASES.arithmetic);
+
+    // The base sits in the resolution context so a Token may reference it, and
+    // outside the enabled paths so a Property may not be given it. That pair is
+    // what tells "reference-only works" from "reference-only is broken".
+    expect(tokens.getFlatContext().has(base.path)).toBe(true);
+    expect(tokens.getEnabledPaths().has(base.path)).toBe(false);
+    expect(tokens.getEnabledPaths().has(reference.path)).toBe(true);
+
+    expect(reference.source).toBe(`{${base.path}}`);
+    expect(reference.resolved).toEqual(base.resolved);
+    expect(modifier.source).toBe(`{${base.path}}`);
+    expect(modifier.modifier).toBe('lighten 0.35');
+    // The point of a modifier is that it is NOT its base.
+    expect(modifier.resolved).not.toEqual(base.resolved);
+
+    const spacingBase = entry('primitives.spacing.base');
+    expect(arithmetic.source).toBe(`{${spacingBase.path}} * 2`);
+    expect(arithmetic.resolved).toEqual({
+      kind: 'number',
+      value:
+        (spacingBase.resolved as { readonly value: number }).value * 2,
+    });
+  });
+
+  it('places a Token beside a folder rather than inside it', () => {
+    const sibling = TOKENS_LIBRARY_BY_PATH.get(
+      TOKENS_LIBRARY_CASES.folderSibling,
+    );
+    const member = TOKENS_LIBRARY_BY_PATH.get(TOKENS_LIBRARY_CASES.folderMember);
+    expect(sibling, 'the folder sibling is published').toBeDefined();
+    expect(member, 'the folder member is published').toBeDefined();
+
+    // Same parent group, different depth: the sibling is a leaf where the
+    // member's own group is a folder, which is the ordering the tree decides.
+    const [siblingGroup, ...siblingRest] = sibling!.path.split('.');
+    const [memberGroup, memberFolder] = member!.path.split('.');
+    expect(siblingGroup).toBe(memberGroup);
+    expect(siblingRest).toHaveLength(1);
+    expect(memberFolder).toBeDefined();
+    expect(member!.path.split('.')).toHaveLength(3);
+  });
+
+  it('gives every seeded value something the subjects do not already show', () => {
+    const { main, tokens } = buildTokensLibrary();
+    const nodesByName = new Map(
+      [...main.getAllNodes().values()].map((node) => [node.name, node]),
+    );
+    const resolvedNumber = (path: string) => {
+      const result = tokens.resolve(path);
+      expect(result.kind, path).toBe('Resolved');
+      return (result as { readonly value: number }).value;
+    };
+
+    const rectangle = nodesByName.get('Rectangle')!;
+    const text = nodesByName.get('Text')!;
+    const autoLayout = nodesByName.get('Auto Frame')!.components.children!
+      .layout!;
+    const firstFill = rectangle.components.fills!.fills[0]!.paint;
+    const firstWeight = rectangle.components.strokes!.strokes[0]!.weight;
+
+    // A Token that resolves to what the node already showed proves nothing when
+    // it is applied, so each of these is pinned against the fixture it lands on.
+    expect(firstFill.type).toBe('solid');
+    expect(
+      rgbaToHex8(
+        (firstFill as Extract<typeof firstFill, { type: 'solid' }>).color,
+      ),
+    ).not.toBe(
+      (TOKENS_LIBRARY_BY_TYPE.get('color')!.resolved as { readonly hex: string })
+        .hex,
+    );
+    expect(resolvedNumber('sizing.card')).not.toBe(
+      rectangle.components.transform.width,
+    );
+    expect(resolvedNumber('dimension.md')).not.toBe(
+      rectangle.components.transform.width,
+    );
+    expect(resolvedNumber('number.rotation')).not.toBe(
+      rectangle.components.transform.rotation,
+    );
+    expect(resolvedNumber('opacity.half')).not.toBe(
+      rectangle.components.appearance.opacity,
+    );
+    // The rectangle's corners are square, so any non-zero radius Token is a
+    // visible change.
+    expect(rectangle.components.cornerRadius?.cornerRadius).toEqual({
+      kind: 'uniform',
+      value: 0,
+    });
+    expect(resolvedNumber('radius.lg')).toBeGreaterThan(0);
+    expect(firstWeight.kind).toBe('uniform');
+    expect(resolvedNumber('stroke.width.thick')).not.toBe(
+      (firstWeight as Extract<typeof firstWeight, { kind: 'uniform' }>).value,
+    );
+    expect(resolvedNumber('spacing.lg')).not.toBe(autoLayout.gap);
+    expect(resolvedNumber('spacing.double')).not.toBe(autoLayout.gap);
+
+    // The text node's size lives in its document's marks, which is also where
+    // an applied font-size Token lands.
+    const seededFontSize = JSON.stringify(
+      textFragmentToPmJson(text.components.text!.doc),
+    ).match(/"type":"fontSize","attrs":\{"value":(\d+)/)?.[1];
+    expect(seededFontSize, 'the text subject declares a font size').toBeDefined();
+    expect(resolvedNumber('font.size.xl')).not.toBe(Number(seededFontSize));
+    expect(resolvedNumber('font.weight.bold')).not.toBe(400);
+    expect(TOKENS_LIBRARY_BY_TYPE.get('fontFamily')!.resolved).not.toEqual({
+      kind: 'text',
+      value: 'Inter',
+    });
   });
 
   it('rejects duplicate public node names before they become ambiguous E2E selectors', () => {
