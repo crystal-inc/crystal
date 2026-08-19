@@ -99,6 +99,16 @@ interface Pairing {
   /** When this page last moved. Not when it was last read — those differ. */
   documentChangedAt: number;
   pendingClientOperations: readonly SyncOperation[];
+  /**
+   * Nodes the client said it could not write.
+   *
+   * Without this the reverse direction has a second way to never go quiet: the
+   * refusal report is itself a page state, reconciling it produces the same
+   * operation again, sending it earns the same refusal, and round it goes. A
+   * refusal is remembered until something new happens — a fresh change on
+   * either side — and the operations stay visibly pending in the meantime.
+   */
+  readonly refusedByClient: Set<string>;
   /** The connection this pairing is reachable on, or `null` while it is away. */
   connectionId: string | null;
   unobserve: () => void;
@@ -290,8 +300,15 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // Leaving it where it is instead means that report is compared against the
     // state both sides last shared, so it is judged as what it is: a
     // simultaneous edit, settled by whichever hand was later.
-    if (result.client.length === 0) pairing.baseline = result.baseline;
-    else sendWrite(pairing, result.client);
+    if (result.client.length === 0) {
+      pairing.baseline = result.baseline;
+    } else {
+      // A node the client already refused is not asked again until something
+      // new happens. It stays pending, so the product can say the two pages are
+      // not equal rather than showing a silence that looks like agreement.
+      const askable = result.client.filter((operation) => !pairing.refusedByClient.has(operation.nodeKey));
+      if (askable.length > 0) sendWrite(pairing, askable);
+    }
     pairing.pendingClientOperations = result.client;
 
     return {
@@ -310,6 +327,9 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     const pairing = pairings.get(sessionToken);
     if (pairing === undefined) return;
     pairing.documentChangedAt = now();
+    // A fresh hand on this page is a fresh reason to try: whatever the client
+    // refused last time, it is asked once more.
+    pairing.refusedByClient.clear();
     // Through the same queue as an inbound frame, so a change we are still
     // applying cannot be reconciled against the state it is about to leave.
     //
@@ -339,6 +359,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       clientState: { observedAt: now(), nodes: toNodeStates(message.body.nodes) },
       documentChangedAt: now(),
       pendingClientOperations: [],
+      refusedByClient: new Set(),
       connectionId: connectionFor(sessionToken),
       unobserve: () => undefined,
     };
@@ -377,6 +398,9 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       nodes: toNodeStates(message.body.nodes),
     };
     pairing.clientState = clientState;
+    // The client is reporting of its own accord, so whatever it refused before
+    // is worth one more try.
+    pairing.refusedByClient.clear();
     const { applied, rejected } = await syncPairing(pairing, clientState);
 
     return [hostMessage('page.applied', message.id, { pageKey: pairing.pageKey, applied, rejected })];
@@ -404,6 +428,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     }
 
     pairing.pendingClientOperations = [];
+    for (const refusal of message.body.rejected) pairing.refusedByClient.add(refusal.nodeKey);
     const clientState: SyncPageState = {
       observedAt: message.body.observedAt,
       nodes: toNodeStates(message.body.nodes),
@@ -463,14 +488,15 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     },
 
     pairings() {
-      const connected = new Set(connections.values());
       return [...pairings].map(([sessionToken, pairing]) => ({
         sessionToken,
         pageKey: pairing.pageKey,
         pageName: pairing.pageName,
         documentPageId: pairing.documentPageId,
         mappedNodes: pairing.mapping.size,
-        connected: connected.has(sessionToken),
+        // The same field the reverse direction sends on, so what the product
+        // shows and where a frame goes cannot disagree.
+        connected: pairing.connectionId !== null,
         pendingClientOperations: pairing.pendingClientOperations,
       }));
     },

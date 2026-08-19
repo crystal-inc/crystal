@@ -34,9 +34,10 @@ export interface Universal extends Shortcuts {
    * The SAME read, narrowed to an id list.
    *
    * For a tool that is told WHICH nodes changed and does not want to pay for a
-   * whole page to find out how. It claims no capability `readPage` does not
-   * already claim — it is the read `edit()` performs to hydrate its handles,
-   * offered without the write that usually follows.
+   * whole page to find out how. It is the read `edit()` already performs to
+   * hydrate its handles, offered without the write that usually follows — so it
+   * rests on the REQUIRED `hydrate`, not on the optional page read, and works on
+   * a backend where {@link readPage} refuses.
    *
    * A node that is not there is simply ABSENT from the result rather than an
    * error: an id list is a question, and "it is gone" is an answer to it. The

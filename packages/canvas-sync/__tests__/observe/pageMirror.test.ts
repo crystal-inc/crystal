@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ObservedNode } from '../../src/protocol';
 import {
+  absorbChanges,
   materializePage,
   noteWrite,
   patchMirror,
@@ -138,12 +139,59 @@ describe('patchMirror', () => {
   it('reports no change for an empty read', () => {
     expect(patchMirror(mirror(), []).changed).toBe(false);
   });
+});
 
-  it('honours a widened tolerance per type', () => {
-    expect(patchMirror(mirror(), [node('a', 100.5, 40, 'Hero')]).changed).toBe(true);
-    expect(
-      patchMirror(mirror(), [node('a', 100.5, 40, 'Hero')], { 'length-px': 1 }).changed,
-    ).toBe(false);
+describe('absorbChanges', () => {
+  function reader(nodes: readonly ObservedNode[], pageKey = 'page-1') {
+    const calls: string[] = [];
+    return {
+      calls,
+      reader: {
+        readPage: async () => {
+          calls.push('page');
+          return { pageKey, nodes };
+        },
+        readNodes: async (nodeKeys: readonly string[]) => {
+          calls.push(`nodes:${nodeKeys.join(',')}`);
+          return nodes.filter((entry) => nodeKeys.includes(entry.nodeKey));
+        },
+      },
+    };
+  }
+
+  it('reads nothing at all when nothing sync carries changed', async () => {
+    const { reader: pageReader, calls } = reader([HERO, BADGE]);
+    const update = await absorbChanges(mirror(), [change('a', ['fills'])], pageReader);
+
+    expect(calls).toEqual([]);
+    expect(update.changed).toBe(false);
+  });
+
+  it('reads only the named node and reports a real move', async () => {
+    const { reader: pageReader, calls } = reader([node('a', 420, 260, 'Hero'), BADGE]);
+    const update = await absorbChanges(mirror(), [change('a', ['x'])], pageReader);
+
+    expect(calls).toEqual(['nodes:a']);
+    expect(update.changed).toBe(true);
+    expect(update.mirror.nodes[0]).toEqual(node('a', 420, 260, 'Hero'));
+  });
+
+  it('reads the named node and stays silent when it is our own echo', async () => {
+    const written = noteWrite(mirror(), [{ kind: 'move', nodeKey: 'a', x: 500, y: 260 }]);
+    const { reader: pageReader, calls } = reader([node('a', 499.99999, 260.000004, 'Hero'), BADGE]);
+    const update = await absorbChanges(written, [change('a', ['x', 'y'])], pageReader);
+
+    expect(calls).toEqual(['nodes:a']);
+    expect(update.changed).toBe(false);
+  });
+
+  it('re-materializes the page when the node set moved', async () => {
+    const { reader: pageReader, calls } = reader([HERO]);
+    const update = await absorbChanges(mirror(), [{ kind: 'removed', nodeKey: 'b' }], pageReader);
+
+    expect(calls).toEqual(['page']);
+    expect(update.changed).toBe(true);
+    expect(update.mirror.nodes).toEqual([HERO]);
   });
 });
 

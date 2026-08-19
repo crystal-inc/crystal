@@ -32,13 +32,12 @@ import {
   type RejectedNode,
 } from '../../src/protocol';
 import {
+  absorbChanges,
   materializePage,
   noteWrite,
-  patchMirror,
-  planPageRead,
-  replaceMirror,
   type ObservedChange,
   type PageMirror,
+  type PageReader,
 } from '../../src/observe';
 import { nodeId, type Universal } from '@glaze/universal-plugin';
 
@@ -98,6 +97,16 @@ export async function run(universal: Universal): Promise<void> {
   let mirror: PageMirror = materializePage('', []);
   /** Changes Figma announced and we have not yet decided about. */
   let announced: ObservedChange[] = [];
+  /**
+   * When the changes waiting in `announced` HAPPENED.
+   *
+   * Not when the frame carrying them is sent: a debounce is deliberately as
+   * long as a drag's flood, and stamping at send time would make this side
+   * systematically later than it was and win ties it should lose. Both
+   * applications run on this machine — the bridge is loopback only — so the two
+   * clocks are the same clock.
+   */
+  let announcedAt = 0;
 
   const toUi = (message: MainMessage): void => figma.ui.postMessage(message);
 
@@ -126,54 +135,55 @@ export async function run(universal: Universal): Promise<void> {
     toUi({ type: 'main.frame', frame: encodeFrame(clientMessage('page.pair', nextFrameId(), { pageKey, pageName, nodes })) });
   };
 
-  const sendState = (): void => {
+  const sendState = (observedAt: number): void => {
     toUi({
       type: 'main.frame',
       frame: encodeFrame(clientMessage('page.state', nextFrameId(), {
         pageKey: mirror.pageKey,
-        observedAt: Date.now(),
+        observedAt,
         nodes: mirror.nodes,
       })),
     });
+  };
+
+  /** The two reads the filter asks for, and the only judgement this file makes. */
+  const reader: PageReader = {
+    readPage: async () => {
+      const { pageKey, nodes } = await readWholePage();
+      return { pageKey, nodes };
+    },
+    readNodes: async (nodeKeys) => {
+      const read = await universal.readNodes(nodeKeys.map((key) => nodeId(key)));
+      return read.map(observed);
+    },
   };
 
   /**
    * Decide what a batch of announcements means, and speak only if it means
    * something.
    *
-   * The plan comes first because most announcements are about properties sync
-   * does not carry, and those cost no read at all. What IS read is then compared
-   * against the mirror: within the property type's tolerance it is Crystal's own
-   * write coming back, and the batch ends here.
+   * Every decision lives in `absorbChanges`: most announcements are about
+   * properties sync does not carry and cost no read at all, and what IS read is
+   * compared against the mirror, where within the property type's tolerance it
+   * is Crystal's own write coming back and the batch ends.
    */
-  const digest = async (): Promise<void> => {
+  const reportIfChanged = async (): Promise<void> => {
     if (!paired) return;
     const changes = announced;
+    const observedAt = announcedAt;
     announced = [];
     if (changes.length === 0) return;
 
-    const plan = planPageRead(changes, mirror);
-    if (plan.kind === 'none') return;
-
-    if (plan.kind === 'page') {
-      const { pageKey, nodes } = await readWholePage();
-      const update = replaceMirror(mirror, pageKey, nodes);
-      mirror = update.mirror;
-      if (update.changed) sendState();
-      return;
-    }
-
-    const read = await universal.readNodes(plan.nodeKeys.map((key) => nodeId(key)));
-    const update = patchMirror(mirror, read.map(observed));
+    const update = await absorbChanges(mirror, changes, reader);
     mirror = update.mirror;
-    if (update.changed) sendState();
+    if (update.changed) sendState(observedAt);
   };
 
-  const scheduleDigest = (): void => {
+  const scheduleReport = (): void => {
     if (pending !== undefined) clearTimeout(pending);
     pending = setTimeout(() => {
       pending = undefined;
-      void digest();
+      void reportIfChanged();
     }, CHANGE_DEBOUNCE_MS);
   };
 
@@ -183,6 +193,7 @@ export async function run(universal: Universal): Promise<void> {
    * property sync carries, so that decision stays in one testable place.
    */
   const onDocumentChange = (event: DocumentChangeEvent): void => {
+    if (announced.length === 0) announcedAt = Date.now();
     for (const change of event.documentChanges) {
       if (change.type === 'CREATE') announced.push({ kind: 'created', nodeKey: String(change.id) });
       else if (change.type === 'DELETE') announced.push({ kind: 'removed', nodeKey: String(change.id) });
@@ -190,7 +201,7 @@ export async function run(universal: Universal): Promise<void> {
         announced.push({ kind: 'properties', nodeKey: String(change.id), properties: change.properties });
       }
     }
-    scheduleDigest();
+    scheduleReport();
   };
 
   /**
@@ -211,21 +222,34 @@ export async function run(universal: Universal): Promise<void> {
       return false;
     });
 
+    let applied = 0;
     if (applicable.length > 0) {
-      // ONE labeled edit for the whole frame: Crystal's user made one action, so
-      // this side grows one step back, exactly as the reverse direction does.
-      await universal.edit(
-        WRITE_LABEL,
-        { hydrate: applicable.map((operation) => nodeId(operation.nodeKey)) },
-        (tx) => {
-          for (const operation of applicable) {
-            const node = tx.node(nodeId(operation.nodeKey));
-            node.x = operation.x;
-            node.y = operation.y;
-          }
-        },
-      );
-      mirror = noteWrite(mirror, applicable);
+      try {
+        // ONE labeled edit for the whole frame: Crystal's user made one action,
+        // so this side grows one step back, exactly as the reverse direction
+        // does.
+        await universal.edit(
+          WRITE_LABEL,
+          { hydrate: applicable.map((operation) => nodeId(operation.nodeKey)) },
+          (tx) => {
+            for (const operation of applicable) {
+              const node = tx.node(nodeId(operation.nodeKey));
+              node.x = operation.x;
+              node.y = operation.y;
+            }
+          },
+        );
+        mirror = noteWrite(mirror, applicable);
+        applied = applicable.length;
+      } catch {
+        // A locked node, a page that closed, a host that said no. The report
+        // still goes back: Crystal only advances its baseline when the client
+        // confirms, so a refusal that never arrived would leave the two pages
+        // unequal with nothing to say so.
+        for (const operation of applicable) {
+          rejected.push({ nodeKey: operation.nodeKey, name: '', kind: '', reason: 'WriteRefused' });
+        }
+      }
     }
 
     toUi({
@@ -233,7 +257,7 @@ export async function run(universal: Universal): Promise<void> {
       frame: encodeFrame(clientMessage('page.written', nextFrameId(), {
         pageKey: mirror.pageKey,
         observedAt: Date.now(),
-        applied: applicable.length,
+        applied,
         rejected,
         nodes: mirror.nodes,
       })),
@@ -310,7 +334,15 @@ export async function run(universal: Universal): Promise<void> {
         if (message.reason === 'refused') void figma.clientStorage.deleteAsync(SESSION_TOKEN_KEY);
         return;
       case 'ui.frame':
-        if (connected) void onHostFrame(message.frame);
+        // A frame this thread cannot handle says so in the panel rather than
+        // vanishing into a floating promise. Crystal's baseline only advances
+        // when this side confirms, so a silent failure here would leave the two
+        // pages unequal with nothing on screen to explain it.
+        if (connected) {
+          void onHostFrame(message.frame).catch((cause: unknown) => {
+            toUi({ type: 'main.status', text: `Canvas sync could not handle a message: ${String(cause)}` });
+          });
+        }
         return;
       default:
         return;

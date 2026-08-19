@@ -1,4 +1,5 @@
 export {
+  absorbChanges,
   CARRIED_PROPERTY_ALIASES,
   materializePage,
   noteWrite,
@@ -8,5 +9,6 @@ export {
   type MirrorUpdate,
   type ObservedChange,
   type PageMirror,
+  type PageReader,
   type PageReadPlan,
 } from './pageMirror';

@@ -29,6 +29,7 @@ import {
   type LocalApiErrorCode,
   type ObservedNode,
   type PageOperation,
+  type PageStateBody,
   type RejectedNode,
 } from './envelope';
 
@@ -100,6 +101,15 @@ function parseRejectedNodes(value: unknown): readonly RejectedNode[] | null {
     rejected.push(node);
   }
   return rejected;
+}
+
+/** The part `page.state` and `page.written` share: which page, when, and what is on it. */
+function parseObservedPage(body: Record<string, unknown>): PageStateBody | null {
+  const pageKey = text(body.pageKey);
+  const observedAt = finite(body.observedAt);
+  const nodes = parseObservedNodes(body.nodes);
+  if (pageKey === null || observedAt === null || nodes === null) return null;
+  return { pageKey, observedAt, nodes };
 }
 
 function parsePageOperation(value: unknown): PageOperation | null {
@@ -196,24 +206,23 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
       return { ok: true, message: { ...envelope, kind, body: { pageKey, pageName, nodes } } };
     }
     case 'page.state': {
-      const pageKey = text(body.pageKey);
-      const observedAt = finite(body.observedAt);
-      const nodes = parseObservedNodes(body.nodes);
-      if (pageKey === null || observedAt === null || nodes === null) {
+      const state = parseObservedPage(body);
+      if (state === null) {
         return refuse('MalformedFrame', 'page.state needs a page key, an observation time and a node list', id);
       }
-      return { ok: true, message: { ...envelope, kind, body: { pageKey, observedAt, nodes } } };
+      return { ok: true, message: { ...envelope, kind, body: state } };
     }
     case 'page.written': {
-      const pageKey = text(body.pageKey);
-      const observedAt = finite(body.observedAt);
+      // A write report IS a page state, plus what the client managed to do with
+      // what it was asked. Parsing the shared part once is what keeps the two
+      // bodies from drifting into two different ideas of a reported page.
+      const state = parseObservedPage(body);
       const applied = finite(body.applied);
       const rejected = parseRejectedNodes(body.rejected);
-      const nodes = parseObservedNodes(body.nodes);
-      if (pageKey === null || observedAt === null || applied === null || rejected === null || nodes === null) {
-        return refuse('MalformedFrame', 'page.written needs a page key, a time, a count, a rejected list and a node list', id);
+      if (state === null || applied === null || rejected === null) {
+        return refuse('MalformedFrame', 'page.written needs a page state, a count and a rejected list', id);
       }
-      return { ok: true, message: { ...envelope, kind, body: { pageKey, observedAt, applied, rejected, nodes } } };
+      return { ok: true, message: { ...envelope, kind, body: { ...state, applied, rejected } } };
     }
     default:
       return refuse('UnknownMessageKind', `"${kind}" is not in this API's vocabulary`, id);
