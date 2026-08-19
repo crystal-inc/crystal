@@ -34,6 +34,8 @@ const expectedForbiddenMarkers = [
   'Frontier blinded evaluator',
   '__ASSISTED_DRAFT_ATTENDED_SURFACE_DEV_V1__',
   '__FRONTIER_DEV_PROMPT_TO_DESIGN_V1__',
+  'Planning your design',
+  'Draft progress',
   'Refresh E2E editor probe',
   'Apply E2E viewport',
   'E2E pending clipboard precondition',

@@ -1,0 +1,45 @@
+import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useMountEffect } from '@repo/shared/react';
+import {
+  createLiveDraftRun,
+  type LiveDraftDependenciesV1,
+  type LiveDraftRunV1,
+  type LiveDraftStateV1,
+} from './liveDraftRun';
+
+/**
+ * React binding over `createLiveDraftRun`.
+ *
+ * Everything this hook could get wrong lives in the run — the projection, the ordering around the
+ * commit, the refusal of a second start — so this file holds no branch of its own, and the run's
+ * whole state machine is tested with no renderer and no server.
+ *
+ * PRECONDITION: `dependencies` is read ONCE, when the run is created. A run must outlive renders —
+ * rebuilding it mid-stream would abandon the draft and strand its projection — so a later render
+ * passing a different bag changes nothing. Every member is an accessor or an action for exactly
+ * that reason: `getLocalScene`, `getDoc` and `getSlotPlacement` are called at the moment they are
+ * needed, so values that appear after mount (the engine's overlay, the open document) are read
+ * correctly through a bag captured before they existed. What this does NOT survive is an accessor
+ * that closes over per-render state; pass module- or store-level readers, not inline closures over
+ * `useState` values.
+ */
+export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
+  state: LiveDraftStateV1;
+  start: (prompt: string) => void;
+  cancel: () => void;
+}> {
+  const [run] = useState<LiveDraftRunV1>(() =>
+    createLiveDraftRun(dependencies),
+  );
+
+  const state = useSyncExternalStore(run.subscribe, run.getState, run.getState);
+
+  // The run holds an in-flight stream and an overlay projection; both are external to React and
+  // both must be released when the surface goes away.
+  useMountEffect(() => () => run.dispose());
+
+  const start = useCallback((prompt: string) => run.start(prompt), [run]);
+  const cancel = useCallback(() => run.cancel(), [run]);
+
+  return { state, start, cancel };
+}

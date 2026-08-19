@@ -2,6 +2,7 @@ import type { MoveNodeInput, OperationResult } from '@repo/workspace/operations'
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { canAcceptChildInGraph } from '@repo/engine/nodes';
 import { moveNodePreservingWorldPosition, pruneEmptyAncestors } from '@repo/engine/operations';
 
 /**
@@ -11,8 +12,34 @@ import { moveNodePreservingWorldPosition, pruneEmptyAncestors } from '@repo/engi
 async function _moveNode(input: MoveNodeInput): Promise<OperationResult> {
   try {
     const graph = requireGraph();
-    if (!graph.getNode(input.nodeId)) {
+    const node = graph.getNode(input.nodeId);
+    if (!node) {
       return { ok: false, error: { code: 'move-failed', message: `Node ${input.nodeId} not found` } };
+    }
+
+    // `SceneGraph.moveNode` writes whatever parent link it is handed — placement
+    // rules are the caller's job and nothing downstream catches a caller that skips
+    // them. This operation is what `WorkspaceActions.moveNode` exposes, so it is the
+    // path a PLUGIN reaches; without this check untrusted code could reparent into a
+    // read-only instance, pull a variant out of its set, or build an instance cycle,
+    // and the document would just become illegal with no error anywhere.
+    if (input.newParentId !== null) {
+      const newParent = graph.getNode(input.newParentId);
+      if (!newParent) {
+        return {
+          ok: false,
+          error: { code: 'move-failed', message: `Parent ${input.newParentId} not found` },
+        };
+      }
+      if (!canAcceptChildInGraph(graph, newParent, node)) {
+        return {
+          ok: false,
+          error: {
+            code: 'move-failed',
+            message: `${newParent.type} ${input.newParentId} cannot accept ${node.type} ${input.nodeId}`,
+          },
+        };
+      }
     }
 
     // Snapshot the OLD parent before the move so we can prune it if this

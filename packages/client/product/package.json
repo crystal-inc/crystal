@@ -11,7 +11,7 @@
     "./styles.css": "./src/styles/index.css"
   },
   "scripts": {
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "check-types": "tsc --noEmit",
     "test": "vitest run",
     "test:production-bundles": "tsx scripts/assert-production-dev-boundaries.ts",
