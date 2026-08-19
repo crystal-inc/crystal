@@ -38,7 +38,7 @@ export {
   type NativeSceneNodeSnapshot,
   type NativeSceneReadonly,
   type NativeSceneSnapshotV4,
-  type NativeThemeOverridesSnapshot,
+  type NativeTokenThemeOverridesSnapshot,
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
 

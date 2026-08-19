@@ -13,7 +13,7 @@ import { useOrderedSets } from '@/features/editor/core/tokens';
 import { useTokenListActions } from '../shared/hooks';
 import { EditTokenModal } from '../shared/components/EditTokenModal';
 import { ListView } from './views/ListView';
-import { ThemesSection } from './views/ThemesSection';
+import { TokenThemesSection } from './views/TokenThemesSection';
 import { TokenSetsSection } from './views/TokenSetsSection';
 import { TokensToolsMenu } from './TokensToolsMenu';
 
@@ -21,9 +21,9 @@ import { TokensToolsMenu } from './TokensToolsMenu';
  * The Tokens surface — the ONE of them: the left editor panel, composed
  * top-to-bottom along the domain hierarchy —
  *
- *   1. Themes        — the active Theme per Theme Group, plus Theme CRUD
- *   2. Token Sets    — canonical cascade order, slash tree, status, reorder
- *   3. Tokens        — the selected Set, grouped by concrete registry type
+ *   1. Token Themes — the active one per Token Theme Group, plus their CRUD
+ *   2. Token Sets   — canonical cascade order, slash tree, status, reorder
+ *   3. Tokens       — the selected Set, grouped by concrete registry type
  *
  * Every section drives the canonical Store commands, and every control is an
  * existing primitive: this surface owns information architecture and behavior,
@@ -39,11 +39,12 @@ import { TokensToolsMenu } from './TokensToolsMenu';
  * `useTokenListActions`. There is no in-card edit drill-down.
  */
 /**
- * Bounds for the Themes + Sets region, in pixels.
+ * Bounds for the Token Themes + Sets region, in pixels.
  *
  * The floor is the resize handle's own hit strip. Dragged all the way up, the
- * region collapses to nothing but its handle: Themes and Sets go away and the
- * Tokens list gets the whole panel, which is what someone deep in a Set wants.
+ * region collapses to nothing but its handle: Token Themes and Sets go away and
+ * the Tokens list gets the whole panel, which is what someone deep in a Set
+ * wants.
  *
  * It deliberately stops AT the handle rather than at zero. The handle is
  * positioned against the region's bottom edge, so a zero-height region would
@@ -53,12 +54,12 @@ import { TokensToolsMenu } from './TokensToolsMenu';
  * The maximum keeps the Tokens list — the thing the panel is for — from being
  * squeezed to a sliver.
  *
- * The default is measured rather than felt: 46 for the Themes row (its control
- * plus the row's padding), 36 for the Set section's header, 8 for the body's
- * foot, and 28 per Set row. 180 therefore opens on three Sets and the top of a
- * fourth — enough for the documents that have a handful, and the clipped row is
- * what says the list goes on. The Tokens keep the rest, because they are what
- * the panel is for and what a designer scrolls.
+ * The default is measured rather than felt: 46 for the Token Themes row (its
+ * control plus the row's padding), 36 for the Set section's header, 8 for the
+ * body's foot, and 28 per Set row. 180 therefore opens on three Sets and the
+ * top of a fourth — enough for the documents that have a handful, and the
+ * clipped row is what says the list goes on. The Tokens keep the rest, because
+ * they are what the panel is for and what a designer scrolls.
  */
 const TOP_REGION_MIN_HEIGHT = PANEL_RESIZE_HANDLE_THICKNESS;
 const TOP_REGION_DEFAULT_HEIGHT = 180;
@@ -125,14 +126,14 @@ export function TokensView() {
     // Set list never pushes them off the bottom. `min-h-0` is what lets the
     // regions be bounded by the panel rather than by their content.
     <div className='flex min-h-0 flex-1 flex-col'>
-      {/* WHAT you are looking at: the active Themes, and the Set they resolve
+      {/* WHAT you are looking at: the active TokenThemes, and the Set they resolve
        *  through. Its height is the user's to set, within bounds. */}
       <Panel.Provider {...topRegion}>
         <Panel.Region as='section' aria-label='Themes and Token Sets'>
           {/* The scroll lives INSIDE the region so the handle stays pinned to
            *  its bottom edge instead of scrolling away with the Set list. */}
           <div className='min-h-0 flex-1 overflow-y-auto'>
-            <ThemesSection />
+            <TokenThemesSection />
             <TokenSetsSection
               activeSetId={activeSetId}
               onSelectSet={setSelectedSetId}

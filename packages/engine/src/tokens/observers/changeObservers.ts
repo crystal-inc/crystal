@@ -7,10 +7,10 @@
  */
 
 import type * as Y from 'yjs';
-import { rebuildThemeGroupShadow, rebuildThemeShadow } from '../shadow';
+import { rebuildTokenThemeGroupShadow, rebuildTokenThemeShadow } from '../shadow';
 import type {
-  ThemeGroupOwnershipChange,
-  ThemeOwnershipChange,
+  TokenThemeGroupOwnershipChange,
+  TokenThemeOwnershipChange,
 } from '../NameOwnershipIndex';
 import type { MutableActiveModeChange } from '../storeChanges';
 import type { TokenStoreInternals } from '../tokenStoreInternals';
@@ -34,90 +34,90 @@ export function onModesChanged(
   internals: TokenStoreInternals,
   events: Y.YEvent<Y.AbstractType<unknown>>[],
 ): void {
-  const changedIds = changedTopLevelIds(events, internals.yThemes);
-  const changes: ThemeOwnershipChange[] = [];
+  const changedIds = changedTopLevelIds(events, internals.yTokenThemes);
+  const changes: TokenThemeOwnershipChange[] = [];
   for (const id of changedIds) {
-    const previous = internals.getThemeShadow().get(id);
-    const yTheme = internals.yThemes.get(id);
-    const theme = yTheme ? rebuildThemeShadow(yTheme, id) : undefined;
-    if (theme) internals.setThemeShadow(internals.getThemeShadow().withEntry(id, theme));
-    else internals.setThemeShadow(internals.getThemeShadow().without(id));
+    const previous = internals.getTokenThemeShadow().get(id);
+    const yTokenTheme = internals.yTokenThemes.get(id);
+    const tokenTheme = yTokenTheme ? rebuildTokenThemeShadow(yTokenTheme, id) : undefined;
+    if (tokenTheme) internals.setTokenThemeShadow(internals.getTokenThemeShadow().withEntry(id, tokenTheme));
+    else internals.setTokenThemeShadow(internals.getTokenThemeShadow().without(id));
     changes.push({
       id,
       ...(previous ? { previous } : {}),
-      ...(theme ? { theme } : {}),
+      ...(tokenTheme ? { tokenTheme } : {}),
     });
   }
-  internals.ownershipIndex.applyThemeChanges(changes);
+  internals.ownershipIndex.applyTokenThemeChanges(changes);
   internals.resolutionCache.invalidate();
   internals.bumpAndNotify({
-    changedThemeIds: changedIds,
+    changedTokenThemeIds: changedIds,
     resolutionContextChanged: true,
     origins: events.map((event) => event.transaction.origin),
   });
 }
 
-export function onThemeGroupsChanged(
+export function onTokenThemeGroupsChanged(
   internals: TokenStoreInternals,
   events: Y.YEvent<Y.AbstractType<unknown>>[],
 ): void {
-  const changedIds = changedTopLevelIds(events, internals.yThemeGroups);
-  const changes: ThemeGroupOwnershipChange[] = [];
+  const changedIds = changedTopLevelIds(events, internals.yTokenThemeGroups);
+  const changes: TokenThemeGroupOwnershipChange[] = [];
   for (const id of changedIds) {
-    const previous = internals.getThemeGroupShadow().get(id);
-    const yGroup = internals.yThemeGroups.get(id);
-    const themeGroup = yGroup ? rebuildThemeGroupShadow(yGroup, id) : undefined;
-    if (themeGroup)
-      internals.setThemeGroupShadow(internals.getThemeGroupShadow().withEntry(id, themeGroup));
-    else internals.setThemeGroupShadow(internals.getThemeGroupShadow().without(id));
+    const previous = internals.getTokenThemeGroupShadow().get(id);
+    const yGroup = internals.yTokenThemeGroups.get(id);
+    const tokenThemeGroup = yGroup ? rebuildTokenThemeGroupShadow(yGroup, id) : undefined;
+    if (tokenThemeGroup)
+      internals.setTokenThemeGroupShadow(internals.getTokenThemeGroupShadow().withEntry(id, tokenThemeGroup));
+    else internals.setTokenThemeGroupShadow(internals.getTokenThemeGroupShadow().without(id));
     changes.push({
       id,
       ...(previous ? { previous } : {}),
-      ...(themeGroup ? { themeGroup } : {}),
+      ...(tokenThemeGroup ? { tokenThemeGroup } : {}),
     });
   }
-  internals.ownershipIndex.applyThemeGroupChanges(changes);
+  internals.ownershipIndex.applyTokenThemeGroupChanges(changes);
   // Collections don't alter cascade — no cache invalidation (§5.1).
   internals.bumpAndNotify({
-    changedThemeGroupIds: changedIds,
+    changedTokenThemeGroupIds: changedIds,
     resolutionContextChanged: true,
     origins: events.map((event) => event.transaction.origin),
   });
 }
 
-export function onActiveThemesChanged(
+export function onActiveTokenThemesChanged(
   internals: TokenStoreInternals,
   event: Y.YMapEvent<string>,
 ): void {
-  const activeThemeChanges: MutableActiveModeChange[] = [];
+  const activeTokenThemeChanges: MutableActiveModeChange[] = [];
   for (const [themeGroupId, change] of event.changes.keys) {
     if (change.action === 'delete') {
-      activeThemeChanges.push({
+      activeTokenThemeChanges.push({
         themeGroupId,
         hadPrevious: change.oldValue !== undefined,
-        ...(change.oldValue === undefined ? {} : { previousThemeId: change.oldValue }),
+        ...(change.oldValue === undefined ? {} : { previousTokenThemeId: change.oldValue }),
         hasCurrent: false,
       });
-      internals.setActiveModesShadow(internals.getActiveThemesShadow().without(themeGroupId));
+      internals.setActiveModesShadow(internals.getActiveTokenThemesShadow().without(themeGroupId));
       continue;
     }
-    const themeId = internals.yActiveThemes.get(themeGroupId);
+    const themeId = internals.yActiveTokenThemes.get(themeGroupId);
     if (themeId !== undefined) {
-      activeThemeChanges.push({
+      activeTokenThemeChanges.push({
         themeGroupId,
         hadPrevious: change.oldValue !== undefined,
-        ...(change.oldValue === undefined ? {} : { previousThemeId: change.oldValue }),
+        ...(change.oldValue === undefined ? {} : { previousTokenThemeId: change.oldValue }),
         hasCurrent: true,
         themeId,
       });
       internals.setActiveModesShadow(
-        internals.getActiveThemesShadow().withEntry(themeGroupId, themeId),
+        internals.getActiveTokenThemesShadow().withEntry(themeGroupId, themeId),
       );
     }
   }
   internals.resolutionCache.invalidate();
   internals.bumpAndNotify({
-    activeThemeChanges,
+    activeTokenThemeChanges,
     resolutionContextChanged: true,
     origins: [event.transaction.origin],
   });

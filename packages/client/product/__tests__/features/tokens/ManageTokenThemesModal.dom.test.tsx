@@ -1,24 +1,24 @@
 /**
- * The Theme editor, at the two places it touches Token Sets.
+ * The Token Theme editor, at the two places it touches Token Sets.
  *
  * It used to draw its OWN list of Sets — its own rows, its own indentation, its
  * own nameless toggle buttons — beside the panel's. These tests hold the two
- * facts that made that worth deleting: the Theme form shows THE Set list (same
+ * facts that made that worth deleting: the Token Theme form shows THE Set list (same
  * rows, reachable by the Set's name, with the same create affordance), and the
- * question it asks of those rows is its own — a Theme's membership, which is
+ * question it asks of those rows is its own — a Token Theme's membership, which is
  * not the document's Set status and must never be written as one.
  */
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { WorkspaceDoc } from '@repo/workspace';
 
-import { ManageThemesModal } from '@/features/tokens/themes/components/ManageThemesModal';
+import { ManageTokenThemesModal } from '@/features/tokens/themes/components/ManageTokenThemesModal';
 import { renderWithDoc } from '../../_test-utils';
 
 function seedSets(doc: WorkspaceDoc): void {
   doc.tokenStore.addSet({ id: 'core', name: 'core', tokens: {} });
   doc.tokenStore.addSet({ id: 'brand', name: 'brand', tokens: {} });
-  // A manual status the Theme form must not touch: the two questions land in
+  // A manual status the Token Theme form must not touch: the two questions land in
   // different places, and only a DIFFERENT starting answer can show that.
   doc.tokenStore.setTokenSetStatus('core', 'disabled');
 }
@@ -37,7 +37,7 @@ describe('Manage Themes — empty state', () => {
 
   it('reports an empty document, but not while a Theme is being made', async () => {
     const { user } = await renderWithDoc(
-      <ManageThemesModal open onClose={() => {}} />,
+      <ManageTokenThemesModal open onClose={() => {}} />,
     );
 
     expect(screen.getByText('No Themes yet')).toBeTruthy();
@@ -50,7 +50,7 @@ describe('Manage Themes — empty state', () => {
 
   it('says it again once the form is abandoned', async () => {
     const { user } = await renderWithDoc(
-      <ManageThemesModal open onClose={() => {}} />,
+      <ManageTokenThemesModal open onClose={() => {}} />,
     );
 
     await openCreateForm(user);
@@ -65,7 +65,7 @@ describe('Manage Themes — the Set list inside the Theme form', () => {
 
   it('renders Set rows reachable by the Set’s own name', async () => {
     const { user } = await renderWithDoc(
-      <ManageThemesModal open onClose={() => {}} />,
+      <ManageTokenThemesModal open onClose={() => {}} />,
       { setup: seedSets },
     );
 
@@ -78,7 +78,7 @@ describe('Manage Themes — the Set list inside the Theme form', () => {
 
   it('asks about membership, not about the document’s Set status', async () => {
     const { user, doc } = await renderWithDoc(
-      <ManageThemesModal open onClose={() => {}} />,
+      <ManageTokenThemesModal open onClose={() => {}} />,
       { setup: seedSets },
     );
 
@@ -101,14 +101,14 @@ describe('Manage Themes — the Set list inside the Theme form', () => {
           .getAttribute('aria-checked'),
       ).toBe('true'),
     );
-    // Including a Set in a Theme is not enabling it globally: the document's
+    // Including a Set in a Token Theme is not enabling it globally: the document's
     // own manual status is where it was.
     expect(doc.tokenStore.getManualTokenSetStatus('core')).toBe('disabled');
   });
 
   it('offers Reference only, so a Theme can still author the third state', async () => {
     const { user } = await renderWithDoc(
-      <ManageThemesModal open onClose={() => {}} />,
+      <ManageTokenThemesModal open onClose={() => {}} />,
       { setup: seedSets },
     );
 
@@ -133,7 +133,7 @@ describe('Manage Themes — the Set list inside the Theme form', () => {
 
   it('saves membership onto the Theme, leaving the document’s statuses alone', async () => {
     const { user, doc } = await renderWithDoc(
-      <ManageThemesModal open onClose={() => {}} />,
+      <ManageTokenThemesModal open onClose={() => {}} />,
       { setup: seedSets },
     );
 
@@ -145,10 +145,10 @@ describe('Manage Themes — the Set list inside the Theme form', () => {
     await user.type(screen.getByLabelText('Theme name'), 'Light');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(doc.themeStore.getThemes().size).toBe(1));
-    const [theme] = [...doc.themeStore.getThemes().values()];
-    expect(theme?.name).toBe('Light');
-    expect([...(theme?.sets ?? [])]).toEqual(
+    await waitFor(() => expect(doc.tokenThemeStore.getTokenThemes().size).toBe(1));
+    const [tokenTheme] = [...doc.tokenThemeStore.getTokenThemes().values()];
+    expect(tokenTheme?.name).toBe('Light');
+    expect([...(tokenTheme?.sets ?? [])]).toEqual(
       expect.arrayContaining([{ setId: 'core', status: 'enabled' }]),
     );
     expect(doc.tokenStore.getManualTokenSetStatus('core')).toBe('disabled');
@@ -156,7 +156,7 @@ describe('Manage Themes — the Set list inside the Theme form', () => {
 
   it('makes a missing Set without leaving the form, and includes it', async () => {
     const { user, doc } = await renderWithDoc(
-      <ManageThemesModal open onClose={() => {}} />,
+      <ManageTokenThemesModal open onClose={() => {}} />,
       { setup: seedSets },
     );
 
@@ -173,7 +173,7 @@ describe('Manage Themes — the Set list inside the Theme form', () => {
         [...doc.tokenStore.getSets().values()].map((set) => set.name),
       ).toContain('semantic'),
     );
-    // Made from inside the Theme, so it arrives in it.
+    // Made from inside the Token Theme, so it arrives in it.
     await waitFor(() =>
       expect(
         dialog()

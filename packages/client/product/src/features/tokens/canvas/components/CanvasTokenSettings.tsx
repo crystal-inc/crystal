@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { ThemesSection } from '../../panel/views/ThemesSection';
+import { TokenThemesSection } from '../../panel/views/TokenThemesSection';
 import { TokenSetsSection } from '../../panel/views/TokenSetsSection';
 
 /**
- * What is ACTIVE, beside the canvas: the same Themes control and the same Set
- * list the panel shows, unchanged.
+ * What is ACTIVE, beside the canvas: the same Token Themes control and the same
+ * Set list the panel shows, unchanged.
  *
  * Deliberately the panel's own components rather than read-only copies. These
  * decide what resolves, so a second implementation would be a second place for
@@ -22,7 +22,7 @@ export function CanvasTokenSettings() {
 
   return (
     <div className='flex w-[280px] flex-col py-1'>
-      <ThemesSection />
+      <TokenThemesSection />
       <TokenSetsSection
         activeSetId={selectedSetId}
         onSelectSet={setSelectedSetId}

@@ -21,11 +21,11 @@ export const TOKEN_TYPE = 'type';
 export const TOKEN_DESCRIPTION = 'description';
 export const TOKEN_VALUE = 'value';
 
-// --- Theme ---
+// --- Token Theme ---
 
-export const THEME_GROUP_ID = 'themeGroupId';
-export const THEME_SET_STATUSES = 'tokenSetStatuses';
+export const TOKEN_THEME_GROUP_ID = 'themeGroupId';
+export const TOKEN_THEME_SET_STATUSES = 'tokenSetStatuses';
 
 // --- Collection ---
 
-export const THEME_GROUP_THEME_IDS = 'themeIds';
+export const TOKEN_THEME_GROUP_THEME_IDS = 'themeIds';

@@ -3,19 +3,19 @@ import { expectTypeOf } from 'vitest';
 import type {
   TokenBatchDuplicateFailure,
   TokenBatchRenameFailure,
-  ThemeGroupRecordWriteResult,
-  ThemeGroupRecordCreateResult,
-  ThemeGroupRecordUpdateResult,
+  TokenThemeGroupRecordWriteResult,
+  TokenThemeGroupRecordCreateResult,
+  TokenThemeGroupRecordUpdateResult,
   TokenConsumerRenameFailure,
   TokenConsumerApplyInvariantFailure,
   TokenDataValidationFailure,
   PersistedTokenDecodeFailure,
-  ThemeRecordWriteResult,
-  ThemeRecordCreateResult,
-  ThemeRecordUpdateResult,
+  TokenThemeRecordWriteResult,
+  TokenThemeRecordCreateResult,
+  TokenThemeRecordUpdateResult,
   MaterializedToken,
-  ThemeGroup,
-  Theme,
+  TokenThemeGroup,
+  TokenTheme,
   TokenNameConflictState,
   TokenSetWriteResult,
   TokenSetCreateResult,
@@ -32,11 +32,11 @@ materializedToken.name = 'changed';
 // @ts-expect-error nested canonical values are deeply readonly
 materializedToken.value.source = 'changed';
 // @ts-expect-error canonical mode snapshots expose readonly fields
-(null as unknown as Theme).name = 'changed';
+(null as unknown as TokenTheme).name = 'changed';
 // @ts-expect-error canonical mode snapshots expose readonly nested arrays
-(null as unknown as Theme).sets.push({ setId: 'set', status: 'enabled' });
+(null as unknown as TokenTheme).sets.push({ setId: 'set', status: 'enabled' });
 // @ts-expect-error canonical collection snapshots expose readonly nested arrays
-(null as unknown as ThemeGroup).themeIds.push('mode');
+(null as unknown as TokenThemeGroup).themeIds.push('mode');
 
 type Reason<T> = T extends { readonly reason: infer R } ? R : never;
 type Failure<T> = Extract<T, { readonly ok: false }>;
@@ -79,10 +79,10 @@ expectTypeOf<Reason<TokenConsumerRenameFailure>>().toEqualTypeOf<
 expectTypeOf<Reason<Failure<TokenSetWriteResult>>>().toEqualTypeOf<
   'TokenNameConflict' | 'TokenSetNameConflict' | 'InvalidName' | 'Missing'
 >();
-expectTypeOf<Reason<Failure<ThemeGroupRecordWriteResult>>>().toEqualTypeOf<
+expectTypeOf<Reason<Failure<TokenThemeGroupRecordWriteResult>>>().toEqualTypeOf<
   'ThemeGroupNameConflict' | 'InvalidName' | 'Missing'
 >();
-expectTypeOf<Reason<Failure<ThemeRecordWriteResult>>>().toEqualTypeOf<
+expectTypeOf<Reason<Failure<TokenThemeRecordWriteResult>>>().toEqualTypeOf<
   'ThemeNameConflict' | 'InvalidName' | 'Missing'
 >();
 
@@ -93,16 +93,16 @@ expectTypeOf<Reason<Failure<TokenSetCreateResult>>>().toEqualTypeOf<
 expectTypeOf<Reason<Failure<TokenSetUpdateResult>>>().toEqualTypeOf<
   'TokenSetNameConflict' | 'InvalidName' | 'Missing'
 >();
-expectTypeOf<Reason<Failure<ThemeGroupRecordCreateResult>>>().toEqualTypeOf<
+expectTypeOf<Reason<Failure<TokenThemeGroupRecordCreateResult>>>().toEqualTypeOf<
   'ThemeGroupNameConflict' | 'InvalidName'
 >();
-expectTypeOf<Reason<Failure<ThemeGroupRecordUpdateResult>>>().toEqualTypeOf<
+expectTypeOf<Reason<Failure<TokenThemeGroupRecordUpdateResult>>>().toEqualTypeOf<
   'ThemeGroupNameConflict' | 'InvalidName' | 'Missing'
 >();
-expectTypeOf<Reason<Failure<ThemeRecordCreateResult>>>().toEqualTypeOf<
+expectTypeOf<Reason<Failure<TokenThemeRecordCreateResult>>>().toEqualTypeOf<
   'ThemeNameConflict' | 'InvalidName'
 >();
-expectTypeOf<Reason<Failure<ThemeRecordUpdateResult>>>().toEqualTypeOf<
+expectTypeOf<Reason<Failure<TokenThemeRecordUpdateResult>>>().toEqualTypeOf<
   'ThemeNameConflict' | 'InvalidName' | 'Missing'
 >();
 expectTypeOf<Reason<Failure<TokenWriteResult>>>().toEqualTypeOf<

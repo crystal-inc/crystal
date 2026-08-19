@@ -651,12 +651,12 @@ function tokenReferenceFixture() {
   return { snapshot, bundle };
 }
 
-function themeFixture() {
+function tokenThemeFixture() {
   const graph = createStandaloneSceneGraph();
   graph.addNode(node('frame', 'root'));
   graph.addNode(
     node('rect', 'override-node', {
-      valueSources: { sources: { theme: { source: '{theme.value}' } } },
+      valueSources: { sources: { tokenTheme: { source: '{theme.value}' } } },
       themeOverrides: {
         overrides: {
           'collection-theme': 'missing-mode',
@@ -1351,7 +1351,7 @@ describe('collectSceneResources', () => {
     // Mutations caught: omit either direction of set↔mode↔collection closure,
     // copy all active modes, accept missing overrides, or blame a node for a
     // token-to-token miss.
-    const { snapshot, bundle } = themeFixture();
+    const { snapshot, bundle } = tokenThemeFixture();
     const result = collectSceneResources(snapshot, bundle, {
       rootIds: ['root'],
     });
@@ -1573,39 +1573,39 @@ describe('collectSceneResources', () => {
     // Mutations caught: return ad-hoc bundle DTOs, omit a freeze, retain an input
     // array/entry, mutate input data, or make repeated collection nondeterministic.
     const fontImage = fontImageFixture();
-    const theme = themeFixture();
+    const tokenTheme = tokenThemeFixture();
     const fontImageBefore = JSON.stringify(fontImage);
-    const themeBefore = JSON.stringify(theme);
+    const tokenThemeBefore = JSON.stringify(tokenTheme);
 
     const fontImageResult = collectSceneResources(
       fontImage.snapshot,
       fontImage.bundle,
       { rootIds: ['root'] },
     );
-    const themeResult = collectSceneResources(
-      theme.snapshot,
-      theme.bundle,
+    const tokenThemeResult = collectSceneResources(
+      tokenTheme.snapshot,
+      tokenTheme.bundle,
       { rootIds: ['root'] },
     );
     const repeat = collectSceneResources(
-      theme.snapshot,
-      theme.bundle,
+      tokenTheme.snapshot,
+      tokenTheme.bundle,
       { rootIds: ['root'] },
     );
 
     expect(decodeNativeSceneResourceBundle(fontImageResult.resources))
       .toEqual(fontImageResult.resources);
-    expect(decodeNativeSceneResourceBundle(themeResult.resources))
-      .toEqual(themeResult.resources);
-    expect(canonicalizeNativeSceneResourceBundle(themeResult.resources))
+    expect(decodeNativeSceneResourceBundle(tokenThemeResult.resources))
+      .toEqual(tokenThemeResult.resources);
+    expect(canonicalizeNativeSceneResourceBundle(tokenThemeResult.resources))
       .toBe(canonicalizeNativeSceneResourceBundle(repeat.resources));
-    expect(repeat).toEqual(themeResult);
-    expect(repeat).not.toBe(themeResult);
+    expect(repeat).toEqual(tokenThemeResult);
+    expect(repeat).not.toBe(tokenThemeResult);
     expectOrdinaryGraphFrozen(fontImageResult);
-    expectOrdinaryGraphFrozen(themeResult);
+    expectOrdinaryGraphFrozen(tokenThemeResult);
 
     expect(JSON.stringify(fontImage)).toBe(fontImageBefore);
-    expect(JSON.stringify(theme)).toBe(themeBefore);
+    expect(JSON.stringify(tokenTheme)).toBe(tokenThemeBefore);
     expect(fontImageResult.resources.fonts).not.toBe(fontImage.bundle.fonts);
     expect(fontImageResult.resources.images).not.toBe(fontImage.bundle.images);
     expect(fontImageResult.resources.fonts[0]).not.toBe(
@@ -1618,40 +1618,40 @@ describe('collectSceneResources', () => {
         ({ id }) => id === fontImageResult.resources.images[0]?.id,
       ),
     );
-    expect(themeResult.resources.tokenSets).not.toBe(
-      theme.bundle.tokenSets,
+    expect(tokenThemeResult.resources.tokenSets).not.toBe(
+      tokenTheme.bundle.tokenSets,
     );
-    expect(themeResult.resources.themes).not.toBe(
-      theme.bundle.themes,
+    expect(tokenThemeResult.resources.themes).not.toBe(
+      tokenTheme.bundle.themes,
     );
-    expect(themeResult.resources.themeGroups).not.toBe(
-      theme.bundle.themeGroups,
+    expect(tokenThemeResult.resources.themeGroups).not.toBe(
+      tokenTheme.bundle.themeGroups,
     );
-    expect(themeResult.resources.activeThemes).not.toBe(
-      theme.bundle.activeThemes,
+    expect(tokenThemeResult.resources.activeThemes).not.toBe(
+      tokenTheme.bundle.activeThemes,
     );
-    expect(themeResult.resources.tokenSets[0]).not.toBe(
-      theme.bundle.tokenSets.find(
-        ({ id }) => id === themeResult.resources.tokenSets[0]?.id,
+    expect(tokenThemeResult.resources.tokenSets[0]).not.toBe(
+      tokenTheme.bundle.tokenSets.find(
+        ({ id }) => id === tokenThemeResult.resources.tokenSets[0]?.id,
       ),
     );
-    expect(themeResult.resources.themes[0]).not.toBe(
-      theme.bundle.themes.find(
-        ({ id }) => id === themeResult.resources.themes[0]?.id,
+    expect(tokenThemeResult.resources.themes[0]).not.toBe(
+      tokenTheme.bundle.themes.find(
+        ({ id }) => id === tokenThemeResult.resources.themes[0]?.id,
       ),
     );
-    expect(themeResult.resources.themeGroups[0]).not.toBe(
-      theme.bundle.themeGroups.find(
+    expect(tokenThemeResult.resources.themeGroups[0]).not.toBe(
+      tokenTheme.bundle.themeGroups.find(
         ({ id }) =>
-          id === themeResult.resources.themeGroups[0]?.id,
+          id === tokenThemeResult.resources.themeGroups[0]?.id,
       ),
     );
-    expect(themeResult.resources.activeThemes[0]).not.toBe(
-      theme.bundle.activeThemes.find(
+    expect(tokenThemeResult.resources.activeThemes[0]).not.toBe(
+      tokenTheme.bundle.activeThemes.find(
         ({ themeGroupId, themeId }) =>
           themeGroupId ===
-            themeResult.resources.activeThemes[0]?.themeGroupId &&
-          themeId === themeResult.resources.activeThemes[0]?.themeId,
+            tokenThemeResult.resources.activeThemes[0]?.themeGroupId &&
+          themeId === tokenThemeResult.resources.activeThemes[0]?.themeId,
       ),
     );
   });

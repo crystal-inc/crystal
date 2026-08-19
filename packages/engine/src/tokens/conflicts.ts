@@ -1,8 +1,8 @@
 import type {
   MaterializedTokenSet,
-  ThemeGroup,
+  TokenThemeGroup,
   TokenId,
-  Theme,
+  TokenTheme,
 } from './types';
 import { NameOwnershipIndex } from './NameOwnershipIndex';
 
@@ -21,13 +21,13 @@ export interface TokenSetNameConflict {
   readonly conflictingIds: readonly string[];
 }
 
-export interface ThemeGroupNameConflict {
+export interface TokenThemeGroupNameConflict {
   readonly kind: 'ThemeGroupNameConflict';
   readonly name: string;
   readonly conflictingIds: readonly string[];
 }
 
-export interface ThemeNameConflict {
+export interface TokenThemeNameConflict {
   readonly kind: 'ThemeNameConflict';
   readonly groupId: string;
   readonly name: string;
@@ -37,13 +37,13 @@ export interface ThemeNameConflict {
 export type TokenNameConflictState =
   | TokenNameConflict
   | TokenSetNameConflict
-  | ThemeGroupNameConflict
-  | ThemeNameConflict;
+  | TokenThemeGroupNameConflict
+  | TokenThemeNameConflict;
 
 export interface TokenConflictSource {
   readonly sets: ReadonlyMap<string, MaterializedTokenSet>;
-  readonly themes: ReadonlyMap<string, Theme>;
-  readonly themeGroups: ReadonlyMap<string, ThemeGroup>;
+  readonly themes: ReadonlyMap<string, TokenTheme>;
+  readonly themeGroups: ReadonlyMap<string, TokenThemeGroup>;
 }
 
 export interface NameConflictFailure<
@@ -56,11 +56,11 @@ export interface NameConflictFailure<
 }
 
 type TokenSetWriteSuccess = { readonly ok: true; readonly setId: string };
-type ThemeGroupWriteSuccess = {
+type TokenThemeGroupWriteSuccess = {
   readonly ok: true;
   readonly themeGroupId: string;
 };
-type ThemeWriteSuccess = { readonly ok: true; readonly themeId: string };
+type TokenThemeWriteSuccess = { readonly ok: true; readonly themeId: string };
 
 export type TokenSetCreateResult =
   | TokenSetWriteSuccess
@@ -89,33 +89,33 @@ export type TokenSetReorderResult =
       readonly setIds: readonly string[];
     };
 
-export type ThemeGroupRecordCreateResult =
-  | ThemeGroupWriteSuccess
+export type TokenThemeGroupRecordCreateResult =
+  | TokenThemeGroupWriteSuccess
   | NameConflictFailure<'ThemeGroupNameConflict'>
   | InvalidTokenNameFailure;
 
-export type ThemeGroupRecordUpdateResult =
-  | ThemeGroupWriteSuccess
+export type TokenThemeGroupRecordUpdateResult =
+  | TokenThemeGroupWriteSuccess
   | NameConflictFailure<'ThemeGroupNameConflict'>
   | InvalidTokenNameFailure
   | MissingEntityFailure;
 
-export type ThemeGroupRecordWriteResult =
-  | ThemeGroupRecordCreateResult
-  | ThemeGroupRecordUpdateResult;
+export type TokenThemeGroupRecordWriteResult =
+  | TokenThemeGroupRecordCreateResult
+  | TokenThemeGroupRecordUpdateResult;
 
-export type ThemeRecordCreateResult =
-  | ThemeWriteSuccess
+export type TokenThemeRecordCreateResult =
+  | TokenThemeWriteSuccess
   | NameConflictFailure<'ThemeNameConflict'>
   | InvalidTokenNameFailure;
 
-export type ThemeRecordUpdateResult =
-  | ThemeWriteSuccess
+export type TokenThemeRecordUpdateResult =
+  | TokenThemeWriteSuccess
   | NameConflictFailure<'ThemeNameConflict'>
   | InvalidTokenNameFailure
   | MissingEntityFailure;
 
-export type ThemeRecordWriteResult = ThemeRecordCreateResult | ThemeRecordUpdateResult;
+export type TokenThemeRecordWriteResult = TokenThemeRecordCreateResult | TokenThemeRecordUpdateResult;
 
 export interface InvalidTokenNameFailure {
   readonly ok: false;
@@ -143,7 +143,7 @@ export function deriveNameConflicts(
 ): readonly TokenNameConflictState[] {
   const index = new NameOwnershipIndex();
   index.rebuildSets(source.sets);
-  index.rebuildThemes(source.themes);
-  index.rebuildThemeGroups(source.themeGroups);
+  index.rebuildTokenThemes(source.themes);
+  index.rebuildTokenThemeGroups(source.themeGroups);
   return index.getConflicts();
 }

@@ -209,7 +209,7 @@ export function executePlan(
         break;
       }
       case "createThemeGroup":
-        workspace.tokenStore.addThemeGroup({
+        workspace.tokenStore.addTokenThemeGroup({
           ...operation.themeGroup,
           themeIds: [
             ...(plan.finalCollectionModeIds.get(operation.themeGroup.id) ?? []),
@@ -217,12 +217,12 @@ export function executePlan(
         });
         break;
       case "addTheme":
-        workspace.tokenStore.addTheme(
+        workspace.tokenStore.addTokenTheme(
           structuredClone(operation.theme),
         );
         break;
       case "setActiveTheme":
-        workspace.tokenStore.setActiveTheme(
+        workspace.tokenStore.setActiveTokenTheme(
           operation.themeGroupId,
           operation.themeId,
         );
@@ -320,22 +320,22 @@ function cloneCandidateTarget(
     }
   }
   for (const mode of sourceWorkspace.tokenStore
-    .getThemes()
+    .getTokenThemes()
     .values()) {
-    targetWorkspace.tokenStore.addTheme(structuredClone(mode));
+    targetWorkspace.tokenStore.addTokenTheme(structuredClone(mode));
   }
   for (const collection of sourceWorkspace.tokenStore
-    .getThemeGroups()
+    .getTokenThemeGroups()
     .values()) {
-    targetWorkspace.tokenStore.addThemeGroup(
+    targetWorkspace.tokenStore.addTokenThemeGroup(
       structuredClone(collection),
     );
   }
   for (const [
     themeGroupId,
     themeId,
-  ] of sourceWorkspace.tokenStore.getActiveThemes()) {
-    targetWorkspace.tokenStore.setActiveTheme(themeGroupId, themeId);
+  ] of sourceWorkspace.tokenStore.getActiveTokenThemes()) {
+    targetWorkspace.tokenStore.setActiveTokenTheme(themeGroupId, themeId);
   }
   targetWorkspace.tokenStore.setBaseFontSize(
     sourceWorkspace.tokenStore.getBaseFontSize(),

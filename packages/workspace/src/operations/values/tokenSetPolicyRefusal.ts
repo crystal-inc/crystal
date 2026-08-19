@@ -50,9 +50,10 @@ export function tokenSetPolicyRefusal(
     return null;
   }
   // Statuses are read from the same node-aware snapshot the preparation used,
-  // so a Theme — or a subtree's Theme override — that turns a Set off counts
-  // exactly where it applies. The snapshot is cached per store version and mode
-  // key, and this runs only on a failure, so the successful path pays nothing.
+  // so a Token Theme — or a subtree's Token Theme override — that turns a Set
+  // off counts exactly where it applies. The snapshot is cached per store
+  // version and mode key, and this runs only on a failure, so the successful
+  // path pays nothing.
   const { setStatuses } = getNodeAwareResolutionSnapshot(
     doc,
     pageId,

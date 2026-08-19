@@ -577,33 +577,34 @@ export class TokenBatchDuplicateError extends Error {
 
 export type TokenIdentityPolicy = 'preserve' | 'remap';
 
-// --- Themes ---
+// --- Token Themes ---
 
-export interface ThemeSetConfig {
+export interface TokenThemeSetConfig {
   readonly setId: string;
   readonly status: TokenSetStatus;
 }
 
-export type ThemeId = string;
-export type ThemeGroupId = string;
+export type TokenThemeId = string;
+export type TokenThemeGroupId = string;
 
-export interface Theme {
-  readonly id: ThemeId;
+export interface TokenTheme {
+  readonly id: TokenThemeId;
   readonly name: string;
   /**
-   * The Theme Group that owns this Theme, BY ID. A Theme belongs to exactly
-   * one Group, and this is where that fact lives — the Group's `themeIds` is
-   * its ordered membership list, checked against this rather than deriving it.
+   * The Token Theme Group that owns this Token Theme, BY ID. A Token Theme
+   * belongs to exactly one Group, and this is where that fact lives — the
+   * Group's `themeIds` is its ordered membership list, checked against this
+   * rather than deriving it.
    */
-  readonly groupId: ThemeGroupId;
-  readonly sets: readonly ThemeSetConfig[];
+  readonly groupId: TokenThemeGroupId;
+  readonly sets: readonly TokenThemeSetConfig[];
 }
 
-export interface ThemeGroup {
-  readonly id: ThemeGroupId;
+export interface TokenThemeGroup {
+  readonly id: TokenThemeGroupId;
   readonly name: string;
-  /** Ordered membership. Each listed Theme must name this Group as its owner. */
-  readonly themeIds: readonly ThemeId[];
+  /** Ordered membership. Each listed Token Theme must name this Group as its owner. */
+  readonly themeIds: readonly TokenThemeId[];
 }
 
 // --- Set status ---
@@ -627,8 +628,8 @@ export {
 /** Fully validated graph passed to the store's non-branching import apply lane. */
 export interface TokenImportPlan {
   readonly sets: readonly TokenSet[];
-  readonly themes: readonly Theme[];
-  readonly themeGroups: readonly ThemeGroup[];
+  readonly themes: readonly TokenTheme[];
+  readonly themeGroups: readonly TokenThemeGroup[];
   readonly activeThemes: ReadonlyMap<string, string>;
   readonly setStatuses: ReadonlyMap<string, TokenSetStatus>;
   readonly baseFontSize: number;

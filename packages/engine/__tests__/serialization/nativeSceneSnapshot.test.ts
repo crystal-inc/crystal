@@ -325,7 +325,7 @@ describe('NativeSceneSnapshotV4', () => {
       valueSources: {
         sources: { 'fills.fill-ref.color': { source: '{brand.primary}' } },
       },
-      themeOverrides: { overrides: { theme: 'dark' } },
+      themeOverrides: { overrides: { tokenTheme: 'dark' } },
       exportSettings: {
         settings: [
           {

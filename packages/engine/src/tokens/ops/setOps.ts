@@ -30,7 +30,7 @@ import {
 } from '../tokenStoreHelpers';
 import { indexAfter, sortedEntriesBySysIndex } from '../../crdt/FractionalIndex';
 import {
-  THEME_SET_STATUSES,
+  TOKEN_THEME_SET_STATUSES,
   SET_TOKENS,
   SYS_ID,
   SYS_INDEX,
@@ -78,12 +78,13 @@ export interface AddSetOptions {
   /**
    * The new Set's manual status fallback, seeded as part of creating it.
    *
-   * Deliberately only available AT CREATION. `setTokenSetStatus` clears every active
-   * Theme, because asserting a manual status is exactly the act of saying the
-   * document no longer derives statuses from a Theme — so a general
-   * "set the status without clearing" would be a way to bypass that rule on an
-   * existing Set. A Set being CREATED has no status to override and is in no
-   * Theme, so seeding its fallback asserts nothing and clears nothing.
+   * Deliberately only available AT CREATION. `setTokenSetStatus` clears every
+   * active Token Theme, because asserting a manual status is exactly the act of
+   * saying the document no longer derives statuses from a Token Theme — so a
+   * general "set the status without clearing" would be a way to bypass that
+   * rule on an existing Set. A Set being CREATED has no status to override and
+   * is in no Token Theme, so seeding its fallback asserts nothing and clears
+   * nothing.
    */
   readonly status?: TokenSetStatus;
 }
@@ -192,14 +193,14 @@ export function updateSet(
 export function removeSet(internals: TokenStoreInternals, id: string): void {
   assertValidIdentityString(id, 'sets.id');
   transact(internals.ydoc, internals.origin, () => {
-    for (const [themeId, theme] of internals.getThemeShadow()) {
-      if (!theme.sets.some(({ setId }) => setId === id)) continue;
-      internals.yThemes
+    for (const [themeId, tokenTheme] of internals.getTokenThemeShadow()) {
+      if (!tokenTheme.sets.some(({ setId }) => setId === id)) continue;
+      internals.yTokenThemes
         .get(themeId)
         ?.set(
-          THEME_SET_STATUSES,
+          TOKEN_THEME_SET_STATUSES,
           encodeTokenSetStatuses(
-            theme.sets.filter(({ setId }) => setId !== id),
+            tokenTheme.sets.filter(({ setId }) => setId !== id),
           ),
         );
     }
@@ -266,7 +267,7 @@ export function setTokenSetStatus(
       statuses.set(sid, getTokenSetStatus(internals, sid));
     }
     statuses.set(id, status);
-    internals.yActiveThemes.clear();
+    internals.yActiveTokenThemes.clear();
     writeSetStatuses(internals.ySetStatuses, statuses);
   });
 }

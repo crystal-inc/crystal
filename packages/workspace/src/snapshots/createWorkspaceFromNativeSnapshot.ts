@@ -108,9 +108,9 @@ export async function createWorkspaceFromNativeSnapshot(
         >;
         // The status is seeded as part of CREATING the Set. Asserting it
         // afterwards would go through the manual-override write, which clears
-        // every active Theme — correct for a designer changing a status by
-        // hand, wrong for hydration, and correct here today only because this
-        // loop happens to run before the active Themes are selected.
+        // every active Token Theme — correct for a designer changing a status
+        // by hand, wrong for hydration, and correct here today only because
+        // this loop happens to run before the active Token Themes are selected.
         const result = workspace.tokenStore.addSet(
           identityKeyedTokenSet(
             set.id,
@@ -129,7 +129,7 @@ export async function createWorkspaceFromNativeSnapshot(
         }
       }
       for (const mode of resources.themes) {
-        workspace.tokenStore.addTheme({
+        workspace.tokenStore.addTokenTheme({
           id: mode.id,
           name: mode.name,
           groupId: mode.themeGroupId,
@@ -140,14 +140,14 @@ export async function createWorkspaceFromNativeSnapshot(
         });
       }
       for (const collection of resources.themeGroups) {
-        workspace.tokenStore.addThemeGroup({
+        workspace.tokenStore.addTokenThemeGroup({
           id: collection.id,
           name: collection.name,
           themeIds: [...collection.themeIds],
         });
       }
       for (const active of resources.activeThemes) {
-        workspace.tokenStore.setActiveTheme(
+        workspace.tokenStore.setActiveTokenTheme(
           active.themeGroupId,
           active.themeId,
         );

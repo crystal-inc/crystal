@@ -241,13 +241,13 @@ describe('TokenPreviewStore', () => {
     const { store } = createStore(previews);
     const id = tokenId('primitive');
     store.setToken('set', id, numberToken(id, 'primitive', '4'));
-    store.addTheme({
+    store.addTokenTheme({
       id: 'mode-a',
       groupId: 'theme-a',
       name: 'Default',
       sets: [{ setId: 'set', status: 'enabled' }],
     });
-    store.addTheme({
+    store.addTokenTheme({
       id: 'mode-b',
       groupId: 'theme-b',
       name: 'Default',

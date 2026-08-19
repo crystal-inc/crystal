@@ -1,23 +1,23 @@
 import { deepFreeze } from '@repo/shared';
 import type { TokenStore } from './TokenStore';
 import type {
-  Theme,
-  ThemeGroup,
-  ThemeGroupId,
-  ThemeId,
+  TokenTheme,
+  TokenThemeGroup,
+  TokenThemeGroupId,
+  TokenThemeId,
   TokenSetStatus,
 } from './types';
 
 export type {
-  Theme,
-  ThemeGroup,
-  ThemeGroupId,
-  ThemeId,
-  ThemeSetConfig,
+  TokenTheme,
+  TokenThemeGroup,
+  TokenThemeGroupId,
+  TokenThemeId,
+  TokenThemeSetConfig,
 } from './types';
 import { validateName } from './validation';
 
-export type ThemeStoreFailureReason =
+export type TokenThemeStoreFailureReason =
   | 'DuplicateTheme'
   | 'DuplicateThemeGroup'
   | 'ThemeNameConflict'
@@ -33,40 +33,40 @@ export type ThemeStoreFailureReason =
   | 'OrphanTheme'
   | 'InvalidActiveTheme';
 
-export interface ThemeStoreFailure {
+export interface TokenThemeStoreFailure {
   readonly ok: false;
-  readonly reason: ThemeStoreFailureReason;
+  readonly reason: TokenThemeStoreFailureReason;
   readonly ids?: readonly string[];
   readonly validationError?: string;
 }
 
-export type ThemeGroupCreateResult =
-  | { readonly ok: true; readonly groupId: ThemeGroupId }
-  | ThemeStoreFailure;
-export type ThemeCreateResult =
-  | { readonly ok: true; readonly themeId: ThemeId }
-  | ThemeStoreFailure;
-export type ThemeMutationResult = { readonly ok: true } | ThemeStoreFailure;
+export type TokenThemeGroupCreateResult =
+  | { readonly ok: true; readonly groupId: TokenThemeGroupId }
+  | TokenThemeStoreFailure;
+export type TokenThemeCreateResult =
+  | { readonly ok: true; readonly themeId: TokenThemeId }
+  | TokenThemeStoreFailure;
+export type TokenThemeMutationResult = { readonly ok: true } | TokenThemeStoreFailure;
 /**
- * Deleting a Theme can take its Group with it. The caller is told which, so
+ * Deleting a Token Theme can take its Group with it. The caller is told which, so
  * layers above can finish the removal in their own terms — a node's
  * `themeOverrides` is keyed by GROUP, and nothing else would know that key just
  * went away.
  */
-export type ThemeDeleteResult =
-  | { readonly ok: true; readonly removedGroupId: ThemeGroupId | null }
-  | ThemeStoreFailure;
+export type TokenThemeDeleteResult =
+  | { readonly ok: true; readonly removedGroupId: TokenThemeGroupId | null }
+  | TokenThemeStoreFailure;
 
 /**
- * Theme and Theme Group API over the TokenStore's records.
+ * Token Theme and Token Theme Group API over the TokenStore's records.
  *
- * No Theme state is duplicated: every read maps the current TokenStore shadow
+ * No Token Theme state is duplicated: every read maps the current TokenStore shadow
  * and every write lands in those same Yjs-backed records. What this class adds
- * over reading the shadow directly is the INVARIANTS — that a Theme's Group
- * exists, that a Group's membership and its Themes' `groupId` agree — which is
+ * over reading the shadow directly is the INVARIANTS — that a Token Theme's Group
+ * exists, that a Group's membership and its Token Themes' `groupId` agree — which is
  * why callers should reach for it rather than the raw store.
  */
-export class ThemeStore {
+export class TokenThemeStore {
   private readonly tokens: TokenStore;
 
   constructor(tokens: TokenStore) {
@@ -74,19 +74,19 @@ export class ThemeStore {
   }
 
   /**
-   * Themes whose owning Group exists. The stored record IS the Theme, so the
+   * Token Themes whose owning Group exists. The stored record IS the Token Theme, so the
    * happy path hands back the Store's own immutable shadow rather than a copy
    * — which also keeps the runtime-readonly guarantee a copy would drop. An
-   * ORPHAN is filtered out rather than surfaced: a Theme naming a deleted
+   * ORPHAN is filtered out rather than surfaced: a Token Theme naming a deleted
    * Group has no place in the model, and letting one reach the UI resolves its
    * Group name to `undefined` and turns a save into a throw.
    */
-  getThemes(): ReadonlyMap<ThemeId, Theme> {
-    const themes = this.tokens.getThemes();
-    const groups = this.tokens.getThemeGroups();
+  getTokenThemes(): ReadonlyMap<TokenThemeId, TokenTheme> {
+    const themes = this.tokens.getTokenThemes();
+    const groups = this.tokens.getTokenThemeGroups();
     let orphan = false;
-    for (const theme of themes.values()) {
-      if (!groups.has(theme.groupId)) {
+    for (const tokenTheme of themes.values()) {
+      if (!groups.has(tokenTheme.groupId)) {
         orphan = true;
         break;
       }
@@ -95,26 +95,26 @@ export class ThemeStore {
     // Corrupt-document path only: a filtered copy, so it is a plain Map rather
     // than the Store's runtime-readonly shadow.
     return new Map(
-      [...themes].filter(([, theme]) => groups.has(theme.groupId)),
+      [...themes].filter(([, tokenTheme]) => groups.has(tokenTheme.groupId)),
     );
   }
 
-  getTheme(id: ThemeId): Theme | undefined {
-    return this.getThemes().get(id);
+  getTokenTheme(id: TokenThemeId): TokenTheme | undefined {
+    return this.getTokenThemes().get(id);
   }
 
-  getGroups(): ReadonlyMap<ThemeGroupId, ThemeGroup> {
-    return this.tokens.getThemeGroups();
+  getGroups(): ReadonlyMap<TokenThemeGroupId, TokenThemeGroup> {
+    return this.tokens.getTokenThemeGroups();
   }
 
-  getGroup(id: ThemeGroupId): ThemeGroup | undefined {
+  getGroup(id: TokenThemeGroupId): TokenThemeGroup | undefined {
     return this.getGroups().get(id);
   }
 
-  getActiveThemes(): ReadonlyMap<ThemeGroupId, ThemeId> {
+  getActiveTokenThemes(): ReadonlyMap<TokenThemeGroupId, TokenThemeId> {
     // A plain Map, unlike the two above: this one is a handful of entries and
     // every caller compares it against one.
-    return new Map(this.tokens.getActiveThemes());
+    return new Map(this.tokens.getActiveTokenThemes());
   }
 
   getEffectiveSetStatuses(): ReadonlyMap<string, TokenSetStatus> {
@@ -125,10 +125,10 @@ export class ThemeStore {
     );
   }
 
-  createGroup(group: Omit<ThemeGroup, 'themeIds'>): ThemeGroupCreateResult {
+  createGroup(group: Omit<TokenThemeGroup, 'themeIds'>): TokenThemeGroupCreateResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    if (this.tokens.getThemeGroup(group.id)) {
+    if (this.tokens.getTokenThemeGroup(group.id)) {
       return failure('DuplicateThemeGroup', [group.id]);
     }
     const validName = validateName(group.name);
@@ -139,7 +139,7 @@ export class ThemeStore {
     if (conflictingIds.length > 0) {
       return failure('ThemeGroupNameConflict', conflictingIds);
     }
-    const created = this.tokens.addThemeGroup({
+    const created = this.tokens.addTokenThemeGroup({
       id: group.id,
       name: group.name,
       themeIds: [],
@@ -149,10 +149,10 @@ export class ThemeStore {
       : mapLegacyFailure(created);
   }
 
-  renameGroup(groupId: ThemeGroupId, name: string): ThemeMutationResult {
+  renameGroup(groupId: TokenThemeGroupId, name: string): TokenThemeMutationResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    const group = this.tokens.getThemeGroup(groupId);
+    const group = this.tokens.getTokenThemeGroup(groupId);
     if (!group) return failure('MissingThemeGroup', [groupId]);
     const validName = validateName(name);
     if (!validName.ok) return invalidName(validName.reason);
@@ -163,49 +163,49 @@ export class ThemeStore {
       return failure('ThemeGroupNameConflict', conflictingIds);
     }
     // Membership is by ID, so renaming a Group rewrites nothing else. It used
-    // to have to rewrite every member Theme's copy of the Group's NAME, and a
-    // Theme that missed the sweep silently left its Group.
-    const updated = this.tokens.updateThemeGroup(groupId, { name });
+    // to have to rewrite every member Token Theme's copy of the Group's NAME, and a
+    // Token Theme that missed the sweep silently left its Group.
+    const updated = this.tokens.updateTokenThemeGroup(groupId, { name });
     return updated.ok ? success() : mapLegacyFailure(updated);
   }
 
-  createTheme(theme: Theme): ThemeCreateResult {
+  createTokenTheme(tokenTheme: TokenTheme): TokenThemeCreateResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    if (this.tokens.getTheme(theme.id)) {
-      return failure('DuplicateTheme', [theme.id]);
+    if (this.tokens.getTokenTheme(tokenTheme.id)) {
+      return failure('DuplicateTheme', [tokenTheme.id]);
     }
-    const group = this.tokens.getThemeGroup(theme.groupId);
-    if (!group) return failure('MissingThemeGroup', [theme.groupId]);
-    const preflight = this.preflightTheme(theme, undefined);
+    const group = this.tokens.getTokenThemeGroup(tokenTheme.groupId);
+    if (!group) return failure('MissingThemeGroup', [tokenTheme.groupId]);
+    const preflight = this.preflightTokenTheme(tokenTheme, undefined);
     if (preflight) return preflight;
-    const created = this.tokens.addTheme({
-      id: theme.id,
-      name: theme.name,
-      groupId: theme.groupId,
-      sets: theme.sets.map(({ setId, status }) => ({ setId, status })),
+    const created = this.tokens.addTokenTheme({
+      id: tokenTheme.id,
+      name: tokenTheme.name,
+      groupId: tokenTheme.groupId,
+      sets: tokenTheme.sets.map(({ setId, status }) => ({ setId, status })),
     });
     if (!created.ok) return mapLegacyFailure(created);
-    const updated = this.tokens.updateThemeGroup(theme.groupId, {
-      themeIds: [...group.themeIds, theme.id],
+    const updated = this.tokens.updateTokenThemeGroup(tokenTheme.groupId, {
+      themeIds: [...group.themeIds, tokenTheme.id],
     });
     return updated.ok
-      ? deepFreeze({ ok: true, themeId: theme.id })
+      ? deepFreeze({ ok: true, themeId: tokenTheme.id })
       : mapLegacyFailure(updated);
   }
 
-  editTheme(
-    themeId: ThemeId,
-    partial: Partial<Pick<Theme, 'name' | 'sets'>>,
-  ): ThemeMutationResult {
+  editTokenTheme(
+    themeId: TokenThemeId,
+    partial: Partial<Pick<TokenTheme, 'name' | 'sets'>>,
+  ): TokenThemeMutationResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    const current = this.getTheme(themeId);
+    const current = this.getTokenTheme(themeId);
     if (!current) return failure('MissingTheme', [themeId]);
     const next = { ...current, ...partial };
-    const preflight = this.preflightTheme(next, themeId);
+    const preflight = this.preflightTokenTheme(next, themeId);
     if (preflight) return preflight;
-    const updated = this.tokens.updateTheme(themeId, {
+    const updated = this.tokens.updateTokenTheme(themeId, {
       ...(partial.name === undefined ? {} : { name: partial.name }),
       ...(partial.sets === undefined
         ? {}
@@ -214,91 +214,91 @@ export class ThemeStore {
     return updated.ok ? success() : mapLegacyFailure(updated);
   }
 
-  selectTheme(groupId: ThemeGroupId, themeId: ThemeId): ThemeMutationResult {
+  selectTokenTheme(groupId: TokenThemeGroupId, themeId: TokenThemeId): TokenThemeMutationResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    const group = this.tokens.getThemeGroup(groupId);
+    const group = this.tokens.getTokenThemeGroup(groupId);
     if (!group) return failure('MissingThemeGroup', [groupId]);
-    if (!this.tokens.getTheme(themeId)) {
+    if (!this.tokens.getTokenTheme(themeId)) {
       return failure('MissingTheme', [themeId]);
     }
     if (!group.themeIds.includes(themeId)) {
       return failure('ThemeGroupMismatch', [groupId, themeId]);
     }
-    this.tokens.setActiveTheme(groupId, themeId);
+    this.tokens.setActiveTokenTheme(groupId, themeId);
     return success();
   }
 
-  unselectTheme(groupId: ThemeGroupId): ThemeMutationResult {
+  unselectTokenTheme(groupId: TokenThemeGroupId): TokenThemeMutationResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    if (!this.tokens.getThemeGroup(groupId)) {
+    if (!this.tokens.getTokenThemeGroup(groupId)) {
       return failure('MissingThemeGroup', [groupId]);
     }
-    this.tokens.clearActiveTheme(groupId);
+    this.tokens.clearActiveTokenTheme(groupId);
     return success();
   }
 
-  deleteTheme(themeId: ThemeId): ThemeDeleteResult {
+  deleteTokenTheme(themeId: TokenThemeId): TokenThemeDeleteResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    const theme = this.tokens.getTheme(themeId);
-    if (!theme) {
+    const tokenTheme = this.tokens.getTokenTheme(themeId);
+    if (!tokenTheme) {
       return failure('MissingTheme', [themeId]);
     }
-    for (const [groupId, activeThemeId] of this.tokens.getActiveThemes()) {
-      if (activeThemeId === themeId) this.tokens.clearActiveTheme(groupId);
+    for (const [groupId, activeTokenThemeId] of this.tokens.getActiveTokenThemes()) {
+      if (activeTokenThemeId === themeId) this.tokens.clearActiveTokenTheme(groupId);
     }
-    for (const group of this.tokens.getThemeGroups().values()) {
+    for (const group of this.tokens.getTokenThemeGroups().values()) {
       if (!group.themeIds.includes(themeId)) continue;
-      this.tokens.updateThemeGroup(group.id, {
+      this.tokens.updateTokenThemeGroup(group.id, {
         themeIds: group.themeIds.filter((id) => id !== themeId),
       });
     }
-    this.tokens.removeTheme(themeId);
+    this.tokens.removeTokenTheme(themeId);
 
-    // A Theme Group IS the set of alternatives a designer picks between. With
-    // its last Theme gone there is nothing left to pick, and an empty Group is
+    // A Token Theme Group IS the set of alternatives a designer picks between. With
+    // its last Token Theme gone there is nothing left to pick, and an empty Group is
     // not a neutral leftover: it still occupies the switcher and still owns an
-    // active slot that can never be filled. So it goes with the Theme.
+    // active slot that can never be filled. So it goes with the Token Theme.
     //
     // Only on REMOVAL. A Group created and not yet populated is a Group being
     // authored, and nothing here has removed anything from it.
-    const group = this.tokens.getThemeGroup(theme.groupId);
+    const group = this.tokens.getTokenThemeGroup(tokenTheme.groupId);
     if (group && group.themeIds.length === 0) {
-      this.tokens.removeThemeGroup(group.id);
+      this.tokens.removeTokenThemeGroup(group.id);
       return { ok: true, removedGroupId: group.id };
     }
     return { ok: true, removedGroupId: null };
   }
 
-  deleteGroup(groupId: ThemeGroupId): ThemeMutationResult {
+  deleteGroup(groupId: TokenThemeGroupId): TokenThemeMutationResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
-    const group = this.tokens.getThemeGroup(groupId);
+    const group = this.tokens.getTokenThemeGroup(groupId);
     if (!group) return failure('MissingThemeGroup', [groupId]);
-    for (const themeId of group.themeIds) this.tokens.removeTheme(themeId);
-    this.tokens.removeThemeGroup(groupId);
+    for (const themeId of group.themeIds) this.tokens.removeTokenTheme(themeId);
+    this.tokens.removeTokenThemeGroup(groupId);
     return success();
   }
 
-  private preflightTheme(theme: Theme, exceptId: ThemeId | undefined): ThemeStoreFailure | null {
-    const validName = validateName(theme.name);
+  private preflightTokenTheme(tokenTheme: TokenTheme, exceptId: TokenThemeId | undefined): TokenThemeStoreFailure | null {
+    const validName = validateName(tokenTheme.name);
     if (!validName.ok) return invalidName(validName.reason);
-    if (!this.tokens.getThemeGroup(theme.groupId)) {
-      return failure('MissingThemeGroup', [theme.groupId]);
+    if (!this.tokens.getTokenThemeGroup(tokenTheme.groupId)) {
+      return failure('MissingThemeGroup', [tokenTheme.groupId]);
     }
-    const conflicts = [...this.getThemes().values()]
+    const conflicts = [...this.getTokenThemes().values()]
       .filter(
         (candidate) =>
           candidate.id !== exceptId &&
-          candidate.groupId === theme.groupId &&
-          candidate.name === theme.name,
+          candidate.groupId === tokenTheme.groupId &&
+          candidate.name === tokenTheme.name,
       )
       .map(({ id }) => id);
     if (conflicts.length > 0) return failure('ThemeNameConflict', conflicts);
     const seen = new Set<string>();
-    for (const configured of theme.sets) {
+    for (const configured of tokenTheme.sets) {
       if (seen.has(configured.setId)) {
         return failure('DuplicateSetConfig', [configured.setId]);
       }
@@ -310,12 +310,12 @@ export class ThemeStore {
     return null;
   }
 
-  private integrityFailure(): ThemeStoreFailure | null {
-    const modes = this.tokens.getThemes();
-    const groups = this.tokens.getThemeGroups();
-    const owners = new Map<ThemeId, ThemeGroupId>();
+  private integrityFailure(): TokenThemeStoreFailure | null {
+    const modes = this.tokens.getTokenThemes();
+    const groups = this.tokens.getTokenThemeGroups();
+    const owners = new Map<TokenThemeId, TokenThemeGroupId>();
     for (const group of groups.values()) {
-      const inGroup = new Set<ThemeId>();
+      const inGroup = new Set<TokenThemeId>();
       for (const themeId of group.themeIds) {
         if (inGroup.has(themeId)) {
           return failure('DuplicateThemeMembership', [themeId, group.id, group.id]);
@@ -331,17 +331,17 @@ export class ThemeStore {
         owners.set(themeId, group.id);
       }
     }
-    for (const [themeId, theme] of modes) {
+    for (const [themeId, tokenTheme] of modes) {
       const owner = owners.get(themeId);
       if (owner === undefined) return failure('OrphanTheme', [themeId]);
-      // The Theme's own `groupId` is the membership fact; the Group's ordered
+      // The Token Theme's own `groupId` is the membership fact; the Group's ordered
       // list must agree with it. Two sides that can disagree is what deriving
       // membership from the list alone quietly permitted.
-      if (owner !== theme.groupId) {
-        return failure('DuplicateThemeMembership', [themeId, theme.groupId, owner]);
+      if (owner !== tokenTheme.groupId) {
+        return failure('DuplicateThemeMembership', [themeId, tokenTheme.groupId, owner]);
       }
     }
-    for (const [groupId, themeId] of this.tokens.getActiveThemes()) {
+    for (const [groupId, themeId] of this.tokens.getActiveTokenThemes()) {
       if (!groups.has(groupId) || owners.get(themeId) !== groupId) {
         return failure('InvalidActiveTheme', [groupId, themeId]);
       }
@@ -350,21 +350,21 @@ export class ThemeStore {
   }
 }
 
-function success(): ThemeMutationResult {
+function success(): TokenThemeMutationResult {
   return deepFreeze({ ok: true });
 }
 
-function failure(reason: ThemeStoreFailureReason, ids?: readonly string[]): ThemeStoreFailure {
+function failure(reason: TokenThemeStoreFailureReason, ids?: readonly string[]): TokenThemeStoreFailure {
   return deepFreeze({ ok: false, reason, ...(ids ? { ids: [...ids] } : {}) });
 }
 
-function invalidName(validationError: string): ThemeStoreFailure {
+function invalidName(validationError: string): TokenThemeStoreFailure {
   return deepFreeze({ ok: false, reason: 'InvalidName', validationError });
 }
 
 function mapLegacyFailure(
   result: { readonly ok: false; readonly reason: string; readonly conflictingIds?: readonly string[]; readonly validationError?: string },
-): ThemeStoreFailure {
+): TokenThemeStoreFailure {
   switch (result.reason) {
     case 'ThemeGroupNameConflict':
       return failure('ThemeGroupNameConflict', result.conflictingIds);

@@ -1,33 +1,33 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, Plus, Trash2 } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
-import type { Theme, ThemeGroup } from '@repo/engine/tokens';
+import type { TokenTheme, TokenThemeGroup } from '@repo/engine/tokens';
 import { InlineRenameInput } from '../../shared/components/InlineRenameInput';
 
-interface ThemeGroupSectionProps {
-  group: ThemeGroup;
-  themes: ReadonlyMap<string, Theme>;
+interface TokenThemeGroupSectionProps {
+  group: TokenThemeGroup;
+  themes: ReadonlyMap<string, TokenTheme>;
   collapsed: boolean;
   onToggle: () => void;
-  onAddTheme: () => void;
-  onEditTheme: (themeId: string) => void;
-  onDeleteTheme: (themeId: string) => void;
+  onAddTokenTheme: () => void;
+  onEditTokenTheme: (themeId: string) => void;
+  onDeleteTokenTheme: (themeId: string) => void;
   /** Commit a new Group name. Already trimmed; an unchanged name is ignored. */
   onRenameGroup: (name: string) => void;
   onDeleteGroup: () => void;
 }
 
-export function ThemeGroupSection({
+export function TokenThemeGroupSection({
   group,
   themes,
   collapsed,
   onToggle,
-  onAddTheme,
-  onEditTheme,
-  onDeleteTheme,
+  onAddTokenTheme,
+  onEditTokenTheme,
+  onDeleteTokenTheme,
   onRenameGroup,
   onDeleteGroup,
-}: ThemeGroupSectionProps) {
+}: TokenThemeGroupSectionProps) {
   const [renaming, setRenaming] = useState(false);
 
   if (renaming) {
@@ -75,7 +75,7 @@ export function ThemeGroupSection({
         <button
           type="button"
           className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
-          onClick={onAddTheme}
+          onClick={onAddTokenTheme}
           title="Add Theme to this Theme Group"
         >
           <Plus size={12} />
@@ -83,26 +83,26 @@ export function ThemeGroupSection({
       </div>
       {!collapsed &&
         group.themeIds.map((themeId) => {
-          const theme = themes.get(themeId);
-          if (!theme) return null;
+          const tokenTheme = themes.get(themeId);
+          if (!tokenTheme) return null;
           return (
             <div
               key={themeId}
               className="flex items-center justify-between h-7 pl-5 pr-1 rounded hover:bg-[var(--surface-hover)] group"
             >
-              <span className="text-label text-[var(--foreground)]">{theme.name}</span>
+              <span className="text-label text-[var(--foreground)]">{tokenTheme.name}</span>
               <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                 <button
                   type="button"
                   className="px-2 h-5 rounded text-caption text-[var(--foreground-muted)] hover:bg-[var(--panel-input-bg)] transition-colors"
-                  onClick={() => onEditTheme(themeId)}
+                  onClick={() => onEditTokenTheme(themeId)}
                 >
                   Edit
                 </button>
                 <button
                   type="button"
                   className="p-0.5 rounded text-[var(--foreground-muted)] hover:text-red-400 transition-colors"
-                  onClick={() => onDeleteTheme(themeId)}
+                  onClick={() => onDeleteTokenTheme(themeId)}
                 >
                   <Trash2 size={12} />
                 </button>

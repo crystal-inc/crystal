@@ -9,20 +9,20 @@ const ORIGIN = Symbol('test');
 function freshStore() {
   const ydoc = new Y.Doc();
   const ySets = ydoc.getMap<Y.Map<unknown>>('tokenSets');
-  const yThemes = ydoc.getMap<Y.Map<unknown>>('themes');
-  const yThemeGroups = ydoc.getMap<Y.Map<unknown>>('themeGroups');
-  const yActiveThemes = ydoc.getMap<string>('activeThemes');
+  const yTokenThemes = ydoc.getMap<Y.Map<unknown>>('themes');
+  const yTokenThemeGroups = ydoc.getMap<Y.Map<unknown>>('themeGroups');
+  const yActiveTokenThemes = ydoc.getMap<string>('activeThemes');
   const ySetStatuses = ydoc.getMap<string>('tokenSetStatuses');
   const store = new TokenStore(
     ydoc,
     ySets,
-    yThemes,
-    yThemeGroups,
-    yActiveThemes,
+    yTokenThemes,
+    yTokenThemeGroups,
+    yActiveTokenThemes,
     ySetStatuses,
     ORIGIN,
   );
-  return { ydoc, store, yActiveThemes, ySetStatuses };
+  return { ydoc, store, yActiveTokenThemes, ySetStatuses };
 }
 
 function putToken(
@@ -165,43 +165,43 @@ describe('TokenStore', () => {
   describe('modes + collections', () => {
     it('addTheme + getTheme', () => {
       const { store } = freshStore();
-      store.addTheme({
+      store.addTokenTheme({
         id: 'm1',
         name: 'Dark',
         groupId: 'Color',
         sets: [],
       });
-      expect(store.getTheme('m1')?.name).toBe('Dark');
+      expect(store.getTokenTheme('m1')?.name).toBe('Dark');
     });
 
     it('addThemeGroup + getThemeGroup', () => {
       const { store } = freshStore();
-      store.addThemeGroup({ id: 'c1', name: 'Color', themeIds: ['m1'] });
-      expect(store.getThemeGroup('c1')?.themeIds).toEqual(['m1']);
+      store.addTokenThemeGroup({ id: 'c1', name: 'Color', themeIds: ['m1'] });
+      expect(store.getTokenThemeGroup('c1')?.themeIds).toEqual(['m1']);
     });
 
     it('removeThemeGroup also clears its active mode entry', () => {
-      const { store, yActiveThemes } = freshStore();
-      store.addThemeGroup({ id: 'c1', name: 'Color', themeIds: ['m1'] });
-      store.addTheme({
+      const { store, yActiveTokenThemes } = freshStore();
+      store.addTokenThemeGroup({ id: 'c1', name: 'Color', themeIds: ['m1'] });
+      store.addTokenTheme({
         id: 'm1',
         name: 'Dark',
         groupId: 'Color',
         sets: [],
       });
-      store.setActiveTheme('c1', 'm1');
-      expect(yActiveThemes.get('c1')).toBe('m1');
-      store.removeThemeGroup('c1');
-      expect(yActiveThemes.get('c1')).toBeUndefined();
+      store.setActiveTokenTheme('c1', 'm1');
+      expect(yActiveTokenThemes.get('c1')).toBe('m1');
+      store.removeTokenThemeGroup('c1');
+      expect(yActiveTokenThemes.get('c1')).toBeUndefined();
     });
   });
 
   describe('active modes + derived statuses', () => {
     it('setActiveTheme writes to Y.Doc and derives statuses without replacing manual fallback', () => {
-      const { store, yActiveThemes, ySetStatuses } = freshStore();
+      const { store, yActiveTokenThemes, ySetStatuses } = freshStore();
       store.addSet({ id: 'base', name: 'Base', tokens: {} });
       store.addSet({ id: 'dark', name: 'Dark', tokens: {} });
-      store.addTheme({
+      store.addTokenTheme({
         id: 'light-mode',
         name: 'Light',
         groupId: 'Color',
@@ -210,75 +210,76 @@ describe('TokenStore', () => {
           { setId: 'dark', status: 'disabled' },
         ],
       });
-      store.addThemeGroup({
+      store.addTokenThemeGroup({
         id: 'col',
         name: 'Color',
         themeIds: ['light-mode'],
       });
-      store.setActiveTheme('col', 'light-mode');
-      expect(yActiveThemes.get('col')).toBe('light-mode');
+      store.setActiveTokenTheme('col', 'light-mode');
+      expect(yActiveTokenThemes.get('col')).toBe('light-mode');
       expect(store.getTokenSetStatus('base')).toBe('enabled');
       expect(store.getTokenSetStatus('dark')).toBe('disabled');
       expect(ySetStatuses.size).toBe(0);
     });
 
     it('clearAllActiveThemes restores manual statuses', () => {
-      const { store, yActiveThemes } = freshStore();
+      const { store, yActiveTokenThemes } = freshStore();
       store.addSet({ id: 'base', name: 'Base', tokens: {} });
-      store.addTheme({
+      store.addTokenTheme({
         id: 'm',
         name: 'M',
         groupId: 'Color',
         sets: [{ setId: 'base', status: 'enabled' }],
       });
-      store.addThemeGroup({ id: 'c', name: 'Color', themeIds: ['m'] });
-      store.setActiveTheme('c', 'm');
-      store.clearAllActiveThemes();
-      expect(yActiveThemes.size).toBe(0);
+      store.addTokenThemeGroup({ id: 'c', name: 'Color', themeIds: ['m'] });
+      store.setActiveTokenTheme('c', 'm');
+      store.clearAllActiveTokenThemes();
+      expect(yActiveTokenThemes.size).toBe(0);
       // The implicit manual status for a Set with no row is enabled.
       expect(store.getTokenSetStatus('base')).toBe('enabled');
     });
 
     it('setTokenSetStatus (manual override) clears active modes', () => {
-      const { store, yActiveThemes } = freshStore();
+      const { store, yActiveTokenThemes } = freshStore();
       store.addSet({ id: 's', name: 'S', tokens: {} });
-      store.addTheme({
+      store.addTokenTheme({
         id: 'm',
         name: 'M',
         groupId: 'G',
         sets: [{ setId: 's', status: 'enabled' }],
       });
-      store.addThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
-      store.setActiveTheme('c', 'm');
-      expect(yActiveThemes.size).toBe(1);
+      store.addTokenThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
+      store.setActiveTokenTheme('c', 'm');
+      expect(yActiveTokenThemes.size).toBe(1);
       store.setTokenSetStatus('s', 'reference-only');
-      expect(yActiveThemes.size).toBe(0);
+      expect(yActiveTokenThemes.size).toBe(0);
       expect(store.getTokenSetStatus('s')).toBe('reference-only');
     });
 
     /**
      * Seeding a NEW Set's status is not the same act as overriding an existing
-     * one, and only the second means "stop deriving statuses from a Theme". A
-     * Set being created has no status to override and is in no mode, so its
-     * fallback can be established without disturbing the active selection —
-     * which is what lets a Set be duplicated without wiping the user's Themes.
+     * one, and only the second means "stop deriving statuses from a Token
+     * Theme". A Set being created has no status to override and is in no mode,
+     * so its fallback can be established without disturbing the active
+     * selection — which is what lets a Set be duplicated without wiping the
+     * user's Token Themes.
      */
     it('addSet seeds a status WITHOUT clearing active modes', () => {
-      const { store, yActiveThemes, ySetStatuses } = freshStore();
+      const { store, yActiveTokenThemes, ySetStatuses } = freshStore();
       store.addSet({ id: 's', name: 'S', tokens: {} });
-      store.addTheme({
+      store.addTokenTheme({
         id: 'm',
         name: 'M',
         groupId: 'G',
         sets: [{ setId: 's', status: 'enabled' }],
       });
-      store.addThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
-      store.setActiveTheme('c', 'm');
-      expect(yActiveThemes.size).toBe(1);
+      store.addTokenThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
+      store.setActiveTokenTheme('c', 'm');
+      expect(yActiveTokenThemes.size).toBe(1);
 
       store.addSet({ id: 'copy', name: 'Copy', tokens: {} }, { status: 'reference-only' });
 
-      expect(yActiveThemes.size).toBe(1);
+      expect(yActiveTokenThemes.size).toBe(1);
       expect(ySetStatuses.get('copy')).toBeDefined();
       expect(store.getManualTokenSetStatus('copy')).toBe('reference-only');
       // The active mode still decides the EFFECTIVE status, and it never
@@ -299,19 +300,19 @@ describe('TokenStore', () => {
      * than stated: `addSet` returns before the status write when the Set is
      * already live. Without this, the option would be a second way to assert a
      * manual status — the one thing it must never become, because that write
-     * is what clears the active Themes.
+     * is what clears the active Token Themes.
      */
     it('addSet ignores a status option for a Set that already exists', () => {
-      const { store, yActiveThemes, ySetStatuses } = freshStore();
+      const { store, yActiveTokenThemes, ySetStatuses } = freshStore();
       store.addSet({ id: 's', name: 'S', tokens: {} });
-      store.addTheme({
+      store.addTokenTheme({
         id: 'm',
         name: 'M',
         groupId: 'G',
         sets: [{ setId: 's', status: 'enabled' }],
       });
-      store.addThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
-      store.setActiveTheme('c', 'm');
+      store.addTokenThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
+      store.setActiveTokenTheme('c', 'm');
 
       const result = store.addSet(
         { id: 's', name: 'Renamed', tokens: {} },
@@ -322,7 +323,7 @@ describe('TokenStore', () => {
       expect(ySetStatuses.get('s')).toBeUndefined();
       expect(store.getManualTokenSetStatus('s')).toBe('enabled');
       expect(store.getSet('s')?.name).toBe('S');
-      expect(yActiveThemes.size).toBe(1);
+      expect(yActiveTokenThemes.size).toBe(1);
     });
 
     it('getContextWithOverrides substitutes per-collection mode for status derivation', () => {
@@ -341,7 +342,7 @@ describe('TokenStore', () => {
         value: { type: 'color', source: '#000000' },
       });
       // Two modes: Light enables light-set, Dark enables dark-set.
-      store.addTheme({
+      store.addTokenTheme({
         id: 'light',
         name: 'Light',
         groupId: 'Color',
@@ -350,7 +351,7 @@ describe('TokenStore', () => {
           { setId: 'dark-set', status: 'disabled' },
         ],
       });
-      store.addTheme({
+      store.addTokenTheme({
         id: 'dark',
         name: 'Dark',
         groupId: 'Color',
@@ -359,12 +360,12 @@ describe('TokenStore', () => {
           { setId: 'light-set', status: 'disabled' },
         ],
       });
-      store.addThemeGroup({
+      store.addTokenThemeGroup({
         id: 'col',
         name: 'Color',
         themeIds: ['light', 'dark'],
       });
-      store.setActiveTheme('col', 'light');
+      store.setActiveTokenTheme('col', 'light');
 
       // Global: Light is active, light-set 'bg' resolves white.
       expect(store.resolve('bg')).toMatchObject({ kind: 'Resolved', value: { r: 1 } });
@@ -405,15 +406,15 @@ describe('TokenStore', () => {
       const { store } = freshStore();
       const cb = vi.fn();
       store.subscribe(cb);
-      store.addThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
-      store.addTheme({
+      store.addTokenThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
+      store.addTokenTheme({
         id: 'm',
         name: 'M',
         groupId: 'G',
         sets: [],
       });
       cb.mockClear();
-      store.setActiveTheme('c', 'm');
+      store.setActiveTokenTheme('c', 'm');
       expect(cb).toHaveBeenCalled();
     });
   });

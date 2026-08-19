@@ -1,9 +1,9 @@
 import type {
-  ThemeGroup,
+  TokenThemeGroup,
   TokenId,
   TokenLocation,
   MaterializedTokenSet,
-  Theme,
+  TokenTheme,
 } from './types';
 import { deepFreeze } from '@repo/shared';
 import type { TokenNameConflictState } from './conflicts';
@@ -47,16 +47,16 @@ export interface NameOwnershipDeltaStats {
   readonly conflictBucketsVisited: number;
 }
 
-export interface ThemeOwnershipChange {
+export interface TokenThemeOwnershipChange {
   readonly id: string;
-  readonly previous?: Theme;
-  readonly theme?: Theme;
+  readonly previous?: TokenTheme;
+  readonly tokenTheme?: TokenTheme;
 }
 
-export interface ThemeGroupOwnershipChange {
+export interface TokenThemeGroupOwnershipChange {
   readonly id: string;
-  readonly previous?: ThemeGroup;
-  readonly themeGroup?: ThemeGroup;
+  readonly previous?: TokenThemeGroup;
+  readonly tokenThemeGroup?: TokenThemeGroup;
 }
 
 interface MutableSetEntry {
@@ -72,19 +72,19 @@ export class NameOwnershipIndex {
   private readonly locations = new Map<TokenId, readonly TokenLocation[]>();
   private readonly paths = new Map<string, Map<string, readonly TokenId[]>>();
   private readonly setNames = new Map<string, readonly string[]>();
-  private readonly themeGroupNames = new Map<string, readonly string[]>();
-  private readonly themeNames = new Map<string, readonly string[]>();
+  private readonly tokenThemeGroupNames = new Map<string, readonly string[]>();
+  private readonly tokenThemeNames = new Map<string, readonly string[]>();
   private readonly setEntries = new Map<string, MutableSetEntry>();
-  private readonly themeEntries = new Map<
+  private readonly tokenThemeEntries = new Map<
     string,
     { readonly groupId: string; readonly name: string }
   >();
-  private readonly themeGroupEntries = new Map<string, { readonly name: string }>();
+  private readonly tokenThemeGroupEntries = new Map<string, { readonly name: string }>();
 
   private readonly tokenConflictRecords = new Map<string, TokenNameConflictState>();
   private readonly setConflictRecords = new Map<string, TokenNameConflictState>();
-  private readonly themeGroupConflictRecords = new Map<string, TokenNameConflictState>();
-  private readonly themeConflictRecords = new Map<string, TokenNameConflictState>();
+  private readonly tokenThemeGroupConflictRecords = new Map<string, TokenNameConflictState>();
+  private readonly tokenThemeConflictRecords = new Map<string, TokenNameConflictState>();
   private locationSnapshot: PersistentOrderedMap<TokenId, readonly TokenLocation[]> | null =
     null;
   private pathSnapshot: PersistentOrderedMap<
@@ -296,22 +296,22 @@ export class NameOwnershipIndex {
     };
   }
 
-  rebuildThemes(modes: ReadonlyMap<string, Theme>): void {
+  rebuildTokenThemes(modes: ReadonlyMap<string, TokenTheme>): void {
     const owners = new Map<string, string[]>();
     const contexts = new Map<string, { groupId: string; name: string }>();
-    this.themeEntries.clear();
-    this.themeConflictRecords.clear();
-    for (const theme of modes.values()) {
-      const key = framedPair(theme.groupId, theme.name);
-      append(owners, key, theme.id);
-      contexts.set(key, { groupId: theme.groupId, name: theme.name });
-      this.themeEntries.set(theme.id, { groupId: theme.groupId, name: theme.name });
+    this.tokenThemeEntries.clear();
+    this.tokenThemeConflictRecords.clear();
+    for (const tokenTheme of modes.values()) {
+      const key = framedPair(tokenTheme.groupId, tokenTheme.name);
+      append(owners, key, tokenTheme.id);
+      contexts.set(key, { groupId: tokenTheme.groupId, name: tokenTheme.name });
+      this.tokenThemeEntries.set(tokenTheme.id, { groupId: tokenTheme.groupId, name: tokenTheme.name });
     }
-    replaceOwners(this.themeNames, owners);
-    for (const [key, ids] of this.themeNames) {
+    replaceOwners(this.tokenThemeNames, owners);
+    for (const [key, ids] of this.tokenThemeNames) {
       if (ids.length < 2) continue;
       const context = contexts.get(key)!;
-      this.themeConflictRecords.set(
+      this.tokenThemeConflictRecords.set(
         key,
         deepFreeze({
           kind: 'ThemeNameConflict' as const,
@@ -324,55 +324,55 @@ export class NameOwnershipIndex {
     this.onRebuild?.('themes', { tokensVisited: 0 });
   }
 
-  rebuildThemeGroups(collections: ReadonlyMap<string, ThemeGroup>): void {
+  rebuildTokenThemeGroups(collections: ReadonlyMap<string, TokenThemeGroup>): void {
     const owners = new Map<string, string[]>();
-    this.themeGroupEntries.clear();
-    this.themeGroupConflictRecords.clear();
+    this.tokenThemeGroupEntries.clear();
+    this.tokenThemeGroupConflictRecords.clear();
     for (const group of collections.values()) {
       append(owners, group.name, group.id);
-      this.themeGroupEntries.set(group.id, { name: group.name });
+      this.tokenThemeGroupEntries.set(group.id, { name: group.name });
     }
-    replaceOwners(this.themeGroupNames, owners);
-    for (const name of this.themeGroupNames.keys()) this.refreshThemeGroupConflict(name);
+    replaceOwners(this.tokenThemeGroupNames, owners);
+    for (const name of this.tokenThemeGroupNames.keys()) this.refreshTokenThemeGroupConflict(name);
     this.conflictsDirty = true;
     this.onRebuild?.('themeGroups', { tokensVisited: 0 });
   }
 
-  applyThemeChanges(changes: readonly ThemeOwnershipChange[]): void {
+  applyTokenThemeChanges(changes: readonly TokenThemeOwnershipChange[]): void {
     for (const change of changes) {
-      const previous = change.previous ?? this.themeEntries.get(change.id);
+      const previous = change.previous ?? this.tokenThemeEntries.get(change.id);
       if (previous) {
         const key = framedPair(previous.groupId, previous.name);
-        removeOwner(this.themeNames, key, change.id);
-        this.refreshThemeConflict(previous.groupId, previous.name);
-        this.themeEntries.delete(change.id);
+        removeOwner(this.tokenThemeNames, key, change.id);
+        this.refreshTokenThemeConflict(previous.groupId, previous.name);
+        this.tokenThemeEntries.delete(change.id);
       }
-      if (change.theme) {
-        const key = framedPair(change.theme.groupId, change.theme.name);
-        addOwner(this.themeNames, key, change.id);
-        this.themeEntries.set(change.id, {
-          groupId: change.theme.groupId,
-          name: change.theme.name,
+      if (change.tokenTheme) {
+        const key = framedPair(change.tokenTheme.groupId, change.tokenTheme.name);
+        addOwner(this.tokenThemeNames, key, change.id);
+        this.tokenThemeEntries.set(change.id, {
+          groupId: change.tokenTheme.groupId,
+          name: change.tokenTheme.name,
         });
-        this.refreshThemeConflict(change.theme.groupId, change.theme.name);
+        this.refreshTokenThemeConflict(change.tokenTheme.groupId, change.tokenTheme.name);
       }
     }
     this.conflictsDirty = true;
     this.onRebuild?.('themes', { tokensVisited: 0 });
   }
 
-  applyThemeGroupChanges(changes: readonly ThemeGroupOwnershipChange[]): void {
+  applyTokenThemeGroupChanges(changes: readonly TokenThemeGroupOwnershipChange[]): void {
     for (const change of changes) {
-      const previous = change.previous ?? this.themeGroupEntries.get(change.id);
+      const previous = change.previous ?? this.tokenThemeGroupEntries.get(change.id);
       if (previous) {
-        removeOwner(this.themeGroupNames, previous.name, change.id);
-        this.refreshThemeGroupConflict(previous.name);
-        this.themeGroupEntries.delete(change.id);
+        removeOwner(this.tokenThemeGroupNames, previous.name, change.id);
+        this.refreshTokenThemeGroupConflict(previous.name);
+        this.tokenThemeGroupEntries.delete(change.id);
       }
-      if (change.themeGroup) {
-        addOwner(this.themeGroupNames, change.themeGroup.name, change.id);
-        this.themeGroupEntries.set(change.id, { name: change.themeGroup.name });
-        this.refreshThemeGroupConflict(change.themeGroup.name);
+      if (change.tokenThemeGroup) {
+        addOwner(this.tokenThemeGroupNames, change.tokenThemeGroup.name, change.id);
+        this.tokenThemeGroupEntries.set(change.id, { name: change.tokenThemeGroup.name });
+        this.refreshTokenThemeGroupConflict(change.tokenThemeGroup.name);
       }
     }
     this.conflictsDirty = true;
@@ -390,19 +390,19 @@ export class NameOwnershipIndex {
   getSetNameOwners(name: string): readonly string[] {
     return this.setNames.get(name) ?? EMPTY_ARRAY;
   }
-  getThemeGroupNameOwners(name: string): readonly string[] {
-    return this.themeGroupNames.get(name) ?? EMPTY_ARRAY;
+  getTokenThemeGroupNameOwners(name: string): readonly string[] {
+    return this.tokenThemeGroupNames.get(name) ?? EMPTY_ARRAY;
   }
-  getThemeNameOwners(groupId: string, name: string): readonly string[] {
-    return this.themeNames.get(framedPair(groupId, name)) ?? EMPTY_ARRAY;
+  getTokenThemeNameOwners(groupId: string, name: string): readonly string[] {
+    return this.tokenThemeNames.get(framedPair(groupId, name)) ?? EMPTY_ARRAY;
   }
   getConflicts(): readonly TokenNameConflictState[] {
     if (this.conflictsDirty) {
       this.conflicts = freezeConflicts([
         ...this.tokenConflictRecords.values(),
         ...this.setConflictRecords.values(),
-        ...this.themeGroupConflictRecords.values(),
-        ...this.themeConflictRecords.values(),
+        ...this.tokenThemeGroupConflictRecords.values(),
+        ...this.tokenThemeConflictRecords.values(),
       ]);
       this.conflictsDirty = false;
     }
@@ -488,13 +488,13 @@ export class NameOwnershipIndex {
     );
   }
 
-  private refreshThemeGroupConflict(name: string): void {
-    const conflictingIds = this.themeGroupNames.get(name) ?? EMPTY_ARRAY;
+  private refreshTokenThemeGroupConflict(name: string): void {
+    const conflictingIds = this.tokenThemeGroupNames.get(name) ?? EMPTY_ARRAY;
     if (conflictingIds.length < 2) {
-      this.themeGroupConflictRecords.delete(name);
+      this.tokenThemeGroupConflictRecords.delete(name);
       return;
     }
-    this.themeGroupConflictRecords.set(
+    this.tokenThemeGroupConflictRecords.set(
       name,
       deepFreeze({
         kind: 'ThemeGroupNameConflict' as const,
@@ -504,14 +504,14 @@ export class NameOwnershipIndex {
     );
   }
 
-  private refreshThemeConflict(groupId: string, name: string): void {
+  private refreshTokenThemeConflict(groupId: string, name: string): void {
     const key = framedPair(groupId, name);
-    const conflictingIds = this.themeNames.get(key) ?? EMPTY_ARRAY;
+    const conflictingIds = this.tokenThemeNames.get(key) ?? EMPTY_ARRAY;
     if (conflictingIds.length < 2) {
-      this.themeConflictRecords.delete(key);
+      this.tokenThemeConflictRecords.delete(key);
       return;
     }
-    this.themeConflictRecords.set(
+    this.tokenThemeConflictRecords.set(
       key,
       deepFreeze({
         kind: 'ThemeNameConflict' as const,
@@ -584,11 +584,12 @@ function compareConflicts(
       // Scope id first, then the human-visible name — the same shape as
       // `TokenNameConflict` above, which orders by `setId` then `path`.
       //
-      // A Theme names its Group by ID, so ordering by the Group's NAME would
-      // mean denormalizing that name onto the conflict record. These records
-      // are rebuilt from THEME changes; renaming a Group does not rebuild
-      // them, so the copy would go stale and the list would sort by a name no
-      // longer on screen. Sorting by the stable id keeps the order defined.
+      // A Token Theme names its Group by ID, so ordering by the Group's NAME
+      // would mean denormalizing that name onto the conflict record. These
+      // records are rebuilt from THEME changes; renaming a Group does not
+      // rebuild them, so the copy would go stale and the list would sort by a
+      // name no longer on screen. Sorting by the stable id keeps the order
+      // defined.
       return (
         compareCodeUnits(left.groupId, narrowed.groupId) || compareCodeUnits(left.name, narrowed.name)
       );

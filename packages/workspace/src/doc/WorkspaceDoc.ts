@@ -24,7 +24,7 @@ import {
   type WorkspacePersistenceProvider,
 } from '../persistence/types';
 import { Undo, type HistoryReceipt } from '../undo/Undo';
-import { ThemeStore, TokenStore } from '@repo/engine/tokens';
+import { TokenThemeStore, TokenStore } from '@repo/engine/tokens';
 import {
   EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
   WorkspacePage,
@@ -147,7 +147,7 @@ export class WorkspaceDoc {
     return this.componentRegistry;
   }
   private _tokenStore: TokenStore | null = null;
-  private _themeStore: ThemeStore | null = null;
+  private _tokenThemeStore: TokenThemeStore | null = null;
   private _pluginData: PluginDataStore | null = null;
   /** Canonical runtime store is unavailable until hydration + schema gating finish. */
   get tokenStore(): TokenStore {
@@ -158,13 +158,13 @@ export class WorkspaceDoc {
     }
     return this._tokenStore;
   }
-  get themeStore(): ThemeStore {
-    if (!this._themeStore) {
+  get tokenThemeStore(): TokenThemeStore {
+    if (!this._tokenThemeStore) {
       throw new Error(
-        'WorkspaceDoc themeStore is unavailable before schema initialization',
+        'WorkspaceDoc tokenThemeStore is unavailable before schema initialization',
       );
     }
-    return this._themeStore;
+    return this._tokenThemeStore;
   }
   get pluginData(): PluginDataStore {
     if (!this._pluginData)
@@ -267,13 +267,13 @@ export class WorkspaceDoc {
   private get ySets(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().sets;
   }
-  private get yThemes(): Y.Map<Y.Map<unknown>> {
+  private get yTokenThemes(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().modes;
   }
-  private get yThemeGroups(): Y.Map<Y.Map<unknown>> {
+  private get yTokenThemeGroups(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().collections;
   }
-  private get yActiveThemes(): Y.Map<string> {
+  private get yActiveTokenThemes(): Y.Map<string> {
     return this.requireRoots().activeModes;
   }
   private get ySetStatuses(): Y.Map<string> {
@@ -1028,7 +1028,7 @@ export class WorkspaceDoc {
     this._undo = null;
     await attempt(() => this._tokenStore?.destroy());
     this._tokenStore = null;
-    this._themeStore = null;
+    this._tokenThemeStore = null;
     this._pluginData = null;
     await attempt(() => this.persistence?.destroy());
     this.persistence = undefined;
@@ -1144,9 +1144,9 @@ export class WorkspaceDoc {
     const scope: Y.AbstractType<any>[] = [
       ...this._pages.yNodesList(),
       this.ySets,
-      this.yThemes,
-      this.yThemeGroups,
-      this.yActiveThemes,
+      this.yTokenThemes,
+      this.yTokenThemeGroups,
+      this.yActiveTokenThemes,
       this.ySetStatuses,
       this.yMeta,
       this.yEditingSessions,
@@ -1161,13 +1161,13 @@ export class WorkspaceDoc {
     this._tokenStore = new TokenStore(
       this.ydoc,
       this.ySets,
-      this.yThemes,
-      this.yThemeGroups,
-      this.yActiveThemes,
+      this.yTokenThemes,
+      this.yTokenThemeGroups,
+      this.yActiveTokenThemes,
       this.ySetStatuses,
       this,
     );
-    this._themeStore = new ThemeStore(this._tokenStore);
+    this._tokenThemeStore = new TokenThemeStore(this._tokenStore);
     this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
       reconcileAllPropertySourceDiagnostics(this);
     });

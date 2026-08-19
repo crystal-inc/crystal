@@ -26,17 +26,17 @@ describe('setPropertySource', () => {
         id: tokenId, setId: 'tokens', path: 'card.size', name: 'card.size',
         type: 'sizing', value: { type: 'sizing', source: '32px' },
       });
-      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-      doc.themeStore.createGroup({ id: 'density', name: 'Density' });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.tokenThemeStore.createGroup({ id: 'density', name: 'Density' });
+      doc.tokenThemeStore.createTokenTheme({
         id: 'light', name: 'Light', groupId: 'scheme',
         sets: [{ setId: 'tokens', status: 'disabled' }],
       });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createTokenTheme({
         id: 'compact', name: 'Compact', groupId: 'density',
         sets: [{ setId: 'tokens', status: 'enabled' }],
       });
-      doc.themeStore.selectTheme('scheme', 'light');
+      doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
       const runner = new WorkspaceActionRunner(doc);
 
       const result = await runner.run('Reject corrupt override', (mutation) =>
@@ -93,8 +93,8 @@ describe('setPropertySource', () => {
         type: 'sizing',
         value: { type: 'sizing', source: '20px' },
       });
-      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.tokenThemeStore.createTokenTheme({
         id: 'light',
         name: 'Light',
         groupId: 'scheme',
@@ -103,7 +103,7 @@ describe('setPropertySource', () => {
           { setId: 'dark-set', status: 'disabled' },
         ],
       });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createTokenTheme({
         id: 'dark',
         name: 'Dark',
         groupId: 'scheme',
@@ -112,7 +112,7 @@ describe('setPropertySource', () => {
           { setId: 'dark-set', status: 'enabled' },
         ],
       });
-      doc.themeStore.selectTheme('scheme', 'light');
+      doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
       await doc.atomic('Add themed card', () => {
         graph.addNode(frame);
         graph.addNode(card, frame.id);

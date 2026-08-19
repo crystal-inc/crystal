@@ -21,7 +21,7 @@ import type {
 } from '@repo/engine/nodes';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import type { CollectionItem, CollectionKey } from '@repo/engine/scene';
-import type { Token, TokenId, TokenSet, Theme, ThemeGroup } from '@repo/engine/tokens';
+import type { Token, TokenId, TokenSet, TokenTheme, TokenThemeGroup } from '@repo/engine/tokens';
 
 /**
  * Standard envelope returned from every operation invocation. Pairs the
@@ -341,15 +341,15 @@ export interface RenameTokenInput {
   newPath: string;
 }
 
-export interface CreateThemeGroupInput {
-  themeGroup: ThemeGroup;
+export interface CreateTokenThemeGroupInput {
+  themeGroup: TokenThemeGroup;
 }
 
-export interface AddThemeInput {
-  theme: Theme;
+export interface AddTokenThemeInput {
+  theme: TokenTheme;
 }
 
-export interface SetActiveThemeInput {
+export interface SetActiveTokenThemeInput {
   themeGroupId: string;
   themeId: string;
 }
@@ -402,6 +402,6 @@ export type Operation =
   | { kind: 'setToken'; input: SetTokenInput }
   | { kind: 'removeToken'; input: RemoveTokenInput }
   | { kind: 'renameToken'; input: RenameTokenInput }
-  | { kind: 'createThemeGroup'; input: CreateThemeGroupInput }
-  | { kind: 'addTheme'; input: AddThemeInput }
-  | { kind: 'setActiveTheme'; input: SetActiveThemeInput };
+  | { kind: 'createThemeGroup'; input: CreateTokenThemeGroupInput }
+  | { kind: 'addTheme'; input: AddTokenThemeInput }
+  | { kind: 'setActiveTheme'; input: SetActiveTokenThemeInput };

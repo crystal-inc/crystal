@@ -1,9 +1,9 @@
 /**
  * Token-record WRITE path — the write-mirror of `tokens/shadow.ts`'s read
  * path. Pure functions that serialize a prepared record / entity into its
- * backing Y.Map (the mirror of `rebuildToken` / `rebuildThemeShadow` /
- * `rebuildThemeGroupShadow`), plus the two per-map reconcilers that diff a POJO
- * map into a Y.Map.
+ * backing Y.Map (the mirror of `rebuildToken` / `rebuildTokenThemeShadow` /
+ * `rebuildTokenThemeGroupShadow`), plus the two per-map reconcilers that diff
+ * a POJO map into a Y.Map.
  *
  * Everything here takes the target Y types + data as arguments and holds no
  * store state.
@@ -12,12 +12,12 @@
 import * as Y from 'yjs';
 import { deepClone } from '../utils/clone';
 import { shallowEqual } from '../utils/equality';
-import type { ThemeSetConfig, TokenSetStatus, ThemeGroup, Theme } from './types';
+import type { TokenThemeSetConfig, TokenSetStatus, TokenThemeGroup, TokenTheme } from './types';
 import type { PreparedPersistedTokenRecord } from './persistedToken';
 import {
-  THEME_GROUP_THEME_IDS,
-  THEME_GROUP_ID,
-  THEME_SET_STATUSES,
+  TOKEN_THEME_GROUP_THEME_IDS,
+  TOKEN_THEME_GROUP_ID,
+  TOKEN_THEME_SET_STATUSES,
   SYS_ID,
   SYS_NAME,
   SYS_VERSION,
@@ -54,27 +54,27 @@ export function patchTokenFields(yMap: Y.Map<unknown>, v: PreparedPersistedToken
 }
 
 export function encodeTokenSetStatuses(
-  statuses: readonly ThemeSetConfig[],
+  statuses: readonly TokenThemeSetConfig[],
 ): Array<{ readonly tokenSetId: string; readonly status: TokenSetStatus }> {
   return statuses.map(({ setId, status }) => ({ tokenSetId: setId, status }));
 }
 
-export function buildThemeYMap(theme: Theme): Y.Map<unknown> {
-  const yTheme = new Y.Map<unknown>();
-  yTheme.set(SYS_ID, theme.id);
-  yTheme.set(SYS_NAME, theme.name);
-  yTheme.set(SYS_VERSION, 1);
-  yTheme.set(THEME_GROUP_ID, theme.groupId);
-  yTheme.set(THEME_SET_STATUSES, deepClone(encodeTokenSetStatuses(theme.sets)));
-  return yTheme;
+export function buildTokenThemeYMap(tokenTheme: TokenTheme): Y.Map<unknown> {
+  const yTokenTheme = new Y.Map<unknown>();
+  yTokenTheme.set(SYS_ID, tokenTheme.id);
+  yTokenTheme.set(SYS_NAME, tokenTheme.name);
+  yTokenTheme.set(SYS_VERSION, 1);
+  yTokenTheme.set(TOKEN_THEME_GROUP_ID, tokenTheme.groupId);
+  yTokenTheme.set(TOKEN_THEME_SET_STATUSES, deepClone(encodeTokenSetStatuses(tokenTheme.sets)));
+  return yTokenTheme;
 }
 
-export function buildThemeGroupYMap(group: ThemeGroup): Y.Map<unknown> {
+export function buildTokenThemeGroupYMap(group: TokenThemeGroup): Y.Map<unknown> {
   const yGroup = new Y.Map<unknown>();
   yGroup.set(SYS_ID, group.id);
   yGroup.set(SYS_NAME, group.name);
   yGroup.set(SYS_VERSION, 1);
-  yGroup.set(THEME_GROUP_THEME_IDS, [...group.themeIds]);
+  yGroup.set(TOKEN_THEME_GROUP_THEME_IDS, [...group.themeIds]);
   return yGroup;
 }
 

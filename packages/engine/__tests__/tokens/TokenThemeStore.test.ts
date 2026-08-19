@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ThemeStore, applyPreparedTokenStoreImport, prepareTokenStoreImport, serializeTokenStore, TokenStore } from '@repo/engine/tokens';
+import { TokenThemeStore, applyPreparedTokenStoreImport, prepareTokenStoreImport, serializeTokenStore, TokenStore } from '@repo/engine/tokens';
 import { createStandaloneTokenStore } from '@repo/engine/testing';
 import * as Y from 'yjs';
 
@@ -13,7 +13,7 @@ describe('ThemeStore', () => {
     tokens.setTokenSetStatus('accent', 'enabled');
     tokens.setTokenSetStatus('manual', 'reference-only');
 
-    const themes = new ThemeStore(tokens);
+    const themes = new TokenThemeStore(tokens);
     expect(themes.createGroup({ id: 'scheme', name: 'Scheme' })).toEqual({
       ok: true,
       groupId: 'scheme',
@@ -23,7 +23,7 @@ describe('ThemeStore', () => {
       groupId: 'contrast',
     });
     expect(
-      themes.createTheme({
+      themes.createTokenTheme({
         id: 'dark',
         name: 'Dark',
         groupId: 'scheme',
@@ -34,7 +34,7 @@ describe('ThemeStore', () => {
       }),
     ).toEqual({ ok: true, themeId: 'dark' });
     expect(
-      themes.createTheme({
+      themes.createTokenTheme({
         id: 'high',
         name: 'High',
         groupId: 'contrast',
@@ -45,10 +45,10 @@ describe('ThemeStore', () => {
       }),
     ).toEqual({ ok: true, themeId: 'high' });
 
-    expect(themes.selectTheme('contrast', 'high')).toEqual({ ok: true });
-    expect(themes.selectTheme('scheme', 'dark')).toEqual({ ok: true });
+    expect(themes.selectTokenTheme('contrast', 'high')).toEqual({ ok: true });
+    expect(themes.selectTokenTheme('scheme', 'dark')).toEqual({ ok: true });
 
-    expect(themes.getActiveThemes()).toEqual(
+    expect(themes.getActiveTokenThemes()).toEqual(
       new Map([
         ['scheme', 'dark'],
         ['contrast', 'high'],
@@ -64,7 +64,7 @@ describe('ThemeStore', () => {
 
     tokens.setTokenSetStatus('core', 'enabled');
 
-    expect(themes.getActiveThemes()).toEqual(new Map());
+    expect(themes.getActiveTokenThemes()).toEqual(new Map());
     expect(themes.getEffectiveSetStatuses()).toEqual(
       new Map([
         ['core', 'enabled'],
@@ -77,31 +77,31 @@ describe('ThemeStore', () => {
   it('replaces only the active Theme in the selected Theme Group', () => {
     const tokens = createStandaloneTokenStore();
     tokens.addSet({ id: 'set', name: 'Set', tokens: {} });
-    const themes = new ThemeStore(tokens);
+    const themes = new TokenThemeStore(tokens);
     themes.createGroup({ id: 'scheme', name: 'Scheme' });
     themes.createGroup({ id: 'density', name: 'Density' });
-    themes.createTheme({
+    themes.createTokenTheme({
       id: 'light',
       name: 'Light',
       groupId: 'scheme',
       sets: [{ setId: 'set', status: 'enabled' }],
     });
-    themes.createTheme({
+    themes.createTokenTheme({
       id: 'dark',
       name: 'Dark',
       groupId: 'scheme',
       sets: [{ setId: 'set', status: 'reference-only' }],
     });
 
-    expect(themes.selectTheme('scheme', 'light')).toEqual({ ok: true });
-    expect(themes.selectTheme('density', 'dark')).toEqual({
+    expect(themes.selectTokenTheme('scheme', 'light')).toEqual({ ok: true });
+    expect(themes.selectTokenTheme('density', 'dark')).toEqual({
       ok: false,
       reason: 'ThemeGroupMismatch',
       ids: ['density', 'dark'],
     });
-    expect(themes.selectTheme('scheme', 'dark')).toEqual({ ok: true });
+    expect(themes.selectTokenTheme('scheme', 'dark')).toEqual({ ok: true });
 
-    expect(themes.getActiveThemes()).toEqual(new Map([['scheme', 'dark']]));
+    expect(themes.getActiveTokenThemes()).toEqual(new Map([['scheme', 'dark']]));
     expect(themes.getEffectiveSetStatuses().get('set')).toBe('reference-only');
   });
 
@@ -110,13 +110,13 @@ describe('ThemeStore', () => {
     expect(
       tokens.addSet({ id: 'set', name: 'Brand/Dark', tokens: {} }),
     ).toEqual({ ok: true, setId: 'set' });
-    const themes = new ThemeStore(tokens);
+    const themes = new TokenThemeStore(tokens);
     expect(themes.createGroup({ id: 'brand', name: 'Brand' })).toEqual({
       ok: true,
       groupId: 'brand',
     });
     expect(
-      themes.createTheme({
+      themes.createTokenTheme({
         id: 'theme',
         name: 'Dark',
         groupId: 'brand',
@@ -132,15 +132,15 @@ describe('ThemeStore', () => {
     const source = createStandaloneTokenStore();
     source.addSet({ id: 'set', name: 'Brand/Dark', tokens: {} });
     source.setTokenSetStatus('set', 'reference-only');
-    const themes = new ThemeStore(source);
+    const themes = new TokenThemeStore(source);
     themes.createGroup({ id: 'scheme', name: 'Scheme' });
-    themes.createTheme({
+    themes.createTokenTheme({
       id: 'dark',
       name: 'Dark',
       groupId: 'scheme',
       sets: [{ setId: 'set', status: 'enabled' }],
     });
-    themes.selectTheme('scheme', 'dark');
+    themes.selectTokenTheme('scheme', 'dark');
 
     const serialized = JSON.parse(JSON.stringify(serializeTokenStore(source)));
     const restoredTokens = createStandaloneTokenStore();
@@ -148,34 +148,34 @@ describe('ThemeStore', () => {
     expect(prepared.ok).toBe(true);
     if (!prepared.ok) throw new Error(prepared.diagnostics[0]?.message);
     expect(applyPreparedTokenStoreImport(restoredTokens, prepared.value)).toEqual({ ok: true });
-    const restored = new ThemeStore(restoredTokens);
+    const restored = new TokenThemeStore(restoredTokens);
 
     expect(restored.getGroups()).toEqual(themes.getGroups());
-    expect(restored.getThemes()).toEqual(themes.getThemes());
-    expect(restored.getActiveThemes()).toEqual(new Map([['scheme', 'dark']]));
+    expect(restored.getTokenThemes()).toEqual(themes.getTokenThemes());
+    expect(restored.getActiveTokenThemes()).toEqual(new Map([['scheme', 'dark']]));
     expect(restored.getEffectiveSetStatuses().get('set')).toBe('enabled');
-    expect(restored.unselectTheme('scheme')).toEqual({ ok: true });
+    expect(restored.unselectTokenTheme('scheme')).toEqual({ ok: true });
     expect(restored.getEffectiveSetStatuses().get('set')).toBe('reference-only');
   });
 
   it('fails closed when legacy storage assigns one Theme to multiple Groups', () => {
     const tokens = createStandaloneTokenStore();
     tokens.addSet({ id: 'set', name: 'Set', tokens: {} });
-    const themes = new ThemeStore(tokens);
+    const themes = new TokenThemeStore(tokens);
     themes.createGroup({ id: 'scheme', name: 'Scheme' });
     themes.createGroup({ id: 'density', name: 'Density' });
-    themes.createTheme({
+    themes.createTokenTheme({
       id: 'dark', name: 'Dark', groupId: 'scheme',
       sets: [{ setId: 'set', status: 'enabled' }],
     });
-    tokens.updateThemeGroup('density', { themeIds: ['dark'] });
+    tokens.updateTokenThemeGroup('density', { themeIds: ['dark'] });
 
-    expect(themes.selectTheme('scheme', 'dark')).toEqual({
+    expect(themes.selectTokenTheme('scheme', 'dark')).toEqual({
       ok: false,
       reason: 'DuplicateThemeMembership',
       ids: ['dark', 'scheme', 'density'],
     });
-    expect(themes.getActiveThemes()).toEqual(new Map());
+    expect(themes.getActiveTokenThemes()).toEqual(new Map());
   });
 
   it('fails closed when persisted active Theme membership names the wrong Group', () => {
@@ -191,13 +191,13 @@ describe('ThemeStore', () => {
       { kind: 'test' },
     );
     tokens.addSet({ id: 'set', name: 'Set', tokens: {} });
-    tokens.addThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: [] });
-    tokens.addThemeGroup({ id: 'density', name: 'Density', themeIds: [] });
-    tokens.addTheme({
+    tokens.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: [] });
+    tokens.addTokenThemeGroup({ id: 'density', name: 'Density', themeIds: [] });
+    tokens.addTokenTheme({
       id: 'dark', name: 'Dark', groupId: 'scheme',
       sets: [{ setId: 'set', status: 'enabled' }],
     });
-    tokens.updateThemeGroup('scheme', { themeIds: ['dark'] });
+    tokens.updateTokenThemeGroup('scheme', { themeIds: ['dark'] });
 
     activeModes.set('density', 'dark');
 
@@ -221,98 +221,98 @@ describe('ThemeStore', () => {
       additionalSetIds: [],
     });
 
-    expect(tokens.getResolutionSnapshot({ themeProjection: projection('disabled') })
+    expect(tokens.getResolutionSnapshot({ tokenThemeProjection: projection('disabled') })
       .setStatuses.get('set')).toBe('disabled');
-    expect(tokens.getResolutionSnapshot({ themeProjection: projection('enabled') })
+    expect(tokens.getResolutionSnapshot({ tokenThemeProjection: projection('enabled') })
       .setStatuses.get('set')).toBe('enabled');
   });
 
   /**
-   * A Theme whose Group is gone is not a Theme any more. It cannot be reached
+   * A Token Theme whose Group is gone is not a Token Theme any more. It cannot be reached
    * by any UI path, and surfacing it resolves its Group name to `undefined`,
    * which turns the next save into a throw. The read filters it out; the
    * mutation lane still fails closed on it, which is what makes it repairable.
    */
   it('hides a Theme whose Theme Group no longer exists', () => {
     const tokens = createStandaloneTokenStore();
-    const themes = new ThemeStore(tokens);
-    tokens.addThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['dark'] });
-    tokens.addTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
-    expect(themes.getThemes().size).toBe(1);
+    const themes = new TokenThemeStore(tokens);
+    tokens.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['dark'] });
+    tokens.addTokenTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+    expect(themes.getTokenThemes().size).toBe(1);
 
     // Remove the Group beneath it, the way a corrupt or partially-merged
     // document can.
-    tokens.removeThemeGroup('scheme');
+    tokens.removeTokenThemeGroup('scheme');
 
-    expect(themes.getThemes().size).toBe(0);
-    expect(themes.getTheme('dark')).toBeUndefined();
+    expect(themes.getTokenThemes().size).toBe(0);
+    expect(themes.getTokenTheme('dark')).toBeUndefined();
     // The record is still there — this is a read filter, not a delete.
-    expect(tokens.getThemes().has('dark')).toBe(true);
+    expect(tokens.getTokenThemes().has('dark')).toBe(true);
   });
 
   /**
    * Membership has two sides. A low-level `groupId` write that left the old
-   * Group still listing the Theme used to violate the integrity invariant that
+   * Group still listing the Token Theme used to violate the integrity invariant that
    * gates EVERY mutation here — including the deletes that would repair it.
    */
   it('keeps both sides of membership together when a Theme changes Group', () => {
     const tokens = createStandaloneTokenStore();
-    const themes = new ThemeStore(tokens);
-    tokens.addThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['dark'] });
-    tokens.addThemeGroup({ id: 'density', name: 'Density', themeIds: [] });
-    tokens.addTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+    const themes = new TokenThemeStore(tokens);
+    tokens.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['dark'] });
+    tokens.addTokenThemeGroup({ id: 'density', name: 'Density', themeIds: [] });
+    tokens.addTokenTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
 
-    expect(tokens.updateTheme('dark', { groupId: 'density' }).ok).toBe(true);
+    expect(tokens.updateTokenTheme('dark', { groupId: 'density' }).ok).toBe(true);
 
-    expect(tokens.getThemeGroup('scheme')?.themeIds).toEqual([]);
-    expect(tokens.getThemeGroup('density')?.themeIds).toEqual(['dark']);
-    expect(themes.getTheme('dark')?.groupId).toBe('density');
+    expect(tokens.getTokenThemeGroup('scheme')?.themeIds).toEqual([]);
+    expect(tokens.getTokenThemeGroup('density')?.themeIds).toEqual(['dark']);
+    expect(themes.getTokenTheme('dark')?.groupId).toBe('density');
     // The store is still mutable — the invariant holds, so nothing is wedged.
-    // `dark` was the Group's only Theme, so the Group goes with it.
-    expect(themes.deleteTheme('dark')).toEqual({
+    // `dark` was the Group's only Token Theme, so the Group goes with it.
+    expect(themes.deleteTokenTheme('dark')).toEqual({
       ok: true,
       removedGroupId: 'density',
     });
   });
 
   /**
-   * A Theme Group IS the set of alternatives a designer picks between, so a
+   * A Token Theme Group IS the set of alternatives a designer picks between, so a
    * Group holding none is not a neutral leftover — it still stands in the
    * switcher and still owns an active slot nothing can ever fill.
    */
   it('takes an emptied Theme Group with the last Theme, and says which', () => {
     const tokens = createStandaloneTokenStore();
-    const themes = new ThemeStore(tokens);
-    tokens.addThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['light', 'dark'] });
-    tokens.addTheme({ id: 'light', name: 'Light', groupId: 'scheme', sets: [] });
-    tokens.addTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+    const themes = new TokenThemeStore(tokens);
+    tokens.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['light', 'dark'] });
+    tokens.addTokenTheme({ id: 'light', name: 'Light', groupId: 'scheme', sets: [] });
+    tokens.addTokenTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
 
     // One of two: the Group still has an alternative, so it stays.
-    expect(themes.deleteTheme('light')).toEqual({
+    expect(themes.deleteTokenTheme('light')).toEqual({
       ok: true,
       removedGroupId: null,
     });
     expect(themes.getGroups().has('scheme')).toBe(true);
 
     // The last one: nothing left to pick between.
-    expect(themes.deleteTheme('dark')).toEqual({
+    expect(themes.deleteTokenTheme('dark')).toEqual({
       ok: true,
       removedGroupId: 'scheme',
     });
     expect(themes.getGroups().has('scheme')).toBe(false);
-    expect(tokens.getThemeGroup('scheme')).toBeUndefined();
+    expect(tokens.getTokenThemeGroup('scheme')).toBeUndefined();
   });
 
   it('leaves a Group nobody has emptied alone, however empty it starts', () => {
     // Only REMOVAL cascades. A Group created and not yet populated is a Group
-    // being authored, and deleting a Theme elsewhere must not sweep it away.
+    // being authored, and deleting a Token Theme elsewhere must not sweep it away.
     const tokens = createStandaloneTokenStore();
-    const themes = new ThemeStore(tokens);
-    tokens.addThemeGroup({ id: 'fresh', name: 'Fresh', themeIds: [] });
-    tokens.addThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['dark'] });
-    tokens.addTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+    const themes = new TokenThemeStore(tokens);
+    tokens.addTokenThemeGroup({ id: 'fresh', name: 'Fresh', themeIds: [] });
+    tokens.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['dark'] });
+    tokens.addTokenTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
 
-    expect(themes.deleteTheme('dark')).toEqual({
+    expect(themes.deleteTokenTheme('dark')).toEqual({
       ok: true,
       removedGroupId: 'scheme',
     });
@@ -321,14 +321,14 @@ describe('ThemeStore', () => {
 
   it('clears the active slot of a Group it is about to remove', () => {
     const tokens = createStandaloneTokenStore();
-    const themes = new ThemeStore(tokens);
-    tokens.addThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['dark'] });
-    tokens.addTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
-    tokens.setActiveTheme('scheme', 'dark');
+    const themes = new TokenThemeStore(tokens);
+    tokens.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['dark'] });
+    tokens.addTokenTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+    tokens.setActiveTokenTheme('scheme', 'dark');
 
-    expect(themes.deleteTheme('dark').ok).toBe(true);
+    expect(themes.deleteTokenTheme('dark').ok).toBe(true);
 
     // No dangling active entry pointing at a Group that no longer exists.
-    expect(tokens.getActiveThemes().has('scheme')).toBe(false);
+    expect(tokens.getActiveTokenThemes().has('scheme')).toBe(false);
   });
 });

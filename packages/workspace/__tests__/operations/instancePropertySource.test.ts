@@ -337,8 +337,8 @@ describe('instance Property source ownership', () => {
         value: { type: 'opacity', source: '0.2' },
       });
       setOpacity('0.8');
-      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.tokenThemeStore.createTokenTheme({
         id: 'light',
         name: 'Light',
         groupId: 'scheme',
@@ -347,7 +347,7 @@ describe('instance Property source ownership', () => {
           { setId: 'dark-tokens', status: 'disabled' },
         ],
       });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createTokenTheme({
         id: 'dark',
         name: 'Dark',
         groupId: 'scheme',
@@ -356,7 +356,7 @@ describe('instance Property source ownership', () => {
           { setId: 'dark-tokens', status: 'enabled' },
         ],
       });
-      doc.themeStore.selectTheme('scheme', 'light');
+      doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
       const runner = new WorkspaceActionRunner(doc);
       await runner.run('Bind duplicate-page descendant', (mutation) =>
         setPropertySource(doc, mutation, {

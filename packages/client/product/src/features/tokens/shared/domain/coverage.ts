@@ -1,14 +1,14 @@
 import type {
   MaterializedTokenSet,
-  Theme,
-  ThemeGroup,
+  TokenTheme,
+  TokenThemeGroup,
 } from '@repo/engine/tokens';
 
 /** Compute per-set coverage for a collection: how many of the total paths each set covers. */
 export function computeSetCoverage(
   sets: ReadonlyMap<string, MaterializedTokenSet>,
-  collection: ThemeGroup,
-  modes: ReadonlyMap<string, Theme>,
+  collection: TokenThemeGroup,
+  modes: ReadonlyMap<string, TokenTheme>,
 ): Map<string, { covered: number; total: number }> {
   const participatingSetIds = new Set<string>();
   for (const themeId of collection.themeIds) {

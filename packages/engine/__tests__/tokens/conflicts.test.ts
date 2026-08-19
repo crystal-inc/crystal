@@ -9,10 +9,10 @@ import {
   type Token,
   type MaterializedToken,
   type MaterializedTokenSet,
-  type ThemeGroup,
+  type TokenThemeGroup,
   type TokenConflictSource,
   type TokenId,
-  type Theme,
+  type TokenTheme,
 } from '../../src/tokens';
 import {
   applyPreparedTokenStoreImport,
@@ -316,13 +316,13 @@ describe('local set, collection, and mode name uniqueness', () => {
 
   it('rejects collection collisions and mode collisions only within the same group', () => {
     const { store } = openStore();
-    store.addThemeGroup({
+    store.addTokenThemeGroup({
       id: 'collection-z',
       name: 'Theme',
       themeIds: [],
     });
     expect(
-      store.addThemeGroup({
+      store.addTokenThemeGroup({
         id: 'collection-a',
         name: 'Theme',
         themeIds: [],
@@ -333,14 +333,14 @@ describe('local set, collection, and mode name uniqueness', () => {
       conflictingIds: ['collection-z'],
     });
 
-    store.addTheme({
+    store.addTokenTheme({
       id: 'mode-z',
       name: 'Dark',
       groupId: 'Theme',
       sets: [],
     });
     expect(
-      store.addTheme({
+      store.addTokenTheme({
         id: 'mode-a',
         name: 'Dark',
         groupId: 'Theme',
@@ -352,40 +352,40 @@ describe('local set, collection, and mode name uniqueness', () => {
       conflictingIds: ['mode-z'],
     });
     expect(
-      store.addTheme({
+      store.addTokenTheme({
         id: 'mode-other',
         name: 'Dark',
         groupId: 'Density',
         sets: [],
       }).ok,
     ).toBe(true);
-    expect(store.updateTheme('mode-other', { groupId: 'Theme' })).toEqual({
+    expect(store.updateTokenTheme('mode-other', { groupId: 'Theme' })).toEqual({
       ok: false,
       reason: 'ThemeNameConflict',
       conflictingIds: ['mode-z'],
     });
-    expect(store.getTheme('mode-other')).toMatchObject({
+    expect(store.getTokenTheme('mode-other')).toMatchObject({
       groupId: 'Density',
       name: 'Dark',
     });
   });
 
   /**
-   * The other half of id-scoped Theme names: inside ONE Group they still
+   * The other half of id-scoped Token Theme names: inside ONE Group they still
    * collide. Without this, "different Groups do not collide" could be passing
    * because nothing collides anywhere.
    */
   it('scopes Theme name uniqueness to the Group ID, not the Group name', () => {
     const { store } = openStore();
-    store.addThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: [] });
-    store.addThemeGroup({ id: 'density', name: 'Density', themeIds: [] });
+    store.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: [] });
+    store.addTokenThemeGroup({ id: 'density', name: 'Density', themeIds: [] });
     expect(
-      store.addTheme({ id: 'dark-a', groupId: 'scheme', name: 'Dark', sets: [] }).ok,
+      store.addTokenTheme({ id: 'dark-a', groupId: 'scheme', name: 'Dark', sets: [] }).ok,
     ).toBe(true);
 
     // Same name, same Group — refused.
     expect(
-      store.addTheme({ id: 'dark-z', groupId: 'scheme', name: 'Dark', sets: [] }),
+      store.addTokenTheme({ id: 'dark-z', groupId: 'scheme', name: 'Dark', sets: [] }),
     ).toEqual({
       ok: false,
       reason: 'ThemeNameConflict',
@@ -394,12 +394,12 @@ describe('local set, collection, and mode name uniqueness', () => {
 
     // Same name, a different Group — allowed, and reported as no conflict.
     expect(
-      store.addTheme({ id: 'dark-z', groupId: 'density', name: 'Dark', sets: [] }).ok,
+      store.addTokenTheme({ id: 'dark-z', groupId: 'density', name: 'Dark', sets: [] }).ok,
     ).toBe(true);
     expect(store.getNameConflicts()).toEqual([]);
 
     // And moving it back in collides again, by id.
-    expect(store.updateTheme('dark-z', { groupId: 'scheme' })).toEqual({
+    expect(store.updateTokenTheme('dark-z', { groupId: 'scheme' })).toEqual({
       ok: false,
       reason: 'ThemeNameConflict',
       conflictingIds: ['dark-a'],
@@ -428,17 +428,17 @@ describe('local set, collection, and mode name uniqueness', () => {
       validationError: 'Token path must be well-formed UTF-16',
     });
     expect(
-      store.addThemeGroup({
+      store.addTokenThemeGroup({
         id: 'bad-collection',
         name: '\uD801',
         themeIds: [],
       }).ok,
     ).toBe(false);
-    // A Theme's `groupId` is an IDENTITY, not a display name, so a malformed
-    // one throws the way its sibling `id` does rather than answering with a
-    // structured `InvalidName` the way the user-typed names above do.
+    // A Token Theme's `groupId` is an IDENTITY, not a display name, so a
+    // malformed one throws the way its sibling `id` does rather than answering
+    // with a structured `InvalidName` the way the user-typed names above do.
     expect(() =>
-      store.addTheme({
+      store.addTokenTheme({
         id: 'bad-mode',
         name: 'Mode',
         groupId: '\uDC00',
@@ -449,8 +449,8 @@ describe('local set, collection, and mode name uniqueness', () => {
     );
     expect(store.getSet('bad-set')).toBeUndefined();
     expect(store.getToken(tokenId('var-bad'))).toBeUndefined();
-    expect(store.getThemeGroup('bad-collection')).toBeUndefined();
-    expect(store.getTheme('bad-mode')).toBeUndefined();
+    expect(store.getTokenThemeGroup('bad-collection')).toBeUndefined();
+    expect(store.getTokenTheme('bad-mode')).toBeUndefined();
   });
 });
 
@@ -540,23 +540,23 @@ describe('offline conflict convergence', () => {
     const right = openStore();
     left.store.addSet({ id: 'set-z', name: 'Tokens', tokens: {} });
     right.store.addSet({ id: 'set-a', name: 'Tokens', tokens: {} });
-    left.store.addThemeGroup({
+    left.store.addTokenThemeGroup({
       id: 'collection-z',
       name: 'Theme',
       themeIds: [],
     });
-    right.store.addThemeGroup({
+    right.store.addTokenThemeGroup({
       id: 'collection-a',
       name: 'Theme',
       themeIds: [],
     });
-    left.store.addTheme({
+    left.store.addTokenTheme({
       id: 'mode-z',
       groupId: 'collection-z',
       name: 'Dark',
       sets: [],
     });
-    right.store.addTheme({
+    right.store.addTokenTheme({
       id: 'mode-a',
       groupId: 'collection-a',
       name: 'Dark',
@@ -577,15 +577,15 @@ describe('offline conflict convergence', () => {
         conflictingIds: ['set-a', 'set-z'],
       },
     ];
-    // The two Groups collide by NAME, but each owns its own "Dark" — Theme
-    // names are scoped to a Group by ID, so same-named Themes in different
-    // Groups are not a conflict. Under the old name-scoped model both Groups
-    // were spelled "Theme", so these two read as one scope and collided.
+    // The two Groups collide by NAME, but each owns its own "Dark" — Token
+    // Theme names are scoped to a Group by ID, so same-named Token Themes in
+    // different Groups are not a conflict. Under the old name-scoped model the
+    // two Groups shared one scope, so these two collided.
     expect(left.store.getNameConflicts()).toEqual(expected);
     expect(right.store.getNameConflicts()).toEqual(expected);
     expect(left.store.getSets().size).toBe(2);
-    expect(left.store.getThemeGroups().size).toBe(2);
-    expect(left.store.getThemes().size).toBe(2);
+    expect(left.store.getTokenThemeGroups().size).toBe(2);
+    expect(left.store.getTokenThemes().size).toBe(2);
   });
 
   // A CRDT merge can leave two Tokens on one path; the local store keeps both
@@ -638,30 +638,30 @@ describe('offline conflict convergence', () => {
       const right = openStore();
       left.store.addSet({ id: 'set-z', name: 'Tokens', tokens: {} });
       right.store.addSet({ id: 'set-a', name: 'Tokens', tokens: {} });
-      left.store.addThemeGroup({
+      left.store.addTokenThemeGroup({
         id: 'collection-z',
         name: 'Theme',
         themeIds: [],
       });
-      right.store.addThemeGroup({
+      right.store.addTokenThemeGroup({
         id: 'collection-a',
         name: 'Theme',
         themeIds: [],
       });
-      left.store.addTheme({
+      left.store.addTokenTheme({
         id: 'mode-z',
         groupId: 'collection-z',
         name: 'Dark',
         sets: [],
       });
-      right.store.addTheme({
+      right.store.addTokenTheme({
         id: 'mode-a',
         groupId: 'collection-a',
         name: 'Dark',
         sets: [],
       });
-      left.store.updateThemeGroup('collection-z', { themeIds: ['mode-z'] });
-      right.store.updateThemeGroup('collection-a', { themeIds: ['mode-a'] });
+      left.store.updateTokenThemeGroup('collection-z', { themeIds: ['mode-z'] });
+      right.store.updateTokenThemeGroup('collection-a', { themeIds: ['mode-a'] });
       mergeBoth(left.ydoc, right.ydoc, reverse);
 
       const leftExport = serializeTokenStore(left.store);
@@ -679,13 +679,13 @@ describe('offline conflict convergence', () => {
         ['set-z', 'Tokens'],
       ]);
       expect(
-        [...restored.store.getThemeGroups()].map(([id, item]) => [id, item.name]).sort(),
+        [...restored.store.getTokenThemeGroups()].map(([id, item]) => [id, item.name]).sort(),
       ).toEqual([
         ['collection-a', 'Theme'],
         ['collection-z', 'Theme'],
       ]);
       expect(
-        [...restored.store.getThemes()].map(([id, item]) => [id, item.name]).sort(),
+        [...restored.store.getTokenThemes()].map(([id, item]) => [id, item.name]).sort(),
       ).toEqual([
         ['mode-a', 'Dark'],
         ['mode-z', 'Dark'],
@@ -762,8 +762,8 @@ describe('deterministic conflict derivation', () => {
     };
     const index = new NameOwnershipIndex();
     index.rebuildSets(source.sets);
-    index.rebuildThemeGroups(source.themeGroups);
-    index.rebuildThemes(source.themes);
+    index.rebuildTokenThemeGroups(source.themeGroups);
+    index.rebuildTokenThemes(source.themes);
 
     expect(index.getConflicts()).toEqual(deriveNameConflicts(source));
     expect(new Set(index.getConflicts().map(({ kind }) => kind))).toEqual(
@@ -781,14 +781,15 @@ describe('deterministic conflict derivation', () => {
    * incidental consequence of the comparator. It went untested once and changed
    * silently during a rename; this pins it.
    *
-   * A Theme conflict is ordered by its Group ID and then by the Theme's name —
-   * the same shape as a Token conflict's `setId` then `path`. Ordering by the
-   * Group's NAME would mean copying that name onto the record, and a Group
-   * rename does not rebuild these records, so the copy would go stale.
+   * A Token Theme conflict is ordered by its Group ID and then by the Token
+   * Theme's name — the same shape as a Token conflict's `setId` then `path`.
+   * Ordering by the Group's NAME would mean copying that name onto the record,
+   * and a Group rename does not rebuild these records, so the copy would go
+   * stale.
    */
   it('orders Theme conflicts by Group id, then by Theme name', () => {
     const index = new NameOwnershipIndex();
-    index.rebuildThemes(
+    index.rebuildTokenThemes(
       new Map([
         ['t1', { id: 't1', groupId: 'group-b', name: 'Solar', sets: [] }],
         ['t2', { id: 't2', groupId: 'group-b', name: 'Solar', sets: [] }],
@@ -851,11 +852,11 @@ describe('deterministic conflict derivation', () => {
               },
             ],
           ]);
-          const collections = new Map<string, ThemeGroup>([
+          const collections = new Map<string, TokenThemeGroup>([
             ['collection-a', { id: 'collection-a', name: 'Same collection', themeIds: [] }],
             ['collection-z', { id: 'collection-z', name: 'Same collection', themeIds: [] }],
           ]);
-          const modes = new Map<string, Theme>([
+          const modes = new Map<string, TokenTheme>([
             [
               'mode-a',
               {
@@ -880,8 +881,8 @@ describe('deterministic conflict derivation', () => {
           const source: TokenConflictSource = { sets, themeGroups: collections, themes: modes };
           const index = new NameOwnershipIndex();
           index.rebuildSets(sets);
-          index.rebuildThemeGroups(collections);
-          index.rebuildThemes(modes);
+          index.rebuildTokenThemeGroups(collections);
+          index.rebuildTokenThemes(modes);
           let aaPath = 'same';
           let aaSetName = 'Same set';
           let collectionName = 'Same collection';
@@ -920,19 +921,19 @@ describe('deterministic conflict derivation', () => {
               const previous = collections.get('collection-a')!;
               collectionName =
                 collectionName === 'Same collection' ? 'Unique collection' : 'Same collection';
-              const themeGroup = {
+              const tokenThemeGroup = {
                 ...previous,
                 name: collectionName,
               };
-              collections.set('collection-a', themeGroup);
-              index.applyThemeGroupChanges([{ id: 'collection-a', previous, themeGroup }]);
+              collections.set('collection-a', tokenThemeGroup);
+              index.applyTokenThemeGroupChanges([{ id: 'collection-a', previous, tokenThemeGroup }]);
             } else {
               modeGroup = modeGroup === 'z' ? 'aaa' : 'z';
               for (const id of ['mode-b', 'mode-c']) {
                 const previous = modes.get(id)!;
-                const theme = { ...previous, groupId: modeGroup };
-                modes.set(id, theme);
-                index.applyThemeChanges([{ id, previous, theme }]);
+                const tokenTheme = { ...previous, groupId: modeGroup };
+                modes.set(id, tokenTheme);
+                index.applyTokenThemeChanges([{ id, previous, tokenTheme }]);
               }
             }
             expect(index.getConflicts()).toEqual(deriveNameConflicts(source));

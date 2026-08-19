@@ -1,4 +1,4 @@
-export { useThemeOverrides } from './useThemeOverrides';
+export { useTokenThemeOverrides } from './useTokenThemeOverrides';
 export { useUsageIndex, useUsageCount } from './useUsageCount';
 export { useApplyToken, type ApplyResult } from './useApplyToken';
 export { useAppliedTokenPaths } from './useAppliedTokenPaths';

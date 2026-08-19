@@ -8,32 +8,32 @@ import {
   CONTROL_TILE_CLASS,
 } from '@/shared/app-shell';
 import {
-  useActiveThemes,
-  useThemeGroups,
-  useThemes,
+  useActiveTokenThemes,
+  useTokenThemeGroups,
+  useTokenThemes,
   useTokenActions,
 } from '@/features/editor/core/tokens';
-import { ManageThemesModal } from '@/features/tokens/themes/components/ManageThemesModal';
+import { ManageTokenThemesModal } from '@/features/tokens/themes/components/ManageTokenThemesModal';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
 /**
- * Themes: ONE control summarising what is active, plus the way in to editing.
+ * Token Themes: ONE control summarising what is active, plus the way in to editing.
  *
- * The control is a grouped multi-select — Theme Groups are its groups, their
- * Themes its leaves — because that is the shape of the domain: at most one
- * active Theme per Group, several Groups active at once, and the UNION of those
- * Themes is what resolves the effective Set statuses (§10.3).
+ * The control is a grouped multi-select — Token Theme Groups are its groups, their
+ * Token Themes its leaves — because that is the shape of the domain: at most one
+ * active Token Theme per Group, several Groups active at once, and the UNION of those
+ * Token Themes is what resolves the effective Set statuses (§10.3).
  *
  * The exclusivity is NOT enforced here. Every toggle goes through the canonical
- * `selectTheme` / `unselectTheme` commands, which already replace only their own
- * Group's active Theme and land as a single labeled undo entry; a second copy of
+ * `selectTokenTheme` / `unselectTokenTheme` commands, which already replace only their own
+ * Group's active Token Theme and land as a single labeled undo entry; a second copy of
  * that rule in the panel is a second place for it to drift.
  */
-export function ThemesSection() {
-  const groups = useThemeGroups();
-  const themes = useThemes();
-  const activeThemes = useActiveThemes();
-  const { selectTheme, unselectTheme } = useTokenActions();
+export function TokenThemesSection() {
+  const groups = useTokenThemeGroups();
+  const themes = useTokenThemes();
+  const activeThemes = useActiveTokenThemes();
+  const { selectTokenTheme, unselectTokenTheme } = useTokenActions();
   const [editOpen, setEditOpen] = useState(false);
 
   const groupList = [...groups.values()];
@@ -41,32 +41,32 @@ export function ThemesSection() {
   const options: SelectNode[] = groupList.map((group) => ({
     label: group.name,
     options: group.themeIds.flatMap((themeId) => {
-      const theme = themes.get(themeId);
-      return theme ? [{ value: theme.id, label: theme.name }] : [];
+      const tokenTheme = themes.get(themeId);
+      return tokenTheme ? [{ value: tokenTheme.id, label: tokenTheme.name }] : [];
     }),
   }));
 
   /**
-   * Is there a Theme to pick at all? Asked of the THEMES, not the Groups: a
+   * Is there a Token Theme to pick at all? Asked of the THEMES, not the Groups: a
    * Group holding none is nothing to choose between, and a menu that opens onto
    * a header with nothing under it is worse than one that does not open.
    */
-  const hasThemes = groupList.some((group) =>
+  const hasTokenThemes = groupList.some((group) =>
     group.themeIds.some((themeId) => themes.has(themeId)),
   );
 
-  /** Which Group a Theme belongs to — whose active slot a toggle acts on. */
-  const groupIdByTheme = new Map<string, string>();
+  /** Which Group a Token Theme belongs to — whose active slot a toggle acts on. */
+  const groupIdByTokenTheme = new Map<string, string>();
   for (const group of groupList) {
-    for (const themeId of group.themeIds) groupIdByTheme.set(themeId, group.id);
+    for (const themeId of group.themeIds) groupIdByTokenTheme.set(themeId, group.id);
   }
 
-  // Read in Group order, and only for Themes that still exist, so a stale
+  // Read in Group order, and only for Token Themes that still exist, so a stale
   // active entry can never light up an option the control does not render.
   const activeNames = groupList.flatMap((group) => {
     const themeId = activeThemes.get(group.id);
-    const theme = themeId === undefined ? undefined : themes.get(themeId);
-    return theme ? [{ id: theme.id, name: theme.name }] : [];
+    const tokenTheme = themeId === undefined ? undefined : themes.get(themeId);
+    return tokenTheme ? [{ id: tokenTheme.id, name: tokenTheme.name }] : [];
   });
 
   const [firstActive] = activeNames;
@@ -74,16 +74,16 @@ export function ThemesSection() {
     firstActive === undefined
       ? 'No active Themes'
       : activeNames.length === 1
-        // A lone Theme reads as itself — a count would say less than its name.
+        // A lone Token Theme reads as itself — a count would say less than its name.
         ? firstActive.name
         : `${activeNames.length} active Themes`;
 
-  const toggleTheme = (themeId: string) => {
-    const groupId = groupIdByTheme.get(themeId);
+  const toggleTokenTheme = (themeId: string) => {
+    const groupId = groupIdByTokenTheme.get(themeId);
     if (groupId === undefined) return;
     void (activeThemes.get(groupId) === themeId
-      ? runNotifiedAction('clear the Theme', () => unselectTheme(groupId))
-      : runNotifiedAction('switch Theme', () => selectTheme(groupId, themeId)));
+      ? runNotifiedAction('clear the Theme', () => unselectTokenTheme(groupId))
+      : runNotifiedAction('switch Theme', () => selectTokenTheme(groupId, themeId)));
   };
 
   return (
@@ -96,28 +96,28 @@ export function ThemesSection() {
     // four pixels apart, and the label is what the eye tracks down the panel.
     <div className='px-2 pt-2 pb-2'>
       <div className='flex items-center gap-2'>
-        {/* Rendered even with no Themes at all. The control is where Themes
+        {/* Rendered even with no TokenThemes at all. The control is where TokenThemes
          *  ARE, so it stays put and reads empty rather than being replaced by a
          *  sentence — and the button beside it is how the first one gets made. */}
         <Select
           multiple
           // Nothing to choose from yet: the summary still reads, but there is
           // no menu worth opening onto.
-          disabled={!hasThemes}
-          values={activeNames.map((theme) => theme.id)}
-          onToggle={toggleTheme}
+          disabled={!hasTokenThemes}
+          values={activeNames.map((tokenTheme) => tokenTheme.id)}
+          onToggle={toggleTokenTheme}
           options={options}
           summary={summary}
           aria-label='Active themes'
           className='flex-1 min-w-0'
         />
-        {/* One button, two jobs, named for the one it can do: with no Themes
+        {/* One button, two jobs, named for the one it can do: with no TokenThemes
          *  yet there is nothing to edit, and "Edit" would send a first-time
          *  user looking for something that isn't there. */}
         <button
           type='button'
-          aria-label={hasThemes ? 'Edit themes' : 'Add theme'}
-          title={hasThemes ? 'Edit themes' : 'Add theme'}
+          aria-label={hasTokenThemes ? 'Edit themes' : 'Add theme'}
+          title={hasTokenThemes ? 'Edit themes' : 'Add theme'}
           style={{ height: CONTROL_HEIGHT }}
           className={cn(
             CONTROL_TILE_CLASS,
@@ -130,16 +130,16 @@ export function ThemesSection() {
           )}
           onClick={() => setEditOpen(true)}
         >
-          {hasThemes ? (
+          {hasTokenThemes ? (
             <Settings2 aria-hidden='true' size={14} strokeWidth={1.75} />
           ) : (
             <Plus aria-hidden='true' size={14} strokeWidth={1.75} />
           )}
-          {hasThemes ? 'Edit' : 'Add'}
+          {hasTokenThemes ? 'Edit' : 'Add'}
         </button>
       </div>
 
-      <ManageThemesModal open={editOpen} onClose={() => setEditOpen(false)} />
+      <ManageTokenThemesModal open={editOpen} onClose={() => setEditOpen(false)} />
     </div>
   );
 }

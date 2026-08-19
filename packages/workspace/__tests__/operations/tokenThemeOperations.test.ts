@@ -5,13 +5,13 @@ import { describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import {
-  createTheme,
-  createThemeGroup,
-  deleteTheme,
-  deleteThemeGroup,
-  selectTheme,
-  setNodeThemeOverride,
-} from '../../src/operations/themes';
+  createTokenTheme,
+  createTokenThemeGroup,
+  deleteTokenTheme,
+  deleteTokenThemeGroup,
+  selectTokenTheme,
+  setNodeTokenThemeOverride,
+} from '../../src/operations/tokenThemes';
 import {
   deleteTokenSet,
   setManualTokenSetStatus,
@@ -23,18 +23,18 @@ describe('canonical Theme workspace operations', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'theme-manual-status' });
     try {
       doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
-      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-      doc.themeStore.createGroup({ id: 'density', name: 'Density' });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.tokenThemeStore.createGroup({ id: 'density', name: 'Density' });
+      doc.tokenThemeStore.createTokenTheme({
         id: 'dark', name: 'Dark', groupId: 'scheme',
         sets: [{ setId: 'tokens', status: 'enabled' }],
       });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createTokenTheme({
         id: 'compact', name: 'Compact', groupId: 'density',
         sets: [{ setId: 'tokens', status: 'enabled' }],
       });
-      doc.themeStore.selectTheme('scheme', 'dark');
-      doc.themeStore.selectTheme('density', 'compact');
+      doc.tokenThemeStore.selectTokenTheme('scheme', 'dark');
+      doc.tokenThemeStore.selectTokenTheme('density', 'compact');
       const runner = new WorkspaceActionRunner(doc);
       const beforeUndo = doc.undo.undoStackLength;
 
@@ -43,13 +43,13 @@ describe('canonical Theme workspace operations', () => {
       );
       if (!manual.ok) throw manual.error.cause;
       expect(manual).toMatchObject({ ok: true, value: { ok: true } });
-      expect(doc.themeStore.getActiveThemes()).toEqual(new Map());
-      expect(doc.themeStore.getEffectiveSetStatuses().get('tokens')).toBe('reference-only');
-      expect([...doc.themeStore.getGroups().values()].map(({ name }) => name)).not.toContain('Custom');
+      expect(doc.tokenThemeStore.getActiveTokenThemes()).toEqual(new Map());
+      expect(doc.tokenThemeStore.getEffectiveSetStatuses().get('tokens')).toBe('reference-only');
+      expect([...doc.tokenThemeStore.getGroups().values()].map(({ name }) => name)).not.toContain('Custom');
       expect(doc.undo.undoStackLength).toBe(beforeUndo + 1);
 
       await doc.undo.undoAsync();
-      expect(doc.themeStore.getActiveThemes()).toEqual(new Map([
+      expect(doc.tokenThemeStore.getActiveTokenThemes()).toEqual(new Map([
         ['scheme', 'dark'],
         ['density', 'compact'],
       ]));
@@ -79,22 +79,22 @@ describe('canonical Theme workspace operations', () => {
       put('dark-set', 'dark-width', 'layout.width', 'sizing', '20px');
       put('light-set', 'light-opacity', 'surface.opacity', 'opacity', '0.4');
       put('dark-set', 'dark-opacity', 'surface.opacity', 'opacity', '2');
-      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.tokenThemeStore.createTokenTheme({
         id: 'light', name: 'Light', groupId: 'scheme',
         sets: [
           { setId: 'light-set', status: 'enabled' },
           { setId: 'dark-set', status: 'disabled' },
         ],
       });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createTokenTheme({
         id: 'dark', name: 'Dark', groupId: 'scheme',
         sets: [
           { setId: 'light-set', status: 'disabled' },
           { setId: 'dark-set', status: 'enabled' },
         ],
       });
-      doc.themeStore.selectTheme('scheme', 'light');
+      doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
       const runner = new WorkspaceActionRunner(doc);
       await runner.run('Bind consumers', (mutation) => {
         setPropertySource(doc, mutation, {
@@ -113,7 +113,7 @@ describe('canonical Theme workspace operations', () => {
       const beforeSwitchUndo = doc.undo.undoStackLength;
 
       const switched = await runner.run('Switch theme', (mutation) =>
-        selectTheme(doc, mutation, 'scheme', 'dark'),
+        selectTokenTheme(doc, mutation, 'scheme', 'dark'),
       );
       expect(switched.ok && switched.value).toEqual({ ok: true });
       expect(page.sceneGraph.getNode(widthNode.id)?.components.transform.width).toBe(20);
@@ -126,7 +126,7 @@ describe('canonical Theme workspace operations', () => {
       expect(doc.undo.undoStackLength).toBe(beforeSwitchUndo + 1);
 
       await doc.undo.undoAsync();
-      expect(doc.themeStore.getActiveThemes().get('scheme')).toBe('light');
+      expect(doc.tokenThemeStore.getActiveTokenThemes().get('scheme')).toBe('light');
       expect(page.sceneGraph.getNode(widthNode.id)?.components.transform.width).toBe(10);
       expect(doc.propertySourceDiagnostics.get({
         pageId: page.id,
@@ -148,15 +148,15 @@ describe('canonical Theme workspace operations', () => {
       doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
       const runner = new WorkspaceActionRunner(doc);
       await runner.run('Create theme', (mutation) => {
-        expect(createThemeGroup(mutation, { id: 'scheme', name: 'Scheme' }).ok).toBe(true);
-        expect(createTheme(mutation, {
+        expect(createTokenThemeGroup(mutation, { id: 'scheme', name: 'Scheme' }).ok).toBe(true);
+        expect(createTokenTheme(mutation, {
           id: 'dark',
           name: 'Dark',
           groupId: 'scheme',
           sets: [{ setId: 'tokens', status: 'enabled' }],
         }).ok).toBe(true);
-        expect(selectTheme(doc, mutation, 'scheme', 'dark').ok).toBe(true);
-        expect(setNodeThemeOverride(doc, mutation, {
+        expect(selectTokenTheme(doc, mutation, 'scheme', 'dark').ok).toBe(true);
+        expect(setNodeTokenThemeOverride(doc, mutation, {
           pageId: page.id,
           sceneTarget: { kind: 'node', nodeId: node.id },
           groupId: 'scheme',
@@ -166,29 +166,29 @@ describe('canonical Theme workspace operations', () => {
       const beforeDeleteUndo = doc.undo.undoStackLength;
 
       const deleted = await runner.run('Delete theme', (mutation) =>
-        deleteTheme(doc, mutation, 'dark'),
+        deleteTokenTheme(doc, mutation, 'dark'),
       );
-      // `dark` was the Group's only Theme, so the Group goes with it — in the
+      // `dark` was the Group's only Token Theme, so the Group goes with it — in the
       // SAME action, which is what lets one undo restore both.
       expect(deleted.ok && deleted.value).toEqual({
         ok: true,
         removedGroupId: 'scheme',
       });
-      expect(doc.themeStore.getTheme('dark')).toBeUndefined();
-      expect(doc.themeStore.getGroups().has('scheme')).toBe(false);
-      expect(doc.themeStore.getActiveThemes().get('scheme')).toBeUndefined();
+      expect(doc.tokenThemeStore.getTokenTheme('dark')).toBeUndefined();
+      expect(doc.tokenThemeStore.getGroups().has('scheme')).toBe(false);
+      expect(doc.tokenThemeStore.getActiveTokenThemes().get('scheme')).toBeUndefined();
       // The node's override is keyed by GROUP, so it goes too rather than
       // surviving to name one that no longer exists.
       expect(page.sceneGraph.getNode(node.id)?.components.themeOverrides).toBeUndefined();
       expect(doc.undo.undoStackLength).toBe(beforeDeleteUndo + 1);
 
       await doc.undo.undoAsync();
-      expect(doc.themeStore.getTheme('dark')).toBeDefined();
-      expect(doc.themeStore.getGroups().has('scheme')).toBe(true);
-      expect(doc.themeStore.getActiveThemes().get('scheme')).toBe('dark');
+      expect(doc.tokenThemeStore.getTokenTheme('dark')).toBeDefined();
+      expect(doc.tokenThemeStore.getGroups().has('scheme')).toBe(true);
+      expect(doc.tokenThemeStore.getActiveTokenThemes().get('scheme')).toBe('dark');
       expect(page.sceneGraph.getNode(node.id)?.components.themeOverrides?.overrides).toEqual({ scheme: 'dark' });
       await doc.undo.redoAsync();
-      expect(doc.themeStore.getTheme('dark')).toBeUndefined();
+      expect(doc.tokenThemeStore.getTokenTheme('dark')).toBeUndefined();
       expect(page.sceneGraph.getNode(node.id)?.components.themeOverrides).toBeUndefined();
     } finally {
       await doc.destroy();
@@ -205,8 +205,8 @@ describe('canonical Theme workspace operations', () => {
       node.id = 'card';
       page.sceneGraph.addNode(node);
       doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
-      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.tokenThemeStore.createTokenTheme({
         id: 'dark', name: 'Dark', groupId: 'scheme',
         sets: [{ setId: 'tokens', status: 'enabled' }],
       });
@@ -216,18 +216,18 @@ describe('canonical Theme workspace operations', () => {
         deleteTokenSet(doc, mutation, 'tokens'),
       );
       expect(removedSet.ok && removedSet.value).toEqual({ ok: true });
-      expect(doc.themeStore.getTheme('dark')?.sets).toEqual([]);
+      expect(doc.tokenThemeStore.getTokenTheme('dark')?.sets).toEqual([]);
       await doc.undo.undoAsync();
-      expect(doc.themeStore.getTheme('dark')?.sets).toEqual([
+      expect(doc.tokenThemeStore.getTokenTheme('dark')?.sets).toEqual([
         { setId: 'tokens', status: 'enabled' },
       ]);
 
       const removedGroup = await runner.run('Delete group', (mutation) =>
-        deleteThemeGroup(doc, mutation, 'scheme'),
+        deleteTokenThemeGroup(doc, mutation, 'scheme'),
       );
       expect(removedGroup.ok && removedGroup.value).toEqual({ ok: true });
-      expect(doc.themeStore.getGroup('scheme')).toBeUndefined();
-      expect(doc.themeStore.getTheme('dark')).toBeUndefined();
+      expect(doc.tokenThemeStore.getGroup('scheme')).toBeUndefined();
+      expect(doc.tokenThemeStore.getTokenTheme('dark')).toBeUndefined();
       expect(page.sceneGraph.getNode(node.id)?.components.themeOverrides).toBeUndefined();
     } finally {
       await doc.destroy();
@@ -244,25 +244,25 @@ describe('canonical Theme workspace operations', () => {
       node.id = 'card';
       page.sceneGraph.addNode(node);
       doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
-      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-      doc.themeStore.createGroup({ id: 'density', name: 'Density' });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.tokenThemeStore.createGroup({ id: 'density', name: 'Density' });
+      doc.tokenThemeStore.createTokenTheme({
         id: 'dark', name: 'Dark', groupId: 'scheme',
         sets: [{ setId: 'tokens', status: 'enabled' }],
       });
-      doc.tokenStore.updateThemeGroup('density', { themeIds: ['dark'] });
+      doc.tokenStore.updateTokenThemeGroup('density', { themeIds: ['dark'] });
       const before = Y.encodeStateAsUpdate(doc.ydoc);
       const beforeUndo = doc.undo.undoStackLength;
       const runner = new WorkspaceActionRunner(doc);
 
-      const themeResult = await runner.run('Reject corrupt theme delete', (mutation) =>
-        deleteTheme(doc, mutation, 'dark'),
+      const tokenThemeResult = await runner.run('Reject corrupt theme delete', (mutation) =>
+        deleteTokenTheme(doc, mutation, 'dark'),
       );
       const groupResult = await runner.run('Reject corrupt group delete', (mutation) =>
-        deleteThemeGroup(doc, mutation, 'scheme'),
+        deleteTokenThemeGroup(doc, mutation, 'scheme'),
       );
 
-      expect(themeResult.ok && themeResult.value).toMatchObject({
+      expect(tokenThemeResult.ok && tokenThemeResult.value).toMatchObject({
         ok: false, reason: 'DuplicateThemeMembership',
       });
       expect(groupResult.ok && groupResult.value).toMatchObject({
@@ -295,9 +295,9 @@ describe('canonical Theme workspace operations', () => {
       page.sceneGraph.addNode(locked);
       page.sceneGraph.addNode(dangling);
       doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
-      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-      doc.themeStore.createGroup({ id: 'density', name: 'Density' });
-      doc.themeStore.createTheme({
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.tokenThemeStore.createGroup({ id: 'density', name: 'Density' });
+      doc.tokenThemeStore.createTokenTheme({
         id: 'dark', name: 'Dark', groupId: 'scheme',
         sets: [{ setId: 'tokens', status: 'enabled' }],
       });
@@ -306,23 +306,23 @@ describe('canonical Theme workspace operations', () => {
       const beforeUndo = doc.undo.undoStackLength;
 
       const results = await runner.run('Reject overrides', (mutation) => [
-        setNodeThemeOverride(doc, mutation, {
+        setNodeTokenThemeOverride(doc, mutation, {
           pageId: 'missing', sceneTarget: { kind: 'node', nodeId: node.id },
           groupId: 'scheme', themeId: 'dark',
         }),
-        setNodeThemeOverride(doc, mutation, {
+        setNodeTokenThemeOverride(doc, mutation, {
           pageId: page.id, sceneTarget: { kind: 'node', nodeId: node.id },
           groupId: 'density', themeId: 'dark',
         }),
-        setNodeThemeOverride(doc, mutation, {
+        setNodeTokenThemeOverride(doc, mutation, {
           pageId: page.id, sceneTarget: { kind: 'node', nodeId: node.id },
           groupId: 'scheme', themeId: 'missing',
         }),
-        setNodeThemeOverride(doc, mutation, {
+        setNodeTokenThemeOverride(doc, mutation, {
           pageId: page.id, sceneTarget: { kind: 'node', nodeId: locked.id },
           groupId: 'scheme', themeId: 'dark',
         }),
-        setNodeThemeOverride(doc, mutation, {
+        setNodeTokenThemeOverride(doc, mutation, {
           pageId: page.id, sceneTarget: { kind: 'node', nodeId: dangling.id },
           groupId: 'scheme', themeId: 'dark',
         }),

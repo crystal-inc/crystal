@@ -21,7 +21,7 @@ import { addTestSet } from '../../../_tokenTestUtils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useTokenActions } from '@/features/editor/core/tokens/useTokens';
 
-type LegacyThemeAction = Extract<
+type LegacyTokenThemeAction = Extract<
   keyof ReturnType<typeof useTokenActions>,
   | 'addTheme'
   | 'updateTheme'
@@ -32,7 +32,7 @@ type LegacyThemeAction = Extract<
   | 'setActiveTheme'
   | 'clearActiveTheme'
 >;
-const legacyThemeActionsAreAbsent: [LegacyThemeAction] extends [never] ? true : false = true;
+const legacyTokenThemeActionsAreAbsent: [LegacyTokenThemeAction] extends [never] ? true : false = true;
 
 afterEach(() => {
   cleanup();
@@ -43,7 +43,7 @@ afterEach(() => {
 
 describe('Sizing Property-source public lifecycle', () => {
   it('exposes only canonical Theme actions on the Product action seam', () => {
-    expect(legacyThemeActionsAreAbsent).toBe(true);
+    expect(legacyTokenThemeActionsAreAbsent).toBe(true);
   });
   it('commits typed sources through the picker hook for every text atomic control', async () => {
     const doc = await WorkspaceTesting.open({
@@ -691,23 +691,23 @@ describe('Sizing Property-source public lifecycle', () => {
     expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
 
     await act(async () => {
-      await actions.result.current.createThemeGroup({
+      await actions.result.current.createTokenThemeGroup({
         id: 'theme',
         name: 'Theme',
       });
-      await actions.result.current.createTheme({
+      await actions.result.current.createTokenTheme({
         id: 'reference-theme',
         name: 'Reference',
         groupId: 'theme',
         sets: [{ setId: 'state', status: 'reference-only' }],
       });
-      await actions.result.current.createTheme({
+      await actions.result.current.createTokenTheme({
         id: 'enabled-theme',
         name: 'Enabled',
         groupId: 'theme',
         sets: [{ setId: 'state', status: 'enabled' }],
       });
-      await actions.result.current.selectTheme(
+      await actions.result.current.selectTokenTheme(
         'theme',
         'reference-theme',
       );
@@ -716,7 +716,7 @@ describe('Sizing Property-source public lifecycle', () => {
       code: 'reference-only',
     });
     await act(async () => {
-      await actions.result.current.selectTheme(
+      await actions.result.current.selectTokenTheme(
         'theme',
         'enabled-theme',
       );

@@ -76,9 +76,9 @@ src/
 │   ├── standardTokenStoreCodec.ts — DTCG-compatible whole-store import/export
 │   ├── standardTypeNames.ts   — THE alias table: foreign `$type` spellings (Tokens Studio / Penpot / DTCG) → our types, plus conversions and retired concepts
 │   ├── TokenStore.ts          — CRDT-backed Token store
-│   ├── ThemeStore.ts          — the Theme / Theme Group policy API over it
+│   ├── TokenThemeStore.ts     — the Token Theme / Group policy API over it
 │   ├── keys.ts, shadow.ts     — Yjs key constants + POJO rebuild
-│   ├── types.ts               — Token, TokenValue, PrimitiveTokenValue<T>, CompositeTokenValue<T>, ColorModifier, Theme, ThemeGroup, …
+│   ├── types.ts               — Token, TokenValue, PrimitiveTokenValue<T>, CompositeTokenValue<T>, ColorModifier, TokenTheme, TokenThemeGroup, …
 │   ├── helpers.ts             — getDefaultTokenValue, isCompositeType, DIMENSION_SUBTYPES (runtime helpers split from types.ts)
 │   ├── predicates.ts          — hasSource / hasParts / isMultiShadow type guards
 │   ├── walk.ts                — forEachSource / mapSources tree traversal over token values
@@ -116,7 +116,7 @@ src/
 ├── serialization/         — portable, content-hashed projections of a scene
 │   ├── nativeSceneSnapshot.ts      — encode / parse / decode NativeSceneSnapshotV4 (+ canonicalize + hash)
 │   ├── nativeSceneSnapshotTypes.ts — closed pure-data counterpart of NodeComponents + the locked limits
-│   ├── nativeSceneResources.ts     — NativeSceneResourceBundleV2 (fonts, images, Token Sets/Themes/Theme Groups)
+│   ├── nativeSceneResources.ts     — NativeSceneResourceBundleV2 (fonts, images, Token Sets/Token Themes/Token Theme Groups)
 │   └── nativeScene*Validation.ts   — total validators: components, text, tokens, references, limits
 │                                     (canonicalization / hashing: `canonicalJsonStringify` +
 │                                      `hashCanonicalJsonValue` from `@repo/shared`)
@@ -164,7 +164,7 @@ interface NodeComponents {
 
   // tokens
   valueSources?: ValueSourcesComponent; // { source, subField?, modifier? } per target — a binding is a source that is a pure reference
-  themeOverrides?: ThemeOverridesComponent;
+  themeOverrides?: TokenThemeOverridesComponent;
 
   // auto-layout
   layoutChild?: LayoutChildComponent; // per-child overrides when the parent has layout
@@ -298,7 +298,7 @@ The interpreter that walks a typed `Operation` and applies it to a `LocalScene` 
 
 ## TokenStore
 
-CRDT-backed Token store adapter in `tokens/TokenStore.ts`. Mirrors the `SceneGraph` approach — five canonical top-level Y.Maps (`tokenSets`, `themes`, `themeGroups`, `activeThemes`, `tokenSetStatuses`) with per-record shallow Y.Maps. Persisted keys use the Token/Theme vocabulary, and so does the status API: `TokenSetStatus` (`'enabled' | 'reference-only' | 'disabled'`) is the ONE spelling in memory, in the Y.Doc and on the wire, so no encode/decode pair sits between them.
+CRDT-backed Token store adapter in `tokens/TokenStore.ts`. Mirrors the `SceneGraph` approach — five canonical top-level Y.Maps (`tokenSets`, `themes`, `themeGroups`, `activeThemes`, `tokenSetStatuses`) with per-record shallow Y.Maps. Persisted keys use the Token / Token Theme vocabulary, and so does the status API: `TokenSetStatus` (`'enabled' | 'reference-only' | 'disabled'`) is the ONE spelling in memory, in the Y.Doc and on the wire, so no encode/decode pair sits between them.
 
 ```ts
 // Tests:
@@ -309,9 +309,9 @@ const store = createStandaloneTokenStore();
 store.addSet(set) / updateSet(id, partial) / removeSet(id);
 store.getSet(id) / getSets() / getSetOrder();
 store.reorderSets(exactPermutation); // structured result; invalid plans write nothing
-store.getTokenSetStatus(id); // effective: the active Theme's union, else the fallback
+store.getTokenSetStatus(id); // effective: the active Token Theme's union, else the fallback
 store.getManualTokenSetStatus(id); // the persisted manual fallback alone
-store.setTokenSetStatus(id, status); // assert a manual override — CLEARS active Themes
+store.setTokenSetStatus(id, status); // assert a manual override — CLEARS active Token Themes
 store.addSet(set, { status }); // seed a NEW Set's fallback — clears nothing
 
 // Tokens inside a set
@@ -321,12 +321,12 @@ store.getToken(tokenId);
 store.getTokenAtPath(setId, path);
 store.renameToken(tokenId, expectedPath, newPath); // structured result
 
-// Modes + collections + active modes
-store.addTheme(m) / updateTheme(id, p) / removeTheme(id);
-store.addThemeGroup(c) /
-  updateThemeGroup(id, p) /
-  removeThemeGroup(id);
-store.setActiveTheme(collectionId, modeId);
+// Token Themes + Groups + active Token Themes
+store.addTokenTheme(m) / updateTokenTheme(id, p) / removeTokenTheme(id);
+store.addTokenThemeGroup(c) /
+  updateTokenThemeGroup(id, p) /
+  removeTokenThemeGroup(id);
+store.setActiveTokenTheme(groupId, themeId);
 
 // Resolution
 store.getFlatContext(); // cached — global context

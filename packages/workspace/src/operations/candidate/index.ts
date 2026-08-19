@@ -14,9 +14,9 @@ export {
   type CandidateTextRange,
   type CandidateTextSettings,
   type CandidateTokenBinding,
-  type CandidateThemeGroupInput,
+  type CandidateTokenThemeGroupInput,
   type CandidateTokenInput,
-  type CandidateThemeInput,
+  type CandidateTokenThemeInput,
   type CandidateTokenSetInput,
 } from './candidateOperation';
 export {

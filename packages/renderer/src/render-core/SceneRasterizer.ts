@@ -550,11 +550,11 @@ export function preflightSceneRasterizerRequest(
       resourceArrays.tokenSets >
         NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets ||
       resourceArrays.themes >
-        NATIVE_SCENE_RESOURCE_LIMITS.maxThemes ||
+        NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes ||
       resourceArrays.themeGroups >
-        NATIVE_SCENE_RESOURCE_LIMITS.maxThemeGroups ||
+        NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemeGroups ||
       resourceArrays.activeThemes >
-        NATIVE_SCENE_RESOURCE_LIMITS.maxActiveThemes
+        NATIVE_SCENE_RESOURCE_LIMITS.maxActiveTokenThemes
     ) {
       throw new SceneRasterizerInputError(
         'request.materialization.resources',

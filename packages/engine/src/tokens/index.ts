@@ -1,8 +1,8 @@
 /**
  * `@repo/engine/tokens` — the whole Token domain: the type registry and the
  * Property contracts derived from it, plus the CRDT-backed `TokenStore` that
- * holds Tokens, Token Sets, Themes and Theme Groups, resolves values, and
- * serializes them.
+ * holds Tokens, Token Sets, Token Themes and Token Theme Groups, resolves
+ * values, and serializes them.
  *
  * One module and one subpath, because it is one domain. The registry decides
  * what a Token type IS; the store holds the Tokens.
@@ -25,8 +25,8 @@ export {
   applyPreparedTokenStoreImport,
   prepareTokenStoreImport,
   serializeTokenStore,
-  type PersistedTheme,
-  type PersistedThemeGroup,
+  type PersistedTokenTheme,
+  type PersistedTokenThemeGroup,
   type PersistedToken,
   type PersistedTokenSet,
   type ApplyPreparedTokenStoreImportResult,
@@ -139,26 +139,26 @@ export {
 } from './source/references';
 export {
   TokenStore,
-  type ActiveThemeChange,
+  type ActiveTokenThemeChange,
   type TokenRecordChange,
   type TokenResolutionSnapshot,
   type TokenResolutionSnapshotOptions,
   type TokenStoreChange,
 } from './TokenStore';
 export {
-  ThemeStore,
-  type Theme,
-  type ThemeGroup,
-  type ThemeGroupCreateResult,
-  type ThemeGroupId,
-  type ThemeId,
-  type ThemeDeleteResult,
-  type ThemeMutationResult,
-  type ThemeSetConfig,
-  type ThemeStoreFailure,
-  type ThemeStoreFailureReason,
-  type ThemeCreateResult,
-} from './ThemeStore';
+  TokenThemeStore,
+  type TokenTheme,
+  type TokenThemeGroup,
+  type TokenThemeGroupCreateResult,
+  type TokenThemeGroupId,
+  type TokenThemeId,
+  type TokenThemeDeleteResult,
+  type TokenThemeMutationResult,
+  type TokenThemeSetConfig,
+  type TokenThemeStoreFailure,
+  type TokenThemeStoreFailureReason,
+  type TokenThemeCreateResult,
+} from './TokenThemeStore';
 export {
   TokenPreviewStore,
   type OwnedTokenPreviewStore,
@@ -223,8 +223,8 @@ export {
 export type { AddSetOptions } from './ops/setOps';
 export {
   isTokenSetStatus,
-  prepareThemeGroup,
-  prepareTheme,
+  prepareTokenThemeGroup,
+  prepareTokenTheme,
 } from './preparedEntities';
 export {
   allocateDuplicateGroupPrefix,

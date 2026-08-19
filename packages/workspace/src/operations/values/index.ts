@@ -19,8 +19,8 @@ export {
   type TokenConsumersBatchRenameResult,
 } from './renameConsumers';
 export {
-  collectNearestThemeOverrides,
-  collectNearestThemeOverridesFromNodeLookup,
+  collectNearestTokenThemeOverrides,
+  collectNearestTokenThemeOverridesFromNodeLookup,
   getNodeAwareResolutionSnapshot,
   toPropertySourceTokenSnapshot,
   type NodeAwareResolutionOptions,

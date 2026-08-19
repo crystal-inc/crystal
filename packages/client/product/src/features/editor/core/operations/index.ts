@@ -64,9 +64,9 @@ import {
   setToken,
   removeToken,
   renameToken,
-  createThemeGroup,
-  addTheme,
-  setActiveTheme,
+  createTokenThemeGroup,
+  addTokenTheme,
+  setActiveTokenTheme,
 } from './values/authoring';
 
 async function dispatch(op: Operation): Promise<OperationResult> {
@@ -164,11 +164,11 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'renameToken':
       return renameToken(op.input);
     case 'createThemeGroup':
-      return createThemeGroup(op.input);
+      return createTokenThemeGroup(op.input);
     case 'addTheme':
-      return addTheme(op.input);
+      return addTokenTheme(op.input);
     case 'setActiveTheme':
-      return setActiveTheme(op.input);
+      return setActiveTokenTheme(op.input);
     default: {
       void (op as never);
       return {
@@ -231,8 +231,8 @@ export {
   setToken,
   removeToken,
   renameToken,
-  createThemeGroup,
-  addTheme,
-  setActiveTheme,
+  createTokenThemeGroup,
+  addTokenTheme,
+  setActiveTokenTheme,
   dispatch,
 };

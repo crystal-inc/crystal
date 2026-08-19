@@ -44,7 +44,7 @@ import {
   type PlaceCandidateRootOperation,
 } from "./candidatePlacementContracts";
 import { hashCandidatePlacementOperations } from "./candidatePlacementFingerprints";
-import { collectNearestThemeOverridesFromNodeLookup } from "../values/effectiveTokenSnapshot";
+import { collectNearestTokenThemeOverridesFromNodeLookup } from "../values/effectiveTokenSnapshot";
 
 import {
   CandidateSemanticError,
@@ -346,7 +346,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   }
   assertCandidateReferenceOrder(envelopes, graph, resources, authority);
   const operations = parseCandidateOperationBodies(entries);
-  const finalThemeProjection = collectFinalCandidateThemeProjection(operations);
+  const finalTokenThemeProjection = collectFinalCandidateTokenThemeProjection(operations);
 
   const createdNodes = new Map<string, BaseNode>();
   const createdNodeHasLayout = new Map<string, boolean>();
@@ -965,13 +965,13 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         );
         validateResolvedBindingValue(operation.binding.target, resolved, index);
         if (isPropertySourceTarget(operation.binding.target)) {
-          const themeOverrides = collectNearestThemeOverridesFromNodeLookup(
+          const themeOverrides = collectNearestTokenThemeOverridesFromNodeLookup(
             (nodeId) => createdNodes.get(nodeId) ?? graph.getNode(nodeId),
             operation.nodeId,
           );
           const targetSnapshot = store.getResolutionSnapshot({
             ...(themeOverrides ? { themeOverrides } : {}),
-            themeProjection: finalThemeProjection,
+            tokenThemeProjection: finalTokenThemeProjection,
           });
           const targetValues = new Map(
             [...targetSnapshot.flatContext].map(([path, entry]) => [
@@ -1122,7 +1122,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
       case "createThemeGroup":
         if (
           createdCollections.has(operation.themeGroup.id) ||
-          store.getThemeGroup(operation.themeGroup.id)
+          store.getTokenThemeGroup(operation.themeGroup.id)
         ) {
           throw new CandidateSemanticError(
             "duplicate-id",
@@ -1149,7 +1149,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         }
         if (
           createdModes.has(operation.theme.id) ||
-          store.getTheme(operation.theme.id)
+          store.getTokenTheme(operation.theme.id)
         ) {
           throw new CandidateSemanticError(
             "duplicate-id",
@@ -1302,7 +1302,7 @@ function failureFrom(cause: unknown): CandidateApplyFailure {
   });
 }
 
-function collectFinalCandidateThemeProjection(
+function collectFinalCandidateTokenThemeProjection(
   operations: readonly CandidateOperation[],
 ) {
   const modes = new Map<string, Extract<CandidateOperation, { kind: 'addTheme' }>['theme']>();

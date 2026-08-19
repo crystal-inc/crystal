@@ -68,8 +68,8 @@ export type NativeTextComponentSnapshot = NativeSceneReadonly<
   readonly doc: NativeSceneReadonly<TextDocJson>;
 };
 
-/** Canonical persistence name for runtime Theme selections on a node subtree. */
-export interface NativeThemeOverridesSnapshot {
+/** Canonical persistence name for runtime Token Theme selections on a node subtree. */
+export interface NativeTokenThemeOverridesSnapshot {
   readonly overrides: Readonly<Record<string, string>>;
 }
 
@@ -102,7 +102,7 @@ export interface NativeSceneNodeComponentsSnapshot {
   readonly componentPropertyRefs?: NativeSceneReadonly<ComponentPropertyRefsComponent>;
   readonly componentProperties?: NativeSceneReadonly<ComponentPropertiesComponent>;
   readonly valueSources?: NativeSceneReadonly<ValueSourcesComponent>;
-  readonly themeOverrides?: NativeSceneReadonly<NativeThemeOverridesSnapshot>;
+  readonly themeOverrides?: NativeSceneReadonly<NativeTokenThemeOverridesSnapshot>;
 }
 
 export interface NativeSceneNodeSnapshot {

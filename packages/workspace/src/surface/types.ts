@@ -58,9 +58,9 @@ import type {
   SetTokenInput,
   RemoveTokenInput,
   RenameTokenInput,
-  CreateThemeGroupInput,
-  AddThemeInput,
-  SetActiveThemeInput,
+  CreateTokenThemeGroupInput,
+  AddTokenThemeInput,
+  SetActiveTokenThemeInput,
 } from '../operations';
 import type { UserId } from '@repo/workspace';
 import type { TokenId } from '@repo/engine/tokens';
@@ -103,7 +103,7 @@ export interface SceneSnapshot {
   rootIds: readonly NodeId[];
 }
 export interface TokenView { tokenId: TokenId; setId: string; path: string; name: string; type: string; value: unknown }
-export interface ThemeView { id: string; themeGroupId: string; name: string }
+export interface TokenThemeView { id: string; themeGroupId: string; name: string }
 export interface PageMeta { id: string; name: string }
 export interface WorkspaceMeta { workspaceId: string; workspaceName: string; baseFontSize: number }
 
@@ -131,8 +131,8 @@ export interface WorkspaceReads {
   getRenderedBounds(id: NodeId): Promise<Bounds | null>;
   getTokens(setId?: string): Promise<TokenView[]>;
   getToken(setId: string, path: string): Promise<TokenView | null>;
-  getThemes(): Promise<ThemeView[]>;
-  getActiveThemes(): Promise<Record<string, string>>;
+  getTokenThemes(): Promise<TokenThemeView[]>;
+  getActiveTokenThemes(): Promise<Record<string, string>>;
   getSelection(): Promise<NodeId[]>;
   getHovered(): Promise<NodeId | null>;
   getViewport(): Promise<ViewportState>;
@@ -226,9 +226,9 @@ export interface WorkspaceActions {
   setToken(input: SetTokenInput): Promise<OperationResult>;
   removeToken(input: RemoveTokenInput): Promise<OperationResult>;
   renameToken(input: RenameTokenInput): Promise<OperationResult>;
-  createThemeGroup(input: CreateThemeGroupInput): Promise<OperationResult>;
-  addTheme(input: AddThemeInput): Promise<OperationResult>;
-  setActiveTheme(input: SetActiveThemeInput): Promise<OperationResult>;
+  createTokenThemeGroup(input: CreateTokenThemeGroupInput): Promise<OperationResult>;
+  addTokenTheme(input: AddTokenThemeInput): Promise<OperationResult>;
+  setActiveTokenTheme(input: SetActiveTokenThemeInput): Promise<OperationResult>;
   dispatch(op: Operation): Promise<OperationResult>;
 }
 

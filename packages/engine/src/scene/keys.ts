@@ -140,7 +140,7 @@ export const EFFECTS = 'effects';
 // --- Token bindings / mode overrides ---
 
 export const VALUE_SOURCES = 'valueSources';
-export const THEME_OVERRIDES = 'themeOverrides';
+export const TOKEN_THEME_OVERRIDES = 'themeOverrides';
 
 // --- Helpers ---
 
@@ -196,7 +196,7 @@ export function componentPrefixOf(key: string): keyof NodeComponents | null {
   if (key === COMPONENT_PROPERTY_DEFS_PRESENT) return 'componentPropertyDefs';
   if (key === COMPONENT_PROPERTIES) return 'componentProperties';
   if (key === VALUE_SOURCES) return 'valueSources';
-  if (key === THEME_OVERRIDES) return 'themeOverrides';
+  if (key === TOKEN_THEME_OVERRIDES) return 'themeOverrides';
   if (key === CORNER_RADIUS) return 'cornerRadius';
   if (key === LAYOUT_CHILD) return 'layoutChild';
   if (key === CONSTRAINTS_PRESENT) return 'constraints';

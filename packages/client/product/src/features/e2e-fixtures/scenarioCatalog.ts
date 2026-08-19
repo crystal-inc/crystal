@@ -288,7 +288,7 @@ interface SeededTokenEntry {
  * Create one Token Set and write its Tokens into it.
  *
  * The status is seeded AT CREATION on purpose: `setTokenSetStatus` asserts a
- * manual override and clears every active Theme as it does so, which is a
+ * manual override and clears every active Token Theme as it does so, which is a
  * user's decision rather than a precondition. A Set being created has no status
  * to override, so seeding its fallback here states the starting condition
  * without also stating that the document stopped deriving statuses.

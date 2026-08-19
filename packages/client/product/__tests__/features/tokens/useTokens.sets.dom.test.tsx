@@ -5,8 +5,8 @@ import { Profiler, useState } from 'react';
 import {
   useTokenAtPath,
   useTokenById,
-  useThemeGroups,
-  useThemes,
+  useTokenThemeGroups,
+  useTokenThemes,
   useTokenSets,
 } from '@/features/editor/core/tokens';
 import { renderWithDoc } from '../../_test-utils';
@@ -20,8 +20,8 @@ function Harness({ onRead }: { onRead: (sets: ReturnType<typeof useTokenSets>) =
 function SelectorHarness() {
   const atPath = useTokenAtPath('set', null);
   const byId = useTokenById(null);
-  const modes = useThemes();
-  const collections = useThemeGroups();
+  const modes = useTokenThemes();
+  const collections = useTokenThemeGroups();
   const [modesMutation, setModesMutation] = useState('not-run');
   const [collectionsMutation, setCollectionsMutation] = useState('not-run');
   return (
@@ -109,12 +109,12 @@ describe('useTokenSets', () => {
   it('returns frozen selector fallbacks and runtime-readonly entity maps', async () => {
     await renderWithDoc(<SelectorHarness />, {
       setup: (workspace) => {
-        workspace.tokenStore.addThemeGroup({
+        workspace.tokenStore.addTokenThemeGroup({
           id: 'collection',
           name: 'Collection',
           themeIds: ['mode'],
         });
-        workspace.tokenStore.addTheme({
+        workspace.tokenStore.addTokenTheme({
           id: 'mode',
           name: 'Mode',
           groupId: 'collection',

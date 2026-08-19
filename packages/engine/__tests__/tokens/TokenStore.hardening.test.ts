@@ -12,7 +12,7 @@ import {
   TOKEN_TYPE,
   TOKEN_VALUE,
 } from '../../src/tokens/keys';
-import { type ThemeSetConfig, type TokenSetStatus, type TokenId } from '../../src/tokens/types';
+import { type TokenThemeSetConfig, type TokenSetStatus, type TokenId } from '../../src/tokens/types';
 import { assertWellFormedUtf16, TokenDataValidationError } from '../../src/tokens/validation';
 
 interface TokenStoreOptions {
@@ -34,21 +34,21 @@ interface TokenStoreOptions {
 function freshStore(options?: TokenStoreOptions) {
   const ydoc = new Y.Doc();
   const ySets = ydoc.getMap<Y.Map<unknown>>('tokenSets');
-  const yThemes = ydoc.getMap<Y.Map<unknown>>('themes');
-  const yThemeGroups = ydoc.getMap<Y.Map<unknown>>('themeGroups');
-  const yActiveThemes = ydoc.getMap<string>('activeThemes');
+  const yTokenThemes = ydoc.getMap<Y.Map<unknown>>('themes');
+  const yTokenThemeGroups = ydoc.getMap<Y.Map<unknown>>('themeGroups');
+  const yActiveTokenThemes = ydoc.getMap<string>('activeThemes');
   const ySetStatuses = ydoc.getMap<string>('tokenSetStatuses');
   const store = Reflect.construct(TokenStore, [
     ydoc,
     ySets,
-    yThemes,
-    yThemeGroups,
-    yActiveThemes,
+    yTokenThemes,
+    yTokenThemeGroups,
+    yActiveTokenThemes,
     ySetStatuses,
     Symbol('test'),
     options,
   ]) as TokenStore;
-  return { ydoc, ySets, yThemes, store };
+  return { ydoc, ySets, yTokenThemes, store };
 }
 
 function numberToken(id: string, setId: string, path: string, source = '1') {
@@ -99,8 +99,8 @@ describe('TokenStore canonical preparation', () => {
   ])('fails closed on remote %s data', (label, rootId, embeddedId, name, group) => {
     const ydoc = new Y.Doc();
     const ySets = ydoc.getMap<Y.Map<unknown>>('tokenSets');
-    const yThemes = ydoc.getMap<Y.Map<unknown>>('themes');
-    const yThemeGroups = ydoc.getMap<Y.Map<unknown>>('themeGroups');
+    const yTokenThemes = ydoc.getMap<Y.Map<unknown>>('themes');
+    const yTokenThemeGroups = ydoc.getMap<Y.Map<unknown>>('themeGroups');
     const record = new Y.Map<unknown>();
     record.set(SYS_ID, embeddedId);
     if (name !== undefined) record.set(SYS_NAME, name);
@@ -108,10 +108,10 @@ describe('TokenStore canonical preparation', () => {
     if (label.startsWith('mode')) {
       record.set('themeGroupId', group);
       record.set('tokenSetStatuses', []);
-      yThemes.set(rootId, record);
+      yTokenThemes.set(rootId, record);
     } else if (label.startsWith('collection')) {
       record.set('themeIds', []);
-      yThemeGroups.set(rootId, record);
+      yTokenThemeGroups.set(rootId, record);
     } else {
       ySets.set(rootId, record);
     }
@@ -121,8 +121,8 @@ describe('TokenStore canonical preparation', () => {
       Reflect.construct(TokenStore, [
         ydoc,
         ySets,
-        yThemes,
-        yThemeGroups,
+        yTokenThemes,
+        yTokenThemeGroups,
         ydoc.getMap<string>('activeThemes'),
         ydoc.getMap<string>('tokenSetStatuses'),
         Symbol('test'),
@@ -188,13 +188,13 @@ describe('TokenStore canonical preparation', () => {
   it('returns frozen InvalidName results for non-string public add and update names', () => {
     const { ydoc, store } = freshStore();
     store.addSet({ id: 'set', name: 'Set', tokens: {} });
-    store.addTheme({
+    store.addTokenTheme({
       id: 'mode',
       name: 'Mode',
       groupId: 'Group',
       sets: [],
     });
-    store.addThemeGroup({
+    store.addTokenThemeGroup({
       id: 'collection',
       name: 'Collection',
       themeIds: ['mode'],
@@ -203,21 +203,21 @@ describe('TokenStore canonical preparation', () => {
     const actions = [
       () => store.addSet({ id: 'bad-set', name: 42 as never, tokens: {} }),
       () =>
-        store.addTheme({
+        store.addTokenTheme({
           id: 'bad-mode',
           name: 42 as never,
           groupId: 'Group',
           sets: [],
         }),
       () =>
-        store.addThemeGroup({
+        store.addTokenThemeGroup({
           id: 'bad-collection',
           name: 42 as never,
           themeIds: [],
         }),
       () => store.updateSet('set', { name: 42 as never }),
-      () => store.updateTheme('mode', { name: 42 as never }),
-      () => store.updateThemeGroup('collection', { name: 42 as never }),
+      () => store.updateTokenTheme('mode', { name: 42 as never }),
+      () => store.updateTokenThemeGroup('collection', { name: 42 as never }),
     ];
 
     for (const action of actions) {
@@ -255,7 +255,7 @@ describe('TokenStore canonical preparation', () => {
       'mode',
       '',
       (store: TokenStore) =>
-        store.addTheme({
+        store.addTokenTheme({
           id: '',
           name: 'Mode',
           groupId: 'Group',
@@ -266,7 +266,7 @@ describe('TokenStore canonical preparation', () => {
       'mode',
       '\uD800',
       (store: TokenStore) =>
-        store.addTheme({
+        store.addTokenTheme({
           id: '\uD800',
           name: 'Mode',
           groupId: 'Group',
@@ -277,7 +277,7 @@ describe('TokenStore canonical preparation', () => {
       'collection',
       '',
       (store: TokenStore) =>
-        store.addThemeGroup({
+        store.addTokenThemeGroup({
           id: '',
           name: 'Collection',
           themeIds: [],
@@ -287,7 +287,7 @@ describe('TokenStore canonical preparation', () => {
       'collection',
       '\uD800',
       (store: TokenStore) =>
-        store.addThemeGroup({
+        store.addTokenThemeGroup({
           id: '\uD800',
           name: 'Collection',
           themeIds: [],
@@ -367,7 +367,7 @@ describe('TokenStore canonical preparation', () => {
   });
 
   it('add mode clones sets without freezing caller-owned input', () => {
-    const { yThemes, store } = freshStore();
+    const { yTokenThemes, store } = freshStore();
     const selected: { setId: string; status: TokenSetStatus } = {
       setId: 'set',
       status: 'enabled',
@@ -379,24 +379,24 @@ describe('TokenStore canonical preparation', () => {
       sets: [selected],
     };
 
-    store.addTheme(mode);
+    store.addTokenTheme(mode);
     selected.status = 'disabled';
     mode.sets.push({ setId: 'other', status: 'reference-only' });
 
     expect(Object.isFrozen(mode)).toBe(false);
     expect(Object.isFrozen(mode.sets)).toBe(false);
     expect(Object.isFrozen(selected)).toBe(false);
-    expect(store.getTheme('mode')?.sets).toEqual([
+    expect(store.getTokenTheme('mode')?.sets).toEqual([
       { setId: 'set', status: 'enabled' },
     ]);
-    expect(yThemes.get('mode')?.get('tokenSetStatuses')).toEqual([
+    expect(yTokenThemes.get('mode')?.get('tokenSetStatuses')).toEqual([
       { tokenSetId: 'set', status: 'enabled' },
     ]);
   });
 
   it('update mode clones sets without freezing caller-owned input', () => {
-    const { yThemes, store } = freshStore();
-    store.addTheme({
+    const { yTokenThemes, store } = freshStore();
+    store.addTokenTheme({
       id: 'mode',
       name: 'Mode',
       groupId: 'Group',
@@ -408,16 +408,16 @@ describe('TokenStore canonical preparation', () => {
     };
     const sets = [selected];
 
-    store.updateTheme('mode', { sets });
+    store.updateTokenTheme('mode', { sets });
     selected.status = 'disabled';
     sets.push({ setId: 'other', status: 'enabled' });
 
     expect(Object.isFrozen(sets)).toBe(false);
     expect(Object.isFrozen(selected)).toBe(false);
-    expect(store.getTheme('mode')?.sets).toEqual([
+    expect(store.getTokenTheme('mode')?.sets).toEqual([
       { setId: 'set', status: 'reference-only' },
     ]);
-    expect(yThemes.get('mode')?.get('tokenSetStatuses')).toEqual([
+    expect(yTokenThemes.get('mode')?.get('tokenSetStatuses')).toEqual([
       { tokenSetId: 'set', status: 'reference-only' },
     ]);
   });
@@ -438,7 +438,7 @@ describe('TokenStore canonical preparation', () => {
     store.subscribe(listener);
 
     expect(() =>
-      store.addTheme({
+      store.addTokenTheme({
         id: 'mode',
         name: 'Mode',
         groupId: 'Group',
@@ -451,7 +451,7 @@ describe('TokenStore canonical preparation', () => {
 
   it('rejects invalid sets through update without a write', () => {
     const { ydoc, store } = freshStore();
-    store.addTheme({
+    store.addTokenTheme({
       id: 'existing',
       name: 'Mode',
       groupId: 'Group',
@@ -462,7 +462,7 @@ describe('TokenStore canonical preparation', () => {
     store.subscribe(listener);
 
     expect(() =>
-      store.updateTheme('existing', {
+      store.updateTokenTheme('existing', {
         sets: [
           { setId: 'set', status: 'enabled' },
           { setId: 'set', status: 'reference-only' },
@@ -475,7 +475,7 @@ describe('TokenStore canonical preparation', () => {
 
   it('rejects duplicate collection relationships through add and update preparation', () => {
     const { ydoc, store } = freshStore();
-    store.addThemeGroup({
+    store.addTokenThemeGroup({
       id: 'existing',
       name: 'Existing',
       themeIds: [],
@@ -485,14 +485,14 @@ describe('TokenStore canonical preparation', () => {
     store.subscribe(listener);
 
     expect(() =>
-      store.addThemeGroup({
+      store.addTokenThemeGroup({
         id: 'collection',
         name: 'Collection',
         themeIds: ['mode', 'mode'],
       }),
     ).toThrow(expect.objectContaining({ code: 'TokenDataValidationFailed' }));
     expect(() =>
-      store.updateThemeGroup('existing', {
+      store.updateTokenThemeGroup('existing', {
         themeIds: ['mode', 'mode'],
       }),
     ).toThrow(expect.objectContaining({ code: 'TokenDataValidationFailed' }));
@@ -506,26 +506,26 @@ describe('TokenStore canonical preparation', () => {
     ['mode outside collection', 'collection', 'other-mode'],
   ])('rejects active-mode relationship context: %s', (_case, themeGroupId, themeId) => {
     const { ydoc, store } = freshStore();
-    store.addTheme({
+    store.addTokenTheme({
       id: 'mode',
       name: 'Mode',
       groupId: 'Group',
       sets: [],
     });
-    store.addTheme({
+    store.addTokenTheme({
       id: 'other-mode',
       name: 'Other',
       groupId: 'Group',
       sets: [],
     });
-    store.addThemeGroup({
+    store.addTokenThemeGroup({
       id: 'collection',
       name: 'Collection',
       themeIds: ['mode'],
     });
     const before = stateOf(ydoc);
 
-    expect(() => store.setActiveTheme(themeGroupId, themeId)).toThrow(
+    expect(() => store.setActiveTokenTheme(themeGroupId, themeId)).toThrow(
       expect.objectContaining({ code: 'TokenDataValidationFailed' }),
     );
     expect(stateOf(ydoc)).toEqual(before);
@@ -880,41 +880,41 @@ describe('TokenStore immutable ownership views', () => {
 
   it('changes only the mode, collection, or active-mode snapshot that was edited', () => {
     const { store } = freshStore();
-    store.addTheme({
+    store.addTokenTheme({
       id: 'mode',
       name: 'Mode',
       groupId: 'Group',
       sets: [],
     });
-    store.addThemeGroup({
+    store.addTokenThemeGroup({
       id: 'collection',
       name: 'Collection',
       themeIds: ['mode'],
     });
 
-    const initialModes = store.getThemes();
-    const initialCollections = store.getThemeGroups();
-    const initialActiveModes = store.getActiveThemes();
-    store.setActiveTheme('collection', 'mode');
-    const activeModes = store.getActiveThemes();
+    const initialModes = store.getTokenThemes();
+    const initialCollections = store.getTokenThemeGroups();
+    const initialActiveModes = store.getActiveTokenThemes();
+    store.setActiveTokenTheme('collection', 'mode');
+    const activeModes = store.getActiveTokenThemes();
     expect(activeModes).not.toBe(initialActiveModes);
     expect(initialActiveModes.size).toBe(0);
     expect(activeModes.get('collection')).toBe('mode');
-    expect(store.getThemes()).toBe(initialModes);
-    expect(store.getThemeGroups()).toBe(initialCollections);
+    expect(store.getTokenThemes()).toBe(initialModes);
+    expect(store.getTokenThemeGroups()).toBe(initialCollections);
 
-    store.updateTheme('mode', { name: 'Renamed mode' });
-    const renamedModes = store.getThemes();
+    store.updateTokenTheme('mode', { name: 'Renamed mode' });
+    const renamedModes = store.getTokenThemes();
     expect(renamedModes).not.toBe(initialModes);
     expect(initialModes.get('mode')?.name).toBe('Mode');
     expect(renamedModes.get('mode')?.name).toBe('Renamed mode');
-    expect(store.getThemeGroups()).toBe(initialCollections);
-    expect(store.getActiveThemes()).toBe(activeModes);
+    expect(store.getTokenThemeGroups()).toBe(initialCollections);
+    expect(store.getActiveTokenThemes()).toBe(activeModes);
 
-    store.updateThemeGroup('collection', { name: 'Renamed collection' });
-    expect(store.getThemeGroups()).not.toBe(initialCollections);
-    expect(store.getThemes()).toBe(renamedModes);
-    expect(store.getActiveThemes()).toBe(activeModes);
+    store.updateTokenThemeGroup('collection', { name: 'Renamed collection' });
+    expect(store.getTokenThemeGroups()).not.toBe(initialCollections);
+    expect(store.getTokenThemes()).toBe(renamedModes);
+    expect(store.getActiveTokenThemes()).toBe(activeModes);
   });
 
   it('returns a runtime-frozen cached set order', () => {
@@ -935,25 +935,25 @@ describe('TokenStore immutable ownership views', () => {
       name: 'Set',
       tokens: { source: numberToken('source', 'set', 'source') },
     });
-    store.addTheme({
+    store.addTokenTheme({
       id: 'mode',
       name: 'Mode',
       groupId: 'Group',
       sets: [{ setId: 'set', status: 'enabled' }],
     });
-    store.addThemeGroup({
+    store.addTokenThemeGroup({
       id: 'collection',
       name: 'Collection',
       themeIds: ['mode'],
     });
-    store.setActiveTheme('collection', 'mode');
+    store.setActiveTokenTheme('collection', 'mode');
 
     const sets = store.getSets() as Map<string, unknown>;
     const set = store.getSet('set')!;
     const tokens = set.tokens as Map<TokenId, unknown>;
     const source = store.getToken('source' as TokenId)!;
-    const mode = store.getTheme('mode')!;
-    const collection = store.getThemeGroup('collection')!;
+    const mode = store.getTokenTheme('mode')!;
+    const collection = store.getTokenThemeGroup('collection')!;
 
     expect(() => sets.clear()).toThrow();
     expect((sets as unknown as { source?: Map<string, unknown> }).source).toBeUndefined();
@@ -972,10 +972,10 @@ describe('TokenStore immutable ownership views', () => {
       (source.value as any).source = '999';
     }).toThrow();
     expect(() =>
-      (mode.sets as ThemeSetConfig[]).push({ setId: 'other', status: 'enabled' }),
+      (mode.sets as TokenThemeSetConfig[]).push({ setId: 'other', status: 'enabled' }),
     ).toThrow();
     expect(() => (collection.themeIds as string[]).push('other')).toThrow();
-    expect(() => (store.getActiveThemes() as Map<string, string>).clear()).toThrow();
+    expect(() => (store.getActiveTokenThemes() as Map<string, string>).clear()).toThrow();
     expect(() => (store.getFlatContext() as Map<string, unknown>).clear()).toThrow();
     expect(() => (store.getEnabledPaths() as Set<string>).add('changed')).toThrow();
     const overrides = {
@@ -996,12 +996,12 @@ describe('TokenStore immutable ownership views', () => {
   it('freezes duplicate set, collection, and mode name conflicts without freezing inputs', () => {
     const { store } = freshStore();
     store.addSet({ id: 'set-a', name: 'Duplicate set', tokens: {} });
-    store.addThemeGroup({
+    store.addTokenThemeGroup({
       id: 'collection-a',
       name: 'Duplicate collection',
       themeIds: [],
     });
-    store.addTheme({
+    store.addTokenTheme({
       id: 'mode-a',
       groupId: 'Duplicate group',
       name: 'Duplicate mode',
@@ -1018,12 +1018,12 @@ describe('TokenStore immutable ownership views', () => {
       id: 'mode-b',
       groupId: 'Duplicate group',
       name: 'Duplicate mode',
-      sets: [] as ThemeSetConfig[],
+      sets: [] as TokenThemeSetConfig[],
     };
     const conflicts = [
       store.addSet(setInput),
-      store.addThemeGroup(collectionInput),
-      store.addTheme(modeInput),
+      store.addTokenThemeGroup(collectionInput),
+      store.addTokenTheme(modeInput),
     ];
 
     for (const conflict of conflicts) {
@@ -1146,7 +1146,7 @@ describe('TokenStore immutable ownership views', () => {
     const { store } = freshStore({ onOwnershipIndexRebuild: rebuild });
     rebuild.mockClear();
 
-    store.addTheme({
+    store.addTokenTheme({
       id: 'mode',
       name: 'Mode',
       groupId: 'Group',
@@ -1155,7 +1155,7 @@ describe('TokenStore immutable ownership views', () => {
     expect(rebuild.mock.calls.map(([domain]) => domain)).toEqual(['themes']);
     rebuild.mockClear();
 
-    store.addThemeGroup({
+    store.addTokenThemeGroup({
       id: 'collection',
       name: 'Collection',
       themeIds: ['mode'],
@@ -1215,13 +1215,13 @@ describe('TokenStore immutable ownership views', () => {
     });
 
     const work = vi.fn();
-    const yThemes = ydoc.getMap<Y.Map<unknown>>('themes');
-    const yThemeGroups = ydoc.getMap<Y.Map<unknown>>('themeGroups');
+    const yTokenThemes = ydoc.getMap<Y.Map<unknown>>('themes');
+    const yTokenThemeGroups = ydoc.getMap<Y.Map<unknown>>('themeGroups');
     const store = Reflect.construct(TokenStore, [
       ydoc,
       ySets,
-      yThemes,
-      yThemeGroups,
+      yTokenThemes,
+      yTokenThemeGroups,
       ydoc.getMap<string>('activeThemes'),
       ydoc.getMap<string>('tokenSetStatuses'),
       Symbol('test'),

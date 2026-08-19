@@ -20,9 +20,9 @@ import type {
   TokenSetStatus,
   Token,
   TokenId,
-  ThemeGroup,
+  TokenThemeGroup,
   TokenLocationResult,
-  Theme,
+  TokenTheme,
   TokenPathResult,
 } from './types';
 import { resolveFromContext } from './resolution';
@@ -40,14 +40,14 @@ import {
   TokenPreviewStore,
   type TokenPreviewOwner,
 } from './preview/TokenPreviewStore';
-import { deriveActiveThemeSetStatuses } from './themeStatus';
+import { deriveActiveTokenThemeSetStatuses } from './tokenThemeStatus';
 
 export interface TokenResolutionSnapshotOptions {
   readonly themeOverrides?: Readonly<Record<string, string>>;
   readonly excludePreviewOwner?: TokenPreviewOwner;
-  readonly themeProjection?: {
-    readonly modes: ReadonlyMap<string, Theme>;
-    readonly collections: ReadonlyMap<string, ThemeGroup>;
+  readonly tokenThemeProjection?: {
+    readonly modes: ReadonlyMap<string, TokenTheme>;
+    readonly collections: ReadonlyMap<string, TokenThemeGroup>;
     readonly activeModes: ReadonlyMap<string, string>;
     readonly additionalSetIds: readonly string[];
   };
@@ -86,8 +86,8 @@ export interface ResolutionSource {
   getTokenAtPath(setId: string, path: string): TokenPathResult;
   getActiveModes(): ReadonlyMap<string, string>;
   forEachActiveMode(cb: (themeId: string, themeGroupId: string) => void): void;
-  getMode(themeId: string): Theme | undefined;
-  getCollection(themeGroupId: string): ThemeGroup | undefined;
+  getMode(themeId: string): TokenTheme | undefined;
+  getCollection(themeGroupId: string): TokenThemeGroup | undefined;
 }
 
 export class ResolutionCache {
@@ -129,10 +129,10 @@ export class ResolutionCache {
   getResolutionSnapshot(
     options: TokenResolutionSnapshotOptions = {},
   ): TokenResolutionSnapshot {
-    const scope = options.themeOverrides || options.themeProjection ? 'scoped' : 'global';
+    const scope = options.themeOverrides || options.tokenThemeProjection ? 'scoped' : 'global';
     const effectiveModeMap = new Map(this.source.getActiveModes());
-    if (options.themeProjection) {
-      for (const [themeGroupId, themeId] of options.themeProjection.activeModes) {
+    if (options.tokenThemeProjection) {
+      for (const [themeGroupId, themeId] of options.tokenThemeProjection.activeModes) {
         effectiveModeMap.set(themeGroupId, themeId);
       }
     }
@@ -155,17 +155,17 @@ export class ResolutionCache {
     const key = `${this.source.getStoreVersion()}:${projectionContext}:${scope}:${effectiveModes}`;
     const ownerKey = options.excludePreviewOwner ?? null;
     let ownerSnapshots = this.resolutionSnapshots.get(ownerKey);
-    const cached = options.themeProjection ? undefined : ownerSnapshots?.get(key);
+    const cached = options.tokenThemeProjection ? undefined : ownerSnapshots?.get(key);
     if (cached) return cached;
 
-    const values = options.themeProjection
+    const values = options.tokenThemeProjection
       ? this.getContextForEffectiveModes(
           effectiveModeMap,
-          (themeId) => options.themeProjection!.modes.get(themeId) ?? this.source.getMode(themeId),
+          (themeId) => options.tokenThemeProjection!.modes.get(themeId) ?? this.source.getMode(themeId),
           (groupId) =>
-            options.themeProjection!.collections.get(groupId) ?? this.source.getCollection(groupId),
+            options.tokenThemeProjection!.collections.get(groupId) ?? this.source.getCollection(groupId),
           options.excludePreviewOwner,
-          options.themeProjection.additionalSetIds,
+          options.tokenThemeProjection.additionalSetIds,
         )
       : options.themeOverrides
       ? this.getContextWithOverrides(
@@ -191,7 +191,7 @@ export class ResolutionCache {
         effectiveModes,
       }),
     });
-    if (!options.themeProjection) {
+    if (!options.tokenThemeProjection) {
       if (!ownerSnapshots) {
         ownerSnapshots = new Map();
         this.resolutionSnapshots.set(ownerKey, ownerSnapshots);
@@ -228,7 +228,7 @@ export class ResolutionCache {
     }
 
     // 2. Derive per-set status from effectiveModes (mirrors
-    //    active-Theme derivation, but without touching the Y.Doc).
+    //    active-Token Theme derivation, but without touching the Y.Doc).
     return this.getContextForEffectiveModes(
       effectiveModes,
       (themeId) => this.source.getMode(themeId),
@@ -239,16 +239,16 @@ export class ResolutionCache {
 
   private getContextForEffectiveModes(
     effectiveModes: ReadonlyMap<string, string>,
-    getTheme: (themeId: string) => Theme | undefined,
-    getGroup: (groupId: string) => ThemeGroup | undefined,
+    getTokenTheme: (themeId: string) => TokenTheme | undefined,
+    getGroup: (groupId: string) => TokenThemeGroup | undefined,
     excludePreviewOwner?: TokenPreviewOwner,
     additionalSetIds: readonly string[] = [],
   ) {
     const setIds = [...this.source.setIds(), ...additionalSetIds];
-    const effectiveStatuses = deriveActiveThemeSetStatuses(
+    const effectiveStatuses = deriveActiveTokenThemeSetStatuses(
       setIds,
       effectiveModes.entries(),
-      getTheme,
+      getTokenTheme,
       getGroup,
     );
     return this.buildResolutionValues(

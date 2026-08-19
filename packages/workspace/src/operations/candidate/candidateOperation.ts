@@ -33,7 +33,7 @@ import {
 } from "@repo/engine/scene";
 import { CORNER_KEYS, SIDE_KEYS } from "@repo/shared";
 import type { LayoutChildConfig } from "@repo/engine/layout";
-import { type BindingTarget, type Token, type Theme, type PropertySourceTarget } from "@repo/engine/tokens";
+import { type BindingTarget, type Token, type TokenTheme, type PropertySourceTarget } from "@repo/engine/tokens";
 import type { PlaceCandidateRootOperation } from "./candidatePlacementContracts";
 type Fill = CollectionItem<"fills">;
 type Stroke = CollectionItem<"strokes">;
@@ -223,12 +223,12 @@ export interface CandidateTokenInput {
   readonly definition: Token;
 }
 
-export interface CandidateThemeGroupInput {
+export interface CandidateTokenThemeGroupInput {
   readonly id: string;
   readonly name: string;
 }
 
-export type CandidateThemeInput = Theme;
+export type CandidateTokenThemeInput = TokenTheme;
 
 export type CandidateOperation =
   | { readonly kind: "insertNode"; readonly node: CandidateNodeInput }
@@ -294,12 +294,12 @@ export type CandidateOperation =
   | { readonly kind: "setToken"; readonly token: CandidateTokenInput }
   | {
       readonly kind: "createThemeGroup";
-      readonly themeGroup: CandidateThemeGroupInput;
+      readonly themeGroup: CandidateTokenThemeGroupInput;
     }
   | {
       readonly kind: "addTheme";
       readonly themeGroupId: string;
-      readonly theme: CandidateThemeInput;
+      readonly theme: CandidateTokenThemeInput;
     }
   | {
       readonly kind: "setActiveTheme";
@@ -695,7 +695,7 @@ function parseOperation(input: unknown, index: number): CandidateOperation {
       return {
         kind: value.kind,
         themeGroupId: declaredId(value.themeGroupId, `${label}.themeGroupId`),
-        theme: parseTheme(value.theme, `${label}.theme`),
+        theme: parseTokenTheme(value.theme, `${label}.theme`),
       };
     case "setActiveTheme":
       exact(value, ["kind", "themeGroupId", "themeId"], label);
@@ -1350,10 +1350,10 @@ function parseToken(input: unknown, label: string): CandidateTokenInput {
   };
 }
 
-function parseTheme(
+function parseTokenTheme(
   input: unknown,
   label: string,
-): CandidateThemeInput {
+): CandidateTokenThemeInput {
   const value = object(input, label);
   exact(value, ["id", "name", "groupId", "sets"], label);
   declaredId(value.id, `${label}.id`);
@@ -1372,7 +1372,7 @@ function parseTheme(
         })
       : value.sets,
   });
-  return cloneJson(value) as unknown as CandidateThemeInput;
+  return cloneJson(value) as unknown as CandidateTokenThemeInput;
 }
 
 function validateCandidateComponentBounds(

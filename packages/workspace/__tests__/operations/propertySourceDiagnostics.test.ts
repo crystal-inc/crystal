@@ -349,25 +349,25 @@ describe('Property source diagnostics', () => {
         40,
       );
 
-      doc.tokenStore.addTheme({
+      doc.tokenStore.addTokenTheme({
         id: 'reference-theme',
         name: 'Reference',
         groupId: 'theme',
         sets: [{ setId: 'state', status: 'reference-only' }],
       });
-      doc.tokenStore.addTheme({
+      doc.tokenStore.addTokenTheme({
         id: 'enabled-theme',
         name: 'Enabled',
         groupId: 'theme',
         sets: [{ setId: 'state', status: 'enabled' }],
       });
-      doc.tokenStore.addThemeGroup({
+      doc.tokenStore.addTokenThemeGroup({
         id: 'theme',
         name: 'Theme',
         themeIds: ['reference-theme', 'enabled-theme'],
       });
       const invalid = await runner.run('Select reference Theme', (mutation) => {
-        mutation.tokens().setActiveTheme('theme', 'reference-theme');
+        mutation.tokens().setActiveTokenTheme('theme', 'reference-theme');
         return propagateAllValueSources(doc, mutation);
       });
       expect(invalid.ok && invalid.value).toMatchObject([
@@ -382,7 +382,7 @@ describe('Property source diagnostics', () => {
       });
 
       const recovered = await runner.run('Select enabled Theme', (mutation) => {
-        mutation.tokens().setActiveTheme('theme', 'enabled-theme');
+        mutation.tokens().setActiveTokenTheme('theme', 'enabled-theme');
         return propagateAllValueSources(doc, mutation);
       });
       expect(recovered.ok && recovered.value).toMatchObject([{ ok: true }]);

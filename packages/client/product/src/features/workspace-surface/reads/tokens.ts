@@ -1,9 +1,9 @@
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { TokenView, ThemeView } from '@repo/workspace/surface';
+import type { TokenView, TokenThemeView } from '@repo/workspace/surface';
 
 export function createTokenReads(doc: WorkspaceDoc) {
   const store = () => doc.tokenStore;
-  const themes = () => doc.themeStore;
+  const themes = () => doc.tokenThemeStore;
 
   return {
     async getTokens(setId?: string): Promise<TokenView[]> {
@@ -60,24 +60,25 @@ export function createTokenReads(doc: WorkspaceDoc) {
       };
     },
 
-    async getThemes(): Promise<ThemeView[]> {
-      // Through the ThemeStore, not the raw TokenStore shadow, so a consumer
-      // of the surface is told exactly what the product's own UI is told. The
-      // difference is an ORPHAN — a Theme naming a deleted Group — which the
-      // ThemeStore withholds; handing one out here would give a plugin a Group
-      // id that every follow-up call then fails to resolve. Divergence is
-      // reported by `ThemeStore.integrityFailure()`, which is built for it.
-      return [...themes().getThemes().values()].map((theme) => ({
-        id: theme.id,
-        themeGroupId: theme.groupId,
-        name: theme.name,
+    async getTokenThemes(): Promise<TokenThemeView[]> {
+      // Through the TokenThemeStore, not the raw TokenStore shadow, so a
+      // consumer of the surface is told exactly what the product's own UI is
+      // told. The difference is an ORPHAN — a Token Theme naming a deleted
+      // Group — which the TokenThemeStore withholds; handing one out here would
+      // give a plugin a Group id that every follow-up call then fails to
+      // resolve. Divergence is reported by
+      // `TokenThemeStore.integrityFailure()`, which is built for it.
+      return [...themes().getTokenThemes().values()].map((tokenTheme) => ({
+        id: tokenTheme.id,
+        themeGroupId: tokenTheme.groupId,
+        name: tokenTheme.name,
       }));
     },
 
-    async getActiveThemes(): Promise<Record<string, string>> {
-      // Same store as `getThemes` above, for the same reason.
+    async getActiveTokenThemes(): Promise<Record<string, string>> {
+      // Same store as `getTokenThemes` above, for the same reason.
       const result: Record<string, string> = {};
-      for (const [themeGroupId, themeId] of themes().getActiveThemes()) {
+      for (const [themeGroupId, themeId] of themes().getActiveTokenThemes()) {
         result[themeGroupId] = themeId;
       }
       return result;

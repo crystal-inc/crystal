@@ -1,5 +1,5 @@
 import type { SceneGraphLike, SceneGraphsByPage } from '@repo/engine/scene';
-import type { ThemeStore, TokenStore } from '@repo/engine/tokens';
+import type { TokenThemeStore, TokenStore } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 
@@ -8,7 +8,7 @@ const INACTIVE_CONTEXT_ERROR = 'WorkspaceMutationContext is no longer active';
 export interface WorkspaceMutationContext extends SceneGraphsByPage {
   scene(pageId: string): SceneGraphLike;
   tokens(): TokenStore;
-  themes(): ThemeStore;
+  themes(): TokenThemeStore;
 }
 
 interface WorkspaceMutationScope {
@@ -28,7 +28,7 @@ export function createWorkspaceMutationContext(
   let active = true;
   const scenes = new Map<string, SceneGraphLike>();
   let tokens: TokenStore | null = null;
-  let themes: ThemeStore | null = null;
+  let themes: TokenThemeStore | null = null;
   const guardedCapabilities = new WeakMap<object, object>();
 
   const assertActive = (): void => {
@@ -105,9 +105,9 @@ export function createWorkspaceMutationContext(
       if (!tokens) tokens = guardCapability(doc.tokenStore);
       return tokens;
     },
-    themes(): ThemeStore {
+    themes(): TokenThemeStore {
       assertActive();
-      if (!themes) themes = guardCapability(doc.themeStore);
+      if (!themes) themes = guardCapability(doc.tokenThemeStore);
       return themes;
     },
   });

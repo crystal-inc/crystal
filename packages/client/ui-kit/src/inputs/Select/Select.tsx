@@ -63,7 +63,7 @@ interface SelectMultipleProps extends SelectBaseProps {
    * The leaf the user acted on — fired for an already-selected value too, so
    * the caller can deselect it. What "toggled" MEANS is the caller's: nothing
    * here assumes plain set membership, which is what lets a domain with its own
-   * exclusivity rules (one active Theme per Theme Group) drive this control.
+   * exclusivity rules (one active Token Theme per Group) drive this control.
    */
   onToggle: (value: string) => void;
   /**

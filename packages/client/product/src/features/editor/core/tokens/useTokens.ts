@@ -12,7 +12,7 @@
 
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { deepFreeze } from '@repo/shared';
-import { type Token, type TokenSet, type MaterializedToken, type MaterializedTokenSet, type Theme, type ThemeGroup, type TokenSetStatus, type RemapReport, type TokenStore, type TokenId, type TokenPathResult, type TokenLocationResult, type TokenMoveResult, type TokenRemoveResult, type TokenSetCreateResult, type TokenSetReorderResult, type TokenSetUpdateResult, type TokenWriteResult, type ThemeRecordCreateResult, type ThemeRecordUpdateResult, type ThemeGroupRecordCreateResult, type ThemeGroupRecordUpdateResult, allocateDuplicateGroupPrefix, createTokenId, TokenBatchDuplicateError, TokenBatchRemoveError, TokenBatchRenameError } from '@repo/engine/tokens';
+import { type Token, type TokenSet, type MaterializedToken, type MaterializedTokenSet, type TokenTheme, type TokenThemeGroup, type TokenSetStatus, type RemapReport, type TokenStore, type TokenId, type TokenPathResult, type TokenLocationResult, type TokenMoveResult, type TokenRemoveResult, type TokenSetCreateResult, type TokenSetReorderResult, type TokenSetUpdateResult, type TokenWriteResult, type TokenThemeRecordCreateResult, type TokenThemeRecordUpdateResult, type TokenThemeGroupRecordCreateResult, type TokenThemeGroupRecordUpdateResult, allocateDuplicateGroupPrefix, createTokenId, TokenBatchDuplicateError, TokenBatchRemoveError, TokenBatchRenameError } from '@repo/engine/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
   type WorkspaceDoc,
@@ -20,17 +20,17 @@ import {
   propagateValueSources,
   propagateAllValueSources,
   createToken as createWorkspaceToken,
-  createTheme as createWorkspaceTheme,
-  createThemeGroup as createWorkspaceThemeGroup,
-  deleteTheme as deleteWorkspaceTheme,
-  deleteThemeGroup as deleteWorkspaceThemeGroup,
-  editTheme as editWorkspaceTheme,
-  renameThemeGroup as renameWorkspaceThemeGroup,
+  createTokenTheme as createWorkspaceTokenTheme,
+  createTokenThemeGroup as createWorkspaceTokenThemeGroup,
+  deleteTokenTheme as deleteWorkspaceTokenTheme,
+  deleteTokenThemeGroup as deleteWorkspaceTokenThemeGroup,
+  editTokenTheme as editWorkspaceTokenTheme,
+  renameTokenThemeGroup as renameWorkspaceTokenThemeGroup,
   deleteTokenSet,
   duplicateTokenSet,
-  selectTheme as selectWorkspaceTheme,
+  selectTokenTheme as selectWorkspaceTokenTheme,
   setManualTokenSetStatus,
-  unselectTheme as unselectWorkspaceTheme,
+  unselectTokenTheme as unselectWorkspaceTokenTheme,
   renameTokenWithConsumers,
   renameTokensWithConsumersBatch,
 } from '@repo/workspace';
@@ -80,16 +80,16 @@ export function useTokenActions() {
       runWorkspaceAction(doc, label, (mutation) =>
         fn(mutation.tokens(), mutation),
       );
-    const selectTheme = (groupId: string, themeId: string) =>
+    const selectTokenTheme = (groupId: string, themeId: string) =>
       transact('Switch theme', (_store, mutation) =>
-        assertThemeMutationSucceeded(
-          selectWorkspaceTheme(doc, mutation, groupId, themeId),
+        assertTokenThemeMutationSucceeded(
+          selectWorkspaceTokenTheme(doc, mutation, groupId, themeId),
         ),
       );
-    const unselectTheme = (groupId: string) =>
+    const unselectTokenTheme = (groupId: string) =>
       transact('Clear theme', (_store, mutation) =>
-        assertThemeMutationSucceeded(
-          unselectWorkspaceTheme(doc, mutation, groupId),
+        assertTokenThemeMutationSucceeded(
+          unselectWorkspaceTokenTheme(doc, mutation, groupId),
         ),
       );
 
@@ -109,7 +109,7 @@ export function useTokenActions() {
 
       removeTokenSet: (id: string) =>
         transact('Delete token set', (_store, mutation) =>
-          assertThemeMutationSucceeded(deleteTokenSet(doc, mutation, id)),
+          assertTokenThemeMutationSucceeded(deleteTokenSet(doc, mutation, id)),
         ),
 
       /** The ONE duplicate-Set command, shared by both surfaces.
@@ -118,7 +118,7 @@ export function useTokenActions() {
         transact(
           'Duplicate Token Set',
           (_store, mutation) =>
-            assertThemeMutationSucceeded(duplicateTokenSet(doc, mutation, id))
+            assertTokenThemeMutationSucceeded(duplicateTokenSet(doc, mutation, id))
               .setId,
         ),
 
@@ -130,7 +130,7 @@ export function useTokenActions() {
 
       setTokenSetStatus: (id: string, status: SetStatus) =>
         transact('Change set status', (_store, mutation) =>
-          assertThemeMutationSucceeded(
+          assertTokenThemeMutationSucceeded(
             setManualTokenSetStatus(doc, mutation, id, status),
           ),
         ),
@@ -424,33 +424,33 @@ export function useTokenActions() {
           );
         }),
 
-      createThemeGroup: (group: Omit<ThemeGroup, 'themeIds'>) =>
+      createTokenThemeGroup: (group: Omit<TokenThemeGroup, 'themeIds'>) =>
         transact('Create theme group', (_store, mutation) =>
-          assertThemeMutationSucceeded(createWorkspaceThemeGroup(mutation, group)),
+          assertTokenThemeMutationSucceeded(createWorkspaceTokenThemeGroup(mutation, group)),
         ),
-      renameThemeGroup: (groupId: string, name: string) =>
+      renameTokenThemeGroup: (groupId: string, name: string) =>
         transact('Rename theme group', (_store, mutation) =>
-          assertThemeMutationSucceeded(renameWorkspaceThemeGroup(mutation, groupId, name)),
+          assertTokenThemeMutationSucceeded(renameWorkspaceTokenThemeGroup(mutation, groupId, name)),
         ),
-      createTheme: (theme: Theme) =>
+      createTokenTheme: (tokenTheme: TokenTheme) =>
         transact('Create theme', (_store, mutation) =>
-          assertThemeMutationSucceeded(createWorkspaceTheme(mutation, theme)),
+          assertTokenThemeMutationSucceeded(createWorkspaceTokenTheme(mutation, tokenTheme)),
         ),
-      editTheme: (themeId: string, partial: Partial<Pick<Theme, 'name' | 'sets'>>) =>
+      editTokenTheme: (themeId: string, partial: Partial<Pick<TokenTheme, 'name' | 'sets'>>) =>
         transact('Edit theme', (_store, mutation) =>
-          assertThemeMutationSucceeded(editWorkspaceTheme(doc, mutation, themeId, partial)),
+          assertTokenThemeMutationSucceeded(editWorkspaceTokenTheme(doc, mutation, themeId, partial)),
         ),
-      deleteTheme: (themeId: string) =>
+      deleteTokenTheme: (themeId: string) =>
         transact('Delete theme', (_store, mutation) =>
-          assertThemeMutationSucceeded(deleteWorkspaceTheme(doc, mutation, themeId)),
+          assertTokenThemeMutationSucceeded(deleteWorkspaceTokenTheme(doc, mutation, themeId)),
         ),
-      deleteThemeGroup: (groupId: string) =>
+      deleteTokenThemeGroup: (groupId: string) =>
         transact('Delete theme group', (_store, mutation) =>
-          assertThemeMutationSucceeded(deleteWorkspaceThemeGroup(doc, mutation, groupId)),
+          assertTokenThemeMutationSucceeded(deleteWorkspaceTokenThemeGroup(doc, mutation, groupId)),
         ),
 
-      selectTheme,
-      unselectTheme,
+      selectTokenTheme,
+      unselectTokenTheme,
 
       setBaseFontSize: (value: number) =>
         transact('Change base font size', (store, mutation) => {
@@ -462,7 +462,7 @@ export function useTokenActions() {
 }
 
 /** Narrows to the success arm, so a command that answers with data is usable. */
-function assertThemeMutationSucceeded<T extends { readonly ok: boolean }>(
+function assertTokenThemeMutationSucceeded<T extends { readonly ok: boolean }>(
   result: T,
 ): Extract<T, { readonly ok: true }> {
   if (!result.ok) throw new Error(`Theme mutation failed: ${JSON.stringify(result)}`);
@@ -506,10 +506,10 @@ type TokenMutationResult =
   | TokenSetReorderResult
   | TokenSetUpdateResult
   | TokenWriteResult
-  | ThemeRecordCreateResult
-  | ThemeRecordUpdateResult
-  | ThemeGroupRecordCreateResult
-  | ThemeGroupRecordUpdateResult;
+  | TokenThemeRecordCreateResult
+  | TokenThemeRecordUpdateResult
+  | TokenThemeGroupRecordCreateResult
+  | TokenThemeGroupRecordUpdateResult;
 
 type TokenMutationFailure = Extract<TokenMutationResult, { readonly ok: false }>;
 type TokenRemovalFailure = Exclude<TokenRemoveResult, { readonly kind: 'Found' }>;
@@ -694,30 +694,30 @@ export function useTokenById(tokenId: TokenId | null): TokenByIdLookup {
 }
 
 /**
- * Canonical Theme reads.
+ * Canonical Token Theme reads.
  *
- * The Theme model is owned by the workspace document's `ThemeStore`; these
- * hooks are the only way product components reach it, so no component imports
- * a store. They ride the token-store version counter because every Theme
- * write lands in those same Yjs records.
+ * The Token Theme model is owned by the workspace document's `TokenThemeStore`;
+ * these hooks are the only way product components reach it, so no component
+ * imports a store. They ride the token-store version counter because every
+ * Token Theme write lands in those same Yjs records.
  */
-const selectThemes = (_store: TokenStore, doc: WorkspaceDoc) =>
-  doc.themeStore.getThemes();
-export function useThemes(): ReadonlyMap<string, Theme> {
-  return useTokenSnapshot(selectThemes);
+const selectTokenThemes = (_store: TokenStore, doc: WorkspaceDoc) =>
+  doc.tokenThemeStore.getTokenThemes();
+export function useTokenThemes(): ReadonlyMap<string, TokenTheme> {
+  return useTokenSnapshot(selectTokenThemes);
 }
 
-const selectThemeGroups = (_store: TokenStore, doc: WorkspaceDoc) =>
-  doc.themeStore.getGroups();
-export function useThemeGroups(): ReadonlyMap<string, ThemeGroup> {
-  return useTokenSnapshot(selectThemeGroups);
+const selectTokenThemeGroups = (_store: TokenStore, doc: WorkspaceDoc) =>
+  doc.tokenThemeStore.getGroups();
+export function useTokenThemeGroups(): ReadonlyMap<string, TokenThemeGroup> {
+  return useTokenSnapshot(selectTokenThemeGroups);
 }
 
-const selectActiveThemes = (_store: TokenStore, doc: WorkspaceDoc) =>
-  doc.themeStore.getActiveThemes();
-/** One active Theme per Theme Group; groups with no selection are absent. */
-export function useActiveThemes(): ReadonlyMap<string, string> {
-  return useTokenSnapshot(selectActiveThemes);
+const selectActiveTokenThemes = (_store: TokenStore, doc: WorkspaceDoc) =>
+  doc.tokenThemeStore.getActiveTokenThemes();
+/** One active Token Theme per Token Theme Group; groups with no selection are absent. */
+export function useActiveTokenThemes(): ReadonlyMap<string, string> {
+  return useTokenSnapshot(selectActiveTokenThemes);
 }
 
 const selectSetOrder = (store: TokenStore) => [...store.getSetOrder()];

@@ -262,7 +262,7 @@ describe('native scene locked limit boundaries', () => {
     ).toThrow(/sets/i);
 
     const themes = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxThemes + 1 },
+      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes + 1 },
       (_unused, index) => ({
         id: `mode-${index}`,
         name: 'Mode',
@@ -289,7 +289,7 @@ describe('native scene locked limit boundaries', () => {
     ).toThrow(/themes/i);
 
     const themeGroups = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxThemeGroups + 1 },
+      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemeGroups + 1 },
       (_unused, index) => ({
         id: `collection-${index}`,
         name: 'Group',
@@ -309,7 +309,7 @@ describe('native scene locked limit boundaries', () => {
   });
 
   it('deterministically reaches active-mode and tokens-per-set limits', () => {
-    const atLimitCount = NATIVE_SCENE_RESOURCE_LIMITS.maxActiveThemes;
+    const atLimitCount = NATIVE_SCENE_RESOURCE_LIMITS.maxActiveTokenThemes;
     const modes = Array.from({ length: atLimitCount }, (_unused, index) => ({
       id: `mode-${index}`,
       name: 'Mode',
@@ -425,7 +425,7 @@ describe('native scene locked limit boundaries', () => {
     ).toThrow(/tokenSetStatuses|entries/i);
 
     const modes = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxThemes },
+      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes },
       (_unused, index) => ({
         id: `mode-${index}`,
         name: 'Mode',
