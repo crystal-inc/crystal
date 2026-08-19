@@ -24,6 +24,7 @@ interface NodeOptions {
   readonly parentKey?: string | null;
   readonly index?: number;
   readonly properties?: SyncPropertyBag;
+  readonly componentKey?: string | null;
 }
 
 const node = (nodeKey: string, options: NodeOptions = {}): SyncNodeState => ({
@@ -32,7 +33,16 @@ const node = (nodeKey: string, options: NodeOptions = {}): SyncNodeState => ({
   parentKey: options.parentKey ?? null,
   index: options.index ?? 0,
   properties: { name: nodeKey, x: 0, y: 0, ...options.properties },
+  ...(options.componentKey === undefined ? {} : { componentKey: options.componentKey }),
 });
+
+/** A variant component, with the coordinates a designer chose on its set's axes. */
+const variant = (nodeKey: string, setKey: string, coordinates: Record<string, string>, index = 0): SyncNodeState =>
+  node(nodeKey, { kind: 'component', parentKey: setKey, index, properties: { variantProperties: coordinates } });
+
+/** An instance of `componentKey`. A LEAF: an instance has no carried children. */
+const instance = (nodeKey: string, componentKey: string, options: NodeOptions = {}): SyncNodeState =>
+  node(nodeKey, { ...options, kind: 'instance', componentKey });
 
 const page = (nodes: readonly SyncNodeState[], observedAt = 1_000): SyncPageState => ({ observedAt, nodes });
 const baselineOf = (nodes: readonly SyncNodeState[]): SyncBaseline => ({ nodes });
@@ -712,6 +722,318 @@ describe('cut content never reshuffles the siblings around it', () => {
 
     expect(result.document).toEqual([
       { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', parentKey: null, after: 'b', componentKey: null, properties: { name: 'c', x: 0, y: 0 } },
+    ]);
+  });
+});
+
+describe('a design system crosses: sets, components and instances', () => {
+  it('carries a component created on either side to the other', () => {
+    const component = node('button', { kind: 'component' });
+
+    const fromClient = run({ adopt: 'client', client: page([component]), document: page([]) });
+    expect(fromClient.document).toEqual([
+      expect.objectContaining({ kind: 'create', nodeKey: 'button', nodeKind: 'component' }),
+    ]);
+    expect(fromClient.rejected).toEqual([]);
+
+    const fromDocument = run({ adopt: 'document', client: page([]), document: page([component]) });
+    expect(fromDocument.client).toEqual([
+      expect.objectContaining({ kind: 'create', nodeKey: 'button', nodeKind: 'component' }),
+    ]);
+  });
+
+  it('carries an instance bound to the corresponding component, both ways', () => {
+    const nodes = [node('button', { kind: 'component' }), instance('use', 'button', { index: 1 })];
+
+    for (const [adopt, side] of [
+      ['client', 'document'],
+      ['document', 'client'],
+    ] as const) {
+      const result = run({
+        adopt,
+        client: page(adopt === 'client' ? nodes : []),
+        document: page(adopt === 'document' ? nodes : []),
+      });
+      const created = result[side].filter((operation) => operation.kind === 'create');
+      expect(created.map((operation) => operation.nodeKey)).toEqual(['button', 'use']);
+      // The binding travels in the pairing's own key space, so the far side can
+      // resolve it against the component IT is about to build in the same batch.
+      expect(created[1]).toMatchObject({ nodeKind: 'instance', componentKey: 'button' });
+      // …and the component has no `componentKey`, which is a different fact
+      // from being an instance of nothing.
+      expect(created[0]).toMatchObject({ componentKey: null });
+    }
+  });
+
+  it('creates the component before any instance of it, however the page is arranged', () => {
+    // Depth alone would order these the wrong way round: the instance sits at
+    // the top of the page and the component is three frames deep.
+    const nodes = [
+      instance('use', 'button'),
+      node('outer', { kind: 'frame', index: 1 }),
+      node('middle', { kind: 'frame', parentKey: 'outer' }),
+      node('inner', { kind: 'frame', parentKey: 'middle' }),
+      node('button', { kind: 'component', parentKey: 'inner' }),
+    ];
+
+    const result = run({ adopt: 'client', client: page(nodes), document: page([]) });
+    const order = result.document.map((operation) => operation.nodeKey);
+
+    expect(order.indexOf('button')).toBeLessThan(order.indexOf('use'));
+  });
+
+  it('round-trips a component set with its variants, values preserved', () => {
+    const nodes = [
+      node('set', { kind: 'componentSet', properties: { name: 'Button' } }),
+      variant('large', 'set', { Size: 'Large', State: 'Rest' }),
+      variant('small', 'set', { Size: 'Small', State: 'Rest' }, 1),
+    ];
+
+    const result = run({ adopt: 'client', client: page(nodes), document: page([]) });
+
+    expect(result.rejected).toEqual([]);
+    expect(result.document.map((operation) => [operation.nodeKey, operation.kind])).toEqual([
+      ['set', 'create'],
+      ['large', 'create'],
+      ['small', 'create'],
+    ]);
+    const [, large, small] = result.document;
+    expect(large).toMatchObject({ properties: { variantProperties: { Size: 'Large', State: 'Rest' } } });
+    expect(small).toMatchObject({ properties: { variantProperties: { Size: 'Small', State: 'Rest' } } });
+  });
+
+  it('carries a change to a variant value, and calls it a change to that variant', () => {
+    const before = variant('large', 'set', { Size: 'Large' });
+    const after = variant('large', 'set', { Size: 'Huge' });
+    const set = node('set', { kind: 'componentSet' });
+
+    const result = run({
+      baseline: baselineOf([set, before]),
+      client: page([set, after], 2_000),
+      document: page([set, before], 1_000),
+    });
+
+    expect(result.document).toEqual([
+      { kind: 'update', nodeKey: 'large', properties: { variantProperties: { Size: 'Huge' } } },
+    ]);
+  });
+});
+
+describe('what an instance carries, and what it does not', () => {
+  it('round-trips the typed component properties the registry supports', () => {
+    const component = node('button', { kind: 'component' });
+    const before = instance('use', 'button', { properties: { componentProperties: { Label: 'Save' } } });
+    const after = instance('use', 'button', { properties: { componentProperties: { Label: 'Publish' } } });
+
+    const result = run({
+      baseline: baselineOf([component, before]),
+      client: page([component, after], 2_000),
+      document: page([component, before], 1_000),
+    });
+
+    expect(result.document).toEqual([
+      { kind: 'update', nodeKey: 'use', properties: { componentProperties: { Label: 'Publish' } } },
+    ]);
+  });
+
+  it('never puts a per-layer override in an operation, because no host can read the other one', () => {
+    const component = node('button', { kind: 'component' });
+    const used = instance('use', 'button', {
+      properties: { componentProperties: { Label: 'Save' }, instanceOverrides: [{ layer: 'label', text: 'Save' }] },
+    });
+
+    const result = run({ adopt: 'client', client: page([component, used]), document: page([]) });
+    const created = result.document.find((operation) => operation.nodeKey === 'use');
+
+    // The instance crosses — it is still an instance of that component, placed
+    // there — and the override does not.
+    expect(created).toMatchObject({ kind: 'create', nodeKind: 'instance' });
+    expect(created && 'properties' in created ? created.properties : {}).toEqual({
+      name: 'use',
+      x: 0,
+      y: 0,
+      componentProperties: { Label: 'Save' },
+    });
+    // Cut, not silently absent: the pairing names it once, from the registry.
+    expect(boundary.carriesProperty('instanceOverrides')).toBe(false);
+  });
+
+  it('starts carrying overrides the moment a registry row says a host can', () => {
+    const permissive = createCapabilityBoundary({
+      registry: [
+        ...REGISTRY.filter((row) => row.method !== 'node.instanceOverrides'),
+        { method: 'node.instanceOverrides', hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
+      ],
+      hosts: ['glaze', 'figma'],
+    });
+    const overrides = [{ layer: 'label', text: 'Save' }];
+    const result = reconcile({
+      baseline: EMPTY_BASELINE,
+      boundary: permissive,
+      adopt: 'client',
+      client: page([
+        node('button', { kind: 'component' }),
+        instance('use', 'button', { properties: { instanceOverrides: overrides } }),
+      ]),
+      document: page([]),
+    });
+
+    const created = result.document.find((operation) => operation.nodeKey === 'use');
+    expect(created && 'properties' in created ? created.properties.instanceOverrides : undefined).toEqual(overrides);
+  });
+});
+
+describe('an instance with nothing to be an instance of', () => {
+  it('cuts an instance whose component was cut, and names the component that refused', () => {
+    const result = run({
+      adopt: 'client',
+      client: page([node('group', { kind: 'group' }), instance('use', 'group')]),
+      document: page([]),
+    });
+
+    const rejected = result.rejected.find((entry) => entry.nodeKey === 'use');
+    expect(rejected?.reason).toBe('UnboundInstance');
+    expect(rejected?.detail).toContain('the component it is of does not cross');
+    expect(result.document.map((operation) => operation.nodeKey)).not.toContain('use');
+  });
+
+  it('cuts an instance whose component is not on this page at all', () => {
+    const result = run({
+      adopt: 'client',
+      client: page([instance('use', 'elsewhere')]),
+      document: page([]),
+    });
+
+    expect(result.rejected).toEqual([
+      expect.objectContaining({ nodeKey: 'use', reason: 'UnboundInstance', detail: expect.stringContaining('not on this page') }),
+    ]);
+    expect(result.document).toEqual([]);
+  });
+
+  it('cuts an instance of no component at all, rather than building an empty frame', () => {
+    const result = run({
+      adopt: 'client',
+      client: page([instance('use', null as unknown as string)]),
+      document: page([]),
+    });
+
+    expect(result.rejected[0]).toMatchObject({ reason: 'UnboundInstance', detail: 'it is an instance of no component' });
+  });
+
+  it('cuts an instance the two sides no longer agree about, and says no host can rebind one', () => {
+    const nodes = [node('one', { kind: 'component' }), node('two', { kind: 'component', index: 1 })];
+
+    const result = run({
+      client: page([...nodes, instance('use', 'one', { index: 2 })]),
+      document: page([...nodes, instance('use', 'two', { index: 2 })]),
+    });
+
+    const rejected = result.rejected.find((entry) => entry.nodeKey === 'use');
+    expect(rejected?.reason).toBe('UnboundInstance');
+    expect(rejected?.detail).toContain('disagree about which component');
+    expect(rejected?.detail).toContain('node.instanceSwap');
+    // Cut means cut: neither side is asked to do anything about it.
+    expect(result.document.map((operation) => operation.nodeKey)).not.toContain('use');
+    expect(result.client.map((operation) => operation.nodeKey)).not.toContain('use');
+  });
+
+  it('carries the deletion of a component, and takes the instances out of the sync with it', () => {
+    const component = node('button', { kind: 'component' });
+    const used = instance('use', 'button', { index: 1 });
+
+    // Both sides agreed both nodes existed; the client has since deleted the
+    // component, and its own tool has done whatever it does with the instance.
+    const result = run({
+      baseline: baselineOf([component, used]),
+      client: page([used], 2_000),
+      document: page([component, used], 1_000),
+    });
+
+    expect(result.document).toEqual([{ kind: 'delete', nodeKey: 'button' }]);
+    // The instance is no longer something either side can be asked about: its
+    // component is gone. Named, so nobody has to notice it went quiet.
+    const orphan = result.rejected.find((entry) => entry.nodeKey === 'use');
+    expect(orphan?.reason).toBe('UnboundInstance');
+    expect(orphan?.detail).toBe('the component it is of is being removed');
+  });
+});
+
+describe('a component edit fans out, and the fan-out is not news', () => {
+  /** One component, and `count` instances of it. An instance is a LEAF. */
+  const designSystem = (count: number, label: string): readonly SyncNodeState[] => [
+    node('button', { kind: 'component', properties: { name: 'Button', x: 0, y: 0, characters: label } }),
+    ...Array.from({ length: count }, (_, at) =>
+      instance(`use-${at}`, 'button', { index: at + 1, properties: { x: at * 10, y: 0 } }),
+    ),
+  ];
+
+  it('answers an edit to a component used 300 times with exactly one operation', () => {
+    const before = designSystem(300, 'Save');
+    const after = designSystem(300, 'Publish');
+
+    const result = run({
+      baseline: baselineOf(before),
+      client: page(after, 2_000),
+      document: page(before, 1_000),
+    });
+
+    // ONE node changed, so one operation — not one per place the component is
+    // used. The instances are not in the operation list at all.
+    expect(result.document).toEqual([
+      { kind: 'update', nodeKey: 'button', properties: { characters: 'Publish' } },
+    ]);
+    expect(result.client).toEqual([]);
+  });
+
+  it('goes quiet on the next pass, once the far side reports what the fan-out did', () => {
+    const before = designSystem(300, 'Save');
+    const after = designSystem(300, 'Publish');
+
+    const first = run({
+      baseline: baselineOf(before),
+      client: page(after, 2_000),
+      document: page(before, 1_000),
+    });
+    expect(first.document).toHaveLength(1);
+
+    // The document applied it, and BOTH sides now report the same page — which
+    // is what a fan-out looks like from outside: 300 instances re-rendered, and
+    // not one of them a fact either side has to be told about.
+    const second = reconcile({
+      baseline: first.baseline,
+      boundary,
+      client: page(after, 3_000),
+      document: page(after, 4_000),
+    });
+
+    expect(second.document).toEqual([]);
+    expect(second.client).toEqual([]);
+    expect(second.rejected).toEqual([]);
+  });
+
+  it('does not become news when the instances re-report their own resolved geometry', () => {
+    // The failure this guards. A side that resolved each instance against the
+    // component would report 300 changed nodes for one edit; if any of that
+    // reached the reconciler it would come back as 300 operations, be written,
+    // be reported again, and never stop.
+    const before = designSystem(300, 'Save');
+    const resolved = designSystem(300, 'Publish').map((entry) =>
+      entry.kind === 'instance'
+        ? { ...entry, properties: { ...entry.properties, characters: 'Publish' } }
+        : entry,
+    );
+
+    const first = run({
+      baseline: baselineOf(before),
+      client: page(resolved, 2_000),
+      document: page(before, 1_000),
+    });
+
+    // The document has no `characters` on an instance to compare against — a
+    // property only one side reports is one the node does not have — so the
+    // resolved values move nothing.
+    expect(first.document).toEqual([
+      { kind: 'update', nodeKey: 'button', properties: { characters: 'Publish' } },
     ]);
   });
 });
