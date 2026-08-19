@@ -1,8 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
-import { rgbaToCss, cssToRgba } from '@repo/paint';
+import { rgbaToCss, rgbaToHex8 } from '@repo/paint';
 import {
   compatibleTargetsForToken,
-  hasSource,
   type BindingTarget,
   type Token,
   type TokenType,
@@ -14,7 +13,11 @@ import {
   useSelectedIds,
 } from '@/features/editor/core/hooks';
 import { useApplyToken } from '../hooks';
-import { useResolvedValue } from '@/features/editor/core/values/hooks';
+import {
+  useResolvedColor,
+  useResolvedValue,
+} from '@/features/editor/core/values/hooks';
+import type { DisplayColor } from '@/features/editor/core/values/resolve/resolveColorForDisplay';
 import { tokenValueToSourceText } from '@/features/editor/core/values/resolve/format';
 import { getLeafName } from '../domain/pathUtils';
 import { ValuePreview } from '@/features/editor/ui/values/ValuePreview';
@@ -63,10 +66,20 @@ interface TokenRowProps {
   applied?: boolean;
 }
 
-/** Builds the row's tooltip text + unresolved flag from the shared resolver. */
+/**
+ * Builds the row's tooltip text + unresolved flag from the shared resolver.
+ *
+ * A colour reports through `color` rather than through the generic resolver.
+ * The generic one only speaks up for a source carrying a reference, so a
+ * literal colour lightened by its own modifier would go unreported — and that
+ * Token's swatch shows the lightened colour, which the tooltip then failed to
+ * account for. `color` is total over colour Tokens, so the line and the swatch
+ * are two readings of the same answer.
+ */
 function useRowTooltip(
   path: string,
   token: Token,
+  color: DisplayColor | null,
 ): { tooltip: string; unresolved: boolean } {
   const resolved = useResolvedValue(token.value);
   return useMemo(() => {
@@ -75,13 +88,40 @@ function useRowTooltip(
     if (stored && stored !== path) {
       lines.push(`Value: ${stored}`);
     }
-    if (resolved) {
-      lines.push(
-        resolved.error ? 'Resolved: unresolved' : `Resolved: ${resolved.text}`,
-      );
+    const resolvedLine = resolvedTooltipLine(color, resolved);
+    // A literal already reads as its own resolution — repeating it as a second
+    // identical line says nothing and only makes the two lines look like a
+    // disagreement waiting to happen.
+    if (resolvedLine !== null && resolvedLine !== `Resolved: ${stored}`) {
+      lines.push(resolvedLine);
     }
-    return { tooltip: lines.join('\n'), unresolved: resolved?.error ?? false };
-  }, [path, token, resolved]);
+    return {
+      tooltip: lines.join('\n'),
+      unresolved:
+        color !== null ? color.kind === 'unresolved' : (resolved?.error ?? false),
+    };
+  }, [path, token, resolved, color]);
+}
+
+/** The tooltip's "Resolved: …" line, or `null` when there is nothing to add. */
+function resolvedTooltipLine(
+  color: DisplayColor | null,
+  resolved: { text: string; error: boolean } | null,
+): string | null {
+  if (color !== null) {
+    return color.kind === 'color'
+      ? // Eight digits, alpha included: this line is the exact answer, and a
+        // six-digit one would quietly drop a translucent Token's alpha AND
+        // stop matching its own stored literal, so the line below would print
+        // the same value twice.
+        `Resolved: ${rgbaToHex8(color.rgba)}`
+      : // Naming the reason is the difference between the panel reporting a
+        // problem and the panel shrugging: "unresolved" alone leaves a typo, a
+        // disabled Set and a reference loop looking identical.
+        `Resolved: unresolved — ${color.reason}`;
+  }
+  if (resolved === null) return null;
+  return resolved.error ? 'Resolved: unresolved' : `Resolved: ${resolved.text}`;
 }
 
 /** Recursively render a single ApplyMenuNode to ContextMenu primitives. */
@@ -137,7 +177,10 @@ export function TokenRow({
   applied = false,
 }: TokenRowProps) {
   const leafName = getLeafName(path);
-  const { tooltip, unresolved } = useRowTooltip(path, token);
+  // `null` for every type but colour, which is what keeps the swatch below out
+  // of the way of a spacing or a font-family chip.
+  const swatchColor = useResolvedColor(token.value);
+  const { tooltip, unresolved } = useRowTooltip(path, token, swatchColor);
 
   // Click-to-apply: when the user has a canvas selection, clicking the row
   // applies this token to the selection via the best-match binding target.
@@ -215,11 +258,15 @@ export function TokenRow({
     // A chip shows the Token's NAME. That is what a designer scans for, and it
     // is the one thing every type has; the value is a hover away in `title`,
     // and for a colour it is also right there in the swatch.
-    const colorLiteralRgba =
-      token.type === 'color' && hasSource(token.value) && token.value.source
-        ? cssToRgba(token.value.source)
-        : null;
-
+    //
+    // The swatch shows what the Token RESOLVES to, not what its source string
+    // happens to spell. `{primitives.color.base}` is a designer saying "the
+    // brand colour", and the answer to that is a colour — reading the source as
+    // CSS gave `null` for every reference, so exactly the Tokens a library is
+    // built out of were the ones drawn as if they had no colour at all. When
+    // there is no colour to show the type icon returns and the unresolved
+    // markers below carry the news, because a swatch painted black would be a
+    // fresh lie in place of the old one.
     return (
       <button
         type='button'
@@ -241,11 +288,11 @@ export function TokenRow({
         )}
         onClick={handleClick}
       >
-        {colorLiteralRgba ? (
+        {swatchColor?.kind === 'color' ? (
           <span
             aria-hidden='true'
             className='h-3 w-3 shrink-0 rounded-full border border-[var(--panel-separator)]'
-            style={{ backgroundColor: rgbaToCss(colorLiteralRgba) }}
+            style={{ backgroundColor: rgbaToCss(swatchColor.rgba) }}
           />
         ) : (
           icon
