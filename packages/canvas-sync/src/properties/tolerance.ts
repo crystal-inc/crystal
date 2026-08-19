@@ -178,12 +178,11 @@ function sameExactly(left: SyncPropertyValue, right: SyncPropertyValue): boolean
   }
   if (typeof left === 'object' || typeof right === 'object') {
     if (typeof left !== 'object' || typeof right !== 'object') return false;
-    const leftKeys = Object.keys(left);
-    const rightKeys = Object.keys(right);
-    if (leftKeys.length !== rightKeys.length) return false;
-    return leftKeys.every(
-      (key) => key in right && sameExactly(left[key] as SyncPropertyValue, right[key] as SyncPropertyValue),
-    );
+    const leftFields = left as Record<string, SyncPropertyValue>;
+    const rightFields = right as Record<string, SyncPropertyValue>;
+    const leftKeys = Object.keys(leftFields);
+    if (leftKeys.length !== Object.keys(rightFields).length) return false;
+    return leftKeys.every((key) => key in rightFields && sameExactly(leftFields[key]!, rightFields[key]!));
   }
   return typeof left === typeof right && left === right;
 }

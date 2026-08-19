@@ -19,6 +19,12 @@
   h1 { font-size: 13px; margin: 0 0 8px; }
   p { margin: 0 0 12px; color: color-mix(in srgb, currentColor 65%, transparent); }
   label { display: block; margin-bottom: 6px; font-weight: 600; }
+  fieldset { margin: 0 0 14px; padding: 10px 12px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+  legend { font-weight: 600; padding: 0 4px; }
+  fieldset label { font-weight: 400; margin: 0 0 6px; display: flex; gap: 8px; align-items: flex-start; }
+  fieldset label:last-child { margin-bottom: 0; }
+  fieldset input { width: auto; margin: 2px 0 0; }
+  .hint { display: block; color: color-mix(in srgb, currentColor 60%, transparent); }
   input {
     width: 100%; box-sizing: border-box; padding: 8px;
     font: inherit; font-variant-numeric: tabular-nums; letter-spacing: 0.14em;
@@ -37,8 +43,30 @@
   nothing outside this page.
 </p>
 <p>
+  Anything Crystal cannot represent is left out and named, never approximated.
+</p>
+<p>
   Open Crystal, start canvas sync, and type the code it shows.
 </p>
+
+<fieldset>
+  <legend>Which page wins, this once?</legend>
+  <!--
+    Deliberately a question rather than a default. The two pages have no shared
+    history the first time they meet, and every automatic way of matching them up
+    — by name, by position, by tree shape — mis-pairs on a real page. Mis-pairing
+    silently moves the wrong thing, so the person decides, and from then on every
+    correspondence is one the pairing built rather than one it inferred.
+  -->
+  <label>
+    <input type="radio" name="adopt" value="client" checked />
+    <span>This Figma page<span class="hint">Crystal's page is rebuilt to match it.</span></span>
+  </label>
+  <label>
+    <input type="radio" name="adopt" value="document" />
+    <span>The Crystal page<span class="hint">This page is rebuilt to match it. Undo puts it back.</span></span>
+  </label>
+</fieldset>
 
 <label for="code">Pairing code</label>
 <input id="code" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ABC123" />
@@ -61,6 +89,7 @@
   let storedToken = null;
 
   const toMain = (message) => parent.postMessage({ pluginMessage: message }, '*');
+  const chosenAdoption = () => (document.querySelector('input[name="adopt"]:checked') || {}).value || 'client';
   const say = (text) => { statusLine.textContent = text; };
 
   /** Fall back to asking for a code, so a dead token is never a dead end. */
@@ -84,7 +113,7 @@
       opened = true;
       connectButton.disabled = false;
       say('Connected to Crystal.');
-      toMain({ type: 'ui.connected' });
+      toMain({ type: 'ui.connected', adopt: chosenAdoption() });
     };
 
     socket.onmessage = (event) => {
