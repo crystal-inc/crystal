@@ -115,13 +115,21 @@ export function PageTab({
   );
 }
 
+/** The concave fillets either side of a connected tab, where the tab flares out
+ *  into the bar. Each is a quarter-disc of canvas colour, tangent to the
+ *  horizontal at its own bottom edge — so that edge has to sit on the WORK
+ *  SURFACE'S TOP, not on the tab's. The tab overhangs it by the one pixel it
+ *  laps onto the canvas (`pb-px`), which is why these sit at `bottom-px`: at
+ *  `bottom-0` the arc reaches tangency a pixel below the bar and is cut off
+ *  mid-curve at x = sqrt(r² - (r-1)²) ≈ 4.4px, leaving a visible hard corner
+ *  against the contour, whose own shoulder IS tangent at the surface top. */
 function ConnectedPageTabShoulders() {
   return (
     <>
       <span
         aria-hidden='true'
         data-page-tab-shoulder='left'
-        className='pointer-events-none absolute bottom-0 left-[-10px] z-20 h-[10px] w-[11px]'
+        className='pointer-events-none absolute bottom-px left-[-10px] z-20 h-[10px] w-[11px]'
         style={{
           backgroundImage:
             'radial-gradient(circle at top left, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
@@ -130,7 +138,7 @@ function ConnectedPageTabShoulders() {
       <span
         aria-hidden='true'
         data-page-tab-shoulder='right'
-        className='pointer-events-none absolute right-[-10px] bottom-0 z-20 h-[10px] w-[11px]'
+        className='pointer-events-none absolute right-[-10px] bottom-px z-20 h-[10px] w-[11px]'
         style={{
           backgroundImage:
             'radial-gradient(circle at top right, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
