@@ -42,7 +42,7 @@ describe('Canvas Tokens module', () => {
   afterEach(cleanup);
 
   it('shows what can be applied, and only that', async () => {
-    await renderWithDoc(<CanvasTokensModule minHeight={220} />, {
+    await renderWithDoc(<CanvasTokensModule minHeight={220} onDismiss={() => {}} />, {
       setup: seedThreeStatuses,
     });
 
@@ -52,7 +52,7 @@ describe('Canvas Tokens module', () => {
   });
 
   it('names only the types it actually holds', async () => {
-    await renderWithDoc(<CanvasTokensModule minHeight={220} />, {
+    await renderWithDoc(<CanvasTokensModule minHeight={220} onDismiss={() => {}} />, {
       setup: seedThreeStatuses,
     });
 
@@ -64,7 +64,7 @@ describe('Canvas Tokens module', () => {
   });
 
   it('offers no way to author from beside the canvas', async () => {
-    await renderWithDoc(<CanvasTokensModule minHeight={220} />, {
+    await renderWithDoc(<CanvasTokensModule minHeight={220} onDismiss={() => {}} />, {
       setup: seedThreeStatuses,
     });
 
@@ -72,8 +72,27 @@ describe('Canvas Tokens module', () => {
   });
 
   it('says so plainly when the enabled Sets hold nothing', async () => {
-    await renderWithDoc(<CanvasTokensModule minHeight={220} />);
+    await renderWithDoc(<CanvasTokensModule minHeight={220} onDismiss={() => {}} />);
 
     expect(screen.getByText('No Tokens in the enabled Sets')).toBeTruthy();
+  });
+
+  it('offers its own way out, since nothing else here closes it', async () => {
+    let dismissed = false;
+    const { user } = await renderWithDoc(
+      <CanvasTokensModule
+        minHeight={220}
+        onDismiss={() => {
+          dismissed = true;
+        }}
+      />,
+      { setup: seedThreeStatuses },
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Hide Tokens from the canvas' }),
+    );
+
+    expect(dismissed).toBe(true);
   });
 });

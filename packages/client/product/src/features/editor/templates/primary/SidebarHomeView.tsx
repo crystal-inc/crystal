@@ -55,7 +55,16 @@ export function SidebarHomeView() {
     ? workSpace.tasks
     : workSpace.tasks.slice(0, COLLAPSED_TASK_COUNT);
   const hasLayers = rootLayerIds.length > 0;
-  const canvasTokensShown = useCanvasTokensStore((state) => state.shown);
+  const canvasTokensDismissed = useCanvasTokensStore(
+    (state) => state.dismissed,
+  );
+  const dismissCanvasTokens = useCanvasTokensStore((state) => state.dismiss);
+  // The module stands IN FOR the Tokens panel, so it appears exactly while that
+  // panel is not there to do the job — and stays away once the reader has said
+  // they do not want it.
+  const canvasTokensShown =
+    !(workSpace.open && workSpace.view.kind === 'tokens') &&
+    !canvasTokensDismissed;
 
   return (
     <Layers.Provider scrollContainerRef={layersScrollContainerRef}>
@@ -201,7 +210,10 @@ export function SidebarHomeView() {
         ) : null}
 
         {canvasTokensShown ? (
-          <CanvasTokensModule minHeight={CANVAS_TOKENS_MIN_HEIGHT} />
+          <CanvasTokensModule
+            minHeight={CANVAS_TOKENS_MIN_HEIGHT}
+            onDismiss={dismissCanvasTokens}
+          />
         ) : null}
       </div>
     </Layers.Provider>

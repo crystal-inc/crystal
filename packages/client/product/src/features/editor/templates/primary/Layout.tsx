@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { PanelLeft } from '@repo/ui-kit/icons';
+import { ArrowRight } from '@repo/ui-kit/icons';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { Editor } from '@/features/editor/ui/editor';
 import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
@@ -180,8 +180,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
     toggle: workSpacePanel.actions.toggle,
   });
   const activeView = workSpace.view;
-  const canvasTokensShown = useCanvasTokensStore((state) => state.shown);
-  const toggleCanvasTokens = useCanvasTokensStore((state) => state.toggle);
+  const revealCanvasTokens = useCanvasTokensStore((state) => state.reveal);
   const activeTask =
     activeView.kind === 'chat'
       ? (workSpace.tasks.find((task) => task.id === activeView.taskId) ?? null)
@@ -259,31 +258,24 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                                typography and same slot as the chat's title, so
                                the two surfaces read as siblings. */
                             <>
-                              <div className='min-w-0 flex-1'>
-                                <h2 className='truncate text-title font-medium text-foreground'>
-                                  Tokens
-                                </h2>
-                              </div>
-                              {/* A view control, so it sits with the other one
-                               *  — the panel toggle beside it — rather than
-                               *  inside the panel's action menu, where it read
-                               *  as a one-off act like Import. */}
+                              <h2 className='truncate text-title font-medium text-foreground'>
+                                Tokens
+                              </h2>
+                              {/* Sends the Tokens to the canvas: closes this
+                               *  panel, and clears any earlier dismissal —
+                               *  pressing it IS asking to see them. Next to the
+                               *  name because it acts on what the name refers
+                               *  to, unlike the panel toggle at the far edge. */}
                               <ToolIconButton
-                                icon={<PanelLeft aria-hidden='true' />}
-                                active={canvasTokensShown}
-                                aria-pressed={canvasTokensShown}
-                                aria-label={
-                                  canvasTokensShown
-                                    ? 'Hide Tokens beside the canvas'
-                                    : 'Show Tokens beside the canvas'
-                                }
-                                title={
-                                  canvasTokensShown
-                                    ? 'Hide Tokens beside the canvas'
-                                    : 'Show Tokens beside the canvas'
-                                }
-                                onClick={toggleCanvasTokens}
+                                icon={<ArrowRight aria-hidden='true' />}
+                                aria-label='Send Tokens to the canvas'
+                                title='Send Tokens to the canvas'
+                                onClick={() => {
+                                  revealCanvasTokens();
+                                  workSpacePanel.actions.toggle();
+                                }}
                               />
+                              <div className='flex-1' />
                             </>
                           )}
                           <AppShell.PanelToggle
