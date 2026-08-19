@@ -55,6 +55,17 @@ export interface FakeNode {
   isMask: boolean;
   componentProperties?: Record<string, { type: string; value: string | boolean }>;
   setProperties?(values: Record<string, string | boolean>): void;
+  /** `ComponentNode.variantProperties` — this variant's coordinates, by axis NAME. */
+  variantProperties?: Record<string, string> | null;
+  /** `ComponentNode.createInstance` — present on a component and nowhere else. */
+  createInstance?(): FakeNode;
+  /**
+   * `InstanceNode.getMainComponentAsync` — the ASYNC accessor, which is the only
+   * one a dynamic-page plugin has. A fake that offered the synchronous getter
+   * would let a reader pass here and fail in a real document.
+   */
+  getMainComponentAsync?(): Promise<FakeNode | null>;
+  mainComponent?: FakeNode | null;
   /** `BaseFrameMixin.clipsContent` — ONLY frames carry it (present for FRAME nodes). */
   clipsContent?: boolean;
   removed: boolean;
@@ -204,8 +215,20 @@ export function createFakeFigma(): FakeFigma {
       maxWidth: null,
       minHeight: null,
       maxHeight: null,
+      ...(type === 'COMPONENT'
+        ? {
+            variantProperties: null,
+            createInstance: (): FakeNode => {
+              const instance = make('INSTANCE', `${node.name} instance`, node.width, node.height);
+              instance.mainComponent = node;
+              return instance;
+            },
+          }
+        : {}),
       ...(type === 'INSTANCE'
         ? {
+            mainComponent: null,
+            getMainComponentAsync: async (): Promise<FakeNode | null> => node.mainComponent ?? null,
             componentProperties: { Label: { type: 'TEXT', value: 'Old' } },
             setProperties: (values: Record<string, string | boolean>) => {
               for (const [key, value] of Object.entries(values)) {
@@ -229,7 +252,9 @@ export function createFakeFigma(): FakeFigma {
         itemSpacing: 0,
         itemReverseZIndex: false,
       } : {}),
-      ...(type === 'FRAME' || type === 'GROUP' ? { children: [] } : {}),
+      ...(type === 'FRAME' || type === 'GROUP' || type === 'COMPONENT' || type === 'COMPONENT_SET' || type === 'INSTANCE'
+        ? { children: [] }
+        : {}),
       ...(type === 'TEXT'
         ? {
             characters: '',
@@ -239,7 +264,7 @@ export function createFakeFigma(): FakeFigma {
         : {}),
       removed: false,
       parent: null,
-      ...(type === 'FRAME' || type === 'GROUP'
+      ...(type === 'FRAME' || type === 'GROUP' || type === 'COMPONENT' || type === 'COMPONENT_SET' || type === 'INSTANCE'
         ? {
             appendChild: (child: FakeNode) => place(node, child),
             insertChild: (index: number, child: FakeNode) => place(node, child, index),
@@ -327,6 +352,26 @@ export function createFakeFigma(): FakeFigma {
     createFrame: () => make('FRAME', 'Frame', 100, 100),
     createText: () => make('TEXT', 'Text', 100, 20),
     createLine: () => make('LINE', 'Line', 100, 0),
+    createComponent: () => make('COMPONENT', 'Component', 100, 100),
+    /**
+     * figma's own `combineAsVariants`: the set is made FROM the components, it
+     * lands where they were, and each variant's coordinates are DERIVED from
+     * its name — which is where figma keeps them.
+     */
+    combineAsVariants: (nodes: FakeNode[], parent: FakeNode | FakePage, index?: number) => {
+      const set = make('COMPONENT_SET', 'Component Set', 100, 100);
+      place(parent, set, index);
+      for (const node of nodes) {
+        place(set, node);
+        const coordinates: Record<string, string> = {};
+        for (const segment of node.name.split(',')) {
+          const at = segment.indexOf('=');
+          if (at > 0) coordinates[segment.slice(0, at).trim()] = segment.slice(at + 1).trim();
+        }
+        node.variantProperties = Object.keys(coordinates).length === 0 ? null : coordinates;
+      }
+      return set;
+    },
     group: (nodes: FakeNode[], parent: FakeNode | FakePage, index?: number) => {
       const group = make('GROUP', 'Group', 100, 100);
       place(parent, group, index);

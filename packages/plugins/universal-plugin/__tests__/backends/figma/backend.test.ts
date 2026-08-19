@@ -670,3 +670,65 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     expect(loadFontAsync).toHaveBeenNthCalledWith(2, { family: 'Inter', style: 'Bold' });
   });
 });
+
+describe('the component system, written', () => {
+  it('builds a component set out of components made in the same commit', async () => {
+    const fake = createFakeFigma();
+    const set = nodeId('set');
+    const large = nodeId('large');
+    const small = nodeId('small');
+
+    await createFigmaBackend(fake.figma).commit('a design system', [
+      { kind: 'create-component', ref: large, config: { name: 'Size=Large' } },
+      { kind: 'create-component', ref: small, config: { name: 'Size=Small' } },
+      { kind: 'create-component-set', ref: set, variants: [large, small], parent: null },
+    ]);
+
+    const created = fake.page.children.find((child) => child.type === 'COMPONENT_SET');
+    expect(created).toBeDefined();
+    expect(created?.children?.map((child) => [child.type, child.name])).toEqual([
+      ['COMPONENT', 'Size=Large'],
+      ['COMPONENT', 'Size=Small'],
+    ]);
+  });
+
+  it('refuses to combine anything that is not a component, by name', async () => {
+    const fake = createFakeFigma();
+    const rect = nodeId('rect');
+    await expect(
+      createFigmaBackend(fake.figma).commit('a set of rectangles', [
+        { kind: 'create', ref: rect, nodeKind: 'rect', config: {} },
+        { kind: 'create-component-set', ref: nodeId('set'), variants: [rect], parent: null },
+      ]),
+    ).rejects.toThrow(/component set combines components; got "RECTANGLE"/);
+  });
+
+  it('makes an instance of the component it names, and of no other node', async () => {
+    const fake = createFakeFigma();
+    const component = fake.makeNode('COMPONENT');
+    component.name = 'Button';
+    fake.page.appendChild(component);
+
+    await createFigmaBackend(fake.figma).commit('place one', [
+      { kind: 'create-instance', ref: nodeId('use'), component: nodeId(component.id), config: { x: 40 } },
+    ]);
+
+    const instance = fake.page.children.find((child) => child.type === 'INSTANCE');
+    expect(instance?.mainComponent?.id).toBe(component.id);
+    expect(instance?.x).toBe(40);
+  });
+
+  it('refuses an instance of something that is not a component, before touching the document', async () => {
+    const fake = createFakeFigma();
+    const rect = fake.makeNode('RECTANGLE');
+    fake.page.appendChild(rect);
+    const before = fake.page.children.length;
+
+    await expect(
+      createFigmaBackend(fake.figma).commit('place one', [
+        { kind: 'create-instance', ref: nodeId('use'), component: nodeId(rect.id), config: {} },
+      ]),
+    ).rejects.toThrow(/an instance is made from a component; got "RECTANGLE"/);
+    expect(fake.page.children.length).toBe(before);
+  });
+});
