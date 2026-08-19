@@ -662,6 +662,16 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
   });
 });
 
+/**
+ * This suite deliberately builds a LARGE document — 150 uses of one component,
+ * into a real `WorkspaceDoc`, once per test — because the criterion it exists to
+ * prove is about what happens when an edit fans out across many nodes, and a
+ * handful of instances would not be evidence of that. It is therefore genuinely
+ * slow, and its timeout says so rather than leaving it to fail under load beside
+ * the rest of the suite.
+ */
+const FAN_OUT_TIMEOUT_MS = 90_000;
+
 describe('canvas sync — a design system, and the fan-out an edit to one causes', () => {
   /** How many places the component is used. Large enough that N-per-edit shows. */
   const USES = 150;
@@ -717,12 +727,12 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
     });
     await client.pair('client');
     await bridge.settle();
-  });
+  }, FAN_OUT_TIMEOUT_MS);
 
   afterEach(async () => {
     await sync.stop();
     await doc.destroy();
-  });
+  }, FAN_OUT_TIMEOUT_MS);
 
   const graph = () => doc.getPage(pageId)!.sceneGraph;
   const nodesNamed = (name: string): BaseNode[] =>
@@ -754,7 +764,7 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
     for (const instance of instances()) {
       expect(instance.components.instance).toMatchObject({ componentSetId: set.id, variantId: variant.id });
     }
-  });
+  }, FAN_OUT_TIMEOUT_MS);
 
   it('never carries an instance sublayer, because an instance has none of its own', () => {
     // Crystal resolves an instance's content from its component rather than
@@ -763,7 +773,7 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
     for (const instance of instances()) {
       expect(graph().getChildIds(instance.id)).toEqual([]);
     }
-  });
+  }, FAN_OUT_TIMEOUT_MS);
 
   it('answers an edit to a component used 150 times with exactly one operation', async () => {
     const before = bridge.sent.length;
@@ -786,7 +796,7 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
       const named = operation.kind === 'create' ? operation.ref : operation.nodeKey;
       expect(instanceKeys.has(named)).toBe(false);
     }
-  });
+  }, FAN_OUT_TIMEOUT_MS);
 
   it('stays quiet after the fan-out, rather than answering itself', async () => {
     await doc.atomic('Rename the variant', () => {
@@ -803,7 +813,7 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
     expect(bridge.sent.length).toBe(afterEdit);
     expect(doc.undo.undoStackLength).toBe(undoAfterEdit);
     expect(sync.pairings()[0]?.pendingClientOperations).toEqual([]);
-  });
+  }, FAN_OUT_TIMEOUT_MS);
 
   it('does not take a fan-out reported back as news, however many nodes it names', async () => {
     // The adversarial version. A client that resolved each instance against its
@@ -825,7 +835,7 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
     // Not one operation, and not one further undo entry on the Crystal side.
     expect(writesSince(before)).toEqual([]);
     expect(doc.undo.undoStackLength).toBe(undoBefore);
-  });
+  }, FAN_OUT_TIMEOUT_MS);
 
   it('carries a typed component property both ways, under the name a designer typed', async () => {
     const before = bridge.sent.length;
@@ -844,7 +854,7 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
     await bridge.settle();
     expect(bridge.sent.length).toBe(after);
     expect(writesSince(before).filter((operation) => operation.kind === 'update')).toEqual([]);
-  });
+  }, FAN_OUT_TIMEOUT_MS);
 
   it('deletes a component without leaving an orphaned instance behind', async () => {
     const set = built('Button');
@@ -871,5 +881,5 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
     // And the pairing SAYS the uses have stopped being instances, rather than
     // letting them go quiet.
     expect(sync.pairings()[0]?.rejected.some((entry) => entry.reason === 'UnboundInstance')).toBe(true);
-  });
+  }, FAN_OUT_TIMEOUT_MS);
 });
