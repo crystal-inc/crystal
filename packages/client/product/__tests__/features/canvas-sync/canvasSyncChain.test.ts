@@ -661,3 +661,215 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     }
   });
 });
+
+describe('canvas sync — a design system, and the fan-out an edit to one causes', () => {
+  /** How many places the component is used. Large enough that N-per-edit shows. */
+  const USES = 150;
+
+  let doc: WorkspaceDoc;
+  let bridge: FakeLocalBridge;
+  let sync: ReturnType<typeof createCanvasSyncBridge>;
+  let client: FakeCanvasClient;
+  let pageId: string;
+
+  /** A set, one variant of it, and `USES` instances — as a client reports them. */
+  const designSystem = (): Record<string, Partial<import('./_fakeCanvasClient').ClientNode>> => {
+    const nodes: Record<string, Partial<import('./_fakeCanvasClient').ClientNode>> = {
+      'fig-set': { kind: 'componentSet', index: 0, properties: { name: 'Button', x: 0, y: 0 } },
+      'fig-variant': {
+        kind: 'component',
+        parentKey: 'fig-set',
+        index: 0,
+        properties: { name: 'Size=Large', x: 0, y: 0, variantProperties: { Size: 'Large' } },
+      },
+    };
+    for (let at = 0; at < USES; at += 1) {
+      nodes[`fig-use-${at}`] = {
+        kind: 'instance',
+        componentKey: 'fig-variant',
+        index: at + 1,
+        properties: { name: `Use ${at}`, x: at * 10, y: 400 },
+      };
+    }
+    return nodes;
+  };
+
+  beforeEach(async () => {
+    doc = await WorkspaceTesting.open({
+      workspaceId: `canvas-sync-components-${Math.random().toString(36).slice(2)}`,
+    });
+    pageId = doc.getPages()[0]!.id;
+
+    bridge = fakeLocalBridge();
+    sync = createCanvasSyncBridge({
+      bridge: bridge.host,
+      document: createWorkspaceDocumentPort({ doc, currentPageId: () => pageId }),
+      host: { name: 'Crystal', version: 'test' },
+    });
+    await sync.start();
+
+    client = fakeCanvasClient({
+      bridge,
+      connectionId: 'c1',
+      pageKey: 'client-page-1',
+      pageName: 'Cover',
+      nodes: designSystem(),
+    });
+    await client.pair('client');
+    await bridge.settle();
+  });
+
+  afterEach(async () => {
+    await sync.stop();
+    await doc.destroy();
+  });
+
+  const graph = () => doc.getPage(pageId)!.sceneGraph;
+  const nodesNamed = (name: string): BaseNode[] =>
+    [...graph().getAllNodes().values()].filter((node) => node.name === name);
+  const built = (name: string): BaseNode => nodesNamed(name)[0]!;
+  const instances = (): BaseNode[] =>
+    [...graph().getAllNodes().values()].filter((node) => node.components.instance !== undefined);
+
+  const writesSince = (from: number) =>
+    bridge.sent
+      .slice(from)
+      .map(({ frame }) => parseHostFrame(frame))
+      .flatMap((message) => (message?.kind === 'page.write' ? message.body.operations : []));
+
+  it('builds the whole design system into the document, bound and shaped', () => {
+    const set = built('Button');
+    expect(set.components.componentSet).toBeDefined();
+
+    const variant = built('Size=Large');
+    expect(variant.components.componentVariant).toBeDefined();
+    // The variant's coordinates landed under an axis the SET now carries, keyed
+    // by the name the designer typed rather than by anyone's minted id.
+    const axes = set.components.componentSet!.variantAxes;
+    expect(axes.map((axis) => axis.name)).toEqual(['Size']);
+    expect(variant.components.componentVariant!.coordinates[axes[0]!.id]).toBe('Large');
+
+    // Every instance exists, and every one of them is bound to that variant.
+    expect(instances()).toHaveLength(USES);
+    for (const instance of instances()) {
+      expect(instance.components.instance).toMatchObject({ componentSetId: set.id, variantId: variant.id });
+    }
+  });
+
+  it('never carries an instance sublayer, because an instance has none of its own', () => {
+    // Crystal resolves an instance's content from its component rather than
+    // materializing it, so `getChildIds` on one is empty and the port's walk has
+    // nothing to descend into. The rule is asserted, not assumed.
+    for (const instance of instances()) {
+      expect(graph().getChildIds(instance.id)).toEqual([]);
+    }
+  });
+
+  it('answers an edit to a component used 150 times with exactly one operation', async () => {
+    const before = bridge.sent.length;
+    const variant = built('Size=Large');
+
+    await doc.atomic('Rename the variant', () => {
+      graph().updateNode(variant.id, { name: 'Size=Huge' });
+    });
+    await bridge.settle();
+
+    const operations = writesSince(before);
+    // ONE node changed, so ONE operation — not one per place it is used.
+    expect(operations).toEqual([
+      { kind: 'update', nodeKey: expect.any(String), properties: { name: 'Size=Huge' } },
+    ]);
+    // …and not one of the 150 instances is named in it.
+    const instanceKeys = new Set(client.keys().filter((key) => key.startsWith('fig-use-')));
+    expect(instanceKeys.size).toBe(USES);
+    for (const operation of operations) {
+      const named = operation.kind === 'create' ? operation.ref : operation.nodeKey;
+      expect(instanceKeys.has(named)).toBe(false);
+    }
+  });
+
+  it('stays quiet after the fan-out, rather than answering itself', async () => {
+    await doc.atomic('Rename the variant', () => {
+      graph().updateNode(built('Size=Large').id, { name: 'Size=Huge' });
+    });
+    await bridge.settle();
+
+    const afterEdit = bridge.sent.length;
+    const undoAfterEdit = doc.undo.undoStackLength;
+    await bridge.settle();
+    await bridge.settle();
+    await bridge.settle();
+
+    expect(bridge.sent.length).toBe(afterEdit);
+    expect(doc.undo.undoStackLength).toBe(undoAfterEdit);
+    expect(sync.pairings()[0]?.pendingClientOperations).toEqual([]);
+  });
+
+  it('does not take a fan-out reported back as news, however many nodes it names', async () => {
+    // The adversarial version. A client that resolved each instance against its
+    // component would announce all 150 of them as changed for one edit. Figma
+    // deliberately does not — and this proves that even if one did, nothing
+    // comes back: the values it reports are the values Crystal already holds.
+    await doc.atomic('Rename the variant', () => {
+      graph().updateNode(built('Size=Large').id, { name: 'Size=Huge' });
+    });
+    await bridge.settle();
+
+    const before = bridge.sent.length;
+    const undoBefore = doc.undo.undoStackLength;
+
+    await client.announceAll();
+    await bridge.settle();
+    await bridge.settle();
+
+    // Not one operation, and not one further undo entry on the Crystal side.
+    expect(writesSince(before)).toEqual([]);
+    expect(doc.undo.undoStackLength).toBe(undoBefore);
+  });
+
+  it('carries a typed component property both ways, under the name a designer typed', async () => {
+    const before = bridge.sent.length;
+    await client.change('fig-use-3', { componentProperties: { Label: { type: 'text', value: 'Publish' } } });
+    await bridge.settle();
+
+    const set = built('Button');
+    const definitions = set.components.componentPropertyDefs?.definitions ?? [];
+    expect(definitions.map((definition) => [definition.name, definition.type])).toEqual([['Label', 'text']]);
+
+    const instance = [...graph().getAllNodes().values()].find((node) => node.name === 'Use 3')!;
+    expect(instance.components.componentProperties?.values[definitions[0]!.id]).toBe('Publish');
+
+    // And it does not bounce back out as a change of our own.
+    const after = bridge.sent.length;
+    await bridge.settle();
+    expect(bridge.sent.length).toBe(after);
+    expect(writesSince(before).filter((operation) => operation.kind === 'update')).toEqual([]);
+  });
+
+  it('deletes a component without leaving an orphaned instance behind', async () => {
+    const set = built('Button');
+    const variant = built('Size=Large');
+
+    // The deletion comes from the OTHER tool, which is the direction this port
+    // owns: a plain remove here would leave 150 instances pointing at nothing.
+    await client.destroy('fig-set');
+    await bridge.settle();
+
+    // Crystal's own rule ran. The set and its variant are gone, the 150 uses
+    // are STILL THERE — as ordinary frames carrying the design they had — and
+    // not one of them still points at something that no longer exists.
+    const remaining = [...graph().getAllNodes().values()];
+    expect(remaining).toHaveLength(USES);
+    for (const node of remaining) {
+      expect(node.components.instance).toBeUndefined();
+      expect(node.components.componentSet).toBeUndefined();
+      expect(node.components.componentVariant).toBeUndefined();
+    }
+    expect(graph().getNode(set.id)).toBeUndefined();
+    expect(graph().getNode(variant.id)).toBeUndefined();
+
+    // And the pairing SAYS the uses have stopped being instances, rather than
+    // letting them go quiet.
+    expect(sync.pairings()[0]?.rejected.some((entry) => entry.reason === 'UnboundInstance')).toBe(true);
+  });
+});

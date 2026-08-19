@@ -100,6 +100,8 @@ export type AppliedOperation =
       readonly parentKey: string | null;
       readonly index: number;
       readonly properties: SyncPropertyBag;
+      /** The component this node was made an instance OF, already resolved. */
+      readonly componentKey?: string | null;
     }
   | { readonly kind: 'delete'; readonly nodeKey: string }
   | { readonly kind: 'place'; readonly nodeKey: string; readonly parentKey: string | null; readonly index: number }
@@ -147,6 +149,17 @@ export const CARRIED_PROPERTY_ALIASES: Readonly<Record<string, SyncProperty>> = 
   effects: 'effects',
   characters: 'characters',
   textData: 'characters',
+  // The component system. `isMask` is here for the same reason the others are:
+  // the mirror has to notice the change to READ it, and what happens next — a
+  // cut, a carry, a refusal — is the reconciler's decision and not this table's.
+  isMask: 'isMask',
+  variantProperties: 'variantProperties',
+  componentProperties: 'componentProperties',
+  // figma announces a variant change on the instance's `mainComponent`, and a
+  // typed-property change as `componentProperties`. Both are the same question
+  // for this table: re-read the node and compare what came back.
+  mainComponent: 'componentProperties',
+  overrides: 'componentProperties',
 };
 
 /**
@@ -176,7 +189,14 @@ function absorb(known: ObservedNode, read: ObservedNode): { node: ObservedNode; 
   const moved = SYNC_PROPERTIES.filter(
     (property) => !sameValue(property, known.properties[property], read.properties[property]),
   );
-  const replaced = known.parentKey !== read.parentKey || known.index !== read.index || known.kind !== read.kind;
+  const replaced =
+    known.parentKey !== read.parentKey ||
+    known.index !== read.index ||
+    known.kind !== read.kind ||
+    // A node that became, or stopped being, an instance of something is a
+    // different node — the same class of fact as its kind or its parent, and
+    // never a property to be compared with a tolerance.
+    (known.componentKey ?? null) !== (read.componentKey ?? null);
   if (moved.length === 0 && !replaced) return { node: known, changed: false };
 
   const properties: { [K in SyncProperty]?: SyncPropertyBag[K] } = { ...known.properties };
@@ -191,6 +211,7 @@ function absorb(known: ObservedNode, read: ObservedNode): { node: ObservedNode; 
     parentKey: read.parentKey,
     index: read.index,
     properties,
+    ...(read.componentKey === undefined ? {} : { componentKey: read.componentKey }),
   };
   return { node: draft, changed: true };
 }
@@ -422,6 +443,7 @@ export function noteWrite(mirror: PageMirror, applied: readonly AppliedOperation
           parentKey: operation.parentKey,
           index: operation.index,
           properties: { ...operation.properties },
+          ...(operation.componentKey === undefined ? {} : { componentKey: operation.componentKey }),
         });
         fresh.add(operation.nodeKey);
         break;
