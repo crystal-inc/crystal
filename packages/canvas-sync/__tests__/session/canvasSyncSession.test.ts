@@ -10,6 +10,7 @@ import {
   type PageWriteBody,
 } from '../../src/protocol';
 import type { SyncPropertyBag } from '../../src/properties';
+import { createMemorySyncRecordStore } from '../../src/record';
 import { createCanvasSyncSession, SYNC_UNDO_LABEL } from '../../src/session/canvasSyncSession';
 import { documentNode, fakeDocument, type FakeDocument } from './_fakeDocument';
 
@@ -32,7 +33,11 @@ function hero(): FakeDocument {
   return fakeDocument([documentNode('doc-a', { properties: { name: 'Hero', x: 0, y: 0 } })]);
 }
 
-function session(document = hero(), now: () => number = () => 100) {
+function session(
+  document = hero(),
+  now: () => number = () => 100,
+  records = createMemorySyncRecordStore(),
+) {
   /** Frames Crystal pushed without being asked — the reverse direction. */
   const pushed: { connectionId: string; message: HostMessage }[] = [];
   const sync = createCanvasSyncSession({
@@ -40,6 +45,7 @@ function session(document = hero(), now: () => number = () => 100) {
     host: HOST,
     registry: CAPABILITIES,
     capabilityHost: 'glaze',
+    records,
     now,
     send: (connectionId, message) => {
       pushed.push({ connectionId, message });
@@ -55,7 +61,7 @@ function session(document = hero(), now: () => number = () => 100) {
     for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
   };
 
-  return { sync, document, pushed, writes, settle };
+  return { sync, document, records, pushed, writes, settle };
 }
 
 type Sync = ReturnType<typeof session>['sync'];
@@ -136,6 +142,7 @@ describe('createCanvasSyncSession', () => {
       host: HOST,
       registry: CAPABILITIES,
       capabilityHost: 'glaze',
+      records: createMemorySyncRecordStore(),
       send: () => undefined,
     });
     sync.open('c1', 'token-1');
@@ -248,6 +255,7 @@ describe('what is cut is named', () => {
       host: HOST,
       registry: narrowed,
       capabilityHost: 'glaze',
+      records: createMemorySyncRecordStore(),
       now: () => 100,
       send: () => undefined,
     });
@@ -278,6 +286,7 @@ describe('what is cut is named', () => {
       host: HOST,
       registry: CAPABILITIES,
       capabilityHost: 'glaze',
+      records: createMemorySyncRecordStore(),
       now: () => 100,
       send: () => undefined,
     });
@@ -315,6 +324,7 @@ describe('what is cut is named', () => {
       host: HOST,
       registry: narrowed,
       capabilityHost: 'glaze',
+      records: createMemorySyncRecordStore(),
       now: () => 100,
       send: () => undefined,
     });
@@ -334,6 +344,7 @@ describe('what is cut is named', () => {
       host: HOST,
       registry: [],
       capabilityHost: 'glaze',
+      records: createMemorySyncRecordStore(),
       now: () => 100,
       send: () => undefined,
     });
@@ -415,6 +426,7 @@ describe('carrying a change from the client', () => {
       host: HOST,
       registry: CAPABILITIES,
       capabilityHost: 'glaze',
+      records: createMemorySyncRecordStore(),
       now: () => 100,
       send: () => undefined,
     });
@@ -768,5 +780,348 @@ describe('what the CLIENT could not read is reported in the client\'s own words'
     })));
 
     expect(sync.pairings()[0]?.rejected).toEqual([]);
+  });
+});
+
+describe('pausing and resuming', () => {
+  it('reports a pairing a designer can act on: connected, paused, and how far behind it is', async () => {
+    const { sync } = session();
+    await pair(sync, [observed('n1')]);
+    await Promise.resolve();
+
+    const [pairing] = sync.pairings();
+    expect(pairing?.pairingId).toBe('doc-page figma');
+    expect(pairing?.target).toBe('figma');
+    expect(pairing?.sessionToken).toBe('token-1');
+    expect(pairing?.connected).toBe(true);
+    expect(pairing?.paused).toBe(false);
+  });
+
+  it('stops sending to the client, however many times the page moves', async () => {
+    const { sync, document, writes, settle } = session();
+    await pair(sync, [observed('n1')]);
+    await settle();
+    const before = writes().length;
+    const built = document.nodes()[0]!.id;
+
+    sync.pause('doc-page figma');
+    document.edit(built, { x: 10 });
+    document.edit(built, { x: 20 });
+    document.edit(built, { x: 30 });
+    await settle();
+
+    expect(writes()).toHaveLength(before);
+  });
+
+  it('stops applying to the document, however many times the client reports', async () => {
+    const { sync, document, settle } = session();
+    await pair(sync, [observed('n1')]);
+    await settle();
+    document.commits.length = 0;
+
+    sync.pause('doc-page figma');
+    await state(sync, [observed('n1', { properties: { x: 10 } })], 900);
+    await state(sync, [observed('n1', { properties: { x: 20 } })], 901);
+    await settle();
+
+    expect(document.commits).toEqual([]);
+  });
+
+  it('tells the client it is paused, on every reply rather than once', async () => {
+    const { sync, settle } = session();
+    await pair(sync, [observed('n1')]);
+    await settle();
+
+    const [running] = await state(sync, [observed('n1')], 900);
+    expect(running?.body).toMatchObject({ paused: false });
+
+    sync.pause('doc-page figma');
+    const [first] = await state(sync, [observed('n1')], 901);
+    const [second] = await state(sync, [observed('n1')], 902);
+
+    expect(first?.body).toMatchObject({ paused: true });
+    expect(second?.body).toMatchObject({ paused: true });
+  });
+
+  it('resumes by reconciling where the page IS, not by replaying how it got there', async () => {
+    const { sync, document, writes, settle } = session();
+    await pair(sync, [observed('n1')]);
+    await settle();
+    const before = writes().length;
+    const built = document.nodes()[0]!.id;
+
+    sync.pause('doc-page figma');
+    document.edit(built, { x: 10 });
+    document.edit(built, { x: 20 });
+    document.edit(built, { x: 30 });
+    await settle();
+
+    await sync.resume('doc-page figma');
+    await settle();
+
+    // Three edits during the pause, ONE operation after it, carrying where the
+    // node ended up. A queue would have sent three, in the order they happened,
+    // the first two of them describing a page that no longer exists.
+    const sent = writes().slice(before);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.operations).toEqual([
+      { kind: 'update', nodeKey: 'n1', properties: { x: 30 } },
+    ]);
+  });
+
+  it('resumes the other direction the same way — one commit, at the client’s final state', async () => {
+    const { sync, document, settle } = session();
+    await pair(sync, [observed('n1')]);
+    await settle();
+    const built = document.nodes()[0]!.id;
+    document.commits.length = 0;
+
+    sync.pause('doc-page figma');
+    await state(sync, [observed('n1', { properties: { x: 10 } })], 900);
+    await state(sync, [observed('n1', { properties: { x: 20 } })], 901);
+    await state(sync, [observed('n1', { properties: { x: 30 } })], 902);
+    await settle();
+
+    await sync.resume('doc-page figma');
+    await settle();
+
+    expect(document.commits).toHaveLength(1);
+    expect(document.commits[0]?.operations).toEqual([
+      { kind: 'update', nodeId: built, properties: { x: 30 } },
+    ]);
+  });
+
+  it('carries a pause into the record, so reopening does not quietly start syncing again', async () => {
+    const { sync, records } = session();
+    await pair(sync, [observed('n1')]);
+    await Promise.resolve();
+
+    sync.pause('doc-page figma');
+
+    const stored = records.read().get('doc-page figma') as { paused: boolean };
+    expect(stored.paused).toBe(true);
+  });
+});
+
+describe('unpairing', () => {
+  it('forgets the correspondence, the record, and the page it was watching', async () => {
+    const { sync, document, records } = session();
+    await pair(sync, [observed('n1')]);
+    await Promise.resolve();
+    expect(document.observerCount).toBe(1);
+
+    sync.unpair('doc-page figma');
+
+    expect(sync.pairings()).toEqual([]);
+    expect(records.read().size).toBe(0);
+    expect(document.observerCount).toBe(0);
+  });
+
+  it('leaves the client to find out on its next frame', async () => {
+    const { sync } = session();
+    await pair(sync, [observed('n1')]);
+    await Promise.resolve();
+
+    sync.unpair('doc-page figma');
+    const [reply] = await state(sync, [observed('n1')], 900);
+
+    expect(reply?.kind).toBe('session.error');
+    expect(reply?.body).toMatchObject({ code: 'NotPaired' });
+  });
+});
+
+describe('what a pairing remembers about each node', () => {
+  it('records every carried node against the destination, by name', async () => {
+    const { sync, document, records, settle } = session();
+    await pair(sync, [observed('n1')]);
+    await settle();
+    const built = document.nodes()[0]!.id;
+
+    const stored = records.read().get('doc-page figma') as {
+      target: string;
+      nodes: Record<string, { isSynchronized: Record<string, boolean>; syncedAt: number }>;
+    };
+    expect(stored.target).toBe('figma');
+    expect(stored.nodes[built]?.isSynchronized).toEqual({ figma: true });
+    expect(stored.nodes[built]?.syncedAt).toBe(100);
+  });
+
+  it('says a node is behind while its change has not reached the client, and caught up when it has', async () => {
+    const { sync, document, records, settle } = session();
+    await pair(sync, [observed('n1')]);
+    await settle();
+    const built = document.nodes()[0]!.id;
+    expect(sync.pairings()[0]?.unsynchronizedNodes).toBe(0);
+
+    // The client is away, so the move cannot land — which is exactly what the
+    // record is for: it names what still needs attention.
+    sync.close('c1');
+    document.edit(built, { x: 40 });
+    await settle();
+
+    expect(sync.pairings()[0]?.unsynchronizedNodes).toBe(1);
+    expect(sync.pairings()[0]?.synchronizedAt).toBeNull();
+    const behind = records.read().get('doc-page figma') as {
+      nodes: Record<string, { isSynchronized: Record<string, boolean> }>;
+    };
+    expect(behind.nodes[built]?.isSynchronized).toEqual({ figma: false });
+
+    // It comes back, agrees, and the record catches up — derived from state,
+    // never from a queue that was drained.
+    sync.open('c2', 'token-1');
+    await state(sync, [observed('n1', { properties: { x: 40 } })], 950, 'c2');
+    await settle();
+
+    expect(sync.pairings()[0]?.unsynchronizedNodes).toBe(0);
+    expect(sync.pairings()[0]?.synchronizedAt).toBe(100);
+  });
+});
+
+describe('a pairing that outlives the application', () => {
+  /** Everything a restart keeps: the same document, the same records, a new session. */
+  const restart = (document: FakeDocument, records: ReturnType<typeof createMemorySyncRecordStore>) =>
+    session(document, () => 200, records);
+
+  it('comes back paired, with the correspondence it had, without adopting anything', async () => {
+    const first = session();
+    await pair(first.sync, [observed('n1'), observed('n2', { index: 1 })]);
+    await first.settle();
+    const built = first.document.nodes().length;
+    expect(first.sync.pairings()[0]?.mappedNodes).toBe(2);
+
+    first.sync.dispose();
+    const second = restart(first.document, first.records);
+    // The first session's own adoption commit is history; what matters is
+    // whether reopening produces a NEW one.
+    second.document.commits.length = 0;
+
+    // Restored BEFORE the client comes back: the designer sees the pairing, and
+    // can unpair it, without Figma being open.
+    expect(second.sync.pairings()[0]).toMatchObject({
+      pairingId: 'doc-page figma',
+      pageKey: 'client-page',
+      pageName: 'Cover',
+      connected: false,
+      sessionToken: null,
+    });
+
+    // A fresh connection and a fresh token — the credential did not survive, and
+    // deliberately so. The pairing did.
+    second.sync.open('c9', 'token-9');
+    await hello(second.sync, 'c9');
+    await second.sync.receive('c9', encodeFrame(clientMessage('page.pair', 'p2', {
+      pageKey: 'client-page',
+      pageName: 'Cover',
+      // The client cannot know it is resuming, so it asks for adoption again.
+      // Honouring that would rebuild a page that did not need rebuilding.
+      adopt: 'client',
+      nodes: [observed('n1'), observed('n2', { index: 1 })],
+      dropped: [],
+    })));
+    await second.settle();
+
+    expect(second.document.nodes()).toHaveLength(built);
+    expect(second.sync.pairings()[0]?.mappedNodes).toBe(2);
+    expect(second.document.commits).toEqual([]);
+  });
+
+  /** Reconnect after a restart: a fresh connection, a fresh token, the same page. */
+  const reconnect = async (
+    second: ReturnType<typeof session>,
+    nodes: readonly ObservedNode[],
+  ): Promise<void> => {
+    second.sync.open('c9', 'token-9');
+    await hello(second.sync, 'c9');
+    await second.sync.receive('c9', encodeFrame(clientMessage('page.pair', 'p2', {
+      pageKey: 'client-page',
+      pageName: 'Cover',
+      adopt: 'client',
+      nodes,
+      dropped: [],
+    })));
+    await second.settle();
+  };
+
+  it('lets the client\'s edit made while Crystal was closed land in the document', async () => {
+    const first = session();
+    await pair(first.sync, [observed('n1')]);
+    await first.settle();
+    const built = first.document.nodes()[0]!.id;
+    // The record says the two sides agreed about this node when Crystal closed.
+    expect(first.sync.pairings()[0]?.unsynchronizedNodes).toBe(0);
+    first.sync.dispose();
+
+    const second = restart(first.document, first.records);
+    await reconnect(second, [observed('n1', { properties: { x: 77 } })]);
+
+    // So the difference can only be the client's doing, and it crosses. No clock
+    // was consulted: neither side can say when its page last moved before
+    // anyone was listening.
+    expect(second.document.node(built)?.properties.x).toBe(77);
+  });
+
+  it('lets Crystal\'s edit made while the client was away survive the restart and cross', async () => {
+    const first = session();
+    await pair(first.sync, [observed('n1')]);
+    await first.settle();
+    const built = first.document.nodes()[0]!.id;
+
+    // Crystal is edited with nothing connected, so the change is outstanding —
+    // and the record says so.
+    first.sync.close('c1');
+    first.document.edit(built, { x: 55 });
+    await first.settle();
+    expect(first.sync.pairings()[0]?.unsynchronizedNodes).toBe(1);
+    first.sync.dispose();
+
+    const second = restart(first.document, first.records);
+    // The client comes back reporting the page as it was BEFORE Crystal's edit,
+    // which is exactly what it still holds.
+    await reconnect(second, [observed('n1')]);
+
+    // Crystal's edit is not read as the client having moved it back.
+    expect(second.document.node(built)?.properties.x).toBe(55);
+    const [write] = second.writes();
+    expect(write?.operations).toEqual([{ kind: 'update', nodeKey: 'n1', properties: { x: 55 } }]);
+  });
+
+  it('does not reconcile a restored pairing until its client comes back', async () => {
+    const first = session();
+    await pair(first.sync, [observed('n1')]);
+    await first.settle();
+    const built = first.document.nodes()[0]!.id;
+    first.sync.dispose();
+
+    const second = restart(first.document, first.records);
+    second.document.commits.length = 0;
+    // A person edits the Crystal page with nothing connected. Reading the
+    // absent client as an EMPTY page would answer this by deleting the node.
+    second.document.edit(built, { x: 12 });
+    await second.settle();
+
+    expect(second.document.commits).toEqual([]);
+    expect(second.document.node(built)).toBeDefined();
+    expect(second.writes()).toEqual([]);
+  });
+
+  it('comes back paused when it was paused', async () => {
+    const first = session();
+    await pair(first.sync, [observed('n1')]);
+    await first.settle();
+    first.sync.pause('doc-page figma');
+    first.sync.dispose();
+
+    const second = restart(first.document, first.records);
+
+    expect(second.sync.pairings()[0]?.paused).toBe(true);
+  });
+
+  it('ignores a record it cannot read rather than refusing to open', async () => {
+    const records = createMemorySyncRecordStore();
+    records.write('doc-page figma', { version: 99, from: 'a later build' });
+
+    const { sync } = session(hero(), () => 100, records);
+
+    expect(sync.pairings()).toEqual([]);
   });
 });
