@@ -314,7 +314,11 @@ describe('editor tokens — a left click applies the default property', () => {
       expect(await readPropertyValue(harness, FILL_2_COLOR)).toBe('#ffffff');
       expect(await readPropertyValue(harness, STROKE_1_COLOR)).toBe('#000000');
       expectSamePixel(
-        await harness.editor.canvas.nodePixel(TOKENS_FIXTURE.rectangle),
+        await harness.editor.canvas.waitForNodePixel(
+          TOKENS_FIXTURE.rectangle,
+          RECTANGLE_COMPOSITE_AFTER,
+          { tolerance: PIXEL_DISTANCE_THRESHOLD },
+        ),
         RECTANGLE_COMPOSITE_AFTER,
         'the canvas must show the Token colour composited under the 20% white fill',
       );

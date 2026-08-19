@@ -7,11 +7,6 @@ import {
   type CanvasPixel,
   type CanvasSamplePoint,
 } from '../../../harness/editor/visual/canvasPixels.ts';
-import {
-  observedValue,
-  retryableObservation,
-  waitUntilValue,
-} from '../../../harness/core/wait.ts';
 import type { Harness } from '../../../harness/index.ts';
 import {
   applyTokenFromMenu,
@@ -221,34 +216,6 @@ function expectDifferentPixel(
   }
 }
 
-/**
- * The colour the renderer settles on inside a node, once it settles.
- *
- * A binding readout says the document changed; the canvas is repainted after
- * it, so the sample is taken until it agrees rather than once and immediately.
- */
-async function waitForNodePixel(
-  harness: Harness,
-  name: string,
-  at: CanvasSamplePoint,
-  settled: (pixel: CanvasPixel) => boolean,
-  description: string,
-): Promise<CanvasPixel> {
-  return waitUntilValue(
-    async () => {
-      try {
-        return observedValue(
-          await harness.editor.canvas.nodePixel(name, { at }),
-        );
-      } catch (error: unknown) {
-        return retryableObservation(error);
-      }
-    },
-    settled,
-    { description },
-  );
-}
-
 // ── One case, said once ─────────────────────────────────────────────────────
 
 /** Choose the node, then send the Token to the named target through the menu. */
@@ -301,12 +268,10 @@ describe('editor tokens apply targets', () => {
         // The rectangle's second fill is a 20% white tint over the first, so
         // what the canvas shows is the Token seen through it.
         const tinted: CanvasPixel = { r: 255, g: 51, b: 255, a: 255 };
-        const painted = await waitForNodePixel(
-          harness,
+        const painted = await harness.editor.canvas.waitForNodePixel(
           TOKENS_FIXTURE.rectangle,
-          NODE_CENTRE,
-          (pixel) => channelDistance(pixel, tinted) <= PIXEL_DISTANCE_THRESHOLD,
-          'the rectangle to repaint in the bound fill colour',
+          tinted,
+          { at: NODE_CENTRE, tolerance: PIXEL_DISTANCE_THRESHOLD },
         );
         expectSamePixel(
           painted,
@@ -365,13 +330,10 @@ describe('editor tokens apply targets', () => {
           (await readPropertyValue(harness, 'Stroke 1 color')).toLowerCase(),
         ).toBe(TOKENS.strokePaint.value.toLowerCase());
         const stroked: CanvasPixel = { r: 0, g: 204, b: 102, a: 255 };
-        const outline = await waitForNodePixel(
-          harness,
+        const outline = await harness.editor.canvas.waitForNodePixel(
           TOKENS_FIXTURE.rectangle,
-          STROKE_BAND,
-          (pixel) =>
-            channelDistance(pixel, stroked) <= PIXEL_DISTANCE_THRESHOLD,
-          'the outline to repaint in the bound stroke colour',
+          stroked,
+          { at: STROKE_BAND, tolerance: PIXEL_DISTANCE_THRESHOLD },
         );
         expectSamePixel(
           outline,
@@ -428,13 +390,10 @@ describe('editor tokens apply targets', () => {
           'the rectangle must still be painted at its centre',
         );
         for (const corner of CORNERS) {
-          const cut = await waitForNodePixel(
-            harness,
+          const cut = await harness.editor.canvas.waitForNodePixel(
             TOKENS_FIXTURE.rectangle,
-            corner,
-            (pixel) =>
-              channelDistance(pixel, background) <= PIXEL_DISTANCE_THRESHOLD,
-            `corner ${JSON.stringify(corner)} to be rounded away`,
+            background,
+            { at: corner, tolerance: PIXEL_DISTANCE_THRESHOLD },
           );
           expectSamePixel(
             cut,

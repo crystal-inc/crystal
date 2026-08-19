@@ -56,6 +56,7 @@ import {
   type NativePerformSuccess,
   type NativePointerProgramRequest,
 } from "../../../../services/nativeRuntime/pointerProtocol.ts";
+import { isPointerAimQuestion, UNOBSTRUCTED_AIM } from './_fakeInput.ts';
 
 const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
 const ACTIVATE_CRYSTAL = Object.freeze({
@@ -908,7 +909,8 @@ test("control activation is adapter-keyed: Mac2 names a control, aims only when 
   await createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE).clickControl({
     elementId: "web-control",
     async scrollIntoView() {},
-    async execute() {
+    async execute(_script: unknown, question?: unknown) {
+      if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
       return JSON.stringify(BOUNDS);
     },
   } as unknown as WebdriverIO.Element);
@@ -1306,7 +1308,8 @@ test("web control activation resolves visual geometry only through its supplied 
   const element = {
     elementId,
     async scrollIntoView() {},
-    async execute() {
+    async execute(_script: unknown, question?: unknown) {
+      if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
       domRectCalls.push(elementId);
       return JSON.stringify(visualRect);
     },

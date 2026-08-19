@@ -19,7 +19,7 @@ import {
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
 } from '../../../../harness/core/runtime/automationProfile.ts';
-import { noopPointerInput } from '../input/_fakeInput.ts';
+import { noopPointerInput, isPointerAimQuestion, UNOBSTRUCTED_AIM } from '../input/_fakeInput.ts';
 
 /**
  * The launcher as it really sits on screen: inside the app window, clear of the
@@ -32,7 +32,8 @@ const LAUNCHER_RECT = { x: 620, y: 430, width: 200, height: 44 } as const;
 const LAUNCHER = {
   elementId: 'reset-launcher',
   async scrollIntoView() {},
-  async execute() {
+  async execute(_script: unknown, question?: unknown) {
+    if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
     return JSON.stringify(LAUNCHER_RECT);
   },
 } as const;

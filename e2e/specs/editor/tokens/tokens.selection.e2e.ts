@@ -192,7 +192,11 @@ describe('editor tokens — applying to a selection', () => {
       // shape changed: had it landed on the 20% white fill instead, the same
       // rectangle would read (92, 82, 255).
       expectSamePixel(
-        await harness.editor.canvas.nodePixel(TOKENS_FIXTURE.rectangle),
+        await harness.editor.canvas.waitForNodePixel(
+          TOKENS_FIXTURE.rectangle,
+          BRAND_OVER_RECTANGLE,
+          { tolerance: PIXEL_DISTANCE_THRESHOLD },
+        ),
         BRAND_OVER_RECTANGLE,
         'the first-chosen layer must show the Token colour under its 20% white fill',
       );
@@ -207,7 +211,11 @@ describe('editor tokens — applying to a selection', () => {
       // The second layer is the one a product that stopped at the first member
       // of the selection would leave grey.
       expectSamePixel(
-        await harness.editor.canvas.nodePixel(TOKENS_FIXTURE.shadowed),
+        await harness.editor.canvas.waitForNodePixel(
+          TOKENS_FIXTURE.shadowed,
+          BRAND_OVER_SHADOWED,
+          { tolerance: PIXEL_DISTANCE_THRESHOLD },
+        ),
         BRAND_OVER_SHADOWED,
         'the Shift-added layer must show the Token colour too',
       );

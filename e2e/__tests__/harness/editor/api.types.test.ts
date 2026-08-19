@@ -300,6 +300,7 @@ type CanvasKeys = AssertTrue<
     | 'captureRectPng'
     | 'captureNodePng'
     | 'nodePixel'
+    | 'waitForNodePixel'
     | 'canvasPixel'
     | keyof PointerTargetActions
   >

@@ -14,7 +14,7 @@ import {
 } from '../../../harness/core/runtime/target.ts';
 import {
   findAllFormControlsByAccessibleName,
-  selectorForWrappingLabelName,
+  selectorForLabelledControlName,
 } from '../../../harness/core/accessibility/element.ts';
 import { createPropertyControl } from '../../../harness/editor/properties.ts';
 
@@ -164,8 +164,8 @@ test('a control both clauses reach is still one control', async () => {
   assert.equal(await control.value(), '4');
 });
 
-test('the supplement covers input, select and textarea, and both label shapes', () => {
-  const selector = selectorForWrappingLabelName(
+test('the supplement covers input, select and textarea, and every label shape', () => {
+  const selector = selectorForLabelledControlName(
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
     'Theme Group',
@@ -188,12 +188,21 @@ test('the supplement covers input, select and textarea, and both label shapes', 
       ),
       control,
     );
+    // The ASSOCIATED form. `aria/` names `input` and `textarea` this way and
+    // stops, so a `<select>` under `<label for>` — what the Token modal's
+    // composite fields are — is reachable by no clause of its own.
+    assert.ok(
+      selector.includes(
+        `.//${control}[@id = (//label[normalize-space(.) = "Theme Group"]/@for)]`,
+      ),
+      control,
+    );
   }
 });
 
 test('a native accessibility tree needs no supplement', () => {
   assert.equal(
-    selectorForWrappingLabelName(MACOS_TARGET, MACOS_MAC2_PROFILE, 'Value'),
+    selectorForLabelledControlName(MACOS_TARGET, MACOS_MAC2_PROFILE, 'Value'),
     null,
   );
 });
@@ -201,7 +210,7 @@ test('a native accessibility tree needs no supplement', () => {
 test('a name carrying the quote the XPath is written with is refused, not mangled', () => {
   assert.throws(
     () =>
-      selectorForWrappingLabelName(
+      selectorForLabelledControlName(
         WEB_TARGET,
         WEB_CHROMIUM_PROFILE,
         'Say "hello"',
@@ -211,7 +220,7 @@ test('a name carrying the quote the XPath is written with is refused, not mangle
 });
 
 test('an apostrophe is ordinary, because the literal is double-quoted', () => {
-  const selector = selectorForWrappingLabelName(
+  const selector = selectorForLabelledControlName(
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
     "O'Brien",

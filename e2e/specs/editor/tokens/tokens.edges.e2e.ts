@@ -352,8 +352,10 @@ describe('editor tokens — edge cases', () => {
       );
       expect(await unboundColourProperties(harness)).toBe(2);
 
-      const bound = await harness.editor.canvas.nodePixel(
+      const bound = await harness.editor.canvas.waitForNodePixel(
         TOKENS_FIXTURE.rectangle,
+        rectangleComposite('#ff00ff'),
+        { tolerance: PIXEL_TOLERANCE },
       );
       expectDifferentPixel(
         bound,
@@ -642,8 +644,10 @@ describe('editor tokens — edge cases', () => {
       );
 
       await waitForPaint(harness, 'fill', 1, '#ff0000');
-      const underFirst = await harness.editor.canvas.nodePixel(
+      const underFirst = await harness.editor.canvas.waitForNodePixel(
         TOKENS_FIXTURE.rectangle,
+        rectangleComposite('#ff0000'),
+        { tolerance: PIXEL_TOLERANCE },
       );
       expectDifferentPixel(
         underFirst,
@@ -760,7 +764,11 @@ describe('editor tokens — edge cases', () => {
       await waitForPaint(harness, 'fill', 1, '#ff00ff');
       expect(await unboundColourProperties(harness)).toBe(0);
       expectSamePixel(
-        await harness.editor.canvas.nodePixel('Ellipse'),
+        await harness.editor.canvas.waitForNodePixel(
+          'Ellipse',
+          { r: 255, g: 0, b: 255, a: 255 },
+          { tolerance: PIXEL_TOLERANCE },
+        ),
         { r: 255, g: 0, b: 255, a: 255 },
         'the freshly drawn shape must actually be repainted, not merely reported bound',
       );

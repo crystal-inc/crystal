@@ -13,6 +13,7 @@ import {
 } from "./encoding/w3c.ts";
 import type { InputProgram } from "./program.ts";
 import { pointInBounds } from "./geometry.ts";
+import { observedValue, waitUntilValue } from "../wait.ts";
 
 interface PreparedControlActivation {
   activate(): Promise<void>;
@@ -152,15 +153,126 @@ const CONTROL_BOUNDS_RESOLVERS = {
     driver.getElementRect(element.elementId),
 } satisfies Record<InputAdapterKey, BoundsResolver>;
 
+/**
+ * What the pointer would hit at a control's own point, when that is not the
+ * control. A `null` hit names an aim outside the window entirely.
+ */
+interface PointerAimMiss {
+  readonly point: Readonly<{ x: number; y: number }>;
+  readonly rect: ElementBounds;
+  readonly viewport: Readonly<{ width: number; height: number }>;
+  readonly hit: string | null;
+}
+
+/**
+ * Bring a control the pointer AIMS AT into view, and settle on the point it
+ * will be aimed at BEING the control's own.
+ *
+ * Scrolling alone was never that proof, and this is where a miss used to become
+ * invisible: the point was taken from the control's rect and clicked, and
+ * whether anything was there went unasked. Three ways it was not, all measured
+ * on the Tokens panel while authoring seventeen Tokens in a row:
+ *
+ * - the control had walked BELOW THE FOLD as the list grew, so the aim landed
+ *   outside the window and hit nothing at all;
+ * - a floating affordance was painted OVER it — the panel's tools pill, pinned
+ *   to the bottom-right of the list, covering the `+` of whichever type-group
+ *   row happened to scroll under it;
+ * - the overlay SCROLLBAR raised by the scroll this very function performs was
+ *   still shown over the container's right edge, where a right-aligned control
+ *   sits, and swallowed the point for about two seconds.
+ *
+ * None of the three raised anything. The test reported the CONSEQUENCE several
+ * steps later — a panel that never opened — and the click into nothing was
+ * nowhere in the story.
+ *
+ * So: scroll the minimum, and if the aim is already the control's own, leave
+ * the view exactly as the test arranged it. Otherwise put the control in the
+ * MIDDLE of its scroll port, which is what answers both a control against the
+ * fold and one under something pinned to an edge, and then WAIT — without
+ * scrolling again, since re-scrolling would keep re-raising the very scrollbar
+ * that has to fade. A control that never becomes reachable is reported as
+ * ITSELF, naming what the pointer would have hit instead.
+ *
+ * Only the control ITSELF, or something inside it, counts as reached. An
+ * ANCESTOR does not — and that distinction is the whole of the third case
+ * above: a shown overlay scrollbar is reported by the DOM as a hit on the
+ * SCROLL CONTAINER, which is an ancestor of nearly everything it holds, so
+ * treating ancestors as the control would call every obstructed aim a hit.
+ */
 async function prepareControlForPointer(
   key: InputAdapterKey,
   element: ControlElement,
 ): Promise<void> {
   if (key !== "web-bidi" && key !== "macos-native-pointer") return;
-  await (element as WebdriverIO.Element).scrollIntoView({
-    block: "nearest",
-    inline: "nearest",
-  });
+  const domElement = element as WebdriverIO.Element;
+  await domElement.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if ((await describePointerAimMiss(domElement)) === null) return;
+
+  await domElement.scrollIntoView({ block: "center", inline: "nearest" });
+  await waitUntilValue(
+    async () => observedValue(describeMiss(await describePointerAimMiss(domElement))),
+    (aim) => aim === POINTER_AIM_REACHED,
+    {
+      description: `the pointer to reach control ${JSON.stringify(element.elementId)}`,
+      timeout: POINTER_AIM_TIMEOUT_MS,
+    },
+  );
+}
+
+/**
+ * How long an unreachable control is given to become reachable. Generous enough
+ * for a fading overlay scrollbar (~2s, measured) and short enough that a control
+ * genuinely covered by something is reported long before the caller's own wait.
+ */
+const POINTER_AIM_TIMEOUT_MS = 5000;
+
+/** What the wait settles ON — an aim that is the control's own. */
+const POINTER_AIM_REACHED = "the control itself";
+
+/**
+ * The aim in one sentence, so the harness's own timeout message carries the
+ * diagnosis instead of a bare `false`.
+ */
+function describeMiss(miss: PointerAimMiss | null): string {
+  if (miss === null) return POINTER_AIM_REACHED;
+  const where = `point ${JSON.stringify(miss.point)} of rect ${JSON.stringify(miss.rect)} in viewport ${JSON.stringify(miss.viewport)}`;
+  return miss.hit === null
+    ? `nothing at ${where} — it is outside the window`
+    : `${miss.hit} painted over ${where}`;
+}
+
+/**
+ * The name of this question, passed to the page.
+ *
+ * A control element is asked TWO things through the same `execute` channel — its
+ * bounds, and what the pointer would hit at them — and the call itself says
+ * which only by the function it carries. Naming the question is what lets a fake
+ * DOM answer the one it was asked instead of returning its bounds to both.
+ */
+export const POINTER_AIM_QUESTION = "pointer-aim";
+
+/** The aim the DOM reports, or `null` when the point is the control's own. */
+async function describePointerAimMiss(
+  element: WebdriverIO.Element,
+): Promise<PointerAimMiss | null> {
+  const serialized = await element.execute((domElement, _question: string) => {
+    const rect = domElement.getBoundingClientRect();
+    const point = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    const hit = document.elementFromPoint(point.x, point.y);
+    if (hit !== null && domElement.contains(hit)) return "null";
+    return JSON.stringify({
+      point,
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      hit:
+        hit === null
+          ? null
+          : `<${hit.localName}${hit.getAttribute("aria-label") === null ? "" : ` aria-label=${JSON.stringify(hit.getAttribute("aria-label"))}`}>`,
+    });
+  }, POINTER_AIM_QUESTION);
+  const parsed: unknown = JSON.parse(serialized);
+  return parsed === null ? null : (parsed as PointerAimMiss);
 }
 
 const MAC2_SCROLL_ATTEMPTS = 4;
