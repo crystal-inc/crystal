@@ -724,8 +724,10 @@ describe('editor tokens — edge cases', () => {
         value: '#FF00FF',
       });
 
-      // Drawn in the clear band between the fixture's two rows, so the new
-      // shape overlaps nothing and can be sampled on its own.
+      // Drawn into the pocket the fixture leaves below `Text` — the one patch
+      // of canvas that is both empty and clear of the editor's floating chrome,
+      // which the scenario reserves for exactly this. Ending level with the
+      // Auto Frame keeps the drag well above the AI prompt on the short window.
       //
       // An ELLIPSE rather than a rectangle only because the prepared scene
       // already contains a node called `Rectangle`, and two nodes answering to
@@ -733,19 +735,19 @@ describe('editor tokens — edge cases', () => {
       // for is not about rectangles: a fill's `referenceId` is stamped lazily,
       // so a shape nobody has touched yet could pass the "can this be applied"
       // question and then be written nothing at all.
-      const rectangle = await (
-        await harness.editor.node(TOKENS_FIXTURE.rectangle)
+      const text = await (
+        await harness.editor.node(TOKENS_FIXTURE.text)
       ).bounds();
       const autoFrame = await (
         await harness.editor.node(TOKENS_FIXTURE.autoFrame)
       ).bounds();
-      const bandTop = rectangle.y + rectangle.height + 8;
-      const bandBottom = autoFrame.y - 8;
+      const bandTop = text.y + text.height + 8;
+      const bandBottom = autoFrame.y + autoFrame.height - 8;
 
       await harness.editor.selectTool('ellipse');
       await harness.editor.dragCanvas(
-        { x: rectangle.x + 20, y: bandTop },
-        { x: rectangle.x + 90, y: bandBottom },
+        { x: text.x + 20, y: bandTop },
+        { x: text.x + 90, y: bandBottom },
       );
       await harness.editor.waitForSelectedNames(['Ellipse']);
 

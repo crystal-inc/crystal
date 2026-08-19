@@ -4,6 +4,7 @@ import {
   accessibleElementBounds,
   findAllByAccessibleName,
   findAllElements,
+  findAllFormControlsByAccessibleName,
   isRetryableElementLookupError,
   waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
@@ -186,12 +187,6 @@ const NON_APPLY_MENU_ROWS: ReadonlySet<string> = new Set([
   'Delete Token',
 ]);
 
-const FORM_CONTROL_TAGS: ReadonlySet<string> = new Set([
-  'input',
-  'select',
-  'textarea',
-]);
-
 const SIX_DIGIT_HEX = /^#[0-9a-fA-F]{6}$/;
 
 // ── Lifecycle ───────────────────────────────────────────────────────────────
@@ -357,9 +352,14 @@ async function authorTokenValue(
  * `Value` label is claimed by the swatch button, which carries its own. The
  * picker's field is named, so that is the one this drives.
  *
- * The picker is dismissed by pressing into the modal's own Name field rather
- * than with Escape. Escape would close BOTH: the two overlays share no floating
- * tree, so each dismisses itself and the draft would go with the picker.
+ * The picker is left OPEN. Two dismissals were tried against the live app and
+ * both were measured wrong: pressing into the modal's own Name field does not
+ * close the picker at all, and Escape closes the picker AND the modal under it,
+ * taking the unsaved draft with it.
+ *
+ * Leaving it open is not a workaround, it is the shorter truth — nobody makes a
+ * designer put the picker away before saving. Save unmounts the modal and the
+ * picker with it, so the next Token starts clean either way.
  */
 async function authorColorValue(harness: Harness, hex: string): Promise<void> {
   if (!SIX_DIGIT_HEX.test(hex)) {
@@ -371,12 +371,6 @@ async function authorColorValue(harness: Harness, hex: string): Promise<void> {
   const hexField = await harness.editor.property(HEX_COLOR);
   await hexField.setValue(hex);
   await hexField.waitForValue(hex.toUpperCase());
-  await (await harness.editor.property(TOKEN_NAME_FIELD)).click();
-  await waitForAbsentByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    HEX_COLOR,
-  );
 }
 
 /**
@@ -636,7 +630,9 @@ export async function waitForPropertyValue(
  *
  * Narrower than the harness's property lookup on purpose: this needs the
  * ELEMENT, so an enumerated field can be chosen through it, and a label
- * answering to the same name is not one.
+ * answering to the same name is not one. WHICH selectors find a form control is
+ * the harness's knowledge, not this file's — so all that is left here is the
+ * "one or none" decision.
  */
 async function namedFormControl(
   harness: Harness,
@@ -646,19 +642,11 @@ async function namedFormControl(
   return waitUntilValue(
     async () => {
       try {
-        const named = await findAllByAccessibleName(
+        const controls = await findAllFormControlsByAccessibleName(
           harness.target,
           harness.automationProfile,
           name,
           browser,
-        );
-        const tags = await Promise.all(
-          named.map(async (element) =>
-            (await element.getTagName()).toLowerCase(),
-          ),
-        );
-        const controls = named.filter((_, index) =>
-          FORM_CONTROL_TAGS.has(tags[index] ?? ''),
         );
         if (controls.length > 1) {
           throw new Error(
