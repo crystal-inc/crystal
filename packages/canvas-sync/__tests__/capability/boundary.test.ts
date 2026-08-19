@@ -138,3 +138,26 @@ describe('adding a registry entry changes behaviour, with no other edit', () => 
     expect(boundary(REGISTRY, ['glaze', 'sketch']).carriesKind('rect')).toBe(false);
   });
 });
+
+describe('no new design capability', () => {
+  it('carries only kinds the neutral CREATE surface can already make', () => {
+    // The ticket's other half, as an assertion: sync does not BUILD anything.
+    // `NodeKind` is the SDK's createable set, and the boundary must not exceed
+    // it — a kind sync could carry but the product could not create would be a
+    // capability this feature invented.
+    const creatable: readonly string[] = ['rect', 'ellipse', 'frame', 'text', 'line'];
+    const carried = Object.keys(SYNC_KIND_CAPABILITY).filter((kind) => boundary().carriesKind(kind));
+
+    expect(carried).toEqual(creatable);
+  });
+
+  it('names, for every kind it cuts, a capability the registry does not have', () => {
+    for (const [kind, method] of Object.entries(SYNC_KIND_CAPABILITY)) {
+      if (boundary().carriesKind(kind)) continue;
+      // Cut because the registry says so — never because this package decided.
+      const row = REGISTRY.find((entry) => entry.method === method);
+      const refused = row === undefined || Object.values(row.hosts).some((support) => support === 'unavailable');
+      expect(refused, `${kind} is cut for a registry reason`).toBe(true);
+    }
+  });
+});
