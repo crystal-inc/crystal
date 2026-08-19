@@ -13,6 +13,7 @@ import type {
   RelativePoint,
   WheelOptions,
 } from '../../../harness/core/input/input.ts';
+import type { ControlElement } from '../../../harness/core/input/controlActivation.ts';
 import type { CanvasHarness } from '../../../harness/editor/canvas.ts';
 import type { ContextMenuHarness } from '../../../harness/editor/contextMenu.ts';
 import type { CreationTool } from '../../../harness/editor/creation.ts';
@@ -174,11 +175,14 @@ type ContextMenuSurface = AssertTrue<
 type ContextMenuKeys = AssertTrue<
   Exact<
     keyof ContextMenuHarness,
-    'openAt' | 'itemLabels' | 'submenuLabels' | 'select' | 'dismiss'
+    'openOn' | 'itemLabels' | 'submenuLabels' | 'select' | 'dismiss'
   >
 >;
-type ContextMenuOpenAt = AssertTrue<
-  Exact<ContextMenuHarness['openAt'], (bounds: Rect) => Promise<void>>
+type ContextMenuOpenOn = AssertTrue<
+  Exact<
+    ContextMenuHarness['openOn'],
+    (control: ControlElement) => Promise<void>
+  >
 >;
 type ContextMenuSelect = AssertTrue<
   Exact<
@@ -349,7 +353,7 @@ const PUBLIC_SURFACE_PROOF: readonly [
   CanvasSurface,
   ContextMenuSurface,
   ContextMenuKeys,
-  ContextMenuOpenAt,
+  ContextMenuOpenOn,
   ContextMenuSelect,
   ContextMenuSubmenuLabels,
   TextSurface,

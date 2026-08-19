@@ -30,7 +30,7 @@ import {
   runTokensCase,
   selectNode,
   solidPixel,
-  tokenChipBounds,
+  tokenChipControl,
   waitForPropertyValue,
   waitForTokenBinding,
 } from './_tokensTestKit.ts';
@@ -200,7 +200,7 @@ async function openTokenForm(
   harness: Harness,
   path: string,
 ): Promise<DialogHarness> {
-  await harness.editor.contextMenu.openAt(await tokenChipBounds(harness, path));
+  await harness.editor.contextMenu.openOn(await tokenChipControl(harness, path));
   await harness.editor.contextMenu.select([EDIT_TOKEN_ROW]);
   const form = harness.editor.dialog(EDIT_TOKEN_DIALOG);
   await form.waitForOpen();
@@ -218,7 +218,7 @@ async function saveTokenForm(
 
 /** Delete one Token through its chip, confirming as the product asks. */
 async function deleteToken(harness: Harness, path: string): Promise<void> {
-  await harness.editor.contextMenu.openAt(await tokenChipBounds(harness, path));
+  await harness.editor.contextMenu.openOn(await tokenChipControl(harness, path));
   await harness.editor.contextMenu.select([DELETE_TOKEN_ROW]);
   const confirmation = harness.editor.dialog(DELETE_TOKEN_DIALOG);
   await confirmation.waitForOpen();

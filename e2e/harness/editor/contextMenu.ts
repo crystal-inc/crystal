@@ -4,7 +4,8 @@ import {
   findAllElements,
   isRetryableElementLookupError,
 } from '../core/accessibility/element.ts';
-import type { Input, Rect } from '../core/input/input.ts';
+import type { ControlElement } from '../core/input/controlActivation.ts';
+import type { Input } from '../core/input/input.ts';
 import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
@@ -21,8 +22,20 @@ import {
  * so layers, pages, Token Sets and Tokens all drive the same object.
  */
 export interface ContextMenuHarness {
-  /** Right-click the given bounds and wait until the menu is on screen. */
-  openAt(bounds: Rect): Promise<void>;
+  /**
+   * Right-click the given control and wait until its menu is on screen.
+   *
+   * A CONTROL rather than a rectangle. The two differ exactly when the control
+   * is inside something that scrolls: a rect measured a moment earlier is a
+   * promise about where the control WAS, and pressing it asks nothing about
+   * what is there now. Measured on the Tokens panel, a chip eight type-groups
+   * down reported `y = 1056` in a 720-tall viewport — the press went past the
+   * bottom of the window and the only symptom was a menu that never opened.
+   * `rightClickControl` scrolls the control into reach and settles on the point
+   * being the control's own, so a control that cannot be reached is reported as
+   * ITSELF, naming whatever is painted over it.
+   */
+  openOn(control: ControlElement): Promise<void>;
   /** Top-level item labels currently offered, in visual order. Submenu triggers appear by their own label. */
   itemLabels(): Promise<readonly string[]>;
   /** Item labels inside the named submenu trigger, in visual order. Opens it if needed. */
@@ -35,7 +48,7 @@ export interface ContextMenuHarness {
 
 export type ContextMenuInput = Pick<
   Input,
-  'clickControl' | 'keyboard' | 'rightClick'
+  'clickControl' | 'keyboard' | 'rightClickControl'
 >;
 
 const MENU_PANEL_SELECTOR = '[role="menu"]';
@@ -312,8 +325,8 @@ export function createContextMenu(
     Object.freeze((await readMenuRows(panel)).map((row) => row.label));
 
   return Object.freeze({
-    async openAt(bounds: Rect): Promise<void> {
-      await input.rightClick(bounds);
+    async openOn(control: ControlElement): Promise<void> {
+      await input.rightClickControl(control);
       await rootPanel();
     },
     async itemLabels(): Promise<readonly string[]> {

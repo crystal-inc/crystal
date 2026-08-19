@@ -21,6 +21,7 @@ import {
   readTokenBinding,
   rectangleComposite,
   runTokensCase,
+  selectElsewhere,
   selectNode,
   solidPixel,
   waitForTokenBinding,
@@ -73,6 +74,12 @@ import {
  * The oracle is the PIXEL wherever the change is visible: the panel says a
  * binding exists, the canvas says the scene was really redrawn. Auto-layout is
  * the deliberate exception and is read in the properties panel only.
+ *
+ * A case that probes a node's EDGE reads the panel first and then moves the
+ * selection elsewhere (`selectElsewhere`), because the editor draws its
+ * outline and its handles over exactly the band a stroke or a corner lives in.
+ * A node's interior needs no such thing, so the fill cases sample while the
+ * node is still selected.
  */
 
 // ── The seeded Tokens this file sends, by the type that reaches a target ─────
@@ -227,7 +234,9 @@ describe('editor tokens apply targets', () => {
           'the first fill must render the Token colour under the white tint',
         );
         // The tint itself was not touched.
-        expect(await readPropertyValue(harness, 'Fill 2 color')).toBe('#ffffff');
+        expect(await readPropertyValue(harness, 'Fill 2 color')).toBe(
+          '#ffffff',
+        );
       });
     });
 
@@ -275,6 +284,10 @@ describe('editor tokens apply targets', () => {
         expect(await readPropertyValue(harness, 'Stroke 1 color')).toBe(
           librarySwatch(COLOUR_STROKE),
         );
+        // The panel has said its piece, so the chrome can move off — and it
+        // must, because the stroke and the selection outline are drawn along
+        // the same edge and the outline is on top.
+        await selectElsewhere(harness);
         const stroked = solidPixel(librarySwatch(COLOUR_STROKE));
         expectSamePixel(
           await harness.editor.canvas.waitForNodePixel(
@@ -322,6 +335,9 @@ describe('editor tokens apply targets', () => {
           RECTANGLE_WITNESS,
         );
 
+        // A corner handle sits on every corner this case is about to look at,
+        // so the chrome moves off before the canvas is read.
+        await selectElsewhere(harness);
         const background = await harness.editor.canvas.canvasPixel();
         const centre = await harness.editor.canvas.nodePixel(
           TOKENS_FIXTURE.rectangle,
@@ -356,11 +372,11 @@ describe('editor tokens apply targets', () => {
 
         await expectBoundAlone(
           harness,
-          'cornerRadius:topLeft',
+          'Corner radius top left',
           LENGTH,
           RECTANGLE_WITNESS,
         );
-        expect(await readTokenBinding(harness, 'cornerRadius:topRight')).toBe(
+        expect(await readTokenBinding(harness, 'Corner radius top right')).toBe(
           UNBOUND,
         );
       });
@@ -375,14 +391,14 @@ describe('editor tokens apply targets', () => {
 
         await expectBoundAlone(
           harness,
-          'cornerRadius:topRight',
+          'Corner radius top right',
           COUNT,
           RECTANGLE_WITNESS,
         );
         // The neighbour still names the OTHER umbrella's Token, so this reads
         // "the top-left corner was left alone" rather than merely "something is
         // still bound there".
-        expect(await readTokenBinding(harness, 'cornerRadius:topLeft')).toBe(
+        expect(await readTokenBinding(harness, 'Corner radius top left')).toBe(
           LENGTH,
         );
       });
@@ -397,13 +413,13 @@ describe('editor tokens apply targets', () => {
 
         await expectBoundAlone(
           harness,
-          'cornerRadius:bottomRight',
+          'Corner radius bottom right',
           LENGTH,
           RECTANGLE_WITNESS,
         );
-        expect(await readTokenBinding(harness, 'cornerRadius:bottomLeft')).toBe(
-          UNBOUND,
-        );
+        expect(
+          await readTokenBinding(harness, 'Corner radius bottom left'),
+        ).toBe(UNBOUND);
       });
     });
 
@@ -416,13 +432,13 @@ describe('editor tokens apply targets', () => {
 
         await expectBoundAlone(
           harness,
-          'cornerRadius:bottomLeft',
+          'Corner radius bottom left',
           COUNT,
           RECTANGLE_WITNESS,
         );
-        expect(await readTokenBinding(harness, 'cornerRadius:bottomRight')).toBe(
-          LENGTH,
-        );
+        expect(
+          await readTokenBinding(harness, 'Corner radius bottom right'),
+        ).toBe(LENGTH);
       });
     });
 
@@ -502,12 +518,7 @@ describe('editor tokens apply targets', () => {
         await (await harness.editor.property('Appearance')).click();
         await applyTokenFromMenu(harness, RATIO, ['Opacity']);
 
-        await expectBoundAlone(
-          harness,
-          'appearance:opacity',
-          RATIO,
-          RECTANGLE_WITNESS,
-        );
+        await expectBoundAlone(harness, 'Opacity', RATIO, RECTANGLE_WITNESS);
         // The fill opacity is driven by the same seeded Token — the library
         // holds one `opacity` Token — so this says the earlier binding SURVIVED
         // rather than that the two are distinguishable.
@@ -527,7 +538,7 @@ describe('editor tokens apply targets', () => {
       await runTokensCase(async (harness) => {
         await selectNode(harness, AUTO_FRAME);
         await (await harness.editor.property('Per-side padding')).click();
-        await harness.editor.property('Token binding: layout:paddingTop');
+        await harness.editor.property('Token binding: Padding top');
       });
     });
 
@@ -549,13 +560,11 @@ describe('editor tokens apply targets', () => {
 
         await expectBoundAlone(
           harness,
-          'layout:paddingTop',
+          'Padding top',
           LENGTH,
           GEOMETRY_WITNESS,
         );
-        expect(await readTokenBinding(harness, 'layout:paddingBottom')).toBe(
-          UNBOUND,
-        );
+        expect(await readTokenBinding(harness, 'Padding bottom')).toBe(UNBOUND);
       });
     });
 
@@ -565,13 +574,11 @@ describe('editor tokens apply targets', () => {
 
         await expectBoundAlone(
           harness,
-          'layout:paddingRight',
+          'Padding right',
           COUNT,
           GEOMETRY_WITNESS,
         );
-        expect(await readTokenBinding(harness, 'layout:paddingLeft')).toBe(
-          UNBOUND,
-        );
+        expect(await readTokenBinding(harness, 'Padding left')).toBe(UNBOUND);
       });
     });
 
@@ -581,13 +588,11 @@ describe('editor tokens apply targets', () => {
 
         await expectBoundAlone(
           harness,
-          'layout:paddingBottom',
+          'Padding bottom',
           COUNT,
           GEOMETRY_WITNESS,
         );
-        expect(await readTokenBinding(harness, 'layout:paddingTop')).toBe(
-          LENGTH,
-        );
+        expect(await readTokenBinding(harness, 'Padding top')).toBe(LENGTH);
       });
     });
 
@@ -597,13 +602,11 @@ describe('editor tokens apply targets', () => {
 
         await expectBoundAlone(
           harness,
-          'layout:paddingLeft',
+          'Padding left',
           LENGTH,
           GEOMETRY_WITNESS,
         );
-        expect(await readTokenBinding(harness, 'layout:paddingRight')).toBe(
-          COUNT,
-        );
+        expect(await readTokenBinding(harness, 'Padding right')).toBe(COUNT);
       });
     });
   });
@@ -748,7 +751,9 @@ describe('editor tokens apply targets', () => {
         // their own — different Tokens from the one just sent — and the layer's
         // width is still unbound.
         expect(await readTokenBinding(harness, 'Size')).toBe(TYPE_SIZE);
-        expect(await readTokenBinding(harness, 'Letter spacing')).toBe(TRACKING);
+        expect(await readTokenBinding(harness, 'Letter spacing')).toBe(
+          TRACKING,
+        );
         expect(await readTokenBinding(harness, GEOMETRY_WITNESS)).toBe(UNBOUND);
       });
     });
