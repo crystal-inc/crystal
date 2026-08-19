@@ -11,7 +11,11 @@ import {
 } from '../../src/protocol';
 import type { SyncPropertyBag } from '../../src/properties';
 import { createMemorySyncRecordStore } from '../../src/record';
-import { createCanvasSyncSession, SYNC_UNDO_LABEL } from '../../src/session/canvasSyncSession';
+import {
+  createCanvasSyncSession,
+  SYNC_UNDO_LABEL,
+  type CanvasSyncPairingStatus,
+} from '../../src/session/canvasSyncSession';
 import { documentNode, fakeDocument, type FakeDocument } from './_fakeDocument';
 
 const HOST = { name: 'Crystal', version: '0.0.0' } as const;
@@ -40,6 +44,8 @@ function session(
 ) {
   /** Frames Crystal pushed without being asked — the reverse direction. */
   const pushed: { connectionId: string; message: HostMessage }[] = [];
+  /** Pairing lists the session handed out unprompted — what the panel shows. */
+  const announced: (readonly CanvasSyncPairingStatus[])[] = [];
   const sync = createCanvasSyncSession({
     document: document.port,
     host: HOST,
@@ -49,6 +55,9 @@ function session(
     now,
     send: (connectionId, message) => {
       pushed.push({ connectionId, message });
+    },
+    onPairingsChanged: (pairings) => {
+      announced.push(pairings);
     },
   });
   sync.open('c1', 'token-1');
@@ -61,7 +70,7 @@ function session(
     for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
   };
 
-  return { sync, document, records, pushed, writes, settle };
+  return { sync, document, records, pushed, announced, writes, settle };
 }
 
 type Sync = ReturnType<typeof session>['sync'];
@@ -984,6 +993,49 @@ describe('pausing and resuming', () => {
 
     const stored = records.read().get('doc-page figma') as { paused: boolean };
     expect(stored.paused).toBe(true);
+  });
+});
+
+describe('a cut computed mid-session is PUSHED, not waited for', () => {
+  it('hands out the pairing list the moment a node is cut, with nobody asking', async () => {
+    const { sync, announced } = session();
+    await pair(sync, [observed('n1')]);
+    const before = announced.length;
+
+    // Something the registry has no way to create turns up on the paired page.
+    await state(sync, [observed('n1'), observed('n2', { kind: 'polygon', index: 1 })], 1_500);
+
+    expect(announced.length).toBeGreaterThan(before);
+    const latest = announced[announced.length - 1]!;
+    expect(latest[0]?.rejected.map((entry) => [entry.name, entry.reason])).toEqual([
+      ['n2', 'UnsupportedNodeKind'],
+    ]);
+  });
+
+  it('says so when a pairing is paused, resumed and unpaired, without a poll', async () => {
+    const { sync, announced } = session();
+    await pair(sync, [observed('n1')]);
+    const pairingId = sync.pairings()[0]!.pairingId;
+
+    announced.length = 0;
+    sync.pause(pairingId);
+    expect(announced[announced.length - 1]?.[0]?.paused).toBe(true);
+
+    announced.length = 0;
+    await sync.resume(pairingId);
+    expect(announced[announced.length - 1]?.[0]?.paused).toBe(false);
+
+    announced.length = 0;
+    sync.unpair(pairingId);
+    expect(announced[announced.length - 1]).toEqual([]);
+  });
+
+  it('is the same list `pairings()` would have answered with', async () => {
+    // One snapshot builder, so what is pushed and what is polled cannot drift.
+    const { sync, announced } = session();
+    await pair(sync, [observed('n1')]);
+
+    expect(announced[announced.length - 1]).toEqual(sync.pairings());
   });
 });
 

@@ -34,6 +34,14 @@ export interface CanvasSyncBridgeOptions {
   readonly host: CanvasSyncHostIdentity;
   /** Defaults to the port the protocol publishes to every client. */
   readonly port?: number;
+  /**
+   * The pairing list moved — a node was cut, a client connected, a pass caught
+   * up. Handed straight through from the session.
+   *
+   * A push, because the fact that most needs saying is the one nothing prompts
+   * a person to ask about: an element cut ten minutes into a session.
+   */
+  readonly onPairingsChanged?: (pairings: readonly CanvasSyncPairingStatus[]) => void;
 }
 
 export interface CanvasSyncBridge {
@@ -68,6 +76,7 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
     registry: CAPABILITIES,
     capabilityHost: CRYSTAL_CAPABILITY_HOST,
     records: options.records,
+    ...(options.onPairingsChanged === undefined ? {} : { onPairingsChanged: options.onPairingsChanged }),
     // The reverse direction: a change a person makes in Crystal has no inbound
     // frame to answer, so the session pushes. Fire and forget, like the relay
     // below — whether a pairing has anyone to send TO is the session's own

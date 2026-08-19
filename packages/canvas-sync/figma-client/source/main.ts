@@ -796,6 +796,38 @@ export async function run(universal: Universal): Promise<void> {
     figma.on('documentchange', onDocumentChange);
   };
 
+  /** What the pairing said about itself when it was made. */
+  let headline = '';
+  /** Properties this pairing carries on nothing, said once at pairing time. */
+  let cutProperties = '';
+
+  /**
+   * The whole state of this pairing, in one replaceable line.
+   *
+   * The panel's status is a REPLACEMENT rather than a log, so every fact it
+   * should show has to be restated together — a message that mentioned only
+   * pausing would erase the cut list, and one that mentioned only the cuts
+   * would erase the pause.
+   */
+  const sayStatus = (rejected: readonly RejectedNode[], paused: boolean): void => {
+    const cut = rejected.length;
+    toUi({
+      type: 'main.status',
+      text: [
+        paused
+          ? 'Sync is paused in Crystal. Edits on either side are kept, and neither is being carried until it resumes.'
+          : headline,
+        cut === 0
+          ? ''
+          : `${cut} element${cut === 1 ? '' : 's'} not carried:\n` +
+            rejected.map((entry) => `• ${entry.name || entry.nodeKey} (${entry.kind}) — ${entry.detail}`).join('\n'),
+        cutProperties === '' ? '' : `Not carried on any element: ${cutProperties}.`,
+      ]
+        .filter((line) => line !== '')
+        .join('\n'),
+    });
+  };
+
   const onHostFrame = async (raw: string): Promise<void> => {
     const message = parseHostFrame(raw);
     if (message === null) return;
@@ -809,29 +841,21 @@ export async function run(universal: Universal): Promise<void> {
     }
     if (isHostMessage(message, 'page.paired')) {
       paired = true;
-      const cut = message.body.rejected.length;
-      const cutProperties = message.body.cutProperties.map((entry) => entry.property).join(', ');
-      toUi({
-        type: 'main.status',
-        text: [
-          `Paired with ${message.body.documentPage.name} — ${message.body.mapped} in sync.`,
-          cut === 0 ? '' : `${cut} element${cut === 1 ? '' : 's'} not carried:\n` +
-            message.body.rejected.map((entry) => `• ${entry.name || entry.nodeKey} (${entry.kind}) — ${entry.detail}`).join('\n'),
-          cutProperties === '' ? '' : `Not carried on any element: ${cutProperties}.`,
-        ].filter((line) => line !== '').join('\n'),
-      });
+      headline = `Paired with ${message.body.documentPage.name} — ${message.body.mapped} in sync.`;
+      cutProperties = message.body.cutProperties.map((entry) => entry.property).join(', ');
+      sayStatus(message.body.rejected, false);
       return;
     }
     if (isHostMessage(message, 'page.applied')) {
-      // A reply that applied nothing looks exactly like "there was nothing to
-      // do", so a paused pairing has to say so or this side goes on looking
+      // Both facts, on every reply. `paused` alone was being read and the CUTS
+      // were thrown away, so a node the boundary refused ten minutes into a
+      // session was reported on this side nowhere at all — the never-silent
+      // rule failing in the one place a designer would look.
+      //
+      // A reply that applied nothing also looks exactly like "there was nothing
+      // to do", so a paused pairing has to say so or this side goes on looking
       // healthy while nothing crosses in either direction.
-      if (message.body.paused) {
-        toUi({
-          type: 'main.status',
-          text: 'Sync is paused in Crystal. Edits on either side are kept, and neither is being carried until it resumes.',
-        });
-      }
+      sayStatus(message.body.rejected, message.body.paused);
       return;
     }
     if (isHostMessage(message, 'page.write')) {
