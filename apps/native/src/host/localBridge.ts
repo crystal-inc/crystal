@@ -57,13 +57,26 @@ function subscribe<TPayload>(
   };
 }
 
+/**
+ * A command defined by a Tauri PLUGIN is addressed `plugin:<name>|<command>`.
+ *
+ * Invoking the bare name reaches only the application's own handler, so Tauri
+ * answers `Command local_bridge_start not found` — which reads like a missing
+ * registration and is not one. The plugin registers under the name below, in
+ * `plugins/tauri-plugin-glaze-local-bridge/src/lib.rs`, and its commands are
+ * granted in `capabilities/default.json` under the same prefix.
+ */
+const BRIDGE_PLUGIN = 'glaze-local-bridge';
+const command = (name: string): string => `plugin:${BRIDGE_PLUGIN}|${name}`;
+
 export function createLocalBridgeHost(): LocalBridgeHostV1 {
   return {
-    start: (port) => invoke<{ port: number }>('local_bridge_start', { port }),
-    stop: () => invoke<void>('local_bridge_stop'),
+    start: (port) => invoke<{ port: number }>(command('local_bridge_start'), { port }),
+    stop: () => invoke<void>(command('local_bridge_stop')),
     issuePairingCode: () =>
-      invoke<{ code: string; expiresInMs: number }>('local_bridge_issue_pairing_code'),
-    send: (connectionId, frame) => invoke<void>('local_bridge_send', { connectionId, frame }),
+      invoke<{ code: string; expiresInMs: number }>(command('local_bridge_issue_pairing_code')),
+    send: (connectionId, frame) =>
+      invoke<void>(command('local_bridge_send'), { connectionId, frame }),
     onOpen: (listener) =>
       subscribe<OpenPayload>('local-bridge://open', (payload) => {
         const connection: LocalBridgeConnectionV1 = {
