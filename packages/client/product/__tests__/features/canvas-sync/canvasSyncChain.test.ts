@@ -88,6 +88,7 @@ describe('canvas sync — a page carried into the document', () => {
       pageName: 'Cover',
       adopt: 'client',
       nodes,
+      dropped: [],
     }));
   };
 
@@ -142,6 +143,7 @@ describe('canvas sync — a page carried into the document', () => {
       pageKey: 'figma-page-1',
       observedAt: Date.now(),
       nodes: [observed('fig-text', { kind: 'text', properties: { name: 'Caption', characters: 'Goodbye' } })],
+      dropped: [],
     }));
 
     expect(readPlainText(built('Caption').components.text!.doc)).toBe('Goodbye');
@@ -169,6 +171,7 @@ describe('canvas sync — a page carried into the document', () => {
         observed('fig-1', { properties: { name: 'Hero', x: 420, y: 260 } }),
         observed('fig-2', { index: 1, properties: { name: 'Badge', x: 300, y: 300 } }),
       ],
+      dropped: [],
     }));
 
     expect(built('Hero').components.transform).toMatchObject({ x: 420, y: 260 });
@@ -184,6 +187,7 @@ describe('canvas sync — a page carried into the document', () => {
       pageKey: 'figma-page-1',
       observedAt: Date.now(),
       nodes: [observed('fig-1', { properties: { name: 'Hero' } })],
+      dropped: [],
     }));
 
     expect(graph().getRootIds()).toHaveLength(1);
@@ -204,6 +208,7 @@ describe('canvas sync — a page carried into the document', () => {
         observed('fig-frame', { kind: 'frame', properties: { name: 'Card' } }),
         observed('fig-1', { parentKey: 'fig-frame', properties: { name: 'Hero' } }),
       ],
+      dropped: [],
     }));
 
     expect(built('Hero').parentId).toBe(built('Card').id);
@@ -217,6 +222,7 @@ describe('canvas sync — a page carried into the document', () => {
       pageKey: 'figma-page-1',
       observedAt: Date.now(),
       nodes: [observed('fig-1', { properties: { name: 'Hero', x: 90, y: 90 } })],
+      dropped: [],
     }));
 
     expect(doc.undo.undoStackLength).toBe(before + 1);
@@ -238,6 +244,7 @@ describe('canvas sync — a page carried into the document', () => {
         observed('fig-1', { properties: { name: 'Hero', x: 10, y: 10 } }),
         observed('fig-2', { index: 1, properties: { name: 'Badge', x: 20, y: 20 } }),
       ],
+      dropped: [],
     }));
 
     expect(doc.undo.undoStackLength).toBe(before + 1);
@@ -252,6 +259,7 @@ describe('canvas sync — a page carried into the document', () => {
       pageKey: 'figma-page-1',
       observedAt: 1,
       nodes: [observed('fig-1', { properties: { name: 'Hero', x: 200, y: 100 } })],
+      dropped: [],
     }));
     const after = doc.undo.undoStackLength;
 
@@ -260,6 +268,7 @@ describe('canvas sync — a page carried into the document', () => {
       observedAt: 2,
       // A design tool normalizes geometry, so the echo is not bit-identical.
       nodes: [observed('fig-1', { properties: { name: 'Hero', x: 199.999998, y: 100.000001 } })],
+      dropped: [],
     }));
 
     expect(doc.undo.undoStackLength).toBe(after);
@@ -328,6 +337,7 @@ describe('canvas sync — a page carried into the document', () => {
       pageKey: 'figma-page-1',
       observedAt: Date.now(),
       nodes: [observed('fig-1', { properties: { name: 'Hero', x: 77, y: 88 } })],
+      dropped: [],
     }));
 
     expect(built('Hero').components.transform).toMatchObject({ x: 77, y: 88 });

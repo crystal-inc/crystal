@@ -127,7 +127,7 @@ describe('figma page snapshot', () => {
     ]);
   });
 
-  it('takes a dropped container’s subtree with it', async () => {
+  it('takes a dropped container’s subtree with it, and names it', async () => {
     const { figma, page, makeNode } = createFakeFigma();
     const exotic = makeNode('BOOLEAN_OPERATION');
     const inside = makeNode('RECTANGLE');
@@ -137,10 +137,14 @@ describe('figma page snapshot', () => {
 
     const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
 
-    // Reporting the child parented to a node the caller never received would
-    // describe a document that does not exist.
+    // The child cannot be CARRIED — reporting it parented to a node the caller
+    // never received would describe a document that does not exist — but it is
+    // still named, or the caller never learns it lost it.
     expect(snapshot.nodes).toEqual([]);
-    expect(snapshot.dropped.map((node) => node.id)).toEqual([exotic.id]);
+    expect(snapshot.dropped.map((node) => [node.id, node.reason])).toEqual([
+      [exotic.id, 'UnsupportedNodeKind'],
+      [inside.id, 'UnsupportedAncestor'],
+    ]);
   });
 
   it('reads an empty page as an empty page', async () => {
@@ -291,5 +295,33 @@ describe('reading a page the user is not looking at', () => {
     });
     // And the current page is still readable, unchanged.
     await expect(universal.readPage()).resolves.toMatchObject({ nodes: [{ name: 'Visible' }] });
+  });
+});
+
+describe('a dropped container names its subtree', () => {
+  it('reports every node under an unmappable container rather than losing them', async () => {
+    // A real page is full of groups, and a group has no neutral kind. A walk
+    // that stopped at the container would silently omit most of the document —
+    // the caller would see a smaller page than the user does.
+    const { figma, page, makeNode } = createFakeFigma();
+    const group = makeNode('GROUP');
+    group.name = 'Layers';
+    const inside = makeNode('RECTANGLE');
+    inside.name = 'Inside';
+    const deeper = makeNode('ELLIPSE');
+    deeper.name = 'Deeper';
+    group.children = [inside];
+    inside.children = [deeper];
+    page.appendChild(group);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.nodes).toEqual([]);
+    expect(snapshot.dropped.map((node) => [node.name, node.reason])).toEqual([
+      ['Layers', 'UnsupportedNodeKind'],
+      ['Inside', 'UnsupportedAncestor'],
+      ['Deeper', 'UnsupportedAncestor'],
+    ]);
+    expect(snapshot.dropped[1]?.detail).toContain('Layers');
   });
 });

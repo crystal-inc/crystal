@@ -17,6 +17,7 @@ export {
   type ClientMessageKind,
   type CreatedNode,
   type CutProperty,
+  type DroppedElement,
   type HostMessage,
   type HostMessageKind,
   type LocalApiEnvelope,

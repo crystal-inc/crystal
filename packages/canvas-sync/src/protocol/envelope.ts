@@ -187,6 +187,25 @@ export const PAGE_ADOPTIONS = {
   document: true,
 } as const satisfies Record<PageAdoption, true>;
 
+/**
+ * One element the CLIENT itself could not read into the neutral model.
+ *
+ * Distinct from a node Crystal cuts: this one never reached the reconciler at
+ * all, because the client's own read refused it. It travels so the designer is
+ * told in the client's OWN words — "this gradient has no neutral reading" is a
+ * different sentence from "this kind cannot be created", and re-deriving one
+ * from the other would put the wrong reason on the screen.
+ */
+export interface DroppedElement {
+  readonly nodeKey: string;
+  /** The host's own type word, verbatim. */
+  readonly kind: string;
+  readonly name: string;
+  readonly reason: RejectionReason;
+  /** What refused, in the client's own words. */
+  readonly detail: string;
+}
+
 /** Bind one client page to the document page Crystal currently has open. */
 export interface PagePairBody {
   readonly pageKey: string;
@@ -194,7 +213,8 @@ export interface PagePairBody {
   /** Which side's content survives the first pass. */
   readonly adopt: PageAdoption;
   /** What the client sees on that page right now — the pairing baseline. */
-  readonly nodes: readonly ObservedNode[];
+  readonly nodes: readonly ObservedNode[];  /** Elements on that page the client's own read could not carry. */
+  readonly dropped: readonly DroppedElement[];
 }
 
 /** The client's current view of a paired page. */
@@ -202,7 +222,8 @@ export interface PageStateBody {
   readonly pageKey: string;
   /** Client clock, used only to break a simultaneous-edit tie. */
   readonly observedAt: number;
-  readonly nodes: readonly ObservedNode[];
+  readonly nodes: readonly ObservedNode[];  /** Elements on that page the client's own read could not carry. */
+  readonly dropped: readonly DroppedElement[];
 }
 
 /**
@@ -227,6 +248,8 @@ export interface PageWrittenBody {
   readonly rejected: readonly RejectedNode[];
   /** The client's whole page, after applying. */
   readonly nodes: readonly ObservedNode[];
+  /** Elements on that page the client's own read could not carry. */
+  readonly dropped: readonly DroppedElement[];
 }
 
 export type ClientMessage =

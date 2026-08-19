@@ -42,6 +42,7 @@ import {
   parseClientFrame,
   type ClientMessage,
   type CutProperty,
+  type DroppedElement,
   type HostMessage,
   type LocalApiErrorCode,
   type ObservedNode,
@@ -153,6 +154,8 @@ interface Pairing {
   documentChangedAt: number;
   pendingClientOperations: readonly SyncOperation[];
   rejected: readonly RejectedNode[];
+  /** What the client's OWN read could not carry, in the client's own words. */
+  droppedByClient: readonly DroppedElement[];
   readonly cutProperties: readonly CutProperty[];
   /**
    * Nodes the client said it could not write.
@@ -284,65 +287,82 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   };
 
   /**
-   * A sync-space operation in the document's own id space.
+   * One sync-space operation, in one side's own id space.
    *
-   * A parent that is being created in the SAME batch has no document id yet, so
-   * its `ref` — which is its sync key — travels instead, and the port resolves
-   * it against the nodes it built earlier in the batch.
+   * ONE translator rather than two nearly-identical ones: the two id spaces
+   * differ only in which dictionary they look in and what the fields are called,
+   * and a second copy of this walk would be a second place for the `create` /
+   * `place` / `update` / `delete` vocabulary to fall behind.
+   *
+   * A `parent` being created in the SAME batch has no id on that side yet, so
+   * its `ref` — which is its sync key — travels instead, and the side resolves
+   * it against what it built earlier in the batch. Only a key that IS one of
+   * this batch's creates falls through: anything else missing from the
+   * dictionary would be a sync key silently entering an id space.
    */
-  const toDocumentOperations = (
-    mapping: Mapping,
+  const translate = <TOperation>(
     operations: readonly SyncOperation[],
-  ): SyncDocumentOperation[] => {
-    const parentId = (parentKey: string | null): string | null =>
-      parentKey === null ? null : (mapping.documentOfSync.get(parentKey) ?? parentKey);
+    idOf: ReadonlyMap<string, string>,
+    build: (operation: SyncOperation, target: string, parent: string | null) => TOperation,
+  ): TOperation[] => {
+    const created = new Set(operations.flatMap((operation) => (operation.kind === 'create' ? [operation.nodeKey] : [])));
+    const parentOf = (parentKey: string | null): { readonly parent: string | null } | null => {
+      if (parentKey === null) return { parent: null };
+      const known = idOf.get(parentKey);
+      if (known !== undefined) return { parent: known };
+      return created.has(parentKey) ? { parent: parentKey } : null;
+    };
 
-    return operations.flatMap((operation): SyncDocumentOperation[] => {
-      if (operation.kind === 'create') {
-        return [{
-          kind: 'create',
-          ref: operation.nodeKey,
-          nodeKind: operation.nodeKind,
-          parentId: parentId(operation.parentKey),
-          index: operation.index,
-          properties: operation.properties,
-        }];
-      }
-      const nodeId = mapping.documentOfSync.get(operation.nodeKey);
-      if (nodeId === undefined) return [];
-      if (operation.kind === 'delete') return [{ kind: 'delete', nodeId }];
-      if (operation.kind === 'place') {
-        return [{ kind: 'place', nodeId, parentId: parentId(operation.parentKey), index: operation.index }];
-      }
-      return [{ kind: 'update', nodeId, properties: operation.properties }];
+    return operations.flatMap((operation): TOperation[] => {
+      const target = operation.kind === 'create' ? operation.nodeKey : idOf.get(operation.nodeKey);
+      if (target === undefined) return [];
+      if (operation.kind === 'delete' || operation.kind === 'update') return [build(operation, target, null)];
+      const parent = parentOf(operation.parentKey);
+      return parent === null ? [] : [build(operation, target, parent.parent)];
     });
   };
 
-  /** The same translation for the client's id space. */
-  const toPageOperations = (mapping: Mapping, operations: readonly SyncOperation[]): PageOperation[] => {
-    const parentKey = (key: string | null): string | null =>
-      key === null ? null : (mapping.clientOfSync.get(key) ?? key);
-
-    return operations.flatMap((operation): PageOperation[] => {
-      if (operation.kind === 'create') {
-        return [{
-          kind: 'create',
-          ref: operation.nodeKey,
-          nodeKind: operation.nodeKind,
-          parentKey: parentKey(operation.parentKey),
-          index: operation.index,
-          properties: operation.properties,
-        }];
+  const toDocumentOperations = (mapping: Mapping, operations: readonly SyncOperation[]): SyncDocumentOperation[] =>
+    translate(operations, mapping.documentOfSync, (operation, nodeId, parentId): SyncDocumentOperation => {
+      switch (operation.kind) {
+        case 'create':
+          return {
+            kind: 'create',
+            ref: nodeId,
+            nodeKind: operation.nodeKind,
+            parentId,
+            index: operation.index,
+            properties: operation.properties,
+          };
+        case 'delete':
+          return { kind: 'delete', nodeId };
+        case 'place':
+          return { kind: 'place', nodeId, parentId, index: operation.index };
+        case 'update':
+          return { kind: 'update', nodeId, properties: operation.properties };
       }
-      const nodeKey = mapping.clientOfSync.get(operation.nodeKey);
-      if (nodeKey === undefined) return [];
-      if (operation.kind === 'delete') return [{ kind: 'delete', nodeKey }];
-      if (operation.kind === 'place') {
-        return [{ kind: 'place', nodeKey, parentKey: parentKey(operation.parentKey), index: operation.index }];
-      }
-      return [{ kind: 'update', nodeKey, properties: operation.properties }];
     });
-  };
+
+  const toPageOperations = (mapping: Mapping, operations: readonly SyncOperation[]): PageOperation[] =>
+    translate(operations, mapping.clientOfSync, (operation, nodeKey, parentKey): PageOperation => {
+      switch (operation.kind) {
+        case 'create':
+          return {
+            kind: 'create',
+            ref: nodeKey,
+            nodeKind: operation.nodeKind,
+            parentKey,
+            index: operation.index,
+            properties: operation.properties,
+          };
+        case 'delete':
+          return { kind: 'delete', nodeKey };
+        case 'place':
+          return { kind: 'place', nodeKey, parentKey, index: operation.index };
+        case 'update':
+          return { kind: 'update', nodeKey, properties: operation.properties };
+      }
+    });
 
   /**
    * Ask the client to make these changes.
@@ -389,6 +409,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     clientState: SyncPageState,
     adopt?: PageAdoption,
   ): Promise<{ applied: number; rejected: RejectedNode[] }> => {
+    // Whatever the CLIENT could not read is already a refusal, in the client's
+    // own words. Re-deriving a reason for it here would put the wrong sentence
+    // on the screen — "this kind cannot be created" for a gradient that simply
+    // has no neutral reading.
+    const droppedByClient: RejectedNode[] = pairing.droppedByClient.map((element) => ({ ...element }));
     const documentNodes = documentStateFor(pairing);
     const result = reconcile({
       baseline: pairing.baseline,
@@ -434,15 +459,18 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     }
     pairing.pendingClientOperations = result.client;
 
-    const rejected = result.rejected.map((rejection): RejectedNode => ({
-      // Named in the CLIENT's own id space when it has one, so a designer
-      // looking at the plugin can find the element being talked about.
-      nodeKey: pairing.mapping.clientOfSync.get(rejection.nodeKey) ?? rejection.nodeKey,
-      name: rejection.name,
-      kind: rejection.kind,
-      reason: rejection.reason,
-      detail: rejection.detail,
-    }));
+    const rejected = [
+      ...droppedByClient,
+      ...result.rejected.map((rejection): RejectedNode => ({
+        // Named in the CLIENT's own id space when it has one, so a designer
+        // looking at the plugin can find the element being talked about.
+        nodeKey: pairing.mapping.clientOfSync.get(rejection.nodeKey) ?? rejection.nodeKey,
+        name: rejection.name,
+        kind: rejection.kind,
+        reason: rejection.reason,
+        detail: rejection.detail,
+      })),
+    ];
     pairing.rejected = rejected;
     prune(pairing, clientState, documentNodes);
 
@@ -498,7 +526,33 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       return error(message.id, 'NoDocumentPage', 'Crystal has no page open to pair with.');
     }
 
-    pairings.get(sessionToken)?.unobserve();
+    const existing = pairings.get(sessionToken);
+    if (existing !== undefined && existing.pageKey === message.body.pageKey && existing.documentPageId === page.id) {
+      // A RESUME, not a first meeting. Adoption rebuilds one page from the
+      // other, which is exactly right the first time and catastrophic the
+      // second: the correspondence already exists, and re-adopting would
+      // delete everything done on the non-authoritative side while the client
+      // was away. The client cannot know it is resuming — it has a stored token
+      // and a page, nothing more — so the session decides.
+      const clientState = clientStateFor(existing.mapping, message.body.nodes, now());
+      existing.clientState = clientState;
+      existing.droppedByClient = message.body.dropped;
+      existing.connectionId = connectionFor(sessionToken);
+      existing.refusedByClient.clear();
+      const resumed = await syncPairing(existing, clientState);
+
+      return [
+        hostMessage('page.paired', message.id, {
+          pageKey: existing.pageKey,
+          documentPage: { id: page.id, name: page.name },
+          mapped: carriedCount(existing.mapping),
+          rejected: resumed.rejected,
+          cutProperties: existing.cutProperties,
+        }),
+      ];
+    }
+
+    existing?.unobserve();
 
     const boundary = createCapabilityBoundary({
       registry: options.registry,
@@ -519,6 +573,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       documentChangedAt: now(),
       pendingClientOperations: [],
       rejected: [],
+      droppedByClient: message.body.dropped,
       cutProperties: cutPropertiesFor(boundary),
       refusedByClient: new Set(),
       connectionId: connectionFor(sessionToken),
@@ -554,6 +609,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
 
     const clientState = clientStateFor(pairing.mapping, message.body.nodes, message.body.observedAt);
     pairing.clientState = clientState;
+    pairing.droppedByClient = message.body.dropped;
     // The client is reporting of its own accord, so whatever it refused before
     // is worth one more try.
     pairing.refusedByClient.clear();
@@ -594,6 +650,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
 
     const clientState = clientStateFor(pairing.mapping, message.body.nodes, message.body.observedAt);
     pairing.clientState = clientState;
+    pairing.droppedByClient = message.body.dropped;
     await syncPairing(pairing, clientState);
 
     // Deliberately no reply: an acknowledgement of an acknowledgement is how a

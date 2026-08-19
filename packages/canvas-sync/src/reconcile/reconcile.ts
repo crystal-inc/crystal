@@ -21,9 +21,8 @@
  *    are one placement, resolved as one.
  */
 
-import { sameValue, type SyncProperty, type SyncPropertyBag, type SyncToleranceOverrides } from '../properties';
-import type { SyncCapabilityBoundary } from '../capability';
-import { describeVerdict } from '../capability';
+import { pickProperties, sameValue, type SyncProperty, type SyncPropertyBag, type SyncToleranceOverrides } from '../properties';
+import { describeVerdict, type SyncCapabilityBoundary } from '../capability';
 import {
   type SyncAdoption,
   type SyncBaseline,
@@ -121,8 +120,8 @@ function samePlacement(left: Placement | undefined, right: Placement | undefined
  * still deterministic. A side that did not move cannot win, which is what makes
  * one side's edit survive the other side merely reporting where it already was.
  */
-function clientWins(clientMoved: boolean, documentMoved: boolean, client: SyncPageState, document: SyncPageState): boolean {
-  return clientMoved && (!documentMoved || client.observedAt > document.observedAt);
+function clientWins(clientMoved: boolean, documentMoved: boolean, clientAt: number, documentAt: number): boolean {
+  return clientMoved && (!documentMoved || clientAt > documentAt);
 }
 
 /** Every ancestor of `key`, nearest first, guarded against a malformed cycle. */
@@ -247,13 +246,9 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   const baselinePlacements = placements(input.baseline.nodes, commonSet);
 
   /** Only what BOTH the boundary carries and this side actually reported. */
-  const carriedBag = (bag: SyncPropertyBag): SyncPropertyBag => {
-    const picked: { [K in SyncProperty]?: SyncPropertyBag[K] } = {};
-    for (const property of boundary.properties) {
-      if (bag[property] !== undefined) picked[property] = bag[property];
-    }
-    return picked;
-  };
+  const carriedProperties = new Set<SyncProperty>(boundary.properties);
+  const carriedBag = (bag: SyncPropertyBag): SyncPropertyBag =>
+    pickProperties(bag, (property) => carriedProperties.has(property));
 
   const createOperation = (key: string, node: SyncNodeState, placement: Placement | undefined): SyncOperation => ({
     kind: 'create',
@@ -307,7 +302,7 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
       const clientMoved = previous === undefined || !sameValue(property, clientValue, previousValue, tolerances);
       const documentMoved = previous === undefined || !sameValue(property, documentValue, previousValue, tolerances);
 
-      if (clientWins(clientMoved, documentMoved, input.client, input.document)) {
+      if (clientWins(clientMoved, documentMoved, input.client.observedAt, input.document.observedAt)) {
         toDocument[property] = clientValue;
         agreed[property] = clientValue;
       } else {
@@ -326,10 +321,16 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   }
 
   // ---- 4. Where it sits ----------------------------------------------------
+  //
+  // Placement rides on the registry too. A pairing whose hosts cannot both
+  // reparent does not get to move nodes around: the placement is simply not
+  // carried, exactly as an unavailable property is not carried, rather than
+  // attempted and half-applied.
 
   const agreedPlacement = new Map<string, Placement>();
+  const carriesPlacement = boundary.structure('place').carried;
 
-  for (const key of common) {
+  for (const key of carriesPlacement ? common : []) {
     const client = clientPlacements.get(key);
     const document = documentPlacements.get(key);
     if (client === undefined || document === undefined) continue;
@@ -343,7 +344,7 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     const clientMoved = previous === undefined || !samePlacement(client, previous);
     const documentMoved = previous === undefined || !samePlacement(document, previous);
 
-    const clientDecides = clientWins(clientMoved, documentMoved, input.client, input.document);
+    const clientDecides = clientWins(clientMoved, documentMoved, input.client.observedAt, input.document.observedAt);
     const winner = clientDecides ? client : document;
     // The side that did NOT decide is the side that has to move.
     (clientDecides ? documentOperations : clientOperations).push({
@@ -361,7 +362,9 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   // host removes a subtree with its root. Sending both would ask a side to
   // delete something that no longer exists.
 
+  const carriesDeletion = boundary.structure('delete').carried;
   const deleteOperations = (keys_: readonly string[], into: SyncOperation[]): void => {
+    if (!carriesDeletion) return;
     const going = new Set(keys_);
     for (const key of keys_) {
       if (ancestorsOf(key, parentOf).some((ancestor) => going.has(ancestor))) continue;

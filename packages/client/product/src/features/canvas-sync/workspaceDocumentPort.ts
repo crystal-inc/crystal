@@ -25,6 +25,7 @@ import { applyEditIntents, WorkspaceActionRunner, type WorkspaceDoc } from '@rep
 import { componentPatchEditIntents, type EditIntent } from '@repo/engine/operations';
 import {
   createNode,
+  NODE_TYPES,
   readPlainText,
   setPlainTextOnYFragment,
   type BaseNode,
@@ -63,8 +64,7 @@ export const CRYSTAL_CAPABILITY_HOST = 'glaze';
  * capability registry cannot create never reaches this file: the boundary cut it
  * upstream, with a reason.
  */
-const isNodeType = (kind: string): kind is NodeType =>
-  ['frame', 'group', 'rect', 'ellipse', 'polygon', 'star', 'text', 'line', 'arrow', 'image', 'path', 'slice', 'section'].includes(kind);
+const isNodeType = (kind: string): kind is NodeType => (NODE_TYPES as readonly string[]).includes(kind);
 
 /** A `@repo/paint` value seen as the JSON it already is. */
 const asJson = (value: unknown): SyncPropertyValue => value as SyncPropertyValue;

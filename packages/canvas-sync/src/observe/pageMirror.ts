@@ -317,13 +317,13 @@ export function patchMirror(
       changed = true;
       continue;
     }
-    const fresh = byKey.get(known.nodeKey);
-    if (fresh === undefined) {
+    const reread = byKey.get(known.nodeKey);
+    if (reread === undefined) {
       nodes.push(known);
       continue;
     }
     byKey.delete(known.nodeKey);
-    const absorbed = absorb(known, fresh);
+    const absorbed = absorb(known, reread);
     if (absorbed.changed) changed = true;
     nodes.push(absorbed.node);
   }

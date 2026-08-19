@@ -30,6 +30,7 @@ import {
   REJECTION_REASONS,
   type ClientMessage,
   type CreatedNode,
+  type DroppedElement,
   type HostMessage,
   type HostMessageKind,
   type LocalApiErrorCode,
@@ -212,13 +213,30 @@ function parseCreatedNodes(value: unknown): readonly CreatedNode[] | null {
   return created;
 }
 
+function parseDroppedElements(value: unknown): readonly DroppedElement[] | null {
+  if (!Array.isArray(value) || value.length > MAX_OBSERVED_NODES) return null;
+  const dropped: DroppedElement[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) return null;
+    const nodeKey = text(entry.nodeKey);
+    const kind = label(entry.kind);
+    const name = label(entry.name);
+    const detail = label(entry.detail);
+    const reason = typeof entry.reason === 'string' && entry.reason in REJECTION_REASONS ? entry.reason : null;
+    if (nodeKey === null || kind === null || name === null || detail === null || reason === null) return null;
+    dropped.push({ nodeKey, kind, name, reason: reason as DroppedElement['reason'], detail });
+  }
+  return dropped;
+}
+
 /** The part `page.state` and `page.written` share: which page, when, and what is on it. */
 function parseObservedPage(body: Record<string, unknown>): PageStateBody | null {
   const pageKey = text(body.pageKey);
   const observedAt = finite(body.observedAt);
   const nodes = parseObservedNodes(body.nodes);
-  if (pageKey === null || observedAt === null || nodes === null) return null;
-  return { pageKey, observedAt, nodes };
+  const dropped = parseDroppedElements(body.dropped);
+  if (pageKey === null || observedAt === null || nodes === null || dropped === null) return null;
+  return { pageKey, observedAt, nodes, dropped };
 }
 
 function parsePageOperation(value: unknown): PageOperation | null {
@@ -333,10 +351,11 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
       const pageName = label(body.pageName);
       const adopt = typeof body.adopt === 'string' && body.adopt in PAGE_ADOPTIONS ? (body.adopt as PageAdoption) : null;
       const nodes = parseObservedNodes(body.nodes);
-      if (pageKey === null || pageName === null || adopt === null || nodes === null) {
+      const dropped = parseDroppedElements(body.dropped);
+      if (pageKey === null || pageName === null || adopt === null || nodes === null || dropped === null) {
         return refuse('MalformedFrame', 'page.pair needs a page key, a page name, an adoption side and a node list', id);
       }
-      return { ok: true, message: { ...envelope, kind, body: { pageKey, pageName, adopt, nodes } } };
+      return { ok: true, message: { ...envelope, kind, body: { pageKey, pageName, adopt, nodes, dropped } } };
     }
     case 'page.state': {
       const state = parseObservedPage(body);
