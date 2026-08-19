@@ -188,6 +188,32 @@ const DESCRIPTORS = [
   { method: 'variables.createSet', route: 'operation', tier: 'host-specific', configField: null, op: 'create-variable-set', syntax: { calls: ['createVariableSet'] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'creation-only common slice; host allocates the persistent set identity' },
   { method: 'variables.set', route: 'operation', tier: 'host-specific', configField: null, op: 'create-variable', syntax: { calls: ['createVariable'] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'creates a finite number or CSS-hex color in a set created earlier in the same action' },
   { method: 'node.componentProperties', route: 'operation', tier: 'host-specific', configField: null, op: 'set-component-property', syntax: { calls: ['setProperties'], reads: ['componentProperties'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'unavailable' }), note: 'typed component properties route through set-component-property' },
+  // ---- The component system: making one, grouping them, instancing one ----
+  //
+  // Three rows and not one, because they are three different calls taking three
+  // different inputs on every host that has them: a component is created, a set
+  // is made BY COMBINING components that already exist, and an instance is made
+  // FROM a component. Penpot's plugin API exposes no component model at all, so
+  // all three refuse there — declared rather than merely absent, so a reader can
+  // quote the refusal back to a user.
+  { method: 'node.create.component', route: 'operation', tier: 'host-specific', configField: null, op: 'create-component', syntax: { calls: ['createComponent'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'unavailable' }), note: 'figma createComponent; glaze materializes a frame that BECOMES a variant when its set is made, since glaze has no component outside a set' },
+  { method: 'node.create.componentSet', route: 'operation', tier: 'host-specific', configField: null, op: 'create-component-set', syntax: { calls: ['combineAsVariants', 'createComponentSet'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'unavailable' }), note: 'figma combineAsVariants; glaze createComponent over the nodes being combined' },
+  { method: 'node.create.instance', route: 'operation', tier: 'host-specific', configField: null, op: 'create-instance', syntax: { calls: ['createInstance'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'unavailable' }), note: 'figma component.createInstance; glaze createInstance against the variant and its set' },
+  // TODO: Add instance rebinding once BOTH hosts can express it. figma has
+  // `swapComponent`; glaze has no operation that repoints an existing instance
+  // at a different component, so there is no faithful neutral target and the
+  // neutral SDK models none. DECLARED so a reader can say "changing which
+  // component an instance points at does not cross" instead of quietly leaving
+  // the two documents disagreeing about it for ever.
+  { method: 'node.instanceSwap', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { calls: ['swapComponent'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'glaze cannot repoint an existing instance, so an instance swap has no faithful neutral target on any host' },
+  // TODO: Add per-layer instance overrides once there is a neutral model for a
+  // route from an instance root to one layer inside it. figma exposes overrides
+  // only as the sublayer nodes themselves; glaze carries an explicit
+  // `instanceOverrides` layer-path model. Neither reads as the other, and a
+  // reader that carried an instance without its overrides would put the
+  // component's defaults on the other canvas and say nothing — so the refusal is
+  // declared, and named to the user, rather than left to be discovered.
+  { method: 'node.instanceOverrides', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { reads: ['overrides'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'the two hosts model a per-layer override so differently that there is no neutral route from an instance root to a layer inside it' },
 ] satisfies readonly CapabilityDescriptor[];
 
 export const CAPABILITIES: readonly CapabilityDescriptor[] = DESCRIPTORS;
