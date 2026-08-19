@@ -206,7 +206,7 @@ describe('creating, deleting and reparenting round-trip', () => {
     });
 
     expect(result.document).toEqual([
-      { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', parentKey: null, after: 'b', properties: { name: 'c', x: 0, y: 0 } },
+      { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', parentKey: null, after: 'b', componentKey: null, properties: { name: 'c', x: 0, y: 0 } },
     ]);
     expect(result.client).toEqual([]);
   });
@@ -711,7 +711,7 @@ describe('cut content never reshuffles the siblings around it', () => {
     });
 
     expect(result.document).toEqual([
-      { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', parentKey: null, after: 'b', properties: { name: 'c', x: 0, y: 0 } },
+      { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', parentKey: null, after: 'b', componentKey: null, properties: { name: 'c', x: 0, y: 0 } },
     ]);
   });
 });

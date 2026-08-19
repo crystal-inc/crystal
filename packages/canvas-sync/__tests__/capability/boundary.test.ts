@@ -75,7 +75,17 @@ describe('the boundary is the capability registry', () => {
     // That row is DECLARED precisely so it can refuse: without it a mask would
     // cross as a plain rectangle and nothing would say so.
     expect(b.carriesProperty('isMask')).toBe(false);
-    expect(b.properties).toEqual(SYNC_PROPERTIES.filter((property) => property !== 'isMask'));
+    // `node.instanceOverrides` is the same shape at a lower stake: the two hosts
+    // model a per-layer override so differently that there is no neutral route
+    // from an instance root to a layer inside it, so it is declared unavailable
+    // and the pairing SAYS so instead of quietly shipping the defaults.
+    expect(b.carriesProperty('instanceOverrides')).toBe(false);
+    // The two that DO cross, because the registry has real rows for them.
+    expect(b.carriesProperty('variantProperties')).toBe(true);
+    expect(b.carriesProperty('componentProperties')).toBe(true);
+    expect(b.properties).toEqual(
+      SYNC_PROPERTIES.filter((property) => property !== 'isMask' && property !== 'instanceOverrides'),
+    );
   });
 
   it('names the constitutive properties it refuses, which cut a whole node', () => {
@@ -143,6 +153,8 @@ describe('adding a registry entry changes behaviour, with no other edit', () => 
       'strokes',
       'effects',
       'characters',
+      'variantProperties',
+      'componentProperties',
     ]);
   });
 
@@ -165,16 +177,26 @@ describe('adding a registry entry changes behaviour, with no other edit', () => 
   });
 });
 
-describe('no new design capability', () => {
-  it('carries only kinds the neutral CREATE surface can already make', () => {
-    // The ticket's other half, as an assertion: sync does not BUILD anything.
-    // `NodeKind` is the SDK's createable set, and the boundary must not exceed
-    // it — a kind sync could carry but the product could not create would be a
-    // capability this feature invented.
-    const creatable: readonly string[] = ['rect', 'ellipse', 'frame', 'text', 'line'];
+describe('no kind sync invented for itself', () => {
+  it('carries only kinds the registry declares creatable on BOTH ends', () => {
+    // The rule, stated against the registry rather than against a list. Sync
+    // does not decide what can be made; a kind it carries is one some row says
+    // both hosts can create, and there is no second opinion in this package.
+    //
+    // Derived, not enumerated, so a row added or withdrawn moves this test with
+    // the product instead of leaving it asserting yesterday's answer.
+    const declaredCreatable = Object.entries(SYNC_KIND_CAPABILITY)
+      .filter(([, method]) => {
+        const row = REGISTRY.find((entry) => entry.method === method);
+        return row !== undefined && PAIR.every((host) => row.hosts[host] !== 'unavailable');
+      })
+      .map(([kind]) => kind);
     const carried = Object.keys(SYNC_KIND_CAPABILITY).filter((kind) => boundary().carriesKind(kind));
 
-    expect(carried).toEqual(creatable);
+    expect(carried).toEqual(declaredCreatable);
+    // The shapes the SDK's narrow CREATE surface makes, plus the component
+    // system — which is three declared rows and not a fourth way to make a box.
+    expect(carried).toEqual(['rect', 'ellipse', 'frame', 'text', 'line', 'component', 'componentSet', 'instance']);
   });
 
   it('names, for every kind it cuts, a capability the registry does not have', () => {
