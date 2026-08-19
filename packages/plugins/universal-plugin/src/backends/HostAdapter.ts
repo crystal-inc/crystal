@@ -1,7 +1,7 @@
 import type { HostId } from '../host';
 import type { Capabilities } from '../capabilities';
 import type { CornerRadius, NodeId, NodeKind, NodeSnapshot, Operation } from '../ir/operation';
-import type { PageSnapshot, RichNodeSnapshot } from '../ir/read';
+import type { PageNodeRead, PageSnapshot, RichNodeSnapshot } from '../ir/read';
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
 import type { Effect } from '../effect';
@@ -183,12 +183,26 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   /** The page root, rich (or `null` for an empty page). */
   getPageRoot?(): Promise<RichNodeSnapshot | null>;
   /**
-   * The current page, read FLAT by identity and placement.
+   * One page's whole tree, by identity, placement and the values the neutral
+   * model can carry.
    *
    * Separate from the rich port because it answers a different question: not
    * "what does this node look like" but "what is on this page, and where". A
    * host that can answer the second without the first (the one-shot recorder
    * adapters) implements this alone.
+   *
+   * `pageId` names a page other than the current one. A tool watching one page
+   * has to keep reading THAT page after the user navigates away; re-reading
+   * whatever happens to be open would silently start describing a different
+   * document.
    */
-  getPageSnapshot?(): Promise<PageSnapshot>;
+  getPageSnapshot?(pageId?: string): Promise<PageSnapshot>;
+  /**
+   * The SAME read, narrowed to an id list.
+   *
+   * For a tool that is told WHICH nodes changed and does not want to pay for a
+   * whole page to find out how. A node that is gone is simply absent, because an
+   * id list is a question and "it is gone" is an answer to it.
+   */
+  getPageNodes?(ids: readonly NodeId[]): Promise<PageNodeRead>;
 }

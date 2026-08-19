@@ -1,5 +1,6 @@
 /// <reference types="@figma/plugin-typings" />
 import { assertNeutralBlendMode, type BlendMode as NeutralBlendMode } from '../../blendMode';
+import { Unavailable } from '../../errors';
 
 /**
  * Neutral → Figma blend-mode casing map. Figma stores blend modes UPPERCASE with
@@ -33,4 +34,23 @@ export function neutralBlendModeToFigma(v: string): BlendMode {
   // neutral 16 and narrows `v` to `NeutralBlendMode`, so the map lookup is total.
   assertNeutralBlendMode('figma', v);
   return NEUTRAL_TO_FIGMA[v];
+}
+
+/**
+ * The READ direction, INVERTED from the same map so the two cannot drift.
+ *
+ * Figma's set is a strict superset, so the three modes only Figma has
+ * (`PASS_THROUGH`, `LINEAR_BURN`, `LINEAR_DODGE`) have no neutral reading and
+ * throw a typed `Unavailable` — a read is exact-or-throw, never a degrade.
+ */
+const FIGMA_TO_NEUTRAL: ReadonlyMap<string, NeutralBlendMode> = new Map(
+  Object.entries(NEUTRAL_TO_FIGMA).map(([neutral, figmaMode]) => [figmaMode, neutral as NeutralBlendMode]),
+);
+
+export function figmaBlendModeToNeutral(v: string): NeutralBlendMode {
+  const neutral = FIGMA_TO_NEUTRAL.get(v);
+  if (neutral === undefined) {
+    throw new Unavailable('node.blendMode', 'figma', `figma blend mode "${v}" has no neutral reading`);
+  }
+  return neutral;
 }

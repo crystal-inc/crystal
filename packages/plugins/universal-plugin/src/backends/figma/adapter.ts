@@ -1,6 +1,6 @@
 /// <reference types="@figma/plugin-typings" />
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type ReadableNodeKind, nodeId } from '../../ir/operation';
-import type { DroppedNode } from '../../ir/read';
+import type { DroppedNode, PageNodeSnapshot } from '../../ir/read';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Stroke } from '../../stroke';
 import type { Constraints } from '../../constraints';
@@ -10,7 +10,12 @@ import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { figmaConverter } from '../../convert/figma';
 import type { FigmaStroke, FigmaStrokeAlign } from '../../convert/figma';
-import { neutralBlendModeToFigma, neutralConstraintToFigma, neutralLayoutGridsToFigma } from '../../convert/figma';
+import {
+  figmaBlendModeToNeutral,
+  neutralBlendModeToFigma,
+  neutralConstraintToFigma,
+  neutralLayoutGridsToFigma,
+} from '../../convert/figma';
 import { assertScalarValue } from '../scalarValue';
 import type { HostAdapter } from '../HostAdapter';
 import type { ImageFit, ImageNodePropertiesPatch } from '../../image';
@@ -533,6 +538,165 @@ const toSnapshot = (id: NodeId, node: BaseNode): NodeSnapshot => {
   };
 };
 
+// ---------------------------------------------------------------------------
+// The PAGE read.
+//
+// Every field below comes off a read figma already performs elsewhere in this
+// file — the same getters `hydrate` uses, plus the host→neutral converters the
+// SDK already owns. Nothing here claims a capability the registry does not have.
+//
+// The never-silent rule governs the whole walk: a value with no faithful neutral
+// reading drops the NODE and names it, because carrying the node without the
+// value would state something false ("this node has no fill") rather than
+// something missing.
+// ---------------------------------------------------------------------------
+
+/** Figma's per-node style surface, as far as the page read touches it. */
+interface StyledNode {
+  fills?: readonly Paint[] | typeof figma.mixed;
+  strokes?: readonly Paint[];
+  strokeWeight?: number | typeof figma.mixed;
+  strokeAlign?: FigmaStrokeAlign;
+  dashPattern?: readonly number[];
+  effects?: readonly Effect[];
+  blendMode?: BlendMode;
+  cornerRadius?: number | typeof figma.mixed;
+  topLeftRadius?: number;
+  topRightRadius?: number;
+  bottomRightRadius?: number;
+  bottomLeftRadius?: number;
+  characters?: string;
+  children?: readonly SceneNode[];
+}
+
+const asStyled = (node: BaseNode): StyledNode => node as BaseNode & StyledNode;
+
+/**
+ * Figma's per-corner radii, or its one uniform value.
+ *
+ * `figma.mixed` on `cornerRadius` means the four corners disagree, which is what
+ * the neutral four-tuple is FOR — so it is read rather than refused.
+ */
+const readCornerRadius = (styled: StyledNode, mixed: typeof figma.mixed): CornerRadius | undefined => {
+  if (styled.cornerRadius === undefined) return undefined;
+  if (styled.cornerRadius !== mixed) return styled.cornerRadius;
+  return [
+    styled.topLeftRadius ?? 0,
+    styled.topRightRadius ?? 0,
+    styled.bottomRightRadius ?? 0,
+    styled.bottomLeftRadius ?? 0,
+  ];
+};
+
+/**
+ * Figma's node-level stroke scalars folded onto each of its stroke paints.
+ *
+ * Figma has no per-stroke object: a node carries `strokes: Paint[]` plus ONE
+ * shared weight / align / dash pattern. The neutral {@link Stroke} pairs a paint
+ * with those scalars, so the read fans the node-level values out — the exact
+ * inverse of the uniformity guard the write path enforces.
+ */
+const readStrokes = (styled: StyledNode, mixed: typeof figma.mixed): readonly Stroke[] | undefined => {
+  if (styled.strokes === undefined) return undefined;
+  const weight = styled.strokeWeight === undefined || styled.strokeWeight === mixed ? 1 : styled.strokeWeight;
+  const dashPattern =
+    styled.dashPattern !== undefined && styled.dashPattern.length > 0 ? [...styled.dashPattern] : undefined;
+  return styled.strokes.map((paint) =>
+    figmaConverter.strokeToNeutral({
+      paint,
+      weight,
+      align: styled.strokeAlign ?? 'CENTER',
+      ...(dashPattern === undefined ? {} : { dashPattern }),
+    } as FigmaStroke),
+  );
+};
+
+/** One node's page read, or the reason it cannot be one. */
+const toPageNode = (
+  node: SceneNode,
+  parentId: NodeId | null,
+  index: number,
+  mixed: typeof figma.mixed,
+): { readonly node: PageNodeSnapshot } | { readonly dropped: DroppedNode } => {
+  const id = nodeId(node.id);
+  if (FIGMA_TYPE_TO_KIND[node.type] === undefined) {
+    return {
+      dropped: {
+        id,
+        hostKind: node.type,
+        name: node.name,
+        reason: 'UnsupportedNodeKind',
+        detail: `figma node type "${node.type}" is not a mappable neutral kind`,
+      },
+    };
+  }
+
+  const styled = asStyled(node);
+  try {
+    // Mixed fills mean the value varies across text ranges. There is no one
+    // neutral paint set for that, and picking one would be a guess.
+    if (styled.fills === mixed) {
+      throw new Unavailable('node.solidFill', 'figma', 'fills vary across this node');
+    }
+    const fills = styled.fills?.map((paint) => figmaConverter.paintToNeutral(paint));
+    const strokes = readStrokes(styled, mixed);
+    const cornerRadius = readCornerRadius(styled, mixed);
+    const effects = styled.effects?.map((effect) => figmaConverter.effectToNeutral(effect));
+    const blendMode = styled.blendMode === undefined ? undefined : figmaBlendModeToNeutral(styled.blendMode);
+
+    return {
+      node: {
+        ...toSnapshot(id, node),
+        parentId,
+        index,
+        childrenIds: (styled.children ?? []).map((child) => nodeId(child.id)),
+        ...(fills === undefined ? {} : { fills }),
+        ...(strokes === undefined ? {} : { strokes }),
+        ...(cornerRadius === undefined ? {} : { cornerRadius }),
+        ...(effects === undefined ? {} : { effects }),
+        ...(blendMode === undefined ? {} : { blendMode }),
+        ...(styled.characters === undefined ? {} : { characters: styled.characters }),
+      },
+    };
+  } catch (cause) {
+    return {
+      dropped: {
+        id,
+        hostKind: node.type,
+        name: node.name,
+        reason: 'UnreadableProperty',
+        detail: cause instanceof Error ? cause.message : String(cause),
+      },
+    };
+  }
+};
+
+/**
+ * The page tree, parents before children.
+ *
+ * A dropped container takes its subtree with it: there would be nothing on the
+ * other side to hold the children, and reporting them parented to a node the
+ * caller never received would describe a document that does not exist.
+ */
+const walkPage = (
+  children: readonly SceneNode[],
+  parentId: NodeId | null,
+  nodes: PageNodeSnapshot[],
+  dropped: DroppedNode[],
+  mixed: typeof figma.mixed,
+): void => {
+  children.forEach((child, index) => {
+    const read = toPageNode(child, parentId, index, mixed);
+    if ('dropped' in read) {
+      dropped.push(read.dropped);
+      return;
+    }
+    nodes.push(read.node);
+    const grandchildren = asStyled(child).children;
+    if (grandchildren !== undefined) walkPage(grandchildren, nodeId(child.id), nodes, dropped, mixed);
+  });
+};
+
 /**
  * Figma's capability profile, derived from the ONE per-host support table in the
  * descriptor (never a parallel list). `map` → native, `emulate`/`degrade` →
@@ -845,22 +1009,45 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       return out;
     },
     selection: async () => figma.currentPage.selection.map((n) => nodeId(n.id)),
-    getPageSnapshot: async () => {
-      const page = figma.currentPage;
-      const nodes: NodeSnapshot[] = [];
-      const dropped: DroppedNode[] = [];
-      for (const child of page.children) {
-        const id = nodeId(child.id);
-        // A real page is full of node types the neutral model has no kind for,
-        // so an unmappable child is NAMED here rather than throwing the whole
-        // page read away — the caller decides what to say about it.
-        if (FIGMA_TYPE_TO_KIND[child.type] === undefined) {
-          dropped.push({ id, hostKind: child.type, name: child.name });
-          continue;
-        }
-        nodes.push(toSnapshot(id, child));
+    getPageSnapshot: async (pageId) => {
+      // A named page rather than the current one when the caller asks: a tool
+      // watching one page has to keep reading THAT page after the user
+      // navigates away, and re-reading whatever happens to be open would
+      // silently start describing a different document.
+      const page = pageId === undefined ? figma.currentPage : await figma.getNodeByIdAsync(pageId);
+      if (page === null || page.type !== 'PAGE') {
+        throw new Unavailable('page.read', 'figma', `no page with id "${String(pageId)}"`);
       }
+      if (pageId !== undefined) await page.loadAsync();
+      const nodes: PageNodeSnapshot[] = [];
+      const dropped: DroppedNode[] = [];
+      // A real page is full of node types the neutral model has no kind for, so
+      // an unmappable child is NAMED rather than throwing the whole page read
+      // away — the caller decides what to say about it.
+      walkPage(page.children, null, nodes, dropped, figma.mixed);
       return { pageId: page.id, name: page.name, nodes, dropped };
+    },
+    getPageNodes: async (ids) => {
+      const nodes: PageNodeSnapshot[] = [];
+      const dropped: DroppedNode[] = [];
+      for (const id of ids) {
+        const node = await figma.getNodeByIdAsync(String(id));
+        // Gone is an ANSWER to an id list, not an error — the caller asked
+        // whether these nodes are still there.
+        if (node === null || !('parent' in node)) continue;
+        const scene = node as SceneNode;
+        const parent = scene.parent;
+        const siblings = parent === null ? [] : parent.children;
+        const read = toPageNode(
+          scene,
+          parent === null || parent.type === 'PAGE' ? null : nodeId(parent.id),
+          siblings.indexOf(scene),
+          figma.mixed,
+        );
+        if ('dropped' in read) dropped.push(read.dropped);
+        else nodes.push(read.node);
+      }
+      return { nodes, dropped };
     },
     newId: () => nodeId(`figma-tmp-${++tmp}`),
     flush: async () => {
