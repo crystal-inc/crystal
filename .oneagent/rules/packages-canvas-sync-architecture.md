@@ -18,6 +18,7 @@ which is what makes every decision in canvas sync a table test.
 
 | Path              | Role                                                                                          |
 | ----------------- | --------------------------------------------------------------------------------------------- |
+| `src/capability/` | The boundary, derived from the capability registry at runtime: which node kinds and which properties can cross. |
 | `src/properties/` | What sync carries, what unit each property is measured in, and how close two readings must be to be the same reading. |
 | `src/protocol/`   | The wire contract: versioned envelope, closed vocabulary, and the bounded parser inbound frames come through. |
 | `src/observe/`    | The client half of echo suppression: a mirror of the page, patched from change events, compared per property type. |
@@ -25,8 +26,45 @@ which is what makes every decision in canvas sync a table test.
 | `src/session/`    | Pairings, the identity mapping, and the walk from a validated frame to one labeled document action. |
 | `figma-client/`   | One client of the API: a Figma plugin built through `@glaze/universal-plugin`'s build tooling. |
 
-Subpath exports mirror that split: `.`, `./properties`, `./protocol`, `./observe`,
-`./reconcile`, `./session`.
+Subpath exports mirror that split: `.`, `./capability`, `./properties`,
+`./protocol`, `./observe`, `./reconcile`, `./session`.
+
+## The registry is the boundary
+
+What sync can carry is not decided here. `src/capability/` holds a TRANSLATION —
+which registry capability a node kind or a carried property needs — and the
+capability registry alone decides whether that capability exists and is
+available on **both** ends of the pairing. A kind whose capability the registry
+does not carry is cut, automatically, with no edit in this package.
+
+Two consequences, and they are the point:
+
+- **There is no list of exceptions.** A second list drifts from the first and
+  the drift is invisible. Adding a registry row is the whole edit that changes
+  what crosses, and a test proves it.
+- **Sync introduces no new design capability.** If the registry says a host
+  cannot do it, sync cannot either — it is cut and named, never approximated
+  and never built.
+
+Cut content is reported, not dropped: the pairing reply names each element and
+the capability that refused it, and names once (not per node) the properties
+this pairing cannot carry at all.
+
+## The first pairing adopts rather than guesses
+
+The first time two pages meet there is no shared history, and every automatic
+way of guessing which node is which — matching names, positions, or tree paths —
+mis-pairs on a real page, where names repeat and two documents are not the same
+shape. Mis-pairing is worse than not pairing: it silently moves the wrong thing.
+
+So one side is named authoritative and the other is rebuilt from it. Every
+correspondence is then one the pairing CREATED, node by node, as it built the
+counterpart. Afterwards there is a shared history and ordinary reconciliation
+takes over, keyed by a **sync key** belonging to neither side — which is what
+lets a node that exists on only one side be talked about at all, and therefore
+what makes creation round-trip.
+
+Nothing is written into the user's file to support any of it.
 
 ## The protocol is not a sync protocol
 
@@ -71,9 +109,16 @@ Two filters stop it, and neither writes anything into the user's file:
 Comparison is tolerant **per property type**, never by one epsilon. Geometry is
 normalized through a transform matrix, so a written `100` reads back as
 `99.99999` and exact comparison loops forever; a name has no tolerance at all,
-because it is not measured. `src/properties/` is that table, exhaustive in both
-directions so a new property must name its type and a new type must state how
-close is close enough.
+because it is not measured, and a paint set has none either, because no single
+number is a tolerance for a colour channel, a gradient stop and a pixel weight
+at once. `src/properties/` is that table, exhaustive in both directions so a new
+property must name its type and a new type must state how close is close enough.
+
+The whole page is read **once per connection**. After that a change event is
+answered with the narrowest read that can answer it — nothing at all for a
+property sync does not carry, the named nodes for one it does, the named node
+for a creation, and no read at all for a removal. Page size therefore scales
+with pairing rather than with typing speed.
 
 Storing a marker on the node was considered and rejected: plugin data writes
 raise change events of their own, so the guard would feed the loop it exists to
