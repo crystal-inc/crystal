@@ -458,15 +458,13 @@ function addTextFixture(
         ? {
             valueSources: {
               sources: Object.fromEntries(
-                Object.entries(fixture.tokenSources).map(
-                  ([field, source]) => [
-                    `text:${field}`,
-                    {
-                      source: `{${source}}`,
-                      ...(source === TYPOGRAPHY ? { subField: field } : {}),
-                    },
-                  ],
-                ),
+                Object.entries(fixture.tokenSources).map(([field, source]) => [
+                  `text:${field}`,
+                  {
+                    source: `{${source}}`,
+                    ...(source === TYPOGRAPHY ? { subField: field } : {}),
+                  },
+                ]),
               ),
             },
           }
@@ -1219,10 +1217,19 @@ const TOKENS_TEXT_PROPERTIES: TextCreationProperties = {
  *   inspector      924..1200 x  84..687    918..1194 x  42..645
  *   AI prompt      575..1045 x 517..687    569..1039 x 475..645
  *
- * Every one of them is OPAQUE and floats OVER the canvas rather than shrinking
- * it, so a fixture underneath one is not merely hard to click — it reads as
- * that surface's white fill to a pixel probe, which is a passing assertion
- * about the wrong thing.
+ * Every one of them is OPAQUE, so a fixture underneath one is not merely hard to
+ * click — it reads as that surface's white fill to a pixel probe, which is a
+ * passing assertion about the wrong thing.
+ *
+ * They do not all relate to the canvas the same way, and the difference matters
+ * to whoever re-measures this. The work space is DOCKED: it takes its width out
+ * of the work surface, so the surface's own origin moves when it opens. The
+ * Layers card, the inspector and the AI prompt float over the surface and take
+ * nothing from it. The camera a scenario installs is aimed at the surface
+ * measured as if NOTHING were docked, precisely so a fixture's coordinates do
+ * not depend on which panels a previous case left open — the numbers above are
+ * where these surfaces sit on screen, not a description of what the canvas
+ * thinks its frame is.
  *
  * Three edges are structural rather than observed, and hold on any window: the
  * work space is 420 wide, the Layers card is 264 wide one gutter in from it,
@@ -1405,7 +1412,11 @@ export const TOKENS_LIBRARY_SETS = {
   },
 } as const satisfies Record<
   string,
-  { readonly id: string; readonly name: string; readonly status: TokenSetStatus }
+  {
+    readonly id: string;
+    readonly name: string;
+    readonly status: TokenSetStatus;
+  }
 >;
 
 type TokensLibrarySetKey = keyof typeof TOKENS_LIBRARY_SETS;
