@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
-import type { Theme, ThemeSetConfig } from '@repo/engine/tokens';
+import { useState } from 'react';
+import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
+import type { Theme, ThemeSetConfig, TokenSetStatus } from '@repo/engine/tokens';
 import { useOrderedSets } from '@/features/editor/core/tokens';
-import { STATUS_CYCLE, STATUS_ICON } from '../../shared/constants';
-import { buildSetsTree } from '../../shared/setsTree';
+import { TokenSetList } from '../../shared/components/TokenSetList';
+import { useCreateTokenSet } from '../../shared/hooks';
 
 interface ThemeEditFormProps {
   theme?: Theme;
@@ -15,9 +16,6 @@ interface ThemeEditFormProps {
   onCancel: () => void;
 }
 
-const INDENT_BASE = 4;
-const INDENT_STEP = 12;
-
 export function ThemeEditForm({ theme, themeGroupName, defaultGroupName, existingGroupNames, coverage, onSave, onCancel }: ThemeEditFormProps) {
   const orderedSets = useOrderedSets();
 
@@ -29,34 +27,32 @@ export function ThemeEditForm({ theme, themeGroupName, defaultGroupName, existin
   // the theme (created after the theme, or never configured) default to
   // 'disabled' on read. This keeps the edit form current with the live set
   // list instead of frozen at theme-creation time.
-  const [statuses, setStatuses] = useState<Map<string, ThemeSetConfig['status']>>(() => {
-    const map = new Map<string, ThemeSetConfig['status']>();
+  const [statuses, setStatuses] = useState<Map<string, TokenSetStatus>>(() => {
+    const map = new Map<string, TokenSetStatus>();
     if (theme) {
       for (const cfg of theme.sets) map.set(cfg.setId, cfg.status);
     }
     return map;
   });
 
-  const tree = useMemo(
-    () => buildSetsTree(orderedSets.map((s) => ({ id: s.id, name: s.name }))),
-    [orderedSets],
-  );
+  const statusOf = (setId: string): TokenSetStatus =>
+    statuses.get(setId) ?? 'disabled';
 
-  function cycleStatus(setId: string) {
-    setStatuses((prev) => {
-      const next = new Map(prev);
-      const current = next.get(setId) ?? 'disabled';
-      const idx = STATUS_CYCLE.indexOf(current);
-      next.set(setId, STATUS_CYCLE[(idx + 1) % STATUS_CYCLE.length]!);
-      return next;
-    });
-  }
+  const setStatus = (setId: string, next: TokenSetStatus) => {
+    setStatuses((prev) => new Map(prev).set(setId, next));
+  };
+
+  // Making a Set from inside this form is an act with an obvious object: the
+  // user is composing a Theme and found a Set missing from it. So the new Set
+  // arrives INCLUDED, rather than making them answer a question they already
+  // answered by creating it here.
+  const createSet = useCreateTokenSet((setId) => setStatus(setId, 'enabled'));
 
   function handleSubmit() {
     if (!name.trim() || !groupName.trim()) return;
     const selectedSets: ThemeSetConfig[] = orderedSets.map((s) => ({
       setId: s.id,
-      status: statuses.get(s.id) ?? 'disabled',
+      status: statusOf(s.id),
     }));
     onSave(name, groupName, selectedSets);
   }
@@ -100,47 +96,42 @@ export function ThemeEditForm({ theme, themeGroupName, defaultGroupName, existin
         </fieldset>
       </div>
 
-      {/* Set toggles (tree-rendered to match sidebar grouping) */}
+      {/* Which Sets this Theme includes — THE panel's Set list, asking this
+       *  form's question of each row. It used to be a private copy of the list,
+       *  which is how the two came to disagree about typography, hover and
+       *  accessible naming; and how composing a Theme came to mean leaving it
+       *  to make a missing Set. */}
       <div className="flex flex-col gap-0.5">
-        <span className="text-label text-[var(--foreground-muted)] mb-1">Sets</span>
-        {tree.map((node) => {
-          if (node.kind === 'folder') {
-            return (
-              <div
-                key={`folder:${node.path}`}
-                style={{ paddingLeft: INDENT_BASE + INDENT_STEP * node.level }}
-                className="h-6 flex items-center text-label text-[var(--foreground-muted)]"
-              >
-                {node.label}
-              </div>
-            );
-          }
-          const status = statuses.get(node.setId) ?? 'disabled';
-          return (
-            <button
-              key={node.setId}
-              type="button"
-              style={{ paddingLeft: INDENT_BASE + INDENT_STEP * node.level }}
-              className="flex items-center gap-2 h-6 pr-2 rounded text-label text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
-              onClick={() => cycleStatus(node.setId)}
-            >
-              <span className="w-4 text-center">{STATUS_ICON[status]}</span>
-              <span className="truncate">{node.label}</span>
-              {(() => {
-                const cov = coverage?.get(node.setId);
-                if (!cov || cov.covered >= cov.total) return null;
-                return (
-                  <span className="text-caption text-[var(--foreground-muted)] ml-auto">
-                    {cov.covered}/{cov.total}
-                  </span>
-                );
-              })()}
-            </button>
-          );
-        })}
-        {tree.length === 0 && (
-          <span className="text-label text-[var(--foreground-muted)] px-1">No sets available</span>
-        )}
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-label text-[var(--foreground-muted)]">Sets</span>
+          <SectionAddButton label="Add token set" onClick={createSet.begin} />
+        </div>
+        {/* The form sits below a list that already scrolls, so its own list
+         *  scrolls rather than pushing the Save button off the dialog. */}
+        <div className="max-h-40 overflow-y-auto flex flex-col gap-0.5">
+          <TokenSetList
+            // Nothing is "the current Set" here: a row's name answers the same
+            // question its control does, so the whole row stays a target.
+            activeSetId={null}
+            onRowClick={(setId) =>
+              setStatus(setId, statusOf(setId) === 'enabled' ? 'disabled' : 'enabled')
+            }
+            create={createSet}
+            badge={(setId) => {
+              const cov = coverage?.get(setId);
+              if (!cov || cov.covered >= cov.total) return undefined;
+              return `${cov.covered}/${cov.total}`;
+            }}
+            // Membership, not status: this answer belongs to the Theme being
+            // edited and is saved with it, so nothing is written to the
+            // document's own Set statuses until Save.
+            control={(setId) => ({
+              kind: 'membership',
+              status: statusOf(setId),
+              onChange: (next) => setStatus(setId, next),
+            })}
+          />
+        </div>
       </div>
 
       {/* Actions */}

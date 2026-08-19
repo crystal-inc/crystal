@@ -3,7 +3,7 @@ import { generateId } from '@repo/shared';
 import { useTokenActions } from '@/features/editor/core/tokens';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
-interface UseCreateTokenSet {
+export interface UseCreateTokenSet {
   /** A Set is being named right now — the list shows a row for it. */
   readonly isCreating: boolean;
   /** Wire to the surface's own trigger — a section `+`, a header button. */

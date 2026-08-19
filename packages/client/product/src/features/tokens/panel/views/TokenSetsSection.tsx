@@ -1,9 +1,9 @@
 import { Section } from '@repo/ui-kit/layout/Section';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
-import { useSetOrder } from '@/features/editor/core/tokens';
+import { useSetStatuses, useTokenActions } from '@/features/editor/core/tokens';
+import { runNotifiedAction } from '@/shared/runNotifiedAction';
 import { TokenSetList } from '../../shared/components/TokenSetList';
 import { useCreateTokenSet } from '../../shared/hooks';
-import { InlineRenameInput } from '../../shared/components/InlineRenameInput';
 
 interface TokenSetsSectionProps {
   activeSetId: string | null;
@@ -15,16 +15,23 @@ interface TokenSetsSectionProps {
  *
  * Cascade order is the GLOBAL Set order — Theme selection changes statuses,
  * never this order — so the rows read top-to-bottom as priority. `/` in a Set
- * name is folder structure. The list, the row menu and the create flow are all
- * shared with the advanced manager (`TokenSetList`, `TokenSetRowMenu`,
- * `useCreateTokenSet`); this section owns only the panel's chrome.
+ * name is folder structure. The list, the rows, the row menu and the create
+ * flow are all shared with every other surface that lists Sets
+ * (`TokenSetList`, `SetRow`, `TokenSetRowMenu`, `useCreateTokenSet`); this
+ * section owns only the panel's chrome and the question its rows ask.
+ *
+ * That question is the Set's status in the DOCUMENT — a manual override that
+ * clears the active Themes. The Theme form asks a different one of the same
+ * rows, and the two must not be confused: this writes `setTokenSetStatus`, the
+ * Theme form writes the Theme's own `ThemeSetConfig`.
  */
 export function TokenSetsSection({
   activeSetId,
   onSelectSet,
 }: TokenSetsSectionProps) {
-  const setOrder = useSetOrder();
   const createSet = useCreateTokenSet(onSelectSet);
+  const setStatuses = useSetStatuses();
+  const { setTokenSetStatus } = useTokenActions();
 
   return (
     <Section
@@ -37,31 +44,25 @@ export function TokenSetsSection({
     >
       <TokenSetList
         activeSetId={activeSetId}
-        onSelectSet={onSelectSet}
+        onRowClick={onSelectSet}
         onActiveSetDeleted={(remaining) => {
           if (remaining[0]) onSelectSet(remaining[0]);
         }}
         onDuplicated={onSelectSet}
+        create={createSet}
+        control={(setId) => {
+          const status = setStatuses.get(setId);
+          if (!status) return undefined;
+          return {
+            kind: 'status',
+            status,
+            onChange: (next) =>
+              void runNotifiedAction('change Token Set status', () =>
+                setTokenSetStatus(setId, next),
+              ),
+          };
+        }}
       />
-
-      {/* The new Set is named where it will live, at the end of the list it is
-       *  joining. Enter commits, Escape and an empty name abandon it. */}
-      {createSet.isCreating && (
-        <InlineRenameInput
-          name=''
-          aria-label='New Token Set name'
-          placeholder='Enter name (use "/" to group)'
-          className='px-2'
-          onCommit={createSet.commit}
-          onCancel={createSet.cancel}
-        />
-      )}
-
-      {setOrder.length === 0 && !createSet.isCreating && (
-        <p className='px-2 py-1 text-caption text-[var(--foreground-muted)]'>
-          No Token Sets yet
-        </p>
-      )}
     </Section>
   );
 }

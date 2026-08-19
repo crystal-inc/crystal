@@ -107,7 +107,13 @@ export function ManageThemesModal({ open, onClose }: ManageThemesModalProps) {
           />
         ))}
 
-        {themeGroups.size === 0 && (
+        {/* The empty line reports a FACT about the document, and it stops being
+         *  worth reporting the moment the user is acting on it: telling someone
+         *  there are no Themes while they are filling in the form that makes
+         *  one is noise, and the form below is already the answer. The Sets
+         *  list next door hides its own empty line the same way while a Set is
+         *  being named. */}
+        {themeGroups.size === 0 && !isEditing && (
           <div className="text-label text-[var(--foreground-muted)] py-4 text-center">
             No Themes yet
           </div>

@@ -16,8 +16,7 @@ function renderRow(status: 'enabled' | 'reference-only' | 'disabled') {
       onRename={async () => true}
       onRenameDone={() => {}}
       onClick={onRowClick}
-      status={status}
-      onStatusChange={onStatusChange}
+      control={{ kind: 'status', status, onChange: onStatusChange }}
     />,
   );
   return { user, onRowClick, onStatusChange };
@@ -73,8 +72,7 @@ describe('SetRow status interactions', () => {
         onRename={async () => true}
         onRenameDone={() => {}}
         onClick={() => {}}
-        status='enabled'
-        onStatusChange={onStatusChange}
+        control={{ kind: 'status', status: 'enabled', onChange: onStatusChange }}
         menu={(nameButton) => (
           <ContextMenu>
             <ContextMenu.Trigger>{nameButton}</ContextMenu.Trigger>
@@ -109,8 +107,7 @@ describe('SetRow status interactions', () => {
         onRename={async () => true}
         onRenameDone={() => {}}
         onClick={() => {}}
-        status='enabled'
-        onStatusChange={() => {}}
+        control={{ kind: 'status', status: 'enabled', onChange: () => {} }}
         menu={(nameButton) => (
           <ContextMenu>
             <ContextMenu.Trigger>{nameButton}</ContextMenu.Trigger>
