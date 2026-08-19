@@ -19,6 +19,7 @@
       "projection": {
         "host": "figma",
         "status": "unverified",
+        "distribution": "public-community",
         "permissionProjection": [
           {
             "permission": "document.write",

@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import type { PluginManifest } from '@glaze/plugin-runtime';
-import { buildUniversalPlugin } from '@glaze/universal-plugin/tooling';
+import { buildUniversalPlugin, type FigmaDistributionProfile } from '@glaze/universal-plugin/tooling';
 
 const manifest: PluginManifest = {
   manifestVersion: 1,
@@ -12,11 +12,19 @@ const manifest: PluginManifest = {
   permissions: ['document.write', 'variables.write'],
 };
 
-await buildUniversalPlugin({
-  sourceEntry: fileURLToPath(new URL('./source/main.ts', import.meta.url)),
-  outputDirectory: fileURLToPath(new URL('./generated', import.meta.url)),
-  manifest,
-  description: 'Glaze universal plugin compatibility fixture.',
-  figmaPluginId: '__FIGMA_PLUGIN_ID__',
-  figmaPluginIdStatus: 'fixture-placeholder',
-});
+const distributions: readonly FigmaDistributionProfile[] = ['development', 'public-community'];
+
+// One source, one canonical manifest, one artifact per distribution profile.
+for (const distribution of distributions) {
+  await buildUniversalPlugin({
+    sourceEntry: fileURLToPath(new URL('./source/main.ts', import.meta.url)),
+    outputDirectory: fileURLToPath(new URL(`./generated/${distribution}`, import.meta.url)),
+    manifest,
+    description: 'Glaze universal plugin compatibility fixture.',
+    figma: {
+      pluginId: '__FIGMA_PLUGIN_ID__',
+      pluginIdStatus: 'fixture-placeholder',
+      distribution,
+    },
+  });
+}
