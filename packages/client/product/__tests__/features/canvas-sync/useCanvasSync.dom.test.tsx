@@ -169,6 +169,46 @@ describe('canvas sync on a shell that can listen', () => {
     expect(carried.textContent).toContain('PASS_THROUGH');
   });
 
+  it('says one loss once, however many frames have it, and stops when the element goes', async () => {
+    // A frame's default blend mode is refused, so on a real page this is not an
+    // exception — it is one per container. A line each would bury the pairing's
+    // own status and hide a genuinely unusual loss among the noise.
+    shell.localBridge = bridge.host;
+    const { user } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePage });
+
+    await user.click(screen.getByRole('button', { name: 'Start canvas sync' }));
+    const other = client(
+      Object.fromEntries(
+        Array.from({ length: 5 }, (_, at) => [
+          `fig-${at}`,
+          { kind: 'frame', index: at, properties: { name: `Frame ${at}` } },
+        ]),
+      ),
+    );
+    const detail = 'figma blend mode "PASS_THROUGH" has no neutral reading';
+    for (let at = 0; at < 5; at += 1) other.refuseValue(`fig-${at}`, 'blendMode', detail);
+    await other.pair();
+    await bridge.settle();
+
+    const line = await screen.findByText(/Carried without blendMode/);
+    expect(line.textContent).toContain('Frame 0, Frame 1, Frame 2 and 2 more');
+    expect(screen.getAllByText(/Carried without blendMode/)).toHaveLength(1);
+
+    // Delete one. Its refusal must go with it, all the way to the panel, or a
+    // designer is told about an element they removed. This half is Crystal's:
+    // that the shipped Figma client stops reporting it — a deletion costs no
+    // read, so nothing else would take the entry away — is pinned against the
+    // client's source in `@repo/canvas-sync`'s artifact test.
+    await other.destroy('fig-4');
+    await bridge.settle();
+
+    await waitFor(() =>
+      expect(screen.getByText(/Carried without blendMode/).textContent).toContain(
+        'Frame 0, Frame 1, Frame 2 and 1 more',
+      ),
+    );
+  });
+
   it('leaves no writer behind when start fails, however many times it is retried', async () => {
     shell.localBridge = {
       start: async () => {

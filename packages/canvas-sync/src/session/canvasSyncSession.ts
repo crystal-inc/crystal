@@ -73,7 +73,7 @@ import {
   type PageAdoption,
   type PageOperation,
   type RejectedNode,
-  type UnreadableProperty,
+  type UnreadableValue,
 } from '../protocol';
 import {
   EMPTY_BASELINE,
@@ -206,7 +206,7 @@ export interface CanvasSyncPairingStatus {
    * everything — a frame whose blend mode is figma's default `PASS_THROUGH` is
    * the case that matters, and every other frame carries its blend mode fine.
    */
-  readonly unreadableProperties: readonly UnreadableProperty[];
+  readonly unreadableValues: readonly UnreadableValue[];
   /**
    * Reverse-direction operations sent and not yet acknowledged, or waiting for a
    * connection to send them on. Empty is the resting state; anything else means
@@ -304,7 +304,7 @@ interface Pairing {
   /** What the client's OWN read could not carry, in the client's own words. */
   droppedByClient: readonly DroppedElement[];
   /** Values of CARRIED client elements its own read refused, in its own words. */
-  unreadableByClient: readonly UnreadableProperty[];
+  unreadableByClient: readonly UnreadableValue[];
   readonly cutProperties: readonly CutProperty[];
   /**
    * Nodes the client said it could not write.
@@ -937,6 +937,23 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   };
 
   /**
+   * What the client's own read lost, in the client's own words.
+   *
+   * Both halves together, on every report that carries a page, because they are
+   * one answer to one question and a site that recorded only one of them would
+   * leave the other showing whatever it said last. `unreadable` is optional on
+   * the wire — a client built before it existed reports none, which is true of
+   * it — and that normalization belongs here rather than at each caller.
+   */
+  const noteClientLosses = (
+    pairing: Pairing,
+    body: { readonly dropped: readonly DroppedElement[]; readonly unreadable?: readonly UnreadableValue[] },
+  ): void => {
+    pairing.droppedByClient = body.dropped;
+    pairing.unreadableByClient = body.unreadable ?? [];
+  };
+
+  /**
    * How many nodes this pairing actually CARRIES — one counterpart on each side.
    *
    * Not how many keys have been minted: a node that was cut still earns a key so
@@ -973,7 +990,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
             : held.reduce((latest, state) => Math.max(latest, state.syncedAt), 0),
         rejected: pairing.rejected,
         cutProperties: pairing.cutProperties,
-        unreadableProperties: pairing.unreadableByClient,
+        unreadableValues: pairing.unreadableByClient,
         pendingClientOperations: pairing.pendingClientOperations,
       };
     });
@@ -1069,8 +1086,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       if (existing.clientState === null) existing.baseline = resumeBaseline(existing, clientState);
       bindToken(existing, sessionToken);
       existing.clientState = clientState;
-      existing.droppedByClient = message.body.dropped;
-      existing.unreadableByClient = message.body.unreadable ?? [];
+      noteClientLosses(existing, message.body);
       existing.refusedByClient.clear();
       const resumed = await pairingPass(existing, clientState);
 
@@ -1166,8 +1182,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // as they are then, in one pass, instead of replaying a pause.
     const clientState = clientStateFor(pairing.mapping, message.body.nodes, message.body.observedAt);
     pairing.clientState = clientState;
-    pairing.droppedByClient = message.body.dropped;
-    pairing.unreadableByClient = message.body.unreadable ?? [];
+    noteClientLosses(pairing, message.body);
     // The client is reporting of its own accord, so whatever it refused before
     // is worth one more try.
     pairing.refusedByClient.clear();
@@ -1219,8 +1234,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
 
     const clientState = clientStateFor(pairing.mapping, message.body.nodes, message.body.observedAt);
     pairing.clientState = clientState;
-    pairing.droppedByClient = message.body.dropped;
-    pairing.unreadableByClient = message.body.unreadable ?? [];
+    noteClientLosses(pairing, message.body);
     await syncPairing(pairing, clientState);
 
     // Deliberately no reply: an acknowledgement of an acknowledgement is how a

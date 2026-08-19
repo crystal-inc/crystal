@@ -8,7 +8,7 @@ import {
   type ObservedNode,
   type PageAdoption,
   type PageWriteBody,
-  type UnreadableProperty,
+  type UnreadableValue,
 } from '../../src/protocol';
 import type { SyncPropertyBag } from '../../src/properties';
 import { createMemorySyncRecordStore } from '../../src/record';
@@ -91,7 +91,7 @@ const pair = async (
     pageKey?: string;
     greet?: boolean;
     dropped?: readonly DroppedElement[];
-    unreadable?: readonly UnreadableProperty[];
+    unreadable?: readonly UnreadableValue[];
   } = {},
 ): Promise<readonly HostMessage[]> => {
   const connectionId = options.connectionId ?? 'c1';
@@ -809,7 +809,7 @@ describe('what the CLIENT could not read is reported in the client\'s own words'
 
 describe('a value the client could not read costs that value, not its element', () => {
   /** figma's default blend mode on every frame and group — no neutral reading. */
-  const passThrough: UnreadableProperty = {
+  const passThrough: UnreadableValue = {
     nodeKey: 'fig-1',
     kind: 'FRAME',
     name: 'Frame 1',
@@ -833,7 +833,7 @@ describe('a value the client could not read costs that value, not its element', 
     expect(pairedBody(reply).mapped).toBe(2);
     expect(pairedBody(reply).rejected).toEqual([]);
     // And the loss is stated — element, property and reason together.
-    expect(sync.pairings()[0]?.unreadableProperties).toEqual([passThrough]);
+    expect(sync.pairings()[0]?.unreadableValues).toEqual([passThrough]);
   });
 
   it('says it apart from the elements it cut and apart from what the pairing never carries', async () => {
@@ -846,13 +846,13 @@ describe('a value the client could not read costs that value, not its element', 
     const pairing = sync.pairings()[0];
     expect(pairing?.rejected).toEqual([]);
     expect(pairing?.cutProperties.map((cut) => cut.property)).not.toContain('blendMode');
-    expect(pairing?.unreadableProperties).toEqual([passThrough]);
+    expect(pairing?.unreadableValues).toEqual([passThrough]);
   });
 
   it('stops saying so once the client can read the value again', async () => {
     const { sync } = session();
     await pair(sync, [observed('fig-1', { kind: 'frame' })], { unreadable: [passThrough] });
-    expect(sync.pairings()[0]?.unreadableProperties).toHaveLength(1);
+    expect(sync.pairings()[0]?.unreadableValues).toHaveLength(1);
 
     // The designer set the frame's blend mode to something with a neutral
     // reading. The next report simply does not name it.
@@ -864,7 +864,7 @@ describe('a value the client could not read costs that value, not its element', 
       unreadable: [],
     })));
 
-    expect(sync.pairings()[0]?.unreadableProperties).toEqual([]);
+    expect(sync.pairings()[0]?.unreadableValues).toEqual([]);
   });
 
   it('reads a client that says nothing about unreadable values as having none', async () => {
@@ -873,7 +873,7 @@ describe('a value the client could not read costs that value, not its element', 
     const { sync } = session();
     await pair(sync, [observed('fig-1', { kind: 'frame' })]);
 
-    expect(sync.pairings()[0]?.unreadableProperties).toEqual([]);
+    expect(sync.pairings()[0]?.unreadableValues).toEqual([]);
   });
 });
 

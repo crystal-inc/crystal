@@ -10,6 +10,7 @@ export {
   MAX_PROPERTY_DEPTH,
   MAX_PROPERTY_MEMBERS,
   MAX_TEXT_LENGTH,
+  MAX_UNREADABLE_VALUES,
   PAGE_ADOPTIONS,
   PAGE_OPERATION_KINDS,
   REJECTION_REASONS,
@@ -37,8 +38,14 @@ export {
   type SessionErrorBody,
   type SessionHelloBody,
   type SessionWelcomeBody,
-  type UnreadableProperty,
+  type UnreadableValue,
 } from './envelope';
+export {
+  describeUnreadableGroup,
+  groupUnreadableValues,
+  UNREADABLE_NAMES_SHOWN,
+  type UnreadableGroup,
+} from './losses';
 export { clientMessage, encodeFrame, hostMessage } from './encode';
 export { LOCAL_BRIDGE_HOST, LOCAL_BRIDGE_PORT, localBridgeUrl } from './transport';
 export {

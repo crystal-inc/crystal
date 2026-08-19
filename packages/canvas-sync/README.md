@@ -45,16 +45,6 @@ Cut content is reported, not dropped: the pairing reply names each element and
 the capability that refused it, and names once (not per node) the properties
 this pairing cannot carry at all.
 
-There is a **third** kind of loss, and keeping it apart from those two is what
-stops the boundary swallowing whole documents. A value a side's own read cannot
-describe — figma's `PASS_THROUGH`, which is its DEFAULT blend mode on every frame
-and group — costs that VALUE and not the element. The element crosses, the value
-is absent, and the pair is named in `unreadable`, per element. Saying it as
-either of the others would be false: the element did carry (so it is not in
-`rejected`), and the property carries on nearly every other element (so it is not
-the pairing-wide line). Reported as a cut element, it took every container in
-every real document, and everything inside them, off the page.
-
 ## A design system crosses as its components, never as its instances
 
 The two tools do not report the same things, and the difference is deliberate on

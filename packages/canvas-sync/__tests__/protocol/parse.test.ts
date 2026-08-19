@@ -11,6 +11,7 @@ import {
   MAX_PROPERTY_DEPTH,
   MAX_PROPERTY_MEMBERS,
   MAX_TEXT_LENGTH,
+  MAX_UNREADABLE_VALUES,
 } from '../../src/protocol';
 import { parseClientFrame, parseHostFrame } from '../../src/protocol/parse';
 
@@ -129,6 +130,43 @@ describe('parseClientFrame', () => {
     });
     expect(parsed.ok).toBe(true);
     if (parsed.ok && parsed.message.kind === 'page.state') expect(parsed.message.body.unreadable).toEqual([]);
+  });
+
+  it('accepts more refused values than there are nodes, because one node can refuse several', () => {
+    // Counted against the NODE bound, a page nobody would call large refuses the
+    // whole frame and the pairing fails. A frame can lose its fills, its blend
+    // mode and its strokes at once.
+    const unreadable = Array.from({ length: MAX_OBSERVED_NODES + 1 }, (_, at) => ({
+      nodeKey: `n${at}`,
+      kind: 'FRAME',
+      name: `Frame ${at}`,
+      property: 'blendMode',
+      detail: 'no neutral reading',
+    }));
+    const parsed = parseClientFrame({
+      ...envelope,
+      kind: 'page.state',
+      body: { pageKey: 'p', observedAt: 1, nodes: [node()], dropped: [], unreadable },
+    });
+
+    expect(parsed.ok).toBe(true);
+  });
+
+  it('still refuses an unreadable list past its own bound', () => {
+    const unreadable = Array.from({ length: MAX_UNREADABLE_VALUES + 1 }, (_, at) => ({
+      nodeKey: `n${at}`,
+      kind: 'FRAME',
+      name: '',
+      property: 'blendMode',
+      detail: 'no neutral reading',
+    }));
+    const parsed = parseClientFrame({
+      ...envelope,
+      kind: 'page.state',
+      body: { pageKey: 'p', observedAt: 1, nodes: [node()], dropped: [], unreadable },
+    });
+
+    expect(parsed.ok).toBe(false);
   });
 
   it.each([

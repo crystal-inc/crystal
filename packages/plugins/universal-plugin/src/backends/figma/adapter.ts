@@ -5,7 +5,7 @@ import type {
   ComponentPropertyValue,
   DroppedNode,
   PageNodeSnapshot,
-  UnreadableProperty,
+  UnreadableValue,
 } from '../../ir/read';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Stroke } from '../../stroke';
@@ -763,7 +763,7 @@ const toPageNode = async (
   }
 
   const styled = asStyled(node);
-  const unreadable: UnreadableProperty[] = [];
+  const unreadable: UnreadableValue[] = [];
   /**
    * Read one value, or record why the neutral model has no reading of it.
    *
@@ -772,7 +772,7 @@ const toPageNode = async (
    * happens to be refusing today. A converter that starts refusing tomorrow gets
    * this behaviour by being read through here, which is the only way it is read.
    */
-  const readable = <T>(property: string, read: () => T): T | undefined => {
+  const readable = <T>(property: keyof PageNodeSnapshot, read: () => T): T | undefined => {
     try {
       return read();
     } catch (cause) {

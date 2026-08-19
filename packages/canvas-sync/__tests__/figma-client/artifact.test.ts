@@ -178,10 +178,23 @@ describe('canvas-sync Figma artifact', () => {
     // And this side says it too, from its own memory rather than from a reply:
     // the element crossed, so it is not in `rejected`, and a status built only
     // from the reply would leave the loss unmentioned right where the designer
-    // is looking.
+    // is looking. Through the SHARED wording, so the two surfaces cannot come
+    // to describe one loss in two ways.
     const status = functionBody(main, 'sayStatus');
-    expect(status).toContain('entry.property');
-    expect(status).toContain('entry.detail');
+    expect(status).toContain('groupUnreadableValues(unreadable)');
+    expect(status).toContain('describeUnreadableGroup(group)');
+  });
+
+  it('drops a refusal about an element the page no longer holds', () => {
+    // A deletion costs no read — the event IS the fact — so nothing else would
+    // take the entry away, and the panel would go on naming an element the
+    // designer deleted.
+    const main = mainSource();
+
+    expect(functionBody(main, 'reportIfChanged')).toContain('onlyHeld(unreadable)');
+    // `dropped` deliberately gets no such filter: its elements are precisely the
+    // ones NOT in the mirror, and the same rule would erase the whole list.
+    expect(functionBody(main, 'reportIfChanged')).not.toContain('onlyHeld(dropped)');
   });
 
   it('says when Crystal has stopped carrying, rather than looking healthy', () => {
