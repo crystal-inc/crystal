@@ -31,7 +31,7 @@ it("imports and projects with an explicit runtime without constructing the ambie
     ]);
   const graph = createStandaloneSceneGraph();
   const text = createNode("text", {
-    transform: { x: 0, y: 0, width: 1, height: 1 },
+    transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
   });
   text.id = "explicit-text";
   graph.addNode(text);

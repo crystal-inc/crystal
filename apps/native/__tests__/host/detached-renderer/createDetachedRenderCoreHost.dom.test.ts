@@ -1,8 +1,6 @@
 import type { SceneGraph } from '@repo/engine/scene';
 import { createExportReportBuilder, vectorOutcome } from '@repo/engine/export';
 import {
-  createExportChannel,
-  type ExportTransport,
   type FrozenSceneResourceSourceV1,
   type SceneRasterizerRegisterResourcesInputV1,
   type SceneRasterizerViewportV1,
@@ -14,6 +12,7 @@ import type {
 import { describe, expect, it, vi } from 'vitest';
 import {
   createDetachedRenderCoreHostNative,
+  createDetachedRenderCoreExportChannel,
   type DetachedRenderCoreHostNativeDependencies,
 } from '../../../src/host/detached-renderer/createDetachedRenderCoreHost.native';
 import {
@@ -157,7 +156,6 @@ function setup(options: SetupOptions = {}) {
       }),
     ),
   };
-  const nativeExports: ExportTransport[] = [];
   let nextSession = 1;
   const fallback = async (command: string): Promise<unknown> => {
     switch (command) {
@@ -220,10 +218,7 @@ function setup(options: SetupOptions = {}) {
       serializers.push(serializer);
       return serializer;
     }),
-    createExportChannel: (transport, resolveId) => {
-      nativeExports.push(transport);
-      return createDetachedRenderCoreHostNativeExportChannel(transport, resolveId);
-    },
+    createExportChannel: createDetachedRenderCoreExportChannel,
     createPngComposer: () => {
       if (options.composerError) throw options.composerError;
       if (options.composerUndefined)
@@ -239,13 +234,8 @@ function setup(options: SetupOptions = {}) {
     decoders,
     serializers,
     composer,
-    nativeExports,
   };
 }
-
-// Keep the production channel construction in the behavioral path while still
-// capturing the session's private transport for the PDF-refusal assertion.
-const createDetachedRenderCoreHostNativeExportChannel = createExportChannel;
 
 async function readySession(fakes = setup()) {
   const session = await fakes.factory.createSession(
@@ -798,7 +788,7 @@ describe('createDetachedRenderCoreHostNative', () => {
     ).rejects.toThrow(/Full|capture|terminal/);
   });
 
-  it('uses the async PNG IPC, keeps PDF null off IPC, and destroys an aborted export', async () => {
+  it('uses the async PNG IPC, keeps unsupported PDF off IPC, and destroys an aborted export', async () => {
     const exported = await fullSession();
     const png = await exported.session.capture.exportChannel.exportNode(
       'first',
@@ -826,14 +816,13 @@ describe('createDetachedRenderCoreHostNative', () => {
     const exportCount = exported.calls.filter(
       ([command]) => command === DETACHED_RENDERER_COMMANDS.exportNode,
     ).length;
-    // PDF is refused by the transport itself and never reaches IPC.
     await expect(
-      exported.nativeExports[0]!.submit({
-        kind: 'pdf',
-        nodeId: 11,
+      exported.session.capture.exportChannel.exportNode('first', {
+        scale: 1,
+        format: 'pdf',
         contentsOnly: true,
-      }).result,
-    ).resolves.toMatchObject({ kind: 'failed' });
+      }),
+    ).rejects.toThrow(/PNG only/);
     expect(
       exported.calls.filter(
         ([command]) => command === DETACHED_RENDERER_COMMANDS.exportNode,

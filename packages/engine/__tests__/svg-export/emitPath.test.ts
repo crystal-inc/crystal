@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { subPathsToPathD, roundedRectPathD } from '../../src/svg-export/emitPath';
+import { contourCornerRadii } from '../../src/geometry/cornerKernel';
 import { rectToSubPath, ellipseToSubPath } from '../../src/paths/conversion';
 import type { SubPath } from '../../src/nodes/types';
 
@@ -44,14 +45,43 @@ describe('roundedRectPathD', () => {
     expect(d).toMatch(/Z$/);
   });
 
-  it('clamps a radius to half the smaller dimension', () => {
+  it('reduces four equally greedy corners to their even share of the short edge', () => {
     const d = roundedRectPathD(20, 10, {
       topLeft: 100,
       topRight: 100,
       bottomRight: 100,
       bottomLeft: 100,
     });
-    // half of min(20,10) === 5
+    // All four ask the same, so every edge halves: 5 on the 10-tall edges,
+    // which is the smaller of each corner's two shares. (The answer coincides
+    // with the retired "half the smaller dimension" clamp because the demands
+    // are equal — it is the sharing rule that produces it, see below.)
     expect(d).toContain('A 5 5');
+  });
+
+  it('lets a corner whose neighbour asks nothing take the whole edge', () => {
+    // CRY-127's reproduction, exported: 100 × 300 with a radius of 100 on the
+    // top-left corner only. The exported fill has to be the shape the canvas
+    // fill draws — and the border drawn around it — rather than a third
+    // reading that cuts every corner to half the SHORTER side, 50.
+    const d = roundedRectPathD(100, 300, {
+      topLeft: 100,
+      topRight: 0,
+      bottomRight: 0,
+      bottomLeft: 0,
+    });
+
+    const [effective] = contourCornerRadii(
+      [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 300 },
+        { x: 0, y: 300 },
+      ],
+      [100, 0, 0, 0],
+    );
+    expect(effective).toBe(100);
+    expect(d).toContain('A 100 100');
+    expect(d).not.toContain('A 50 50');
   });
 });

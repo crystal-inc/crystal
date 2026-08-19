@@ -29,7 +29,7 @@ const RENDERER = Object.freeze({
 function materialization() {
   const graph = createStandaloneSceneGraph();
   const root = createNode('frame', {
-    transform: { x: 0, y: 0, width: 960, height: 640 },
+    transform: { x: 0, y: 0, width: 960, height: 640, rotation: 0 },
   });
   root.id = FRONTIER_RENDER_CAPABILITY_ROOT_ID;
   graph.addNode(root);

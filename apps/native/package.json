@@ -30,6 +30,7 @@
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/product": "workspace:*",
+    "@repo/render-core": "workspace:*",
     "@repo/renderer": "workspace:*",
     "@repo/shared": "workspace:*",
     "@tauri-apps/api": "^2.11.1",

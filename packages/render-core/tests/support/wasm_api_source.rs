@@ -189,10 +189,6 @@ fn is_identifier(token: &str) -> bool {
 fn normalize_rust_type(tokens: &[String]) -> String {
     let compact = tokens.join("");
     match compact.as_str() {
-        // A type missing from this list does not fail one export — it panics the parser
-        // before any parity is checked, so the whole guard goes quiet while still
-        // reporting as a test. `*consti32` (`node_export_geometry`) did exactly that.
-        // Add a type here in the same change that introduces it to the export surface.
         "u8" | "u32" | "i32" | "usize" | "f32" | "f64" | "*constu8" | "*consti32" => {
             "number".to_string()
         }

@@ -1,11 +1,11 @@
 use super::consts::{
     COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD, COMPONENT_SET_OUTLINE_DASH_WORLD,
     COMPONENT_SET_OUTLINE_GAP_WORLD, COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX,
-    MEASURE_MAGENTA, SNAP_RED,
+    HOVER_STROKE_PX, MEASURE_MAGENTA, SNAP_RED,
 };
 use super::handles::corner_handle_world_position;
 use super::*;
-use crate::scene::chrome_state::{ChromeBox, ChromeCornerHandles};
+use crate::scene::chrome_state::{ChromeBox, ChromeContourVertex, ChromeCornerHandles};
 
 fn vp(scale: f32, dpr: f32) -> Viewport {
     Viewport {
@@ -71,7 +71,8 @@ fn handle_size_is_zoom_invariant() {
 /// CHROME FIDELITY: lock the canonical screen-space chrome constants.
 ///
 /// - handle side = `SELECTION_HANDLE_SIZE` (8 CSS px) → 8 × dpr device px,
-/// - selection / hover / handle-border stroke = 1 CSS px (`HAIRLINE_PX`),
+/// - selection / handle-border stroke = 1 CSS px (`HAIRLINE_PX`),
+/// - hover stroke = 1.5 CSS px (`HOVER_STROKE_PX`),
 /// - snap-guide color = `SNAP_GUIDE_COLOR` (`0xff3366`),
 /// - drop-target stroke = 2 CSS px solid (`width: 2`, no dash).
 #[test]
@@ -82,8 +83,13 @@ fn chrome_constants_match_canonical_targets() {
         "handle side must match SELECTION_HANDLE_SIZE"
     );
 
-    // Selection, hover, and handle-border hairline = 1 CSS px.
+    // Selection and handle-border hairline = 1 CSS px; hover is intentionally
+    // wider so it remains easy to see without changing selected chrome.
     assert_eq!(HAIRLINE_PX, 1.0, "hairline must be a 1px CSS stroke");
+    assert_eq!(
+        HOVER_STROKE_PX, 1.5,
+        "hover must be a 1.5px CSS stroke"
+    );
 
     // The handle's drawn device side at dpr 2 is 8 × 2 = 16 device px.
     let dpr = 2.0;
@@ -250,14 +256,7 @@ fn component_accent_hover_uses_the_transported_color_instead_of_the_ordinary_sel
     surface.canvas().clear(Color::WHITE);
 
     let hover = |x: f32, hover_uses_component_accent: bool| ChromeState {
-        hover: Some(ChromeBox {
-            x,
-            y: 5.0,
-            w: 24.0,
-            h: 24.0,
-            rotation: 0.0,
-            skew: 0.0,
-        }),
+        hover: crate::testing::hover_box_contour(x, 5.0, 24.0, 24.0, 0.0),
         hover_uses_component_accent,
         selection_color: 0xFF0000FF,
         component_selection_color: 0x00FF00FF,
@@ -309,6 +308,75 @@ fn component_accent_hover_uses_the_transported_color_instead_of_the_ordinary_sel
     assert!(
         component[1] > component[0],
         "component hover is not green: {component:?}"
+    );
+}
+
+#[test]
+fn hover_outline_is_one_and_a_half_css_pixels_wide_without_thickening_selection() {
+    use crate::scene::chrome_state::ChromeSelection;
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((80, 48)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    let box_at = |x| ChromeBox {
+        x,
+        y: 16.0,
+        w: 24.0,
+        h: 16.0,
+        rotation: 0.0,
+        skew: 0.0,
+    };
+    let chrome = ChromeState {
+        hover: crate::testing::hover_box_contour(8.0, 16.0, 24.0, 16.0, 0.0),
+        selection: vec![ChromeSelection {
+            bbox: box_at(48.0),
+            uses_component_accent: false,
+            is_primary: true,
+            show_handles: false,
+            is_drop_target: false,
+            handle_mask: 0,
+        }],
+        selection_color: 0xFF0000FF,
+        ..ChromeState::default()
+    };
+
+    paint_chrome(
+        surface.canvas(),
+        &chrome,
+        &vp(1.0, 1.0),
+        &FontStore::default(),
+        false,
+    );
+
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let read = |x: i32| -> [u8; 4] {
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut pixel,
+            4,
+            (x, 15),
+            skia_safe::image::CachingHint::Allow,
+        ));
+        pixel
+    };
+
+    let hover_inner_edge = read(20);
+    let selection_inner_edge = read(60);
+    assert!(
+        hover_inner_edge[1] < 96,
+        "hover must cover more of the inner pixel than a 1px stroke: {hover_inner_edge:?}",
+    );
+    assert!(
+        selection_inner_edge[1] > 96,
+        "selection must remain a 1px hairline: {selection_inner_edge:?}",
     );
 }
 
@@ -1001,4 +1069,221 @@ fn corner_handle_position_uses_the_box_shear() {
 
     assert!((x - -5.0).abs() < 0.0001, "x = {x}");
     assert!((y - 14.019_238).abs() < 0.0001, "y = {y}");
+}
+
+// ── HOVER CONTOUR ───────────────────────────────────────────────────────
+// The hover outline traces the hovered element's own shape. These pin the
+// draw, not the decode: what the wire's vertices, handles and ring boundaries
+// actually put on the canvas.
+
+/// Is anything painted within half a pixel of `(x, y)`? The outline is 1.5 px
+/// wide and anti-aliased, so a probe reads "not white" rather than an exact
+/// colour.
+fn painted_at(image: &skia_safe::Image, x: i32, y: i32) -> bool {
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let mut pixel = [0u8; 4];
+    assert!(image.read_pixels(
+        &info,
+        &mut pixel,
+        4,
+        (x, y),
+        skia_safe::image::CachingHint::Allow,
+    ));
+    pixel[3] > 0 && (pixel[0] < 250 || pixel[1] < 250 || pixel[2] < 250)
+}
+
+fn straight_vertex(ax: f32, ay: f32, starts_sub_path: bool) -> ChromeContourVertex {
+    ChromeContourVertex {
+        ax,
+        ay,
+        starts_sub_path,
+        ..ChromeContourVertex::default()
+    }
+}
+
+fn paint_hover(hover: Vec<ChromeContourVertex>, size: (i32, i32)) -> skia_safe::Image {
+    use skia_safe::surfaces;
+    let mut surface = surfaces::raster_n32_premul(size).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+    paint_chrome(
+        surface.canvas(),
+        &ChromeState {
+            hover,
+            selection_color: 0xFF0000FF,
+            ..ChromeState::default()
+        },
+        &vp(1.0, 1.0),
+        &FontStore::default(),
+        false,
+    );
+    surface.image_snapshot()
+}
+
+/// A triangle is outlined ON ITS OWN EDGES. The corner of the box it occupies —
+/// the place the old rectangular outline ran through, and the place a click
+/// already falls through — is left clear.
+#[test]
+fn hover_outline_traces_the_contour_rather_than_the_box_around_it() {
+    let image = paint_hover(
+        vec![
+            straight_vertex(10.0, 10.0, true),
+            straight_vertex(90.0, 90.0, false),
+            straight_vertex(10.0, 90.0, false),
+        ],
+        (100, 100),
+    );
+
+    // The hypotenuse, halfway along it.
+    assert!(painted_at(&image, 50, 50), "the diagonal edge is drawn");
+    // The two edges the triangle does have.
+    assert!(painted_at(&image, 10, 50), "the left edge is drawn");
+    assert!(painted_at(&image, 50, 90), "the bottom edge is drawn");
+    // The empty corner of its bounding box, which the box outline used to run
+    // through on two sides.
+    assert!(!painted_at(&image, 89, 11), "the empty corner stays clear");
+    assert!(!painted_at(&image, 60, 20), "and so does the space above");
+}
+
+/// The handles ride the wire and are drawn as CURVES. The same two anchors with
+/// their handles dropped leave the bulge blank, so it is the handles producing
+/// the shape and not the anchors.
+#[test]
+fn hover_outline_bends_where_its_handles_say_it_does() {
+    let curved = vec![
+        ChromeContourVertex {
+            ax: 20.0,
+            ay: 50.0,
+            out_x: 20.0,
+            out_y: 0.0,
+            has_out: true,
+            starts_sub_path: true,
+            ..ChromeContourVertex::default()
+        },
+        ChromeContourVertex {
+            ax: 80.0,
+            ay: 50.0,
+            in_x: 80.0,
+            in_y: 0.0,
+            has_in: true,
+            ..ChromeContourVertex::default()
+        },
+    ];
+    let straight = vec![
+        straight_vertex(20.0, 50.0, true),
+        straight_vertex(80.0, 50.0, false),
+    ];
+
+    let bent = paint_hover(curved, (100, 100));
+    let flat = paint_hover(straight, (100, 100));
+
+    // The bulge: a cubic from (20,50) to (80,50) with both controls pulled to
+    // y = 0 reaches y ≈ 12.5 at its midpoint.
+    assert!(painted_at(&bent, 50, 13), "the curve bows up to its handles");
+    assert!(
+        !painted_at(&flat, 50, 13),
+        "the same anchors without handles stay on the chord"
+    );
+    // Both still connect their anchors.
+    assert!(painted_at(&flat, 50, 50), "the chord itself is drawn");
+}
+
+/// Two rings are two outlines. Nothing is drawn on the line that would join
+/// them, which is what the ring boundary on the wire is for.
+#[test]
+fn a_second_ring_is_its_own_outline_rather_than_a_continuation() {
+    let image = paint_hover(
+        vec![
+            straight_vertex(10.0, 10.0, true),
+            straight_vertex(40.0, 10.0, false),
+            straight_vertex(40.0, 40.0, false),
+            straight_vertex(10.0, 40.0, false),
+            straight_vertex(60.0, 60.0, true),
+            straight_vertex(90.0, 60.0, false),
+            straight_vertex(90.0, 90.0, false),
+            straight_vertex(60.0, 90.0, false),
+        ],
+        (100, 100),
+    );
+
+    assert!(painted_at(&image, 25, 10), "the first ring is drawn");
+    assert!(painted_at(&image, 75, 60), "the second ring is drawn");
+    // The join a flat vertex list would have drawn runs from (10,40) to
+    // (60,60); its midpoint is (35,50).
+    assert!(
+        !painted_at(&image, 35, 50),
+        "the two rings are not joined by a segment"
+    );
+}
+
+/// The segment from the last anchor back to the FIRST is drawn like any other,
+/// handles and all. It is the boundary of the region a click takes — the hit
+/// test closes an open subpath implicitly — so a ring whose closing edge is a
+/// curve must be outlined as that curve and not as the chord across it.
+#[test]
+fn hover_outline_draws_its_closing_segment_with_the_handles_it_carries() {
+    let anchors = |curved: bool| {
+        vec![
+            ChromeContourVertex {
+                ax: 20.0,
+                ay: 50.0,
+                in_x: 20.0,
+                in_y: 95.0,
+                has_in: curved,
+                starts_sub_path: true,
+                ..ChromeContourVertex::default()
+            },
+            ChromeContourVertex {
+                ax: 80.0,
+                ay: 50.0,
+                out_x: 80.0,
+                out_y: 95.0,
+                has_out: curved,
+                ..ChromeContourVertex::default()
+            },
+        ]
+    };
+
+    // The wrap segment runs (80,50) -> (20,50) with both controls at y = 95, so
+    // it bows down to y ~ 84 under the two anchors.
+    let bowed = paint_hover(anchors(true), (100, 100));
+    assert!(
+        painted_at(&bowed, 50, 83),
+        "the closing segment follows its handles"
+    );
+
+    let chord = paint_hover(anchors(false), (100, 100));
+    assert!(
+        !painted_at(&chord, 50, 83),
+        "and the same anchors without them stay on the chord"
+    );
+    assert!(
+        painted_at(&chord, 50, 50),
+        "the closing chord is still drawn"
+    );
+}
+
+/// The ring is CLOSED, so its seam gets a join like every other corner rather
+/// than two butt caps leaving the background showing through the outside of it.
+#[test]
+fn hover_outline_joins_the_ring_at_its_seam_rather_than_capping_it() {
+    let image = paint_hover(
+        vec![
+            straight_vertex(20.0, 20.0, true),
+            straight_vertex(80.0, 20.0, false),
+            straight_vertex(80.0, 80.0, false),
+            straight_vertex(20.0, 80.0, false),
+        ],
+        (100, 100),
+    );
+
+    // The outside of the seam corner (the first anchor) — filled by the join,
+    // and left as background by a pair of caps.
+    assert!(painted_at(&image, 19, 19), "the seam corner is joined");
+    // A control: an ordinary corner, which was never in doubt.
+    assert!(painted_at(&image, 80, 19), "and so is an ordinary corner");
 }

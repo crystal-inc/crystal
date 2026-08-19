@@ -10,6 +10,32 @@
 <tr>
 <td>
 
+`glaze-e2e-runtime:allow-begin-held`
+
+</td>
+<td>
+
+Enables the begin_held command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`glaze-e2e-runtime:deny-begin-held`
+
+</td>
+<td>
+
+Denies the begin_held command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `glaze-e2e-runtime:allow-capabilities`
 
 </td>

@@ -1,4 +1,4 @@
-import { createNode } from "@repo/engine/nodes";
+import { createTestNode as createNode } from "@repo/engine/testing";
 import { createStandaloneSceneGraph } from "@repo/engine/testing";
 import fc from "fast-check";
 import { expect, it } from "vitest";

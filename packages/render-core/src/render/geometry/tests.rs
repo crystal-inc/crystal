@@ -102,54 +102,92 @@ fn rrect_honors_per_corner_radii() {
     assert_eq!(rrect.radii(skia_safe::rrect::Corner::LowerLeft).x, 40.0);
 }
 
-// ── (b) per-edge radius clamp ──────────────────────────────────
+// ── (b) the corner budget ──────────────────────────────────────
 
 #[test]
-fn radii_clamp_limits_each_corner_to_half_of_each_adjacent_edge() {
-    // Tall rect: the 100-wide TOP edge clamps both its corners to 50 even
-    // though the 300-tall side edges would allow 150 (matrix §1 case —
-    // 60/60 on a 100-long edge → effective 50/50).
+fn radii_budget_reduces_two_greedy_neighbours_to_their_shares_of_the_edge() {
+    // Tall rect: the 100-wide TOP edge binds both its corners even though the
+    // 300-tall side edges would allow 150. Equal demands split it evenly, so
+    // 50/50 — the two arcs meet exactly and neither runs past the edge.
     assert_eq!(
-        clamp_radii(100.0, 300.0, [60.0, 60.0, 60.0, 60.0]),
+        budgeted_corner_radii(100.0, 300.0, [60.0, 60.0, 60.0, 60.0]),
         [50.0; 4]
+    );
+    // Unequal demands split it in PROPORTION rather than each being cut to
+    // half: 30 and 90 over a 100-long edge become 25 and 75.
+    assert_eq!(
+        budgeted_corner_radii(100.0, 200.0, [30.0, 90.0, 90.0, 30.0]),
+        [25.0, 75.0, 75.0, 25.0]
     );
     // Radii that fit pass through untouched.
     assert_eq!(
-        clamp_radii(200.0, 100.0, [10.0, 20.0, 30.0, 40.0]),
+        budgeted_corner_radii(200.0, 100.0, [10.0, 20.0, 30.0, 40.0]),
         [10.0, 20.0, 30.0, 40.0]
     );
     // Negative radii floor to 0.
-    assert_eq!(clamp_radii(100.0, 100.0, [-5.0, 0.0, 10.0, 0.0])[0], 0.0);
+    assert_eq!(budgeted_corner_radii(100.0, 100.0, [-5.0, 0.0, 10.0, 0.0])[0], 0.0);
 }
 
 #[test]
-fn radii_clamp_is_per_corner_not_css_proportional() {
-    // The CSS rule scales radii by a SHARED factor only when a pair
-    // overflows its edge. [100, 0, 0, 0] on 100×300 does NOT overflow any
-    // edge under CSS (100 + 0 ≤ 100 and 100 + 0 ≤ 300) so CSS keeps 100;
-    // the per-edge clamp limits the single corner to min(100, w/2, h/2) = 50.
+fn corner_radii_are_radii_at_any_interior_angle_not_only_at_a_right_one() {
+    // The box path only ever asks about right angles, where a corner's setback
+    // along an edge IS its radius and the distinction is invisible. Its twin in
+    // `@repo/engine` is asserted off a right angle, so this asserts the same
+    // thing on the same shape: an equilateral triangle whose corners each reach
+    // 20 along their edges has a corner RADIUS of 20 * tan(30 deg) = 11.547,
+    // not 20. Nothing pins this through the corpus, because the corpus is
+    // rectangles.
+    let side = 40.0f64;
+    let triangle = [
+        (0.0, 0.0),
+        (side, 0.0),
+        (side / 2.0, side * 3.0f64.sqrt() / 2.0),
+    ];
+    let radii = super::corner_kernel::contour_corner_radii(&triangle, &[1e6; 3]);
+    let expected = (side / 2.0) * (std::f64::consts::PI / 6.0).tan();
+    for radius in radii {
+        assert!(
+            (radius - expected).abs() < 1e-9,
+            "got {radius}, want {expected}"
+        );
+    }
+}
+
+#[test]
+fn radii_budget_lets_a_lone_radius_take_an_edge_its_neighbour_does_not_want() {
+    // [100, 0, 0, 0] on 100×300 overflows no edge — the top edge fits
+    // 100 + 0 and the left edge fits 100 + 0 — so the corner may have what it
+    // asked for. This is the model's rule (the corner kernel's budget) and it
+    // is what the properties panel's radius field now means; the renderer's
+    // older independent clamp cut this corner to min(100, w/2, h/2) = 50.
     assert_eq!(
-        clamp_radii(100.0, 300.0, [100.0, 0.0, 0.0, 0.0]),
-        [50.0, 0.0, 0.0, 0.0]
+        budgeted_corner_radii(100.0, 300.0, [100.0, 0.0, 0.0, 0.0]),
+        [100.0, 0.0, 0.0, 0.0]
     );
 }
 
 #[test]
-fn clamped_radii_paint_without_overlap() {
+fn budgeted_radii_paint_without_overlap() {
     // 100×300 with r=60 on both top corners → effective 50/50: the two
     // arcs meet exactly at the top-edge midpoint (50, 0), so (50, 1) is
     // INSIDE. With v1's unclamped/overlapping radii the arcs would
     // self-intersect past the midpoint.
     let path = rounded_rect_path(100.0, 300.0, [60.0, 60.0, 0.0, 0.0], 0.0);
     assert!(path.contains((50.0, 1.0)));
-    // Deep inside the clamped TL arc's cut → outside the silhouette.
+    // Deep inside the budgeted TL arc's cut → outside the silhouette.
     assert!(!path.contains((2.0, 2.0)));
 
-    // CSS-discriminator pixel: with the per-edge clamp (tl = 50) the left
-    // edge below y = 50 is straight, so (1, 60) is inside. CSS would keep
-    // tl = 100, whose arc at y = 60 only starts at x ≈ 8.35 → outside.
+    // The discriminating pixel for the budget rule. tl = 100 sweeps a quarter
+    // circle centred on (100, 100), so at y = 60 the boundary is at
+    // x = 100 − √(100² − 40²) ≈ 8.35 and (1, 60) is OUTSIDE. The older clamp
+    // kept tl = 50, leaving the left edge straight below y = 50 — that pixel
+    // was inside then and is not now, which is the visible half of this change.
     let path = rounded_rect_path(100.0, 300.0, [100.0, 0.0, 0.0, 0.0], 0.0);
-    assert!(path.contains((1.0, 60.0)));
+    assert!(!path.contains((1.0, 60.0)));
+    assert!(path.contains((20.0, 60.0)));
+    // …and the corner still stops exactly where the edge does: below the arc
+    // the left edge is straight all the way down.
+    assert!(path.contains((1.0, 120.0)));
 }
 
 // ── (c) squircle (corner smoothing) ──────────────────────────────────
@@ -162,21 +200,24 @@ fn smoothing_zero_is_identical_to_plain_rrect() {
 
 #[test]
 fn squircle_passes_through_hand_computed_control_points() {
-    // w = h = 100, r = 20, cs = 0.6, budget = 50 (uniform radii). From the
-    // TS math (helpers.ts computeCornerParams / drawSmoothedCorner):
+    // These numbers are UNCHANGED from the right-angle-only construction the
+    // shared corner kernel replaced, and that is what this test is for: at a
+    // right angle with radii that fit, the kernel reproduces it exactly rather
+    // than approximately. Derived by hand from the corner's own geometry —
+    // w = h = 100, r = 20, cs = 0.6, budget = 50 (uniform radii):
     //   maxSmoothing = 50/20 − 1 = 1.5 → cs = 0.6
     //   p = (1 + 0.6)·20 = 32      arcMeasure = 90·0.4 = 36°, tilt = 27°
     //   arcSectionLength = sin(18°)·20·√2 = 8.74032
     //   c = 20·tan(13.5°)·cos(27°) = 4.27823     d = c·tan(27°) = 2.17987
     //   b = (32 − 8.74032 − 4.27823 − 2.17987)/3 = 5.60053   a = 11.20105
-    // First (top-right) corner, traversed from moveTo (tl.p, 0) = (32, 0):
+    // The top-right corner, entered along the top edge from (32, 0):
     //   lineTo (68, 0)
     //   cubic cp1 (79.20105, 0) cp2 (84.80158, 0) end (89.07981, 2.17987)
     //   arc cubic cp1 (92.84305, 4.09734) cp2 (95.90266, 7.15695)
     //             end (97.82013, 10.92019)
     let path = rounded_rect_path(100.0, 100.0, [20.0; 4], 0.6);
     let tol = 2e-2;
-    assert_has_point(&path, 32.0, 0.0, tol); // moveTo
+    assert_has_point(&path, 32.0, 0.0, tol); // the top-left corner's outset
     assert_has_point(&path, 68.0, 0.0, tol); // transition start
     assert_has_point(&path, 79.20105, 0.0, tol); // bezier 1 cp1
     assert_has_point(&path, 84.80158, 0.0, tol); // bezier 1 cp2
@@ -242,11 +283,11 @@ fn assert_rasters_agree_within_boundary_band(a: &[u8], b: &[u8], w: usize, h: us
 fn squircle_matches_reference_crate_raster() {
     // Cross-verification against the `figma_squircle` crate (the Rust
     // port of the squircle JS reference). Uniform radii only — the
-    // crate's uniform budget (min(w,h)/2) matches our per-edge budget for
+    // crate's uniform budget (min(w,h)/2) matches the kernel's budget for
     // equal corners, so the shapes must agree to sub-pixel tolerance.
     // Non-uniform radii use a different budget-distribution heuristic in
-    // the crate, so the TS port (pinned by the control-point test above)
-    // is the contract there.
+    // the crate, so the model's kernel (pinned by the control-point test
+    // above and by `tests/box_geometry_parity.rs`) is the contract there.
     for (size, r, cs) in [(100.0f32, 20.0f32, 0.6f32), (100.0, 40.0, 1.0)] {
         let ours = rounded_rect_path(size, size, [r; 4], cs);
         let svg = figma_squircle::get_svg_path(
@@ -632,12 +673,18 @@ fn every_radial_input_independently_changes_the_pure_silhouette() {
     // Each source of radial geometry must be visible in the pure path result.
     // A cache key that splits without a silhouette change is accidental churn;
     // a silhouette change without a key split would be stale-cache corruption.
+    //
+    // The radius is deliberately well under this star's corner budget. Smoothing
+    // is spent out of whatever budget the arc itself leaves over, so a corner
+    // already clamped to its share of the adjacent edges absorbs the smoothing
+    // entirely — at radius 8 these spikes are saturated and the slider stops
+    // moving the silhouette, which is the clamp working, not the key failing.
     let base = Shape {
         id: 1,
         kind: Kind::Star,
         w: 200.0,
         h: 120.0,
-        corner_radius: [8.0; 4],
+        corner_radius: [4.0; 4],
         corner_smoothing: 0.6,
         radial: Some(RadialShapeData {
             point_count: 8,
@@ -906,7 +953,7 @@ fn radial_cutover_matches_committed_path_lod_corpus_within_m11_tolerance() {
             );
             if threshold == super::radial_benchmark::LOW_ZOOM_THRESHOLD {
                 match reference.name.as_str() {
-                    "lod-rounded-49-points-98-anchors" | "lod-rounded-50-points-100-anchors" => {
+                    "lod-rounded-24-points-96-anchors" | "lod-rounded-25-points-100-anchors" => {
                         assert_eq!(
                             old.count_points(),
                             full_old.count_points(),
@@ -914,7 +961,7 @@ fn radial_cutover_matches_committed_path_lod_corpus_within_m11_tolerance() {
                             reference.name
                         )
                     }
-                    "lod-rounded-51-points-102-anchors" => assert!(
+                    "lod-rounded-26-points-104-anchors" => assert!(
                         old.count_points() < full_old.count_points(),
                         "{} must cross the LOD gate and simplify",
                         reference.name

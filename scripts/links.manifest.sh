@@ -10,6 +10,9 @@
 LINKS=(
   # glaze's pnpm workspace sees @repo/ai through this link
   "packages/ai|../.private/glaze-ai/packages/ai"
+  # …and @repo/ai-mcp, which serves the render agent's tools over MCP to an
+  # external coding-agent CLI (the ACP path)
+  "packages/ai-mcp|../.private/glaze-ai/packages/ai-mcp"
   # pnpm creates package-local dependency links relative to the logical
   # packages/ai workspace path. Mirror the root node_modules into the physical
   # submodule path so those links resolve after traversing the workspace symlink.

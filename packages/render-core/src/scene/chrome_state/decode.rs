@@ -18,9 +18,13 @@ use crate::delta::generated_layout_v2::{
     CHROME_HEADER_OFFSET_PATHVERTEXCOUNT, CHROME_HEADER_OFFSET_PENGUIDECOUNT,
     CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT, CHROME_HEADER_OFFSET_SELECTIONCOLOR,
     CHROME_HEADER_OFFSET_SELECTIONCOUNT, CHROME_HEADER_OFFSET_SNAPLINECOUNT,
-    CHROME_HEADER_OFFSET_THEME, CHROME_HEADER_SIZE, CHROME_HOVER_OFFSET_H,
-    CHROME_HOVER_OFFSET_ROTATION, CHROME_HOVER_OFFSET_SKEW, CHROME_HOVER_OFFSET_W,
-    CHROME_HOVER_OFFSET_X, CHROME_HOVER_OFFSET_Y, CHROME_HOVER_RECT_SIZE,
+    CHROME_HEADER_OFFSET_HOVERVERTEXCOUNT, CHROME_HEADER_OFFSET_THEME, CHROME_HEADER_SIZE,
+    CHROME_HOVER_VERTEX_FLAG_HAS_IN, CHROME_HOVER_VERTEX_FLAG_HAS_OUT,
+    CHROME_HOVER_VERTEX_FLAG_STARTS_SUB_PATH, CHROME_HOVER_VERTEX_OFFSET_AX,
+    CHROME_HOVER_VERTEX_OFFSET_AY, CHROME_HOVER_VERTEX_OFFSET_FLAGS,
+    CHROME_HOVER_VERTEX_OFFSET_INX, CHROME_HOVER_VERTEX_OFFSET_INY,
+    CHROME_HOVER_VERTEX_OFFSET_OUTX, CHROME_HOVER_VERTEX_OFFSET_OUTY,
+    CHROME_HOVER_VERTEX_RECORD_SIZE,
     CHROME_LABEL_FLAG_HOVERED, CHROME_LABEL_FLAG_SELECTED, CHROME_LABEL_FLAG_SIZE_BADGE,
     CHROME_LABEL_OFFSET_COLOR, CHROME_LABEL_OFFSET_FLAGS, CHROME_LABEL_OFFSET_FONTSIZEPX,
     CHROME_LABEL_OFFSET_H, CHROME_LABEL_OFFSET_ROTATION, CHROME_LABEL_OFFSET_TEXTBYTELEN,
@@ -99,6 +103,23 @@ fn read_box(
     }
 }
 
+/// Every coordinate a contour vertex carries is finite — the guard that keeps a
+/// corrupted buffer out of the path builder. Handle endpoints are checked even
+/// when their flag is clear, because a cleared flag is not a promise about the
+/// bytes beside it.
+///
+/// This is the THIRD of three finite checks the outline passes, and it is not a
+/// third copy of the other two: `@repo/engine`'s `nodeHitContour` guards the
+/// contour's own local box before anything is placed, and the renderer's
+/// `hoverContour.ts` guards the vertices once an affine has placed them. Both
+/// run in the producer, which this side does not get to trust — a decoder
+/// checks the bytes it is handed, whatever was true where they were written.
+fn hover_vertex_is_finite(v: &ChromeContourVertex) -> bool {
+    [v.ax, v.ay, v.in_x, v.in_y, v.out_x, v.out_y]
+        .iter()
+        .all(|value| value.is_finite())
+}
+
 /// Unaligned LE reads at a fixed offset within an already-bounds-checked slice.
 fn f32_at(buf: &[u8], off: usize) -> f32 {
     f32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
@@ -134,6 +155,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     let layout_grid_count = u16_at(buf, CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT) as usize;
     let component_set_outline_count =
         u16_at(buf, CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT) as usize;
+    let hover_vertex_count = u16_at(buf, CHROME_HEADER_OFFSET_HOVERVERTEXCOUNT) as usize;
     let flags = u16_at(buf, CHROME_HEADER_OFFSET_FLAGS);
     let theme = buf[CHROME_HEADER_OFFSET_THEME];
     let selection_color = u32_at(buf, CHROME_HEADER_OFFSET_SELECTIONCOLOR);
@@ -211,19 +233,34 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         });
     }
 
-    // -- hover rect (gated on flag) ----------------------------------------
-    if has_hover {
-        let rec = c.take(CHROME_HOVER_RECT_SIZE)?;
-        state.hover = Some(read_box(
-            rec,
-            0,
-            CHROME_HOVER_OFFSET_X,
-            CHROME_HOVER_OFFSET_Y,
-            CHROME_HOVER_OFFSET_W,
-            CHROME_HOVER_OFFSET_H,
-            CHROME_HOVER_OFFSET_ROTATION,
-            Some(CHROME_HOVER_OFFSET_SKEW),
-        ));
+    // -- hover contour vertices (length in the header, gated on the flag) --
+    // The vertex group is ALWAYS walked, because its length is what says where
+    // the next record group begins; the flag only decides whether the outline is
+    // kept. A buffer carrying vertices without the flag therefore draws nothing
+    // rather than drawing an outline nobody asked for, and still leaves the
+    // cursor in the right place.
+    let mut hover: Vec<ChromeContourVertex> = Vec::with_capacity(hover_vertex_count);
+    for _ in 0..hover_vertex_count {
+        let rec = c.take(CHROME_HOVER_VERTEX_RECORD_SIZE)?;
+        let rec_flags = rec[CHROME_HOVER_VERTEX_OFFSET_FLAGS];
+        hover.push(ChromeContourVertex {
+            ax: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_AX),
+            ay: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_AY),
+            in_x: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_INX),
+            in_y: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_INY),
+            out_x: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_OUTX),
+            out_y: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_OUTY),
+            has_in: rec_flags & CHROME_HOVER_VERTEX_FLAG_HAS_IN != 0,
+            has_out: rec_flags & CHROME_HOVER_VERTEX_FLAG_HAS_OUT != 0,
+            starts_sub_path: rec_flags & CHROME_HOVER_VERTEX_FLAG_STARTS_SUB_PATH != 0,
+        });
+    }
+    // The wire-boundary guard `read_box` gives every box: a corrupted or fuzzed
+    // non-finite coordinate never reaches the path builder. One bad vertex
+    // discards the whole outline — a contour with a hole punched in it is not a
+    // shape anyone asked to see.
+    if has_hover && hover.iter().all(hover_vertex_is_finite) {
+        state.hover = hover;
     }
 
     // -- label records (text comes from the trailing blob) -----------------

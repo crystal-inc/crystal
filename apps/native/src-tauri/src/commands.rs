@@ -724,37 +724,35 @@ mod tests {
         Rgba,
     }
 
+    /// Run one registration exactly the way its command does — through
+    /// `with_host` — on a thread, so the caller can observe whether it returns
+    /// before the render thread has acknowledged.
     #[cfg(target_os = "macos")]
     fn spawn_gated_registration(
         kind: RegistrationCase,
-        host: Arc<Mutex<Option<RenderHost>>>,
+        state: Arc<AppState>,
         id: u32,
     ) -> std::thread::JoinHandle<Result<(), String>> {
-        std::thread::spawn(move || {
-            tauri::async_runtime::block_on(async move {
-                match kind {
-                    RegistrationCase::Font => {
-                        register_font_on_host(
-                            host,
-                            id,
-                            include_bytes!(
-                                "../../../../packages/render-core/src/text/text_fonts/Inter-Regular.ttf"
-                            )
-                            .to_vec(),
-                            400,
-                            0,
-                            0,
-                        )
-                        .await
-                    }
-                    RegistrationCase::EncodedAsset => {
-                        register_asset_on_host(host, id, vec![137, 80, 78, 71]).await
-                    }
-                    RegistrationCase::Rgba => {
-                        register_asset_rgba_on_host(host, id, vec![255, 0, 0, 255], 1, 1).await
-                    }
-                }
-            })
+        std::thread::spawn(move || match kind {
+            RegistrationCase::Font => with_host(&state, |host| {
+                host.register_font(
+                    id,
+                    id,
+                    include_bytes!(
+                        "../../../../packages/render-core/src/text/text_fonts/Inter-Regular.ttf"
+                    )
+                    .to_vec(),
+                    400,
+                    0,
+                    0,
+                )
+            }),
+            RegistrationCase::EncodedAsset => {
+                with_host(&state, |host| host.register_asset(id, vec![137, 80, 78, 71]))
+            }
+            RegistrationCase::Rgba => with_host(&state, |host| {
+                host.register_asset_rgba(id, vec![255, 0, 0, 255], 1, 1)
+            }),
         })
     }
 
@@ -801,9 +799,17 @@ mod tests {
             gate.clone(),
         )
         .expect("real Metal render host");
-        let host = Arc::new(Mutex::new(Some(host)));
+        let state = Arc::new(AppState {
+            host: Mutex::new(Some(Arc::new(host))),
+            detached_sessions: crate::production_detached_sessions(),
+            export_tickets: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            main_layer: Mutex::new(None),
+            toolbar_glass: Mutex::new(
+                crate::platform::macos::toolbar_glass::ToolbarGlassState::new(),
+            ),
+        });
 
-        let acknowledged = spawn_gated_registration(kind, Arc::clone(&host), 1);
+        let acknowledged = spawn_gated_registration(kind, Arc::clone(&state), 1);
         assert!(gate.wait_until_entered(1, Duration::from_secs(5)));
         let acknowledged_early = finishes_within(&acknowledged, Duration::from_millis(100));
         gate.release_next();
@@ -814,7 +820,7 @@ mod tests {
         );
         assert_eq!(acknowledged_result, Ok(()));
 
-        let dead = spawn_gated_registration(kind, Arc::clone(&host), 2);
+        let dead = spawn_gated_registration(kind, Arc::clone(&state), 2);
         assert!(gate.wait_until_entered(2, Duration::from_secs(5)));
         let dead_early = finishes_within(&dead, Duration::from_millis(100));
         gate.panic_next();
@@ -822,8 +828,15 @@ mod tests {
         assert!(!dead_early);
         assert_eq!(dead_result, Err("host dead".to_owned()));
 
-        if let Some(mut host) = host.lock().unwrap_or_else(|error| error.into_inner()).take() {
-            host.shutdown();
+        if let Some(host) = state
+            .host
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take()
+        {
+            if let Some(mut owned) = Arc::into_inner(host) {
+                owned.shutdown();
+            }
         };
     }
 

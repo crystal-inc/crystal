@@ -45,7 +45,10 @@ import {
   encodeW3cHeldInputProgram,
   encodeW3cInputProgram,
 } from "../../../../harness/core/input/encoding/w3c.ts";
-import { encodeNativePointerProgram } from "../../../../harness/core/input/encoding/nativePointer.ts";
+import {
+  encodeNativeHeldPointerProgram,
+  encodeNativePointerProgram,
+} from "../../../../harness/core/input/encoding/nativePointer.ts";
 import { DOUBLE_CLICK_PAUSE_MS } from "../../../../harness/core/input/motionProfile.ts";
 import {
   createMac2InputTransport,
@@ -908,7 +911,7 @@ test("held web begin keeps perform failure primary when its mandatory cleanup al
   );
 });
 
-test("non-web transports do not expose a held-program dispatch boundary", () => {
+test("W3C macOS transports do not expose a held-program dispatch boundary", () => {
   assert.equal(macosFixture().transport.beginHeld, undefined);
   assert.equal(mac2Fixture().transport.beginHeld, undefined);
 });
@@ -1110,6 +1113,49 @@ test("embedded macOS sends one encoded pointer program and leaves timing and cle
       : undefined,
     nativeDispatchLog,
   );
+});
+
+test("embedded macOS begins one held pointer program and releases it exactly once", async () => {
+  const program = beginDragGesture(
+    viewportPoint(10, 20),
+    viewportPoint(80, 90),
+  );
+  const calls: unknown[] = [];
+  const transport = createMacosEmbeddedInputTransport(
+    browserDriver({
+      async glazeBeginNativePointer(request: unknown) {
+        calls.push(["begin", request]);
+        return {
+          status: "success",
+          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+          command: "perform",
+          programId: program.id,
+          executedEventCount: 3,
+          elapsedDurationMs: 120,
+          finalPointerState: {
+            position: { x: 80, y: 90 },
+            pressedButtons: ["primary"],
+            pressedModifiers: [],
+          },
+          nativeDispatchLog: [],
+        } satisfies NativePerformSuccess;
+      },
+      async glazeReleaseNativePointer() {
+        calls.push(["release"]);
+      },
+    }),
+  );
+
+  const beginHeld = transport.beginHeld;
+  assert.ok(beginHeld);
+  const held = await beginHeld(program);
+  assert.deepEqual(calls, [["begin", encodeNativeHeldPointerProgram(program)]]);
+
+  await Promise.all([held.release(), held.release()]);
+  assert.deepEqual(calls, [
+    ["begin", encodeNativeHeldPointerProgram(program)],
+    ["release"],
+  ]);
 });
 
 test("embedded native transport preserves primary failure identity and forwards service cleanup evidence to the action trace", async () => {

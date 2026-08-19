@@ -69,12 +69,12 @@ describe('native detached render-core architecture', () => {
         "from '@repo/renderer/render-core/browserCandidateRuntime'",
       );
     }
-    // The surviving rule: the detached NATIVE adapter must not reach the
-    // synchronous wasm-bound factory. It builds its channel from its own
-    // session-scoped `ExportTransport` instead.
+    // The detached session's export is one round-trip IPC call, so it supplies
+    // its own transport to the shared channel factory rather than reusing
+    // either bundled transport.
     expect(adapter).toContain('createExportChannel(');
-    expect(adapter).toContain('ExportTransport');
     expect(adapter).not.toContain('createRenderCoreExportChannel(');
+    expect(adapter).not.toContain('NativeExportTransport');
     expect(adapter).not.toMatch(
       /parsePngDimensions|parseJpegDimensions|rectanglesOverlap/,
     );

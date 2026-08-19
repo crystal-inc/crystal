@@ -10,10 +10,17 @@ import { matchReturnedPng } from '../../harness/editor/visual/matchReturnedPng.t
 
 describe('renderer candidate export — exact returned PNG', () => {
   it('proves typed font readiness and exact detached-render parity', async () => {
-    const { app, execution, input, target } = createHarness();
-    await applyVisualProfile(target);
-    await app.openFixture('single-rectangle');
-    const frontierRender = createFrontierRenderHarness(target, input);
+    const { app, automationProfile, execution, input, target } =
+      createHarness();
+    await applyVisualProfile(target, automationProfile);
+    // The capability corpus builds its own scene, so the only precondition is a
+    // clean document.
+    await app.prepareScenario('empty');
+    const frontierRender = createFrontierRenderHarness(
+      target,
+      automationProfile,
+      input,
+    );
 
     const readiness = await frontierRender.run('missing-font-readiness');
     expect(readiness.status.state).toBe('failed');

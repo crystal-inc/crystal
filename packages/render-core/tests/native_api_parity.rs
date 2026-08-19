@@ -24,11 +24,10 @@ use std::fs;
 ///     stepping and addressed terminal publication.
 ///   * `unregister_font` — a wasm no-op stub that mutates no `RenderState`.
 const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
-    // The build id answers "which separately-loaded artifact did this host get".
-    // On the web that is a real question: `render_core.wasm` is fetched at runtime
-    // and can be stale against the JS glue and the source tree. Native links
-    // render-core INTO the application binary, so there is no second artifact to
-    // disambiguate and nothing for a `Msg` to ask about.
+    // Build identity is a plain `pub fn` on the lib crate, so the native host
+    // calls `render_core::renderer_build_id()` directly. The wasm exports exist
+    // only because a browser cannot reach a Rust fn without a `#[no_mangle]`
+    // extern; there is no frame message to twin.
     "renderer_build_id",
     "renderer_build_id_len",
     "init_gl",
@@ -193,11 +192,9 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
             continue;
         }
         if variant == "WaitUntilFull" {
-            // Native-only explicit-drive control. The native render loop runs on its
-            // own thread, so a caller that needs a settled surface has to ASK it to
-            // drain and wait for the reply. The wasm host renders inside the caller's
-            // own tick, so it drains by simply calling `render` until Full — there is
-            // nothing to marshal and no reply to await.
+            // Native-only explicit-drive control: the wasm host renders inside
+            // the caller's own tick, so it has nothing to drain. See the
+            // variant's doc comment in messages.rs.
             continue;
         }
         let has_export = exports.iter().any(|e| &snake_to_camel(e) == variant);

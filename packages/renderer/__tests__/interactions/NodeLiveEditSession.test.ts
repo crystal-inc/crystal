@@ -22,6 +22,7 @@ import {
   getEffectiveWorldCorners,
   resolveEffectiveWorldAffine,
 } from '../../src/core/effectiveTransform';
+import { getActiveAuthoredEditProjection } from '../../src/core/AuthoredEditProjection';
 import { NodeLiveEditSession } from '../../src/interactions/NodeLiveEditSession';
 import type { CanvasStateProvider } from '../../src/types';
 
@@ -67,6 +68,46 @@ function setup(commit?: CanvasStateProvider['commit']) {
 }
 
 describe('NodeLiveEditSession', () => {
+  it('publishes an authored edit independently of its LocalScene render backend', () => {
+    const { localScene, presence, state } = setup();
+    const session = new NodeLiveEditSession({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('authored-local-scene')),
+      overlay: 'localScene',
+      publishAuthoredEdit: true,
+      gestureId: 'authored-local-scene',
+      kind: 'drag',
+    });
+
+    session.begin(['rect']);
+    session.preview({
+      kind: 'node',
+      id: 'rect',
+      patch: {
+        appearance: {
+          opacity: 0.25,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+      },
+    });
+
+    expect(presence.getLocalPresence()).toBeNull();
+    expect(getActiveAuthoredEditProjection(presence)).toMatchObject({
+      gestureId: 'authored-local-scene',
+      nodeIds: ['rect'],
+    });
+    expect(
+      getActiveAuthoredEditProjection(presence)?.overrides.get('rect')
+        ?.appearance?.opacity,
+    ).toBe(0.25);
+
+    session.cancel();
+    expect(getActiveAuthoredEditProjection(presence)).toBeNull();
+  });
+
   it('previews through an owned local scene and runs the explicit finalize once', async () => {
     const { graph, localScene, presence, state } = setup();
     const owner = localScene.forOwner(Symbol('opacity'));
@@ -90,6 +131,7 @@ describe('NodeLiveEditSession', () => {
       },
     });
 
+    expect(getActiveAuthoredEditProjection(presence)).toBeNull();
     expect(graph.getNode('rect')?.components.appearance.opacity).toBe(1);
     expect(
       localScene.getEffectiveNode('rect')?.components.appearance.opacity,
@@ -181,7 +223,9 @@ describe('NodeLiveEditSession', () => {
     await pending;
 
     expect(presence.getLocalPresence()?.gestureId).toBe('next');
+    expect(getActiveAuthoredEditProjection(presence)?.gestureId).toBe('next');
     nextSession.cancel();
+    expect(getActiveAuthoredEditProjection(presence)).toBeNull();
   });
 
   it('seeds and clears an empty presence frame for a grabbed transform', () => {

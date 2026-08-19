@@ -202,7 +202,9 @@ function installScenarioBrowser(
       pendingSessionStorage = "clear";
       return [resetControl];
     }
-    if (name === "Prepare E2E scenario: component-instance-property-overrides") {
+    if (
+      name === "Prepare E2E scenario: component-instance-property-overrides"
+    ) {
       pendingScenario = "component-instance-property-overrides";
       pendingSessionStorage = "clear";
       return [resetControl];
@@ -237,6 +239,10 @@ function installScenarioBrowser(
       selectorForAccessibleName(target, automationProfile, name),
       name,
     ]),
+  );
+  selectorToName.set(
+    '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+    "Canvas",
   );
 
   // Resolve the click the way a real one lands: by which control's rect the
@@ -384,10 +390,7 @@ function installScenarioBrowser(
             : `Prepare E2E scenario: ${pendingScenario}`;
         assert.equal(request.controlName, expectedControlName);
         if (request.textInput !== null) {
-          assert.equal(
-            request.textInput.name,
-            "E2E viewport precondition",
-          );
+          assert.equal(request.textInput.name, "E2E viewport precondition");
           const parsed = JSON.parse(request.textInput.value) as {
             x: number;
             y: number;
@@ -671,7 +674,7 @@ test("scenario preparation supports the component instance override fixture", as
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
     createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE),
-  ).prepareScenario('component-instance-property-overrides');
+  ).prepareScenario("component-instance-property-overrides");
   assert.equal(recording.clicked.at(-1), "reset");
 });
 
@@ -707,7 +710,12 @@ test("one canonical target survives active-target mutation across app, editor, l
     false,
   );
   assert.equal(
-    recording.selectors.every((selector) => selector.startsWith("aria/")),
+    recording.selectors.every(
+      (selector) =>
+        selector.startsWith("aria/") ||
+        selector ===
+          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+    ),
     true,
   );
 });

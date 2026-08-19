@@ -143,6 +143,18 @@ describe('LiveEditSession', () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
+  it('releases exactly once when cancellation wins before begin', () => {
+    const { release, session } = harness();
+
+    session.cancel('destroy');
+    session.cancel('pointer-loss');
+
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(() => session.begin()).toThrow(
+      'LiveEditSession can only begin once',
+    );
+  });
+
   it.each(['pointer-loss', 'target-deleted'] as const)(
     'uses the same terminal cleanup for %s',
     (reason) => {

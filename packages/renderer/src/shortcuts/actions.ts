@@ -251,11 +251,13 @@ export function pasteNodeIds(
 /**
  * Convert one selected shape to an ordinary path node.
  *
- * TODO(flatten-fidelity): `nodeToSubPaths` currently exposes the primitive
- * contour only. A separate behavior audit must decide how Flatten should bake
- * rounded box corners, image content, and container children; do not silently
- * invent those semantics here. The supported path appearance and complete
- * transform are preserved below.
+ * TODO(flatten-fidelity): `nodeToSubPaths` now describes a rectangle's own
+ * corner radius and smoothing, so Flatten bakes those from the model rather
+ * than inventing them. That rounded-corner half is pinned by a test, so what
+ * this TODO still owes is image content and container children. Both remain
+ * undecided and await a separate behavior audit; do not silently invent those
+ * semantics here. The supported path appearance and complete transform are
+ * preserved below.
  */
 export async function handleFlatten(
   context: SharedEngineContext,
