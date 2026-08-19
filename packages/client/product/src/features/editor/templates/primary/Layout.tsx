@@ -153,7 +153,6 @@ function PrimaryEditor({ back, forward }: NavigationActions) {
 
 /** The editor shell + canvas + chrome. */
 function PrimaryEditorBody({ back, forward }: NavigationActions) {
-  const canvasViewportRef = usePublishCanvasViewportRect();
   const { background } = useCanvasPreferences();
   const { pages, activePageId } = usePages();
   const rootIds = useSceneRootIds();
@@ -175,6 +174,13 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
       collapsedKey: EDITOR_STORAGE_KEYS.workSpaceCollapsed,
     }),
   });
+  // The work space is the one panel that takes its width OUT of the canvas
+  // frame, so the frame's own measurement no longer says where the shell put
+  // the canvas. Handing its share over is what lets the frame publish both
+  // answers — see `usePublishCanvasViewportRect`.
+  const canvasViewportRef = usePublishCanvasViewportRect(
+    workSpacePanel.state.collapsed ? 0 : workSpacePanel.state.size,
+  );
   // The space's own panel context is scoped to the work row. Chrome that lives
   // outside it (the left panel's nav) toggles the space through this value.
   const workSpace = useWorkSpaceValue({
