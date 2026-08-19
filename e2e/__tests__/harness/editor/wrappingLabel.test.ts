@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { _setGlobal } from '@wdio/globals';
+import { _setGlobal, browser } from '@wdio/globals';
 
 import { noopInput } from '../core/input/_fakeInput.ts';
 import {
@@ -12,7 +12,10 @@ import {
   MACOS_TARGET,
   WEB_TARGET,
 } from '../../../harness/core/runtime/target.ts';
-import { selectorForWrappingLabelName } from '../../../harness/core/accessibility/element.ts';
+import {
+  findAllFormControlsByAccessibleName,
+  selectorForWrappingLabelName,
+} from '../../../harness/core/accessibility/element.ts';
 import { createPropertyControl } from '../../../harness/editor/properties.ts';
 
 /**
@@ -215,4 +218,121 @@ test('an apostrophe is ordinary, because the literal is double-quoted', () => {
   );
 
   assert.ok(selector?.includes(`normalize-space(.) = "O'Brien"`));
+});
+
+// ── The element itself, for a caller that needs more than a value ────────────
+
+/**
+ * `findAllFormControlsByAccessibleName` exists because the property lookup is
+ * not the only caller. The Tokens kit needs the ELEMENT — an enumerated field is
+ * chosen through it — and re-deriving "which selectors find a control" beside
+ * the specs is exactly the test mechanics that belong in the harness. A live run
+ * caught that: the kit asked the platform's name query alone and `Value` was
+ * invisible to it, one lookup over from the fix.
+ */
+function installMixedNames(): void {
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (selector.startsWith('aria/')) {
+          const label = selector.slice('aria/'.length);
+          // A wrapping label answers with its text element; an `aria-label`led
+          // button answers with itself; a plain `for`/`id` input likewise.
+          if (label === 'Value') return [element('span::Value', 'span', '')];
+          if (label === 'Close') return [element('button::Close', 'button', '')];
+          if (label === 'Name') return [element('input::Name', 'input', 'brand')];
+          if (label === 'Twin') {
+            return [element('input::Twin#0', 'input', 'a')];
+          }
+          return [];
+        }
+        if (selector.startsWith('.//')) {
+          if (selector.includes('"Value"')) {
+            return [element('input::Value', 'input', '16')];
+          }
+          if (selector.includes('"Name"')) {
+            // The same node the name query already found.
+            return [element('input::Name', 'input', 'brand')];
+          }
+          if (selector.includes('"Twin"')) {
+            return [element('input::Twin#1', 'input', 'b')];
+          }
+          return [];
+        }
+        throw new Error(`unexpected selector ${JSON.stringify(selector)}`);
+      },
+    },
+    false,
+  );
+}
+
+async function webFormControls(name: string) {
+  return findAllFormControlsByAccessibleName(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    name,
+    browser,
+  );
+}
+
+test('form-control lookup finds the control a wrapping label names', async () => {
+  installMixedNames();
+
+  const controls = await webFormControls('Value');
+
+  assert.equal(controls.length, 1);
+  assert.equal(controls[0]?.elementId, 'input::Value');
+});
+
+test('form-control lookup drops a button, which is named but is not one', async () => {
+  installMixedNames();
+
+  assert.deepEqual(await webFormControls('Close'), []);
+});
+
+test('a control both queries reach is returned once', async () => {
+  installMixedNames();
+
+  const controls = await webFormControls('Name');
+
+  assert.equal(controls.length, 1);
+  assert.equal(controls[0]?.elementId, 'input::Name');
+});
+
+test('two controls of one name are both returned, for the caller to refuse', async () => {
+  installMixedNames();
+
+  const controls = await webFormControls('Twin');
+
+  assert.deepEqual(
+    controls.map((control) => control.elementId),
+    ['input::Twin#0', 'input::Twin#1'],
+  );
+});
+
+test('a native profile asks one query and still keeps only form controls', async () => {
+  const selectors: string[] = [];
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        selectors.push(selector);
+        return [element('native::Value', 'input', '16')];
+      },
+    },
+    false,
+  );
+
+  const controls = await findAllFormControlsByAccessibleName(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    'Value',
+    browser,
+  );
+
+  assert.equal(controls.length, 1);
+  assert.deepEqual(selectors, [
+    "-ios predicate string:title == 'Value'",
+  ]);
 });
