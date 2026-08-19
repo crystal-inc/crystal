@@ -1,3 +1,4 @@
+export * from './observe';
 export * from './properties';
 export * from './protocol';
 export * from './reconcile';
