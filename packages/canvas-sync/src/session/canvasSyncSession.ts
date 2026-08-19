@@ -306,6 +306,19 @@ interface Pairing {
   unobserve: () => void;
 }
 
+/**
+ * Crystal's page in sync-key space: what it could describe, and what it could
+ * not.
+ *
+ * The same two-part answer the client's own read gives, in the session's own
+ * vocabulary — see `SyncDocumentRead` for why a read that could only report the
+ * first half would be a read that deletes people's work.
+ */
+interface DocumentRead {
+  readonly nodes: SyncNodeState[];
+  readonly unreadable: SyncRejection[];
+}
+
 function emptyMapping(): Mapping {
   return {
     syncOfClient: new Map(),
@@ -466,7 +479,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * named to the reconciler at all, and a node this side cannot describe still
    * has a counterpart over there that must not be deleted for it.
    */
-  const documentStateFor = (pairing: Pairing): { nodes: SyncNodeState[]; unreadable: SyncRejection[] } => {
+  const documentStateFor = (pairing: Pairing): DocumentRead => {
     const read = options.document.readPage(pairing.documentPageId);
     for (const node of read.nodes) bindDocument(pairing.mapping, node.id);
     for (const drop of read.dropped) bindDocument(pairing.mapping, drop.nodeId);

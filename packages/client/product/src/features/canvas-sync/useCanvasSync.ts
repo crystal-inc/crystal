@@ -106,7 +106,11 @@ export function useCanvasSync(): CanvasSyncState {
     // Named before the bridge exists so the push below can check that the
     // bridge it is speaking for is still the one this hook holds. A late frame
     // from a bridge we have since stopped must not repopulate the panel.
-    let self: CanvasSyncBridge | null = null;
+    //
+    // Nothing is announced before the assignment two statements down: building
+    // a session restores its pairings and subscribes them, and neither of those
+    // announces — the first push comes from `start()`, `open()` or a frame.
+    let mine: CanvasSyncBridge | null = null;
     const bridge = createCanvasSyncBridge({
       bridge: localBridge,
       document: createWorkspaceDocumentPort({
@@ -122,10 +126,10 @@ export function useCanvasSync(): CanvasSyncState {
       // exactly what nothing prompts them to press Refresh for. So the session
       // pushes and this only has to hold what it is told.
       onPairingsChanged: (next) => {
-        if (self !== null && bridgeRef.current === self) setPairings(next);
+        if (mine !== null && bridgeRef.current === mine) setPairings(next);
       },
     });
-    self = bridge;
+    mine = bridge;
     bridgeRef.current = bridge;
     try {
       const started = await bridge.start();

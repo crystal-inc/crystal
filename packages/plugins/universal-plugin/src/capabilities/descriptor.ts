@@ -228,7 +228,15 @@ const DESCRIPTORS = [
   // designer to find that hiding a fill did not cross — and so that a writer
   // knows it is holding a value it was never told, which is why the workspace
   // port preserves the flag it already has instead of asserting `true`.
-  { method: 'node.paintVisible', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { writes: ['fills', 'strokes'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'the neutral Paint has no visibility flag, so a per-paint hide has no faithful neutral target on any host' },
+  // NO analyzer syntax, and that is the honest entry rather than an omission.
+  // The lost value is a field on a PAINT (`fill.visible`), and the neutral
+  // surface has no spelling that reaches one — which is the whole reason this
+  // row is unavailable. Claiming `writes: ['fills']` would index every `.fills =`
+  // assignment to a method blocked on every host, so `uplug check --strict`
+  // would refuse plugins that set a fill perfectly well; claiming
+  // `writes: ['visible']` would collide with `node.visible` and refuse every
+  // node-level hide. A declaration with nothing to analyze says so.
+  { method: 'node.paintVisible', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: {}, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'the neutral Paint has no visibility flag, so a per-paint hide has no faithful neutral target on any host' },
 ] satisfies readonly CapabilityDescriptor[];
 
 export const CAPABILITIES: readonly CapabilityDescriptor[] = DESCRIPTORS;

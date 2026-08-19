@@ -80,23 +80,28 @@ export function useWorkSpaceValue({
     [ensureOpen, tasks],
   );
 
-  const showVariables = useCallback(() => {
-    if (open && view.kind === 'variables') {
-      toggle();
-      return;
-    }
-    setView({ kind: 'variables' });
-    ensureOpen();
-  }, [ensureOpen, open, toggle, view.kind]);
+  /**
+   * Open a workspace-wide surface, or close the space if it is already showing
+   * it — the toggle a chrome button is.
+   *
+   * One implementation for every such surface: they differ only in which view
+   * they name, and two copies of this would be two places for the toggle rule
+   * to drift.
+   */
+  const showSurface = useCallback(
+    (kind: Exclude<WorkSpaceView, { kind: 'chat' }>['kind']) => {
+      if (open && view.kind === kind) {
+        toggle();
+        return;
+      }
+      setView({ kind });
+      ensureOpen();
+    },
+    [ensureOpen, open, toggle, view.kind],
+  );
 
-  const showSync = useCallback(() => {
-    if (open && view.kind === 'sync') {
-      toggle();
-      return;
-    }
-    setView({ kind: 'sync' });
-    ensureOpen();
-  }, [ensureOpen, open, toggle, view.kind]);
+  const showVariables = useCallback(() => showSurface('variables'), [showSurface]);
+  const showSync = useCallback(() => showSurface('sync'), [showSurface]);
 
   const renameTask = useCallback((taskId: string, title: string) => {
     const nextTitle = title.trim();

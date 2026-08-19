@@ -1,28 +1,33 @@
 /**
- * The hook, on a shell that CAN listen.
+ * The pairing surface on a shell that CAN listen.
  *
- * Two things only this level can show, and both were defects:
+ * Three things only this level can show:
  *
- * 1. A cut computed ten minutes into a session has to reach the panel by
+ * 1. CRY-163's headline criterion, walked against the SHIPPED `CanvasSyncPanel`
+ *    — a designer pairs, sees status, pauses, resumes and unpairs. Every other
+ *    canvas-sync suite drives the bridge directly; this one presses the buttons.
+ * 2. A cut computed ten minutes into a session has to reach the panel by
  *    itself. Refreshing on button presses is the same as not reporting it —
  *    nothing prompts a designer to press Refresh.
- * 2. A failed `start()` must not leave a live writer behind. Building the
+ * 3. A failed `start()` must not leave a live writer behind. Building the
  *    bridge restores every stored pairing and subscribes each one to its page,
  *    so dropping the reference on failure leaves a session writing into the
  *    document that nobody holds — and each retry adds another.
+ *
+ * Only the socket and the far-side document are faked; the panel, the hook, the
+ * bridge, the session, the reconciler and the `WorkspaceDoc` are all real.
  */
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WorkspaceTesting } from '@repo/workspace/testing';
 import { canvasSyncRecordsFor, type WorkspaceDoc } from '@repo/workspace';
 import { pairingRecordKey, STORED_PAIRING_VERSION } from '@repo/canvas-sync/record';
 import type { LocalBridgeHostV1 } from '@/platform';
-import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { useCanvasSync } from '@/features/canvas-sync';
+import { CanvasSyncPanel } from '@/features/canvas-sync';
+import { renderWithDoc } from '@test/_test-utils';
 import { fakeLocalBridge, type FakeLocalBridge } from './_fakeLocalBridge';
-import { fakeCanvasClient } from './_fakeCanvasClient';
+import { fakeCanvasClient, type FakeCanvasClient } from './_fakeCanvasClient';
 
 /** The shell capability under test, swapped per case. */
 const shell = vi.hoisted(() => ({ localBridge: undefined as LocalBridgeHostV1 | undefined }));
@@ -35,94 +40,110 @@ vi.mock('@/platform', async (importOriginal) => {
   };
 });
 
-/** Reads the hook's answer out where the DOM can be asked about it. */
-function Probe() {
-  const sync = useCanvasSync();
-  return (
-    <div>
-      <button type='button' onClick={() => void sync.start()}>
-        Start
-      </button>
-      <pre data-testid='cuts'>
-        {sync.pairings
-          .flatMap((pairing) => pairing.rejected.map((cut) => `${cut.name}:${cut.reason}`))
-          .join('|')}
-      </pre>
-      <pre data-testid='error'>{sync.error ?? ''}</pre>
-    </div>
-  );
-}
+/** The pairing a stored record describes, before any client has come back. */
+const storedPairing = (pageId: string) => ({
+  version: STORED_PAIRING_VERSION,
+  documentPageId: pageId,
+  target: 'figma',
+  pageKey: 'client-page',
+  pageName: 'Cover',
+  paused: false,
+  documentChangedAt: 1,
+  clientOfSync: {},
+  documentOfSync: {},
+  nodes: {},
+});
 
-describe('useCanvasSync on a shell that can listen', () => {
-  let doc: WorkspaceDoc;
-  let pageId: string;
+describe('canvas sync on a shell that can listen', () => {
+  let bridge: FakeLocalBridge;
 
-  beforeEach(async () => {
-    doc = await WorkspaceTesting.open({
-      workspaceId: `canvas-sync-hook-${Math.random().toString(36).slice(2)}`,
-    });
-    pageId = doc.getPages()[0]!.id;
-    useActivePageStore.setState({ activePageId: pageId });
+  beforeEach(() => {
+    bridge = fakeLocalBridge();
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     cleanup();
     shell.localBridge = undefined;
     useActivePageStore.setState({ activePageId: null });
-    await doc.destroy();
   });
 
-  const mount = () =>
-    render(
-      <WorkspaceDocProvider value={doc}>
-        <Probe />
-      </WorkspaceDocProvider>,
-    );
+  /**
+   * Bind this document's page as the one a pairing would use.
+   *
+   * The `setup` seam runs before the first render, which is when the hook reads
+   * the active page — a pairing arriving with none is refused as `NoDocumentPage`.
+   */
+  const bindActivePage = (doc: WorkspaceDoc): void => {
+    useActivePageStore.setState({ activePageId: doc.getPages()[0]!.id });
+  };
 
-  it('shows an element cut mid-session without anyone pressing Refresh', async () => {
-    const bridge: FakeLocalBridge = fakeLocalBridge();
-    shell.localBridge = bridge.host;
-    mount();
-
-    screen.getByRole('button', { name: 'Start' }).click();
-    await waitFor(() => expect(bridge.started).toBe(true));
-
-    const client = fakeCanvasClient({
+  const client = (nodes: Parameters<typeof fakeCanvasClient>[0]['nodes']): FakeCanvasClient =>
+    fakeCanvasClient({
       bridge,
       connectionId: 'c1',
       pageKey: 'client-page',
       pageName: 'Cover',
-      nodes: { 'fig-1': { kind: 'rect', index: 0, properties: { name: 'Hero' } } },
+      nodes,
     });
-    await client.pair();
+
+  it('lets a designer pair, see status, pause, resume and unpair', async () => {
+    shell.localBridge = bridge.host;
+    const { user } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePage });
+
+    // START — the panel offers the one control, and swaps to the paired ones.
+    await user.click(screen.getByRole('button', { name: 'Start canvas sync' }));
+    await screen.findByRole('button', { name: 'Stop' });
+    expect(screen.getByText('Nothing paired yet.')).toBeTruthy();
+
+    // THE CODE a designer reads out of Crystal and types into the other tool.
+    await user.click(screen.getByRole('button', { name: 'Show pairing code' }));
+    expect(await screen.findByText('CODE1')).toBeTruthy();
+
+    // PAIR from the other side. Nothing here presses Refresh.
+    const other = client({ 'fig-1': { kind: 'rect', index: 0, properties: { name: 'Hero' } } });
+    await other.pair();
     await bridge.settle();
+    expect(await screen.findByText(/Cover — 1 in sync/)).toBeTruthy();
+
+    // PAUSE — and the status says what a pause means, not just that it happened.
+    await user.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(await screen.findByText(/nothing is crossing in either direction/)).toBeTruthy();
+
+    // RESUME — back to a live pairing.
+    await user.click(screen.getByRole('button', { name: 'Resume' }));
+    await waitFor(() =>
+      expect(screen.queryByText(/nothing is crossing in either direction/)).toBeNull(),
+    );
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
+
+    // UNPAIR — the two pages are deliberately independent again.
+    await user.click(screen.getByRole('button', { name: 'Unpair' }));
+    expect(await screen.findByText('Nothing paired yet.')).toBeTruthy();
+  });
+
+  it('shows an element cut mid-session without anyone pressing Refresh', async () => {
+    shell.localBridge = bridge.host;
+    const { user } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePage });
+
+    await user.click(screen.getByRole('button', { name: 'Start canvas sync' }));
+    const other = client({ 'fig-1': { kind: 'rect', index: 0, properties: { name: 'Hero' } } });
+    await other.pair();
+    await bridge.settle();
+    expect(screen.queryByText(/Not carried:/)).toBeNull();
 
     // Ten minutes later: something the registry has no way to create appears on
-    // the paired page. Nothing here asks the hook for anything.
-    await client.create('fig-2', { kind: 'polygon', index: 1, properties: { name: 'Star' } });
+    // the paired page. Nothing here presses Refresh, and nothing asks the hook
+    // for anything — the panel has to be told.
+    await other.create('fig-2', { kind: 'polygon', index: 1, properties: { name: 'Star' } });
     await bridge.settle();
 
-    await waitFor(() =>
-      expect(screen.getByTestId('cuts').textContent).toBe('Star:UnsupportedNodeKind'),
-    );
+    // Named with the ELEMENT and the REASON, which is what the fidelity rule
+    // asks for; a count would say nothing a designer could act on.
+    const cut = await screen.findByText(/Not carried: Star/);
+    expect(cut.textContent).toContain('node.create.polygon');
   });
 
   it('leaves no writer behind when start fails, however many times it is retried', async () => {
-    // A pairing already in the document, so building the bridge restores it and
-    // subscribes it to this page — which is what makes the orphan possible.
-    canvasSyncRecordsFor(doc).write(pairingRecordKey(pageId, 'figma'), {
-      version: STORED_PAIRING_VERSION,
-      documentPageId: pageId,
-      target: 'figma',
-      pageKey: 'client-page',
-      pageName: 'Cover',
-      paused: false,
-      documentChangedAt: 1,
-      clientOfSync: {},
-      documentOfSync: {},
-      nodes: {},
-    });
-
     shell.localBridge = {
       start: async () => {
         throw new Error('port 8787 is already in use');
@@ -134,13 +155,23 @@ describe('useCanvasSync on a shell that can listen', () => {
       onFrame: () => () => undefined,
       onClose: () => () => undefined,
     };
-    mount();
 
-    const button = screen.getByRole('button', { name: 'Start' });
-    button.click();
-    await waitFor(() => expect(screen.getByTestId('error').textContent).toContain('already in use'));
-    button.click();
-    await waitFor(() => expect(screen.getByTestId('error').textContent).toContain('already in use'));
+    let pageId = '';
+    const { doc, user } = await renderWithDoc(<CanvasSyncPanel />, {
+      setup: (opened) => {
+        pageId = opened.getPages()[0]!.id;
+        bindActivePage(opened);
+        // A pairing already in the document, so building the bridge restores it
+        // and subscribes it to this page — which is what makes the orphan
+        // possible at all.
+        canvasSyncRecordsFor(opened).write(pairingRecordKey(pageId, 'figma'), storedPairing(pageId));
+      },
+    });
+
+    const start = screen.getByRole('button', { name: 'Start canvas sync' });
+    await user.click(start);
+    expect((await screen.findByRole('alert')).textContent).toContain('already in use');
+    await user.click(start);
 
     const before = JSON.stringify([...canvasSyncRecordsFor(doc).read()]);
     // A person goes on drawing. A session left alive would hear it through the
@@ -158,7 +189,7 @@ describe('useCanvasSync on a shell that can listen', () => {
         },
       });
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await bridge.settle();
 
     expect(JSON.stringify([...canvasSyncRecordsFor(doc).read()])).toBe(before);
   });

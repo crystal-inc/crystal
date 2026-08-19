@@ -330,20 +330,20 @@ function withDescendants(nodes: readonly ObservedNode[], keys: readonly string[]
   return going;
 }
 
-/** The baseline read, performed once per connection. */
-export function materializePage(
-  pageKey: string,
-  nodes: readonly ObservedNode[],
-  unreadable: readonly string[] = [],
-): PageMirror {
-  const held = new Set(nodes.map((node) => node.nodeKey));
+/**
+ * The baseline read, performed once per connection.
+ *
+ * It takes no unreadable set, and cannot: {@link PageMirror.unreadable} names
+ * nodes the mirror HOLDS and can no longer read, and a node the first read could
+ * not describe was never held. The client reports those to Crystal as `dropped`
+ * on the pairing frame instead, which is where a node that never crossed at all
+ * belongs.
+ */
+export function materializePage(pageKey: string, nodes: readonly ObservedNode[]): PageMirror {
   return {
     pageKey,
     nodes: nodes.map((node) => ({ ...node, properties: { ...node.properties } })),
-    // A node the FIRST read could not describe was never materialized, so it is
-    // not one this mirror holds and cannot become unreadable later. Only keys
-    // the mirror actually has belong here.
-    unreadable: unreadable.filter((key) => held.has(key)),
+    unreadable: [],
   };
 }
 
@@ -486,18 +486,18 @@ export function replaceMirror(
   read: readonly ObservedNode[],
   unreadable: readonly string[] = [],
 ): MirrorUpdate {
-  if (pageKey !== mirror.pageKey) {
-    return { mirror: materializePage(pageKey, read, unreadable), changed: true };
-  }
+  // A different page entirely — there is no mirror of it to keep anything from,
+  // so what this read refused was never held here either.
+  if (pageKey !== mirror.pageKey) return { mirror: materializePage(pageKey, read), changed: true };
 
   const known = new Map(mirror.nodes.map((node) => [node.nodeKey, node]));
   const refused = new Set(unreadable);
-  // Kept because they are undescribable, not because they are gone. Their
-  // `index` still says where each sits among its siblings, which is the only
-  // ordering the reconciler reads; the array position is a tie-break nothing
-  // uses on this path.
-  const kept = mirror.nodes.filter((node) => refused.has(node.nodeKey) && !read.some((fresh) => fresh.nodeKey === node.nodeKey));
-  let changed = read.length + kept.length !== mirror.nodes.length;
+  const returned = new Set(read.map((node) => node.nodeKey));
+  // Kept because they are undescribable, not because they are gone.
+  const kept = new Set(
+    mirror.nodes.flatMap((node) => (refused.has(node.nodeKey) && !returned.has(node.nodeKey) ? [node.nodeKey] : [])),
+  );
+  let changed = read.length + kept.size !== mirror.nodes.length;
 
   const nodes = read.map((fresh, index) => {
     const previous = known.get(fresh.nodeKey);
@@ -511,7 +511,14 @@ export function replaceMirror(
     return absorbed.node;
   });
 
-  const all = [...nodes, ...kept];
+  // Each kept node goes back roughly where it was, so the array still reads as
+  // the page rather than as the page with a tail of leftovers. Their `index` is
+  // what the reconciler orders by; this only keeps the two consistent.
+  const all = [...nodes];
+  mirror.nodes.forEach((node, position) => {
+    if (kept.has(node.nodeKey)) all.splice(Math.min(position, all.length), 0, node);
+  });
+
   const held = new Set(all.map((node) => node.nodeKey));
   const folded = foldUnreadable(mirror.unreadable, read, unreadable, (key) => held.has(key));
   return {
@@ -614,13 +621,15 @@ export function noteWrite(mirror: PageMirror, applied: readonly AppliedOperation
     }
   }
 
-  // A node we just WROTE we can describe again: the value we wrote is the value
-  // it now has, so whatever refused to read before has been replaced.
-  const written = new Set(applied.map((operation) => operation.nodeKey));
+  // Writing to a node does NOT make it readable again — setting `x` on a node
+  // whose fill is an angular gradient leaves the gradient exactly where it was.
+  // Only a read can answer that, and the host announces our write, so a read is
+  // coming. Clearing the flag here would report the same cut twice, as it
+  // churned readable and back. All that is dropped is what this write deleted.
   const held = new Set(nodes.map((node) => node.nodeKey));
   return {
     pageKey: mirror.pageKey,
     nodes: renormalize(nodes, fresh),
-    unreadable: mirror.unreadable.filter((key) => held.has(key) && !written.has(key)),
+    unreadable: mirror.unreadable.filter((key) => held.has(key)),
   };
 }

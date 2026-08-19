@@ -90,6 +90,16 @@ const EDITOR_WORK_SURFACE_STYLE: EditorWorkSurfaceStyle = {
 
 const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_PANEL_TOP + CONTROL_HEIGHT + 8;
 
+/**
+ * What each work-space surface is called, in the one place both the region's
+ * accessible name and its close control read from.
+ */
+const WORK_SPACE_LABELS = {
+  chat: 'AI chat',
+  sync: 'Canvas sync',
+  variables: 'Variables',
+} as const;
+
 export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   useDisableBrowserZoom();
   useZoomKeyboard();
@@ -199,13 +209,16 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
     activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
-  // One name per surface, used for the region label and for the control that
-  // closes it, so the two can never say different things about the same slot.
-  const workSpaceLabel = activeTask
-    ? 'AI chat'
-    : activeView.kind === 'sync'
-      ? 'Canvas sync'
-      : 'Variables';
+  // WHICH surface the work space is showing, decided ONCE. Its name and its
+  // content are two questions about one answer, and asking the view twice is
+  // how a region ends up labelled "Variables" over a canvas-sync panel.
+  //
+  // The chat is not a `kind` of its own here because it is a view of a TASK: it
+  // shows only while that task still exists, which is a fact about the task list
+  // rather than about the view.
+  const workSpaceSurface: 'chat' | 'sync' | 'variables' =
+    activeTask !== null ? 'chat' : activeView.kind === 'sync' ? 'sync' : 'variables';
+  const workSpaceLabel = WORK_SPACE_LABELS[workSpaceSurface];
   const closeWorkSpaceLabel = `Close ${workSpaceLabel}`;
 
   return (
@@ -309,9 +322,11 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                       <Panel.Provider {...workSpacePanel}>
                         <AppShell.WorkSpace
                           aria-label={workSpaceLabel}
-                          variant={activeTask ? 'flush' : 'framed'}
+                          variant={
+                            workSpaceSurface === 'chat' ? 'flush' : 'framed'
+                          }
                         >
-                          {activeTask ? (
+                          {activeTask !== null ? (
                             <AiChatSpace
                               key={activeTask.id}
                               task={activeTask}
@@ -319,7 +334,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                                 workSpace.sendMessage(activeTask.id, content)
                               }
                             />
-                          ) : activeView.kind === 'sync' ? (
+                          ) : workSpaceSurface === 'sync' ? (
                             // The ONE place canvas sync is mounted in the
                             // shipped app. It is not in `SIDEBAR_VIEWS`: that
                             // registry's only renderer is `Sidebar.tsx`, which
