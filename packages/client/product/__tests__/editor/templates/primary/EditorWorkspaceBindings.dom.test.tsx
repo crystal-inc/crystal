@@ -39,6 +39,11 @@ const bootstrap = vi.hoisted(() => ({
 vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
 }));
+vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
+  // This file is about where the shell puts its chrome. The Tokens module reads
+  // the Token store, which these tests deliberately do not stand up.
+  CanvasTokensModule: () => null,
+}));
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
   WorkspaceDocProvider: ({ children }: { children: ReactNode }) => children,
 }));
