@@ -7,7 +7,8 @@
  * means through `doc.atomic` so one incoming frame is one step back on undo.
  */
 
-import type { WorkspaceDoc } from '@repo/workspace';
+import { applyEditIntents, WorkspaceActionRunner, type WorkspaceDoc } from '@repo/workspace';
+import { componentPatchEditIntents, type EditIntent } from '@repo/engine/operations';
 import type {
   SyncDocumentMove,
   SyncDocumentNode,
@@ -45,6 +46,7 @@ export interface WorkspaceDocumentPortOptions {
 
 export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOptions): SyncDocumentPort {
   const { doc, currentPageId } = options;
+  const runner = new WorkspaceActionRunner(doc);
 
   return {
     activePage(): SyncDocumentPage | null {
@@ -73,17 +75,35 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
     },
 
     async applyMoves(pageId, label, moves: readonly SyncDocumentMove[]): Promise<void> {
-      // ONE atomic for the whole frame: the other side made one edit, so this
-      // side grows one undo entry. A loop of atomics would land the same
-      // positions and still be wrong.
-      await doc.atomic(label, () => {
-        const page = doc.getPage(pageId);
-        if (page === undefined) return;
-        for (const move of moves) {
-          if (page.sceneGraph.getNode(move.nodeId) === undefined) continue;
-          page.sceneGraph.updateComponent(move.nodeId, 'transform', { x: move.x, y: move.y });
+      const page = doc.getPage(pageId);
+      if (page === undefined) return;
+
+      const intents: EditIntent[] = [];
+      for (const move of moves) {
+        if (page.sceneGraph.getNode(move.nodeId) === undefined) continue;
+        const projected = componentPatchEditIntents(
+          { kind: 'node', nodeId: move.nodeId },
+          'transform',
+          { x: move.x, y: move.y },
+        );
+        // A transform patch always projects; a refusal would mean the property
+        // model moved underneath us, and guessing past that is worse than stopping.
+        if (!projected.ok) {
+          throw new Error(`canvas sync cannot move a node through ${projected.path.join('.')}`);
         }
+        intents.push(...projected.intents);
+      }
+      if (intents.length === 0) return;
+
+      // ONE labeled action for the whole frame: the other side made one edit, so
+      // this side grows one undo entry. A loop of actions would land the same
+      // positions and still be wrong. `WorkspaceActionRunner` is the repository's
+      // single public labeled-action boundary — an architecture invariant in
+      // `@repo/workspace` fails any writer that opens `doc.atomic` directly.
+      const result = await runner.run(label, (mutation) => {
+        applyEditIntents(doc, mutation, { pageId, intents });
       });
+      if (!result.ok) throw new Error(`canvas sync could not apply a move: ${result.error.message}`);
     },
   };
 }
