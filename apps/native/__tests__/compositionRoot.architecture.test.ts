@@ -61,10 +61,15 @@ describe('native composition root', () => {
 
   it('imports the product and installs the native host before rendering', () => {
     expect(source).toContain("from '@repo/product/ProductApp'");
-    expect(source).toContain('installClientHost(createNativeHost())');
-    expect(source.indexOf('installClientHost(createNativeHost())')).toBeLessThan(
+    expect(source).toContain('installClientHost(createNativeHost(');
+    expect(source.indexOf('installClientHost(createNativeHost(')).toBeLessThan(
       source.indexOf('createRoot('),
     );
+    // The OS is read from the shell BEFORE the host is built: which capabilities
+    // a shell has is part of what it is, and one JavaScript frontend serves both
+    // Apple platforms, so this is the only place they can be told apart.
+    expect(source).toContain('platform: await readHostPlatform()');
+    expect(source.indexOf('readHostPlatform()')).toBeLessThan(source.indexOf('createRoot('));
     expect(source).toContain('composition={nativeProductComposition}');
     expect(source).not.toContain('@native-target');
   });
