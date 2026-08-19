@@ -42,13 +42,43 @@ Two consequences, and they are the point:
 - **There is no list of exceptions.** A second list drifts from the first and
   the drift is invisible. Adding a registry row is the whole edit that changes
   what crosses, and a test proves it.
-- **Sync introduces no new design capability.** If the registry says a host
-  cannot do it, sync cannot either — it is cut and named, never approximated
-  and never built.
+- **Sync decides nothing about what a host can do.** If the registry says a host
+  cannot do it, sync cannot either — it is cut and named, never approximated.
+  A capability sync needs and the product lacks is a registry row plus the
+  hosts' own implementations, never a special case in this package.
 
 Cut content is reported, not dropped: the pairing reply names each element and
 the capability that refused it, and names once (not per node) the properties
 this pairing cannot carry at all.
+
+## A design system crosses as its components, never as its instances
+
+The two tools do not report the same things, and the difference is deliberate on
+Figma's side: it raises **no** change event for an instance sublayer updated
+because its main component changed. Crystal does not need one either — updating a
+component updates its instances by itself. So sync carries the **component** and
+lets each tool propagate to its own instances.
+
+Concretely: **a page read never descends into an instance.** An instance's
+sublayers are its component's content rendered in place, so reading them would
+report the same design once per use, and carrying them somewhere else would copy
+a component's body into every place it is used. An instance is a LEAF here — a
+placement, a binding, and the property values that describe it.
+
+The binding is a REFERENCE, so it sits beside `parentKey` rather than among the
+properties, and each side resolves it against its own document. An instance whose
+component does not cross — cut, missing, being removed, or no longer the same one
+on both sides — is cut and named, with a different sentence for each, because a
+designer acts differently on each.
+
+What rides across, within what the registry supports: a variant's coordinates on
+its set's axes, and an instance's typed component-property values. Both keyed by
+the NAME a designer typed, because the two hosts have no common key space — one
+names an axis and the other mints an id for it. Per-layer instance overrides do
+NOT: the registry declares `node.instanceOverrides` unavailable, because Figma
+exposes an override only as the sublayer node itself while Crystal carries an
+explicit layer-path model, and neither reads as the other. That loss is named
+once for the pairing rather than discovered.
 
 ## The first pairing adopts rather than guesses
 
