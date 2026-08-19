@@ -44,6 +44,16 @@ const variant = (nodeKey: string, setKey: string, coordinates: Record<string, st
 const instance = (nodeKey: string, componentKey: string, options: NodeOptions = {}): SyncNodeState =>
   node(nodeKey, { ...options, kind: 'instance', componentKey });
 
+/**
+ * A component set holding one component, which is the smallest thing a design
+ * system can be — and the smallest thing that CROSSES, because a component only
+ * exists inside a set.
+ */
+const componentIn = (setKey: string, nodeKey: string, options: NodeOptions = {}): readonly SyncNodeState[] => [
+  node(setKey, { kind: 'componentSet' }),
+  node(nodeKey, { ...options, kind: 'component', parentKey: setKey }),
+];
+
 const page = (nodes: readonly SyncNodeState[], observedAt = 1_000): SyncPageState => ({ observedAt, nodes });
 const baselineOf = (nodes: readonly SyncNodeState[]): SyncBaseline => ({ nodes });
 
@@ -728,22 +738,24 @@ describe('cut content never reshuffles the siblings around it', () => {
 
 describe('a design system crosses: sets, components and instances', () => {
   it('carries a component created on either side to the other', () => {
-    const component = node('button', { kind: 'component' });
+    const system = componentIn('set', 'button');
 
-    const fromClient = run({ adopt: 'client', client: page([component]), document: page([]) });
+    const fromClient = run({ adopt: 'client', client: page(system), document: page([]) });
     expect(fromClient.document).toEqual([
+      expect.objectContaining({ kind: 'create', nodeKey: 'set', nodeKind: 'componentSet' }),
       expect.objectContaining({ kind: 'create', nodeKey: 'button', nodeKind: 'component' }),
     ]);
     expect(fromClient.rejected).toEqual([]);
 
-    const fromDocument = run({ adopt: 'document', client: page([]), document: page([component]) });
+    const fromDocument = run({ adopt: 'document', client: page([]), document: page(system) });
     expect(fromDocument.client).toEqual([
+      expect.objectContaining({ kind: 'create', nodeKey: 'set', nodeKind: 'componentSet' }),
       expect.objectContaining({ kind: 'create', nodeKey: 'button', nodeKind: 'component' }),
     ]);
   });
 
   it('carries an instance bound to the corresponding component, both ways', () => {
-    const nodes = [node('button', { kind: 'component' }), instance('use', 'button', { index: 1 })];
+    const nodes = [...componentIn('set', 'button'), instance('use', 'button', { index: 1 })];
 
     for (const [adopt, side] of [
       ['client', 'document'],
@@ -755,13 +767,13 @@ describe('a design system crosses: sets, components and instances', () => {
         document: page(adopt === 'document' ? nodes : []),
       });
       const created = result[side].filter((operation) => operation.kind === 'create');
-      expect(created.map((operation) => operation.nodeKey)).toEqual(['button', 'use']);
+      expect(created.map((operation) => operation.nodeKey)).toEqual(['set', 'button', 'use']);
       // The binding travels in the pairing's own key space, so the far side can
       // resolve it against the component IT is about to build in the same batch.
-      expect(created[1]).toMatchObject({ nodeKind: 'instance', componentKey: 'button' });
+      expect(created[2]).toMatchObject({ nodeKind: 'instance', componentKey: 'button' });
       // …and the component has no `componentKey`, which is a different fact
       // from being an instance of nothing.
-      expect(created[0]).toMatchObject({ componentKey: null });
+      expect(created[1]).toMatchObject({ componentKey: null });
     }
   });
 
@@ -773,7 +785,8 @@ describe('a design system crosses: sets, components and instances', () => {
       node('outer', { kind: 'frame', index: 1 }),
       node('middle', { kind: 'frame', parentKey: 'outer' }),
       node('inner', { kind: 'frame', parentKey: 'middle' }),
-      node('button', { kind: 'component', parentKey: 'inner' }),
+      node('set', { kind: 'componentSet', parentKey: 'inner' }),
+      node('button', { kind: 'component', parentKey: 'set' }),
     ];
 
     const result = run({ adopt: 'client', client: page(nodes), document: page([]) });
@@ -821,14 +834,14 @@ describe('a design system crosses: sets, components and instances', () => {
 
 describe('what an instance carries, and what it does not', () => {
   it('round-trips the typed component properties the registry supports', () => {
-    const component = node('button', { kind: 'component' });
+    const system = componentIn('set', 'button');
     const before = instance('use', 'button', { properties: { componentProperties: { Label: 'Save' } } });
     const after = instance('use', 'button', { properties: { componentProperties: { Label: 'Publish' } } });
 
     const result = run({
-      baseline: baselineOf([component, before]),
-      client: page([component, after], 2_000),
-      document: page([component, before], 1_000),
+      baseline: baselineOf([...system, before]),
+      client: page([...system, after], 2_000),
+      document: page([...system, before], 1_000),
     });
 
     expect(result.document).toEqual([
@@ -837,12 +850,11 @@ describe('what an instance carries, and what it does not', () => {
   });
 
   it('never puts a per-layer override in an operation, because no host can read the other one', () => {
-    const component = node('button', { kind: 'component' });
     const used = instance('use', 'button', {
       properties: { componentProperties: { Label: 'Save' }, instanceOverrides: [{ layer: 'label', text: 'Save' }] },
     });
 
-    const result = run({ adopt: 'client', client: page([component, used]), document: page([]) });
+    const result = run({ adopt: 'client', client: page([...componentIn('set', 'button'), used]), document: page([]) });
     const created = result.document.find((operation) => operation.nodeKey === 'use');
 
     // The instance crosses — it is still an instance of that component, placed
@@ -872,7 +884,7 @@ describe('what an instance carries, and what it does not', () => {
       boundary: permissive,
       adopt: 'client',
       client: page([
-        node('button', { kind: 'component' }),
+        ...componentIn('set', 'button'),
         instance('use', 'button', { properties: { instanceOverrides: overrides } }),
       ]),
       document: page([]),
@@ -938,15 +950,15 @@ describe('an instance with nothing to be an instance of', () => {
   });
 
   it('carries the deletion of a component, and takes the instances out of the sync with it', () => {
-    const component = node('button', { kind: 'component' });
+    const system = componentIn('set', 'button');
     const used = instance('use', 'button', { index: 1 });
 
-    // Both sides agreed both nodes existed; the client has since deleted the
+    // Both sides agreed every node existed; the client has since deleted the
     // component, and its own tool has done whatever it does with the instance.
     const result = run({
-      baseline: baselineOf([component, used]),
-      client: page([used], 2_000),
-      document: page([component, used], 1_000),
+      baseline: baselineOf([...system, used]),
+      client: page([system[0]!, used], 2_000),
+      document: page([...system, used], 1_000),
     });
 
     expect(result.document).toEqual([{ kind: 'delete', nodeKey: 'button' }]);
@@ -961,7 +973,12 @@ describe('an instance with nothing to be an instance of', () => {
 describe('a component edit fans out, and the fan-out is not news', () => {
   /** One component, and `count` instances of it. An instance is a LEAF. */
   const designSystem = (count: number, label: string): readonly SyncNodeState[] => [
-    node('button', { kind: 'component', properties: { name: 'Button', x: 0, y: 0, characters: label } }),
+    node('set', { kind: 'componentSet' }),
+    node('button', {
+      kind: 'component',
+      parentKey: 'set',
+      properties: { name: 'Button', x: 0, y: 0, characters: label },
+    }),
     ...Array.from({ length: count }, (_, at) =>
       instance(`use-${at}`, 'button', { index: at + 1, properties: { x: at * 10, y: 0 } }),
     ),
@@ -1039,5 +1056,51 @@ describe('a component edit fans out, and the fan-out is not news', () => {
     // …and nothing goes back the other way either. Asserting only one direction
     // would let a storm heading for the client pass unnoticed.
     expect(first.client).toEqual([]);
+  });
+});
+
+describe('a component only exists inside a set', () => {
+  it('cuts a lone component, and the instances that were of it', () => {
+    // A design tool may have a component standing on its own. The neutral model
+    // has nowhere to put one — glaze has no component outside a set, which is
+    // what its registry row says — so carrying it would ask the far side to
+    // build something it must refuse, taking the whole page write with it.
+    const result = run({
+      adopt: 'client',
+      client: page([node('lone', { kind: 'component' }), instance('use', 'lone', { index: 1 })]),
+      document: page([]),
+    });
+
+    expect(result.rejected.map((entry) => [entry.nodeKey, entry.reason])).toEqual([
+      ['lone', 'UnsupportedNodeKind'],
+      ['use', 'UnboundInstance'],
+    ]);
+    expect(result.rejected[0]?.detail).toContain('only inside a component set');
+    expect(result.document).toEqual([]);
+  });
+
+  it('carries the same component the moment it is inside a set', () => {
+    const result = run({
+      adopt: 'client',
+      client: page([
+        node('set', { kind: 'componentSet' }),
+        node('lone', { kind: 'component', parentKey: 'set' }),
+        instance('use', 'lone', { index: 1 }),
+      ]),
+      document: page([]),
+    });
+
+    expect(result.rejected).toEqual([]);
+    expect(result.document.map((operation) => operation.nodeKey)).toEqual(['set', 'lone', 'use']);
+  });
+
+  it('cuts the children of a lone component too, having nothing to put them in', () => {
+    const result = run({
+      adopt: 'client',
+      client: page([node('lone', { kind: 'component' }), node('inside', { parentKey: 'lone' })]),
+      document: page([]),
+    });
+
+    expect(result.rejected.map((entry) => entry.reason)).toEqual(['UnsupportedNodeKind', 'UnsupportedAncestor']);
   });
 });

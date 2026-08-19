@@ -488,6 +488,27 @@ describe('an instance reports what it overrides, not what it resolves', () => {
     expect(at(after)).toEqual({});
   });
 
+  it('reads a variant instance\'s defaults off the SET, where a set keeps them', async () => {
+    // A set's variants share one definition list, so a VARIANT's own list is
+    // empty — reading defaults there would make every inherited value look like
+    // an override, which is the same bug this whole rule exists to prevent.
+    const { figma, page, makeNode } = createFakeFigma();
+    const set = makeNode('COMPONENT_SET');
+    set.componentPropertyDefinitions = { 'Label#7:2': { type: 'TEXT', defaultValue: 'Save' } };
+    page.appendChild(set);
+    const variant = makeNode('COMPONENT');
+    variant.name = 'Size=Large';
+    set.appendChild!(variant);
+
+    const instance = variant.createInstance!();
+    page.appendChild(instance);
+    instance.componentProperties = { 'Label#7:2': { type: 'TEXT', value: 'Save' } };
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.nodes.find((node) => node.id === instance.id)?.componentProperties).toEqual({});
+  });
+
   it('never reports which VARIANT an instance is as a property, having said it once already', async () => {
     // The instance names the SPECIFIC variant it is of. Reporting the variant
     // axes again as properties would be two sources for one fact.
