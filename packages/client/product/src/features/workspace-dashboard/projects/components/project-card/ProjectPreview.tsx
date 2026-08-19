@@ -78,7 +78,11 @@ export function ProjectPreview({
                 href={actions.workspaceHref(workspace.id)}
                 onClick={(event) => actions.onOpenWorkspace(workspace.id, event)}
                 aria-label={`Open ${workspace.name}`}
-                className={`${SLOT_CLASS} overflow-hidden`}
+                // The add slot's edge without its dashes — dashed is what marks
+                // the one slot that holds nothing yet. A ring rather than a
+                // border, so the hairline does not eat a pixel of the preview
+                // underneath it.
+                className={`${SLOT_CLASS} overflow-hidden ring-1 ring-foreground/15`}
               >
                 <WorkspacePreviewImage
                   workspaceId={workspace.id}
