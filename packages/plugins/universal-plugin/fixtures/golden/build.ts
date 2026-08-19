@@ -25,6 +25,9 @@ for (const distribution of distributions) {
       pluginId: '__FIGMA_PLUGIN_ID__',
       pluginIdStatus: 'fixture-placeholder',
       distribution,
+      // The canonical manifest grants no origins, so the release artifact blocks
+      // all network access while the development one still reaches a local server.
+      devAllowedDomains: ['http://localhost:3000'],
     },
   });
 }

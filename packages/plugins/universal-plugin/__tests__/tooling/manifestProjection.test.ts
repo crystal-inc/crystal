@@ -113,10 +113,43 @@ describe('projectHostManifest', () => {
   it('keeps the no-network default when the canonical manifest grants no origins', () => {
     expect(projectHostManifest('figma', manifest(), {
       description: 'Golden compatibility fixture',
-      figma: figma({ networkReasoning: 'unused' }),
+      figma: figma(),
     })).toMatchObject({
       ok: true,
-      manifest: { networkAccess: { allowedDomains: ['none'], reasoning: 'unused' } },
+      manifest: { networkAccess: { allowedDomains: ['none'] } },
+      report: { status: 'mapped', losses: [] },
+    });
+  });
+
+  it('leaves a reasoning out of a manifest that grants no domains, and says it did', () => {
+    const projection = projectHostManifest('figma', manifest(), {
+      description: 'Golden compatibility fixture',
+      figma: figma({ networkReasoning: 'Nothing to justify.' }),
+    });
+    expect(projection).toMatchObject({
+      ok: true,
+      manifest: { networkAccess: { allowedDomains: ['none'] } },
+      report: { losses: [{ kind: 'NetworkReasoningUnused', field: 'networkAccess.reasoning' }] },
+    });
+    expect(projection.ok && projection.manifest.networkAccess).not.toHaveProperty('reasoning');
+  });
+
+  it('emits a reasoning for granted domains that do not require one', () => {
+    expect(projectHostManifest('figma', manifest({
+      permissions: ['network'],
+      network: { allowedOrigins: ['https://api.example.com'] },
+    }), {
+      description: 'Network fixture',
+      figma: figma({ networkReasoning: 'Crystal reads its own sync service.' }),
+    })).toMatchObject({
+      ok: true,
+      manifest: {
+        networkAccess: {
+          allowedDomains: ['https://api.example.com'],
+          reasoning: 'Crystal reads its own sync service.',
+        },
+      },
+      report: { losses: [] },
     });
   });
 
@@ -170,19 +203,28 @@ describe('projectHostManifest', () => {
     });
   });
 
+  it('reports an unverified identity alongside a refusal instead of hiding it', () => {
+    expect(projectHostManifest('figma', localManifest, {
+      description: 'Network fixture',
+      figma: figma({ pluginId: '__FIGMA_PLUGIN_ID__', pluginIdStatus: 'fixture-placeholder' }),
+    })).toMatchObject({
+      ok: false,
+      report: {
+        status: 'unavailable',
+        losses: [{ kind: 'ExternalIdentityUnverified' }, { kind: 'NetworkReasoningMissing' }],
+      },
+    });
+  });
+
   it('emits caller-supplied development origins in the development profile', () => {
     expect(projectHostManifest('figma', manifest(), {
       description: 'Network fixture',
-      figma: figma({
-        devAllowedDomains: ['ws://localhost:8787'],
-        networkReasoning: 'Crystal syncs the paired page over a local bridge.',
-      }),
+      figma: figma({ devAllowedDomains: ['ws://localhost:8787'] }),
     })).toMatchObject({
       ok: true,
       manifest: {
         networkAccess: {
           allowedDomains: ['none'],
-          reasoning: 'Crystal syncs the paired page over a local bridge.',
           devAllowedDomains: ['ws://localhost:8787'],
         },
       },

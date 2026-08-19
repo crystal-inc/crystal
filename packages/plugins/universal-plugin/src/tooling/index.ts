@@ -1,20 +1,19 @@
-export { buildUniversalPlugin } from './buildUniversalPlugin';
-export type {
-  BuildUniversalPluginInput,
-  UniversalPluginBuildReport,
-  UniversalPluginBuildTarget,
+export {
+  buildUniversalPlugin,
+  type BuildUniversalPluginInput,
+  type UniversalPluginBuildReport,
+  type UniversalPluginBuildTarget,
 } from './buildUniversalPlugin';
-export { isLocalOrDevelopmentPattern, requiresNetworkReasoning } from './figmaNetworkAccess';
-export { projectHostManifest } from './manifestProjection';
-export type {
-  BuildHost,
-  FigmaDistributionProfile,
-  FigmaDocumentAccess,
-  FigmaPluginIdStatus,
-  FigmaProjectionOptions,
-  HostManifestProjection,
-  HostManifestProjectionOptions,
-  HostManifestProjectionReport,
-  ManifestProjectionLoss,
-  PermissionProjection,
+export {
+  projectHostManifest,
+  type BuildHost,
+  type FigmaDistributionProfile,
+  type FigmaDocumentAccess,
+  type FigmaPluginIdStatus,
+  type FigmaProjectionOptions,
+  type HostManifestProjection,
+  type HostManifestProjectionOptions,
+  type HostManifestProjectionReport,
+  type ManifestProjectionLoss,
+  type PermissionProjection,
 } from './manifestProjection';
