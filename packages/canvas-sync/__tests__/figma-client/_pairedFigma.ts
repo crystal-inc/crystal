@@ -1,0 +1,217 @@
+/// <reference types="@figma/plugin-typings" />
+
+/**
+ * A whole pairing, with nothing faked between Crystal's session and figma's
+ * document except figma itself.
+ *
+ * Every other test of this feature stops at a fake client: it asserts that
+ * Crystal ASKED for something, never that anything happened. That is exactly the
+ * shape of hole the outbound direction fell through — the Figma client and the
+ * SDK's figma adapter had never once executed a write, and three hundred green
+ * tests said nothing about it.
+ *
+ * So this harness wires the real pieces end to end:
+ *
+ * - the real Figma client (`figma-client/source/main.ts`), through its real
+ *   `figma.ui` message protocol, with no shortcut into its internals;
+ * - the real `@glaze/universal-plugin` figma adapter, through `createUniversal`,
+ *   exactly as the built artifact composes it;
+ * - the real `@glaze/universal-plugin/testing/figma` host, which is the same fake
+ *   the adapter's own tests are written against;
+ * - the real session, protocol encoder and bounded parser, in both directions.
+ *
+ * Only two things are stand-ins, and neither is on the path under test: the
+ * Crystal document (a `SyncDocumentPort`, covered against a real `WorkspaceDoc`
+ * in the product package) and the socket (a function call, because the bridge is
+ * a dumb pipe by design).
+ */
+
+import { vi } from 'vitest';
+import { CAPABILITIES, createUniversal } from '@glaze/universal-plugin';
+import { createFigmaBackend } from '@glaze/universal-plugin/figma';
+import { createFakeFigma, type FakeFigma, type FakeNode } from '@glaze/universal-plugin/testing/figma';
+import { run } from '../../figma-client/source/main';
+import { encodeFrame, type HostMessage, type PageAdoption } from '../../src/protocol';
+import { createMemorySyncRecordStore } from '../../src/record';
+import { createCanvasSyncSession, type CanvasSyncPairingStatus } from '../../src/session';
+import { fakeDocument, type FakeDocument } from '../session/_fakeDocument';
+import type { SyncDocumentNode } from '../../src/session/documentPort';
+
+const CONNECTION = 'connection-1';
+const SESSION_TOKEN = 'token-1';
+/** Long enough to clear the client's change debounce, whatever it is set to. */
+const QUIET_MS = 500;
+
+/** What the main thread posts down to its iframe. */
+type MainMessage =
+  | { readonly type: 'main.resume'; readonly sessionToken: string | null }
+  | { readonly type: 'main.frame'; readonly frame: string }
+  | { readonly type: 'main.status'; readonly text: string }
+  | { readonly type: 'main.unpaired' };
+
+export interface PairedFigma {
+  readonly figma: FakeFigma;
+  readonly document: FakeDocument;
+  /** Every node on figma's paired page, top-level first. */
+  nodes(): readonly FakeNode[];
+  /** One figma node by name, or `undefined`. Names are what a designer reads. */
+  named(name: string): FakeNode | undefined;
+  /** The pairing as the panel shows it. */
+  pairing(): CanvasSyncPairingStatus | undefined;
+  /** Status lines the client put in its own panel, oldest first. */
+  statuses(): readonly string[];
+  /** Run both sides until neither has anything left to say. */
+  settle(): Promise<void>;
+  /** Tell figma its page changed, exactly as figma would. */
+  announce(changes: readonly DocumentChange[]): void;
+  /** Frames Crystal sent the client, decoded. */
+  readonly sent: readonly HostMessage[];
+  dispose(): void;
+}
+
+export interface PairFigmaOptions {
+  /** Which side's content survives the first pass. */
+  readonly adopt?: PageAdoption;
+  /** What figma's page already holds — each entry is materialized on it. */
+  readonly figmaSeed?: (fake: FakeFigma) => void;
+  /** What Crystal's page already holds. */
+  readonly documentSeed?: readonly SyncDocumentNode[];
+}
+
+/**
+ * Bring a Crystal page and a figma page into a live pairing.
+ *
+ * Fake timers, because the client debounces a drag's flood of change events and
+ * a test that waited them out in real time would be a test nobody runs. The
+ * caller is expected to have installed them; {@link dispose} does not remove
+ * them, so a suite decides its own lifecycle.
+ */
+export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedFigma> {
+  const fake = createFakeFigma();
+  options.figmaSeed?.(fake);
+
+  // The client reaches for `figma` and `__html__` as BARE identifiers, because a
+  // figma plugin sandbox has no `globalThis` to reach through. In this
+  // environment there is one, and assigning onto it is what makes the bare name
+  // resolve — the same two names the built artifact's entry point supplies.
+  const globals = globalThis as unknown as { figma?: unknown; __html__?: unknown };
+  const priorFigma = globals.figma;
+  const priorHtml = globals.__html__;
+  globals.figma = fake.figma;
+  globals.__html__ = '<html><body>consent</body></html>';
+
+  const document = fakeDocument(options.documentSeed ?? []);
+  /** Frames Crystal pushed with nothing to answer — the reverse direction. */
+  const pushed: string[] = [];
+  const sent: HostMessage[] = [];
+
+  const session = createCanvasSyncSession({
+    document: document.port,
+    host: { name: 'Crystal', version: '0.0.0' },
+    registry: CAPABILITIES,
+    capabilityHost: 'glaze',
+    records: createMemorySyncRecordStore(),
+    send: (_connectionId, message) => {
+      sent.push(message);
+      pushed.push(encodeFrame(message));
+    },
+  });
+  session.open(CONNECTION, SESSION_TOKEN);
+
+  // The plugin's main thread starts here, exactly as the artifact's entry point
+  // starts it: one `Universal` over the real figma adapter, and nothing else.
+  const running = run(createUniversal(createFigmaBackend(fake.figma)));
+
+  let read = 0;
+  const drainPosted = (): MainMessage[] => {
+    const taken = fake.ui.posted.slice(read) as MainMessage[];
+    read = fake.ui.posted.length;
+    return taken;
+  };
+  const statuses: string[] = [];
+
+  const deliver = (frame: string): void => fake.ui.send({ type: 'ui.frame', frame });
+
+  /**
+   * One turn of the crank: let both sides finish whatever they started, then
+   * carry everything either of them said to the other.
+   */
+  const turn = async (): Promise<boolean> => {
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    let moved = false;
+    for (const message of drainPosted()) {
+      if (message.type === 'main.status') statuses.push(message.text);
+      if (message.type !== 'main.frame') continue;
+      moved = true;
+      const replies = await session.receive(CONNECTION, message.frame);
+      for (const reply of replies) {
+        sent.push(reply);
+        deliver(encodeFrame(reply));
+      }
+      await vi.advanceTimersByTimeAsync(QUIET_MS);
+    }
+    while (pushed.length > 0) {
+      moved = true;
+      deliver(pushed.shift()!);
+      await vi.advanceTimersByTimeAsync(QUIET_MS);
+    }
+    return moved;
+  };
+
+  const settle = async (): Promise<void> => {
+    for (let crank = 0; crank < 40; crank += 1) {
+      if (!(await turn())) return;
+    }
+    throw new Error('canvas sync never went quiet');
+  };
+
+  await running;
+  // The consent screen reports itself ready, then the person presses Connect.
+  fake.ui.send({ type: 'ui.ready' });
+  await settle();
+  fake.ui.send({ type: 'ui.connected', adopt: options.adopt ?? 'client' });
+  await settle();
+
+  return {
+    figma: fake,
+    document,
+    nodes: () => fake.page.children,
+    named: (name) => {
+      const walk = (nodes: readonly FakeNode[]): FakeNode | undefined => {
+        for (const node of nodes) {
+          if (node.name === name) return node;
+          const found = walk(node.children ?? []);
+          if (found !== undefined) return found;
+        }
+        return undefined;
+      };
+      return walk(fake.page.children);
+    },
+    pairing: () => session.pairings()[0],
+    statuses: () => statuses,
+    settle,
+    announce: (changes) => fake.announce(changes),
+    sent,
+    dispose: () => {
+      session.dispose();
+      globals.figma = priorFigma;
+      globals.__html__ = priorHtml;
+    },
+  };
+}
+
+/**
+ * The `PROPERTY_CHANGE` figma raises for one node, in figma's own vocabulary.
+ *
+ * Written out rather than derived from what a test just did, because that is the
+ * platform's actual behaviour and the reason echo suppression exists at all:
+ * figma announces a plugin's own writes indistinguishably from the user's hand.
+ */
+export const propertyChange = (node: FakeNode, properties: readonly string[]): DocumentChange =>
+  ({
+    type: 'PROPERTY_CHANGE',
+    id: node.id,
+    node,
+    properties,
+    origin: 'LOCAL',
+  }) as unknown as DocumentChange;

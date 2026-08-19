@@ -17,6 +17,10 @@ export interface FakeDocument {
   setPage(page: SyncDocumentPage | null): void;
   /** A person changing something in Crystal, with no client involved. */
   edit(id: string, properties: SyncPropertyBag): void;
+  /** A person drawing something in Crystal, with no client involved. */
+  add(node: SyncDocumentNode): void;
+  /** A person deleting something in Crystal, with no client involved. */
+  remove(id: string): void;
   /**
    * This node is still on the page, but the reader can no longer describe it —
    * an angular gradient painted onto it, say. Pass `null` to make it readable
@@ -79,6 +83,16 @@ export function fakeDocument(
     edit(id, properties) {
       const node = byId.get(id);
       if (node) byId.set(id, { ...node, properties: { ...node.properties, ...properties } });
+      announce();
+    },
+    add(node) {
+      byId.set(node.id, node);
+      renumber();
+      announce();
+    },
+    remove(id) {
+      for (const going of descendants(id)) byId.delete(going);
+      renumber();
       announce();
     },
     refuseToRead(id, detail) {
