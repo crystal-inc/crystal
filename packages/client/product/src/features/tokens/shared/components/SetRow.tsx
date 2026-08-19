@@ -197,20 +197,22 @@ export function SetRow({
   // Nested form controls inside a <button> are invalid HTML — keep the
   // status dropdown as a sibling positioned over the row's right edge.
   return (
-    // Selected is the shell's own selected-menu surface, not the hover one.
-    // Both used to be `--surface-hover`, so the Set whose Tokens you were
-    // looking at was indistinguishable from the Set under the pointer — and on
-    // the way out of the row the mark vanished entirely. The row already speaks
-    // the chrome vocabulary for its scale and ink, so this is chrome's answer
-    // to the same question rather than a colour invented here.
+    // Both surfaces come from the chrome vocabulary the row already speaks in
+    // its scale and its ink — the same pair the Token rows below it hover and
+    // select with, so one column answers "under the pointer" and "the one you
+    // chose" the same way twice.
     //
-    // Hover is dropped while selected: it is lighter than the selection, so
+    // They used to be a single colour, which is why selection read as nothing:
+    // the chosen Set looked exactly like whichever Set the pointer was over,
+    // and moving away took the mark with it.
+    //
+    // Hover is dropped while selected: it is the lighter of the two, so
     // pointing at the selected row would have wiped the very mark it carries.
     // Dimming stays independent of both — a disabled Set reads as disabled
     // whether or not it happens to be the one selected.
     <div
       className={`group relative flex items-center w-full rounded-md transition-colors ${
-        selected ? 'bg-app-menu-selected' : 'hover:bg-[var(--surface-hover)]'
+        selected ? 'bg-app-menu-selected' : 'hover:bg-app-control-hover'
       } ${dimmed ? 'opacity-60' : ''}`}
     >
       {menu ? menu(nameButton) : nameButton}
