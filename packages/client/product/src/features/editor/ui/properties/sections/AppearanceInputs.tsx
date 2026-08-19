@@ -48,6 +48,10 @@ export function AppearanceInputs({
             nodeId={nodeId}
             target={{ kind: 'appearance', field: 'opacity' }}
             label={<Blend size={12} />}
+            // The label is a glyph, so without this the field has no accessible
+            // name at all and its Token-binding readout falls back to the
+            // internal key `appearance:opacity`.
+            ariaLabel='Opacity'
             value={Math.round(valueOrFallback(opacity, 1) * 100)}
             onChange={(v) => setOpacity(v / 100)}
             suffix='%'

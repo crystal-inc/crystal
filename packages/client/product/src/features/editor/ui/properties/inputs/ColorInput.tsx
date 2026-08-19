@@ -76,6 +76,11 @@ export function ColorInput({
   } = useTokenPicker(nodeId, target);
 
   const hasBinding = !!(nodeId && target);
+
+  // Named after the PROPERTY, not after the act — `Token binding: Fill 1 color`,
+  // matching `PropertyInput`, so one lookup finds a bound property whatever its
+  // type. The old name said what the button did, which no other property does.
+  const bindingAccessibleName = `Token binding: ${ariaLabel}`;
   const boundPath = binding ? asPureReference(binding.source) : null;
 
   // A PLAIN color carrying a modifier: the entry's `source` is a hex LITERAL (not
@@ -124,10 +129,7 @@ export function ColorInput({
           applyColorModifier(
             p.color,
             binding.modifier,
-            makeEvalContext(
-              doc.tokenStore.getResolutionContext(),
-              new Set(),
-            ),
+            makeEvalContext(doc.tokenStore.getResolutionContext(), new Set()),
           ) ?? p.color;
         onPaintChange({ type: 'solid', color: resolved }, o);
         return;
@@ -206,6 +208,13 @@ export function ColorInput({
 
       {hasBinding && boundPath !== null ? (
         <button
+          // The same pair every other bound property publishes (see
+          // `PropertyInput`): the name says WHICH property is bound, the value
+          // says to what. Without them a colour is the one property type where
+          // "bound to a Token" and "typed by hand" are indistinguishable from
+          // the outside — the swatch reads the same either way.
+          aria-label={bindingAccessibleName}
+          value={boundPath}
           onClick={openPicker}
           className='flex-1 flex items-center min-w-0 overflow-hidden'
         >
@@ -227,7 +236,8 @@ export function ColorInput({
 
       {hasBinding && boundPath === null && (
         <Input.HoverAction
-          aria-label='Bind color token'
+          aria-label={bindingAccessibleName}
+          value='unbound'
           className='-ml-1.5 group-hover:ml-0'
           onClick={openPicker}
         >
