@@ -10,6 +10,10 @@ import {
 } from '../../figma-client/artifact';
 import { LOCAL_BRIDGE_PORT } from '../../src/protocol';
 
+function uiSource(): string {
+  return readFileSync(fileURLToPath(new URL('../../figma-client/source/ui.html', import.meta.url)), 'utf8');
+}
+
 function project(distribution: 'development' | 'public-community') {
   return projectHostManifest('figma', canvasSyncManifest, {
     description: CANVAS_SYNC_DESCRIPTION,
@@ -58,16 +62,31 @@ describe('canvas-sync Figma artifact', () => {
     expect(projection.report.losses.map((loss) => loss.kind)).toContain('ExternalIdentityUnverified');
   });
 
-  it('declares read, not write, while only one direction is carried', () => {
-    expect(canvasSyncManifest.permissions).toEqual(['document.read', 'events', 'ui', 'network', 'clientStorage']);
+  it('declares both directions, because both are carried', () => {
+    expect(canvasSyncManifest.permissions).toEqual([
+      'document.read',
+      'document.write',
+      'events',
+      'ui',
+      'network',
+      'clientStorage',
+    ]);
   });
 
   it('keeps the iframe dialling the address the manifest granted', () => {
     // `ui.html` is copied verbatim into the artifact, so it cannot import the
     // constant — this is the guard against the two drifting apart, which would
     // leave a plugin dialling an address its own manifest forbids.
-    const ui = readFileSync(fileURLToPath(new URL('../../figma-client/source/ui.html', import.meta.url)), 'utf8');
+    expect(uiSource()).toContain(`ws://127.0.0.1:${LOCAL_BRIDGE_PORT}/`);
+  });
 
-    expect(ui).toContain(`ws://127.0.0.1:${LOCAL_BRIDGE_PORT}/`);
+  it('tells the person that sync writes as well as reads, before they consent', () => {
+    // The consent screen is the whole consent mechanism, so it has to describe
+    // what actually happens. A screen promising to change nothing in front of a
+    // plugin that writes is worse than no screen.
+    const ui = uiSource();
+
+    expect(ui).toContain('applied to it');
+    expect(ui).not.toContain('will change nothing');
   });
 });

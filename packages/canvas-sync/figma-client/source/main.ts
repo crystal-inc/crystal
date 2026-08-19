@@ -4,16 +4,22 @@
  * The Figma client of Crystal's local document API — the main-thread half.
  *
  * The split is forced by the platform and it happens to be the right one: the
- * main thread can read the document but cannot hold a socket, and the UI iframe
- * can hold a socket but cannot see the document. So this file owns everything
- * that means anything — reading the page through the neutral SDK, building
- * protocol frames, understanding replies — and the iframe stays a pipe that
- * moves strings.
+ * main thread can read and write the document but cannot hold a socket, and the
+ * UI iframe can hold a socket but cannot see the document. So this file owns
+ * everything that means anything — reading the page through the neutral SDK,
+ * applying what Crystal asks for, building protocol frames, understanding
+ * replies — and the iframe stays a pipe that moves strings.
  *
  * NOTHING is read before the user consents. The iframe opens on a consent
  * screen; the page load, the change subscription and the first read all happen
  * inside `startReading`, which only runs once the iframe reports that the person
  * pressed Connect.
+ *
+ * The one hard problem lives here: this plugin acts as this user, so Figma's
+ * change event cannot tell our own writes from the user's hand. The filter is
+ * `@repo/canvas-sync/observe` — a mirror of the page as we last knew it, updated
+ * when we report a value AND when we write one, compared per property type.
+ * This file's only job in that is to perform the reads it asks for.
  */
 
 import {
@@ -22,16 +28,29 @@ import {
   isHostMessage,
   parseHostFrame,
   type ObservedNode,
+  type PageOperation,
+  type RejectedNode,
 } from '../../src/protocol';
-import type { Universal } from '@glaze/universal-plugin';
+import {
+  materializePage,
+  noteWrite,
+  patchMirror,
+  planPageRead,
+  replaceMirror,
+  type ObservedChange,
+  type PageMirror,
+} from '../../src/observe';
+import { nodeId, type Universal } from '@glaze/universal-plugin';
 
 /** Figma injects the built `ui.html` here. */
 declare const __html__: string;
 
 const CLIENT = { name: 'figma-canvas-sync', version: '1.0.0' } as const;
 const SESSION_TOKEN_KEY = 'crystal.canvas-sync.sessionToken';
-/** Coalesce a drag's flood of document changes into one page read. */
+/** Coalesce a drag's flood of document changes into one read. */
 const CHANGE_DEBOUNCE_MS = 120;
+/** The undo entry a frame from Crystal produces on this side. */
+const WRITE_LABEL = 'Sync from Crystal';
 
 /** What the iframe sends up. Closed, like the wire protocol it feeds. */
 type UiMessage =
@@ -75,18 +94,24 @@ export async function run(universal: Universal): Promise<void> {
   let paired = false;
   let reading = false;
   let pending: ReturnType<typeof setTimeout> | undefined;
+  /** The page as we last knew it. The echo filter's whole memory. */
+  let mirror: PageMirror = materializePage('', []);
+  /** Changes Figma announced and we have not yet decided about. */
+  let announced: ObservedChange[] = [];
 
   const toUi = (message: MainMessage): void => figma.ui.postMessage(message);
 
-  const observePage = async (): Promise<{ pageKey: string; pageName: string; nodes: ObservedNode[] }> => {
+  const observed = (node: { id: string; kind: string; name: string; x: number; y: number }): ObservedNode => ({
+    nodeKey: String(node.id),
+    kind: FIGMA_KIND_TO_NEUTRAL[node.kind] ?? node.kind,
+    name: node.name,
+    x: node.x,
+    y: node.y,
+  });
+
+  const readWholePage = async (): Promise<{ pageKey: string; pageName: string; nodes: ObservedNode[] }> => {
     const page = await universal.readPage();
-    const nodes: ObservedNode[] = page.nodes.map((node) => ({
-      nodeKey: String(node.id),
-      kind: FIGMA_KIND_TO_NEUTRAL[node.kind] ?? node.kind,
-      name: node.name,
-      x: node.x,
-      y: node.y,
-    }));
+    const nodes: ObservedNode[] = page.nodes.map(observed);
     // A node the neutral model has no kind for still travels, under the host's
     // own word, so Crystal reports it as cut instead of never hearing about it.
     for (const dropped of page.dropped) {
@@ -96,36 +121,128 @@ export async function run(universal: Universal): Promise<void> {
   };
 
   const sendPair = async (): Promise<void> => {
-    const { pageKey, pageName, nodes } = await observePage();
+    const { pageKey, pageName, nodes } = await readWholePage();
+    mirror = materializePage(pageKey, nodes);
     toUi({ type: 'main.frame', frame: encodeFrame(clientMessage('page.pair', nextFrameId(), { pageKey, pageName, nodes })) });
   };
 
-  const sendState = async (): Promise<void> => {
-    if (!paired) return;
-    const { pageKey, nodes } = await observePage();
+  const sendState = (): void => {
     toUi({
       type: 'main.frame',
-      frame: encodeFrame(clientMessage('page.state', nextFrameId(), { pageKey, observedAt: Date.now(), nodes })),
+      frame: encodeFrame(clientMessage('page.state', nextFrameId(), {
+        pageKey: mirror.pageKey,
+        observedAt: Date.now(),
+        nodes: mirror.nodes,
+      })),
     });
   };
 
-  const scheduleState = (): void => {
+  /**
+   * Decide what a batch of announcements means, and speak only if it means
+   * something.
+   *
+   * The plan comes first because most announcements are about properties sync
+   * does not carry, and those cost no read at all. What IS read is then compared
+   * against the mirror: within the property type's tolerance it is Crystal's own
+   * write coming back, and the batch ends here.
+   */
+  const digest = async (): Promise<void> => {
+    if (!paired) return;
+    const changes = announced;
+    announced = [];
+    if (changes.length === 0) return;
+
+    const plan = planPageRead(changes, mirror);
+    if (plan.kind === 'none') return;
+
+    if (plan.kind === 'page') {
+      const { pageKey, nodes } = await readWholePage();
+      const update = replaceMirror(mirror, pageKey, nodes);
+      mirror = update.mirror;
+      if (update.changed) sendState();
+      return;
+    }
+
+    const read = await universal.readNodes(plan.nodeKeys.map((key) => nodeId(key)));
+    const update = patchMirror(mirror, read.map(observed));
+    mirror = update.mirror;
+    if (update.changed) sendState();
+  };
+
+  const scheduleDigest = (): void => {
     if (pending !== undefined) clearTimeout(pending);
     pending = setTimeout(() => {
       pending = undefined;
-      void sendState();
+      void digest();
     }, CHANGE_DEBOUNCE_MS);
+  };
+
+  /**
+   * Figma's change events, translated into the neutral vocabulary the filter
+   * reads. Property NAMES travel verbatim — the filter owns which words mean a
+   * property sync carries, so that decision stays in one testable place.
+   */
+  const onDocumentChange = (event: DocumentChangeEvent): void => {
+    for (const change of event.documentChanges) {
+      if (change.type === 'CREATE') announced.push({ kind: 'created', nodeKey: String(change.id) });
+      else if (change.type === 'DELETE') announced.push({ kind: 'removed', nodeKey: String(change.id) });
+      else if (change.type === 'PROPERTY_CHANGE') {
+        announced.push({ kind: 'properties', nodeKey: String(change.id), properties: change.properties });
+      }
+    }
+    scheduleDigest();
+  };
+
+  /**
+   * Apply what Crystal asked for, and say where the page ended up.
+   *
+   * The mirror is told about the write BEFORE Figma announces it, which is what
+   * makes the announcement recognisable as our own. A genuine edit made in the
+   * same moment still reads back different, and still travels.
+   */
+  const applyWrite = async (pageKey: string, operations: readonly PageOperation[]): Promise<void> => {
+    if (!paired || pageKey !== mirror.pageKey) return;
+
+    const known = new Set(mirror.nodes.map((node) => node.nodeKey));
+    const rejected: RejectedNode[] = [];
+    const applicable = operations.filter((operation) => {
+      if (known.has(operation.nodeKey)) return true;
+      rejected.push({ nodeKey: operation.nodeKey, name: '', kind: '', reason: 'UnmappedNode' });
+      return false;
+    });
+
+    if (applicable.length > 0) {
+      // ONE labeled edit for the whole frame: Crystal's user made one action, so
+      // this side grows one step back, exactly as the reverse direction does.
+      await universal.edit(
+        WRITE_LABEL,
+        { hydrate: applicable.map((operation) => nodeId(operation.nodeKey)) },
+        (tx) => {
+          for (const operation of applicable) {
+            const node = tx.node(nodeId(operation.nodeKey));
+            node.x = operation.x;
+            node.y = operation.y;
+          }
+        },
+      );
+      mirror = noteWrite(mirror, applicable);
+    }
+
+    toUi({
+      type: 'main.frame',
+      frame: encodeFrame(clientMessage('page.written', nextFrameId(), {
+        pageKey: mirror.pageKey,
+        observedAt: Date.now(),
+        applied: applicable.length,
+        rejected,
+        nodes: mirror.nodes,
+      })),
+    });
   };
 
   /**
    * The first thing that touches the file, and the reason it is a function
    * rather than top-level work: consent has to have happened first.
-   *
-   * TODO: the parent spec asks for the snapshot to be PATCHED incrementally —
-   * `documentchange` names exactly which nodes and properties moved, so a page
-   * read should be bounded by pairing rather than by editing speed. This tracer
-   * re-reads the whole page on every debounced change and ignores the event
-   * payload; carrying it is later ticket work.
    */
   const startReading = async (): Promise<void> => {
     if (reading) return;
@@ -133,7 +250,7 @@ export async function run(universal: Universal): Promise<void> {
     // `documentchange` is unavailable under dynamic-page access until every page
     // is loaded, and an edit on another page is still an edit we have to hear.
     await figma.loadAllPagesAsync();
-    figma.on('documentchange', scheduleState);
+    figma.on('documentchange', onDocumentChange);
   };
 
   const onHostFrame = async (raw: string): Promise<void> => {
@@ -158,12 +275,16 @@ export async function run(universal: Universal): Promise<void> {
       });
       return;
     }
+    if (isHostMessage(message, 'page.write')) {
+      await applyWrite(message.body.pageKey, message.body.operations);
+      return;
+    }
     if (isHostMessage(message, 'session.error')) {
       toUi({ type: 'main.status', text: `Crystal refused: ${message.body.message}` });
     }
   };
 
-  figma.showUI(__html__, { width: 320, height: 300, title: 'Crystal canvas sync' });
+  figma.showUI(__html__, { width: 320, height: 320, title: 'Crystal canvas sync' });
 
   figma.ui.onmessage = (raw: unknown): void => {
     const message = raw as UiMessage;
