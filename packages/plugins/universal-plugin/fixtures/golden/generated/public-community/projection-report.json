@@ -35,6 +35,11 @@
             "kind": "ExternalIdentityUnverified",
             "field": "id",
             "detail": "The fixture placeholder is not a Figma-assigned plugin identity and is not runnable as-is."
+          },
+          {
+            "kind": "DevelopmentNetworkExcluded",
+            "field": "networkAccess.devAllowedDomains",
+            "detail": "A public Community artifact is built without the caller's development-only origins."
           }
         ]
       }

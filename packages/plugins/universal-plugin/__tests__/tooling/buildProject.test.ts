@@ -121,7 +121,6 @@ describe('buildUniversalPlugin', () => {
           pluginIdStatus: 'registered',
           distribution,
           devAllowedDomains: ['ws://localhost:8787'],
-          networkReasoning: 'Crystal syncs the paired page over a local bridge.',
         },
       });
 
@@ -133,11 +132,7 @@ describe('buildUniversalPlugin', () => {
       projection: { distribution: 'development', losses: [] },
     });
     expect(JSON.parse(await readFile(join(root, 'development/figma/manifest.json'), 'utf8'))).toMatchObject({
-      networkAccess: {
-        allowedDomains: ['none'],
-        reasoning: 'Crystal syncs the paired page over a local bridge.',
-        devAllowedDomains: ['ws://localhost:8787'],
-      },
+      networkAccess: { allowedDomains: ['none'], devAllowedDomains: ['ws://localhost:8787'] },
     });
 
     expect(community.targets.find((target) => target.host === 'figma')).toMatchObject({

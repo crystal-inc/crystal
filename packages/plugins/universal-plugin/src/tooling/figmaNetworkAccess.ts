@@ -41,7 +41,11 @@ export function isLocalOrDevelopmentPattern(pattern: string): boolean {
   );
 }
 
-/** Whether Figma will reject this domain list unless the manifest explains it. */
+/**
+ * Whether Figma will reject this domain list unless the manifest explains it.
+ * Figma ties the requirement to `allowedDomains` alone, so development-only
+ * domains deliberately do not trigger it.
+ */
 export function requiresNetworkReasoning(allowedDomains: readonly string[]): boolean {
   return allowedDomains.some((pattern) => pattern === '*' || isLocalOrDevelopmentPattern(pattern));
 }

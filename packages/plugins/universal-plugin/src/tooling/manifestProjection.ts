@@ -50,6 +50,7 @@ export interface ManifestProjectionLoss {
     | 'FigmaPluginIdentityMissing'
     | 'ExternalIdentityUnverified'
     | 'NetworkReasoningMissing'
+    | 'NetworkReasoningUnused'
     | 'DevelopmentNetworkExcluded';
   readonly field: string;
   readonly detail: string;
@@ -121,11 +122,20 @@ function figmaProjection(
     };
   }
 
+  // An unverified identity is a loss on every path below, refusal included.
+  const losses: ManifestProjectionLoss[] = figma.pluginIdStatus === 'fixture-placeholder'
+    ? [{
+        kind: 'ExternalIdentityUnverified',
+        field: 'id',
+        detail: 'The fixture placeholder is not a Figma-assigned plugin identity and is not runnable as-is.',
+      }]
+    : [];
+  const identityUnverified = losses.length > 0;
+
   // `["none"]` is Figma's documented "block all external network resources" list.
-  const allowedDomains = manifest.network?.allowedOrigins.length
-    ? [...manifest.network.allowedOrigins]
-    : ['none'];
-  if (requiresNetworkReasoning(allowedDomains) && !figma.networkReasoning) {
+  const grantedOrigins = manifest.network?.allowedOrigins ?? [];
+  const allowedDomains = grantedOrigins.length > 0 ? [...grantedOrigins] : ['none'];
+  if (requiresNetworkReasoning(allowedDomains) && figma.networkReasoning === undefined) {
     return {
       ok: false,
       report: {
@@ -133,7 +143,7 @@ function figmaProjection(
         status: 'unavailable',
         distribution: figma.distribution,
         permissionProjection,
-        losses: [{
+        losses: [...losses, {
           kind: 'NetworkReasoningMissing',
           field: 'networkAccess.reasoning',
           detail:
@@ -144,12 +154,19 @@ function figmaProjection(
     };
   }
 
-  // Development origins are a development-mode affordance; a public Community
-  // artifact ships without them rather than carrying localhost into a release.
-  const devAllowedDomains = figma.distribution === 'development' ? figma.devAllowedDomains ?? [] : [];
+  // Development origins open a local channel while the plugin is loaded from its
+  // own manifest. A public Community artifact is built without them rather than
+  // carrying a development server into a release.
+  const requestedDevDomains = figma.devAllowedDomains ?? [];
+  const shipsDevDomains = figma.distribution === 'development';
+  // A reasoning explains the granted domains, so with none granted there is nothing to explain.
+  const emitsReasoning = figma.networkReasoning !== undefined && grantedOrigins.length > 0;
+
   const networkAccess: Record<string, unknown> = { allowedDomains };
-  if (figma.networkReasoning) networkAccess.reasoning = figma.networkReasoning;
-  if (devAllowedDomains.length > 0) networkAccess.devAllowedDomains = [...devAllowedDomains];
+  if (emitsReasoning) networkAccess.reasoning = figma.networkReasoning;
+  if (shipsDevDomains && requestedDevDomains.length > 0) {
+    networkAccess.devAllowedDomains = [...requestedDevDomains];
+  }
 
   const projected: Record<string, unknown> = {
     name: manifest.name,
@@ -162,20 +179,18 @@ function figmaProjection(
   };
   if (manifest.ui) projected.ui = 'ui.html';
 
-  const identityUnverified = figma.pluginIdStatus === 'fixture-placeholder';
-  const losses: ManifestProjectionLoss[] = [];
-  if (identityUnverified) {
-    losses.push({
-      kind: 'ExternalIdentityUnverified',
-      field: 'id',
-      detail: 'The fixture placeholder is not a Figma-assigned plugin identity and is not runnable as-is.',
-    });
-  }
-  if (figma.distribution === 'public-community' && (figma.devAllowedDomains?.length ?? 0) > 0) {
+  if (!shipsDevDomains && requestedDevDomains.length > 0) {
     losses.push({
       kind: 'DevelopmentNetworkExcluded',
       field: 'networkAccess.devAllowedDomains',
       detail: 'A public Community artifact is built without the caller\'s development-only origins.',
+    });
+  }
+  if (figma.networkReasoning !== undefined && !emitsReasoning) {
+    losses.push({
+      kind: 'NetworkReasoningUnused',
+      field: 'networkAccess.reasoning',
+      detail: 'A reasoning justifies granted domains, and this manifest grants none, so it is left out.',
     });
   }
   return {
