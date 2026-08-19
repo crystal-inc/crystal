@@ -7,8 +7,8 @@
  * test today instead of a rewrite when the return path lands.
  */
 
+import { sameValue, type SyncToleranceOverrides } from '../properties';
 import {
-  DEFAULT_POSITION_TOLERANCE,
   SUPPORTED_NODE_KINDS,
   type SyncBaseline,
   type SyncNodeState,
@@ -23,8 +23,12 @@ export interface ReconcileInput {
   readonly client: SyncPageState;
   /** Crystal's own page, labelled with the same node keys through the identity mapping. */
   readonly document: SyncPageState;
-  /** Positions closer than this are equal. Defaults to {@link DEFAULT_POSITION_TOLERANCE}. */
-  readonly tolerance?: number;
+  /**
+   * Widen one property TYPE's tolerance. There is deliberately no single number
+   * here: what counts as the same reading is a fact about the unit, so a caller
+   * that needs looser pixels says so without also loosening a name.
+   */
+  readonly tolerances?: SyncToleranceOverrides;
 }
 
 export interface ReconcileResult {
@@ -42,12 +46,24 @@ function byKey(nodes: readonly SyncNodeState[]): ReadonlyMap<string, SyncNodeSta
   return new Map(nodes.map((node) => [node.nodeKey, node]));
 }
 
-function samePosition(left: SyncNodeState, right: SyncNodeState, tolerance: number): boolean {
-  return Math.abs(left.x - right.x) <= tolerance && Math.abs(left.y - right.y) <= tolerance;
+/**
+ * Same place? Asked per property, through the shared table, so the answer for a
+ * length is a length's answer and never a borrowed epsilon.
+ *
+ * Only placement decides an operation. A node that was renamed but not moved is
+ * the same placement, and a rename is not something this tracer carries — so it
+ * must not be laundered into a move.
+ */
+function samePlacement(
+  left: SyncNodeState,
+  right: SyncNodeState,
+  tolerances: SyncToleranceOverrides | undefined,
+): boolean {
+  return sameValue('x', left.x, right.x, tolerances) && sameValue('y', left.y, right.y, tolerances);
 }
 
 export function reconcile(input: ReconcileInput): ReconcileResult {
-  const tolerance = input.tolerance ?? DEFAULT_POSITION_TOLERANCE;
+  const tolerances = input.tolerances;
   const baseline = byKey(input.baseline.nodes);
   const documentNodes = byKey(input.document.nodes);
 
@@ -73,13 +89,13 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     }
 
     const previous = baseline.get(client.nodeKey);
-    const clientMoved = previous === undefined || !samePosition(client, previous, tolerance);
-    const documentMoved = previous === undefined || !samePosition(document, previous, tolerance);
+    const clientMoved = previous === undefined || !samePlacement(client, previous, tolerances);
+    const documentMoved = previous === undefined || !samePlacement(document, previous, tolerances);
 
     // Already equal — including the case where what the client reports is
     // exactly what we last wrote into it. That is echo suppression, and it needs
     // no marker on the other side to work.
-    if (samePosition(client, document, tolerance)) {
+    if (samePlacement(client, document, tolerances)) {
       nextBaseline.push({ ...document, nodeKey: client.nodeKey });
       continue;
     }
