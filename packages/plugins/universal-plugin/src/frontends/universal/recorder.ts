@@ -11,6 +11,9 @@ import type { Constraints } from '../../constraints';
 import type { LayoutGrid } from '../../layoutGrid';
 import {
   componentPropertyOp,
+  createComponentOp,
+  createComponentSetOp,
+  createInstanceOp,
   groupNodesOp,
   placeNodeOp,
   removeNodeOp,
@@ -39,6 +42,7 @@ import {
   type RectConfig,
   type TextConfig,
   configToOps,
+  resolveCreateConfig,
 } from './create/config';
 import { configFields } from '../../capabilities/descriptor';
 
@@ -141,6 +145,28 @@ export interface Tx {
   createFrame(cfg?: FrameConfig): Staged<'frame'>;
   createText(cfg?: TextConfig): Staged<'text'>;
   createLine(cfg?: LineConfig): Staged<'line'>;
+  /**
+   * A main COMPONENT — the thing instances are made from.
+   *
+   * Takes a frame's config because a component IS a container: everything a
+   * frame can be given at birth, a component can. What it does not take is the
+   * one thing that would make it a shape — a kind.
+   */
+  createComponent(cfg?: FrameConfig): Staged;
+  /**
+   * Combine components that already exist into one component SET.
+   *
+   * Shaped like {@link Tx.group} because that is what a set is: made FROM
+   * nodes, never created empty and filled. Every member has to be a component,
+   * which is a fact about the live node and is therefore refused by the host.
+   */
+  createComponentSet(
+    variants: readonly Pick<StagedAll, 'ref'>[],
+    parent?: Pick<StagedAll, 'ref'> | null,
+    index?: number,
+  ): StagedAll;
+  /** An INSTANCE of `component`. */
+  createInstance(component: Pick<StagedAll, 'ref'>, cfg?: FrameConfig): Staged;
   node(id: NodeId): Staged;
   readonly selection: readonly Staged[];
   placeNode(node: StagedAll, parent: StagedAll | null, index?: number): void;
@@ -275,6 +301,46 @@ export function createRecorder(
     return stageHandle<K>(id);
   };
 
+  /**
+   * The scalars a container is born with when its own operation carries no
+   * config for them — the same seed `group` uses, so a component, a set and a
+   * group all read back as the containers they are rather than as `undefined`.
+   */
+  const CONTAINER_DEFAULTS = (name: string): Record<string, unknown> => ({
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+    rotation: 0,
+    name,
+    opacity: 1,
+    visible: true,
+    locked: false,
+  });
+
+  /**
+   * A component or an instance: one operation carrying its resolved config,
+   * then a staged handle over the same buffer an ordinary create would have.
+   *
+   * Shared by both because they differ only in which operation is emitted —
+   * splitting them would put the same seeding and buffering in two places for
+   * the sake of one argument.
+   */
+  const createContainer = (
+    kind: 'component' | 'instance',
+    toOp: (ref: NodeId, config: Record<string, unknown>) => Operation,
+    cfg: FrameConfig | undefined,
+  ): Staged => {
+    const ref = newId();
+    const config = resolveCreateConfig('frame', cfg ?? {});
+    ops.push(toOp(ref, config));
+    buffers.set(ref, {
+      ...seedFromResolved({ ...CONTAINER_DEFAULTS(kind === 'component' ? 'Component' : 'Instance'), ...config }),
+      __kind: kind,
+    });
+    return stageHandle(ref);
+  };
+
   const tx: Tx = {
     createRectangle: (cfg) => createNode('rect', cfg),
     createEllipse: (cfg) => createNode('ellipse', cfg),
@@ -310,6 +376,17 @@ export function createRecorder(
       });
       return stageHandle(ref);
     },
+    createComponent: (cfg) => createContainer('component', createComponentOp, cfg),
+    createComponentSet(variants, parent = null, index) {
+      const ref = newId();
+      ops.push(
+        createComponentSetOp(ref, variants.map((variant) => variant.ref), parent?.ref ?? null, index),
+      );
+      buffers.set(ref, { ...seedFromResolved(CONTAINER_DEFAULTS('Component Set')), __kind: 'componentSet' });
+      return stageHandle(ref);
+    },
+    createInstance: (component, cfg) =>
+      createContainer('instance', (ref, config) => createInstanceOp(ref, component.ref, config), cfg),
     ungroup(group) {
       ops.push(ungroupNodeOp(group.ref));
     },
