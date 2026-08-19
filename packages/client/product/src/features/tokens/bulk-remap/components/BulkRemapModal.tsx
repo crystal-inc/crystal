@@ -125,10 +125,11 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
         <span className="text-title font-medium text-[var(--foreground)]">Bulk Remap</span>
         <button
           type="button"
+          aria-label="Close Bulk Remap"
           className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors shrink-0"
           onClick={onClose}
         >
-          <X size={14} />
+          <X aria-hidden="true" size={14} />
         </button>
       </div>
 
