@@ -97,6 +97,14 @@ export function TopBarPages() {
             insertAfter={
               target?.kind === 'after' && target.entityId === page.id
             }
+            onDelete={
+              // Same targets and same guard as the menu's Delete: one rule for
+              // what a page tab's destructive action acts on. Undoable, so the
+              // control needs no confirmation of its own.
+              pages.length > targets.length
+                ? () => removePages(targets)
+                : undefined
+            }
             onActivate={(event) => {
               if (consumedByDrag()) return;
               const consumed = handleTabClick(page.id, event);
