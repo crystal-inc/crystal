@@ -77,6 +77,17 @@ async function glazeBundle(sourceEntry: string, outfile: string): Promise<void> 
   });
 }
 
+/**
+ * The host global is named BARE — `figma`, never `globalThis.figma`.
+ *
+ * A plugin sandbox is not a browser and not Node: Figma's is a minimal
+ * JavaScript environment with no `globalThis` (nor `window`, `self` or
+ * `global`). Built-ins and the host object itself are reachable only as bare
+ * identifiers, so reaching through a global object throws
+ * `ReferenceError: globalThis is not defined` before the backend is built. A
+ * bare name is also the better failure when a host really is absent: a
+ * ReferenceError naming it, rather than `undefined` handed to a backend factory.
+ */
 async function hostBundle(host: BuildHost, sourceEntry: string, outfile: string, pluginId: string): Promise<void> {
   const backend = host === 'figma' ? figmaBackendModule : penpotBackendModule;
   const globalName = host === 'figma' ? 'figma' : 'penpot';
@@ -89,7 +100,7 @@ async function hostBundle(host: BuildHost, sourceEntry: string, outfile: string,
         import { createUniversal } from ${JSON.stringify(universalModule)};
         import { ${backendFactory} } from ${JSON.stringify(backend)};
         const universal = createUniversal(
-          ${backendFactory}(globalThis.${globalName}${pluginIdArgument}),
+          ${backendFactory}(${globalName}${pluginIdArgument}),
           { onDegrade: (warning) => console.warn(JSON.stringify({ type: 'uplug-degrade', warning })) },
         );
         void run(universal).catch((error) => {
