@@ -82,9 +82,11 @@ export function SetRow({
       style={{ paddingLeft: setRowIndent(level) }}
       // Its own row, not a menu item: a Set carries a drag handle and a
       // trailing control beside its name, which is not the shape a menu entry
-      // has. Only
-      // the TYPE SCALE and the ink are shared, so the column reads as one.
-      className={`flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 pr-3 text-left text-menu-item transition-colors ${
+      // has. It takes the LAYER row's scale rather than the menu's — a Set list
+      // is a list of things in the document, read the way the layer tree is
+      // read, and the folders above it take the same one so the tree has a
+      // single voice.
+      className={`flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 pr-3 text-left text-section-label transition-colors ${
         selected ? 'text-foreground' : 'text-app-menu hover:text-foreground'
       }`}
       onClick={onClick}
