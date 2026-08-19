@@ -24,7 +24,7 @@ export const EDITOR_STORAGE_KEYS = {
   workSpaceWidth: 'panel:workSpace:width',
   workSpaceCollapsed: 'panel:workSpace:collapsed',
   /** Whether the reader dismissed the canvas-side Tokens module. */
-  canvasTokensDismissed: 'canvasTokensDismissed',
+  canvasTokensRequested: 'canvasTokensRequested',
   /** Height of the Themes + Sets region above the Tokens list. */
   tokensTopHeight: 'panel:tokens:top:height',
   canvasPreferences: 'canvasPreferences',

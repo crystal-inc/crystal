@@ -56,16 +56,16 @@ export function SidebarHomeView() {
   const layersScrollContainerRef = useRef<HTMLDivElement>(null);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const hasLayers = rootLayerIds.length > 0;
-  const canvasTokensDismissed = useCanvasTokensStore(
-    (state) => state.dismissed,
+  const canvasTokensRequested = useCanvasTokensStore(
+    (state) => state.requested,
   );
   const dismissCanvasTokens = useCanvasTokensStore((state) => state.dismiss);
-  // The module stands IN FOR the Tokens panel, so it appears exactly while that
-  // panel is not there to do the job — and stays away once the reader has said
-  // they do not want it.
+  // Asked for, and the panel not already doing the job. The ask comes first:
+  // the module stands IN FOR the Tokens panel, and standing in for something
+  // nobody wanted is just clutter on the canvas.
   const canvasTokensShown =
-    !(workSpace.open && workSpace.view.kind === 'tokens') &&
-    !canvasTokensDismissed;
+    canvasTokensRequested &&
+    !(workSpace.open && workSpace.view.kind === 'tokens');
 
   return (
     <Layers.Provider scrollContainerRef={layersScrollContainerRef}>
