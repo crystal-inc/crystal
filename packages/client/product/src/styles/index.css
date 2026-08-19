@@ -99,8 +99,13 @@
 
 /* The connected tab's fill, which stops short of its own bottom edge so the
    document arriving underneath is seen rather than covered. `TitlebarSurface`
-   opens the bar over exactly this band; the two heights are stated together in
-   `TITLEBAR_CANVAS_PEEK_HEIGHT` and its 1px of overlap onto the canvas.
+   opens the bar over exactly this band.
+
+   The mask is what makes the join a join. `backdrop-filter` blurs across the
+   boundary, so an unmasked band ends up DARKER than the sharp canvas an inch
+   below it and reads as a light seam between the two. Demasking the last few
+   pixels hands those back to the raw backdrop: at the edge the tab shows
+   exactly what the canvas shows, and the blur arrives above it.
 
    The blur needs the renderer in the document's backdrop, which is where the
    web host puts it. The Tauri host composites a native Metal surface behind a
@@ -114,6 +119,19 @@
   );
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
+  mask-image: linear-gradient(to top, transparent, #000 6px);
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 6px);
+}
+
+/* A shoulder is the canvas reaching out from under the tab, so it fades on the
+   same schedule the tab's own fill does — its box IS the band. Without this the
+   document stops at the tab's two vertical edges and the fillets stay a flat
+   colour, which is the join the shoulders exist to hide. */
+.page-tab-shoulder-surface {
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  mask-image: linear-gradient(to top, transparent, #000 6px);
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 6px);
 }
 
 /* The selection is deliberately quieter than the shared glass bar/chat surfaces. */

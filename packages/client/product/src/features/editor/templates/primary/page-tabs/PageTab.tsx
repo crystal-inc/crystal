@@ -160,7 +160,7 @@ function ConnectedPageTabShoulders() {
       <span
         aria-hidden='true'
         data-page-tab-shoulder='left'
-        className='pointer-events-none absolute bottom-px left-[-10px] z-20 h-[10px] w-[11px]'
+        className='page-tab-shoulder-surface pointer-events-none absolute bottom-px left-[-10px] z-20 h-[10px] w-[11px]'
         style={{
           backgroundImage:
             'radial-gradient(circle at top left, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
@@ -169,7 +169,7 @@ function ConnectedPageTabShoulders() {
       <span
         aria-hidden='true'
         data-page-tab-shoulder='right'
-        className='pointer-events-none absolute right-[-10px] bottom-px z-20 h-[10px] w-[11px]'
+        className='page-tab-shoulder-surface pointer-events-none absolute right-[-10px] bottom-px z-20 h-[10px] w-[11px]'
         style={{
           backgroundImage:
             'radial-gradient(circle at top right, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
