@@ -9,6 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { BaseNode } from '@repo/engine';
+import { readPlainText } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { clientMessage, encodeFrame, parseHostFrame, type ObservedNode } from '@repo/canvas-sync/protocol';
@@ -129,6 +130,21 @@ describe('canvas sync — a page carried into the document', () => {
       values: { topLeft: 4, topRight: 4, bottomRight: 8, bottomLeft: 8 },
     });
     expect(hero.components.fills?.fills[0]?.paint).toMatchObject({ type: 'solid' });
+  });
+
+  it('carries text content into the document, and a later edit to it', async () => {
+    await pair('c1', [observed('fig-text', { kind: 'text', properties: { name: 'Caption', characters: 'Hello' } })]);
+
+    expect(built('Caption').type).toBe('text');
+    expect(readPlainText(built('Caption').components.text!.doc)).toBe('Hello');
+
+    await send('c1', clientMessage('page.state', 's', {
+      pageKey: 'figma-page-1',
+      observedAt: Date.now(),
+      nodes: [observed('fig-text', { kind: 'text', properties: { name: 'Caption', characters: 'Goodbye' } })],
+    }));
+
+    expect(readPlainText(built('Caption').components.text!.doc)).toBe('Goodbye');
   });
 
   it('builds a whole tree, parents before children', async () => {

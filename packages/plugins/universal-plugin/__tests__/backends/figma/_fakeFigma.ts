@@ -97,11 +97,15 @@ export interface FakePage {
   selection: FakeNode[];
   appendChild(node: FakeNode): void;
   insertChild(index: number, node: FakeNode): void;
+  /** `PageNode.loadAsync` — a page other than the current one must be loaded first. */
+  loadAsync(): Promise<void>;
 }
 
 export interface FakeFigma {
   figma: PluginAPI;
   page: FakePage;
+  /** Add a page the user is NOT looking at. */
+  makePage(id: string, name: string): FakePage;
   /** Materialize a registered, un-parented node of `type` (for seeding selection). */
   makeNode(type: string): FakeNode;
   variableCollections: FakeVariableCollection[];
@@ -287,6 +291,30 @@ export function createFakeFigma(): FakeFigma {
     selection: [],
     appendChild: (node) => place(page, node),
     insertChild: (index, node) => place(page, node, index),
+    loadAsync: async () => {},
+  };
+
+  /**
+   * A second page, reachable by id but NOT current.
+   *
+   * A tool that watches one page while the user works on another has to keep
+   * reading the page it paired with; a fake with one page could not tell a
+   * correct read from one that quietly followed the user.
+   */
+  const makePage = (id: string, name: string): FakePage => {
+    const pageChildren: FakeNode[] = [];
+    const extra: FakePage = {
+      id,
+      type: 'PAGE',
+      name,
+      children: pageChildren,
+      selection: [],
+      appendChild: (node) => place(extra, node),
+      insertChild: (index, node) => place(extra, node, index),
+      loadAsync: async () => {},
+    };
+    byId.set(id, extra as unknown as FakeNode);
+    return extra;
   };
 
   const figma = {
@@ -355,6 +383,7 @@ export function createFakeFigma(): FakeFigma {
   return {
     figma: figma as unknown as PluginAPI,
     page,
+    makePage,
     makeNode: (type) => make(type, NAME_BY_TYPE[type] ?? type, 100, 100),
     variableCollections,
     variables,
