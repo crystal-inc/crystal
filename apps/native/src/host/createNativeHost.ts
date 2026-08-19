@@ -9,6 +9,7 @@ import type {
 } from '@repo/product/platform';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createAgentProcessHost } from './agentProcess';
+import { createLocalBridgeHost } from './localBridge';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { applyNativePlatformClass } from './nativePlatformClass';
 import { configureTauriViewport } from './tauriViewportLock';
@@ -89,6 +90,12 @@ export function createNativeHost(options: CreateNativeHostOptions = {}): ClientH
       options.detachedRenderer ?? createDetachedRenderCoreHostNative(),
     toolbarGlass: createToolbarGlassHost(),
     agentProcess: createAgentProcessHost(),
+    // TODO: iOS must OMIT this — the OS reclaims a background socket, so a
+    // listener there would die without saying so. One JavaScript frontend serves
+    // both Apple platforms, so `.tauri` resolution cannot separate them and the
+    // decision belongs here, behind the `host_platform` command. Wiring that
+    // omission (and the web build's, which omits it by construction) is CRY-163.
+    localBridge: createLocalBridgeHost(),
     configureViewport(document) {
       const restoreViewport = configureTauriViewport(document);
       const removePlatformClass = applyNativePlatformClass(document);

@@ -1,0 +1,49 @@
+/**
+ * What the canvas-sync client artifact declares, kept apart from the script that
+ * builds it so a test can assert the declaration without running esbuild.
+ *
+ * The interesting line is the `ws://127.0.0.1` grant. It enters through Figma's
+ * `allowedDomains`, which governs FIGMA's runtime, and deliberately NOT through
+ * `manifest.network.allowedOrigins`, which is the gate Crystal's own plugin
+ * sandbox enforces. Two gates, two runtimes: widening the second to satisfy the
+ * first would loosen the sandbox boundary for every plugin Crystal runs.
+ */
+
+import type { PluginManifest } from '@glaze/plugin-runtime';
+import type { FigmaProjectionOptions } from '@glaze/universal-plugin/tooling';
+import { LOCAL_BRIDGE_HOST, LOCAL_BRIDGE_PORT } from '../src/protocol';
+
+export const CANVAS_SYNC_BRIDGE_ORIGIN = `ws://${LOCAL_BRIDGE_HOST}:${LOCAL_BRIDGE_PORT}`;
+
+export const CANVAS_SYNC_DESCRIPTION =
+  'Keep a Figma page and a Crystal page in sync over a local connection.';
+
+export const canvasSyncManifest: PluginManifest = {
+  manifestVersion: 1,
+  id: 'crystal.canvas-sync',
+  name: 'Crystal canvas sync',
+  version: '1.0.0',
+  dialect: 'universal',
+  main: { path: 'main.js' },
+  ui: { path: 'ui.html' },
+  // Read only, for now: this tracer carries one direction. The write permission
+  // arrives with the reverse direction, not before it.
+  permissions: ['document.read', 'events', 'ui', 'network', 'clientStorage'],
+};
+
+export function canvasSyncFigmaOptions(
+  distribution: FigmaProjectionOptions['distribution'],
+): FigmaProjectionOptions {
+  return {
+    // TODO: replace with the Figma-assigned id at submission time. Until then
+    // the projection reports the artifact as unverified rather than pretending.
+    pluginId: '__FIGMA_PLUGIN_ID__',
+    pluginIdStatus: 'fixture-placeholder',
+    distribution,
+    allowedDomains: [CANVAS_SYNC_BRIDGE_ORIGIN],
+    networkReasoning:
+      'Canvas sync talks to the Crystal desktop application over a loopback WebSocket on this machine. '
+      + 'No data leaves the computer, and the connection is refused without a pairing code the user reads '
+      + 'out of Crystal.',
+  };
+}

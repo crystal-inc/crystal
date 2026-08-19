@@ -1,0 +1,85 @@
+/**
+ * Wire the shell's loopback listener to the canvas-sync session.
+ *
+ * Everything security-relevant already happened by the time a frame arrives
+ * here: the shell refused the connection unless it carried a valid pairing code
+ * or session token, and the session's parser refuses anything that is not in the
+ * protocol's closed vocabulary. This file only moves frames between the two and
+ * records what it saw.
+ */
+
+import { devTrace } from '@repo/shared';
+import { encodeFrame, LOCAL_BRIDGE_PORT } from '@repo/canvas-sync/protocol';
+import {
+  createCanvasSyncSession,
+  type CanvasSyncPairingStatus,
+  type SyncDocumentPort,
+} from '@repo/canvas-sync/session';
+import type { LocalBridgeHostV1 } from '@/platform';
+
+export interface CanvasSyncBridgeOptions {
+  readonly bridge: LocalBridgeHostV1;
+  readonly document: SyncDocumentPort;
+  readonly host: { name: string; version: string };
+  /** Defaults to the port the protocol publishes to every client. */
+  readonly port?: number;
+}
+
+export interface CanvasSyncBridge {
+  /** Bind the listener and start relaying. Resolves with the bound port. */
+  start(): Promise<{ port: number }>;
+  /** Mint the code the user reads out of Crystal and types into the client. */
+  issuePairingCode(): Promise<{ code: string; expiresInMs: number }>;
+  pairings(): readonly CanvasSyncPairingStatus[];
+  /** Stop relaying, stop listening, and forget every pairing. */
+  stop(): Promise<void>;
+}
+
+export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): CanvasSyncBridge {
+  const session = createCanvasSyncSession({ document: options.document, host: options.host });
+  let unsubscribes: (() => void)[] = [];
+
+  const relay = async (connectionId: string, frame: string): Promise<void> => {
+    const replies = await session.receive(connectionId, frame);
+    for (const reply of replies) {
+      await options.bridge.send(connectionId, encodeFrame(reply));
+    }
+  };
+
+  return {
+    async start() {
+      const started = await options.bridge.start(options.port ?? LOCAL_BRIDGE_PORT);
+      unsubscribes = [
+        options.bridge.onOpen((connection) => {
+          session.open(connection.connectionId, connection.sessionToken);
+          // The one place the `Origin` a caller claimed is written down. It is
+          // never compared against anything — see `LocalBridgeConnectionV1`.
+          devTrace('canvas-sync.connection-opened', () => ({
+            connectionId: connection.connectionId,
+            resumed: connection.resumed,
+            observedOrigin: connection.origin,
+          }));
+        }),
+        options.bridge.onFrame(({ connectionId, frame }) => {
+          void relay(connectionId, frame);
+        }),
+        options.bridge.onClose(({ connectionId }) => {
+          session.close(connectionId);
+          devTrace('canvas-sync.connection-closed', () => ({ connectionId }));
+        }),
+      ];
+      devTrace('canvas-sync.listening', () => ({ port: started.port }));
+      return started;
+    },
+
+    issuePairingCode: () => options.bridge.issuePairingCode(),
+
+    pairings: () => session.pairings(),
+
+    async stop() {
+      for (const unsubscribe of unsubscribes) unsubscribe();
+      unsubscribes = [];
+      await options.bridge.stop();
+    },
+  };
+}

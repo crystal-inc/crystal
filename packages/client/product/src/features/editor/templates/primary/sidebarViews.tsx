@@ -5,8 +5,9 @@
  * can't isolate them. Co-locating them is the single source of truth the rest
  * of the nav derives from. */
 import { useRef, type ComponentType } from 'react';
-import { Bookshelf, File } from '@repo/ui-kit/icons';
+import { Bookshelf, File, Link } from '@repo/ui-kit/icons';
 import { useMountEffect } from '@repo/shared/react';
+import { CanvasSyncPanel } from '@/features/canvas-sync';
 import { VariablesView } from '@/features/variables/panel';
 import { useVariableManagerVisibility } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { useVariablesSurface } from '@/features/variables/shared/hooks';
@@ -59,6 +60,7 @@ export const SIDEBAR_VIEWS = [
     Icon: Bookshelf,
     View: VariablesPanelView,
   },
+  { key: 'sync', label: 'Sync', Icon: Link, View: CanvasSyncPanel },
 ] as const satisfies ReadonlyArray<{
   key: string;
   label: string;
@@ -86,7 +88,7 @@ function viewsInOrder(keys: readonly SidebarView[]) {
  * replaces what the panel is showing, which is a panel-level move, not a
  * window-level one.
  */
-const PANEL_NAV_VIEW_ORDER = ['variables'] as const;
+const PANEL_NAV_VIEW_ORDER = ['variables', 'sync'] as const;
 
 export const PANEL_NAV_VIEWS = viewsInOrder(PANEL_NAV_VIEW_ORDER);
 
