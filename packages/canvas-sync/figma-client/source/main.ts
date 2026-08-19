@@ -109,14 +109,6 @@ const nextFrameId = (): string => `figma-${++frameCounter}`;
 const asJson = (value: readonly unknown[]): SyncPropertyValue => value as SyncPropertyValue;
 
 /**
- * Every carried property this node has, and none it does not.
- *
- * Absence is a FACT here, not a gap: a rectangle has no `characters` and a group
- * has no `fills`, and the reconciler treats "cannot report" differently from
- * "reports empty". The SDK's page read already makes that distinction, so this
- * only has to preserve it.
- */
-/**
  * A variant's coordinates as figma actually stores them: in its NAME.
  *
  * `"Size=Large, State=Hover"` is not a naming convention, it is where the value
@@ -129,6 +121,14 @@ const variantName = (coordinates: Record<string, string>): string =>
     .map(([axis, value]) => `${axis}=${value}`)
     .join(', ');
 
+/**
+ * Every carried property this node has, and none it does not.
+ *
+ * Absence is a FACT here, not a gap: a rectangle has no `characters` and a group
+ * has no `fills`, and the reconciler treats "cannot report" differently from
+ * "reports empty". The SDK's page read already makes that distinction, so this
+ * only has to preserve it.
+ */
 const propertiesOf = (node: PageNodeSnapshot): SyncPropertyBag => ({
   x: node.x,
   y: node.y,
