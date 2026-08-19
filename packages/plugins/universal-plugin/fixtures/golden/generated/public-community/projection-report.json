@@ -39,7 +39,7 @@
           {
             "kind": "DevelopmentNetworkExcluded",
             "field": "networkAccess.devAllowedDomains",
-            "detail": "A public Community artifact is built without the caller's development-only origins."
+            "detail": "A public Community artifact keeps its allowedDomains and is built without the caller's development-only origins."
           }
         ]
       }

@@ -102,9 +102,11 @@ describe('projectHostManifest', () => {
           { permission: 'variables.write', status: 'host-implicit' },
         ],
         losses: [{
-          kind: 'FigmaPluginIdentityMissing',
-          field: 'id',
-          detail: 'Figma assigns plugin IDs; a registered ID is required to generate a runnable manifest.',
+          kind: 'FigmaTargetUnconfigured',
+          field: 'figma',
+          detail:
+            'Projecting a Figma manifest needs the Figma-assigned plugin id, its status, and a distribution '
+            + 'profile. None was supplied, so there is nothing to project.',
         }],
       },
     });
@@ -213,6 +215,64 @@ describe('projectHostManifest', () => {
         status: 'unavailable',
         losses: [{ kind: 'ExternalIdentityUnverified' }, { kind: 'NetworkReasoningMissing' }],
       },
+    });
+  });
+
+  it('carries a caller-supplied loopback pattern the canonical origin policy cannot express', () => {
+    expect(projectHostManifest('figma', manifest(), {
+      description: 'Bridge fixture',
+      figma: figma({
+        distribution: 'public-community',
+        allowedDomains: ['ws://127.0.0.1:8787'],
+        networkReasoning: 'Crystal syncs the paired page over a local bridge.',
+      }),
+    })).toMatchObject({
+      ok: true,
+      manifest: {
+        networkAccess: {
+          allowedDomains: ['ws://127.0.0.1:8787'],
+          reasoning: 'Crystal syncs the paired page over a local bridge.',
+        },
+      },
+      report: { status: 'mapped', distribution: 'public-community', losses: [] },
+    });
+  });
+
+  it('refuses a released loopback pattern that arrives without a reasoning', () => {
+    expect(projectHostManifest('figma', manifest(), {
+      description: 'Bridge fixture',
+      figma: figma({ distribution: 'public-community', allowedDomains: ['ws://127.0.0.1:8787'] }),
+    })).toMatchObject({
+      ok: false,
+      report: {
+        status: 'unavailable',
+        losses: [{ kind: 'NetworkReasoningMissing' }],
+      },
+    });
+  });
+
+  it('unions caller-supplied domains with the canonical origins, without repeating one', () => {
+    expect(projectHostManifest('figma', manifest({
+      permissions: ['network'],
+      network: { allowedOrigins: ['https://api.example.com'] },
+    }), {
+      description: 'Bridge fixture',
+      figma: figma({ allowedDomains: ['https://api.example.com', 'wss://sync.example.com'] }),
+    })).toMatchObject({
+      ok: true,
+      manifest: {
+        networkAccess: { allowedDomains: ['https://api.example.com', 'wss://sync.example.com'] },
+      },
+    });
+  });
+
+  it('keeps the no-network default when neither source grants a domain', () => {
+    expect(projectHostManifest('figma', manifest(), {
+      description: 'Bridge fixture',
+      figma: figma({ allowedDomains: [] }),
+    })).toMatchObject({
+      ok: true,
+      manifest: { networkAccess: { allowedDomains: ['none'] } },
     });
   });
 

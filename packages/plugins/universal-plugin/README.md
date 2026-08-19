@@ -76,6 +76,15 @@ release is reported as a loss rather than dropped quietly. `documentAccess` and 
 supplied by the caller — the projection refuses to build a manifest Figma would reject
 rather than inventing a reason. Private-organization distribution is not a target.
 
+**Network access is two gates for two runtimes, and they are not derived from each other.**
+The canonical `network.allowedOrigins` is what the Glaze sandbox enforces at runtime, and it
+is deliberately narrow — canonical HTTPS origins, no `ws`, no IP literals. Figma's
+`allowedDomains` governs a different runtime with a different grammar and must express
+patterns that policy cannot, such as a local bridge on `ws://127.0.0.1`. Those are supplied
+to the Figma projection separately and unioned with the canonical origins. Widening the
+Glaze policy to cover Figma's manifest would weaken the sandbox boundary for every plugin,
+so it is not done.
+
 ## Current scope
 
 The neutral operation registry covers node creation and edits, hierarchy/grouping, full
