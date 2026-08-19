@@ -5,7 +5,10 @@ export {
   LOCAL_API_PROTOCOL_VERSION,
   MAX_FRAME_LENGTH,
   MAX_OBSERVED_NODES,
+  MAX_PAGE_OPERATIONS,
   MAX_TEXT_LENGTH,
+  PAGE_OPERATION_KINDS,
+  REJECTION_REASONS,
   type ClientMessage,
   type ClientMessageKind,
   type HostMessage,
@@ -14,9 +17,13 @@ export {
   type LocalApiErrorCode,
   type ObservedNode,
   type PageAppliedBody,
+  type PageOperation,
+  type PageOperationKind,
   type PagePairBody,
   type PagePairedBody,
   type PageStateBody,
+  type PageWriteBody,
+  type PageWrittenBody,
   type RejectedNode,
   type RejectionReason,
   type SessionErrorBody,
@@ -25,4 +32,10 @@ export {
 } from './envelope';
 export { clientMessage, encodeFrame, hostMessage } from './encode';
 export { LOCAL_BRIDGE_HOST, LOCAL_BRIDGE_PORT, localBridgeUrl } from './transport';
-export { isHostMessage, parseClientFrame, parseHostFrame, type ParsedClientFrame } from './parse';
+export {
+  isHostMessage,
+  parseClientFrame,
+  parseHostFrame,
+  parsePageOperations,
+  type ParsedClientFrame,
+} from './parse';

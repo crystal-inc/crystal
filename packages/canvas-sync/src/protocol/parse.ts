@@ -19,12 +19,17 @@ import {
   LOCAL_API_PROTOCOL_VERSION,
   MAX_FRAME_LENGTH,
   MAX_OBSERVED_NODES,
+  MAX_PAGE_OPERATIONS,
   MAX_TEXT_LENGTH,
+  PAGE_OPERATION_KINDS,
+  REJECTION_REASONS,
   type ClientMessage,
   type HostMessage,
   type HostMessageKind,
   type LocalApiErrorCode,
   type ObservedNode,
+  type PageOperation,
+  type RejectedNode,
 } from './envelope';
 
 export type ParsedClientFrame =
@@ -74,6 +79,56 @@ function parseObservedNodes(value: unknown): readonly ObservedNode[] | null {
     nodes.push(node);
   }
   return nodes;
+}
+
+function parseRejectedNode(value: unknown): RejectedNode | null {
+  if (!isRecord(value)) return null;
+  const nodeKey = text(value.nodeKey);
+  const name = typeof value.name === 'string' && value.name.length <= MAX_TEXT_LENGTH ? value.name : null;
+  const kind = typeof value.kind === 'string' && value.kind.length <= MAX_TEXT_LENGTH ? value.kind : null;
+  const reason = typeof value.reason === 'string' && value.reason in REJECTION_REASONS ? value.reason : null;
+  if (nodeKey === null || name === null || kind === null || reason === null) return null;
+  return { nodeKey, name, kind, reason: reason as RejectedNode['reason'] };
+}
+
+function parseRejectedNodes(value: unknown): readonly RejectedNode[] | null {
+  if (!Array.isArray(value) || value.length > MAX_OBSERVED_NODES) return null;
+  const rejected: RejectedNode[] = [];
+  for (const entry of value) {
+    const node = parseRejectedNode(entry);
+    if (node === null) return null;
+    rejected.push(node);
+  }
+  return rejected;
+}
+
+function parsePageOperation(value: unknown): PageOperation | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.kind !== 'string' || !(value.kind in PAGE_OPERATION_KINDS)) return null;
+  const nodeKey = text(value.nodeKey);
+  const x = finite(value.x);
+  const y = finite(value.y);
+  if (nodeKey === null || x === null || y === null) return null;
+  return { kind: 'move', nodeKey, x, y };
+}
+
+/**
+ * The operations a host asks a client to make.
+ *
+ * Exported because a CLIENT needs it: this is the one host frame whose body a
+ * client acts on by writing into the user's document, and the loopback port
+ * could be answered by anything on the machine. Every other host frame is read
+ * for its shape alone, which is why {@link parseHostFrame} stops there.
+ */
+export function parsePageOperations(value: unknown): readonly PageOperation[] | null {
+  if (!Array.isArray(value) || value.length > MAX_PAGE_OPERATIONS) return null;
+  const operations: PageOperation[] = [];
+  for (const entry of value) {
+    const operation = parsePageOperation(entry);
+    if (operation === null) return null;
+    operations.push(operation);
+  }
+  return operations;
 }
 
 /**
@@ -149,6 +204,17 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
       }
       return { ok: true, message: { ...envelope, kind, body: { pageKey, observedAt, nodes } } };
     }
+    case 'page.written': {
+      const pageKey = text(body.pageKey);
+      const observedAt = finite(body.observedAt);
+      const applied = finite(body.applied);
+      const rejected = parseRejectedNodes(body.rejected);
+      const nodes = parseObservedNodes(body.nodes);
+      if (pageKey === null || observedAt === null || applied === null || rejected === null || nodes === null) {
+        return refuse('MalformedFrame', 'page.written needs a page key, a time, a count, a rejected list and a node list', id);
+      }
+      return { ok: true, message: { ...envelope, kind, body: { pageKey, observedAt, applied, rejected, nodes } } };
+    }
     default:
       return refuse('UnknownMessageKind', `"${kind}" is not in this API's vocabulary`, id);
   }
@@ -159,8 +225,13 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
  *
  * A loopback socket is symmetric: a client cannot know it really reached Crystal
  * until it has checked what came back, and the port could be answered by
- * anything on the machine. So a client validates too — shape and kind only,
- * since the bodies it acts on are shallow.
+ * anything on the machine. So a client validates too — shape and kind, plus the
+ * one body a client ACTS on rather than displays.
+ *
+ * `page.write` is that one. Everything else a host says ends up in a status
+ * line; `page.write` ends up in the user's document, so its operations are
+ * checked to the same standard as an inbound frame on the host side. A frame
+ * whose operations do not check out is refused whole rather than partly applied.
  */
 export function parseHostFrame(raw: unknown): HostMessage | null {
   let decoded: unknown = raw;
@@ -176,9 +247,25 @@ export function parseHostFrame(raw: unknown): HostMessage | null {
   if (!isRecord(decoded)) return null;
   if (decoded.channel !== LOCAL_API_CHANNEL) return null;
   if (decoded.protocolVersion !== LOCAL_API_PROTOCOL_VERSION) return null;
-  if (text(decoded.id) === null) return null;
+  const id = text(decoded.id);
+  if (id === null) return null;
   if (typeof decoded.kind !== 'string' || !(decoded.kind in HOST_MESSAGE_KINDS)) return null;
-  if (!isRecord(decoded.body)) return null;
+  const body = decoded.body;
+  if (!isRecord(body)) return null;
+
+  if (decoded.kind === 'page.write') {
+    const pageKey = text(body.pageKey);
+    const operations = parsePageOperations(body.operations);
+    if (pageKey === null || operations === null) return null;
+    return {
+      channel: LOCAL_API_CHANNEL,
+      protocolVersion: LOCAL_API_PROTOCOL_VERSION,
+      id,
+      kind: 'page.write',
+      body: { pageKey, operations },
+    };
+  }
+
   return decoded as unknown as HostMessage;
 }
 
