@@ -35,12 +35,22 @@ describe('parseClientFrame', () => {
       adopt: 'client',
       nodes: [node()],
       dropped: [],
+      unreadable: [],
     });
     const state = clientMessage('page.state', 'f3', {
       pageKey: 'page-1',
       observedAt: 1234,
       nodes: [node()],
       dropped: [],
+      unreadable: [
+        {
+          nodeKey: 'n1',
+          kind: 'FRAME',
+          name: 'Frame 1',
+          property: 'blendMode',
+          detail: 'figma blend mode "PASS_THROUGH" has no neutral reading',
+        },
+      ],
     });
     const written = clientMessage('page.written', 'f4', {
       pageKey: 'page-1',
@@ -50,6 +60,7 @@ describe('parseClientFrame', () => {
       rejected: [{ nodeKey: 'n2', kind: 'rect', name: 'Gone', reason: 'UnmappedNode', detail: 'no such node' }],
       nodes: [node()],
       dropped: [{ nodeKey: 'n3', kind: 'GROUP', name: 'Layers', reason: 'UnsupportedNodeKind', detail: 'no neutral kind' }],
+      unreadable: [],
     });
 
     for (const message of [hello, pair, state, written]) {
@@ -70,6 +81,71 @@ describe('parseClientFrame', () => {
     if (parsed.ok && parsed.message.kind === 'page.state') {
       expect(parsed.message.body.nodes[0]?.properties.fills).toEqual(fills);
     }
+  });
+
+  it('reads a value the client could not carry on an element that did', () => {
+    const parsed = parseClientFrame({
+      ...envelope,
+      kind: 'page.state',
+      body: {
+        pageKey: 'p',
+        observedAt: 1,
+        nodes: [node()],
+        dropped: [],
+        unreadable: [
+          {
+            nodeKey: 'n1',
+            kind: 'FRAME',
+            name: 'Frame 1',
+            property: 'blendMode',
+            detail: 'figma blend mode "PASS_THROUGH" has no neutral reading',
+          },
+        ],
+      },
+    });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok && parsed.message.kind === 'page.state') {
+      expect(parsed.message.body.unreadable).toEqual([
+        {
+          nodeKey: 'n1',
+          kind: 'FRAME',
+          name: 'Frame 1',
+          property: 'blendMode',
+          detail: 'figma blend mode "PASS_THROUGH" has no neutral reading',
+        },
+      ]);
+    }
+  });
+
+  it('reads a client that says nothing about unreadable values as having none', () => {
+    // A client built before the field existed dropped those elements whole and
+    // reported them in `dropped`, so "absent" is TRUE of it rather than
+    // tolerated — which is what lets an already-installed plugin keep working
+    // without a protocol bump.
+    const parsed = parseClientFrame({
+      ...envelope,
+      kind: 'page.state',
+      body: { pageKey: 'p', observedAt: 1, nodes: [node()], dropped: [] },
+    });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok && parsed.message.kind === 'page.state') expect(parsed.message.body.unreadable).toEqual([]);
+  });
+
+  it.each([
+    ['not an array', 'blend'],
+    ['not records', ['blendMode']],
+    ['missing the property name', [{ nodeKey: 'n1', kind: 'FRAME', name: 'Frame 1', detail: 'no reading' }]],
+    ['missing the element', [{ kind: 'FRAME', name: 'Frame 1', property: 'blendMode', detail: 'no reading' }]],
+  ])('refuses an unreadable list that is %s', (_label, unreadable) => {
+    // Absent means none; PRESENT and malformed is refused like every other
+    // field, because the frame is untrusted input either way.
+    const parsed = parseClientFrame({
+      ...envelope,
+      kind: 'page.state',
+      body: { pageKey: 'p', observedAt: 1, nodes: [node()], dropped: [], unreadable },
+    });
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.code).toBe('MalformedFrame');
   });
 
   it('accepts an already-decoded value as well as the wire string', () => {

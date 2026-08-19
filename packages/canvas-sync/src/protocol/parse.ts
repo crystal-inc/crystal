@@ -39,6 +39,7 @@ import {
   type PageOperation,
   type PageStateBody,
   type RejectedNode,
+  type UnreadableProperty,
 } from './envelope';
 
 export type ParsedClientFrame =
@@ -235,14 +236,43 @@ function parseDroppedElements(value: unknown): readonly DroppedElement[] | null 
   return dropped;
 }
 
+/**
+ * Values of carried elements the client could not read.
+ *
+ * ABSENT is accepted and means "none", which is the one place this parser is not
+ * strict about a missing field — and it is a statement about the sender rather
+ * than a relaxation: a client built before the field existed dropped those
+ * elements whole and reported them in `dropped`, so it genuinely had none of
+ * these. Present-but-malformed is refused like everything else.
+ */
+function parseUnreadableProperties(value: unknown): readonly UnreadableProperty[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_OBSERVED_NODES) return null;
+  const unreadable: UnreadableProperty[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) return null;
+    const nodeKey = text(entry.nodeKey);
+    const kind = label(entry.kind);
+    const name = label(entry.name);
+    const property = text(entry.property);
+    const detail = label(entry.detail);
+    if (nodeKey === null || kind === null || name === null || property === null || detail === null) return null;
+    unreadable.push({ nodeKey, kind, name, property, detail });
+  }
+  return unreadable;
+}
+
 /** The part `page.state` and `page.written` share: which page, when, and what is on it. */
 function parseObservedPage(body: Record<string, unknown>): PageStateBody | null {
   const pageKey = text(body.pageKey);
   const observedAt = finite(body.observedAt);
   const nodes = parseObservedNodes(body.nodes);
   const dropped = parseDroppedElements(body.dropped);
-  if (pageKey === null || observedAt === null || nodes === null || dropped === null) return null;
-  return { pageKey, observedAt, nodes, dropped };
+  const unreadable = parseUnreadableProperties(body.unreadable);
+  if (pageKey === null || observedAt === null || nodes === null || dropped === null || unreadable === null) {
+    return null;
+  }
+  return { pageKey, observedAt, nodes, dropped, unreadable };
 }
 
 function parsePageOperation(value: unknown): PageOperation | null {
@@ -368,10 +398,18 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
       const adopt = typeof body.adopt === 'string' && body.adopt in PAGE_ADOPTIONS ? (body.adopt as PageAdoption) : null;
       const nodes = parseObservedNodes(body.nodes);
       const dropped = parseDroppedElements(body.dropped);
-      if (pageKey === null || pageName === null || adopt === null || nodes === null || dropped === null) {
+      const unreadable = parseUnreadableProperties(body.unreadable);
+      if (
+        pageKey === null ||
+        pageName === null ||
+        adopt === null ||
+        nodes === null ||
+        dropped === null ||
+        unreadable === null
+      ) {
         return refuse('MalformedFrame', 'page.pair needs a page key, a page name, an adoption side and a node list', id);
       }
-      return { ok: true, message: { ...envelope, kind, body: { pageKey, pageName, adopt, nodes, dropped } } };
+      return { ok: true, message: { ...envelope, kind, body: { pageKey, pageName, adopt, nodes, dropped, unreadable } } };
     }
     case 'page.state': {
       const state = parseObservedPage(body);

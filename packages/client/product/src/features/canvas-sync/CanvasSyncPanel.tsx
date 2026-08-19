@@ -108,6 +108,26 @@ export function CanvasSyncPanel() {
                         {pairing.cutProperties.map((cut) => cut.property).join(', ')}.
                       </p>
                     )}
+                    {/*
+                      Its own list, beside the other two and not folded into
+                      either, because it is a third fact. These elements DID
+                      cross, so calling them "not carried" would be false; and
+                      the property crosses on nearly every other element, so
+                      folding it into the pairing-wide line above would say no
+                      element carries its blend mode when almost all of them do.
+                      The element and the value are named together, which is the
+                      same never-silent shape the "Not carried" list has.
+                    */}
+                    {pairing.unreadableProperties.length > 0 && (
+                      <ul className='opacity-70'>
+                        {pairing.unreadableProperties.map((cut) => (
+                          <li key={`${cut.nodeKey}:${cut.property}`}>
+                            Carried without {cut.property}: {cut.name === '' ? cut.nodeKey : cut.name} ({cut.kind}) —{' '}
+                            {cut.detail}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     {pairing.pendingClientOperations.length > 0 && (
                       <p className='opacity-70'>
                         {pairing.pendingClientOperations.length} change

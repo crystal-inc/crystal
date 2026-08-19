@@ -73,6 +73,7 @@ import {
   type PageAdoption,
   type PageOperation,
   type RejectedNode,
+  type UnreadableProperty,
 } from '../protocol';
 import {
   EMPTY_BASELINE,
@@ -195,6 +196,18 @@ export interface CanvasSyncPairingStatus {
   /** Properties this pairing will not carry, named once for the whole pairing. */
   readonly cutProperties: readonly CutProperty[];
   /**
+   * Values of elements that DID cross which the client could not read, named
+   * per element.
+   *
+   * Kept apart from both lists beside it because it is a third fact and saying
+   * it as either of them would be false. It is not {@link rejected}: those
+   * elements did not cross and these did. It is not {@link cutProperties}:
+   * that says a property crosses on NOTHING, and this one crosses on almost
+   * everything — a frame whose blend mode is figma's default `PASS_THROUGH` is
+   * the case that matters, and every other frame carries its blend mode fine.
+   */
+  readonly unreadableProperties: readonly UnreadableProperty[];
+  /**
    * Reverse-direction operations sent and not yet acknowledged, or waiting for a
    * connection to send them on. Empty is the resting state; anything else means
    * the two pages are not equal yet.
@@ -290,6 +303,8 @@ interface Pairing {
   rejected: readonly RejectedNode[];
   /** What the client's OWN read could not carry, in the client's own words. */
   droppedByClient: readonly DroppedElement[];
+  /** Values of CARRIED client elements its own read refused, in its own words. */
+  unreadableByClient: readonly UnreadableProperty[];
   readonly cutProperties: readonly CutProperty[];
   /**
    * Nodes the client said it could not write.
@@ -958,6 +973,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
             : held.reduce((latest, state) => Math.max(latest, state.syncedAt), 0),
         rejected: pairing.rejected,
         cutProperties: pairing.cutProperties,
+        unreadableProperties: pairing.unreadableByClient,
         pendingClientOperations: pairing.pendingClientOperations,
       };
     });
@@ -1054,6 +1070,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       bindToken(existing, sessionToken);
       existing.clientState = clientState;
       existing.droppedByClient = message.body.dropped;
+      existing.unreadableByClient = message.body.unreadable ?? [];
       existing.refusedByClient.clear();
       const resumed = await pairingPass(existing, clientState);
 
@@ -1109,6 +1126,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       pendingClientOperations: [],
       rejected: [],
       droppedByClient: message.body.dropped,
+      unreadableByClient: message.body.unreadable ?? [],
       cutProperties: cutPropertiesFor(boundary),
       refusedByClient: new Set(),
       unobserve: () => undefined,
@@ -1149,6 +1167,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     const clientState = clientStateFor(pairing.mapping, message.body.nodes, message.body.observedAt);
     pairing.clientState = clientState;
     pairing.droppedByClient = message.body.dropped;
+    pairing.unreadableByClient = message.body.unreadable ?? [];
     // The client is reporting of its own accord, so whatever it refused before
     // is worth one more try.
     pairing.refusedByClient.clear();
@@ -1201,6 +1220,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     const clientState = clientStateFor(pairing.mapping, message.body.nodes, message.body.observedAt);
     pairing.clientState = clientState;
     pairing.droppedByClient = message.body.dropped;
+    pairing.unreadableByClient = message.body.unreadable ?? [];
     await syncPairing(pairing, clientState);
 
     // Deliberately no reply: an acknowledgement of an acknowledgement is how a
@@ -1260,6 +1280,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       pendingClientOperations: [],
       rejected: [],
       droppedByClient: [],
+      unreadableByClient: [],
       cutProperties: cutPropertiesFor(boundary),
       refusedByClient: new Set(),
       connectionId: null,

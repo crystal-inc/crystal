@@ -41,6 +41,7 @@ import {
   type PageAdoption,
   type PageOperation,
   type RejectedNode,
+  type UnreadableProperty,
 } from '../../src/protocol';
 import {
   absorbChanges,
@@ -244,6 +245,27 @@ export async function run(universal: Universal): Promise<void> {
     elements.map((element) => String(element.id));
 
   /**
+   * The values this read could not carry on elements that DID cross.
+   *
+   * A third answer beside `nodes` and `dropped`, and the one that stopped this
+   * plugin reporting an empty page: figma's default blend mode on a frame or a
+   * group is `PASS_THROUGH`, which has no neutral reading, and refusing the
+   * VALUE rather than the element is what lets a container — and everything
+   * inside it — cross. The property is named against the element it happened to,
+   * so the absence cannot be read as "this frame blends normally".
+   */
+  const asUnreadable = (nodes: readonly PageNodeSnapshot[]): UnreadableProperty[] =>
+    nodes.flatMap((node) =>
+      (node.unreadable ?? []).map((entry) => ({
+        nodeKey: String(node.id),
+        kind: node.kind,
+        name: node.name,
+        property: entry.property,
+        detail: entry.detail,
+      })),
+    );
+
+  /**
    * The paired page, read whole.
    *
    * Named explicitly rather than taken as `figma.currentPage`: this session is
@@ -255,7 +277,8 @@ export async function run(universal: Universal): Promise<void> {
     pageName: string;
     nodes: ObservedNode[];
     dropped: DroppedElement[];
-    unreadable: string[];
+    unreadableKeys: string[];
+    unreadable: UnreadableProperty[];
   }> => {
     const page = await universal.readPage(mirror.pageKey === '' ? undefined : mirror.pageKey);
     return {
@@ -263,12 +286,15 @@ export async function run(universal: Universal): Promise<void> {
       pageName: page.name,
       nodes: page.nodes.map(observed),
       dropped: asDropped(page.dropped),
-      unreadable: refusedKeys(page.dropped),
+      unreadableKeys: refusedKeys(page.dropped),
+      unreadable: asUnreadable(page.nodes),
     };
   };
 
   /** What the last whole-page read refused, kept so every report can repeat it. */
   let dropped: DroppedElement[] = [];
+  /** The values it could not read on elements it DID carry, kept for the same reason. */
+  let unreadable: UnreadableProperty[] = [];
 
   const sendPair = async (): Promise<void> => {
     const page = await readWholePage();
@@ -278,6 +304,7 @@ export async function run(universal: Universal): Promise<void> {
     // never crossed at all belongs.
     mirror = materializePage(page.pageKey, page.nodes);
     dropped = page.dropped;
+    unreadable = page.unreadable;
     toUi({
       type: 'main.frame',
       frame: encodeFrame(clientMessage('page.pair', nextFrameId(), {
@@ -286,6 +313,7 @@ export async function run(universal: Universal): Promise<void> {
         adopt,
         nodes: page.nodes,
         dropped,
+        unreadable,
       })),
     });
   };
@@ -298,6 +326,7 @@ export async function run(universal: Universal): Promise<void> {
         observedAt,
         nodes: mirror.nodes,
         dropped,
+        unreadable,
       })),
     });
   };
@@ -307,7 +336,8 @@ export async function run(universal: Universal): Promise<void> {
     readPage: async () => {
       const page = await readWholePage();
       dropped = page.dropped;
-      return { pageKey: page.pageKey, nodes: page.nodes, unreadable: page.unreadable };
+      unreadable = page.unreadable;
+      return { pageKey: page.pageKey, nodes: page.nodes, unreadable: page.unreadableKeys };
     },
     readNodes: async (nodeKeys) => {
       const read = await universal.readNodes(nodeKeys.map((key) => nodeId(key)));
@@ -315,6 +345,10 @@ export async function run(universal: Universal): Promise<void> {
       // going quiet; one that has become readable leaves it.
       const asked = new Set(nodeKeys);
       dropped = [...dropped.filter((element) => !asked.has(element.nodeKey)), ...asDropped(read.dropped)];
+      // The same replace-what-was-asked-about rule for per-value refusals: a
+      // node whose gradient was just made angular gains an entry, and one whose
+      // blend mode was just set back to a neutral one loses its.
+      unreadable = [...unreadable.filter((entry) => !asked.has(entry.nodeKey)), ...asUnreadable(read.nodes)];
       // Told to the filter EXPLICITLY rather than left as an absence. A key
       // missing from a read is a node that is gone, and the filter has to be
       // able to tell that from a node that is there and cannot be described —
@@ -789,6 +823,7 @@ export async function run(universal: Universal): Promise<void> {
         rejected,
         nodes: mirror.nodes,
         dropped,
+        unreadable,
       })),
     });
   };
@@ -833,6 +868,17 @@ export async function run(universal: Universal): Promise<void> {
           : `${cut} element${cut === 1 ? '' : 's'} not carried:\n` +
             rejected.map((entry) => `• ${entry.name || entry.nodeKey} (${entry.kind}) — ${entry.detail}`).join('\n'),
         cutProperties === '' ? '' : `Not carried on any element: ${cutProperties}.`,
+        // Said HERE as well as in Crystal, and from this side's own memory
+        // rather than from a reply, because this side is the one that refused.
+        // An element carried without one of its values is not in `rejected` —
+        // it crossed — so a status line built only from the reply would leave
+        // the loss unmentioned on the surface the designer is looking at.
+        unreadable.length === 0
+          ? ''
+          : `Carried without some values:\n` +
+            unreadable
+              .map((entry) => `• ${entry.name || entry.nodeKey} (${entry.kind}) — ${entry.property}: ${entry.detail}`)
+              .join('\n'),
       ]
         .filter((line) => line !== '')
         .join('\n'),
