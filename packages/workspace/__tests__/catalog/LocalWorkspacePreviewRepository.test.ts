@@ -93,6 +93,7 @@ describe('LocalWorkspacePreviewRepository', () => {
         .mockReturnValueOnce('user')
         .mockReturnValueOnce('team')
         .mockReturnValueOnce('project')
+        .mockReturnValueOnce('seed-workspace')
         .mockReturnValueOnce('lease'),
       generatePreviewLeaseNamespace: () => 'namespace',
     });
@@ -276,6 +277,7 @@ describe('LocalWorkspacePreviewRepository', () => {
       .mockReturnValueOnce('user')
       .mockReturnValueOnce('team')
       .mockReturnValueOnce('project')
+      .mockReturnValueOnce('seed-workspace')
       .mockReturnValueOnce('lease');
     const first = await createLocalWorkspaceCatalog({ dbName, generateId });
     try {
