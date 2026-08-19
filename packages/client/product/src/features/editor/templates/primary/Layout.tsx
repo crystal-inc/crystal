@@ -1,5 +1,8 @@
 import type { CSSProperties } from 'react';
+import { PanelLeft } from '@repo/ui-kit/icons';
+import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { Editor } from '@/features/editor/ui/editor';
+import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
 import { Panel } from '@/shared/panel';
 import {
   AppShell,
@@ -177,6 +180,8 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
     toggle: workSpacePanel.actions.toggle,
   });
   const activeView = workSpace.view;
+  const canvasTokensShown = useCanvasTokensStore((state) => state.shown);
+  const toggleCanvasTokens = useCanvasTokensStore((state) => state.toggle);
   const activeTask =
     activeView.kind === 'chat'
       ? (workSpace.tasks.find((task) => task.id === activeView.taskId) ?? null)
@@ -253,11 +258,33 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                                it is the name alone — same element, same
                                typography and same slot as the chat's title, so
                                the two surfaces read as siblings. */
-                            <div className='min-w-0 flex-1'>
-                              <h2 className='truncate text-title font-medium text-foreground'>
-                                Tokens
-                              </h2>
-                            </div>
+                            <>
+                              <div className='min-w-0 flex-1'>
+                                <h2 className='truncate text-title font-medium text-foreground'>
+                                  Tokens
+                                </h2>
+                              </div>
+                              {/* A view control, so it sits with the other one
+                               *  — the panel toggle beside it — rather than
+                               *  inside the panel's action menu, where it read
+                               *  as a one-off act like Import. */}
+                              <ToolIconButton
+                                icon={<PanelLeft aria-hidden='true' />}
+                                active={canvasTokensShown}
+                                aria-pressed={canvasTokensShown}
+                                aria-label={
+                                  canvasTokensShown
+                                    ? 'Hide Tokens beside the canvas'
+                                    : 'Show Tokens beside the canvas'
+                                }
+                                title={
+                                  canvasTokensShown
+                                    ? 'Hide Tokens beside the canvas'
+                                    : 'Show Tokens beside the canvas'
+                                }
+                                onClick={toggleCanvasTokens}
+                              />
+                            </>
                           )}
                           <AppShell.PanelToggle
                             side='left'
