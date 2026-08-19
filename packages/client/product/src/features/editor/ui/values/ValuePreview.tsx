@@ -7,7 +7,10 @@ import {
   hasParts,
   hasSource,
 } from '@repo/engine/tokens';
-import { useResolvedValue } from '@/features/editor/core/values/hooks';
+import {
+  useResolvedColor,
+  useResolvedValue,
+} from '@/features/editor/core/values/hooks';
 
 interface ValuePreviewProps {
   token: Token;
@@ -34,9 +37,12 @@ export function ValuePreview({ token }: ValuePreviewProps) {
     if (isExpression(value)) return <ExpressionPreview source={value.source} value={value} />;
   }
 
-  // Primitive with modifier (color token with modifier)
+  // A literal colour carrying its own modifier. The stored source is the BASE,
+  // so showing it would be showing a colour this Token never paints — the
+  // resolved swatch is the modified one, and the word "modifier" alone (which
+  // is all this said before) told the designer a mechanism instead of a value.
   if (type === 'color' && 'modifier' in value && value.modifier) {
-    return <span className="text-caption text-[var(--foreground-muted)]">modifier</span>;
+    return <ResolvedColorPreview value={value} />;
   }
 
   // Primitive reference or expression
@@ -107,6 +113,7 @@ function ReferencePreview({ path, value }: { path: string; value: TokenValue }) 
   const resolved = useResolvedValue(value);
   return (
     <span className="flex items-center gap-1.5 text-caption text-[var(--foreground-muted)] truncate max-w-[180px]">
+      <ResolvedColorDot value={value} />
       <span className="truncate">→ {path}</span>
       {resolved && <ResolvedBadge resolved={resolved} />}
     </span>
@@ -117,8 +124,54 @@ function ExpressionPreview({ source, value }: { source: string; value: TokenValu
   const resolved = useResolvedValue(value);
   return (
     <span className="flex items-center gap-1.5 text-caption text-[var(--foreground-muted)] truncate max-w-[180px]">
+      <ResolvedColorDot value={value} />
       <span className="font-mono truncate">{source}</span>
       {resolved && <ResolvedBadge resolved={resolved} />}
+    </span>
+  );
+}
+
+/**
+ * The colour a referenced or computed Token produces, beside its source text.
+ *
+ * A literal colour row has always led with a swatch; a referenced one led with
+ * an arrow and left the reader to picture the colour from a hex code. Renders
+ * nothing for a Token that is not a colour, and nothing when the colour cannot
+ * be resolved — the row's own red "unresolved" badge is already saying so, and
+ * a second marker beside it would only be louder, not clearer.
+ */
+function ResolvedColorDot({ value }: { value: TokenValue }) {
+  const color = useResolvedColor(value);
+  if (color?.kind !== 'color') return null;
+  return (
+    <span
+      aria-hidden="true"
+      className="w-3 h-3 rounded-sm border border-[var(--panel-separator)] shrink-0"
+      style={{ backgroundColor: rgbaToCss(color.rgba) }}
+    />
+  );
+}
+
+/** Swatch + resolved hex, for a colour whose stored source is not the answer. */
+function ResolvedColorPreview({ value }: { value: TokenValue }) {
+  const color = useResolvedColor(value);
+  if (color?.kind !== 'color') {
+    return (
+      <span className="text-caption text-red-400/70 truncate max-w-[180px]">
+        unresolved
+      </span>
+    );
+  }
+  return (
+    <span className="flex items-center gap-1.5">
+      <span
+        aria-hidden="true"
+        className="w-3 h-3 rounded-sm border border-[var(--panel-separator)] shrink-0"
+        style={{ backgroundColor: rgbaToCss(color.rgba) }}
+      />
+      <span className="text-caption font-mono text-[var(--foreground-muted)]">
+        {rgbaToHex(color.rgba)}
+      </span>
     </span>
   );
 }
