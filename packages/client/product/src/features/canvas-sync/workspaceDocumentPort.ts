@@ -93,15 +93,6 @@ type SceneComponentWriter = <K extends keyof BaseNode['components']>(
 const asJson = (value: unknown): SyncPropertyValue => value as SyncPropertyValue;
 
 /**
- * Does this variant get to be the set's default?
- *
- * A set is born naming no default — none of its variants exists yet — so the
- * first one to arrive claims it. A plain `??` would not do the job: the seed is
- * an empty string, which is not nullish, so the set would go on naming nothing
- * for ever and every reader of `defaultVariantId` would find a node that is not
- * there.
- */
-/**
  * The empty answer for each typed component-property kind.
  *
  * Used only when a definition has to be minted for a value that arrived without
@@ -113,6 +104,15 @@ const EMPTY_DEFAULT = {
   instanceSwap: '',
 } as const satisfies Record<ComponentPropertyType, string | boolean>;
 
+/**
+ * Does this variant get to be the set's default?
+ *
+ * A set is born naming no default — none of its variants exists yet — so the
+ * first one to arrive claims it. A plain `??` would not do the job: the seed is
+ * an empty string, which is not nullish, so the set would go on naming nothing
+ * for ever and every reader of `defaultVariantId` would find a node that is not
+ * there.
+ */
 const defaultVariantIdOf = (set: BaseNode, variant: BaseNode): boolean => {
   const named = set.components.componentSet?.defaultVariantId;
   return named === undefined || named === '' || named === variant.id;
@@ -384,6 +384,12 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
     for (const [name, value] of Object.entries(named)) {
       const at = axes.findIndex((candidate) => candidate.name === name);
       if (at === -1) {
+        // A brand-new axis has exactly one known value, and it is this one — the
+        // set's default variant cannot have a value on an axis that did not
+        // exist a moment ago. So it stands as the default until the default
+        // variant carries this axis, and the `claims` branch below corrects it.
+        // On a well-formed set that always happens: every variant has a
+        // coordinate on every axis.
         axes.push({ id: generateVariantAxisId(), name, values: [value], defaultValue: value });
       } else {
         const axis = axes[at]!;

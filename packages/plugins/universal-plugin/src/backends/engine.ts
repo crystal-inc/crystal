@@ -63,15 +63,6 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
   };
 
   /**
-   * Apply ONE neutral {@link Operation} through the adapter, mutating `ctx`
-   * (refs → live handles created earlier in this same commit, or pre-hydrated),
-   * and RETURN the soft degrade warnings the op landed (enriched with host + ref;
-   * empty when lossless). A `create` materializes + records the node, then applies
-   * its resolved config's fields by routing each through the SAME `routeSetOp` SSOT
-   * the set handlers use, accumulating their warnings. Exhaustive over the
-   * `Operation` union — the `never` default fails compilation if a variant is added.
-   */
-  /**
    * Record a node this stream just made, then apply the config it was born with.
    *
    * Every creating op carries its fully-resolved config so a host can
@@ -96,6 +87,15 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
     return warnings;
   };
 
+  /**
+   * Apply ONE neutral {@link Operation} through the adapter, mutating `ctx`
+   * (refs → live handles created earlier in this same commit, or pre-hydrated),
+   * and RETURN the soft degrade warnings the op landed (enriched with host + ref;
+   * empty when lossless). A `create` materializes + records the node, then applies
+   * its resolved config's fields by routing each through the SAME `routeSetOp` SSOT
+   * the set handlers use, accumulating their warnings. Exhaustive over the
+   * `Operation` union — the `never` default fails compilation if a variant is added.
+   */
   const applyOne = (
     ctx: Map<NodeId, H>,
     variableSets: Map<VariableSetRef, S>,
@@ -184,12 +184,6 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
     }
   };
 
-  /**
-   * PURE, READ-ONLY pre-flight: throw EXACTLY what {@link applyOne} would throw
-   * for this op WITHOUT touching the host or `ctx`. Mirrors the apply dispatch
-   * 1:1 and shares its throwing decisions (the adapter's `assert*` + `routeSetOp`)
-   * so validate and apply can never diverge. Exhaustive over the union.
-   */
   /** The pre-flight twin of {@link born}'s config walk. */
   const assertConfig = (ref: NodeId, config: Record<string, unknown>): void => {
     for (const [field, value] of Object.entries(config)) {
@@ -198,6 +192,12 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
     }
   };
 
+  /**
+   * PURE, READ-ONLY pre-flight: throw EXACTLY what {@link applyOne} would throw
+   * for this op WITHOUT touching the host or `ctx`. Mirrors the apply dispatch
+   * 1:1 and shares its throwing decisions (the adapter's `assert*` + `routeSetOp`)
+   * so validate and apply can never diverge. Exhaustive over the union.
+   */
   const assertOne = (op: Operation): void => {
     switch (op.kind) {
       case 'create':

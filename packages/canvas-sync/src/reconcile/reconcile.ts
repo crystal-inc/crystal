@@ -223,6 +223,29 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     });
   }
 
+  // A component that is not inside a component SET has nowhere to exist.
+  //
+  // This is a structural fact about the model, not a preference: glaze has no
+  // component outside a set — `node.create.component`'s own registry note says
+  // so — so a lone one has no faithful target there. Cutting it here is what
+  // stops the far side being asked to build something it would have to refuse,
+  // which would take the whole page write down with it. Its instances follow by
+  // the ordinary rule below: the component they are of does not cross.
+  for (const key of keys) {
+    if (cutReason.has(key)) continue;
+    const node = stateOf(key);
+    if (node?.kind !== 'component') continue;
+    const parent = node.parentKey === null ? undefined : stateOf(node.parentKey);
+    if (parent?.kind === 'componentSet') continue;
+    cutReason.set(key, {
+      nodeKey: key,
+      name: nameOf(node),
+      kind: node.kind,
+      reason: 'UnsupportedNodeKind',
+      detail: 'a component exists only inside a component set, and this one is not in one',
+    });
+  }
+
   for (const key of keys) {
     if (cutReason.has(key)) continue;
     // A node whose container cannot cross cannot cross either — there would be
