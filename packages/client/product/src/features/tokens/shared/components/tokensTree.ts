@@ -6,6 +6,9 @@
  *
  * Returns a depth-first flat list — each entry knows its `level` for
  * rendering indentation. Mirrors `setsTree.ts` but for dot-paths.
+ *
+ * At every level a folder's OWN Tokens come before its sub-folders; see
+ * `emitFolder` for why the list cannot be read correctly the other way round.
  */
 
 import type { Token, TokenId } from '@repo/engine/tokens';
@@ -29,45 +32,96 @@ export interface TokensTreeFolder {
 
 export type TokensTreeNode = TokensTreeLeaf | TokensTreeFolder;
 
+interface FolderBuild {
+  path: string;
+  label: string;
+  level: number;
+  /** This folder's OWN Tokens, in the order they arrived. */
+  leaves: TokensTreeLeaf[];
+  /** Its sub-folders, in the order they were first needed. */
+  folders: FolderBuild[];
+  byLabel: Map<string, FolderBuild>;
+}
+
+function makeFolder(path: string, label: string, level: number): FolderBuild {
+  return { path, label, level, leaves: [], folders: [], byLabel: new Map() };
+}
+
+/**
+ * A folder's own Tokens first, then its sub-folders — each sub-folder read the
+ * same way, all the way down.
+ *
+ * The order matters because the list has no rules or boxes: depth is said by
+ * indentation alone, so a Token is read as belonging to whatever folder it
+ * FOLLOWS. Emitting sub-folders first strands a parent's own Tokens after a
+ * subtree that has nothing to do with them — `2color.400` printed under
+ * `2color.primary` and read as one of its shades.
+ *
+ * Within each of the two runs the input order is kept, so this reorders only
+ * across the folder/Token boundary and never within it.
+ */
+function emitFolder(folder: FolderBuild, out: TokensTreeNode[]): void {
+  for (const leaf of folder.leaves) out.push(leaf);
+  for (const child of folder.folders) {
+    out.push({
+      kind: 'folder',
+      path: child.path,
+      label: child.label,
+      level: child.level,
+    });
+    emitFolder(child, out);
+  }
+}
+
 export function buildTokensTree(
   entries: Array<[TokenId, string, Token]>,
 ): TokensTreeNode[] {
-  const out: TokensTreeNode[] = [];
-  const seenFolders = new Set<string>();
+  const root = makeFolder('', '', -1);
 
   for (const [tokenId, path, token] of entries) {
     const segments = path.split('.').filter((s) => s.length > 0);
     if (segments.length === 0) {
-      out.push({ kind: 'leaf', tokenId, path, token, label: path, level: 0, parentPath: '' });
+      root.leaves.push({
+        kind: 'leaf',
+        tokenId,
+        path,
+        token,
+        label: path,
+        level: 0,
+        parentPath: '',
+      });
       continue;
     }
 
+    let parent = root;
     for (let depth = 0; depth < segments.length - 1; depth++) {
-      const folderPath = segments.slice(0, depth + 1).join('.');
-      if (!seenFolders.has(folderPath)) {
-        seenFolders.add(folderPath);
-        out.push({
-          kind: 'folder',
-          path: folderPath,
-          label: segments[depth]!,
-          level: depth,
-        });
+      const label = segments[depth]!;
+      let child = parent.byLabel.get(label);
+      if (!child) {
+        child = makeFolder(
+          segments.slice(0, depth + 1).join('.'),
+          label,
+          depth,
+        );
+        parent.byLabel.set(label, child);
+        parent.folders.push(child);
       }
+      parent = child;
     }
 
-    const leafLabel = segments[segments.length - 1]!;
-    const parentPath = segments.slice(0, segments.length - 1).join('.');
-    out.push({
+    parent.leaves.push({
       kind: 'leaf',
       tokenId,
       path,
       token,
-      label: leafLabel,
+      label: segments[segments.length - 1]!,
       level: segments.length - 1,
-      parentPath,
+      parentPath: segments.slice(0, segments.length - 1).join('.'),
     });
   }
 
+  const out: TokensTreeNode[] = [];
+  emitFolder(root, out);
   return out;
 }
 
