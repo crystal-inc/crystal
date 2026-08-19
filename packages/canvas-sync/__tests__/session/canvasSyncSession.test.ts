@@ -170,6 +170,48 @@ describe('createCanvasSyncSession', () => {
     ]);
   });
 
+  it('handles one frame at a time, so an overlapping pair cannot both read the old state', async () => {
+    const document = fakeDocument([{ id: 'doc-a', kind: 'rectangle', name: 'Hero', x: 0, y: 0 }]);
+    // A slow write is what makes the overlap observable; a real document's
+    // action queue is asynchronous for the same reason.
+    const applyMoves = document.port.applyMoves.bind(document.port);
+    const slowPort = {
+      ...document.port,
+      applyMoves: async (...args: Parameters<typeof applyMoves>) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await applyMoves(...args);
+      },
+    };
+    const sync = createCanvasSyncSession({ document: slowPort, host: HOST, now: () => 100 });
+    sync.open('c1', 'token-1');
+    await sync.receive('c1', encodeFrame(clientMessage('page.pair', 'p', {
+      pageKey: 'client-page',
+      pageName: 'Cover',
+      nodes: [observed('n1', 'Hero', 0, 0)],
+    })));
+
+    // The client reports the same move twice — a drag's trailing frame. The
+    // second must see the first already applied.
+    const first = sync.receive('c1', encodeFrame(clientMessage('page.state', 's1', {
+      pageKey: 'client-page',
+      observedAt: 500,
+      nodes: [observed('n1', 'Hero', 10, 10)],
+    })));
+    const second = sync.receive('c1', encodeFrame(clientMessage('page.state', 's2', {
+      pageKey: 'client-page',
+      observedAt: 600,
+      nodes: [observed('n1', 'Hero', 10, 10)],
+    })));
+    await Promise.all([first, second]);
+
+    // One edit, one undo entry. Overlapping frames would both read the position
+    // before either wrote it, and commit the same move twice.
+    expect(document.commits.map((commit) => commit.moves)).toEqual([
+      [{ nodeId: 'doc-a', x: 10, y: 10 }],
+    ]);
+    expect(document.node('doc-a')).toMatchObject({ x: 10, y: 10 });
+  });
+
   it('refuses page state before a pairing, and for the wrong page', async () => {
     const { sync } = session();
     const [beforePairing] = await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {

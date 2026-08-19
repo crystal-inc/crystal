@@ -57,13 +57,6 @@ export interface ComponentPropertyValue {
 }
 
 /**
- * The RICH read snapshot — a strict SUPERSET of the scalar {@link NodeSnapshot}.
- * A host hydrates an existing node into this so a reading plugin sees REAL fills,
- * strokes, corner, effects, blend mode, and hierarchy (not only the bounded write
- * buffer). `characters` / `renderedBounds` are optional: only text nodes carry
- * `characters`, and a host may lack a measured bound.
- */
-/**
  * A node the host holds but the neutral model has no kind for.
  *
  * A page read must not throw on the first unmappable node — a real document is
@@ -101,6 +94,13 @@ export interface PageSnapshot {
   readonly dropped: readonly DroppedNode[];
 }
 
+/**
+ * The RICH read snapshot — a strict SUPERSET of the scalar {@link NodeSnapshot}.
+ * A host hydrates an existing node into this so a reading plugin sees REAL fills,
+ * strokes, corner, effects, blend mode, and hierarchy (not only the bounded write
+ * buffer). `characters` / `renderedBounds` are optional: only text nodes carry
+ * `characters`, and a host may lack a measured bound.
+ */
 export interface RichNodeSnapshot extends NodeSnapshot {
   readonly fills: readonly Paint[];
   readonly strokes: readonly Stroke[];
