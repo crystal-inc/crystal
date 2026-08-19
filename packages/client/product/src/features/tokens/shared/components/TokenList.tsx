@@ -70,12 +70,18 @@ interface TokenListProps {
 }
 
 /**
- * Depth, in the shell menu's own units: `px-2` for the first level and the
- * `ml-2` of one `Menu.Indent` per level below it. Written as numbers because a
- * tree's depth is computed, not nested — but they are the same eight pixels the
- * sidebar steps by.
+ * Where a row's TEXT begins, in pixels: the menu item's own `px-2`, then the
+ * type icon (`size-3.5`) and the row's `gap-2.5` past it.
+ *
+ * A type row leads with an icon and the rows beneath it do not, so matching the
+ * BUTTON edges would leave their words starting in two different columns. The
+ * buttons do all start together — each is full-width and this is padding inside
+ * it, so the hover surface is the whole row at every depth — and it is the text
+ * that is lined up.
  */
-const INDENT_BASE = 8;
+const TEXT_ORIGIN = 8 + 14 + 10;
+
+/** One level of nesting, matching the sidebar's own `ml-2`. */
 const INDENT_STEP = 8;
 
 /** Stable empty map for the no-Set state, so `TreeRows` never sees `undefined`. */
@@ -476,11 +482,9 @@ function TreeRows({
                 type="button"
                 aria-expanded={!isCollapsed}
                 onClick={() => onToggleFolder(key)}
-                // One step in from the type group's own row, then one more per
-                // level below that.
-                style={{
-                  paddingLeft: INDENT_BASE + INDENT_STEP * (node.level + 1),
-                }}
+                // A folder's name sits where its type's name does, then one
+                // step per level below that.
+                style={{ paddingLeft: TEXT_ORIGIN + INDENT_STEP * node.level }}
                 className={menuItemClassName(
                   'interactive',
                   'cursor-pointer text-left',
@@ -508,11 +512,14 @@ function TreeRows({
           <div
             key={`leaves:${band.nodes[0]!.path}`}
             className="flex flex-wrap gap-1.5 py-0.5 pr-3"
-            // Tokens take no step of their own: a leaf at level N lines up with
-            // the folder that holds it, which sits at that same offset. Their
-            // grouping is already said by the folder above them, and saying it
-            // twice walks the list off the right edge.
-            style={{ paddingLeft: INDENT_BASE + INDENT_STEP * band.level }}
+            // Tokens take no step of their own — they line up with whatever
+            // names them: the folder holding them, or the type row itself when
+            // nothing does. That grouping is already said above them, and
+            // saying it twice only walks the list toward the right edge.
+            style={{
+              paddingLeft:
+                TEXT_ORIGIN + INDENT_STEP * Math.max(0, band.level - 1),
+            }}
           >
             {band.nodes.map((node) => (
               <TokenRow
