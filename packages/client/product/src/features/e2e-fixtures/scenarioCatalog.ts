@@ -43,7 +43,8 @@ export type E2EScenarioId =
   | 'empty'
   | 'text-properties'
   | 'component-instance-property-overrides'
-  | 'selection-transforms';
+  | 'selection-transforms'
+  | 'tokens';
 export type E2ESessionStorageMode = 'clear' | 'preserve';
 
 /**
@@ -1077,6 +1078,197 @@ function buildSelectionTransformsScenario(
   }
 }
 
+/**
+ * The four Token subjects, and the one property of each that makes it a
+ * subject: a shape carrying paint, a container carrying auto-layout, a text
+ * node, and a node carrying an effect. Four subjects rather than one because
+ * the target a Token can reach is decided by which components a node carries,
+ * and no single node carries them all.
+ *
+ * The names are the E2E selectors, so they are declared once here and asserted
+ * unique at module load — before any workspace can be built from them.
+ */
+const TOKENS_FIXTURE_NAMES = {
+  rectangle: 'Rectangle',
+  shadowed: 'Shadowed',
+  autoFrame: 'Auto Frame',
+  autoItemA: 'Auto Item A',
+  autoItemB: 'Auto Item B',
+  text: 'Text',
+} as const;
+
+assertUniqueE2EPublicNodeNames(
+  Object.values(TOKENS_FIXTURE_NAMES).map((name) => ({ name })),
+);
+
+/**
+ * Fills paint in array order, so the second one is the one you see. Keeping it
+ * a 20% white tint rather than an opaque colour is what makes BOTH fills
+ * observable on the canvas: applying a colour Token to either one moves the
+ * composite, so "which fill did it land on" has a pixel answer, not just a
+ * panel answer.
+ */
+const TOKENS_RECTANGLE_FILLS: readonly Fill[] = [
+  {
+    paint: { type: 'solid', color: { r: 0.2, g: 0.4, b: 1, a: 1 } },
+    opacity: 1,
+    visible: true,
+  },
+  {
+    paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
+    opacity: 0.2,
+    visible: true,
+  },
+];
+
+const TOKENS_RECTANGLE_STROKES: readonly Stroke[] = [
+  {
+    paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+    weight: { kind: 'uniform', value: 4 },
+    opacity: 1,
+    position: 'center',
+    visible: true,
+  },
+];
+
+const TOKENS_SHADOW_EFFECTS: readonly Effect[] = [
+  {
+    type: 'dropShadow',
+    visible: true,
+    color: { r: 0, g: 0, b: 0, a: 0.35 },
+    offset: { x: 0, y: 4 },
+    radius: 8,
+    spread: 0,
+  },
+];
+
+const TOKENS_AUTO_LAYOUT = {
+  mode: 'horizontal',
+  gap: 20,
+  paddingTop: 20,
+  paddingRight: 20,
+  paddingBottom: 20,
+  paddingLeft: 20,
+  primaryAxisAlign: 'min',
+  crossAxisAlign: 'min',
+  itemReverseZIndex: false,
+  widthSizing: 'fixed',
+  heightSizing: 'fixed',
+} as const;
+
+const TOKENS_AUTO_ITEM_SIZE = 60;
+
+/**
+ * Per-child layout config is what exposes the four min/max sizing targets, so
+ * the auto-layout children carry it explicitly rather than relying on a parent
+ * that only positions them.
+ */
+const TOKENS_AUTO_ITEM_LAYOUT_CHILD = {
+  sizingAlongPrimary: 'fixed',
+  sizingAlongCross: 'fixed',
+  isAbsolute: false,
+} as const;
+
+const TOKENS_TEXT_PROPERTIES: TextCreationProperties = {
+  ...BASELINE,
+  fontSize: 32,
+};
+
+/**
+ * Scene data only. Token Sets and Tokens are deliberately absent: authoring
+ * them through the real panel is part of the behaviour under test, and a
+ * seeded Set would let a spec pass without ever exercising it.
+ *
+ * Geometry answers to two pieces of chrome the specs put over the canvas. The
+ * viewport is frozen at reset, so the Tokens work space — which opens AFTER
+ * that and is 420px wide — covers world x below ~430; the inspector overlays
+ * the right edge from world x ~918 on the narrower (1200px) web window. Every
+ * fixture therefore sits inside x 460..880, with a clear interior of at least
+ * 40 x 40 world units around its centre so a canvas pixel probe reads the node
+ * rather than its contents or its neighbour.
+ */
+function buildTokensScenario(context: E2EScenarioBuildContext): void {
+  const graph = requirePage(context, MAIN_PAGE.key);
+
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 460, y: 40, width: 190, height: 130, rotation: 0 },
+      fills: { fills: [...TOKENS_RECTANGLE_FILLS] },
+      strokes: { strokes: [...TOKENS_RECTANGLE_STROKES] },
+    }),
+    id: 'e2e-tokens-rectangle',
+    name: TOKENS_FIXTURE_NAMES.rectangle,
+  });
+
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 690, y: 40, width: 190, height: 130, rotation: 0 },
+      effects: { effects: [...TOKENS_SHADOW_EFFECTS] },
+    }),
+    id: 'e2e-tokens-shadowed',
+    name: TOKENS_FIXTURE_NAMES.shadowed,
+  });
+
+  // Seed the geometry auto-layout already resolves to, so renderer settlement
+  // is a no-op and the fixture the spec measures is the fixture it was given.
+  const autoFrameId = 'e2e-tokens-auto-frame';
+  graph.addNode({
+    ...createNode('frame', {
+      transform: { x: 460, y: 220, width: 250, height: 220, rotation: 0 },
+      children: { clipContent: false, layout: TOKENS_AUTO_LAYOUT },
+    }),
+    id: autoFrameId,
+    name: TOKENS_FIXTURE_NAMES.autoFrame,
+  });
+  const itemStride = TOKENS_AUTO_ITEM_SIZE + TOKENS_AUTO_LAYOUT.gap;
+  for (const [index, name] of [
+    TOKENS_FIXTURE_NAMES.autoItemA,
+    TOKENS_FIXTURE_NAMES.autoItemB,
+  ].entries()) {
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: {
+            x: TOKENS_AUTO_LAYOUT.paddingLeft + index * itemStride,
+            y: TOKENS_AUTO_LAYOUT.paddingTop,
+            width: TOKENS_AUTO_ITEM_SIZE,
+            height: TOKENS_AUTO_ITEM_SIZE,
+            rotation: 0,
+          },
+          layoutChild: { ...TOKENS_AUTO_ITEM_LAYOUT_CHILD },
+        }),
+        id: `e2e-tokens-auto-item-${index}`,
+        name,
+      },
+      autoFrameId,
+    );
+  }
+
+  const textBase = createNode(
+    'text',
+    { transform: { x: 740, y: 220, width: 140, height: 70, rotation: 0 } },
+    { creationProperties: TOKENS_TEXT_PROPERTIES },
+  );
+  const textComponent = textBase.components.text;
+  if (!textComponent) throw new Error('Text factory omitted text data');
+  graph.addNode({
+    ...textBase,
+    id: 'e2e-tokens-text',
+    name: TOKENS_FIXTURE_NAMES.text,
+    components: {
+      ...textBase.components,
+      text: {
+        ...textComponent,
+        autoResize: 'fixed',
+        verticalAlign: TOKENS_TEXT_PROPERTIES.verticalAlignment,
+        doc: buildTextDocFragment([
+          paragraph('Tokens', TOKENS_TEXT_PROPERTIES),
+        ]),
+      },
+    },
+  });
+}
+
 export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
   empty: {
     id: 'empty',
@@ -1105,6 +1297,13 @@ export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
     activePageKey: MAIN_PAGE.key,
     viewport: { x: 20, y: 20, scale: 0.6 },
     build: buildSelectionTransformsScenario,
+  },
+  tokens: {
+    id: 'tokens',
+    pages: [MAIN_PAGE],
+    activePageKey: MAIN_PAGE.key,
+    viewport: { x: 0, y: 0, scale: 1 },
+    build: buildTokensScenario,
   },
 };
 

@@ -8,6 +8,7 @@ import {
   readElementEnabled,
   readElementFocused,
   waitForUniqueByAccessibleName,
+  type AccessibleNameSearchRoot,
 } from '../core/accessibility/element.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
@@ -49,6 +50,26 @@ export interface PropertyControl {
 }
 
 export type PropertyControlInput = Pick<Input, 'clickControl' | 'keyboard'>;
+
+/**
+ * WHERE a property lookup searches for its named control.
+ *
+ * The default is the whole document, which is right until the app shows the
+ * same name twice at once — the Token modal asks for a `Width` while the
+ * inspector is still showing the selected node's `Width`, and a document-scoped
+ * lookup can only report that as an ambiguity. A caller that knows which of the
+ * two it means supplies a narrower root.
+ *
+ * It is a RESOLVER rather than an element because the narrower root is usually
+ * a portalled surface that re-renders while the test types into it. Re-resolving
+ * per read is what keeps the control from being pinned to a stale container;
+ * holding one element would trade a name ambiguity for a stale-reference one.
+ */
+export type PropertyScope = () => Promise<
+  AccessibleNameSearchRoot<WebdriverIO.Element>
+>;
+
+const DOCUMENT_SCOPE: PropertyScope = async () => browser;
 
 const WEB_PROPERTY_CONTROL_TAGS = new Set([
   'button',
@@ -110,12 +131,13 @@ async function findPropertyControls(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
+  scope: PropertyScope,
 ): Promise<readonly WebdriverIO.Element[]> {
   const matches = await findAllByAccessibleName(
     target,
     automationProfile,
     name,
-    browser,
+    await scope(),
   );
   if (accessibilityAdapterKey(target, automationProfile) !== 'web-aria') {
     return matches;
@@ -133,10 +155,11 @@ async function observeValue(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
+  scope: PropertyScope,
 ): Promise<WaitObservation<string>> {
   let matches: readonly WebdriverIO.Element[];
   try {
-    matches = await findPropertyControls(target, automationProfile, name);
+    matches = await findPropertyControls(target, automationProfile, name, scope);
   } catch (error: unknown) {
     if (isRetryableElementLookupError(error))
       return retryableObservation(error);
@@ -173,11 +196,12 @@ async function readValue(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
+  scope: PropertyScope,
 ): Promise<string> {
-  const observation = await observeValue(target, automationProfile, name);
+  const observation = await observeValue(target, automationProfile, name, scope);
   if (observation.kind === 'value') return observation.value;
   return waitUntilValue(
-    () => observeValue(target, automationProfile, name),
+    () => observeValue(target, automationProfile, name, scope),
     () => true,
     { description: `property control ${JSON.stringify(name)} to materialize` },
   );
@@ -187,8 +211,14 @@ async function requireUniqueControl(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
+  scope: PropertyScope,
 ): Promise<WebdriverIO.Element> {
-  const controls = await findPropertyControls(target, automationProfile, name);
+  const controls = await findPropertyControls(
+    target,
+    automationProfile,
+    name,
+    scope,
+  );
   if (controls.length !== 1 || controls[0] === undefined) {
     throw new Error(
       `Expected one property control ${JSON.stringify(name)}, found ${controls.length}`,
@@ -273,11 +303,12 @@ async function readEnabled(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
+  scope: PropertyScope,
 ): Promise<boolean> {
   return readElementEnabled(
     target,
     automationProfile,
-    await requireUniqueControl(target, automationProfile, name),
+    await requireUniqueControl(target, automationProfile, name, scope),
   );
 }
 
@@ -308,6 +339,7 @@ async function waitForControlFocused(
   automationProfile: Readonly<AutomationProfile>,
   name: string,
   reactivate: () => Promise<void>,
+  scope: PropertyScope,
 ): Promise<void> {
   let remainedUnfocused = false;
   await waitUntilValue(
@@ -316,7 +348,7 @@ async function waitForControlFocused(
         const focused = await readElementFocused(
           target,
           automationProfile,
-          await requireUniqueControl(target, automationProfile, name),
+          await requireUniqueControl(target, automationProfile, name, scope),
         );
         if (!focused && remainedUnfocused) {
           await reactivate();
@@ -344,11 +376,12 @@ export async function createPropertyControl(
   automationProfile: Readonly<AutomationProfile>,
   input: PropertyControlInput,
   name: string,
+  scope: PropertyScope = DOCUMENT_SCOPE,
 ): Promise<PropertyControl> {
   if (name.trim().length === 0) {
     throw new Error('Property accessible name cannot be empty');
   }
-  await readValue(target, automationProfile, name);
+  await readValue(target, automationProfile, name, scope);
 
   const activateControl = async (
     options: () => Promise<
@@ -358,7 +391,7 @@ export async function createPropertyControl(
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         await input.clickControl(
-          await requireUniqueControl(target, automationProfile, name),
+          await requireUniqueControl(target, automationProfile, name, scope),
           await options(),
         );
         return;
@@ -382,6 +415,7 @@ export async function createPropertyControl(
       automationProfile,
       name,
       activateForEditing,
+      scope,
     );
     await input.keyboard.press('Meta+a');
     const replacement =
@@ -390,7 +424,7 @@ export async function createPropertyControl(
       ];
     if (replacement === 'explicit-clear') {
       await input.keyboard.press('Backspace');
-      const remainder = await readValue(target, automationProfile, name);
+      const remainder = await readValue(target, automationProfile, name, scope);
       if (remainder.length > 0) {
         const characterCount = [...remainder].length;
         await input.keyboard.pressSequence(
@@ -401,7 +435,7 @@ export async function createPropertyControl(
           { intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS },
         );
         await waitUntilValue(
-          () => observeValue(target, automationProfile, name),
+          () => observeValue(target, automationProfile, name, scope),
           (visible) => visible.length === 0,
           {
             description: `property ${JSON.stringify(name)} to clear before replacement`,
@@ -414,11 +448,11 @@ export async function createPropertyControl(
   };
 
   return Object.freeze({
-    value: () => readValue(target, automationProfile, name),
-    enabled: () => readEnabled(target, automationProfile, name),
+    value: () => readValue(target, automationProfile, name, scope),
+    enabled: () => readEnabled(target, automationProfile, name, scope),
     async waitForValue(expected: string): Promise<void> {
       await waitUntilValue(
-        () => observeValue(target, automationProfile, name),
+        () => observeValue(target, automationProfile, name, scope),
         (value) => value === expected,
         {
           description: `property ${JSON.stringify(name)} to equal ${JSON.stringify(expected)}`,
