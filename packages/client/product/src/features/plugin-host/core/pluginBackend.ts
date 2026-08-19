@@ -3,8 +3,12 @@ import type {
   WorkspaceActions,
 } from '@repo/workspace/surface';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
-import type { InvalidNodeGeometryError, NodeType } from '@repo/engine/nodes';
-import { NODE_TYPES, parseNodeTransformGeometry } from '@repo/engine/nodes';
+import {
+  NODE_TYPES,
+  parseNodeTransformGeometry,
+  type InvalidNodeGeometryError,
+  type NodeType,
+} from '@repo/engine/nodes';
 import { createVariableId } from '@repo/engine/variables';
 import { generateId } from '@repo/shared';
 import type {

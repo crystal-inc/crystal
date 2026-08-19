@@ -57,6 +57,8 @@ export interface FakeNode {
   setProperties?(values: Record<string, string | boolean>): void;
   /** `ComponentNode.variantProperties` — this variant's coordinates, by axis NAME. */
   variantProperties?: Record<string, string> | null;
+  /** `ComponentNode.componentPropertyDefinitions` — the defaults instances inherit. */
+  componentPropertyDefinitions?: Record<string, { type: string; defaultValue: string | boolean }>;
   /** `ComponentNode.createInstance` — present on a component and nowhere else. */
   createInstance?(): FakeNode;
   /**
@@ -215,6 +217,9 @@ export function createFakeFigma(): FakeFigma {
       maxWidth: null,
       minHeight: null,
       maxHeight: null,
+      ...(type === 'COMPONENT' || type === 'COMPONENT_SET'
+        ? { componentPropertyDefinitions: {} }
+        : {}),
       ...(type === 'COMPONENT'
         ? {
             variantProperties: null,

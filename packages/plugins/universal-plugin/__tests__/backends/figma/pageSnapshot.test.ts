@@ -426,3 +426,81 @@ describe('the component system, read', () => {
     ]);
   });
 });
+
+describe('an instance reports what it overrides, not what it resolves', () => {
+  const withComponent = () => {
+    const fake = createFakeFigma();
+    const component = fake.makeNode('COMPONENT');
+    component.name = 'Button';
+    component.componentPropertyDefinitions = {
+      'Label#7:2': { type: 'TEXT', defaultValue: 'Save' },
+      'Size#7:3': { type: 'VARIANT', defaultValue: 'Large' },
+    };
+    fake.page.appendChild(component);
+    const instance = component.createInstance!();
+    fake.page.appendChild(instance);
+    return { ...fake, component, instance };
+  };
+
+  it('says nothing about a value it merely inherited from its component', async () => {
+    // The failure this guards is the whole last acceptance criterion. figma
+    // reports the RESOLVED value of every property on every instance, so a
+    // reader that passed those on would answer one edit to a component's
+    // default with one write per place it is used — turning every inherited
+    // value into an explicit override on the way.
+    const { figma, instance } = withComponent();
+    instance.componentProperties = { 'Label#7:2': { type: 'TEXT', value: 'Save' } };
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+    const read = snapshot.nodes.find((node) => node.id === instance.id);
+
+    // Reported — so "an instance with nothing overridden" is a fact this
+    // reader can state — and empty, because nothing IS overridden.
+    expect(read?.componentProperties).toEqual({});
+  });
+
+  it('says so the moment the instance actually differs', async () => {
+    const { figma, instance } = withComponent();
+    instance.componentProperties = { 'Label#7:2': { type: 'TEXT', value: 'Publish' } };
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.nodes.find((node) => node.id === instance.id)?.componentProperties).toEqual({
+      Label: { type: 'text', value: 'Publish' },
+    });
+  });
+
+  it('changing the component default does not change what any instance reports', async () => {
+    const { figma, component, instance } = withComponent();
+    instance.componentProperties = { 'Label#7:2': { type: 'TEXT', value: 'Save' } };
+
+    const before = await createFigmaBackend(figma).getPageSnapshot!();
+
+    // The component's default moves, and figma resolves it onto the instance —
+    // which is exactly the fan-out that must not read as news.
+    component.componentPropertyDefinitions!['Label#7:2'] = { type: 'TEXT', defaultValue: 'Publish' };
+    instance.componentProperties = { 'Label#7:2': { type: 'TEXT', value: 'Publish' } };
+
+    const after = await createFigmaBackend(figma).getPageSnapshot!();
+
+    const at = (read: typeof before) => read.nodes.find((node) => node.id === instance.id)?.componentProperties;
+    expect(at(after)).toEqual(at(before));
+    expect(at(after)).toEqual({});
+  });
+
+  it('never reports which VARIANT an instance is as a property, having said it once already', async () => {
+    // The instance names the SPECIFIC variant it is of. Reporting the variant
+    // axes again as properties would be two sources for one fact.
+    const { figma, instance } = withComponent();
+    instance.componentProperties = {
+      'Size#7:3': { type: 'VARIANT', value: 'Small' },
+      'Label#7:2': { type: 'TEXT', value: 'Publish' },
+    };
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.nodes.find((node) => node.id === instance.id)?.componentProperties).toEqual({
+      Label: { type: 'text', value: 'Publish' },
+    });
+  });
+});

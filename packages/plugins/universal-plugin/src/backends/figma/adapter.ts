@@ -663,25 +663,54 @@ const FIGMA_COMPONENT_PROPERTY_TYPE: Record<string, ComponentPropertyType> = {
 };
 
 /**
- * An instance's typed component-property values, keyed by name.
+ * What an instance OVERRIDES, keyed by name — never what it merely resolves to.
  *
- * A property whose type the neutral model has no word for is DROPPED from the
- * map rather than carried under a guess — `'slot'` is figma-only and has no
- * neutral reading, and inventing one would put a value on the other host that
- * means something else there.
+ * This is the difference between a reader that carries a design system and one
+ * that fans a single component edit out across every instance of it. figma's
+ * `instance.componentProperties` reports the RESOLVED value of every property on
+ * every instance, so changing one default on the component changes what all N
+ * instances report — and a tool that carried that would write N edits nobody
+ * made, turning every inherited value into an explicit override on the way. So
+ * an entry equal to the component's own default is not reported: it is not
+ * something this instance says, it is something its component says.
+ *
+ * VARIANT properties are excluded outright. Which variant an instance is, is
+ * already carried by the main component it points at — that IS the specific
+ * variant — and reporting it twice would be two sources for one fact, free to
+ * disagree.
+ *
+ * A property whose type the neutral model has no word for is dropped rather than
+ * carried under a guess: `'slot'` is figma-only and has no neutral reading, and
+ * inventing one would put a value on the other host that means something else.
  */
 const readComponentProperties = (
   node: InstanceNode,
+  defaults: ComponentPropertyDefinitions | null,
 ): Record<string, ComponentPropertyValue> | undefined => {
   const raw = node.componentProperties;
   if (raw === undefined || raw === null) return undefined;
   const out: Record<string, ComponentPropertyValue> = {};
   for (const [key, property] of Object.entries(raw)) {
     const type = FIGMA_COMPONENT_PROPERTY_TYPE[property.type];
-    if (type === undefined) continue;
+    if (type === undefined || type === 'variant') continue;
+    if (defaults?.[key]?.defaultValue === property.value) continue;
     out[componentPropertyName(key)] = { type, value: property.value };
   }
   return out;
+};
+
+/**
+ * The property definitions a main component carries.
+ *
+ * On a set they live on the SET and not on the variant, because a set's variants
+ * share one definition list — so a variant's own list is empty, and reading it
+ * there would make every inherited value look like an override.
+ */
+const definitionsOf = (component: ComponentNode | null): ComponentPropertyDefinitions | null => {
+  if (component === null) return null;
+  const parent = component.parent;
+  if (parent !== null && parent.type === 'COMPONENT_SET') return parent.componentPropertyDefinitions;
+  return component.componentPropertyDefinitions;
 };
 
 /** One node's page read, or the reason it cannot be one. */
@@ -727,9 +756,10 @@ const toPageNode = async (
     // one page while the user looks at another has to run under.
     const variantProperties =
       node.type === 'COMPONENT' && node.variantProperties !== null ? node.variantProperties : undefined;
-    const componentProperties = node.type === 'INSTANCE' ? readComponentProperties(node) : undefined;
     const mainComponent =
       node.type === 'INSTANCE' ? ((await node.getMainComponentAsync()) ?? null) : undefined;
+    const componentProperties =
+      node.type === 'INSTANCE' ? readComponentProperties(node, definitionsOf(mainComponent ?? null)) : undefined;
 
     return {
       node: {
