@@ -66,14 +66,14 @@ export function CanvasTokenList({ tokens }: CanvasTokenListProps) {
 
   if (groups.length === 0) {
     return (
-      <p className="px-2 py-1 text-caption text-[var(--foreground-muted)]">
+      <p className='px-2 py-1 text-caption text-[var(--foreground-muted)]'>
         No Tokens in the enabled Sets
       </p>
     );
   }
 
   return (
-    <div className="flex flex-col">
+    <div className='flex flex-col'>
       {groups.map((group) => {
         const TypeIcon = TOKEN_TYPE_ICONS[group.type];
         const typeCollapsed = collapsedTypes.has(group.type);
@@ -88,27 +88,31 @@ export function CanvasTokenList({ tokens }: CanvasTokenListProps) {
         return (
           <div key={group.type}>
             <button
-              type="button"
+              type='button'
               aria-expanded={!typeCollapsed}
               onClick={() => toggle(setCollapsedTypes, group.type)}
+              // `content`, not the panel's `chrome`: this list stands among
+              // the layer and task rows, and matching them is the whole point
+              // of sitting here rather than in the panel.
               className={menuItemClassName(
                 'interactive',
                 'w-full cursor-pointer',
+                { emphasis: 'content' },
               )}
             >
-              <TypeIcon aria-hidden="true" strokeWidth={1.5} />
-              <span className="truncate">{tokenTypeLabel(group.type)}</span>
+              <TypeIcon aria-hidden='true' strokeWidth={1.5} />
+              <span className='truncate'>{tokenTypeLabel(group.type)}</span>
               {typeCollapsed ? (
                 <ChevronRight
-                  aria-hidden="true"
-                  size={14}
-                  className="shrink-0 text-foreground-subtle"
+                  aria-hidden='true'
+                  size={12}
+                  className='shrink-0 text-foreground-subtle'
                 />
               ) : (
                 <ChevronDown
-                  aria-hidden="true"
-                  size={14}
-                  className="shrink-0 text-foreground-subtle"
+                  aria-hidden='true'
+                  size={12}
+                  className='shrink-0 text-foreground-subtle'
                 />
               )}
             </button>
@@ -125,20 +129,23 @@ export function CanvasTokenList({ tokens }: CanvasTokenListProps) {
                     return (
                       <button
                         key={key}
-                        type="button"
+                        type='button'
                         aria-expanded={!folderCollapsed}
                         onClick={() => toggle(setCollapsedFolders, key)}
-                        style={{ paddingLeft: folderIndent(band.node.level) }}
+                        style={{
+                          paddingLeft: folderIndent(band.node.level, 'content'),
+                        }}
                         className={menuItemClassName(
                           'interactive',
                           'cursor-pointer text-left',
+                          { emphasis: 'content' },
                         )}
                       >
-                        <span className="truncate">{band.node.label}</span>
+                        <span className='truncate'>{band.node.label}</span>
                         <Chevron
-                          aria-hidden="true"
-                          size={14}
-                          className="shrink-0 text-foreground-subtle"
+                          aria-hidden='true'
+                          size={12}
+                          className='shrink-0 text-foreground-subtle'
                         />
                       </button>
                     );
@@ -156,15 +163,17 @@ export function CanvasTokenList({ tokens }: CanvasTokenListProps) {
                   return (
                     <div
                       key={`leaves:${band.nodes[0]!.path}`}
-                      className="flex flex-wrap gap-1.5 py-0.5 pr-3"
-                      style={{ paddingLeft: tokenBandIndent(band.level) }}
+                      className='flex flex-wrap gap-1.5 py-0.5 pr-3'
+                      style={{
+                        paddingLeft: tokenBandIndent(band.level, 'content'),
+                      }}
                     >
                       {band.nodes.map((node) => (
                         <TokenRow
                           key={node.path}
                           path={node.path}
                           token={node.token}
-                          variant="chip"
+                          variant='chip'
                           applied={appliedPaths.has(node.path)}
                         />
                       ))}
