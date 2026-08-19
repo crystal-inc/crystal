@@ -13,7 +13,10 @@ interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'chi
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'bg-primary text-primary-foreground hover:bg-primary-hover',
+  // Black, not brand blue: the filled call to action reads as the same near-black
+  // the canvas uses for its own foreground. `--primary` stays blue, so the
+  // selected-tool pill, ColorSwatch, focus rings and selection are untouched.
+  primary: 'bg-foreground text-primary-foreground hover:bg-foreground/90',
   ghost: 'text-foreground-muted hover:bg-surface-hover hover:text-foreground',
   menuGhost:
     'text-app-menu hover:bg-surface-hover hover:text-foreground',

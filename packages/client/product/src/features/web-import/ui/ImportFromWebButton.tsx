@@ -11,6 +11,7 @@
  */
 import { useRef, useState, type ReactNode } from 'react';
 import { Globe, Loader2, X } from '@repo/ui-kit/icons';
+import { Button } from '@repo/ui-kit/buttons/Button';
 import { useMountEffect } from '@repo/shared/react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { captureErrorMessage } from '@/features/web-import/api/captureClient';
@@ -149,14 +150,15 @@ export function ImportFromWebButton({
 
   return (
     <>
-      <button
-        type='button'
+      {/* The shared Button, not a hand-rolled one: this sits beside Import .fig
+          in a collection toolbar, so it takes the same h-7 / rounded-md metrics
+          rather than carrying its own taller, rounder shape. */}
+      <Button
+        icon={<Globe aria-hidden='true' size={15} />}
         onClick={() => setOpen(true)}
-        className='flex items-center gap-1.5 px-4 py-2 rounded-lg border border-foreground/10 text-title font-medium text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer'
       >
-        <Globe size={15} />
         {children}
-      </button>
+      </Button>
 
       <Dialog
         open={open}
