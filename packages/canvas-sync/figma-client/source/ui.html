@@ -157,6 +157,13 @@
       }
       return;
     }
+    if (message.type === 'main.unpaired') {
+      // Crystal let this pairing go. The stored token is not wrong — there is
+      // nothing to reconnect TO — so the code field comes back rather than the
+      // button re-dialling a pairing that no longer exists.
+      forgetStoredToken();
+      return;
+    }
     if (message.type === 'main.frame') {
       if (socket && socket.readyState === WebSocket.OPEN) socket.send(message.frame);
       return;
