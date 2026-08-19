@@ -124,6 +124,24 @@ export interface FakePage {
   loadAsync(): Promise<void>;
 }
 
+/**
+ * The plugin's iframe, from the outside.
+ *
+ * A plugin that shows UI is split across two threads by the platform, and the
+ * split is load-bearing rather than incidental: the main thread can see the
+ * document but cannot hold a socket, so everything it wants to SAY leaves
+ * through here. A fake that stopped at the document would let a tool pass every
+ * test while never posting a frame.
+ */
+export interface FakeUi {
+  /** What the main thread posted down, oldest first. */
+  readonly posted: readonly unknown[];
+  /** Hand one message up, as the iframe's `parent.postMessage` does. */
+  send(message: unknown): void;
+  /** The html `figma.showUI` was given, or `null` while it has not been called. */
+  html(): string | null;
+}
+
 export interface FakeFigma {
   figma: PluginAPI;
   page: FakePage;
@@ -133,6 +151,19 @@ export interface FakeFigma {
   makeNode(type: string): FakeNode;
   variableCollections: FakeVariableCollection[];
   variables: FakeVariable[];
+  ui: FakeUi;
+  /** Everything `figma.clientStorage` is holding, so a test can seed or read it. */
+  clientStorage: Map<string, unknown>;
+  /**
+   * Announce a batch of document changes, exactly as figma does.
+   *
+   * Driven by the test rather than derived from the writes above, and
+   * deliberately so: figma announces a plugin's OWN writes indistinguishably
+   * from the user's hand, which is the whole reason echo suppression exists. A
+   * fake that only announced what a person did would make the filter it is meant
+   * to exercise unfalsifiable.
+   */
+  announce(changes: readonly DocumentChange[]): void;
 }
 
 export interface FakeVariableCollection {
@@ -358,8 +389,57 @@ export function createFakeFigma(): FakeFigma {
     return extra;
   };
 
+  /** The main thread's half of the iframe split — see {@link FakeUi}. */
+  const posted: unknown[] = [];
+  let shownHtml: string | null = null;
+  let fromUi: ((message: unknown) => void) | undefined;
+  const clientStorage = new Map<string, unknown>();
+  const documentChangeListeners: ((event: DocumentChangeEvent) => void)[] = [];
+  const ui = {
+    postMessage: (message: unknown) => {
+      posted.push(message);
+    },
+    /**
+     * Assigned BY the plugin, read by the fake. A plain field rather than a
+     * subscription list because that is what the platform offers: one handler,
+     * replaced by whoever assigns last.
+     */
+    onmessage: undefined as ((message: unknown) => void) | undefined,
+  };
+  Object.defineProperty(ui, 'onmessage', {
+    enumerable: true,
+    configurable: true,
+    get: () => fromUi,
+    set: (handler: ((message: unknown) => void) | undefined) => {
+      fromUi = handler;
+    },
+  });
+
   const figma = {
     pluginId: 'plugin.test',
+    ui,
+    showUI: (html: string) => {
+      shownHtml = html;
+    },
+    clientStorage: {
+      getAsync: async (key: string) => clientStorage.get(key),
+      setAsync: async (key: string, value: unknown) => {
+        clientStorage.set(key, value);
+      },
+      deleteAsync: async (key: string) => {
+        clientStorage.delete(key);
+      },
+    },
+    /**
+     * `documentchange` is unavailable under dynamic-page access until this has
+     * resolved, so a reader that forgot it would hear nothing in a real file.
+     */
+    loadAllPagesAsync: async () => {},
+    on: (event: string, handler: (payload: never) => void) => {
+      if (event === 'documentchange') {
+        documentChangeListeners.push(handler as unknown as (event: DocumentChangeEvent) => void);
+      }
+    },
     createRectangle: () => make('RECTANGLE', 'Rectangle', 100, 100),
     createEllipse: () => make('ELLIPSE', 'Ellipse', 100, 100),
     createFrame: () => make('FRAME', 'Frame', 100, 100),
@@ -448,5 +528,15 @@ export function createFakeFigma(): FakeFigma {
     makeNode: (type) => make(type, NAME_BY_TYPE[type] ?? type, 100, 100),
     variableCollections,
     variables,
+    ui: {
+      posted,
+      send: (message) => fromUi?.(message),
+      html: () => shownHtml,
+    },
+    clientStorage,
+    announce: (changes) => {
+      const event = { documentChanges: changes } as DocumentChangeEvent;
+      for (const listener of [...documentChangeListeners]) listener(event);
+    },
   };
 }
