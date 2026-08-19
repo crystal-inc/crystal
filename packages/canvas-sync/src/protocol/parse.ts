@@ -14,12 +14,15 @@
  */
 
 import {
+  HOST_MESSAGE_KINDS,
   LOCAL_API_CHANNEL,
   LOCAL_API_PROTOCOL_VERSION,
   MAX_FRAME_LENGTH,
   MAX_OBSERVED_NODES,
   MAX_TEXT_LENGTH,
   type ClientMessage,
+  type HostMessage,
+  type HostMessageKind,
   type LocalApiErrorCode,
   type ObservedNode,
 } from './envelope';
@@ -149,4 +152,40 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
     default:
       return refuse('UnknownMessageKind', `"${kind}" is not in this API's vocabulary`, id);
   }
+}
+
+/**
+ * The same door, from the client's side.
+ *
+ * A loopback socket is symmetric: a client cannot know it really reached Crystal
+ * until it has checked what came back, and the port could be answered by
+ * anything on the machine. So a client validates too — shape and kind only,
+ * since the bodies it acts on are shallow.
+ */
+export function parseHostFrame(raw: unknown): HostMessage | null {
+  let decoded: unknown = raw;
+  if (typeof raw === 'string') {
+    if (raw.length > MAX_FRAME_LENGTH) return null;
+    try {
+      decoded = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+
+  if (!isRecord(decoded)) return null;
+  if (decoded.channel !== LOCAL_API_CHANNEL) return null;
+  if (decoded.protocolVersion !== LOCAL_API_PROTOCOL_VERSION) return null;
+  if (text(decoded.id) === null) return null;
+  if (typeof decoded.kind !== 'string' || !(decoded.kind in HOST_MESSAGE_KINDS)) return null;
+  if (!isRecord(decoded.body)) return null;
+  return decoded as unknown as HostMessage;
+}
+
+/** Narrow a validated host frame to one kind. */
+export function isHostMessage<TKind extends HostMessageKind>(
+  message: HostMessage,
+  kind: TKind,
+): message is Extract<HostMessage, { kind: TKind }> {
+  return message.kind === kind;
 }

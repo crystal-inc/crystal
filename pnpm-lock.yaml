@@ -736,6 +736,9 @@ importers:
       '@repo/api-contracts':
         specifier: workspace:*
         version: link:../../server/api-contracts
+      '@repo/canvas-sync':
+        specifier: workspace:*
+        version: link:../../canvas-sync
       '@repo/engine':
         specifier: workspace:*
         version: link:../../engine

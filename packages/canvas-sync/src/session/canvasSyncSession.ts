@@ -177,6 +177,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       baseline: EMPTY_BASELINE,
       deferredClientOperations: [],
     };
+    // The baseline starts at what Crystal holds. Without it every node would
+    // look changed on BOTH sides at the first report, which is not a conflict —
+    // it is simply the moment before anything has happened. Seeding it here
+    // means the first real edit on either side is the first thing that moves.
+    pairing.baseline = { nodes: documentStateFor(pairing) };
     pairings.set(sessionToken, pairing);
 
     return [
@@ -212,6 +217,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     const result = reconcile({
       baseline: pairing.baseline,
       client: { observedAt: message.body.observedAt, nodes: clientNodes },
+      // TODO: this is when the document was READ, not when it last changed, so a
+      // genuine simultaneous edit resolves toward Crystal. It only matters once
+      // the reverse direction is wired — CRY-160 — which is where a real
+      // change time comes from.
       document: { observedAt: now(), nodes: documentStateFor(pairing) },
     });
 

@@ -178,6 +178,8 @@ pub fn run() {
         // Native file export (save dialog + fs write) for the native ClientHost.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        // Crystal's local document API — see the plugin crate for the gate.
+        .plugin(tauri_plugin_glaze_local_bridge::init())
         .manage(AppState {
             host: Mutex::new(None),
             detached_sessions: production_detached_sessions(),

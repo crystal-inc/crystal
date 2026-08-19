@@ -4,6 +4,7 @@ export const DEV_TRACE_CHANNELS = Object.freeze([
   'atomic',
   'atomic-context',
   'bootstrap',
+  'canvas-sync',
   'cleanup',
   'creation',
   'current-doc',

@@ -1,0 +1,112 @@
+<!--
+  The UI iframe: the network gateway, and the consent gate.
+
+  It holds the socket because the main thread cannot, and it holds nothing else.
+  Frames arrive as opaque strings and leave as opaque strings — every decision
+  about what one MEANS lives in the main thread, where the protocol module is.
+
+  Nothing is read from the file until the person here presses Connect. That is
+  the whole consent mechanism, and it is deliberately not skippable by a stored
+  token: reopening the plugin asks again.
+-->
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    margin: 0;
+    padding: 16px;
+    font: 12px/1.5 Inter, -apple-system, system-ui, sans-serif;
+  }
+  h1 { font-size: 13px; margin: 0 0 8px; }
+  p { margin: 0 0 12px; color: color-mix(in srgb, currentColor 65%, transparent); }
+  label { display: block; margin-bottom: 6px; font-weight: 600; }
+  input {
+    width: 100%; box-sizing: border-box; padding: 8px;
+    font: inherit; font-variant-numeric: tabular-nums; letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  button { margin-top: 12px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  button[disabled] { cursor: progress; opacity: 0.6; }
+  #status { margin-top: 14px; white-space: pre-wrap; }
+</style>
+
+<h1>Connect this page to Crystal</h1>
+<p>
+  Crystal needs to read this page to keep it in sync, and will change nothing in
+  this file. Open Crystal, start canvas sync, and type the code it shows.
+</p>
+
+<label for="code">Pairing code</label>
+<input id="code" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ABC123" />
+<button id="connect" type="button">Allow and connect</button>
+<div id="status"></div>
+
+<script>
+  // Kept in step with `src/protocol/transport.ts` — the port is fixed so the
+  // only thing a person carries between the two applications is the code.
+  const BRIDGE_URL = (key) => 'ws://127.0.0.1:48151/?key=' + encodeURIComponent(key);
+
+  const codeInput = document.getElementById('code');
+  const connectButton = document.getElementById('connect');
+  const statusLine = document.getElementById('status');
+
+  let socket = null;
+
+  const toMain = (message) => parent.postMessage({ pluginMessage: message }, '*');
+  const say = (text) => { statusLine.textContent = text; };
+
+  function connect(key) {
+    if (socket) socket.close();
+    connectButton.disabled = true;
+    say('Connecting…');
+
+    socket = new WebSocket(BRIDGE_URL(key));
+    socket.onopen = () => {
+      connectButton.disabled = false;
+      say('Connected to Crystal.');
+      toMain({ type: 'ui.connected' });
+    };
+    socket.onmessage = (event) => {
+      if (typeof event.data === 'string') toMain({ type: 'ui.frame', frame: event.data });
+    };
+    socket.onclose = () => {
+      connectButton.disabled = false;
+      socket = null;
+      // A refused handshake closes without ever opening, which is what a wrong
+      // or expired code looks like from here.
+      if (!statusLine.textContent.startsWith('Connected')) {
+        say('Crystal refused the connection. Check that canvas sync is running, and ask it for a fresh code.');
+      } else {
+        say('Disconnected from Crystal.');
+      }
+      toMain({ type: 'ui.disconnected', reason: 'closed' });
+    };
+    socket.onerror = () => { say('Could not reach Crystal on this machine.'); };
+  }
+
+  connectButton.onclick = () => {
+    const key = connectButton.dataset.sessionToken || codeInput.value.trim().toUpperCase();
+    if (!key) { say('Type the pairing code Crystal is showing.'); return; }
+    connect(key);
+  };
+
+  window.onmessage = (event) => {
+    const message = event.data && event.data.pluginMessage;
+    if (!message) return;
+    if (message.type === 'main.resume') {
+      if (message.sessionToken) {
+        connectButton.dataset.sessionToken = message.sessionToken;
+        connectButton.textContent = 'Allow and reconnect';
+        codeInput.disabled = true;
+        codeInput.placeholder = 'Already paired';
+      }
+      return;
+    }
+    if (message.type === 'main.frame') {
+      if (socket && socket.readyState === WebSocket.OPEN) socket.send(message.frame);
+      return;
+    }
+    if (message.type === 'main.status') say(message.text);
+  };
+
+  toMain({ type: 'ui.ready' });
+</script>

@@ -3,6 +3,8 @@ export type {
   AgentProcessHost,
   ClientHost,
   FileHost,
+  LocalBridgeConnectionV1,
+  LocalBridgeHostV1,
   NativeRenderCoreHost,
   NavigationHost,
   RendererHost,

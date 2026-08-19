@@ -74,3 +74,6 @@ test-results/
 /*-resp.json
 /*-response.json
 /*-error.txt
+
+# The canvas-sync Figma artifact is built on demand, not checked in.
+/packages/canvas-sync/generated/

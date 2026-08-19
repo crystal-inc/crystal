@@ -24,4 +24,5 @@ export {
   type SessionWelcomeBody,
 } from './envelope';
 export { clientMessage, encodeFrame, hostMessage } from './encode';
-export { parseClientFrame, type ParsedClientFrame } from './parse';
+export { LOCAL_BRIDGE_HOST, LOCAL_BRIDGE_PORT, localBridgeUrl } from './transport';
+export { isHostMessage, parseClientFrame, parseHostFrame, type ParsedClientFrame } from './parse';
