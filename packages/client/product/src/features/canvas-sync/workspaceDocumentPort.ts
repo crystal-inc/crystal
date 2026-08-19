@@ -491,7 +491,14 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       // transaction is the operation the scene graph offers for exactly this,
       // and it is what a carried `fills` value means: the set, entire.
       case 'fills':
-        graph.replaceCollectionItems(node.id, 'fills', neutralFills(value));
+        // The fills this node ALREADY has travel in, because one thing about
+        // them does not cross: the neutral `Paint` has no visibility flag, so a
+        // hidden fill reads as a visible one. A writer that re-stated `visible:
+        // true` would un-hide a fill a designer deliberately hid, on a sync pass
+        // that had nothing to say about visibility at all. The registry names
+        // the loss (`node.paintVisible`); this makes sure it is only a loss and
+        // never a change.
+        graph.replaceCollectionItems(node.id, 'fills', neutralFills(value, node.components.fills?.fills));
         return;
       case 'strokes':
         graph.replaceCollectionItems(node.id, 'strokes', neutralStrokes(value));
@@ -740,15 +747,20 @@ function neutralCorner(value: SyncPropertyValue): CornerRadius {
   );
 }
 
-function neutralFills(value: SyncPropertyValue): Fill[] {
-  return (value as readonly unknown[]).map((paint) => {
+/**
+ * @param held The fills this node already has, in order. Their visibility is
+ * kept, because the neutral paint that arrived carries none — see the call site.
+ * A fill with no counterpart at its index is new, and a new fill is visible.
+ */
+function neutralFills(value: SyncPropertyValue, held: readonly Fill[] | undefined): Fill[] {
+  return (value as readonly unknown[]).map((paint, index) => {
     // The neutral model folds a fill's opacity onto the paint, which is what
     // the read direction unfolded; putting it back is the exact inverse.
     const opacity = (paint as { opacity?: number }).opacity;
     return fromGlazeFill({
       paint: glazeConverter.paintToHost(paint as never).value,
       opacity: opacity ?? 1,
-      visible: true,
+      visible: held?.[index]?.visible ?? true,
     });
   });
 }

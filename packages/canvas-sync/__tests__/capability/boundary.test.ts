@@ -87,7 +87,15 @@ describe('the boundary is the capability registry', () => {
     // The two that DO cross, because the registry has real rows for them.
     expect(b.carriesProperty('variantProperties')).toBe(true);
     expect(b.carriesProperty('componentProperties')).toBe(true);
-    const declaredUnavailable = new Set(['isMask', 'instanceOverrides', 'componentPropertyDefs']);
+    // …and whether an individual fill is HIDDEN, which the neutral paint has no
+    // room for, so a hidden fill reads as a visible one on both sides.
+    expect(b.carriesProperty('paintVisibility')).toBe(false);
+    const declaredUnavailable = new Set([
+      'isMask',
+      'instanceOverrides',
+      'componentPropertyDefs',
+      'paintVisibility',
+    ]);
     expect(b.properties).toEqual(SYNC_PROPERTIES.filter((property) => !declaredUnavailable.has(property)));
   });
 

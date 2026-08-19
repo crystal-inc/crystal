@@ -221,6 +221,14 @@ const DESCRIPTORS = [
   // find that a property arrived with an empty default nobody chose.
   { method: 'node.componentPropertyDefs', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { calls: ['addComponentProperty', 'editComponentProperty'], reads: ['componentPropertyDefinitions'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'the neutral SDK has no operation that authors a component-property definition, so a definition itself has no faithful target on any host' },
   { method: 'node.instanceOverrides', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { reads: ['overrides'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'the two hosts model a per-layer override so differently that there is no neutral route from an instance root to a layer inside it' },
+  // TODO: Add per-paint visibility once the neutral `Paint` models it. figma
+  // and glaze both carry a `visible` flag on each fill and stroke; the neutral
+  // paint does not, so a hidden fill READS as a visible one and compares equal
+  // to it. DECLARED so a pairing can say that out loud rather than leaving a
+  // designer to find that hiding a fill did not cross — and so that a writer
+  // knows it is holding a value it was never told, which is why the workspace
+  // port preserves the flag it already has instead of asserting `true`.
+  { method: 'node.paintVisible', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { writes: ['fills', 'strokes'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'the neutral Paint has no visibility flag, so a per-paint hide has no faithful neutral target on any host' },
 ] satisfies readonly CapabilityDescriptor[];
 
 export const CAPABILITIES: readonly CapabilityDescriptor[] = DESCRIPTORS;
