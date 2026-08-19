@@ -55,10 +55,12 @@ import {
 import type { SyncPropertyBag, SyncPropertyValue } from '@repo/canvas-sync/properties';
 import type {
   SyncDocumentCreated,
+  SyncDocumentDrop,
   SyncDocumentNode,
   SyncDocumentOperation,
   SyncDocumentPage,
   SyncDocumentPort,
+  SyncDocumentRead,
 } from '@repo/canvas-sync/session';
 
 /**
@@ -541,11 +543,45 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       return page === undefined ? null : { id: page.id, name: page.name };
     },
 
-    readPage(pageId): readonly SyncDocumentNode[] {
+    /**
+     * The page, and everything on it this reader could not describe.
+     *
+     * The neutral read is allowed to REFUSE a value — an angular or diamond
+     * gradient has no neutral paint, and `convertPaintToNeutral` says so with a
+     * typed `Unavailable` rather than inventing one. That refusal must not
+     * escape this function: a page read runs on every pass in both directions,
+     * so one such fill anywhere on the paired page would stop sync entirely,
+     * and the throw is swallowed two frames up where nobody would ever see it.
+     *
+     * Nor may the node simply be left out. A node missing from a page read is
+     * indistinguishable from a node somebody deleted, and the reconciler would
+     * remove the client's copy of it — destroying content because a gradient
+     * could not be read. So it is NAMED, with the reader's own words, and the
+     * session cuts it. The client's half of this has worked this way since it
+     * was written; this is the same channel on this side.
+     */
+    readPage(pageId): SyncDocumentRead {
       const page = doc.getPage(pageId);
-      if (page === undefined) return [];
+      if (page === undefined) return { nodes: [], dropped: [] };
       const graph = page.sceneGraph;
       const nodes: SyncDocumentNode[] = [];
+      const dropped: SyncDocumentDrop[] = [];
+
+      /** A cut container takes its subtree with it — named, not forgotten. */
+      const dropSubtree = (containerId: string, detail: string): void => {
+        for (const id of graph.getChildIds(containerId)) {
+          const node = graph.getNode(id);
+          if (node === undefined) continue;
+          dropped.push({
+            nodeId: id,
+            kind: neutralKind(node),
+            name: node.name,
+            reason: 'UnsupportedAncestor',
+            detail,
+          });
+          dropSubtree(id, detail);
+        }
+      };
 
       // Parents before children, and each node's position among ALL its
       // siblings — the two facts a page read is for.
@@ -555,12 +591,29 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
           if (node === undefined) return;
           const set = componentSetOf(graph, node);
           const instance = node.components.instance;
+          let properties: SyncPropertyBag;
+          try {
+            properties = propertiesOf(node, set);
+          } catch (cause) {
+            const kind = neutralKind(node);
+            dropped.push({
+              nodeId: id,
+              kind,
+              name: node.name,
+              reason: 'UnreadableProperty',
+              detail: cause instanceof Error ? cause.message : String(cause),
+            });
+            if (instance === undefined) {
+              dropSubtree(id, `its container "${node.name}" (${kind}) could not be read`);
+            }
+            return;
+          }
           nodes.push({
             id,
             kind: neutralKind(node),
             parentId,
             index,
-            properties: propertiesOf(node, set),
+            properties,
             // Which component this is an instance OF: the specific variant, not
             // the set, because that is what "an instance of THIS" means on both
             // sides — and it is what the far side has to be handed to make one.
@@ -574,7 +627,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         });
       };
       walk(null);
-      return nodes;
+      return { nodes, dropped };
     },
 
     async applyOperations(pageId, label, operations): Promise<readonly SyncDocumentCreated[]> {

@@ -11,6 +11,10 @@
  *    capability registry — is asked about every node's kind. A refused node is
  *    cut and named, together with its children, and never appears in an
  *    operation. There is no list of exceptions here to drift from the registry.
+ *    A node a side's own READ refused arrives through the same door
+ *    ({@link ReconcileInput.unreadable}) and is cut the same way, so "cannot be
+ *    represented" and "could not be read" produce the same visible outcome: an
+ *    element named with a reason, never a silent difference.
  * 2. **What exists.** A node one side has and the other does not is either a
  *    creation to carry or a deletion to carry, decided by whether the two sides
  *    ever agreed it existed.
@@ -46,6 +50,23 @@ export interface ReconcileInput {
    * see {@link SyncAdoption}.
    */
   readonly adopt?: SyncAdoption;
+  /**
+   * Nodes a side's OWN read could not carry, already named in sync-key space.
+   *
+   * The one input here that is not a state and not a registry answer. A node
+   * whose kind maps but whose fill has no neutral shape cannot be reported as a
+   * node at all — reporting it stripped would say "this has no fill", which is
+   * false — so it arrives here instead, with the reason its reader gave.
+   *
+   * It is fed through the SAME cut machinery as a registry refusal, which is the
+   * whole point: the node never enters an operation, its subtree is cut behind
+   * it, and it comes back in {@link ReconcileResult.rejected} with the element
+   * and the reason. Without this door the node would simply be missing from one
+   * side's page, and section 2 below would read that as a deletion and remove
+   * the other side's copy — destroying content because a gradient could not be
+   * read.
+   */
+  readonly unreadable?: readonly SyncRejection[];
   /**
    * Widen one property TYPE's tolerance. There is deliberately no single number
    * here: what counts as the same reading is a fact about the unit, so a caller
@@ -171,7 +192,18 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   const clientNodes = byKey(input.client.nodes);
   const documentNodes = byKey(input.document.nodes);
 
-  const keys = [...new Set([...clientNodes.keys(), ...documentNodes.keys(), ...baseline.keys()])];
+  const unreadable = input.unreadable ?? [];
+  // An unreadable node is in no side's page state — that is what unreadable
+  // means — so its key has to be named here or the cut below would have nothing
+  // to hang on and its children nothing to be orphaned by.
+  const keys = [
+    ...new Set([
+      ...clientNodes.keys(),
+      ...documentNodes.keys(),
+      ...baseline.keys(),
+      ...unreadable.map((refusal) => refusal.nodeKey),
+    ]),
+  ];
   const stateOf = (key: string): SyncNodeState | undefined =>
     clientNodes.get(key) ?? documentNodes.get(key) ?? baseline.get(key);
 
@@ -185,7 +217,14 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   const rejected: SyncRejection[] = [];
   const cutReason = new Map<string, SyncRejection>();
 
+  // Seeded FIRST, so the ancestor sweep below carries the refusal down to the
+  // subtree exactly as it does for a registry cut. The reader's own words are
+  // kept verbatim — re-deriving a reason here would put "this kind cannot be
+  // created" on a rectangle whose gradient simply had no neutral reading.
+  for (const refusal of unreadable) cutReason.set(refusal.nodeKey, refusal);
+
   for (const key of keys) {
+    if (cutReason.has(key)) continue;
     const node = stateOf(key);
     if (node === undefined) continue;
     const verdict = boundary.kind(node.kind);

@@ -795,6 +795,78 @@ describe('what the CLIENT could not read is reported in the client\'s own words'
   });
 });
 
+describe("what CRYSTAL could not read is named too, and costs one node", () => {
+  /**
+   * Pair, then make the Crystal counterpart unreadable.
+   *
+   * The adoption pass builds the document's node FROM the client's, so the id
+   * to refuse is the one that pass created — not the seed's, which adoption
+   * removed.
+   */
+  const paired = async () => {
+    const harness = session();
+    await pair(harness.sync, [observed('n1')]);
+    const nodeId = harness.document.nodes()[0]!.id;
+    return { ...harness, nodeId };
+  };
+
+  it('cuts the node it cannot describe and reports it, instead of stopping the pairing', async () => {
+    const { sync, document, nodeId } = await paired();
+    expect(sync.pairings()[0]?.rejected).toEqual([]);
+
+    // Somebody paints an angular gradient onto the Crystal node. The read
+    // refuses it; before this channel existed the refusal escaped `readPage`,
+    // was swallowed two frames up, and sync stopped in BOTH directions with
+    // nothing on screen to say so.
+    document.refuseToRead(nodeId, 'neutral paint has no angular-gradient representation');
+    await state(sync, [observed('n1')], 1_500);
+
+    expect(sync.pairings()[0]?.rejected).toEqual([
+      {
+        // Named in the CLIENT's own id space, so a designer looking at the
+        // plugin can find the element being talked about.
+        nodeKey: 'n1',
+        name: 'n1',
+        kind: 'rect',
+        reason: 'UnreadableProperty',
+        detail: 'neutral paint has no angular-gradient representation',
+      },
+    ]);
+  });
+
+  it('does not ask the client to delete its perfectly good copy', async () => {
+    const { sync, document, writes, nodeId } = await paired();
+
+    document.refuseToRead(nodeId, 'no neutral reading');
+    await state(sync, [observed('n1')], 1_500);
+
+    expect(writes()).toEqual([]);
+  });
+
+  it('keeps the correspondence, so the node is not duplicated when it reads again', async () => {
+    const { sync, document, writes, nodeId } = await paired();
+
+    document.refuseToRead(nodeId, 'no neutral reading');
+    await state(sync, [observed('n1')], 1_500);
+    document.refuseToRead(nodeId, null);
+    await state(sync, [observed('n1')], 2_000);
+
+    expect(sync.pairings()[0]?.rejected).toEqual([]);
+    expect(sync.pairings()[0]?.mappedNodes).toBe(1);
+    expect(writes()).toEqual([]);
+  });
+
+  it('reports the same refusal to the client on the reply it answers', async () => {
+    const { sync, document, nodeId } = await paired();
+    document.refuseToRead(nodeId, 'no neutral reading');
+
+    const [reply] = await state(sync, [observed('n1')], 1_500);
+
+    expect(reply?.kind).toBe('page.applied');
+    expect(reply?.kind === 'page.applied' ? reply.body.rejected : []).toHaveLength(1);
+  });
+});
+
 describe('pausing and resuming', () => {
   it('reports a pairing a designer can act on: connected, paused, and how far behind it is', async () => {
     const { sync } = session();

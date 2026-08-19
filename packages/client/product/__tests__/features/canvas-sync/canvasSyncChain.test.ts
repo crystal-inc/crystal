@@ -639,6 +639,48 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     ]);
   });
 
+  it('costs one node, not the pairing, when Crystal holds a fill it cannot read', async () => {
+    // An angular gradient has no neutral paint — `convertPaintToNeutral` says
+    // so with a typed `Unavailable` rather than inventing one. That refusal
+    // used to escape `readPage`, get swallowed by the bridge's frame catch, and
+    // stop sync in BOTH directions with nothing on screen to explain it.
+    const heroId = built('Hero').id;
+    await doc.atomic('Paint a swirl', () => {
+      graph().replaceCollectionItems(heroId, 'fills', [
+        {
+          paint: {
+            type: 'angular-gradient',
+            center: { x: 0.5, y: 0.5 },
+            angle: 0,
+            stops: [
+              { id: 's1', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { id: 's2', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+            ],
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ]);
+    });
+    await bridge.settle();
+
+    // The node is CUT and NAMED, with the reason the reader gave.
+    const rejected = sync.pairings()[0]?.rejected ?? [];
+    expect(rejected.map((entry) => [entry.name, entry.reason])).toEqual([['Hero', 'UnreadableProperty']]);
+    expect(rejected[0]?.detail).toContain('angular-gradient');
+
+    // Its counterpart is NOT deleted for being undescribable.
+    expect(client.has('fig-1')).toBe(true);
+
+    // And the pairing is still alive in both directions afterwards.
+    await moveInCrystal('Badge', 640, 480);
+    expect(client.position('fig-2')).toMatchObject({ x: expect.closeTo(640, 3), y: expect.closeTo(480, 3) });
+
+    await client.drag('fig-2', 12, 34);
+    await bridge.settle();
+    expect(nodeAt('Badge')).toMatchObject({ x: expect.closeTo(12, 3), y: expect.closeTo(34, 3) });
+  });
+
   it('never writes anything into the client to support the filter', async () => {
     await moveInCrystal('Hero', 42, 42);
     await client.drag('fig-2', 24, 24);

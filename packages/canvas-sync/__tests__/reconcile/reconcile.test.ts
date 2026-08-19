@@ -1104,3 +1104,89 @@ describe('a component only exists inside a set', () => {
     expect(result.rejected.map((entry) => entry.reason)).toEqual(['UnsupportedNodeKind', 'UnsupportedAncestor']);
   });
 });
+
+describe('a node a side could not READ is cut and named, not lost', () => {
+  const gradient = (nodeKey: string, kind = 'rect') => ({
+    nodeKey,
+    name: nodeKey,
+    kind,
+    reason: 'UnreadableProperty' as const,
+    detail: 'neutral paint has no angular-gradient representation',
+  });
+
+  it('names the element and the reason its reader gave, verbatim', () => {
+    // Re-deriving a reason here would put "this kind cannot be created" on a
+    // rectangle whose gradient simply had no neutral reading — a sentence that
+    // sends a designer looking for a product limitation instead of at the fill.
+    const result = run({
+      client: page([node('a'), node('b', { index: 1 })]),
+      document: page([node('a')]),
+      baseline: baselineOf([node('a'), node('b', { index: 1 })]),
+      unreadable: [gradient('b')],
+    });
+
+    expect(result.rejected).toEqual([gradient('b')]);
+  });
+
+  it('does NOT delete the other side’s copy of it', () => {
+    // The defect this channel exists for. Left out of the page state, an
+    // unreadable node is indistinguishable from a deleted one, and the two
+    // sides having agreed it exists is exactly what turns that into a delete.
+    const input = {
+      client: page([node('a'), node('b', { index: 1 })]),
+      document: page([node('a')]),
+      baseline: baselineOf([node('a'), node('b', { index: 1 })]),
+    };
+
+    // Without the channel, the document not reporting it reads as "the document
+    // removed it", and the CLIENT is asked to delete its perfectly good copy.
+    expect(run(input).client).toEqual([{ kind: 'delete', nodeKey: 'b' }]);
+    expect(run({ ...input, unreadable: [gradient('b')] }).client).toEqual([]);
+    expect(run({ ...input, unreadable: [gradient('b')] }).document).toEqual([]);
+  });
+
+  it('does not build a second copy of it on the other side either', () => {
+    // The mirror-image failure: with no baseline, a node only the client holds
+    // reads as new and would be created here — for a node this side already has
+    // and merely cannot describe.
+    const result = run({
+      adopt: 'client',
+      client: page([node('a'), node('b', { index: 1 })]),
+      document: page([node('a')]),
+      unreadable: [gradient('b')],
+    });
+
+    expect(result.document).toEqual([]);
+    expect(result.rejected.map((entry) => entry.nodeKey)).toEqual(['b']);
+  });
+
+  it('cuts what it contains, which has nothing to sit in', () => {
+    const result = run({
+      adopt: 'client',
+      client: page([
+        node('frame', { kind: 'frame' }),
+        node('inside', { parentKey: 'frame' }),
+        node('beside', { index: 1 }),
+      ]),
+      document: page([]),
+      unreadable: [gradient('frame', 'frame')],
+    });
+
+    expect(result.rejected.map((entry) => [entry.nodeKey, entry.reason])).toEqual([
+      ['frame', 'UnreadableProperty'],
+      ['inside', 'UnsupportedAncestor'],
+    ]);
+    expect(result.document.map((operation) => operation.nodeKey)).toEqual(['beside']);
+  });
+
+  it('leaves it out of the baseline, so it is never recorded as agreed', () => {
+    const result = run({
+      adopt: 'client',
+      client: page([node('a'), node('b', { index: 1 })]),
+      document: page([node('a')]),
+      unreadable: [gradient('b')],
+    });
+
+    expect(result.baseline.nodes.map((entry) => entry.nodeKey)).toEqual(['a']);
+  });
+});
