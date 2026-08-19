@@ -469,7 +469,11 @@ function TreeRows({
                 type="button"
                 aria-expanded={!isCollapsed}
                 onClick={() => onToggleFolder(key)}
-                style={{ paddingLeft: INDENT_BASE + INDENT_STEP * node.level }}
+                // One step in from the type group's own row, then one more per
+                // level below that.
+                style={{
+                  paddingLeft: INDENT_BASE + INDENT_STEP * (node.level + 1),
+                }}
                 className={menuItemClassName(
                   'interactive',
                   'cursor-pointer text-left',
@@ -497,8 +501,10 @@ function TreeRows({
           <div
             key={`leaves:${band.nodes[0]!.path}`}
             className="flex flex-wrap gap-1.5 py-0.5 pr-3"
-            // Level-aligned with the folder rows above them, so a run of
-            // Tokens starts where its folder's name does.
+            // Tokens take no step of their own: a leaf at level N lines up with
+            // the folder that holds it, which sits at that same offset. Their
+            // grouping is already said by the folder above them, and saying it
+            // twice walks the list off the right edge.
             style={{ paddingLeft: INDENT_BASE + INDENT_STEP * band.level }}
           >
             {band.nodes.map((node) => (
