@@ -43,7 +43,10 @@ export function Button({
     <button
       type={type}
       className={cn(
-        'inline-flex h-7 items-center justify-center gap-1 rounded-md px-2 text-label font-medium transition-colors cursor-pointer',
+        // 30px is the shell's control height. Centred in a 42px bar row it
+        // leaves 6px above and below, which is the inset every other control in
+        // that row already sits on; at 28 the same row left 7.
+        'inline-flex h-[30px] items-center justify-center gap-1 rounded-md px-2 text-label font-medium transition-colors cursor-pointer',
         'disabled:cursor-not-allowed disabled:opacity-40',
         VARIANT_CLASSES[variant],
         className,
