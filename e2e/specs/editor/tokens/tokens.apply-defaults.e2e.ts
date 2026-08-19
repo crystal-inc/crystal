@@ -136,7 +136,11 @@ const TEXT_DECORATION = 'Text decoration';
  * address by an internal spelling; recorded as an accessibility gap rather
  * than worked around.
  */
-const NODE_OPACITY_BINDING_FIELD = 'appearance:opacity';
+// Named for the PROPERTY, not the internal key: the opacity field's label is a
+// glyph, so it published no accessible name and its binding readout fell back to
+// `appearance:opacity`. The product now names it, which is what a designer would
+// have called it all along.
+const NODE_OPACITY_BINDING_FIELD = 'Opacity';
 
 const APPEARANCE_SECTION = 'Appearance';
 const SHOW_ADVANCED_TEXT = 'Show advanced text options';
@@ -151,9 +155,8 @@ const HIDE_ADVANCED_TEXT = 'Hide advanced text options';
  * seeded Token's colour after.
  */
 const RECTANGLE_FIRST_FILL = '#3366ff';
-const RECTANGLE_COMPOSITE_BEFORE: CanvasPixel = rectangleComposite(
-  RECTANGLE_FIRST_FILL,
-);
+const RECTANGLE_COMPOSITE_BEFORE: CanvasPixel =
+  rectangleComposite(RECTANGLE_FIRST_FILL);
 const RECTANGLE_COMPOSITE_AFTER: CanvasPixel = rectangleComposite(
   librarySwatch(COLOUR),
 );

@@ -23,7 +23,8 @@ const OPEN_SUBMENU_TRIGGER_SELECTOR =
   '[role="menuitem"][aria-haspopup="menu"][aria-expanded="true"]';
 
 const ROOT_PANEL_ID = 'root-menu';
-const BOUNDS = Object.freeze({ x: 40, y: 60, width: 120, height: 20 });
+/** The control a spec right-clicks. Its identity is all the harness needs. */
+const CHIP = Object.freeze({ elementId: 'token-chip' });
 
 interface FakeRowSpec {
   readonly label: string;
@@ -201,8 +202,8 @@ function fakeInput(menu: FakeMenu, calls: string[]): ContextMenuInput {
       calls.push(`click:${element.elementId}`);
       menu.activate(element.elementId);
     },
-    async rightClick(bounds): Promise<void> {
-      calls.push(`rightClick:${bounds.x},${bounds.y}`);
+    async rightClickControl(element): Promise<void> {
+      calls.push(`rightClick:${element.elementId}`);
       menu.rightClick();
     },
     keyboard: {
@@ -240,10 +241,10 @@ function fixture(
   };
 }
 
-test('opening at bounds right-clicks there and lists the offer in visual order', async () => {
+test('opening on a control right-clicks it and lists the offer in visual order', async () => {
   const { contextMenu, calls } = fixture();
 
-  await contextMenu.openAt(BOUNDS);
+  await contextMenu.openOn(CHIP);
 
   assert.deepEqual(await contextMenu.itemLabels(), [
     'Sizing',
@@ -251,17 +252,17 @@ test('opening at bounds right-clicks there and lists the offer in visual order',
     'Apply to Stroke width',
     'Edit',
   ]);
-  assert.deepEqual(calls, ['rightClick:40,60']);
+  assert.deepEqual(calls, ['rightClick:token-chip']);
 });
 
 test('a flat path activates the named row and waits for the menu to close', async () => {
   const { contextMenu, calls, menu } = fixture();
-  await contextMenu.openAt(BOUNDS);
+  await contextMenu.openOn(CHIP);
 
   await contextMenu.select(['Apply to Stroke width']);
 
   assert.deepEqual(calls, [
-    'rightClick:40,60',
+    'rightClick:token-chip',
     'click:root-menu::Apply to Stroke width',
   ]);
   assert.deepEqual(menu.openPanels(), []);
@@ -269,12 +270,12 @@ test('a flat path activates the named row and waits for the menu to close', asyn
 
 test('a nested path opens each submenu before activating the leaf', async () => {
   const { contextMenu, calls, menu } = fixture();
-  await contextMenu.openAt(BOUNDS);
+  await contextMenu.openOn(CHIP);
 
   await contextMenu.select(['Sizing', 'Apply to Width']);
 
   assert.deepEqual(calls, [
-    'rightClick:40,60',
+    'rightClick:token-chip',
     'click:root-menu::Sizing',
     'click:sizing-menu::Apply to Width',
   ]);
@@ -283,7 +284,7 @@ test('a nested path opens each submenu before activating the leaf', async () => 
 
 test('submenu labels open the named trigger and read that panel alone', async () => {
   const { contextMenu, calls } = fixture();
-  await contextMenu.openAt(BOUNDS);
+  await contextMenu.openOn(CHIP);
 
   assert.deepEqual(await contextMenu.submenuLabels('Sizing'), [
     'Apply to All',
@@ -298,22 +299,22 @@ test('submenu labels open the named trigger and read that panel alone', async ()
     'Apply to Stroke width',
     'Edit',
   ]);
-  assert.deepEqual(calls, ['rightClick:40,60', 'click:root-menu::Sizing']);
+  assert.deepEqual(calls, ['rightClick:token-chip', 'click:root-menu::Sizing']);
 });
 
 test('an already-open submenu is not clicked a second time', async () => {
   const { contextMenu, calls } = fixture();
-  await contextMenu.openAt(BOUNDS);
+  await contextMenu.openOn(CHIP);
 
   await contextMenu.submenuLabels('Sizing');
   await contextMenu.submenuLabels('Sizing');
 
-  assert.deepEqual(calls, ['rightClick:40,60', 'click:root-menu::Sizing']);
+  assert.deepEqual(calls, ['rightClick:token-chip', 'click:root-menu::Sizing']);
 });
 
 test('a missing item reports the offer the menu actually made', async () => {
   const { contextMenu } = fixture();
-  await contextMenu.openAt(BOUNDS);
+  await contextMenu.openOn(CHIP);
 
   await assert.rejects(contextMenu.select(['Apply to Widht']), (error: unknown) => {
     assert.ok(error instanceof Error);
@@ -328,7 +329,7 @@ test('a missing item reports the offer the menu actually made', async () => {
 
 test('a missing item inside a submenu reports that submenu offer', async () => {
   const { contextMenu } = fixture();
-  await contextMenu.openAt(BOUNDS);
+  await contextMenu.openOn(CHIP);
 
   await assert.rejects(
     contextMenu.select(['Sizing', 'Apply to Gap']),
@@ -338,29 +339,29 @@ test('a missing item inside a submenu reports that submenu offer', async () => {
 
 test('a missing submenu trigger reports the offer rather than opening anything', async () => {
   const { contextMenu, calls } = fixture();
-  await contextMenu.openAt(BOUNDS);
+  await contextMenu.openOn(CHIP);
 
   await assert.rejects(
     contextMenu.submenuLabels('Border radius'),
     /Context menu offers \["Sizing","Spacing","Apply to Stroke width","Edit"\], not "Border radius"/,
   );
-  assert.deepEqual(calls, ['rightClick:40,60']);
+  assert.deepEqual(calls, ['rightClick:token-chip']);
 });
 
 test('a path step that is a leaf is refused as not a submenu trigger', async () => {
   const { contextMenu, calls } = fixture();
-  await contextMenu.openAt(BOUNDS);
+  await contextMenu.openOn(CHIP);
 
   await assert.rejects(
     contextMenu.select(['Edit', 'Apply to Width']),
     /Context menu item "Edit" is not a submenu trigger/,
   );
-  assert.deepEqual(calls, ['rightClick:40,60']);
+  assert.deepEqual(calls, ['rightClick:token-chip']);
 });
 
 test('dismiss presses Escape once per open level and stops when closed', async () => {
   const { contextMenu, calls, menu } = fixture();
-  await contextMenu.openAt(BOUNDS);
+  await contextMenu.openOn(CHIP);
   await contextMenu.submenuLabels('Sizing');
   calls.length = 0;
 
@@ -383,7 +384,7 @@ test('two unclaimed menus are an ambiguity rather than a guess', async () => {
     ...APPLY_MENU,
     { id: 'other-overlay', rows: [{ label: 'Something else' }] },
   ]);
-  await contextMenu.openAt(BOUNDS);
+  await contextMenu.openOn(CHIP);
   menu.forceOpen('other-overlay');
 
   await assert.rejects(

@@ -1,14 +1,12 @@
 import { browser } from '@wdio/globals';
 
 import {
-  accessibleElementBounds,
   findAllByAccessibleName,
   findAllElements,
   findAllFormControlsByAccessibleName,
   isRetryableElementLookupError,
   waitForUniqueByAccessibleName,
 } from '../../../harness/core/accessibility/element.ts';
-import type { Rect } from '../../../harness/core/input/input.ts';
 import {
   observedValue,
   retryableObservation,
@@ -1024,25 +1022,53 @@ export async function selectNode(
   await harness.editor.waitForSelectedNames([path[path.length - 1] ?? path[0]]);
 }
 
+/**
+ * Take the editor's chrome OFF the node a probe is about to look at, by
+ * choosing a different layer.
+ *
+ * ANY PIXEL PROBE NEAR A SHAPE'S EDGE NEEDS THIS FIRST. Selecting a node draws
+ * the editor's chrome OVER it — an outline along every edge, a handle on every
+ * corner and edge midpoint — and the chrome is opaque, so a sample taken there
+ * reads the chrome instead of the shape. Measured on the `Rectangle`: all four
+ * corner samples came back `(79, 110, 247)`, which is `--selection` to the
+ * digit, and the top edge's midpoint came back `(254, 254, 254)`, the white
+ * inside of its resize handle. Only a node's INTERIOR is safe while it is
+ * selected, which is why the fill cases keep sampling as they are.
+ *
+ * Choosing a LAYER rather than clicking empty canvas, and `Auto Frame` rather
+ * than any layer. Clearing the selection needs a patch of canvas that is empty
+ * AND clear of the editor's floating surfaces, and where those surfaces sit
+ * depends on the window: a point measured between `Text` and `Auto Frame`
+ * landed inside the AI prompt, so the click never reached the canvas and the
+ * selection never changed. A layer has a NAME, which no window size moves. Auto
+ * Frame is the one the fixture places furthest from the three subjects a spec
+ * probes on the canvas, so the chrome that follows this call cannot reach any
+ * of them.
+ */
+export async function selectElsewhere(harness: Harness): Promise<void> {
+  await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
+}
+
 // ── Chips ───────────────────────────────────────────────────────────────────
 
 /**
- * Where the chip for one Token is, so a gesture can be aimed at it.
+ * The chip for one Token, so a gesture can be sent to it.
  *
  * A chip is FOUND by its full dotted path, which lives in the tooltip it
  * carries — its visible label, and therefore its accessible name, is the LEAF
  * alone, so `color.brand` and `spacing.brand` answer to the same name. The
  * tooltip's first line is the path.
+ *
+ * The CONTROL rather than its bounds: the Tokens list scrolls, and a rect
+ * measured out of it stops being the chip's the moment it does. Every gesture
+ * this kit sends to a chip therefore goes through the harness's control-aimed
+ * routes, which scroll it into reach first.
  */
-export async function tokenChipBounds(
+export function tokenChipControl(
   harness: Harness,
   path: string,
-): Promise<Rect> {
-  return accessibleElementBounds(
-    harness.target,
-    harness.automationProfile,
-    await tokenChipElement(harness, path),
-  );
+): Promise<WebdriverIO.Element> {
+  return tokenChipElement(harness, path);
 }
 
 /**
@@ -1134,7 +1160,7 @@ export async function applyTokenFromMenu(
   path: string,
   target: TokenApplyPath,
 ): Promise<void> {
-  await harness.editor.contextMenu.openAt(await tokenChipBounds(harness, path));
+  await harness.editor.contextMenu.openOn(await tokenChipElement(harness, path));
   await harness.editor.contextMenu.select(renderedMenuPath(target));
 }
 
@@ -1158,7 +1184,7 @@ export async function readTokenApplyOffer(
   harness: Harness,
   path: string,
 ): Promise<readonly TokenApplyPath[]> {
-  await harness.editor.contextMenu.openAt(await tokenChipBounds(harness, path));
+  await harness.editor.contextMenu.openOn(await tokenChipElement(harness, path));
   try {
     const offer: TokenApplyPath[] = [];
     for (const row of await harness.editor.contextMenu.itemLabels()) {

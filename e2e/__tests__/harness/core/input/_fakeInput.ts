@@ -49,6 +49,7 @@ function noopComposer(): InputComposer {
 export function noopPointerInput(): PointerInput {
   return {
     async clickControl() {},
+    async rightClickControl() {},
     async movePointerTo() {},
     async clickBounds() {},
     async doubleClick() {},
@@ -141,6 +142,7 @@ export function recordingPointerInput(): RecordingPointerInput {
     calls,
     input: {
       async clickControl() {},
+      async rightClickControl() {},
       async movePointerTo(bounds, at) {
         record({ method: 'movePointerTo', bounds, at });
       },

@@ -3,7 +3,7 @@ import { inputAdapterKey } from "../runtime/adapters.ts";
 import type { AutomationProfile } from "../runtime/automationProfile.ts";
 import type { E2ETarget } from "../runtime/target.ts";
 import { domElementBounds } from "../accessibility/element.ts";
-import { clickGesture } from "./gesture.ts";
+import { clickGesture, rightClickGesture } from "./gesture.ts";
 import { clickMac2ControlById } from "./transport/mac2.ts";
 import type { InputBinding } from "./binding.ts";
 import type { InputProgramExecutor } from "./composer.ts";
@@ -21,6 +21,18 @@ interface PreparedControlActivation {
 
 export interface ControlActivationOptions {
   readonly scrollContainer?: ControlElement;
+  /**
+   * Which button the pointer presses. `'secondary'` is a right-click — the
+   * gesture that asks a control for its context menu.
+   *
+   * A secondary press is ALWAYS aimed at a point, on every adapter: no
+   * accessibility bridge offers "open this control's menu" by name, so there is
+   * no named route to fall back on. Saying so here rather than at each call
+   * site is what keeps the reachability guarantee below — scroll it into view,
+   * then settle on the point BEING the control's own — attached to a
+   * right-click as firmly as it is to a click.
+   */
+  readonly button?: 'primary' | 'secondary';
   /**
    * Why this control cannot be reached by NAME, when it cannot.
    *
@@ -367,7 +379,9 @@ export function createControlActivation(
       // get the control there is an ERROR only when a point will be aimed at it,
       // since a point can only be aimed where the control actually is; a named
       // control is clicked wherever it sits.
-      const aimed = activationOptions.mustBeAimed !== undefined;
+      const aimed =
+        activationOptions.mustBeAimed !== undefined ||
+        activationOptions.button === 'secondary';
       const scrollContainer = activationOptions.scrollContainer;
       const scrolledBounds =
         key === 'macos-w3c' && scrollContainer !== undefined
@@ -395,7 +409,10 @@ export function createControlActivation(
                 // start of its row, and the row is what the tree names.
                 key === 'macos-w3c' ? { x: 0.25, y: 0.5 } : undefined,
               );
-        program = clickGesture(point);
+        program =
+          activationOptions.button === 'secondary'
+            ? rightClickGesture(point)
+            : clickGesture(point);
       }
       const request = Object.freeze({
         elementId: element.elementId,

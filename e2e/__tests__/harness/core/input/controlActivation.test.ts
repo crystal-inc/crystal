@@ -4,11 +4,21 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 
 import { encodeNativePointerProgram } from "../../../../harness/core/input/encoding/nativePointer.ts";
-import { clickGesture } from "../../../../harness/core/input/gesture.ts";
+import {
+  clickGesture,
+  rightClickGesture,
+} from "../../../../harness/core/input/gesture.ts";
+import { encodeW3cInputProgram } from "../../../../harness/core/input/encoding/w3c.ts";
 import { createInput } from "../../../../harness/core/input/input.ts";
 import { viewportPoint } from "../../../../harness/core/input/program.ts";
-import { MACOS_EMBEDDED_PROFILE } from "../../../../harness/core/runtime/automationProfile.ts";
-import { MACOS_TARGET } from "../../../../harness/core/runtime/target.ts";
+import {
+  MACOS_EMBEDDED_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../../harness/core/runtime/automationProfile.ts";
+import {
+  MACOS_TARGET,
+  WEB_TARGET,
+} from "../../../../harness/core/runtime/target.ts";
 import {
   NATIVE_POINTER_PROTOCOL_VERSION,
   type NativePerformSuccess,
@@ -90,4 +100,103 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
   assert.deepEqual(w3cCalls, []);
   assert.deepEqual(macosClickCalls, []);
   assert.deepEqual(elementClickCalls, []);
+});
+
+/**
+ * A right-click is not a variant of a click here — it is the same PROMISE
+ * about where the pointer lands, kept for the other button. The two tests
+ * below are the two halves of that promise: the press is aimed at the
+ * control's own point, and a point that is not the control's is refused
+ * rather than pressed.
+ *
+ * They exist because the bug they describe had no symptom. A rectangle
+ * measured out of a scrolling list stays a valid rectangle after the list
+ * moves, so a right-click at one landed 336px below the window and the only
+ * thing anyone saw was a context menu that never opened.
+ */
+function fakeWebInputBrowser(performed: unknown[]) {
+  return {
+    isBidi: true,
+    async browsingContextGetTree() {
+      return { contexts: [{ context: "top-level-context" }] };
+    },
+    async inputPerformActions(parameters: { readonly actions: unknown }) {
+      performed.push(parameters.actions);
+    },
+    async inputReleaseActions() {},
+  };
+}
+
+function fakeWebControl(
+  bounds: Readonly<{ x: number; y: number; width: number; height: number }>,
+  aim: string,
+  scrollCalls: unknown[],
+): WebdriverIO.Element {
+  return {
+    elementId: "token-chip",
+    async scrollIntoView(options: unknown) {
+      scrollCalls.push(options);
+    },
+    async execute(_script: unknown, question?: unknown) {
+      if (isPointerAimQuestion(question)) return aim;
+      return JSON.stringify(bounds);
+    },
+  } as unknown as WebdriverIO.Element;
+}
+
+test("a right-clicked control is scrolled into reach and pressed at its own point", async () => {
+  const performed: unknown[] = [];
+  const scrollCalls: unknown[] = [];
+  _setGlobal("browser", fakeWebInputBrowser(performed), false);
+
+  await createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE).rightClickControl(
+    fakeWebControl(
+      { x: 40, y: 300, width: 80, height: 24 },
+      UNOBSTRUCTED_AIM,
+      scrollCalls,
+    ),
+  );
+
+  assert.deepEqual(scrollCalls, [{ block: "nearest", inline: "nearest" }]);
+  assert.deepEqual(performed, [
+    encodeW3cInputProgram(rightClickGesture(viewportPoint(80, 312))),
+  ]);
+});
+
+test("a right-click at a point the control does not own is refused, naming what is there", async () => {
+  const performed: unknown[] = [];
+  const scrollCalls: unknown[] = [];
+  // Faithful to WDIO: the condition is polled and exhausting the attempts
+  // throws the caller's own timeout message.
+  const pollingBrowser = {
+    ...fakeWebInputBrowser(performed),
+    async waitUntil(
+      condition: () => Promise<boolean>,
+      options: { readonly timeoutMsg: string },
+    ) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (await condition()) return true;
+      }
+      throw new Error(options.timeoutMsg);
+    },
+  };
+  _setGlobal("browser", pollingBrowser, false);
+  const covered = JSON.stringify({
+    point: { x: 80, y: 1056 },
+    rect: { x: 40, y: 1044, width: 80, height: 24 },
+    viewport: { width: 1200, height: 720 },
+    hit: null,
+  });
+
+  await assert.rejects(
+    createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE).rightClickControl(
+      fakeWebControl(
+        { x: 40, y: 1044, width: 80, height: 24 },
+        covered,
+        scrollCalls,
+      ),
+    ),
+    /last observed: .*nothing at point .*outside the window/s,
+  );
+  assert.deepEqual(performed, []);
 });
