@@ -46,7 +46,7 @@ export function menuItemClassName(
   const content = emphasis === 'content';
 
   return cn(
-    'flex w-full items-center gap-2.5 rounded-[10px] text-left font-normal transition-[color,background-color,transform] [&>svg]:size-3.5 [&>svg]:shrink-0',
+    'flex w-full items-center gap-2.5 rounded-md text-left font-normal transition-[color,background-color,transform] [&>svg]:size-3.5 [&>svg]:shrink-0',
     // One class only — `cn` is clsx, not tailwind-merge, so emitting both
     // sizes would leave the winner to stylesheet order rather than intent.
     content ? 'text-section-label' : 'text-menu-item',
