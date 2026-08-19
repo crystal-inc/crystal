@@ -63,6 +63,44 @@ export interface ComponentPropertyValue {
  * buffer). `characters` / `renderedBounds` are optional: only text nodes carry
  * `characters`, and a host may lack a measured bound.
  */
+/**
+ * A node the host holds but the neutral model has no kind for.
+ *
+ * A page read must not throw on the first unmappable node — a real document is
+ * full of them — but it must not lose them silently either, or a reading tool
+ * would quietly report a smaller document than the one in front of the user. So
+ * the node is named by its HOST type and carried beside the readable ones, and
+ * whoever consumes the snapshot decides what to say about it.
+ */
+export interface DroppedNode {
+  readonly id: NodeId;
+  /** The host's own type word, verbatim (`'BOOLEAN_OPERATION'`, `'SLICE'`, …). */
+  readonly hostKind: string;
+  readonly name: string;
+}
+
+/**
+ * The neutral PAGE read: one page's direct children, by identity and placement.
+ *
+ * Deliberately SCALAR ({@link NodeSnapshot}, not {@link RichNodeSnapshot}) and
+ * deliberately FLAT. This is the minimum a reading tool needs to say "that node
+ * is there, at that place"; paint, depth and hierarchy are the rich read's job
+ * and are reached per node through the R1 port when a caller wants them.
+ *
+ * It claims no capability the registry does not already carry: every field comes
+ * off the same host reads `hydrate` performs, taken over a page's children
+ * instead of an id list.
+ */
+export interface PageSnapshot {
+  /** The host's page identity. */
+  readonly pageId: string;
+  readonly name: string;
+  /** Direct children, back-to-front (bottommost first). */
+  readonly nodes: readonly NodeSnapshot[];
+  /** Children with no neutral kind — never silently absent. */
+  readonly dropped: readonly DroppedNode[];
+}
+
 export interface RichNodeSnapshot extends NodeSnapshot {
   readonly fills: readonly Paint[];
   readonly strokes: readonly Stroke[];

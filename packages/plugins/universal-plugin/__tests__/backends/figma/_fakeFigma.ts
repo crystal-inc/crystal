@@ -92,6 +92,7 @@ export interface FakeNode {
 export interface FakePage {
   id: string;
   type: 'PAGE';
+  name: string;
   children: FakeNode[];
   selection: FakeNode[];
   appendChild(node: FakeNode): void;
@@ -281,6 +282,7 @@ export function createFakeFigma(): FakeFigma {
   const page: FakePage = {
     id: 'page',
     type: 'PAGE',
+    name: 'Page 1',
     children,
     selection: [],
     appendChild: (node) => place(page, node),
