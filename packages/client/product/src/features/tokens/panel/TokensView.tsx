@@ -111,16 +111,9 @@ export function TokensView() {
       {/* WHAT you are looking at: the active Themes, and the Set they resolve
        *  through. Its height is the user's to set, within bounds. */}
       <Panel.Provider {...topRegion}>
-        <Panel.Region
-          as='section'
-          fit='content'
-          aria-label='Themes and Token Sets'
-        >
+        <Panel.Region as='section' aria-label='Themes and Token Sets'>
           {/* The scroll lives INSIDE the region so the handle stays pinned to
-           *  its bottom edge instead of scrolling away with the Set list.
-           *  `fit='content'` above makes the height a CEILING, so a document
-           *  with one Set — or none — puts the rule under what it has rather
-           *  than leaving a band of nothing above it. */}
+           *  its bottom edge instead of scrolling away with the Set list. */}
           <div className="min-h-0 flex-1 overflow-y-auto">
             <ThemesSection />
             <TokenSetsSection

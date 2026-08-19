@@ -35,19 +35,9 @@ export function usePanelResizeDrag(): PanelResizeDragBindings {
   const onPointerDown = useCallback(
     (e: PointerEvent<HTMLElement>) => {
       e.preventDefault();
-      // Measured, not remembered. A region that fits its content is SHORTER
-      // than the size it stores, and starting from the stored number would make
-      // the first pixels of the drag close that gap invisibly — the handle
-      // would sit still while the pointer moved, which reads as broken.
-      //
-      // `offsetParent` is the region itself: the handle is absolute and the
-      // region is the `relative` ancestor it is positioned against. Layout-less
-      // environments report 0, which falls back to the stored size.
-      const region = e.currentTarget.offsetParent as HTMLElement | null;
-      const rendered = axis === 'x' ? region?.offsetWidth : region?.offsetHeight;
       dragRef.current = {
         startPosition: axis === 'x' ? e.clientX : e.clientY,
-        startSize: rendered || state.size,
+        startSize: state.size,
       };
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
