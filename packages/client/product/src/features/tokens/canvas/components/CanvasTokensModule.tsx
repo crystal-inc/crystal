@@ -1,10 +1,13 @@
-import { X } from '@repo/ui-kit/icons';
+import { useState } from 'react';
+import { Settings2, X } from '@repo/ui-kit/icons';
+import { Popover } from '@repo/ui-kit/containers/Popover';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import { RIGHT_PANEL_MODULE_RADIUS } from '@/shared/app-shell';
 import { useEnabledTokens } from '../../shared/hooks';
 import { CanvasTokenList } from './CanvasTokenList';
+import { CanvasTokenSettings } from './CanvasTokenSettings';
 
 const HEADING_ID = 'canvas-tokens-heading';
 
@@ -28,6 +31,10 @@ export function CanvasTokensModule({
   onDismiss,
 }: CanvasTokensModuleProps) {
   const tokens = useEnabledTokens();
+  const [settingsTrigger, setSettingsTrigger] = useState<HTMLElement | null>(
+    null,
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   return (
     <FloatingContainer
@@ -46,13 +53,27 @@ export function CanvasTokensModule({
         >
           Tokens
         </div>
+        {/* What is active decides what this list even contains, so the way to
+         *  change it opens FROM here — to the side, leaving the Tokens in
+         *  view while the choice is made. */}
+        <span ref={setSettingsTrigger} className='flex'>
+          <IconButton
+            icon={Settings2}
+            size={12}
+            variant='compact'
+            active={settingsOpen}
+            ariaLabel='Themes and Token Sets'
+            title='Themes and Token Sets'
+            onClick={() => setSettingsOpen((open) => !open)}
+          />
+        </span>
         {/* Appearing on its own means it needs a way out that does not involve
          *  opening the panel it is standing in for. */}
         <IconButton
           icon={X}
           size={12}
           variant='compact'
-          aria-label='Hide Tokens from the canvas'
+          ariaLabel='Hide Tokens from the canvas'
           title='Hide Tokens from the canvas'
           onClick={onDismiss}
         />
@@ -63,6 +84,17 @@ export function CanvasTokensModule({
           <CanvasTokenList tokens={tokens} />
         </div>
       </ScrollArea>
+
+      {settingsOpen && settingsTrigger ? (
+        <Popover
+          anchor={settingsTrigger}
+          onClose={() => setSettingsOpen(false)}
+          placement='right-start'
+          gap={8}
+        >
+          <CanvasTokenSettings />
+        </Popover>
+      ) : null}
     </FloatingContainer>
   );
 }
