@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import {
+  APP_SHELL_BAR_HEIGHT,
   APP_SHELL_STORAGE_KEYS,
   AppShell,
+  DASHBOARD_RIGHT_PANEL_TOP,
   WORK_SURFACE_GUTTER,
   appShellStorage,
   useAppShellLeftPanelController,
@@ -35,6 +37,7 @@ export function WorkspaceAppShell({
   });
   const rightPanel = useAppShellRightTrackPanelController({
     defaultCollapsed: true,
+    topOffset: DASHBOARD_RIGHT_PANEL_TOP,
     persistence: {
       ...DASHBOARD_PANEL_PERSISTENCE,
       widthKey: APP_SHELL_STORAGE_KEYS.workspaceRightWidth,
@@ -96,6 +99,17 @@ export function WorkspaceAppShell({
                   expandedLabel='Hide side panel'
                 />
               </AppShell.RightPanel.TrackControls>
+
+              {/* The title row's separator, drawn across the whole surface
+                  rather than by the titlebar itself. The titlebar lives in the
+                  title column, so a border there stops where the right panel's
+                  track begins and the panel reads as hanging under a line that
+                  never reached it. */}
+              <div
+                aria-hidden='true'
+                className='pointer-events-none absolute inset-x-0 h-px bg-border'
+                style={{ top: APP_SHELL_BAR_HEIGHT }}
+              />
             </AppShell.WorkSurface>
           </AppShell.WorkSurfaceFrame>
         </AppShell.Main>
