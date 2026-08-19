@@ -11,7 +11,9 @@ export function WorkspacePreview({ workspace }: { workspace: WorkspaceSummary })
       // border shift are gone, and the three dots are the card's whole hover
       // vocabulary. The press is answered by the link's scale, which this
       // scales along with.
-      className='relative aspect-[16/10] overflow-hidden rounded-md border border-foreground/[0.06]'
+      // The same edge a project tile wears. A ring rather than a border, so the
+      // hairline sits on the edge instead of eating a pixel of the preview.
+      className='relative aspect-[16/10] overflow-hidden rounded-md ring-1 ring-foreground/[0.06]'
       imageClassName='absolute inset-0 size-full object-cover'
     />
   );
