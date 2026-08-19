@@ -68,14 +68,22 @@ manifest, and writes one structured capability/manifest projection report. Host 
 or policy that cannot be proven is reported as unverified or unavailable, never promoted
 to a successful compatibility claim.
 
-**A generated host artifact assumes nothing about the runtime that loads it.** A plugin
+**A generated host artifact must assume nothing about the runtime that loads it.** A plugin
 sandbox is neither a browser nor Node: Figma's is a minimal JavaScript environment with no
 `globalThis`, no `window`, no `self`, and no `TextEncoder`. The host is therefore named
 BARE in the generated entry — `createFigmaBackend(figma)`, never `globalThis.figma` — which
 is safe whether or not a global object exists and turns a genuinely missing host into a
 `ReferenceError` naming it instead of `undefined` handed to a backend factory.
 `__tests__/tooling/sandboxArtifact.test.ts` runs the built artifact in a bare V8 realm with
-`globalThis` and both text codecs deleted, so an assumption cannot creep back in.
+`globalThis` and both text codecs deleted, so an assumption cannot creep back in at load.
+
+One assumption is still there and is pinned rather than fixed: the plugin-data guard in the
+Figma adapter calls `@glaze/plugin-runtime`'s `validatePrivatePluginDataEntry`, which
+measures a UTF-8 quota with a `TextEncoder`. It is built on first use, so it costs nothing
+at load, but a plugin that WRITES plugin data on Figma's main thread will still throw. The
+artifact test pins the count at exactly one so this cannot grow silently. Fixing it means
+the SDK no longer importing runtime values at all — see the responsibility split in
+`../README.md`.
 
 The Figma target takes a **distribution profile** — `development` (loaded locally from its
 manifest) or `public-community` (submitted for release) — so one source yields either

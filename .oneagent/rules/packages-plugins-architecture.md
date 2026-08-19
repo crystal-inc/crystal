@@ -44,6 +44,8 @@ plugin artifact (.zip)
 
 The runtime controls whether code may execute and which host operations it may request. The universal SDK controls how plugin code describes design-tool operations across supported hosts. Neither package receives application stores directly.
 
+**Known open: the SDK currently imports runtime VALUES, which inverts that arrow.** Four SDK modules import runtime values rather than types — `universal-plugin/src/ir/validate.ts:6` (`SHARED_PLUGIN_DATA_NAMESPACE_PATTERN`) and `universal-plugin/src/backends/{figma,penpot,glaze}/adapter.ts` (`validatePrivatePluginDataEntry`, `validateSharedPluginDataEntry`). Every one is a validation contract rather than a host capability, so each drags a package written for the browser sandbox and the Crystal host into a bundle that ships to somebody else's plugin sandbox, where its assumptions do not hold. That is the structural cause of a whole bug class, and it is not hypothetical: it is why the Figma artifact still constructs one `TextEncoder`, and why a Figma plugin that WRITES plugin data still throws `ReferenceError` on its main thread even though the import-time crash is gone. Fixing it means owning the plugin-data contract somewhere both packages may depend on, and letting `@glaze/plugin-runtime` import that — not the reverse. Recorded as open, deliberately not done here; it also touches `workspace/src/plugin-data/PluginDataStore.ts`. Type-only imports are fine and stay.
+
 ## TypeScript runtime
 
 `plugin-runtime/src/` is organized by authority boundary:
@@ -62,7 +64,7 @@ src/
 └── web/           QuickJS worker implementation and generated WASM glue
 ```
 
-No module in `src/` constructs a `TextEncoder` or a `TextDecoder` at module scope. A plugin's main thread is not a browser — Figma's exposes neither — and a `new` expression is a side effect no bundler can prove pure, so a module-scope codec is neither dropped nor deferred: it ships to every host the module reaches and throws `ReferenceError` on import, before any plugin code runs. `text/utf8.ts` constructs both on first use instead; `__tests__/text/utf8.test.ts` evaluates every module here with the codecs deleted from the global scope, so the rule cannot silently lapse.
+No module in `src/` constructs a `TextEncoder` or a `TextDecoder` at module scope. A plugin's main thread is not a browser — Figma's exposes neither — and a `new` expression is a side effect no bundler can prove pure, so a module-scope codec is neither dropped nor deferred: it ships to every host the module reaches and throws `ReferenceError` on import, before any plugin code runs. `text/utf8.ts` constructs both on first use instead, and every hand-written module routes through it. `__tests__/moduleScopeSideEffects.test.ts` evaluates every module here — except `web/pluginWorker.ts`, a Worker entry that is evaluable only inside a Worker realm — with the codecs deleted from the global scope, so the rule cannot silently lapse.
 
 Artifact storage is injected through `PluginArtifactStore`. The browser host implements it with IndexedDB in `apps/web`; the Tauri host implements it with its application-data directory in `apps/native`. Storage location and catalog persistence therefore remain host concerns, while lifecycle rules stay shared.
 

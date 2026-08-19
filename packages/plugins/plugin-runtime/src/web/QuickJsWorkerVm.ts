@@ -1,5 +1,6 @@
 import { MAX_RPC_MESSAGE_BYTES } from '../rpc/envelope';
 import { parsePluginPackage } from '../package/archive';
+import { strictUtf8Decoder } from '../text/utf8';
 import type { InstalledPluginArtifact } from '../install/PluginArtifactStore';
 import type {
   PluginVm,
@@ -168,7 +169,7 @@ async function loadInstalledProgram(artifact: InstalledPluginArtifact): Promise<
   if (!parsed.ok || parsed.artifact.manifest.id !== artifact.pluginId) {
     throw new Error('installed plugin artifact failed revalidation');
   }
-  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const decoder = strictUtf8Decoder();
   const modules: Record<string, string> = Object.create(null) as Record<string, string>;
   for (const [path, bytes] of parsed.artifact.files) {
     if (path === '/manifest.json') continue;

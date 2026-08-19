@@ -19,11 +19,27 @@ import { buildUniversalPlugin } from '../../src/tooling/buildUniversalPlugin';
  *
  * A bare V8 realm is a faithful model of that runtime: it has `console`,
  * `Promise` and `Symbol` as bare identifiers, has no text codecs, and lets
- * `globalThis` be deleted. So the artifact is not inspected here — it is RUN.
+ * `globalThis` be deleted. So the artifact is mostly not inspected here — it is
+ * RUN. The two text assertions at the end are a deliberate budget on what the
+ * SHIPPED bundle may contain, which running cannot show: a lazy construction on
+ * a path this fixture never takes is invisible at load and still a live crash
+ * for a plugin that does take it.
  */
 
-/** Globals a Figma plugin's main thread does not have. `globalThis` is deleted last. */
-const ABSENT_IN_A_PLUGIN_SANDBOX = ['window', 'self', 'global', 'require', 'process', 'TextEncoder', 'TextDecoder', 'globalThis'];
+/**
+ * Globals a Figma plugin's main thread does not have. Order does not matter —
+ * the sandbox setup captures the global object before deleting anything.
+ */
+const ABSENT_IN_A_PLUGIN_SANDBOX: readonly string[] = [
+  'window',
+  'self',
+  'global',
+  'require',
+  'process',
+  'TextEncoder',
+  'TextDecoder',
+  'globalThis',
+];
 
 const temporaryRoots: string[] = [];
 
@@ -121,8 +137,11 @@ describe('the generated host artifact, run in a plugin sandbox', () => {
   it('reaches no host through a global object, in either artifact', async () => {
     const artifacts = await buildArtifact('export async function run() {}');
 
-    expect(artifacts.figma).not.toContain('globalThis');
-    expect(artifacts.penpot).not.toContain('globalThis');
+    // Narrower than "contains no `globalThis`": a dependency is allowed to
+    // feature-detect with `typeof globalThis`. Naming a HOST through it is not.
+    const throughAGlobalObject = /(globalThis|window|self|global)\s*(\.\s*(figma|penpot)|\[)/;
+    expect(artifacts.figma).not.toMatch(throughAGlobalObject);
+    expect(artifacts.penpot).not.toMatch(throughAGlobalObject);
   });
 
   it('carries one text codec, lazily built, where it used to carry nine at module scope', async () => {
