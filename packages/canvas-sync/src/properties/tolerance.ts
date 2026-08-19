@@ -83,7 +83,16 @@ export type SyncProperty =
    * anyone but its host. The name is what the designer typed on both.
    */
   | 'variantProperties'
-  /** An instance's typed component-property values, keyed by property NAME. */
+  /**
+   * An instance's typed component-property values, keyed by property NAME.
+   *
+   * Each entry carries its TYPE beside its value — `{ type, value }`, the
+   * neutral read model's own shape. The type travels because a side that has
+   * never heard of the property has to create somewhere to put the value, and
+   * inferring "boolean or text" from the value would mis-file an instance-swap
+   * target as a piece of text. Carrying it is the difference between a value
+   * that lands and a value that lands somewhere wrong.
+   */
   | 'componentProperties'
   /**
    * Whether this instance carries per-layer overrides.
