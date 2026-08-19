@@ -90,7 +90,9 @@ type UiMessage =
 type MainMessage =
   | { readonly type: 'main.resume'; readonly sessionToken: string | null }
   | { readonly type: 'main.frame'; readonly frame: string }
-  | { readonly type: 'main.status'; readonly text: string };
+  | { readonly type: 'main.status'; readonly text: string }
+  /** Crystal no longer knows this pairing — ask for a code again. */
+  | { readonly type: 'main.unpaired' };
 
 let frameCounter = 0;
 const nextFrameId = (): string => `figma-${++frameCounter}`;
@@ -806,11 +808,36 @@ export async function run(universal: Universal): Promise<void> {
       });
       return;
     }
+    if (isHostMessage(message, 'page.applied')) {
+      // A reply that applied nothing looks exactly like "there was nothing to
+      // do", so a paused pairing has to say so or this side goes on looking
+      // healthy while nothing crosses in either direction.
+      if (message.body.paused) {
+        toUi({
+          type: 'main.status',
+          text: 'Sync is paused in Crystal. Edits on either side are kept, and neither is being carried until it resumes.',
+        });
+      }
+      return;
+    }
     if (isHostMessage(message, 'page.write')) {
       await applyWrite(message.body.pageKey, message.body.operations);
       return;
     }
     if (isHostMessage(message, 'session.error')) {
+      // Somebody unpaired in Crystal. The stored token is not wrong, the
+      // PAIRING is gone — so this side stops reporting and offers a fresh
+      // start, rather than repeating a refusal it cannot act on.
+      if (message.body.code === 'NotPaired') {
+        paired = false;
+        await figma.clientStorage.deleteAsync(SESSION_TOKEN_KEY);
+        toUi({ type: 'main.unpaired' });
+        toUi({
+          type: 'main.status',
+          text: 'Crystal has unpaired this page. The two pages are now independent; connect again with a new code to pair them.',
+        });
+        return;
+      }
       toUi({ type: 'main.status', text: `Crystal refused: ${message.body.message}` });
     }
   };

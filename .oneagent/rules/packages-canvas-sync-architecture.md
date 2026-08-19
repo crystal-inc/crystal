@@ -23,11 +23,12 @@ which is what makes every decision in canvas sync a table test.
 | `src/protocol/`   | The wire contract: versioned envelope, closed vocabulary, and the bounded parser inbound frames come through. |
 | `src/observe/`    | The client half of echo suppression: a mirror of the page, patched from change events, compared per property type. |
 | `src/reconcile/`  | The pure reconciler — three states in, operations for each side plus a new baseline out.       |
+| `src/record/`     | What a pairing REMEMBERS: the durable record kept in the Crystal document, and the bounded parser it is read back through. |
 | `src/session/`    | Pairings, the identity mapping, and the walk from a validated frame to one labeled document action. |
 | `figma-client/`   | One client of the API: a Figma plugin built through `@glaze/universal-plugin`'s build tooling. |
 
 Subpath exports mirror that split: `.`, `./capability`, `./properties`,
-`./protocol`, `./observe`, `./reconcile`, `./session`.
+`./protocol`, `./observe`, `./reconcile`, `./record`, `./session`.
 
 ## The registry is the boundary
 
@@ -96,6 +97,63 @@ what makes creation round-trip.
 
 Nothing is written into the user's file to support any of it.
 
+## A pairing outlives the application
+
+The correspondence a pairing builds is expensive to make and impossible to
+re-derive: reopening Crystal without it would leave two pages that were built
+from each other and no way back except adopting one side again, rebuilding a
+page that did not need rebuilding. So the pairing is written into the **Crystal**
+document — the page binding, the identity mapping, whether it is paused, when
+this page last moved, and per node whether each destination holds its current
+state.
+
+**Outside undo scope**, following the precedent the content-addressed image and
+font registries set. The reason is concrete: undoing a design change must not
+also undo the record that the change had been synchronized, or whether something
+is re-sent would be decided by the undo stack instead of by what the two pages
+actually hold.
+
+Three things are deliberately absent from the record.
+
+- **The baseline.** A reconnecting client reports its whole page, which is what
+  re-establishes it. Storing it would put a second copy of every carried
+  property inside the document it describes.
+- **Any list of operations.** The record says what still needs attention; it is
+  not a replay log. Reconciliation stays state-based, so a long gap converges in
+  one pass rather than replaying stale edits onto a document that moved on.
+- **The session token.** A workspace document synchronizes to everyone who can
+  open it, so a credential written into one travels with it. Reconnecting after
+  a restart costs one fresh pairing code; the pairing is what survives.
+
+`isSynchronized` is an object keyed by DESTINATION from the first commit, even
+though exactly one destination exists — a second one is then a new key rather
+than a migration of everything already written.
+
+The first pass after a restart is the one place the record does more than
+report. There is no baseline in memory, and neither side can truthfully say when
+its page last changed before anyone was listening, so resolving by clock would
+revert somebody's work about half the time. The record answers per node instead:
+one recorded as agreed still holds the agreed value, so any difference is the
+client's; one recorded as behind holds a change the destination never took, so
+what this document holds stands.
+
+## Pausing stops; resuming reconciles
+
+A paused pairing applies nothing to the document and sends nothing to the client
+— it is a real stop, because the point of it is to experiment in one tool
+without polluting the other. It keeps LISTENING, because a mirror of the far
+side is state rather than a queue.
+
+Resuming is therefore not a flush. There is no queue to drain: what happened on
+either side is in that side's current state, and one reconcile settles the two
+however long the gap was. Three edits during a pause produce one operation after
+it, carrying where the node ended up rather than how it got there.
+
+Unpairing forgets the correspondence, the record and the page being watched. The
+client discovers it on its next frame, which is refused as unpaired — there is
+deliberately no frame that says "we are done", because a message the client might
+never receive is a worse contract than one it discovers by asking.
+
 ## The protocol is not a sync protocol
 
 It speaks in **document** terms — documents, pages, nodes, and a bounded set of
@@ -160,7 +218,13 @@ stop.
   It binds `127.0.0.1`, refuses any connection without a live pairing code or
   session token, and then relays frames without reading them.
 - **The shell capability** — `localBridge` on `ClientHost` (`@repo/product/platform`),
-  present only where the shell can bind a socket.
+  present only where the shell can bind a socket and keep it. The browser build
+  omits it by construction and the native build omits it on iOS, where the OS
+  reclaims a background socket. It is an OPTIONAL property rather than an
+  implementation that throws, so a build that cannot listen cannot compile a
+  call to the sync entry point.
+- **Where a pairing is kept** — the `canvasSync` root of the workspace document,
+  deliberately outside the `UndoManager` scope (`@repo/workspace`).
 - **The workspace adapter** — `packages/client/product/src/features/canvas-sync`,
   the one place this package's plain objects meet a real document.
 

@@ -14,6 +14,26 @@ function uiSource(): string {
   return readFileSync(fileURLToPath(new URL('../../figma-client/source/ui.html', import.meta.url)), 'utf8');
 }
 
+function mainSource(): string {
+  return readFileSync(fileURLToPath(new URL('../../figma-client/source/main.ts', import.meta.url)), 'utf8');
+}
+
+/** The body of one top-level `const NAME = ... => { ... }` in the client. */
+function functionBody(source: string, name: string): string {
+  const start = source.indexOf(`const ${name} =`);
+  if (start === -1) throw new Error(`${name} is not declared in the client`);
+  const open = source.indexOf('{', source.indexOf('=>', start));
+  let depth = 0;
+  for (let at = open; at < source.length; at += 1) {
+    if (source[at] === '{') depth += 1;
+    else if (source[at] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, at + 1);
+    }
+  }
+  throw new Error(`${name} is not closed`);
+}
+
 function project(distribution: 'development' | 'public-community') {
   return projectHostManifest('figma', canvasSyncManifest, {
     description: CANVAS_SYNC_DESCRIPTION,
@@ -88,5 +108,56 @@ describe('canvas-sync Figma artifact', () => {
 
     expect(ui).toContain('applied to it');
     expect(ui).not.toContain('will change nothing');
+  });
+
+  it('asks before it reads: nothing touches the file until a person presses Connect', () => {
+    // Installation is not consent, and neither is opening the plugin. The
+    // review guidelines reject a plugin that reads a file without the user's
+    // explicit awareness, and it is the right behaviour regardless.
+    const main = mainSource();
+
+    // The two calls that make this plugin see anything at all live in ONE
+    // function, and it is not reached at launch.
+    const reading = functionBody(main, 'startReading');
+    expect(reading).toContain('loadAllPagesAsync');
+    expect(reading).toContain("figma.on('documentchange'");
+    // Counted as CALLS — a comment naming either is not a second one.
+    expect(main.match(/figma\.loadAllPagesAsync\(/g)).toHaveLength(1);
+    expect(main.match(/figma\.on\('documentchange'/g)).toHaveLength(1);
+
+    // It is called exactly once, from the welcome that answers a hello…
+    expect(main.match(/await startReading\(\)/g)).toHaveLength(1);
+    const welcome = main.slice(main.indexOf("isHostMessage(message, 'session.welcome')"));
+    expect(welcome.slice(0, 500)).toContain('await startReading()');
+
+    // …and the hello is sent once, only when the iframe reports the button was
+    // pressed. Opening the plugin sends nothing.
+    expect(main.match(/clientMessage\('session\.hello'/g)).toHaveLength(1);
+    const connected = main.slice(main.indexOf("case 'ui.connected'"));
+    expect(connected.slice(0, 700)).toContain("clientMessage('session.hello'");
+  });
+
+  it('does not let a stored token skip the asking', () => {
+    // Reopening the plugin brings the token back so a pairing can resume — but
+    // the button still has to be pressed, and nothing is read before it is.
+    const ui = uiSource();
+
+    expect(ui).toContain("connectButton.textContent = 'Allow and reconnect'");
+    expect(ui).toContain('connectButton.onclick');
+    expect(ui).not.toMatch(/connect\(storedToken[^)]*\);\s*(\/\/[^\n]*)?\n\s*}\s*\n\s*(?!connectButton\.onclick)/);
+  });
+
+  it('says when Crystal has stopped carrying, rather than looking healthy', () => {
+    const main = mainSource();
+
+    // A `page.applied` that applied nothing is indistinguishable from "nothing
+    // to do", so a paused pairing has to be said out loud.
+    expect(main).toContain('message.body.paused');
+    expect(main).toMatch(/paused/i);
+    // And an unpaired one clears the token instead of repeating a refusal it
+    // cannot act on.
+    expect(functionBody(main, 'onHostFrame')).toContain("'NotPaired'");
+    expect(main).toContain("toUi({ type: 'main.unpaired' })");
+    expect(uiSource()).toContain("message.type === 'main.unpaired'");
   });
 });
