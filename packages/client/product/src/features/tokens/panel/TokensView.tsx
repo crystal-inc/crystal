@@ -4,6 +4,7 @@ import {
   Panel,
   usePanelController,
 } from '@/shared/panel';
+import { CONTROL_HEIGHT } from '@/shared/app-shell';
 import {
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
@@ -63,6 +64,20 @@ const TOP_REGION_MIN_HEIGHT = PANEL_RESIZE_HANDLE_THICKNESS;
 const TOP_REGION_DEFAULT_HEIGHT = 180;
 const TOP_REGION_MAX_HEIGHT = 520;
 
+/** The gap the Tools pill keeps from the panel's bottom and trailing edges. */
+const TOOLS_INSET = 12;
+
+/**
+ * How far the last Token row must be able to scroll past the Tools pill.
+ *
+ * The pill floats OVER the list on a zero-height rail, so nothing in the layout
+ * reserves the band it covers and the final rows would come to rest underneath
+ * it. This is that band: the pill's own height, the inset it keeps from the
+ * panel's edge, and one more of the same so the last row clears the pill rather
+ * than stopping against it.
+ */
+const TOOLS_CLEARANCE = CONTROL_HEIGHT + TOOLS_INSET * 2;
+
 export function TokensView() {
   const sets = useOrderedSets();
 
@@ -84,7 +99,8 @@ export function TokensView() {
   const [selectedSetId, setSelectedSetId] = useState<string | null>(null);
   const activeSetId = useMemo(() => {
     const fallback = sets[0]?.id ?? null;
-    if (selectedSetId && sets.some((s) => s.id === selectedSetId)) return selectedSetId;
+    if (selectedSetId && sets.some((s) => s.id === selectedSetId))
+      return selectedSetId;
     return fallback;
   }, [sets, selectedSetId]);
 
@@ -100,21 +116,22 @@ export function TokensView() {
     (actions.editingPath !== null &&
       actions.editingTokenId !== null &&
       actions.editingSetId !== null);
-  const modalSetId = actions.editingTokenId !== null ? actions.editingSetId : activeSetId;
+  const modalSetId =
+    actions.editingTokenId !== null ? actions.editingSetId : activeSetId;
 
   return (
     // Two regions, each scrolling on its own, with a draggable rule between
     // them — so choosing a Set never scrolls the Tokens out of view, and a long
     // Set list never pushes them off the bottom. `min-h-0` is what lets the
     // regions be bounded by the panel rather than by their content.
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className='flex min-h-0 flex-1 flex-col'>
       {/* WHAT you are looking at: the active Themes, and the Set they resolve
        *  through. Its height is the user's to set, within bounds. */}
       <Panel.Provider {...topRegion}>
         <Panel.Region as='section' aria-label='Themes and Token Sets'>
           {/* The scroll lives INSIDE the region so the handle stays pinned to
            *  its bottom edge instead of scrolling away with the Set list. */}
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className='min-h-0 flex-1 overflow-y-auto'>
             <ThemesSection />
             <TokenSetsSection
               activeSetId={activeSetId}
@@ -133,9 +150,15 @@ export function TokensView() {
        *  height the region above leaves it. */}
       <section
         aria-label='Tokens'
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        className='flex min-h-0 flex-1 flex-col overflow-y-auto'
       >
-        <ListView activeSetId={activeSetId} actions={actions} />
+        {/* `shrink-0` because the list's own root carries `min-h-0` and would
+         *  otherwise be squeezed to fit, spilling its rows past a box shorter
+         *  than they are — and padding on a box the content has already left
+         *  reserves nothing. */}
+        <div className='shrink-0' style={{ paddingBottom: TOOLS_CLEARANCE }}>
+          <ListView activeSetId={activeSetId} actions={actions} />
+        </div>
 
         {/* Tools — pinned to the panel's bottom-right, floating OVER the list.
          *  A zero-height sticky rail: `mt-auto` puts it on the bottom edge when
@@ -143,8 +166,11 @@ export function TokensView() {
          *  list scrolls beneath, and `h-0` means it overlays the rows instead
          *  of reserving a band of its own. The rail ignores the pointer so the
          *  rows under it stay clickable; the pill takes it back. */}
-        <div className="pointer-events-none sticky bottom-0 z-20 mt-auto flex h-0 items-end justify-end">
-          <div className="pointer-events-auto mb-3 mr-3">
+        <div className='pointer-events-none sticky bottom-0 z-20 mt-auto flex h-0 items-end justify-end'>
+          <div
+            className='pointer-events-auto'
+            style={{ marginBottom: TOOLS_INSET, marginRight: TOOLS_INSET }}
+          >
             <TokensToolsMenu activeSetId={activeSetId} />
           </div>
         </div>
@@ -158,9 +184,16 @@ export function TokensView() {
         <EditTokenModal
           // Key on the target so re-pointing (edit A → edit B, edit → create)
           // remounts + re-seeds the draft — reset-with-key, no effect.
-          key={JSON.stringify(actions.editingTokenId !== null
-            ? ['edit', actions.editingSetId, actions.editingTokenId, actions.editingPath]
-            : ['new', actions.creatingType])}
+          key={JSON.stringify(
+            actions.editingTokenId !== null
+              ? [
+                  'edit',
+                  actions.editingSetId,
+                  actions.editingTokenId,
+                  actions.editingPath,
+                ]
+              : ['new', actions.creatingType],
+          )}
           setId={modalSetId}
           editSetId={actions.editingSetId}
           editTokenId={actions.editingTokenId}
