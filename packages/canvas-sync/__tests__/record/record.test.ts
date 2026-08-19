@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createMemorySyncRecordStore,
+  MAX_RECORD_NODES,
+  pairingRecordKey,
+  parseStoredPairing,
+  readStoredPairings,
+  STORED_PAIRING_VERSION,
+  type StoredPairing,
+} from '../../src/record';
+
+function record(overrides: Partial<StoredPairing> = {}): StoredPairing {
+  return {
+    version: STORED_PAIRING_VERSION,
+    documentPageId: 'doc-page',
+    target: 'figma',
+    pageKey: 'client-page',
+    pageName: 'Cover',
+    paused: false,
+    documentChangedAt: 1_700_000_000_000,
+    clientOfSync: { 'sk-1': 'fig-1' },
+    documentOfSync: { 'sk-1': 'doc-a' },
+    nodes: { 'doc-a': { isSynchronized: { figma: true }, syncedAt: 1_700_000_000_000 } },
+    ...overrides,
+  };
+}
+
+describe('pairing record key', () => {
+  it('files one pairing per document page AND destination', () => {
+    // Keying by the document page alone would make a second destination need a
+    // migration, which is the exact thing `isSynchronized`'s object shape exists
+    // to avoid.
+    expect(pairingRecordKey('page-1', 'figma')).not.toBe(pairingRecordKey('page-1', 'other'));
+    expect(pairingRecordKey('page-1', 'figma')).not.toBe(pairingRecordKey('page-2', 'figma'));
+    expect(pairingRecordKey('page-1', 'figma')).toBe(pairingRecordKey('page-1', 'figma'));
+  });
+});
+
+describe('stored pairing, read back', () => {
+  it('round-trips everything a restart needs', () => {
+    expect(parseStoredPairing(JSON.parse(JSON.stringify(record())))).toEqual(record());
+  });
+
+  it('keys what each destination holds by the destination, not by a boolean', () => {
+    const parsed = parseStoredPairing(
+      record({ nodes: { 'doc-a': { isSynchronized: { figma: false }, syncedAt: 5 } } }),
+    );
+
+    expect(parsed?.nodes['doc-a']?.isSynchronized).toEqual({ figma: false });
+    // The shape takes a second destination without touching anything written.
+    const two = parseStoredPairing(
+      record({ nodes: { 'doc-a': { isSynchronized: { figma: true, other: false }, syncedAt: 5 } } }),
+    );
+    expect(two?.nodes['doc-a']?.isSynchronized).toEqual({ figma: true, other: false });
+  });
+
+  it('carries no session token, because a document is shared', () => {
+    // A workspace document synchronizes to everyone who can open it, so a
+    // credential written into one travels with it. Reconnecting costs a fresh
+    // pairing code; the pairing itself is what survives.
+    expect(JSON.stringify(record())).not.toMatch(/token/i);
+  });
+
+  it('carries no operation list, because it is not a replay log', () => {
+    expect(Object.keys(record())).not.toContain('operations');
+    expect(Object.keys(record())).not.toContain('pending');
+    // Nor the baseline: a reconnect re-establishes it with a full page read.
+    expect(Object.keys(record())).not.toContain('baseline');
+  });
+
+  const refusals: readonly (readonly [string, unknown])[] = [
+    ['a value that is not an object', 'nope'],
+    ['an array', []],
+    ['null', null],
+    ['a record from another schema version', { ...record(), version: 99 }],
+    ['a missing page binding', { ...record(), documentPageId: 42 }],
+    ['a paused flag that is not a flag', { ...record(), paused: 'yes' }],
+    ['a change time that is not finite', { ...record(), documentChangedAt: Number.NaN }],
+    ['a mapping whose values are not ids', { ...record(), clientOfSync: { 'sk-1': 7 } }],
+    ['a node state with no timestamp', { ...record(), nodes: { 'doc-a': { isSynchronized: {} } } }],
+    [
+      'a node state whose destination is not a yes or no',
+      { ...record(), nodes: { 'doc-a': { isSynchronized: { figma: 'maybe' }, syncedAt: 1 } } },
+    ],
+    [
+      'a name longer than the ceiling',
+      { ...record(), pageName: 'x'.repeat(513) },
+    ],
+  ];
+
+  it.each(refusals)('refuses %s', (_name, value) => {
+    expect(parseStoredPairing(value)).toBeNull();
+  });
+
+  it('refuses a record naming more nodes than a page may report', () => {
+    const nodes: Record<string, { isSynchronized: Record<string, boolean>; syncedAt: number }> = {};
+    for (let index = 0; index <= MAX_RECORD_NODES; index += 1) {
+      nodes[`doc-${index}`] = { isSynchronized: { figma: true }, syncedAt: 1 };
+    }
+
+    expect(parseStoredPairing(record({ nodes }))).toBeNull();
+  });
+});
+
+describe('reading a store', () => {
+  it('skips a record it cannot read rather than refusing to open the document', () => {
+    const store = createMemorySyncRecordStore();
+    store.write('good', record());
+    store.write('written-by-a-future-build', { version: 99, whatever: true });
+
+    const read = readStoredPairings(store);
+
+    expect(read).toHaveLength(1);
+    expect(read[0]?.pageKey).toBe('client-page');
+  });
+
+  it('forgets exactly the record it is asked about', () => {
+    const store = createMemorySyncRecordStore();
+    store.write('a', record({ documentPageId: 'page-a' }));
+    store.write('b', record({ documentPageId: 'page-b' }));
+
+    store.forget('a');
+
+    expect(readStoredPairings(store).map((entry) => entry.documentPageId)).toEqual(['page-b']);
+  });
+});
