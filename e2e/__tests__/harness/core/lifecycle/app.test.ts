@@ -5,6 +5,7 @@ import { _setGlobal } from "@wdio/globals";
 
 import { createApp } from "../../../../harness/core/lifecycle/app.ts";
 import { selectorForAccessibleName } from "../../../../harness/core/accessibility/element.ts";
+import { isAccessibleNameQuery } from "../accessibility/_fakeAccessibility.ts";
 import { configureExecution } from "../../../../harness/core/runtime/execution.ts";
 import {
   configureAutomationProfile,
@@ -714,7 +715,7 @@ test("one canonical target survives active-target mutation across app, editor, l
   assert.equal(
     recording.selectors.every(
       (selector) =>
-        selector.startsWith("aria/") ||
+        isAccessibleNameQuery(selector) ||
         selector ===
           '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
     ),
