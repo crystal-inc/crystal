@@ -14,6 +14,9 @@ import { descriptorForConfigField, type OpKind } from '../capabilities/descripto
 export const OPERATION_ROUTE_KINDS = {
   create: 'create',
   'place-node': 'direct',
+  'create-component': 'direct',
+  'create-component-set': 'direct',
+  'create-instance': 'direct',
   group: 'direct',
   ungroup: 'direct',
   'set-scalar': 'config',
@@ -39,6 +42,9 @@ type ConfigOpKind = Exclude<
   OpKind,
   | 'create'
   | 'place-node'
+  | 'create-component'
+  | 'create-component-set'
+  | 'create-instance'
   | 'group'
   | 'ungroup'
   | 'set-image-properties'
@@ -148,4 +154,21 @@ export function groupNodesOp(
 
 export function ungroupNodeOp(ref: NodeId): Operation {
   return { kind: 'ungroup', ref };
+}
+
+export function createComponentOp(ref: NodeId, config: Record<string, unknown>): Operation {
+  return { kind: 'create-component', ref, config };
+}
+
+export function createComponentSetOp(
+  ref: NodeId,
+  variants: readonly NodeId[],
+  parent: NodeId | null,
+  index?: number,
+): Operation {
+  return { kind: 'create-component-set', ref, variants, parent, ...(index === undefined ? {} : { index }) };
+}
+
+export function createInstanceOp(ref: NodeId, component: NodeId, config: Record<string, unknown>): Operation {
+  return { kind: 'create-instance', ref, component, config };
 }

@@ -46,6 +46,9 @@ function preflight(adapter: AdapterProbe, op: Operation): void {
     case 'create': return adapter.assertNodeKind(op.nodeKind);
     case 'place-node': return adapter.assertPlacement(op.index);
     case 'group': return adapter.assertGroup(op.nodes.length, op.index);
+    case 'create-component': return adapter.assertComponent();
+    case 'create-component-set': return adapter.assertComponentSet(op.variants.length, op.index);
+    case 'create-instance': return adapter.assertInstance();
     case 'ungroup': return adapter.assertUngroup();
     case 'set-scalar': return adapter.assertScalar(op.prop, op.value);
     case 'set-fills': return adapter.assertFills(op.value);

@@ -77,6 +77,9 @@ for (const permission of PERMISSION_NAMES) {
 export const PLUGIN_OPERATION_PERMISSION = Object.freeze({
   create: 'document.write',
   'place-node': 'document.write',
+  'create-component': 'document.write',
+  'create-component-set': 'document.write',
+  'create-instance': 'document.write',
   group: 'document.write',
   ungroup: 'document.write',
   'set-scalar': 'document.write',

@@ -316,6 +316,44 @@ export function glazeAdapter(
     placeNode: (handle, parent, index) => {
       handle.placement = { parent, ...(index === undefined ? {} : { index }) };
     },
+    createComponent: () => ({
+      // A frame, until a set adopts it. glaze has no component outside a set —
+      // see `GlazeHandle.componentElect`, and the flush refusal that stops one
+      // being left behind as a plain frame.
+      refKind: 'new',
+      nodeKind: 'component',
+      components: {},
+      componentElect: true,
+    }),
+    createComponentSet: (variants, parent, index) => {
+      const wrong = variants.find((variant) => variant.nodeKind !== 'component');
+      if (wrong !== undefined) {
+        throw new Unavailable(
+          'node.create.componentSet',
+          'glaze',
+          `a component set combines components; got "${wrong.nodeKind}"`,
+        );
+      }
+      const set: GlazeHandle = {
+        refKind: 'new',
+        nodeKind: 'componentSet',
+        components: {},
+        componentVariants: [...variants],
+        placement: { parent, ...(index === undefined ? {} : { index }) },
+      };
+      for (const variant of variants) variant.adoptedBy = set;
+      return set;
+    },
+    createInstance: (component) => {
+      if (component.nodeKind !== 'component') {
+        throw new Unavailable(
+          'node.create.instance',
+          'glaze',
+          `an instance is made from a component; got "${component.nodeKind}"`,
+        );
+      }
+      return { refKind: 'new', nodeKind: 'instance', components: {}, instanceOf: component };
+    },
     groupNodes: (handles, parent, index) => ({
       refKind: 'new',
       nodeKind: 'group',
@@ -423,6 +461,13 @@ export function glazeAdapter(
 
     // --- pure validators (mirror the mutators exactly) ---
     assertNodeKind: assertKnownNodeKind,
+    // glaze can make all three. Whether the handles given to a set are actually
+    // components, and whether the one an instance is made from is one, are
+    // handle facts — refused at apply with a typed Unavailable naming what
+    // arrived, the same way `ungroup` refuses a non-group.
+    assertComponent: () => {},
+    assertComponentSet: (_count, _index) => {},
+    assertInstance: () => {},
     assertPlacement: (_index) => {},
     assertGroup: (_count, _index) => {},
     assertUngroup: () => {},
@@ -536,6 +581,23 @@ export function glazeAdapter(
         if (value === undefined) throw new Unavailable('flush', 'glaze', message);
         return value;
       };
+      /**
+       * The component set a variant belongs to.
+       *
+       * Known by construction when this same commit made the set; read from the
+       * host when the component was already there, because a variant's set is
+       * its parent and nothing in the buffered handle says so.
+       */
+      const componentSetOf = async (component: GlazeHandle, variantId: string): Promise<string> => {
+        if (component.adoptedBy !== undefined) return materialize(component.adoptedBy);
+        const rich = await surface.getNodeRich(variantId);
+        const parentId = rich?.parentId;
+        if (parentId === null || parentId === undefined) {
+          return fail(`component "${variantId}" is not inside a component set, so it has nothing to instance`);
+        }
+        return parentId;
+      };
+
       const materializing = new Set<GlazeHandle>();
       const materialize = async (handle: GlazeHandle): Promise<string> => {
         if (handle.realId !== undefined) return handle.realId;
@@ -543,6 +605,52 @@ export function glazeAdapter(
         materializing.add(handle);
         try {
           const parentId = handle.placement?.parent ? await materialize(handle.placement.parent) : null;
+          if (handle.componentVariants) {
+            const nodeIds = await Promise.all(handle.componentVariants.map(materialize));
+            const result = await surface.createComponentSet({ nodeIds });
+            if (!result.ok) fail(result.error?.message ?? 'createComponentSet failed');
+            const setId = requireId(result.data?.setId, 'createComponentSet returned no set id');
+            handle.realId = setId;
+            // The set is made where its variants were, so a placement is a MOVE
+            // afterwards rather than an argument — one command, not two shapes.
+            if (handle.placement !== undefined) {
+              const moved = await surface.moveNode({
+                nodeId: setId,
+                newParentId: parentId,
+                ...(handle.placement.index === undefined ? {} : { index: handle.placement.index }),
+              });
+              if (!moved.ok) fail(moved.error?.message ?? 'moveNode failed');
+            }
+            return setId;
+          }
+          if (handle.instanceOf) {
+            const variantId = await materialize(handle.instanceOf);
+            const setId = await componentSetOf(handle.instanceOf, variantId);
+            const transform = handle.components.transform as { x?: number; y?: number } | undefined;
+            const result = await surface.createInstance({
+              componentSetId: setId,
+              variantId,
+              position: { x: transform?.x ?? 0, y: transform?.y ?? 0 },
+            });
+            if (!result.ok) fail(result.error?.message ?? 'createInstance failed');
+            const instanceId = requireId(result.data?.instanceId, 'createInstance returned no instance id');
+            handle.realId = instanceId;
+            if (handle.placement !== undefined) {
+              const moved = await surface.moveNode({
+                nodeId: instanceId,
+                newParentId: parentId,
+                ...(handle.placement.index === undefined ? {} : { index: handle.placement.index }),
+              });
+              if (!moved.ok) fail(moved.error?.message ?? 'moveNode failed');
+            }
+            return instanceId;
+          }
+          if (handle.componentElect && handle.adoptedBy === undefined) {
+            // Never silent: glaze has no component that lives outside a set, so
+            // a component nothing combined would land as a plain frame that
+            // merely looks like one. Refusing names what the stream is missing.
+            fail('a component exists only inside a component set on this host, and nothing combined this one');
+          }
           if (handle.groupMembers) {
             const nodeIds = await Promise.all(handle.groupMembers.map(materialize));
             const result = await surface.groupNodes({
@@ -561,7 +669,14 @@ export function glazeAdapter(
           if (handle.effects) components.effects = handle.effects;
           const result = await surface.insertNode({
             parentId,
-            node: { type: handle.nodeKind, ...(handle.name === undefined ? {} : { name: handle.name }), components },
+            node: {
+              // A component-elect is inserted as the FRAME it will be: glaze
+              // has no standalone component node, and the set that adopts it
+              // is what turns it into a variant.
+              type: handle.componentElect ? 'frame' : handle.nodeKind,
+              ...(handle.name === undefined ? {} : { name: handle.name }),
+              components,
+            },
             ...(handle.placement?.index === undefined ? {} : { index: handle.placement.index }),
           });
           if (!result.ok) fail(result.error?.message ?? 'insertNode failed');
@@ -574,7 +689,7 @@ export function glazeAdapter(
       };
 
       for (const handle of ctx.nodes.values()) {
-        if (!handle.removed || handle.groupMembers) await materialize(handle);
+        if (!handle.removed || handle.groupMembers || handle.componentVariants) await materialize(handle);
       }
 
       for (const handle of ctx.nodes.values()) {
@@ -595,7 +710,11 @@ export function glazeAdapter(
           });
           if (!result.ok) fail(result.error?.message ?? 'moveNode failed');
         }
-        const needsPostCreateWrites = handle.refKind === 'existing' || handle.groupMembers !== undefined;
+        const needsPostCreateWrites =
+          handle.refKind === 'existing' ||
+          handle.groupMembers !== undefined ||
+          handle.componentVariants !== undefined ||
+          handle.instanceOf !== undefined;
         if (needsPostCreateWrites && handle.name !== undefined) {
           const result = await surface.updateNode({ nodeId: id, patch: { name: handle.name } });
           if (!result.ok) fail(result.error?.message ?? 'updateNode failed');

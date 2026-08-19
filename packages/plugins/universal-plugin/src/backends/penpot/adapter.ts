@@ -577,6 +577,18 @@ export function penpotAdapter(penpot: Penpot,
       if (target === null) throw new Unavailable('node.reparent', 'penpot', 'the current page has no root shape');
       placeInPenpotContainer(handle, target, index);
     },
+    // Penpot's plugin API exposes no component/variant model, so all three
+    // refuse — loudly, and with the capability the registry names, rather than
+    // making a board that would look like a component and behave like nothing.
+    createComponent: () => {
+      throw new Unavailable('node.create.component', 'penpot', 'penpot exposes no component model to a plugin');
+    },
+    createComponentSet: () => {
+      throw new Unavailable('node.create.componentSet', 'penpot', 'penpot exposes no variant model to a plugin');
+    },
+    createInstance: () => {
+      throw new Unavailable('node.create.instance', 'penpot', 'penpot exposes no component model to a plugin');
+    },
     groupNodes: (handles, parent, index) => {
       const group = penpot.group([...handles]);
       if (group === null) throw new Unavailable('node.group', 'penpot', 'penpot failed to create the group');
@@ -699,6 +711,17 @@ export function penpotAdapter(penpot: Penpot,
     },
 
     assertNodeKind: assertKnownNodeKind,
+    // Handle-free, so the whole stream is refused before the first node is
+    // made — which is what the atomic pre-flight is for.
+    assertComponent: () => {
+      throw new Unavailable('node.create.component', 'penpot', 'penpot exposes no component model to a plugin');
+    },
+    assertComponentSet: () => {
+      throw new Unavailable('node.create.componentSet', 'penpot', 'penpot exposes no variant model to a plugin');
+    },
+    assertInstance: () => {
+      throw new Unavailable('node.create.instance', 'penpot', 'penpot exposes no component model to a plugin');
+    },
     assertPlacement: (_index) => {},
     assertGroup: (_count, _index) => {},
     assertUngroup: () => {},

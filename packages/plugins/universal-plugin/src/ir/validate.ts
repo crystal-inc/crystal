@@ -27,6 +27,9 @@ const IMAGE_PROPERTY_KEYS = new Set(['fit', 'adjustments', 'cropTransform', 'til
 export const VALIDATED_OPERATION_KINDS = {
   create: true,
   'place-node': true,
+  'create-component': true,
+  'create-component-set': true,
+  'create-instance': true,
   group: true,
   ungroup: true,
   'set-scalar': true,
@@ -53,7 +56,15 @@ export function validateOps(ops: readonly Operation[]): void {
   const producerCounts = new Map<string, number>();
   const producerKinds = new Map<string, 'node' | 'variable-set' | 'variable'>();
   for (const op of ops) {
-    if (op.kind === 'create' || op.kind === 'group' || op.kind === 'create-variable-set' || op.kind === 'create-variable') {
+    if (
+      op.kind === 'create' ||
+      op.kind === 'group' ||
+      op.kind === 'create-component' ||
+      op.kind === 'create-component-set' ||
+      op.kind === 'create-instance' ||
+      op.kind === 'create-variable-set' ||
+      op.kind === 'create-variable'
+    ) {
       producerCounts.set(op.ref, (producerCounts.get(op.ref) ?? 0) + 1);
       producerKinds.set(
         op.ref,
@@ -100,6 +111,34 @@ export function validateOps(ops: readonly Operation[]): void {
         if (op.index !== undefined && (!Number.isInteger(op.index) || op.index < 0)) {
           at('index must be a non-negative integer');
         }
+        break;
+      case 'create-component':
+        if (op.config === null || typeof op.config !== 'object') at('config must be an object');
+        materializedProduced.add(op.ref);
+        break;
+      case 'create-component-set':
+        // At least one, because a set is made BY combining — there is no empty
+        // component set on any host to create and fill afterwards.
+        if (op.variants.length === 0) at('variants must contain at least one component ref');
+        if (new Set(op.variants).size !== op.variants.length) at('variant refs must be unique');
+        if (op.variants.includes(op.ref)) at('the new set ref cannot be one of its variants');
+        if (op.parent !== null && typeof op.parent !== 'string') at('parent must be a node ref or null');
+        for (const ref of op.variants) assertUsable(ref);
+        if (op.parent !== null) {
+          assertUsable(op.parent);
+          if (op.variants.includes(op.parent)) at('parent cannot be one of the variants');
+        }
+        if (op.index !== undefined && (!Number.isInteger(op.index) || op.index < 0)) {
+          at('index must be a non-negative integer');
+        }
+        materializedProduced.add(op.ref);
+        break;
+      case 'create-instance':
+        if (typeof op.component !== 'string') at('missing component ref');
+        if (op.component === op.ref) at('an instance cannot be an instance of itself');
+        assertUsable(op.component);
+        if (op.config === null || typeof op.config !== 'object') at('config must be an object');
+        materializedProduced.add(op.ref);
         break;
       case 'group':
         if (op.nodes.length === 0) at('nodes must contain at least one node ref');

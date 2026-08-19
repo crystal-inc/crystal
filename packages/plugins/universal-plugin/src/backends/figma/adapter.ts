@@ -1,6 +1,11 @@
 /// <reference types="@figma/plugin-typings" />
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type ReadableNodeKind, nodeId } from '../../ir/operation';
-import type { DroppedNode, PageNodeSnapshot } from '../../ir/read';
+import type {
+  ComponentPropertyType,
+  ComponentPropertyValue,
+  DroppedNode,
+  PageNodeSnapshot,
+} from '../../ir/read';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Stroke } from '../../stroke';
 import type { Constraints } from '../../constraints';
@@ -511,6 +516,13 @@ const FIGMA_TYPE_TO_KIND: Record<string, ReadableNodeKind> = {
   // `NodeSnapshot` yet — that write/round-trip surface is deferred.
   POLYGON: 'polygon',
   STAR: 'star',
+  // The component system. Read AND created, so unlike the parametric shapes
+  // above these are not read-only: `createComponent` / `combineAsVariants` /
+  // `createInstance` are the three calls that make one, and they are the
+  // adapter's three component members below.
+  COMPONENT: 'component',
+  COMPONENT_SET: 'componentSet',
+  INSTANCE: 'instance',
 };
 
 const figmaTypeToKind = (type: string): ReadableNodeKind => {
@@ -573,6 +585,23 @@ interface StyledNode {
 const asStyled = (node: BaseNode): StyledNode => node as BaseNode & StyledNode;
 
 /**
+ * The children a page read descends into — every node's, EXCEPT an instance's.
+ *
+ * An instance's sublayers are not content of their own: they are the main
+ * component's content, rendered here. Reading them would report the same design
+ * once per instance, and a tool that carried them somewhere else would be
+ * copying a component's body into every place it is used — which is why figma
+ * itself does not even raise change events for a sublayer updated because its
+ * main component changed. The instance carries WHICH component it is of and the
+ * property values that describe it, and that is the whole of it.
+ *
+ * `childrenIds` on the snapshot follows the same rule, so a caller walking the
+ * ids it was given cannot reach a sublayer either.
+ */
+const childrenToRead = (node: BaseNode): readonly SceneNode[] | undefined =>
+  node.type === 'INSTANCE' ? undefined : asStyled(node).children;
+
+/**
  * Figma's per-corner radii, or its one uniform value.
  *
  * `figma.mixed` on `cornerRadius` means the four corners disagree, which is what
@@ -612,13 +641,56 @@ const readStrokes = (styled: StyledNode, mixed: typeof figma.mixed): readonly St
   );
 };
 
+/**
+ * A figma component-property key, reduced to the name a designer typed.
+ *
+ * figma keys a non-variant property `"Label#12:3"` — the name, then its stable
+ * id. The id is meaningful only inside one figma file, so a reader handing it to
+ * anyone else would be handing over a key nobody but figma can resolve. The NAME
+ * is what both hosts can find the property by, and it is what the neutral read
+ * model is keyed on. A variant property carries no suffix and passes through.
+ */
+const componentPropertyName = (key: string): string => {
+  const hash = key.lastIndexOf('#');
+  return hash === -1 ? key : key.slice(0, hash);
+};
+
+const FIGMA_COMPONENT_PROPERTY_TYPE: Record<string, ComponentPropertyType> = {
+  BOOLEAN: 'boolean',
+  TEXT: 'text',
+  INSTANCE_SWAP: 'instanceSwap',
+  VARIANT: 'variant',
+};
+
+/**
+ * An instance's typed component-property values, keyed by name.
+ *
+ * A property whose type the neutral model has no word for is DROPPED from the
+ * map rather than carried under a guess — `'slot'` is figma-only and has no
+ * neutral reading, and inventing one would put a value on the other host that
+ * means something else there.
+ */
+const readComponentProperties = (
+  node: InstanceNode,
+): Record<string, ComponentPropertyValue> | undefined => {
+  const raw = node.componentProperties;
+  if (raw === undefined || raw === null) return undefined;
+  const out: Record<string, ComponentPropertyValue> = {};
+  for (const [key, property] of Object.entries(raw)) {
+    const type = FIGMA_COMPONENT_PROPERTY_TYPE[property.type];
+    if (type === undefined) continue;
+    out[componentPropertyName(key)] = { type, value: property.value };
+  }
+  return out;
+};
+
 /** One node's page read, or the reason it cannot be one. */
-const toPageNode = (
+const toPageNode = async (
   node: SceneNode,
   parentId: NodeId | null,
   index: number,
   mixed: typeof figma.mixed,
-): { readonly node: PageNodeSnapshot } | { readonly dropped: DroppedNode } => {
+): Promise<{ readonly node: PageNodeSnapshot } | { readonly dropped: DroppedNode }> => {
   const id = nodeId(node.id);
   if (FIGMA_TYPE_TO_KIND[node.type] === undefined) {
     return {
@@ -645,12 +717,26 @@ const toPageNode = (
     const effects = styled.effects?.map((effect) => figmaConverter.effectToNeutral(effect));
     const blendMode = styled.blendMode === undefined ? undefined : figmaBlendModeToNeutral(styled.blendMode);
 
+    // The component system, read only where it exists. `variantProperties` is
+    // figma's own name→value map, which is already the neutral keying; the
+    // typed properties need their `#id` suffix taken off (see above).
+    //
+    // The main component is asked for ASYNCHRONOUSLY on purpose: the
+    // synchronous `instance.mainComponent` getter is unavailable to a plugin
+    // with dynamic-page access, which is the access mode a reader that watches
+    // one page while the user looks at another has to run under.
+    const variantProperties =
+      node.type === 'COMPONENT' && node.variantProperties !== null ? node.variantProperties : undefined;
+    const componentProperties = node.type === 'INSTANCE' ? readComponentProperties(node) : undefined;
+    const mainComponent =
+      node.type === 'INSTANCE' ? ((await node.getMainComponentAsync()) ?? null) : undefined;
+
     return {
       node: {
         ...toSnapshot(id, node),
         parentId,
         index,
-        childrenIds: (styled.children ?? []).map((child) => nodeId(child.id)),
+        childrenIds: (childrenToRead(node) ?? []).map((child) => nodeId(child.id)),
         ...(fills === undefined ? {} : { fills }),
         ...(strokes === undefined ? {} : { strokes }),
         ...(cornerRadius === undefined ? {} : { cornerRadius }),
@@ -661,6 +747,11 @@ const toPageNode = (
         // caller has to be able to tell "not a mask" from "this reader does not
         // know about masks".
         ...(styled.isMask === undefined ? {} : { isMask: styled.isMask }),
+        ...(variantProperties === undefined ? {} : { variantProperties }),
+        ...(componentProperties === undefined ? {} : { componentProperties }),
+        ...(mainComponent === undefined
+          ? {}
+          : { mainComponentId: mainComponent === null ? null : nodeId(mainComponent.id) }),
       },
     };
   } catch (cause) {
@@ -701,26 +792,26 @@ const dropSubtree = (children: readonly SceneNode[], into: DroppedNode[], detail
  * a node the caller never received would describe a document that does not
  * exist — but the subtree is named on the way out.
  */
-const walkPage = (
+const walkPage = async (
   children: readonly SceneNode[],
   parentId: NodeId | null,
   nodes: PageNodeSnapshot[],
   dropped: DroppedNode[],
   mixed: typeof figma.mixed,
-): void => {
-  children.forEach((child, index) => {
-    const read = toPageNode(child, parentId, index, mixed);
-    const grandchildren = asStyled(child).children;
+): Promise<void> => {
+  for (const [index, child] of children.entries()) {
+    const read = await toPageNode(child, parentId, index, mixed);
+    const grandchildren = childrenToRead(child);
     if ('dropped' in read) {
       dropped.push(read.dropped);
       if (grandchildren !== undefined) {
         dropSubtree(grandchildren, dropped, `its container "${child.name}" (${child.type}) could not be carried`);
       }
-      return;
+      continue;
     }
     nodes.push(read.node);
-    if (grandchildren !== undefined) walkPage(grandchildren, nodeId(child.id), nodes, dropped, mixed);
-  });
+    if (grandchildren !== undefined) await walkPage(grandchildren, nodeId(child.id), nodes, dropped, mixed);
+  }
 };
 
 /**
@@ -823,6 +914,41 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       return node;
     },
     placeNode: (handle, parent, index) => placeFigmaNode(handle, parent, index, figma),
+    createComponent: () => {
+      const node = figma.createComponent();
+      figma.currentPage.appendChild(node);
+      return node;
+    },
+    createComponentSet: (variants, parent, index) => {
+      // Every member has to BE a component. figma throws on anything else, and
+      // saying so here names the node the caller got wrong rather than leaving
+      // the host's message to explain a neutral operation.
+      const wrong = variants.find((variant) => variant.type !== 'COMPONENT');
+      if (wrong !== undefined) {
+        throw new Unavailable(
+          'node.create.componentSet',
+          'figma',
+          `a component set combines components; got "${wrong.type}"`,
+        );
+      }
+      return figma.combineAsVariants(
+        variants as readonly ComponentNode[],
+        asChildrenParent(parent, figma),
+        index,
+      );
+    },
+    createInstance: (component) => {
+      if (component.type !== 'COMPONENT') {
+        throw new Unavailable(
+          'node.create.instance',
+          'figma',
+          `an instance is made from a component; got "${component.type}"`,
+        );
+      }
+      const node = component.createInstance();
+      figma.currentPage.appendChild(node);
+      return node;
+    },
     groupNodes: (handles, parent, index) => figma.group(handles, asChildrenParent(parent, figma), index),
     ungroup: (handle) => {
       if (handle.type !== 'GROUP') {
@@ -945,6 +1071,13 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
 
     assertNodeKind: assertKnownNodeKind,
     assertPlacement: (_index) => {},
+    // figma can make all three. Whether the nodes HANDED to a set are actually
+    // components, and whether the node an instance is made from is one, are
+    // live-handle facts — they are rejected at apply, with a typed Unavailable
+    // naming the type that arrived, exactly as `ungroup` does.
+    assertComponent: () => {},
+    assertComponentSet: (_count, _index) => {},
+    assertInstance: () => {},
     assertGroup: (_count, _index) => {},
     assertUngroup: () => {},
     assertScalar: (prop, value) => {
@@ -1018,6 +1151,13 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       if (op.kind === 'ungroup' && handle.type !== 'GROUP') {
         throw new Unavailable('node.ungroup', 'figma', `ungroup requires a group; got "${handle.type}"`);
       }
+      if (op.kind === 'create-instance' && handle.type !== 'COMPONENT') {
+        throw new Unavailable(
+          'node.create.instance',
+          'figma',
+          `an instance is made from a component; got "${handle.type}"`,
+        );
+      }
     },
     checkpoint: checkpointFigmaNode,
     restore: restoreFigmaNode,
@@ -1053,7 +1193,7 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       // A real page is full of node types the neutral model has no kind for, so
       // an unmappable child is NAMED rather than throwing the whole page read
       // away — the caller decides what to say about it.
-      walkPage(page.children, null, nodes, dropped, figma.mixed);
+      await walkPage(page.children, null, nodes, dropped, figma.mixed);
       return { pageId: page.id, name: page.name, nodes, dropped };
     },
     getPageNodes: async (ids) => {
@@ -1067,7 +1207,7 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
         const scene = node as SceneNode;
         const parent = scene.parent;
         const siblings = parent === null ? [] : parent.children;
-        const read = toPageNode(
+        const read = await toPageNode(
           scene,
           parent === null || parent.type === 'PAGE' ? null : nodeId(parent.id),
           siblings.indexOf(scene),
