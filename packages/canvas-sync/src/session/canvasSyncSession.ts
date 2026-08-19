@@ -142,6 +142,16 @@ export interface CanvasSyncSessionOptions {
    * session's own bookkeeping, not the transport's.
    */
   readonly send: (connectionId: string, message: HostMessage) => void;
+  /**
+   * The pairing list changed — hand it to whoever is showing it.
+   *
+   * A PUSH rather than something the product asks for. What a designer most
+   * needs to hear about is a node cut ten minutes into a session, and that is
+   * exactly what polling on button presses cannot deliver: nothing prompts the
+   * person to press Refresh, so the honest report arrives only if they happen to
+   * look. Everything that can move a pairing's status calls this.
+   */
+  readonly onPairingsChanged?: (pairings: readonly CanvasSyncPairingStatus[]) => void;
 }
 
 /** One paired client page, as the product surfaces it. */
@@ -778,6 +788,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // deleted everything", and the honest answer is that we have not heard.
     if (pairing.paused || clientState === null) {
       persist(pairing);
+      announcePairings();
       return { applied: 0, rejected: [...pairing.rejected] };
     }
 
@@ -860,6 +871,9 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       new Set(result.rejected.map((rejection) => rejection.nodeKey)),
     );
     persist(pairing);
+    // Every pass ends here, in both directions, so this is the one place a cut
+    // computed mid-session can reach a surface without anyone asking for it.
+    announcePairings();
 
     return { applied: documentOperations.length, rejected };
   };
@@ -903,6 +917,40 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    */
   const carriedCount = (mapping: Mapping): number =>
     [...mapping.clientOfSync.keys()].filter((syncKey) => mapping.documentOfSync.has(syncKey)).length;
+
+  /** Every pairing as the product surfaces it. One place, so a push and a poll agree. */
+  const snapshot = (): readonly CanvasSyncPairingStatus[] =>
+    [...pairings.values()].map((pairing) => {
+      const held = [...pairing.nodeSync.values()];
+      const behind = held.filter((state) => state.isSynchronized[pairing.target] !== true);
+      return {
+        pairingId: pairing.pairingId,
+        target: pairing.target,
+        sessionToken: pairing.sessionToken,
+        pageKey: pairing.pageKey,
+        pageName: pairing.pageName,
+        documentPageId: pairing.documentPageId,
+        mappedNodes: carriedCount(pairing.mapping),
+        // The same field the reverse direction sends on, so what the product
+        // shows and where a frame goes cannot disagree.
+        connected: pairing.connectionId !== null,
+        paused: pairing.paused,
+        unsynchronizedNodes: behind.length,
+        // Claimed only when there is nothing outstanding. A time attached to a
+        // pairing that is still behind would read as "up to date as of then",
+        // which is the one thing it is not.
+        synchronizedAt:
+          behind.length > 0 || held.length === 0
+            ? null
+            : held.reduce((latest, state) => Math.max(latest, state.syncedAt), 0),
+        rejected: pairing.rejected,
+        cutProperties: pairing.cutProperties,
+        pendingClientOperations: pairing.pendingClientOperations,
+      };
+    });
+
+  /** Tell whoever is showing the pairings that they have moved. */
+  const announcePairings = (): void => options.onPairingsChanged?.(snapshot());
 
   /**
    * What this pairing cannot carry AT ALL, stated once rather than per node.
@@ -1217,6 +1265,9 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       connections.set(connectionId, sessionToken);
       const pairing = pairingOf(sessionToken);
       if (pairing !== undefined) pairing.connectionId = connectionId;
+      // `connected` is one of the three facts the panel shows separately, so it
+      // moves the pairing list even though nothing was reconciled.
+      announcePairings();
     },
 
     async receive(connectionId, frame) {
@@ -1257,44 +1308,17 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       connections.delete(connectionId);
       const pairing = sessionToken === undefined ? undefined : pairingOf(sessionToken);
       if (pairing !== undefined && pairing.connectionId === connectionId) pairing.connectionId = null;
+      announcePairings();
     },
 
-    pairings() {
-      return [...pairings.values()].map((pairing) => {
-        const held = [...pairing.nodeSync.values()];
-        const behind = held.filter((state) => state.isSynchronized[pairing.target] !== true);
-        return {
-          pairingId: pairing.pairingId,
-          target: pairing.target,
-          sessionToken: pairing.sessionToken,
-          pageKey: pairing.pageKey,
-          pageName: pairing.pageName,
-          documentPageId: pairing.documentPageId,
-          mappedNodes: carriedCount(pairing.mapping),
-          // The same field the reverse direction sends on, so what the product
-          // shows and where a frame goes cannot disagree.
-          connected: pairing.connectionId !== null,
-          paused: pairing.paused,
-          unsynchronizedNodes: behind.length,
-          // Claimed only when there is nothing outstanding. A time attached to a
-          // pairing that is still behind would read as "up to date as of then",
-          // which is the one thing it is not.
-          synchronizedAt:
-            behind.length > 0 || held.length === 0
-              ? null
-              : held.reduce((latest, state) => Math.max(latest, state.syncedAt), 0),
-          rejected: pairing.rejected,
-          cutProperties: pairing.cutProperties,
-          pendingClientOperations: pairing.pendingClientOperations,
-        };
-      });
-    },
+    pairings: snapshot,
 
     pause(pairingId) {
       const pairing = pairings.get(pairingId);
       if (pairing === undefined || pairing.paused) return;
       pairing.paused = true;
       persist(pairing);
+      announcePairings();
     },
 
     async resume(pairingId) {
@@ -1305,6 +1329,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // pause is itself the fresh event.
       pairing.refusedByClient.clear();
       persist(pairing);
+      announcePairings();
       // ONE reconcile against the two pages as they are now. There is no queue
       // to drain, because a pause never built one — what happened on either side
       // is in that side's state, and the reconciler settles it in a single pass
@@ -1321,6 +1346,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       pairing.unobserve();
       pairings.delete(pairingId);
       options.records.forget(pairingId);
+      announcePairings();
     },
 
     dispose() {

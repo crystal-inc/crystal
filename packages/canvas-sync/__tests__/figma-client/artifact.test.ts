@@ -147,6 +147,23 @@ describe('canvas-sync Figma artifact', () => {
     expect(ui).not.toMatch(/connect\(storedToken[^)]*\);\s*(\/\/[^\n]*)?\n\s*}\s*\n\s*(?!connectButton\.onclick)/);
   });
 
+  it('shows an element cut mid-session, and not only a pause', () => {
+    const main = mainSource();
+    const applied = main.slice(main.indexOf("isHostMessage(message, 'page.applied')"), main.length);
+
+    // BOTH facts off the same reply. Reading only `paused` — which is what this
+    // did — threw `rejected` away, so a node the boundary cut ten minutes into
+    // a session was reported on this side nowhere at all.
+    expect(applied.slice(0, 800)).toContain('message.body.rejected');
+    expect(applied.slice(0, 800)).toContain('message.body.paused');
+
+    // And the line it composes names the element and the reason, which is what
+    // the fidelity rule asks for — a count would say nothing actionable.
+    const status = functionBody(main, 'sayStatus');
+    expect(status).toContain('entry.name');
+    expect(status).toContain('entry.detail');
+  });
+
   it('says when Crystal has stopped carrying, rather than looking healthy', () => {
     const main = mainSource();
 

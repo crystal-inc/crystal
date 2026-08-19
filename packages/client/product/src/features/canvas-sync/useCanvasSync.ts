@@ -103,6 +103,10 @@ export function useCanvasSync(): CanvasSyncState {
 
   const start = useCallback(async () => {
     if (localBridge === undefined || bridgeRef.current !== null) return;
+    // Named before the bridge exists so the push below can check that the
+    // bridge it is speaking for is still the one this hook holds. A late frame
+    // from a bridge we have since stopped must not repopulate the panel.
+    let self: CanvasSyncBridge | null = null;
     const bridge = createCanvasSyncBridge({
       bridge: localBridge,
       document: createWorkspaceDocumentPort({
@@ -114,7 +118,14 @@ export function useCanvasSync(): CanvasSyncState {
       // protocol never has to know what a Y.Doc is.
       records: canvasSyncRecordsFor(doc),
       host: HOST_IDENTITY,
+      // What a designer most needs to hear — an element cut mid-session — is
+      // exactly what nothing prompts them to press Refresh for. So the session
+      // pushes and this only has to hold what it is told.
+      onPairingsChanged: (next) => {
+        if (self !== null && bridgeRef.current === self) setPairings(next);
+      },
     });
+    self = bridge;
     bridgeRef.current = bridge;
     try {
       const started = await bridge.start();
@@ -126,6 +137,13 @@ export function useCanvasSync(): CanvasSyncState {
       setPairings(bridge.pairings());
     } catch (cause) {
       bridgeRef.current = null;
+      // The session is ALIVE by now even though `start` failed: building the
+      // bridge restored every stored pairing and subscribed each one to its
+      // page, so every later edit would reach `persist` → `records.write` →
+      // `transact` through a writer nobody holds a reference to — and each
+      // retry (the port is taken, say) would add another. Dropping the
+      // reference is not enough; it has to be stopped.
+      await bridge.stop().catch(() => undefined);
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   }, [doc, localBridge]);
