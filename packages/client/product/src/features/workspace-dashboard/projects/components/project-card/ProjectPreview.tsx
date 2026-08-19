@@ -68,7 +68,10 @@ export function ProjectPreview({
 
   return (
     <div className={TILE_CLASS}>
-      <div className='absolute inset-0 grid grid-cols-2 grid-rows-2 gap-1 p-2'>
+      {/* One spacing for the whole tile — the same 6px a bar row leaves above
+          its buttons, so the gutter between slots and the inset around them
+          match the rhythm the rest of the view is already on. */}
+      <div className='absolute inset-0 grid grid-cols-2 grid-rows-2 gap-1.5 p-1.5'>
         {slots.map((slot, index) => {
           if (slot.kind === 'workspace') {
             const { workspace } = slot;
@@ -79,10 +82,11 @@ export function ProjectPreview({
                 onClick={(event) => actions.onOpenWorkspace(workspace.id, event)}
                 aria-label={`Open ${workspace.name}`}
                 // The add slot's edge without its dashes — dashed is what marks
-                // the one slot that holds nothing yet. A ring rather than a
-                // border, so the hairline does not eat a pixel of the preview
-                // underneath it.
-                className={`${SLOT_CLASS} overflow-hidden ring-1 ring-foreground/15`}
+                // the one slot that holds nothing yet. A border, not a ring, so
+                // the two are the same box down to the pixel: a ring paints
+                // outside the box and would make a filled slot read wider than
+                // the empty one beside it.
+                className={`${SLOT_CLASS} overflow-hidden border border-foreground/15`}
               >
                 <WorkspacePreviewImage
                   workspaceId={workspace.id}
