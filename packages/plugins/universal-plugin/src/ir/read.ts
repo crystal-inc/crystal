@@ -57,41 +57,94 @@ export interface ComponentPropertyValue {
 }
 
 /**
- * A node the host holds but the neutral model has no kind for.
+ * Why a node the host holds is not in the readable set.
+ *
+ * Two distinct facts, kept apart because a reading tool says different things
+ * about them: the neutral model has no KIND for this node, or it has the kind
+ * but one of the node's own values could not be read back faithfully.
+ */
+export type DropReason = 'UnsupportedNodeKind' | 'UnreadableProperty';
+
+/**
+ * A node the host holds but the neutral model cannot carry.
  *
  * A page read must not throw on the first unmappable node — a real document is
  * full of them — but it must not lose them silently either, or a reading tool
  * would quietly report a smaller document than the one in front of the user. So
  * the node is named by its HOST type and carried beside the readable ones, and
  * whoever consumes the snapshot decides what to say about it.
+ *
+ * A node whose kind maps but whose PAINT (or stroke, or effect) has no neutral
+ * reading is dropped whole rather than carried without it. Carrying it stripped
+ * would tell the caller "this node has no fill", which is a different and false
+ * statement — and exactly the silent loss this shape exists to prevent.
  */
 export interface DroppedNode {
   readonly id: NodeId;
   /** The host's own type word, verbatim (`'BOOLEAN_OPERATION'`, `'SLICE'`, …). */
   readonly hostKind: string;
   readonly name: string;
+  readonly reason: DropReason;
+  /** What refused, in the host's own words. */
+  readonly detail: string;
 }
 
 /**
- * The neutral PAGE read: one page's direct children, by identity and placement.
+ * One node in a page read: where it sits, and everything about it the neutral
+ * model can carry.
  *
- * Deliberately SCALAR ({@link NodeSnapshot}, not {@link RichNodeSnapshot}) and
- * deliberately FLAT. This is the minimum a reading tool needs to say "that node
- * is there, at that place"; paint, depth and hierarchy are the rich read's job
- * and are reached per node through the R1 port when a caller wants them.
+ * Wider than {@link NodeSnapshot} and narrower than {@link RichNodeSnapshot}. It
+ * adds the two facts a page read is FOR — the parent and the position among
+ * siblings — and it makes the style fields OPTIONAL, because a group has no
+ * fills and a rectangle has no characters. Absent means "this node does not have
+ * that property"; it never means "empty".
  *
  * It claims no capability the registry does not already carry: every field comes
- * off the same host reads `hydrate` performs, taken over a page's children
- * instead of an id list.
+ * off reads the host already performs for `hydrate` and for the neutral
+ * paint / stroke / effect converters.
  */
-export interface PageSnapshot {
+export interface PageNodeSnapshot extends NodeSnapshot {
+  /** Parent node id, or `null` for a direct child of the page. */
+  readonly parentId: NodeId | null;
+  /** Position among ALL its siblings, back-to-front (bottommost first). */
+  readonly index: number;
+  /** Child node ids, back-to-front. Empty for a leaf. */
+  readonly childrenIds: readonly NodeId[];
+  readonly fills?: readonly Paint[];
+  readonly strokes?: readonly Stroke[];
+  readonly cornerRadius?: CornerRadius;
+  readonly effects?: readonly Effect[];
+  readonly blendMode?: BlendMode;
+  /** Present ONLY on text nodes — the flattened plain-text content. */
+  readonly characters?: string;
+}
+
+/**
+ * What a page read returns: what it could carry, and what it could not.
+ *
+ * The two lists together are the whole answer. A caller that reads only `nodes`
+ * sees a smaller document than the user does; a caller that reads both can say
+ * exactly which elements are missing and why.
+ */
+export interface PageNodeRead {
+  /** Parents before children. */
+  readonly nodes: readonly PageNodeSnapshot[];
+  /** Nodes the neutral model cannot carry — never silently absent. */
+  readonly dropped: readonly DroppedNode[];
+}
+
+/**
+ * The neutral PAGE read: one page's whole tree, parents before children.
+ *
+ * Deliberately the whole tree rather than the direct children: a reading tool
+ * that has to walk depth itself would need a second read per node, and a page
+ * read that is one call is what lets a client materialize once per connection
+ * and patch from change events after that.
+ */
+export interface PageSnapshot extends PageNodeRead {
   /** The host's page identity. */
   readonly pageId: string;
   readonly name: string;
-  /** Direct children, back-to-front (bottommost first). */
-  readonly nodes: readonly NodeSnapshot[];
-  /** Children with no neutral kind — never silently absent. */
-  readonly dropped: readonly DroppedNode[];
 }
 
 /**

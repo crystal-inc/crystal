@@ -16,7 +16,7 @@ import { adjustmentsAreNeutral } from '../../image';
 
 export { figmaConstraintToNeutral, neutralConstraintToFigma } from './constraints';
 export { neutralLayoutGridsToFigma, figmaLayoutGridsToNeutral } from './layoutGrid';
-export { neutralBlendModeToFigma } from './blendMode';
+export { figmaBlendModeToNeutral, neutralBlendModeToFigma } from './blendMode';
 export { convertStrokeToFigma, convertStrokeToNeutral, type FigmaStroke, type FigmaStrokeAlign } from './stroke';
 export { convertEffectToFigma, convertEffectToNeutral } from './effect';
 

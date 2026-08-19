@@ -1,6 +1,6 @@
 import type { Capabilities } from '../capabilities';
 import { type NodeId, type NodeSnapshot, type Operation } from '../ir/operation';
-import type { PageSnapshot, RichNodeSnapshot } from '../ir/read';
+import type { PageNodeRead, PageSnapshot, RichNodeSnapshot } from '../ir/read';
 import type { DegradeWarning } from '../degrade';
 
 /**
@@ -31,6 +31,8 @@ export interface HostBackend {
   findAll?(filter?: (n: RichNodeSnapshot) => boolean): Promise<RichNodeSnapshot[]>;
   getSelectionRich?(): Promise<RichNodeSnapshot[]>;
   getPageRoot?(): Promise<RichNodeSnapshot | null>;
-  /** The current page, read flat by identity and placement. */
-  getPageSnapshot?(): Promise<PageSnapshot>;
+  /** One page's whole tree, by identity, placement and carried values. */
+  getPageSnapshot?(pageId?: string): Promise<PageSnapshot>;
+  /** The same read, narrowed to an id list. */
+  getPageNodes?(ids: readonly NodeId[]): Promise<PageNodeRead>;
 }
