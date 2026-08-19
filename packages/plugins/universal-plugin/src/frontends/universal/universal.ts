@@ -2,12 +2,13 @@ import type { HostId } from '../../host';
 import type { HostBackend } from '../../backends/HostBackend';
 import type { DegradeSink } from '../../degrade';
 import type { PageSnapshot } from '../../ir/read';
+import type { NodeId, NodeSnapshot } from '../../ir/operation';
 import { Unavailable } from '../../errors';
 import { runEdit, type EditOpts, type EditReturn, type Tx } from './edit';
 import { createShortcuts, type Shortcuts } from './shortcuts';
 
 /**
- * The write surface, plus the one read that describes a whole page. `edit()` is
+ * The write surface, plus the reads that describe a document. `edit()` is
  * the general entry point for multi-step actions; the `Shortcuts`
  * (`createRectangle`, …) are ergonomic one-shots, each a single labeled `edit()`
  * under the hood (so undo grouping + the sync-transactional contract carry over
@@ -29,6 +30,19 @@ export interface Universal extends Shortcuts {
    * host rather than an empty page that looks like an empty document.
    */
   readPage(): Promise<PageSnapshot>;
+  /**
+   * The SAME read, narrowed to an id list.
+   *
+   * For a tool that is told WHICH nodes changed and does not want to pay for a
+   * whole page to find out how. It claims no capability `readPage` does not
+   * already claim — it is the read `edit()` performs to hydrate its handles,
+   * offered without the write that usually follows.
+   *
+   * A node that is not there is simply ABSENT from the result rather than an
+   * error: an id list is a question, and "it is gone" is an answer to it. The
+   * result keeps the order it was asked in.
+   */
+  readNodes(ids: readonly NodeId[]): Promise<readonly NodeSnapshot[]>;
 }
 
 /** Optional inputs to {@link createUniversal}. */
@@ -52,10 +66,18 @@ export function createUniversal(backend: HostBackend, opts: CreateUniversalOptio
     }
     return read.call(backend);
   };
+  const readNodes: Universal['readNodes'] = async (ids) => {
+    const snapshots = await backend.hydrate(ids);
+    return ids.flatMap((id) => {
+      const snapshot = snapshots.get(id);
+      return snapshot === undefined ? [] : [snapshot];
+    });
+  };
   return {
     host: backend.capabilities.host,
     edit,
     readPage,
+    readNodes,
     ...shortcuts,
   };
 }

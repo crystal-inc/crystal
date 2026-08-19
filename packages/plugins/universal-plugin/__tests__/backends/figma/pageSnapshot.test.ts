@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createFigmaBackend } from '../../../src/backends/figma';
 import { createUniversal } from '../../../src/frontends/universal/universal';
 import { Unavailable } from '../../../src/errors';
+import { nodeId } from '../../../src/ir/operation';
 import { fakeBackend } from '../../_fakeBackend';
 import { createFakeFigma } from './_fakeFigma';
 
@@ -78,5 +79,45 @@ describe('universal.readPage', () => {
     const universal = createUniversal(backend);
 
     await expect(universal.readPage()).rejects.toBeInstanceOf(Unavailable);
+  });
+});
+
+describe('universal.readNodes', () => {
+  it('reads only the nodes it was asked for, in the order it asked', async () => {
+    const { figma, page, makeNode } = createFakeFigma();
+    const first = makeNode('RECTANGLE');
+    first.x = 10;
+    const second = makeNode('RECTANGLE');
+    second.x = 20;
+    page.appendChild(first);
+    page.appendChild(second);
+
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await expect(universal.readNodes([nodeId(second.id), nodeId(first.id)])).resolves.toMatchObject([
+      { id: second.id, x: 20 },
+      { id: first.id, x: 10 },
+    ]);
+  });
+
+  it('leaves a node that is no longer there out, rather than failing the read', async () => {
+    // A change event can name a node that has since been deleted, and "it is
+    // gone" is a perfectly good answer to an id list.
+    const { figma, page, makeNode } = createFakeFigma();
+    const rect = makeNode('RECTANGLE');
+    page.appendChild(rect);
+
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await expect(universal.readNodes([nodeId(rect.id), nodeId('never-existed')])).resolves.toMatchObject([
+      { id: rect.id },
+    ]);
+  });
+
+  it('reads nothing for an empty id list', async () => {
+    const { figma } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await expect(universal.readNodes([])).resolves.toEqual([]);
   });
 });
