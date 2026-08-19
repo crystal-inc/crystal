@@ -5,10 +5,11 @@
  * `_figmaChangeWords.ts` holds the derivation — every member of Figma's
  * `NodeChangeProperty` union, answered — and its own `satisfies` is what stops
  * compiling when the typings gain a word (run under `vitest` by
- * `carriedPropertyAliases.types.test.ts`). What is left is comparing that
- * answer against the shipped table in BOTH directions: a word that means
- * something and is missing fails here, and a word that means nothing and is
- * present fails here too.
+ * `carriedPropertyAliases.types.test.ts`, this file's types-only sibling).
+ *
+ * What is left is comparing that answer against the shipped table in BOTH
+ * directions: a word that means something and is missing fails here, and a word
+ * that means nothing and is present fails here too.
  *
  * The five gaps this was written after — `strokeCap` and the four per-side
  * stroke weights, one of them carrying figma's own typo — would each have
@@ -16,7 +17,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { CARRIED_PROPERTY_ALIASES, STRUCTURAL_ALIASES } from '../../src/observe';
+import { CARRIED_PROPERTY_ALIASES, STRUCTURAL_ALIASES } from '../../src/observe/carriedPropertyAliases';
 import { SYNC_PROPERTIES } from '../../src/properties';
 import { FIGMA_CHANGE_WORDS, NOT_FIGMA_STRUCTURAL, NOT_FIGMA_WORDS } from './_figmaChangeWords';
 

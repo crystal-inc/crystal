@@ -1,12 +1,11 @@
+export { CARRIED_PROPERTY_ALIASES, STRUCTURAL_ALIASES } from './carriedPropertyAliases';
 export {
   absorbChanges,
-  CARRIED_PROPERTY_ALIASES,
   materializePage,
   noteWrite,
   patchMirror,
   planPageRead,
   replaceMirror,
-  STRUCTURAL_ALIASES,
   type AppliedOperation,
   type MirrorUpdate,
   type NodeRead,

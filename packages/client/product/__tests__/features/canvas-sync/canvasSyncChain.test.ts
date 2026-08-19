@@ -39,6 +39,16 @@ function rect(id: string, name: string, x = 0, y = 0): BaseNode {
   };
 }
 
+/**
+ * A neutral paint set as a carried `fills` value.
+ *
+ * `SyncPropertyValue` is JSON by construction and the SDK models paints as
+ * interfaces, so the crossing needs one assertion — stated ONCE here rather
+ * than at each call site. Canvas sync deliberately does not model these shapes.
+ */
+const fillsOf = (...paints: readonly { type: string; color: string }[]): SyncPropertyBag['fills'] =>
+  paints as unknown as SyncPropertyBag['fills'];
+
 function observed(
   nodeKey: string,
   options: { kind?: string; parentKey?: string | null; index?: number; properties?: SyncPropertyBag } = {},
@@ -678,7 +688,7 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     // The other tool restyles the same node's fills. Nothing in the neutral
     // value it sends says anything about visibility.
     await client.change('fig-1', {
-      fills: [{ type: 'solid', color: '#0000FF' }] as unknown as SyncPropertyBag['fills'],
+      fills: fillsOf({ type: 'solid', color: '#0000FF' }),
     });
     await bridge.settle();
 
@@ -707,10 +717,7 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     // The other tool puts blue in front. Nothing it sent says anything about
     // visibility — the neutral paint has no room for it.
     await client.change('fig-1', {
-      fills: [
-        { type: 'solid', color: '#0000FF' },
-        { type: 'solid', color: '#FF0000' },
-      ] as unknown as SyncPropertyBag['fills'],
+      fills: fillsOf({ type: 'solid', color: '#0000FF' }, { type: 'solid', color: '#FF0000' }),
     });
     await bridge.settle();
 
@@ -733,10 +740,7 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     // A second fill arrives in front of it. A new fill is visible; the one that
     // was already hidden stays hidden.
     await client.change('fig-1', {
-      fills: [
-        { type: 'solid', color: '#00FF00' },
-        { type: 'solid', color: '#FF0000' },
-      ] as unknown as SyncPropertyBag['fills'],
+      fills: fillsOf({ type: 'solid', color: '#00FF00' }, { type: 'solid', color: '#FF0000' }),
     });
     await bridge.settle();
 
