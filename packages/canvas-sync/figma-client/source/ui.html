@@ -78,7 +78,7 @@
   // only thing a person carries between the two applications is the code. A
   // test asserts this literal against the constant, because this file is copied
   // verbatim into the artifact and cannot import it.
-  const BRIDGE_URL = (key) => 'ws://127.0.0.1:48151/?key=' + encodeURIComponent(key);
+  const BRIDGE_URL = (key) => 'ws://localhost:48151/?key=' + encodeURIComponent(key);
 
   const codeInput = document.getElementById('code');
   const connectButton = document.getElementById('connect');

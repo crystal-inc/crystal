@@ -2,7 +2,7 @@
  * What the canvas-sync client artifact declares, kept apart from the script that
  * builds it so a test can assert the declaration without running esbuild.
  *
- * The interesting line is the `ws://127.0.0.1` grant. It enters through Figma's
+ * The interesting line is the `ws://localhost` grant. It enters through Figma's
  * `allowedDomains`, which governs FIGMA's runtime, and deliberately NOT through
  * `manifest.network.allowedOrigins`, which is the gate Crystal's own plugin
  * sandbox enforces. Two gates, two runtimes: widening the second to satisfy the

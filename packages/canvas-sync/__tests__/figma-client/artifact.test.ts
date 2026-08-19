@@ -63,7 +63,7 @@ describe('canvas-sync Figma artifact', () => {
   });
 
   it('points at the same port the client and the bridge agree on', () => {
-    expect(CANVAS_SYNC_BRIDGE_ORIGIN).toBe(`ws://127.0.0.1:${LOCAL_BRIDGE_PORT}`);
+    expect(CANVAS_SYNC_BRIDGE_ORIGIN).toBe(`ws://localhost:${LOCAL_BRIDGE_PORT}`);
   });
 
   it('keeps the release artifact identical in what it may reach', () => {
@@ -97,7 +97,7 @@ describe('canvas-sync Figma artifact', () => {
     // `ui.html` is copied verbatim into the artifact, so it cannot import the
     // constant — this is the guard against the two drifting apart, which would
     // leave a plugin dialling an address its own manifest forbids.
-    expect(uiSource()).toContain(`ws://127.0.0.1:${LOCAL_BRIDGE_PORT}/`);
+    expect(uiSource()).toContain(`ws://localhost:${LOCAL_BRIDGE_PORT}/`);
   });
 
   it('tells the person that sync writes as well as reads, before they consent', () => {

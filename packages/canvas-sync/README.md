@@ -232,7 +232,7 @@ Load `generated/development/figma/manifest.json` from Figma Desktop. The plugin
 id is a placeholder until Figma assigns one — the projection reports the artifact
 as `unverified` rather than pretending otherwise.
 
-The artifact grants `ws://127.0.0.1:<port>` through **Figma's** `allowedDomains`,
+The artifact grants `ws://localhost:<port>` through **Figma's** `allowedDomains`,
 never through `manifest.network.allowedOrigins`. Two gates, two runtimes:
 widening the second to satisfy the first would loosen Crystal's own plugin
 sandbox for every plugin it runs.
