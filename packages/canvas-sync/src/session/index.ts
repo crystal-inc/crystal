@@ -7,8 +7,9 @@ export {
   type CanvasSyncSessionOptions,
 } from './canvasSyncSession';
 export type {
-  SyncDocumentMove,
+  SyncDocumentCreated,
   SyncDocumentNode,
+  SyncDocumentOperation,
   SyncDocumentPage,
   SyncDocumentPort,
 } from './documentPort';

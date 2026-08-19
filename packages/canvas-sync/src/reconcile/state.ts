@@ -3,24 +3,34 @@
  *
  * Nothing in this folder imports a document, a CRDT, a host API or a socket, and
  * nothing ever will — that is what makes every decision in canvas sync a table
- * test over literals. Later tickets widen these types; they do not add a second
- * seam beside them.
+ * test over literals. It reaches for `../properties` (what a property is measured
+ * in) and `../capability` (what the registry says can cross), both of which are
+ * plain data of the same kind.
  *
- * The one thing it does reach for is `../properties`, which is plain data of the
- * same kind: what a property is measured in, and how close two readings of it
- * have to be. It lives outside this folder because the CLIENT half needs the
- * identical answer, and two tables would be two answers.
+ * ## The key space
+ *
+ * Every node here is named by a **sync key**, which belongs to neither side. The
+ * session mints one per node and holds `syncKey ↔ client node id` beside
+ * `syncKey ↔ document node id`; the reconciler never sees either. That is what
+ * lets a node introduced on ONE side be talked about before the other side has
+ * an id for it — the case a shared client-id key space cannot express, and the
+ * reason creation could not round-trip before.
  */
+
+import type { SyncPropertyBag } from '../properties';
 
 /** One node, as one side sees it. */
 export interface SyncNodeState {
-  /** The client-owned identity both sides are keyed by. */
+  /** The pairing-owned identity both sides are keyed by. */
   readonly nodeKey: string;
-  /** The side's own kind word. The fidelity rule reads it; nothing else does. */
+  /** The neutral kind word. The capability boundary reads it; nothing else does. */
   readonly kind: string;
-  readonly name: string;
-  readonly x: number;
-  readonly y: number;
+  /** The sync key of this node's parent, or `null` for a direct child of the page. */
+  readonly parentKey: string | null;
+  /** Position among siblings, back-to-front. Compared as an ORDER, never as a number. */
+  readonly index: number;
+  /** Every carried property this side can report. Absent means "cannot report". */
+  readonly properties: SyncPropertyBag;
 }
 
 /** One page, as one side sees it, at one moment. */
@@ -45,18 +55,52 @@ export interface SyncBaseline {
 export const EMPTY_BASELINE: SyncBaseline = { nodes: [] };
 
 /**
- * The one operation this tracer carries. The union exists so the next property
- * is a member here rather than a redesign.
+ * One change to make to a page.
+ *
+ * A closed vocabulary, and the whole of what sync can do to a document. There is
+ * no operation that says "run this" and no operation that says "make it roughly
+ * like that": every member names a node and a change to it.
+ *
+ * `create` names its parent by sync key too, including the key of a node created
+ * earlier in the SAME batch, so a subtree arrives as one ordered list rather than
+ * as a negotiation.
  */
-export type SyncOperation = {
-  readonly kind: 'move';
-  readonly nodeKey: string;
-  readonly x: number;
-  readonly y: number;
-};
+export type SyncOperation =
+  | {
+      readonly kind: 'create';
+      readonly nodeKey: string;
+      readonly nodeKind: string;
+      readonly parentKey: string | null;
+      readonly index: number;
+      readonly properties: SyncPropertyBag;
+    }
+  | { readonly kind: 'delete'; readonly nodeKey: string }
+  | {
+      readonly kind: 'place';
+      readonly nodeKey: string;
+      readonly parentKey: string | null;
+      readonly index: number;
+    }
+  | { readonly kind: 'update'; readonly nodeKey: string; readonly properties: SyncPropertyBag };
 
-/** Why a node was cut. Mirrors the protocol's closed `RejectionReason`. */
-export type SyncRejectionReason = 'UnsupportedNodeKind' | 'UnmappedNode';
+export type SyncOperationKind = SyncOperation['kind'];
+
+/** The same closed set as data, so an operation list can be checked against it. */
+export const SYNC_OPERATION_KINDS = {
+  create: true,
+  delete: true,
+  place: true,
+  update: true,
+} as const satisfies Record<SyncOperationKind, true>;
+
+/**
+ * Why a node was cut.
+ *
+ * Both values are derived, never listed: the first is the capability registry
+ * refusing the node's kind, the second is that refusal reaching the node's
+ * children, which cannot exist on a side where their container does not.
+ */
+export type SyncRejectionReason = 'UnsupportedNodeKind' | 'UnsupportedAncestor';
 
 /** A cut node, named together with its reason so the product can say both. */
 export interface SyncRejection {
@@ -64,13 +108,23 @@ export interface SyncRejection {
   readonly name: string;
   readonly kind: string;
   readonly reason: SyncRejectionReason;
+  /** The registry capability that refused, in the registry's own words. */
+  readonly detail: string;
 }
 
 /**
- * The node kinds this tracer carries — one, deliberately.
+ * Which side's content wins when the two pages first meet.
  *
- * TODO: breadth of coverage is later tickets' work. When it arrives this set is
- * derived from the capability registry rather than listed here, so the two
- * cannot drift (see the fidelity rule in the parent spec).
+ * The FIRST pairing is the one moment with no shared history to reason from: both
+ * pages are full of nodes the other has never heard of, and every automatic way
+ * of guessing which is which — matching names, matching positions, matching tree
+ * paths — mis-pairs on a real page, where names repeat and two documents are not
+ * the same shape. Mis-pairing is worse than not pairing: it silently moves the
+ * wrong thing.
+ *
+ * So the first pairing does not guess. One side is named as authoritative and the
+ * other is rebuilt from it, which makes every correspondence one this pairing
+ * CREATED rather than one it inferred. Afterwards there is a shared history, and
+ * ordinary reconciliation takes over.
  */
-export const SUPPORTED_NODE_KINDS: ReadonlySet<string> = new Set(['rectangle']);
+export type SyncAdoption = 'client' | 'document';

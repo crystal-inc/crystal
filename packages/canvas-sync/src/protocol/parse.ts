@@ -13,21 +13,28 @@
  * told what it got wrong.
  */
 
+import { SYNC_PROPERTY_TYPES, type SyncProperty, type SyncPropertyBag, type SyncPropertyValue } from '../properties';
 import {
   HOST_MESSAGE_KINDS,
   LOCAL_API_CHANNEL,
   LOCAL_API_PROTOCOL_VERSION,
+  MAX_CONTENT_LENGTH,
   MAX_FRAME_LENGTH,
   MAX_OBSERVED_NODES,
   MAX_PAGE_OPERATIONS,
+  MAX_PROPERTY_DEPTH,
+  MAX_PROPERTY_MEMBERS,
   MAX_TEXT_LENGTH,
+  PAGE_ADOPTIONS,
   PAGE_OPERATION_KINDS,
   REJECTION_REASONS,
   type ClientMessage,
+  type CreatedNode,
   type HostMessage,
   type HostMessageKind,
   type LocalApiErrorCode,
   type ObservedNode,
+  type PageAdoption,
   type PageOperation,
   type PageStateBody,
   type RejectedNode,
@@ -55,20 +62,108 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 && value.length <= MAX_TEXT_LENGTH ? value : null;
 }
 
+/** A name may be empty; an identifier may not. Both are bounded. */
+function label(value: unknown): string | null {
+  return typeof value === 'string' && value.length <= MAX_TEXT_LENGTH ? value : null;
+}
+
 /** Only finite numbers cross the boundary — `NaN` and `Infinity` are refusals. */
 function finite(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** A whole, non-negative position. A fractional or negative index is a refusal. */
+function ordinal(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+/** A node key, or `null` for the page root. Absent is NOT the same as `null`. */
+function optionalKey(value: unknown): { readonly key: string | null } | null {
+  if (value === null) return { key: null };
+  const key = text(value);
+  return key === null ? null : { key };
+}
+
+/**
+ * One carried property's value: JSON, bounded in depth and in total members.
+ *
+ * A paint set is a small tree of numbers and words, and a client that sends a
+ * megabyte of nesting under `fills` is not a client having a bad day — so the
+ * bound is a refusal, never a truncation. Strings are bounded at CONTENT length
+ * because `characters` legitimately holds a paragraph.
+ */
+function propertyValue(
+  value: unknown,
+  budget: { members: number },
+  depth = 0,
+): { readonly value: SyncPropertyValue } | null {
+  // Wrapped rather than returned bare: a JSON `null` inside a paint is a real
+  // value, and a bare `null` is this function's refusal, so the two have to stay
+  // distinguishable on the way back up.
+  if (depth > MAX_PROPERTY_DEPTH) return null;
+  if (--budget.members < 0) return null;
+
+  if (value === null) return { value: null };
+  if (typeof value === 'boolean') return { value };
+  if (typeof value === 'number') return Number.isFinite(value) ? { value } : null;
+  if (typeof value === 'string') return value.length <= MAX_CONTENT_LENGTH ? { value } : null;
+
+  if (Array.isArray(value)) {
+    const members: SyncPropertyValue[] = [];
+    for (const entry of value) {
+      const member = propertyValue(entry, budget, depth + 1);
+      if (member === null) return null;
+      members.push(member.value);
+    }
+    return { value: members };
+  }
+
+  if (isRecord(value)) {
+    const members: Record<string, SyncPropertyValue> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (key.length > MAX_TEXT_LENGTH) return null;
+      const member = propertyValue(entry, budget, depth + 1);
+      if (member === null) return null;
+      members[key] = member.value;
+    }
+    return { value: members };
+  }
+
+  return null;
+}
+
+const SYNC_PROPERTY_NAMES = new Set<string>(Object.keys(SYNC_PROPERTY_TYPES));
+
+/**
+ * A bag of carried properties.
+ *
+ * A key outside the table is a refusal rather than something to ignore: this API
+ * has a closed vocabulary, and quietly dropping an unknown property would let a
+ * client believe it had sent something it had not.
+ */
+function parsePropertyBag(value: unknown): SyncPropertyBag | null {
+  if (!isRecord(value)) return null;
+  const budget = { members: MAX_PROPERTY_MEMBERS };
+  const bag: { [K in SyncProperty]?: SyncPropertyValue } = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (!SYNC_PROPERTY_NAMES.has(key)) return null;
+    if (entry === undefined) continue;
+    const parsed = propertyValue(entry, budget);
+    if (parsed === null) return null;
+    bag[key as SyncProperty] = parsed.value;
+  }
+  return bag;
 }
 
 function parseObservedNode(value: unknown): ObservedNode | null {
   if (!isRecord(value)) return null;
   const nodeKey = text(value.nodeKey);
   const kind = text(value.kind);
-  const name = typeof value.name === 'string' && value.name.length <= MAX_TEXT_LENGTH ? value.name : null;
-  const x = finite(value.x);
-  const y = finite(value.y);
-  if (nodeKey === null || kind === null || name === null || x === null || y === null) return null;
-  return { nodeKey, kind, name, x, y };
+  const parentKey = optionalKey(value.parentKey);
+  const index = ordinal(value.index);
+  const properties = parsePropertyBag(value.properties);
+  if (nodeKey === null || kind === null || parentKey === null || index === null || properties === null) return null;
+  return { nodeKey, kind, parentKey: parentKey.key, index, properties };
 }
 
 function parseObservedNodes(value: unknown): readonly ObservedNode[] | null {
@@ -85,11 +180,12 @@ function parseObservedNodes(value: unknown): readonly ObservedNode[] | null {
 function parseRejectedNode(value: unknown): RejectedNode | null {
   if (!isRecord(value)) return null;
   const nodeKey = text(value.nodeKey);
-  const name = typeof value.name === 'string' && value.name.length <= MAX_TEXT_LENGTH ? value.name : null;
-  const kind = typeof value.kind === 'string' && value.kind.length <= MAX_TEXT_LENGTH ? value.kind : null;
+  const name = label(value.name);
+  const kind = label(value.kind);
+  const detail = label(value.detail);
   const reason = typeof value.reason === 'string' && value.reason in REJECTION_REASONS ? value.reason : null;
-  if (nodeKey === null || name === null || kind === null || reason === null) return null;
-  return { nodeKey, name, kind, reason: reason as RejectedNode['reason'] };
+  if (nodeKey === null || name === null || kind === null || reason === null || detail === null) return null;
+  return { nodeKey, name, kind, reason: reason as RejectedNode['reason'], detail };
 }
 
 function parseRejectedNodes(value: unknown): readonly RejectedNode[] | null {
@@ -101,6 +197,19 @@ function parseRejectedNodes(value: unknown): readonly RejectedNode[] | null {
     rejected.push(node);
   }
   return rejected;
+}
+
+function parseCreatedNodes(value: unknown): readonly CreatedNode[] | null {
+  if (!Array.isArray(value) || value.length > MAX_PAGE_OPERATIONS) return null;
+  const created: CreatedNode[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) return null;
+    const ref = text(entry.ref);
+    const nodeKey = text(entry.nodeKey);
+    if (ref === null || nodeKey === null) return null;
+    created.push({ ref, nodeKey });
+  }
+  return created;
 }
 
 /** The part `page.state` and `page.written` share: which page, when, and what is on it. */
@@ -115,11 +224,35 @@ function parseObservedPage(body: Record<string, unknown>): PageStateBody | null 
 function parsePageOperation(value: unknown): PageOperation | null {
   if (!isRecord(value)) return null;
   if (typeof value.kind !== 'string' || !(value.kind in PAGE_OPERATION_KINDS)) return null;
-  const nodeKey = text(value.nodeKey);
-  const x = finite(value.x);
-  const y = finite(value.y);
-  if (nodeKey === null || x === null || y === null) return null;
-  return { kind: 'move', nodeKey, x, y };
+
+  switch (value.kind as PageOperation['kind']) {
+    case 'create': {
+      const ref = text(value.ref);
+      const nodeKind = text(value.nodeKind);
+      const parentKey = optionalKey(value.parentKey);
+      const index = ordinal(value.index);
+      const properties = parsePropertyBag(value.properties);
+      if (ref === null || nodeKind === null || parentKey === null || index === null || properties === null) return null;
+      return { kind: 'create', ref, nodeKind, parentKey: parentKey.key, index, properties };
+    }
+    case 'delete': {
+      const nodeKey = text(value.nodeKey);
+      return nodeKey === null ? null : { kind: 'delete', nodeKey };
+    }
+    case 'place': {
+      const nodeKey = text(value.nodeKey);
+      const parentKey = optionalKey(value.parentKey);
+      const index = ordinal(value.index);
+      if (nodeKey === null || parentKey === null || index === null) return null;
+      return { kind: 'place', nodeKey, parentKey: parentKey.key, index };
+    }
+    case 'update': {
+      const nodeKey = text(value.nodeKey);
+      const properties = parsePropertyBag(value.properties);
+      if (nodeKey === null || properties === null) return null;
+      return { kind: 'update', nodeKey, properties };
+    }
+  }
 }
 
 /**
@@ -189,21 +322,21 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
       if (!isRecord(client)) return refuse('MalformedFrame', 'session.hello has no client', id);
       const name = text(client.name);
       const version = text(client.version);
-      if (name === null || version === null) {
-        return refuse('MalformedFrame', 'session.hello needs a client name and version', id);
+      const capabilityHost = text(client.capabilityHost);
+      if (name === null || version === null || capabilityHost === null) {
+        return refuse('MalformedFrame', 'session.hello needs a client name, version and capability host', id);
       }
-      return { ok: true, message: { ...envelope, kind, body: { client: { name, version } } } };
+      return { ok: true, message: { ...envelope, kind, body: { client: { name, version, capabilityHost } } } };
     }
     case 'page.pair': {
       const pageKey = text(body.pageKey);
-      const pageName = typeof body.pageName === 'string' && body.pageName.length <= MAX_TEXT_LENGTH
-        ? body.pageName
-        : null;
+      const pageName = label(body.pageName);
+      const adopt = typeof body.adopt === 'string' && body.adopt in PAGE_ADOPTIONS ? (body.adopt as PageAdoption) : null;
       const nodes = parseObservedNodes(body.nodes);
-      if (pageKey === null || pageName === null || nodes === null) {
-        return refuse('MalformedFrame', 'page.pair needs a page key, a page name and a node list', id);
+      if (pageKey === null || pageName === null || adopt === null || nodes === null) {
+        return refuse('MalformedFrame', 'page.pair needs a page key, a page name, an adoption side and a node list', id);
       }
-      return { ok: true, message: { ...envelope, kind, body: { pageKey, pageName, nodes } } };
+      return { ok: true, message: { ...envelope, kind, body: { pageKey, pageName, adopt, nodes } } };
     }
     case 'page.state': {
       const state = parseObservedPage(body);
@@ -218,11 +351,12 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
       // bodies from drifting into two different ideas of a reported page.
       const state = parseObservedPage(body);
       const applied = finite(body.applied);
+      const created = parseCreatedNodes(body.created);
       const rejected = parseRejectedNodes(body.rejected);
-      if (state === null || applied === null || rejected === null) {
-        return refuse('MalformedFrame', 'page.written needs a page state, a count and a rejected list', id);
+      if (state === null || applied === null || created === null || rejected === null) {
+        return refuse('MalformedFrame', 'page.written needs a page state, a count, a created list and a rejected list', id);
       }
-      return { ok: true, message: { ...envelope, kind, body: { ...state, applied, rejected } } };
+      return { ok: true, message: { ...envelope, kind, body: { ...state, applied, created, rejected } } };
     }
     default:
       return refuse('UnknownMessageKind', `"${kind}" is not in this API's vocabulary`, id);

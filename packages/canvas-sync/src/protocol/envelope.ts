@@ -19,8 +19,17 @@
  * supported way to turn bytes on the wire into a {@link ClientMessage}.
  */
 
-/** Bumped when the envelope or the vocabulary changes incompatibly. */
-export const LOCAL_API_PROTOCOL_VERSION = 1;
+import type { SyncPropertyBag } from '../properties';
+
+/**
+ * Bumped when the envelope or the vocabulary changes incompatibly.
+ *
+ * `2` widened a node from a placement to a whole node — hierarchy, every carried
+ * property, and a create / delete / place / update vocabulary in place of a
+ * single move — and made a client declare the host profile its abilities are
+ * registered under.
+ */
+export const LOCAL_API_PROTOCOL_VERSION = 2;
 
 /**
  * The envelope discriminator. A frame that does not carry it is not addressed to
@@ -47,10 +56,16 @@ export interface LocalApiEnvelope<TKind extends string, TBody> {
 export const MAX_FRAME_LENGTH = 4 * 1024 * 1024;
 /** Longest accepted identifier or name field. */
 export const MAX_TEXT_LENGTH = 512;
+/** Longest accepted text CONTENT — a paragraph is not an identifier. */
+export const MAX_CONTENT_LENGTH = 64 * 1024;
 /** Most nodes one page-state frame may report. */
 export const MAX_OBSERVED_NODES = 10_000;
 /** Most operations one page-write frame may carry. */
 export const MAX_PAGE_OPERATIONS = 10_000;
+/** How deeply one property value may nest — a paint set is three or four. */
+export const MAX_PROPERTY_DEPTH = 8;
+/** Most members one property value may hold, counted over the whole structure. */
+export const MAX_PROPERTY_MEMBERS = 1_024;
 
 // ---------------------------------------------------------------------------
 // Nodes as a client observes them.
@@ -59,17 +74,25 @@ export const MAX_PAGE_OPERATIONS = 10_000;
 /**
  * One node on the client's page, as the client sees it right now.
  *
- * `kind` is the client's own vocabulary reported VERBATIM — the protocol does
- * not decide what is representable, the reconciler does. Keeping the raw word
- * here is what lets Crystal name the element and the reason when it drops one.
+ * `kind` is the client's own neutral vocabulary reported VERBATIM, and a kind
+ * with no neutral word travels under the HOST's word. The protocol does not
+ * decide what is representable — the capability registry does, through the
+ * reconciler — and keeping the raw word here is what lets Crystal name the
+ * element and the reason when it cuts one.
+ *
+ * `properties` is partial by design: a property absent from the bag is one this
+ * node does not have (a rectangle has no `characters`), not one whose value is
+ * empty. The two are different facts and the reconciler treats them differently.
  */
 export interface ObservedNode {
   /** Stable, client-owned node identity. Crystal keys its mapping by this. */
   readonly nodeKey: string;
   readonly kind: string;
-  readonly name: string;
-  readonly x: number;
-  readonly y: number;
+  /** The client node id of this node's parent, or `null` for a page child. */
+  readonly parentKey: string | null;
+  /** Position among ALL its siblings on the client, back-to-front. */
+  readonly index: number;
+  readonly properties: SyncPropertyBag;
 }
 
 // ---------------------------------------------------------------------------
@@ -83,33 +106,93 @@ export interface ObservedNode {
  * socket at all: a client is never handed an instruction to execute, only a
  * named change to a named node. Widening this union is how the API grows; there
  * is no escape hatch beside it.
+ *
+ * A `create` names itself by `ref` rather than by a node key, because the node
+ * does not exist yet and only the client can say what its id will be. Every
+ * later operation IN THE SAME FRAME may name that `ref` where it would name a
+ * node key, which is what lets a whole subtree arrive in one frame. The client
+ * reports each `ref`'s real id back in {@link PageWrittenBody.created}, and that
+ * is the moment the correspondence exists — inferred from nothing.
  */
-export type PageOperation = {
-  readonly kind: 'move';
-  readonly nodeKey: string;
-  readonly x: number;
-  readonly y: number;
-};
+export type PageOperation =
+  | {
+      readonly kind: 'create';
+      /** Host-chosen correlation id for the node about to exist. */
+      readonly ref: string;
+      readonly nodeKind: string;
+      /** An existing node key, a `ref` created earlier in this frame, or `null`. */
+      readonly parentKey: string | null;
+      readonly index: number;
+      readonly properties: SyncPropertyBag;
+    }
+  | { readonly kind: 'delete'; readonly nodeKey: string }
+  | {
+      readonly kind: 'place';
+      readonly nodeKey: string;
+      readonly parentKey: string | null;
+      readonly index: number;
+    }
+  | { readonly kind: 'update'; readonly nodeKey: string; readonly properties: SyncPropertyBag };
 
 export type PageOperationKind = PageOperation['kind'];
 
 export const PAGE_OPERATION_KINDS = {
-  move: true,
+  create: true,
+  delete: true,
+  place: true,
+  update: true,
 } as const satisfies Record<PageOperationKind, true>;
+
+/** One node a client brought into existence for a host `ref`. */
+export interface CreatedNode {
+  readonly ref: string;
+  readonly nodeKey: string;
+}
 
 // ---------------------------------------------------------------------------
 // Client → host.
 // ---------------------------------------------------------------------------
 
-/** Who is calling. Sent once, before anything else is accepted. */
+/** Who is calling, and what it can do. Sent once, before anything else is accepted. */
 export interface SessionHelloBody {
-  readonly client: { readonly name: string; readonly version: string };
+  readonly client: {
+    readonly name: string;
+    readonly version: string;
+    /**
+     * The host profile this client's abilities are registered under in the
+     * capability registry.
+     *
+     * A key naming a DESTINATION, in the same spirit as a sync-target key — not
+     * a description of the wire. The host needs it because the boundary is the
+     * registry's answer for BOTH ends of the pairing: a property Crystal can
+     * hold but this client cannot write does not round-trip, and carrying it one
+     * way would be the silent half-loss the fidelity rule refuses.
+     */
+    readonly capabilityHost: string;
+  };
 }
+
+/**
+ * Which side's content stands when the two pages first meet.
+ *
+ * There is no third option and no default. The first pairing is the one moment
+ * with no shared history, and every automatic way of guessing a correspondence —
+ * matching names, positions, tree paths — mis-pairs on a real page. So the
+ * person chooses, once, and the correspondence is CREATED rather than inferred.
+ */
+export type PageAdoption = 'client' | 'document';
+
+export const PAGE_ADOPTIONS = {
+  client: true,
+  document: true,
+} as const satisfies Record<PageAdoption, true>;
 
 /** Bind one client page to the document page Crystal currently has open. */
 export interface PagePairBody {
   readonly pageKey: string;
   readonly pageName: string;
+  /** Which side's content survives the first pass. */
+  readonly adopt: PageAdoption;
   /** What the client sees on that page right now — the pairing baseline. */
   readonly nodes: readonly ObservedNode[];
 }
@@ -139,6 +222,8 @@ export interface PageWrittenBody {
   readonly observedAt: number;
   /** How many of the operations the client could carry out. */
   readonly applied: number;
+  /** Every node the client brought into existence, against the host's `ref`. */
+  readonly created: readonly CreatedNode[];
   readonly rejected: readonly RejectedNode[];
   /** The client's whole page, after applying. */
   readonly nodes: readonly ObservedNode[];
@@ -177,9 +262,23 @@ export interface SessionWelcomeBody {
 export interface PagePairedBody {
   readonly pageKey: string;
   readonly documentPage: { readonly id: string; readonly name: string };
-  /** How many client nodes Crystal could match to an element of its own. */
+  /** How many client nodes Crystal carries. */
   readonly mapped: number;
   readonly rejected: readonly RejectedNode[];
+  /**
+   * Properties this pairing does not carry, named ONCE rather than per node.
+   *
+   * The boundary is fixed for the pairing's lifetime — it is the capability
+   * registry's answer for these two hosts — so repeating it on every node would
+   * be noise. Each entry is a sentence a designer reads.
+   */
+  readonly cutProperties: readonly CutProperty[];
+}
+
+/** One property this pairing cannot carry, and the registry's reason. */
+export interface CutProperty {
+  readonly property: string;
+  readonly detail: string;
 }
 
 /** One client node Crystal will not carry, named together with the reason. */
@@ -188,6 +287,8 @@ export interface RejectedNode {
   readonly name: string;
   readonly kind: string;
   readonly reason: RejectionReason;
+  /** The registry capability that refused, in its own words. */
+  readonly detail: string;
 }
 
 /**
@@ -195,17 +296,20 @@ export interface RejectedNode {
  * sentence a designer reads.
  */
 export type RejectionReason =
+  /** The capability registry has no available way to create this kind. */
   | 'UnsupportedNodeKind'
+  /** Its container could not cross, so there is nothing to put it in. */
+  | 'UnsupportedAncestor'
+  /** The operation named a node this side does not have. */
   | 'UnmappedNode'
-  | 'AmbiguousName'
   /** The side asked to make the change tried, and its document refused. */
   | 'WriteRefused';
 
 /** The same closed set as data, so an inbound reason can be checked against it. */
 export const REJECTION_REASONS = {
   UnsupportedNodeKind: true,
+  UnsupportedAncestor: true,
   UnmappedNode: true,
-  AmbiguousName: true,
   WriteRefused: true,
 } as const satisfies Record<RejectionReason, true>;
 
@@ -237,7 +341,8 @@ export type LocalApiErrorCode =
   | 'FrameTooLarge'
   | 'NotPaired'
   | 'PageMismatch'
-  | 'NoDocumentPage';
+  | 'NoDocumentPage'
+  | 'NoClientIdentity';
 
 export interface SessionErrorBody {
   readonly code: LocalApiErrorCode;

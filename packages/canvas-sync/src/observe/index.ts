@@ -6,6 +6,8 @@ export {
   patchMirror,
   planPageRead,
   replaceMirror,
+  STRUCTURAL_ALIASES,
+  type AppliedOperation,
   type MirrorUpdate,
   type ObservedChange,
   type PageMirror,
