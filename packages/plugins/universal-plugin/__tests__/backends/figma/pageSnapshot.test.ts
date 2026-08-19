@@ -325,3 +325,104 @@ describe('a dropped container names its subtree', () => {
     expect(snapshot.dropped[1]?.detail).toContain('Layers');
   });
 });
+
+describe('the component system, read', () => {
+  it('reads a component set, its variants and their coordinates', async () => {
+    const { figma, page, makeNode } = createFakeFigma();
+    const set = makeNode('COMPONENT_SET');
+    set.name = 'Button';
+    page.appendChild(set);
+    const large = makeNode('COMPONENT');
+    large.name = 'Size=Large';
+    large.variantProperties = { Size: 'Large' };
+    const small = makeNode('COMPONENT');
+    small.name = 'Size=Small';
+    small.variantProperties = { Size: 'Small' };
+    set.appendChild!(large);
+    set.appendChild!(small);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.dropped).toEqual([]);
+    expect(snapshot.nodes.map((node) => [node.kind, node.name])).toEqual([
+      ['componentSet', 'Button'],
+      ['component', 'Size=Large'],
+      ['component', 'Size=Small'],
+    ]);
+    // The variant values a designer chose, preserved as the axis NAMES they
+    // were typed under — not as a host key nobody else can resolve.
+    expect(snapshot.nodes[1]?.variantProperties).toEqual({ Size: 'Large' });
+    expect(snapshot.nodes[2]?.variantProperties).toEqual({ Size: 'Small' });
+    // A plain component carries no coordinates, which is a different fact from
+    // carrying empty ones.
+    expect(snapshot.nodes[0]?.variantProperties).toBeUndefined();
+  });
+
+  it('binds an instance to the component it is of, and reads its typed properties', async () => {
+    const { figma, page, makeNode } = createFakeFigma();
+    const component = makeNode('COMPONENT');
+    component.name = 'Button';
+    page.appendChild(component);
+    const instance = component.createInstance!();
+    page.appendChild(instance);
+    instance.componentProperties = { 'Label#7:2': { type: 'TEXT', value: 'Save' } };
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+    const read = snapshot.nodes.find((node) => node.id === instance.id);
+
+    expect(read?.kind).toBe('instance');
+    expect(read?.mainComponentId).toBe(component.id);
+    // The `#id` suffix is figma's own key and means nothing anywhere else, so
+    // what crosses is the name the designer typed.
+    expect(read?.componentProperties).toEqual({ Label: { type: 'text', value: 'Save' } });
+  });
+
+  it('never descends into an instance, however deep its sublayers go', async () => {
+    // The rule the whole feature rests on. An instance's sublayers are its main
+    // component's content rendered in place: reading them would report the same
+    // design once per instance, and figma does not even raise change events for
+    // one updated because its component changed.
+    const { figma, page, makeNode } = createFakeFigma();
+    const component = makeNode('COMPONENT');
+    component.name = 'Card';
+    page.appendChild(component);
+    const label = makeNode('TEXT');
+    label.name = 'Label';
+    component.appendChild!(label);
+
+    const instance = component.createInstance!();
+    page.appendChild(instance);
+    const sublayer = makeNode('TEXT');
+    sublayer.name = 'Label';
+    instance.children = [sublayer];
+    sublayer.parent = instance;
+    const deeper = makeNode('RECTANGLE');
+    sublayer.children = [deeper];
+    deeper.parent = sublayer;
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.nodes.map((node) => node.name)).toEqual(['Card', 'Label', `${component.name} instance`]);
+    // Not dropped either — a sublayer is not content this reader lost, it is
+    // content that belongs to the component and is already reported there.
+    expect(snapshot.dropped).toEqual([]);
+    // …and a caller walking `childrenIds` cannot reach one either.
+    expect(snapshot.nodes.find((node) => node.id === instance.id)?.childrenIds).toEqual([]);
+    expect(snapshot.nodes.find((node) => node.id === component.id)?.childrenIds).toEqual([label.id]);
+  });
+
+  it('reports what is INSIDE a component, so editing the component is what travels', async () => {
+    const { figma, page, makeNode } = createFakeFigma();
+    const component = makeNode('COMPONENT');
+    page.appendChild(component);
+    const inside = makeNode('RECTANGLE');
+    component.appendChild!(inside);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.nodes.map((node) => [node.kind, node.parentId])).toEqual([
+      ['component', null],
+      ['rect', component.id],
+    ]);
+  });
+});
