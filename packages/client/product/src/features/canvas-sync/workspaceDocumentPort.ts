@@ -124,8 +124,12 @@ const componentSetOf = (
  * same fact by, so the name is what crosses.
  */
 const variantPropertiesOf = (set: BaseNode | undefined, node: BaseNode): Record<string, string> | undefined => {
-  const coordinates = node.components.componentVariant?.coordinates;
-  if (coordinates === undefined) return undefined;
+  const variant = node.components.componentVariant;
+  // ABSENT means "not a variant". EMPTY means "a variant with no coordinates
+  // yet". A node that reported neither could never be told the first coordinate
+  // anyone set, because a property only one side reports is left alone.
+  if (variant === undefined) return undefined;
+  const coordinates = variant.coordinates;
   const axes = set?.components.componentSet?.variantAxes ?? [];
   const named: Record<string, string> = {};
   for (const axis of axes) {
@@ -144,8 +148,10 @@ const componentPropertiesOf = (
   set: BaseNode | undefined,
   node: BaseNode,
 ): Record<string, { type: ComponentPropertyType; value: string | boolean }> | undefined => {
-  const values = node.components.componentProperties?.values;
-  if (values === undefined) return undefined;
+  // Same distinction as a variant's coordinates: every instance reports the map,
+  // and an instance with nothing set reports an empty one.
+  if (!hasComponent(node, 'instance')) return undefined;
+  const values = node.components.componentProperties?.values ?? {};
   const definitions = set?.components.componentPropertyDefs?.definitions ?? [];
   const named: Record<string, { type: ComponentPropertyType; value: string | boolean }> = {};
   for (const definition of definitions) {

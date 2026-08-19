@@ -41,6 +41,8 @@ export interface ClientNode {
   parentKey: string | null;
   index: number;
   properties: SyncPropertyBag;
+  /** The component this node is an INSTANCE of. Absent on every other kind. */
+  componentKey?: string | null;
 }
 
 export interface FakeCanvasClient {
@@ -70,6 +72,14 @@ export interface FakeCanvasClient {
   readonly clock: { skew: number };
   /** Make this client's document refuse every write, the way a locked node does. */
   refuseWrites(): void;
+  /**
+   * Announce EVERY node as changed, without changing any of them.
+   *
+   * What a client that resolved each instance against its component would do
+   * after one component edit. Figma deliberately does not — and this exists so a
+   * test can prove that even if one did, none of it comes back as news.
+   */
+  announceAll(): Promise<void>;
 }
 
 /**
@@ -99,6 +109,19 @@ const DEFAULT_PROPERTIES: SyncPropertyBag = {
 /** Only geometry goes through the matrix; a colour is stored as written. */
 const NORMALIZED = new Set(['x', 'y', 'width', 'height', 'rotation']);
 
+/**
+ * What a node of this kind reports BEYOND the common scalars.
+ *
+ * An instance always reports its typed properties, even when it has none —
+ * because "an instance with nothing set" and "not an instance" are different
+ * facts, and a side that reported neither would leave the reconciler unable to
+ * carry the first property anyone ever set. A real client behaves the same way.
+ */
+const KIND_PROPERTIES: Record<string, SyncPropertyBag> = {
+  instance: { componentProperties: {} },
+  component: { variantProperties: {} },
+};
+
 export function fakeCanvasClient(options: {
   bridge: FakeLocalBridge;
   connectionId: string;
@@ -113,11 +136,17 @@ export function fakeCanvasClient(options: {
         kind: node.kind ?? 'rect',
         parentKey: node.parentKey ?? null,
         index: node.index ?? index,
+        ...(node.componentKey === undefined ? {} : { componentKey: node.componentKey }),
         // A real client reports every property its node HAS, so the fixture
         // does too — a property one side never mentions is one the reconciler
         // deliberately leaves alone, and a fixture that under-reports would
         // quietly narrow what the tests cover.
-        properties: { ...DEFAULT_PROPERTIES, name: key, ...node.properties },
+        properties: {
+          ...DEFAULT_PROPERTIES,
+          name: key,
+          ...(KIND_PROPERTIES[node.kind ?? 'rect'] ?? {}),
+          ...node.properties,
+        },
       },
     ]),
   );
@@ -133,7 +162,14 @@ export function fakeCanvasClient(options: {
 
   const observed = (nodeKey: string): ObservedNode => {
     const node = nodes.get(nodeKey)!;
-    return { nodeKey, kind: node.kind, parentKey: node.parentKey, index: node.index, properties: node.properties };
+    return {
+      nodeKey,
+      kind: node.kind,
+      parentKey: node.parentKey,
+      index: node.index,
+      properties: node.properties,
+      ...(node.componentKey === undefined ? {} : { componentKey: node.componentKey }),
+    };
   };
 
   const wholePage = (): ObservedNode[] => [...nodes.keys()].map(observed);
@@ -242,10 +278,23 @@ export function fakeCanvasClient(options: {
             // Half a place, so a later sibling still sorts behind it.
             index: indexAfter(parentKey, resolve(operation.after)) - 0.5,
             properties: {},
+            // An instance is born bound. Anything else has no binding at all,
+            // which is a different fact from being bound to nothing.
+            ...(operation.nodeKind === 'instance'
+              ? { componentKey: resolve(operation.componentKey) }
+              : {}),
           };
           nodes.set(nodeKey, node);
           writeProperties(node, operation.properties);
-          applied.push({ kind: 'create', nodeKey, nodeKind: node.kind, parentKey: node.parentKey, index: node.index, properties: node.properties });
+          applied.push({
+            kind: 'create',
+            nodeKey,
+            nodeKind: node.kind,
+            parentKey: node.parentKey,
+            index: node.index,
+            properties: node.properties,
+            ...(node.componentKey === undefined ? {} : { componentKey: node.componentKey }),
+          });
           announced.push({ kind: 'created', nodeKey });
           break;
         }
@@ -354,12 +403,24 @@ export function fakeCanvasClient(options: {
         observedNow(),
       );
     },
+    async announceAll() {
+      await reportIfChanged(
+        [...nodes.keys()].map((nodeKey) => ({ kind: 'properties' as const, nodeKey, properties: ['x', 'y', 'name'] })),
+        observedNow(),
+      );
+    },
     async create(nodeKey, node) {
       nodes.set(nodeKey, {
         kind: node.kind ?? 'rect',
         parentKey: node.parentKey ?? null,
         index: node.index ?? nodes.size,
-        properties: { ...DEFAULT_PROPERTIES, name: nodeKey, ...node.properties },
+        properties: {
+          ...DEFAULT_PROPERTIES,
+          name: nodeKey,
+          ...(KIND_PROPERTIES[node.kind ?? 'rect'] ?? {}),
+          ...node.properties,
+        },
+        ...(node.componentKey === undefined ? {} : { componentKey: node.componentKey }),
       });
       await reportIfChanged([{ kind: 'created', nodeKey }], observedNow());
     },
