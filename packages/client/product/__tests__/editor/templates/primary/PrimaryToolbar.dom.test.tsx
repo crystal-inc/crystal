@@ -246,8 +246,7 @@ describe('PrimaryToolbar', () => {
     expect(surface!.dataset.tone).toBe('light');
     expect(surface!.style.borderRadius).toBe('10px');
     expect(surface!.classList.contains('h-12')).toBe(true);
-    expect(surface!.classList.contains('px-1.5')).toBe(true);
-    expect(surface!.classList.contains('py-1')).toBe(true);
+    expect(surface!.classList.contains('p-1')).toBe(true);
     expect(surface!.classList.contains('gap-1')).toBe(true);
   });
 
@@ -419,8 +418,7 @@ describe('PrimaryToolbar', () => {
       toolbarSurface?.style.borderRadius,
     );
     expect(surface?.classList.contains('min-w-40')).toBe(true);
-    expect(surface?.classList.contains('px-1.5')).toBe(true);
-    expect(surface?.classList.contains('py-1')).toBe(true);
+    expect(surface?.classList.contains('p-1')).toBe(true);
     expect(menu.dataset.toolbarMenuAlign).toBe('surface-start');
     expect(menu.dataset.toolbarMenuGap).toBe('8');
     expect(moveOption?.getAttribute('role')).toBe('menuitemradio');
