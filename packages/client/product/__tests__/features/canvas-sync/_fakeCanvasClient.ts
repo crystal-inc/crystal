@@ -26,6 +26,7 @@ import {
 } from '@repo/canvas-sync/protocol';
 import {
   absorbChanges,
+  CARRIED_PROPERTY_ALIASES,
   materializePage,
   noteWrite,
   type AppliedOperation,
@@ -404,8 +405,16 @@ export function fakeCanvasClient(options: {
       );
     },
     async announceAll() {
+      // EVERY carried word, not a convenient few: a naive client resolving each
+      // instance against its component would announce exactly this, and a test
+      // that named only geometry would let the filter answer an easier question
+      // than the one the criterion asks.
       await reportIfChanged(
-        [...nodes.keys()].map((nodeKey) => ({ kind: 'properties' as const, nodeKey, properties: ['x', 'y', 'name'] })),
+        [...nodes.keys()].map((nodeKey) => ({
+          kind: 'properties' as const,
+          nodeKey,
+          properties: Object.keys(CARRIED_PROPERTY_ALIASES),
+        })),
         observedNow(),
       );
     },

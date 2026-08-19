@@ -583,6 +583,29 @@ export async function run(universal: Universal): Promise<void> {
       indexes.set(target, at + 1);
     }
 
+    /**
+     * Instances this batch's deletions would otherwise orphan, detached first.
+     *
+     * Removing a component in figma leaves every instance of it behind, pointing
+     * at a main component that is gone — which is the orphan the other side is
+     * careful not to make either. Detaching turns each one into the frame it was
+     * already showing: the design a designer can see stays on the canvas, and
+     * nothing is left claiming to be an instance of nothing.
+     */
+    const orphaned: InstanceNode[] = [];
+    for (const operation of applicable) {
+      if (operation.kind !== 'delete') continue;
+      const going = await figma.getNodeByIdAsync(operation.nodeKey);
+      if (going === null || (going.type !== 'COMPONENT' && going.type !== 'COMPONENT_SET')) continue;
+      const components = going.type === 'COMPONENT_SET' ? going.children : [going];
+      const ids = new Set(components.map((component) => component.id));
+      for (const node of mirror.nodes) {
+        if (node.componentKey === undefined || node.componentKey === null || !ids.has(node.componentKey)) continue;
+        const instance = await figma.getNodeByIdAsync(node.nodeKey);
+        if (instance !== null && instance.type === 'INSTANCE') orphaned.push(instance);
+      }
+    }
+
     /** Every instance's name → key map, resolved before the synchronous edit. */
     const componentPropertyKeys = new Map<string, ReadonlyMap<string, string>>();
     for (const operation of applicable) {
@@ -630,6 +653,10 @@ export async function run(universal: Universal): Promise<void> {
             const handles = new Map<string, Staged>();
             const handleOf = (key: string): Staged => handles.get(key) ?? tx.node(nodeId(key));
             const parentOf = (key: string | null): Staged | null => (key === null ? null : handleOf(key));
+
+            // Inside the SAME labeled edit as the deletion that makes it
+            // necessary, so one frame from Crystal is still one undo entry here.
+            for (const instance of orphaned) instance.detachInstance();
 
             /** A set is placed by `combineAsVariants`, so it is not placed twice. */
             const combined = new Set<string>();
