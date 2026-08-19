@@ -47,6 +47,7 @@ import { E2E_SCENARIOS, type E2EScenarioEntry } from './scenarioCatalog';
 import {
   rebuildE2EScenario,
   sceneFingerprint,
+  tokenDomainFingerprint,
   type RebuiltE2EScenario,
 } from './scenarioWorkspace';
 import { clearE2EExternalClipboardPayload } from './externalClipboardTransport';
@@ -254,6 +255,12 @@ function validateBaseline(
         `E2E scenario "${entry.id}" differs from its rebuilt page ${JSON.stringify(definition.key)} (${fingerprintDetail})`,
       );
     }
+  }
+  const tokenFingerprint = tokenDomainFingerprint(doc.tokenStore);
+  if (tokenFingerprint !== rebuilt.tokenFingerprint) {
+    throw new Error(
+      `E2E reset left a Token domain the scenario did not build: ${tokenFingerprint} instead of ${rebuilt.tokenFingerprint}`,
+    );
   }
   if (useActivePageStore.getState().activePageId !== rebuilt.activePageId) {
     throw new Error('E2E reset left a non-canonical active page');

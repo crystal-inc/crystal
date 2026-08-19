@@ -149,13 +149,57 @@ interface SessionLifecycleAdapter {
   restartToPicker(): Promise<void>;
 }
 
+/**
+ * Is this the driver telling us the browser is GONE, rather than the page being
+ * in a state we dislike?
+ *
+ * The two are different kinds of bad news and only one of them is recoverable
+ * by navigating. A crashed tab takes its WebDriver session with it, and every
+ * subsequent command — including the navigation the recovery path is built on —
+ * answers `invalid session id` instead of doing anything.
+ */
+function isDeadSessionError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes('invalid session id') ||
+    message.includes('session not found') ||
+    message.includes('session deleted')
+  );
+}
+
+/**
+ * Navigate to the app entry point, and if the session itself has died, START A
+ * NEW ONE and navigate that.
+ *
+ * Every resettable spec in a run shares one browser, so a tab that crashes part
+ * way through takes every REMAINING spec file with it — they report a failed
+ * `before all` hook and never execute a single case. That is an infrastructure
+ * death reported as a wall of product failures, which is the most expensive
+ * shape a failure can have: it hides whatever real defect was next in line.
+ *
+ * `reloadSession` is the only way back, because it replaces the session rather
+ * than talking through it. The recovered browser is genuinely fresh — no
+ * storage, no document — which is exactly what the caller's cold path is about
+ * to rebuild anyway.
+ */
+async function navigateToEntryPointSurvivingSessionDeath(): Promise<void> {
+  try {
+    await browser.url('/');
+    return;
+  } catch (error: unknown) {
+    if (!isDeadSessionError(error)) throw error;
+  }
+  await browser.reloadSession();
+  await browser.url('/');
+}
+
 const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
   'web-navigation': {
     async prepareWorkspacePicker() {
       await browser.url('/');
     },
     async recoverApplicationSurface() {
-      await browser.url('/');
+      await navigateToEntryPointSurvivingSessionDeath();
     },
     async launch() {
       await browser.url('/');
