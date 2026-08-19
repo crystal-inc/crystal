@@ -291,8 +291,19 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                         style={{ paddingLeft: WORK_SURFACE_GUTTER }}
                       >
                         <TopBarWorkspace panelCloseVisible={workSpace.open} />
-                        <div className='pointer-events-none ml-3 flex h-full min-w-0 items-center'>
-                          <div className='pointer-events-auto max-w-[50vw]'>
+                        {/* The strip needs a DEFINITE height: its tablist is
+                          `h-[calc(100%+1px)]`, the 1px being how the active tab
+                          overlaps the work surface below it. Against an
+                          auto-height parent that percentage does not resolve,
+                          the list falls back to its content height, and the tab
+                          stops one pixel short of the bar — leaving a white
+                          hairline between the tab and the canvas. */}
+                        {/* The strip stands well clear of the workspace name:
+                          an ACTIVE first tab flares a 10px shoulder out to its
+                          left at the bar's bottom edge, so whatever gap is set
+                          here is 10px smaller than it looks in the markup. */}
+                        <div className='pointer-events-none ml-6 flex h-full min-w-0 items-center'>
+                          <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
                             <TopBarPages />
                           </div>
                         </div>
