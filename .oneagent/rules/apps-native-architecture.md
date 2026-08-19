@@ -27,7 +27,9 @@ The Tauri resolver uses `.tauri` before the shared implementation for both macOS
 feature.tauri.tsx → feature.tsx
 ```
 
-The JavaScript frontend has one Vite config and one application TypeScript config. macOS and iOS use the same Tauri frontend; the Tauri CLI and Rust target select the operating system. JavaScript does not carry an OS identity, platform environment variable, or runtime detector.
+The JavaScript frontend has one Vite config and one application TypeScript config. macOS and iOS use the same Tauri frontend; the Tauri CLI and Rust target select the operating system. JavaScript never DERIVES an OS identity — no platform environment variable, no build flag, and no `navigator` / user-agent detector. iPadOS reports itself as a Mac in desktop mode, so anything derived here would hand an iPad every decision meant for macOS.
+
+Because the two Apple platforms share this frontend, `.tauri` resolution cannot separate them, and a few capabilities genuinely differ between them — iOS reclaims a background socket, so the canvas-sync `localBridge` cannot live there. Those are decided by ASKING the shell: `readHostPlatform()` invokes the Rust `host_platform` command, whose compile-time `cfg` is the only authority. The answer is used at the composition root, where the host is built, so a capability iOS cannot support is simply absent from its `ClientHost` rather than checked again at each use site.
 
 For the same product capability, keep the product shared and inject the platform adapter through `ClientHost`. If host behavior or presentation differs, use `.web` and `.tauri`. OS-specific native integration belongs under `src-tauri/`.
 

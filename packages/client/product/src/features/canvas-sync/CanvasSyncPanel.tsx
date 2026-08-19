@@ -13,16 +13,12 @@
  * of a pairing that is connected, paused, and twelve edits behind.
  */
 
+import type { CanvasSyncPairingStatus } from '@repo/canvas-sync/session';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useCanvasSync } from './useCanvasSync';
 
 /** What is happening to this pairing right now, in the order it matters. */
-function pairingStatus(pairing: {
-  connected: boolean;
-  paused: boolean;
-  unsynchronizedNodes: number;
-  synchronizedAt: number | null;
-}): string {
+function pairingStatus(pairing: CanvasSyncPairingStatus): string {
   if (pairing.paused) return 'paused — nothing is crossing in either direction';
   if (!pairing.connected) return 'disconnected — waiting for the other tool';
   if (pairing.unsynchronizedNodes > 0) {

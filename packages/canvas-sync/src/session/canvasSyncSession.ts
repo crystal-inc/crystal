@@ -95,6 +95,17 @@ import type { SyncDocumentNode, SyncDocumentOperation, SyncDocumentPort } from '
 /** The undo entry one incoming frame produces on the Crystal side. */
 export const SYNC_UNDO_LABEL = 'Sync from paired page';
 
+/**
+ * How coarsely the "when this page last moved" clock is written down.
+ *
+ * The value in memory is exact — it settles simultaneous edits, which happen in
+ * milliseconds. The value in the DOCUMENT is only ever read after a restart, and
+ * a second of drift cannot decide an argument that a restart already took longer
+ * than. Persisting it exactly would put the whole record into the document once
+ * per edit, for a number nothing reads until the application is reopened.
+ */
+const PERSISTED_CLOCK_RESOLUTION_MS = 1_000;
+
 export interface CanvasSyncHostIdentity {
   readonly name: string;
   readonly version: string;
@@ -258,8 +269,10 @@ interface Pairing {
   clientState: SyncPageState | null;
   /** Document node id → what each destination holds of it. */
   nodeSync: Map<string, NodeSyncState>;
-  /** The record as last written, so an unchanged pairing writes nothing. */
+  /** The record as last written, minus the clock, so an unchanged pairing writes nothing. */
   lastWritten: string | null;
+  /** The change time last written down — see `PERSISTED_CLOCK_RESOLUTION_MS`. */
+  lastWrittenChangedAt: number;
   /** When this page last moved. Not when it was last read — those differ. */
   documentChangedAt: number;
   pendingClientOperations: readonly SyncOperation[];
@@ -324,6 +337,25 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       if (pairing.sessionToken === sessionToken) return pairing;
     }
     return undefined;
+  };
+
+  /**
+   * Give one connection to one pairing, and take it off every other.
+   *
+   * A token can only be talking to one pairing at a time, and pairings outlive
+   * connections: pairing a client page against a SECOND Crystal page leaves the
+   * first pairing intact and disconnected. Without this the token would name two
+   * pairings at once, every later frame would land on whichever was created
+   * first, and both would go on pushing writes at one client page.
+   */
+  const bindToken = (pairing: Pairing, sessionToken: string): void => {
+    for (const other of pairings.values()) {
+      if (other === pairing || other.sessionToken !== sessionToken) continue;
+      other.sessionToken = null;
+      other.connectionId = null;
+    }
+    pairing.sessionToken = sessionToken;
+    pairing.connectionId = connectionFor(sessionToken);
   };
 
   const serialize = async <T>(sessionToken: string, task: () => Promise<T>): Promise<T> => {
@@ -595,9 +627,20 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   /**
    * Write this pairing's record into the document, if it says anything new.
    *
-   * Guarded by comparison rather than written every pass: a quiet page would
-   * otherwise put an identical record into the document once per document
-   * change, and the document keeps its history.
+   * A document keeps its history, so a record written per pass would grow the
+   * file for as long as anyone is editing. Two things are compared, and they are
+   * compared separately because they change for different reasons.
+   *
+   * EVERYTHING BUT THE CLOCK — the mapping, the pause, and what each destination
+   * holds — is written only when it differs. A pass that changes nothing (a
+   * client re-reporting the page it already reported, a pause set twice) writes
+   * nothing at all.
+   *
+   * THE CLOCK moves on every single edit, and would otherwise drag the whole
+   * record into the document with it once per action. It is kept exact in
+   * memory, where the tie-breaking happens, and persisted only coarsely: the
+   * stored value exists to be read after a RESTART, and a second of drift there
+   * cannot decide anything a restart did not already take longer than.
    */
   const persist = (pairing: Pairing): void => {
     const record: StoredPairing = {
@@ -612,9 +655,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       documentOfSync: Object.fromEntries(pairing.mapping.documentOfSync),
       nodes: Object.fromEntries(pairing.nodeSync),
     };
-    const serialized = JSON.stringify(record);
-    if (serialized === pairing.lastWritten) return;
+    const { documentChangedAt, ...rest } = record;
+    const serialized = JSON.stringify(rest);
+    const drift = Math.abs(documentChangedAt - pairing.lastWrittenChangedAt);
+    if (serialized === pairing.lastWritten && drift < PERSISTED_CLOCK_RESOLUTION_MS) return;
     pairing.lastWritten = serialized;
+    pairing.lastWrittenChangedAt = documentChangedAt;
     options.records.write(pairing.pairingId, record);
   };
 
@@ -843,12 +889,31 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     }),
   ];
 
+  /**
+   * Run one pairing pass, keeping back whatever it wants to write.
+   *
+   * The client only knows it is paired once `page.paired` arrives, so a write
+   * that overtook the answer would describe a pairing it has never heard of and
+   * be dropped — silently, and for good, because it has no reason to ask again.
+   */
+  const pairingPass = async (
+    pairing: Pairing,
+    clientState: SyncPageState,
+    adopt?: PageAdoption,
+  ): Promise<{ rejected: RejectedNode[]; afterwards: readonly HostMessage[] }> => {
+    heldWrites = { pairing, frames: [] };
+    try {
+      const { rejected } = await syncPairing(pairing, clientState, adopt);
+      return { rejected, afterwards: heldWrites?.frames ?? [] };
+    } finally {
+      heldWrites = null;
+    }
+  };
+
   const handlePair = async (
     sessionToken: string,
     message: Extract<ClientMessage, { kind: 'page.pair' }>,
   ): Promise<HostMessage[]> => {
-    /** Whatever the pairing pass wanted to write, to go out after the answer. */
-    let heldFrames: readonly HostMessage[] = [];
     const capabilityHost = clientCapabilityHost.get(sessionToken);
     if (capabilityHost === undefined) {
       return error(message.id, 'NoClientIdentity', 'Say hello before pairing — the boundary needs your host profile.');
@@ -883,16 +948,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // `resumeBaseline`. A pairing that has been running all along keeps the
       // baseline it earned.
       if (existing.clientState === null) existing.baseline = resumeBaseline(existing, clientState);
-      existing.sessionToken = sessionToken;
+      bindToken(existing, sessionToken);
       existing.clientState = clientState;
       existing.droppedByClient = message.body.dropped;
-      existing.connectionId = connectionFor(sessionToken);
       existing.refusedByClient.clear();
-      heldWrites = { pairing: existing, frames: [] };
-      const resumed = await syncPairing(existing, clientState).finally(() => {
-        heldFrames = heldWrites?.frames ?? [];
-        heldWrites = null;
-      });
+      const resumed = await pairingPass(existing, clientState);
 
       return [
         hostMessage('page.paired', message.id, {
@@ -902,7 +962,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
           rejected: resumed.rejected,
           cutProperties: existing.cutProperties,
         }),
-        ...heldFrames,
+        ...resumed.afterwards,
       ];
     }
 
@@ -920,6 +980,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       hosts: [options.capabilityHost, capabilityHost],
     });
     const mapping = emptyMapping();
+    const clientState = clientStateFor(mapping, message.body.nodes, now());
     const pairing: Pairing = {
       pairingId,
       target: capabilityHost,
@@ -934,9 +995,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // turns that into a full correspondence, by building one side from the
       // other rather than by matching them up.
       baseline: EMPTY_BASELINE,
-      clientState: clientStateFor(mapping, message.body.nodes, now()),
+      clientState,
       nodeSync: new Map(),
       lastWritten: null,
+      lastWrittenChangedAt: 0,
       documentChangedAt: now(),
       pendingClientOperations: [],
       rejected: [],
@@ -947,23 +1009,20 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       unobserve: () => undefined,
     };
     pairings.set(pairingId, pairing);
+    bindToken(pairing, sessionToken);
     pairing.unobserve = options.document.observe(page.id, () => onDocumentChanged(pairingId));
 
-    heldWrites = { pairing, frames: [] };
-    const { rejected } = await syncPairing(pairing, pairing.clientState, message.body.adopt).finally(() => {
-      heldFrames = heldWrites?.frames ?? [];
-      heldWrites = null;
-    });
+    const paired = await pairingPass(pairing, clientState, message.body.adopt);
 
     return [
       hostMessage('page.paired', message.id, {
         pageKey: pairing.pageKey,
         documentPage: { id: page.id, name: page.name },
         mapped: carriedCount(pairing.mapping),
-        rejected,
+        rejected: paired.rejected,
         cutProperties: pairing.cutProperties,
       }),
-      ...heldFrames,
+      ...paired.afterwards,
     ];
   };
 
@@ -1091,6 +1150,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       clientState: null,
       nodeSync: new Map(Object.entries(stored.nodes)),
       lastWritten: null,
+      lastWrittenChangedAt: stored.documentChangedAt,
       documentChangedAt: stored.documentChangedAt,
       pendingClientOperations: [],
       rejected: [],

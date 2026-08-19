@@ -1142,3 +1142,106 @@ describe('a pairing that outlives the application', () => {
     expect(sync.pairings()).toEqual([]);
   });
 });
+
+describe('one client, two Crystal pages', () => {
+  it('leaves the token with the pairing that has it, so a report reaches the right page', async () => {
+    // The designer pairs a client page, then switches Crystal to another page
+    // and pairs the same client page again. Both pairings are real and both are
+    // kept — but only ONE of them is the one this connection is talking to.
+    const document = fakeDocument([documentNode('doc-a', { properties: { name: 'Hero', x: 0, y: 0 } })]);
+    const { sync, settle } = session(document);
+    await pair(sync, [observed('n1')]);
+    await settle();
+
+    document.setPage({ id: 'doc-page-2', name: 'Page 2' });
+    await pair(sync, [observed('n1')], { greet: false });
+    await settle();
+
+    const [first, second] = sync.pairings();
+    expect(sync.pairings()).toHaveLength(2);
+    expect(first?.sessionToken).toBeNull();
+    expect(first?.connected).toBe(false);
+    expect(second?.sessionToken).toBe('token-1');
+    expect(second?.connected).toBe(true);
+
+    // And the client's next report lands on the page it is actually paired
+    // with, rather than on whichever pairing was created first.
+    document.commits.length = 0;
+    await state(sync, [observed('n1', { properties: { x: 88 } })], 900);
+    await settle();
+
+    expect(document.commits).toHaveLength(1);
+    expect(document.nodes().find((node) => node.properties.x === 88)).toBeDefined();
+  });
+});
+
+describe('what the record costs to keep', () => {
+  /** A store that remembers how often it was asked to write. */
+  const countingStore = () => {
+    const inner = createMemorySyncRecordStore();
+    const writes: unknown[] = [];
+    return {
+      writes,
+      store: {
+        read: () => inner.read(),
+        write: (key: string, value: unknown) => {
+          writes.push(value);
+          inner.write(key, value);
+        },
+        forget: (key: string) => inner.forget(key),
+      },
+    };
+  };
+
+  it('writes nothing when a pass says nothing new', async () => {
+    // A document keeps its history, so a record written per pass would grow the
+    // file for as long as anyone was editing.
+    const counting = countingStore();
+    const { sync, settle } = session(hero(), () => 100, counting.store);
+    await pair(sync, [observed('n1')]);
+    await settle();
+    const after = counting.writes.length;
+
+    // The client reports the same page three more times, and pausing twice is
+    // still one pause.
+    await state(sync, [observed('n1')], 900);
+    await state(sync, [observed('n1')], 901);
+    await state(sync, [observed('n1')], 902);
+    await settle();
+    expect(counting.writes.length).toBe(after);
+
+    sync.pause('doc-page figma');
+    const paused = counting.writes.length;
+    sync.pause('doc-page figma');
+    expect(counting.writes.length).toBe(paused);
+  });
+
+  it('does not drag the whole record along behind a clock that only moved a moment', async () => {
+    // The change time is exact in memory, where it settles simultaneous edits.
+    // What is WRITTEN is only ever read after a restart, so it is written
+    // coarsely — otherwise one number would put the mapping and every node's
+    // state into the document once per edit.
+    const counting = countingStore();
+    let clock = 100;
+    const { sync, document, settle } = session(hero(), () => clock, counting.store);
+    await pair(sync, [observed('n1')]);
+    await settle();
+    sync.close('c1');
+    const built = document.nodes()[0]!.id;
+    // One edit with nobody connected, so the node's own record settles.
+    document.edit(built, { x: 1 });
+    await settle();
+    const after = counting.writes.length;
+
+    clock = 300;
+    document.edit(built, { x: 1 });
+    await settle();
+    expect(counting.writes.length).toBe(after);
+
+    // A restart's worth of drift IS worth writing down.
+    clock = 5_000;
+    document.edit(built, { x: 1 });
+    await settle();
+    expect(counting.writes.length).toBeGreaterThan(after);
+  });
+});
