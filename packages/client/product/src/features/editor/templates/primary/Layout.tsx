@@ -50,6 +50,7 @@ import {
   useVariableManagerVisibilityValue,
 } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { VariablesSpace } from '@/features/variables/space';
+import { CanvasSyncPanel } from '@/features/canvas-sync';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
@@ -198,7 +199,14 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
     activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
-  const closeWorkSpaceLabel = activeTask ? 'Close AI chat' : 'Close Variables';
+  // One name per surface, used for the region label and for the control that
+  // closes it, so the two can never say different things about the same slot.
+  const workSpaceLabel = activeTask
+    ? 'AI chat'
+    : activeView.kind === 'sync'
+      ? 'Canvas sync'
+      : 'Variables';
+  const closeWorkSpaceLabel = `Close ${workSpaceLabel}`;
 
   return (
     <Editor.Provider>
@@ -300,7 +308,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                     <div className='flex min-h-0 min-w-0 flex-1'>
                       <Panel.Provider {...workSpacePanel}>
                         <AppShell.WorkSpace
-                          aria-label={activeTask ? 'AI chat' : 'Variables'}
+                          aria-label={workSpaceLabel}
                           variant={activeTask ? 'flush' : 'framed'}
                         >
                           {activeTask ? (
@@ -311,6 +319,13 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                                 workSpace.sendMessage(activeTask.id, content)
                               }
                             />
+                          ) : activeView.kind === 'sync' ? (
+                            // The ONE place canvas sync is mounted in the
+                            // shipped app. It is not in `SIDEBAR_VIEWS`: that
+                            // registry's only renderer is `Sidebar.tsx`, which
+                            // this layout does not use, so a view registered
+                            // there is a view nobody can reach.
+                            <CanvasSyncPanel />
                           ) : (
                             <VariablesSpace />
                           )}

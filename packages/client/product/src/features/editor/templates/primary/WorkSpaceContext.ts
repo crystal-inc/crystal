@@ -16,6 +16,7 @@ export interface AiTask {
 
 export type WorkSpaceView =
   | { readonly kind: 'variables' }
+  | { readonly kind: 'sync' }
   | { readonly kind: 'chat'; readonly taskId: string };
 
 export interface WorkSpaceValue {
@@ -25,6 +26,15 @@ export interface WorkSpaceValue {
   createTask(): void;
   selectTask(taskId: string): void;
   showVariables(): void;
+  /**
+   * Open the canvas-sync surface in the same slot Variables uses.
+   *
+   * The work space is where a workspace-wide surface lives, and pairing this
+   * page with a page in another tool is exactly that. It is here rather than in
+   * `SIDEBAR_VIEWS` because the shipped layout renders this slot and does not
+   * render that registry — see `sidebarViews.tsx`.
+   */
+  showSync(): void;
   renameTask(taskId: string, title: string): void;
   duplicateTask(taskId: string): void;
   removeTask(taskId: string): void;
@@ -76,6 +86,15 @@ export function useWorkSpaceValue({
       return;
     }
     setView({ kind: 'variables' });
+    ensureOpen();
+  }, [ensureOpen, open, toggle, view.kind]);
+
+  const showSync = useCallback(() => {
+    if (open && view.kind === 'sync') {
+      toggle();
+      return;
+    }
+    setView({ kind: 'sync' });
     ensureOpen();
   }, [ensureOpen, open, toggle, view.kind]);
 
@@ -192,6 +211,7 @@ export function useWorkSpaceValue({
       createTask,
       selectTask,
       showVariables,
+      showSync,
       renameTask,
       duplicateTask,
       removeTask,
@@ -204,6 +224,7 @@ export function useWorkSpaceValue({
       createTask,
       selectTask,
       showVariables,
+      showSync,
       renameTask,
       duplicateTask,
       removeTask,

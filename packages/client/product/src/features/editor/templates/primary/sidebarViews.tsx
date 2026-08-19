@@ -5,9 +5,8 @@
  * can't isolate them. Co-locating them is the single source of truth the rest
  * of the nav derives from. */
 import { useRef, type ComponentType } from 'react';
-import { Bookshelf, File, Link } from '@repo/ui-kit/icons';
+import { Bookshelf, File } from '@repo/ui-kit/icons';
 import { useMountEffect } from '@repo/shared/react';
-import { CanvasSyncPanel } from '@/features/canvas-sync';
 import { VariablesView } from '@/features/variables/panel';
 import { useVariableManagerVisibility } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { useVariablesSurface } from '@/features/variables/shared/hooks';
@@ -51,6 +50,12 @@ function VariablesPanelView() {
  * Single source of truth for the sidebar's views. The `SidebarView` union, the
  * sidebar's active-view lookup and the top bar's resource chips all derive from
  * this one array — adding a view is a single entry here, no three-site drift.
+ *
+ * WHAT THIS REGISTRY DOES NOT DO: put a view in front of a person. Its only
+ * renderer is `Sidebar.tsx`, and `PrimaryLayout` — the layout the application
+ * actually mounts — renders `SidebarHomeView` directly instead. So registering
+ * a feature here does NOT make it reachable; a feature that has to be reachable
+ * is mounted by that layout, as canvas sync is.
  */
 export const SIDEBAR_VIEWS = [
   { key: 'file', label: 'File', Icon: File, View: FileView },
@@ -60,7 +65,6 @@ export const SIDEBAR_VIEWS = [
     Icon: Bookshelf,
     View: VariablesPanelView,
   },
-  { key: 'sync', label: 'Sync', Icon: Link, View: CanvasSyncPanel },
 ] as const satisfies ReadonlyArray<{
   key: string;
   label: string;
@@ -88,7 +92,7 @@ function viewsInOrder(keys: readonly SidebarView[]) {
  * replaces what the panel is showing, which is a panel-level move, not a
  * window-level one.
  */
-const PANEL_NAV_VIEW_ORDER = ['variables', 'sync'] as const;
+const PANEL_NAV_VIEW_ORDER = ['variables'] as const;
 
 export const PANEL_NAV_VIEWS = viewsInOrder(PANEL_NAV_VIEW_ORDER);
 
