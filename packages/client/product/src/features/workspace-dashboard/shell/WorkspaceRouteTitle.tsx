@@ -11,7 +11,7 @@ export function WorkspaceRouteTitle({ route }: { route: DashboardRoute }) {
     case 'drafts':
       return <RouteHeading>Drafts</RouteHeading>;
     case 'projects':
-      return <RouteHeading>Projects</RouteHeading>;
+      return <RouteHeading>All projects</RouteHeading>;
     case 'project':
       return <ProjectRouteTitle projectId={route.projectId} />;
   }

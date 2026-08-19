@@ -443,6 +443,7 @@ describe('PrimaryToolbar', () => {
       ),
     ).toBe(false);
     expect(moveOption?.classList.contains('rounded-[10px]')).toBe(true);
+    expect(moveOption?.classList.contains('rounded-md')).toBe(false);
     expect(moveOption?.classList.contains('text-menu-item')).toBe(true);
     expect(moveOption?.classList.contains('[&>svg]:size-3.5')).toBe(true);
     expect(moveOption?.classList.contains('text-primary')).toBe(false);
