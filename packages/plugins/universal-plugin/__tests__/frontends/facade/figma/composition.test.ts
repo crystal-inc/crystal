@@ -7,7 +7,7 @@ import { createFigmaBackend } from '../../../../src/backends/figma';
 import { angleToGradientTransform } from '../../../../src/convert/figma/gradientTransform';
 import { createFakePenpot } from '../../../backends/penpot/_fakePenpot';
 import { createFakeGlaze } from '../../../backends/glaze/_fakeGlaze';
-import { createFakeFigma } from '../../../backends/figma/_fakeFigma';
+import { createFakeFigma } from '../../../../src/testing/fakeFigma';
 
 /**
  * The composition proof for `@glaze/universal-plugin`: ONE Figma-style plugin, written once

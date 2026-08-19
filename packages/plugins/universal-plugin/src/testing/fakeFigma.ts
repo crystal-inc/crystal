@@ -3,7 +3,15 @@
 /**
  * An in-memory subset of Figma's `PluginAPI` — enough surface for the figma
  * backend's op-apply / hydrate / selection paths to run end-to-end with no real
- * Figma and no network. Underscore-prefixed so vitest's test discovery ignores it.
+ * Figma and no network.
+ *
+ * It lives in `src/` and is published as `@glaze/universal-plugin/testing/figma`
+ * rather than sitting beside the backend's own tests, because it is not this
+ * package's fixture any more: a tool BUILT on the SDK — canvas sync's Figma
+ * client is the first — can only be exercised against the real adapter if it can
+ * reach the same fake host the adapter is tested against. A second copy in the
+ * consuming package would be a second idea of what figma does, free to drift
+ * from this one in exactly the ways a fake is supposed to pin down.
  *
  * Fakes are allowed the single localized `as unknown as PluginAPI` on the factory
  * return (structural, not behavioural) — the object below only implements the

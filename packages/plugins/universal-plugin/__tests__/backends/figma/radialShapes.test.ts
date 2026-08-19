@@ -1,7 +1,7 @@
 /// <reference types="@figma/plugin-typings" />
 import { describe, it, expect } from 'vitest';
 import { createFigmaBackend } from '../../../src/backends/figma';
-import { createFakeFigma } from './_fakeFigma';
+import { createFakeFigma } from '../../../src/testing/fakeFigma';
 
 /**
  * Hydrating an existing Figma parametric radial shape (POLYGON / STAR) maps its
