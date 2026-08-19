@@ -11,6 +11,7 @@ import {
   RIGHT_PANEL_TOP,
   WORK_SURFACE_GUTTER,
   TRAFFIC_LIGHT_RESERVE,
+  rightOverlayReachIntoWorkSurface,
   useAppShellRightOverlayPanelController,
   useAppShellWorkSpaceController,
 } from '@/shared/app-shell';
@@ -186,6 +187,19 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
     activeView.kind === 'chat'
       ? (workSpace.tasks.find((task) => task.id === activeView.taskId) ?? null)
       : null;
+  // The canvas's bottom chrome — the AI composer and the toolbar under it —
+  // centres in whatever the canvas has left, and BOTH panels take from it. The
+  // work space takes its share as width, so the surface itself narrows and the
+  // centre moves on its own; the inspector floats over the surface instead, so
+  // nothing narrows and the centre keeps counting a strip the panel is sitting
+  // on. That is how a 470-wide cluster came to rest on the inspector's leading
+  // edge — its own opaque box, not an oversized wrapper — and swallow clicks
+  // meant for the controls under it. Reserving the panel's reach makes the two
+  // panels behave alike: open either one and the chrome re-centres in the
+  // canvas the user can still see.
+  const bottomChromeRightReserve = inspectorDisclosure.collapsed
+    ? 0
+    : rightOverlayReachIntoWorkSurface(inspectorPanel.state.size);
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
     activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
@@ -353,9 +367,16 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                       >
                         {showEmptyCanvasIntro ? <EmptyCanvasIntro /> : null}
                         <SidebarHomeView />
+                        {/* A rail that spans the canvas the chrome may use and
+                            ignores the pointer, so the canvas under it stays
+                            live; the cluster inside takes the pointer back over
+                            its own box alone. `right` is what keeps the
+                            inspector's controls reachable — the rail simply
+                            stops where the panel starts. */}
                         <div
-                          className='pointer-events-none absolute inset-x-0 z-50 flex justify-center'
+                          className='pointer-events-none absolute left-0 z-50 flex justify-center'
                           style={{
+                            right: bottomChromeRightReserve,
                             bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
                           }}
                         >
