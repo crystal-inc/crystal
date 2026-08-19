@@ -267,6 +267,37 @@ describe('what is cut is named', () => {
     });
   });
 
+  it('names the two component losses once, before anyone wonders where they went', async () => {
+    // The design-system half of the same promise. An override the registry
+    // cannot carry, and a rebinding no host can perform, are both stated at
+    // pairing time — which is the only moment before a designer starts working
+    // in a document that will quietly not carry them.
+    const document = hero();
+    const sync = createCanvasSyncSession({
+      document: document.port,
+      host: HOST,
+      registry: CAPABILITIES,
+      capabilityHost: 'glaze',
+      now: () => 100,
+      send: () => undefined,
+    });
+    sync.open('c1', 'token-1');
+
+    const [reply] = await pair(sync, [observed('n1')]);
+    expect(pairedBody(reply).cutProperties).toContainEqual({
+      property: 'instanceOverrides',
+      detail: 'node.instanceOverrides is unavailable on glaze',
+    });
+    expect(pairedBody(reply).cutProperties).toContainEqual({
+      property: 'changing which component an instance points at',
+      detail: 'node.instanceSwap is unavailable on glaze',
+    });
+    // …and the two that DO cross are not on the list.
+    const named = pairedBody(reply).cutProperties.map((entry) => entry.property);
+    expect(named).not.toContain('variantProperties');
+    expect(named).not.toContain('componentProperties');
+  });
+
   it('names a structural ability the registry withholds, not only a property', async () => {
     // A pairing that cannot reparent is one where moving something into a frame
     // will not travel. A designer does not care that it is structure rather
