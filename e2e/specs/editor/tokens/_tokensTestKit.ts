@@ -5,6 +5,7 @@ import {
   findAllElements,
   findAllFormControlsByAccessibleName,
   isRetryableElementLookupError,
+  waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
 } from '../../../harness/core/accessibility/element.ts';
 import {
@@ -13,6 +14,7 @@ import {
   waitUntil,
   waitUntilValue,
 } from '../../../harness/core/wait.ts';
+import type { DialogHarness } from '../../../harness/editor/dialog.ts';
 import type { LayerPath } from '../../../harness/editor/layers.ts';
 import type { CanvasPixel } from '../../../harness/editor/visual/canvasPixels.ts';
 import { createHarness, type Harness } from '../../../harness/index.ts';
@@ -720,6 +722,14 @@ const TOKEN_VALUE_FIELD = 'Value';
 const EDIT_TOKEN_COLOR = 'Edit token color';
 const HEX_COLOR = 'Hex color';
 const SAVE_TOKEN = 'Save';
+const CANCEL_TOKEN = 'Cancel';
+
+/** How the Token form names itself, per what it is doing. */
+const NEW_TOKEN_DIALOG = 'New Token';
+const EDIT_TOKEN_DIALOG = 'Edit Token';
+
+/** The row on a Token chip's own menu that opens its form. */
+const EDIT_TOKEN_ROW = 'Edit…';
 
 /**
  * The Tokens list region inside the work space. Both the work space and the
@@ -879,6 +889,294 @@ export async function showTokenSet(
   await (await harness.editor.property(name)).click();
 }
 
+// ── A Set's own row menu ────────────────────────────────────────────────────
+
+/** The two directions the row menu offers along the cascade. */
+const MOVE_SET_ROW = { earlier: 'Move up', later: 'Move down' } as const;
+
+/** Where in the cascade a move takes a Set, said as the cascade means it. */
+export type TokenSetMove = keyof typeof MOVE_SET_ROW;
+
+const DELETE_SET_ROW = 'Delete';
+
+/**
+ * The control a Set answers to in the panel — the button carrying its name.
+ *
+ * The ELEMENT rather than a property control, because what these cases do with
+ * a Set row is RIGHT-click it, and the context-menu harness takes a control so
+ * it can scroll the row into reach before pressing on it.
+ */
+export function tokenSetRowControl(
+  harness: Harness,
+  name: string,
+): Promise<WebdriverIO.Element> {
+  requireText(name, 'Token Set name');
+  return namedControl(harness, name);
+}
+
+/**
+ * Move one Set one place along the cascade, through the row's own menu.
+ *
+ * The menu rather than the grip: reordering is ONE command with two
+ * affordances — the row's drag handle and this pair of entries both call
+ * `reorderTokenSets` — and only one of them is reachable by name. Driving the
+ * named one asks the product exactly the same question and asks nothing of
+ * where two rows happen to be drawn.
+ */
+export async function moveTokenSet(
+  harness: Harness,
+  name: string,
+  move: TokenSetMove,
+): Promise<void> {
+  await harness.editor.contextMenu.openOn(
+    await tokenSetRowControl(harness, name),
+  );
+  await harness.editor.contextMenu.select([MOVE_SET_ROW[move]]);
+}
+
+/**
+ * Delete one Set through the row's own menu, and settle on its row going.
+ *
+ * There is no confirmation to answer: the product allows deleting even the last
+ * Set, because a document may hold none and the next authored Token recreates
+ * one.
+ */
+export async function deleteTokenSet(
+  harness: Harness,
+  name: string,
+): Promise<void> {
+  await harness.editor.contextMenu.openOn(
+    await tokenSetRowControl(harness, name),
+  );
+  await harness.editor.contextMenu.select([DELETE_SET_ROW]);
+  await waitForAbsentByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    name,
+  );
+}
+
+/** How a Set row spells each status it can be in. */
+export const TOKEN_SET_STATUS_LABEL = {
+  enabled: 'Enabled',
+  'reference-only': 'Reference only',
+  disabled: 'Disabled',
+} as const;
+
+export type TokenSetStatusName = keyof typeof TOKEN_SET_STATUS_LABEL;
+
+/**
+ * Switch the ONE Set currently showing `status` to the other of the two states
+ * a click reaches (`enabled` ⇄ `disabled`).
+ *
+ * Addressed by the status it is SHOWING, because that is the only name the
+ * product gives it: `Set status: Enabled` names the answer and never the Set,
+ * so three enabled Sets are three controls answering to one name. That is a
+ * real accessibility gap and is reported as one; until it is closed, this
+ * command is usable only where exactly one Set is in the named status, and
+ * fails loudly ("expected one property control") rather than guessing when it
+ * is not.
+ */
+export async function toggleOnlyTokenSetStatus(
+  harness: Harness,
+  status: TokenSetStatusName,
+): Promise<void> {
+  await (
+    await harness.editor.property(
+      `Set status: ${TOKEN_SET_STATUS_LABEL[status]}`,
+    )
+  ).click();
+  await waitForAbsentByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    `Set status: ${TOKEN_SET_STATUS_LABEL[status]}`,
+  );
+}
+
+// ── Token Themes ────────────────────────────────────────────────────────────
+
+const THEME_MANAGER_DIALOG = 'Manage themes';
+const ADD_FIRST_THEME = 'Add theme';
+const EDIT_THEMES = 'Edit themes';
+const NEW_THEME = 'New Theme';
+const THEME_GROUP_FIELD = 'Theme Group';
+const THEME_NAME_FIELD = 'Theme name';
+const ACTIVE_THEMES = 'Active themes';
+
+/** Open the Themes manager, whichever of its two names the button carries. */
+export async function openTokenThemeManager(
+  harness: Harness,
+): Promise<DialogHarness> {
+  // One button, two jobs: it reads `Add theme` while the document holds none
+  // and `Edit themes` once it holds one, so which name to ask for is a fact
+  // about the document rather than about the gesture.
+  const first = await findAllByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    ADD_FIRST_THEME,
+    browser,
+  );
+  await (
+    await harness.editor.property(first.length > 0 ? ADD_FIRST_THEME : EDIT_THEMES)
+  ).click();
+  const manager = harness.editor.dialog(THEME_MANAGER_DIALOG);
+  await manager.waitForOpen();
+  return manager;
+}
+
+/** One Token Theme to write, in what the form asks for. */
+export interface TokenThemeSpec {
+  /**
+   * The Group it joins. Naming a Group that does not exist yet MAKES it, and
+   * naming one that does JOINS it — which is how two Themes come to be
+   * exclusive of each other, and how two Groups come to be independent.
+   */
+  readonly group: string;
+  readonly name: string;
+  /** The Sets this Theme switches on. Every other Set it leaves off. */
+  readonly enables: readonly string[];
+}
+
+/**
+ * Write one Token Theme through the real Themes form.
+ *
+ * Every lookup is scoped to the manager: its Set list is THE panel's Set list,
+ * asking a different question of the same rows, so each Set's name is on screen
+ * twice while the dialog is open and only the dialog can say which one is meant.
+ *
+ * A Set is switched on through its membership control rather than by clicking
+ * the row — the control names the SET (`<name> in this Theme`) where the panel's
+ * status pill names only the status, and a Theme's rows all start at "not
+ * included", so one press is what turns one on.
+ */
+export async function authorTokenTheme(
+  harness: Harness,
+  manager: DialogHarness,
+  theme: TokenThemeSpec,
+): Promise<void> {
+  requireText(theme.group, 'Theme Group name');
+  requireText(theme.name, 'Theme name');
+  await (await manager.property(NEW_THEME)).click();
+  await (await manager.property(THEME_GROUP_FIELD)).setValue(theme.group);
+  await (await manager.property(THEME_NAME_FIELD)).setValue(theme.name);
+  for (const setName of theme.enables) {
+    await (await manager.property(`${setName} in this Theme`)).click();
+  }
+  await (await manager.property(SAVE_TOKEN)).click();
+  // The form is gone before the next Theme starts — otherwise a second
+  // "New Theme" could land on a form the first has not finished closing.
+  await waitForAbsentByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    THEME_GROUP_FIELD,
+  );
+}
+
+/** Close the Themes manager and settle on it going. */
+export async function closeTokenThemeManager(
+  harness: Harness,
+  manager: DialogHarness,
+): Promise<void> {
+  await harness.input.keyboard.press('Escape');
+  await manager.waitForClosed();
+}
+
+/**
+ * Switch Token Themes on through the panel's own Active-themes control.
+ *
+ * SEVERAL in one visit, because that is what the control is: at most one active
+ * Theme per Group, several Groups active at once, and picking in that mode
+ * deliberately leaves the list open so a second pick is a second click rather
+ * than a second visit. Re-opening between picks would instead CLOSE the list —
+ * the trigger toggles — and the second option would never be reachable.
+ *
+ * Each pick settles on the option publishing itself as chosen, and the list is
+ * put away at the end: a listbox left standing over the panel is a surface the
+ * next gesture would press into.
+ */
+export async function activateTokenThemes(
+  harness: Harness,
+  names: readonly string[],
+): Promise<void> {
+  if (names.length === 0) {
+    throw new Error('Activating Token Themes needs at least one Theme name');
+  }
+  await harness.input.clickControl(await namedControl(harness, ACTIVE_THEMES));
+  for (const name of names) {
+    await harness.input.clickControl(await themeOption(name));
+    await waitForThemeOptionChosen(name);
+  }
+  await harness.input.keyboard.press('Escape');
+  await waitUntil(async () => (await themeOptions()).length === 0, {
+    description: 'the Active themes list to close',
+  });
+}
+
+/** Every option the open Active-themes list is offering, by its visible label. */
+async function themeOptions(): Promise<
+  readonly Readonly<{ element: WebdriverIO.Element; label: string }>[]
+> {
+  const elements = await findAllElements<WebdriverIO.Element>(
+    browser,
+    '[role="listbox"] [role="option"]',
+  );
+  const labels = await Promise.all(
+    elements.map(async (element) => (await element.getText()).trim()),
+  );
+  return elements.map((element, index) =>
+    Object.freeze({ element, label: labels[index] ?? '' }),
+  );
+}
+
+function themeOption(name: string): Promise<WebdriverIO.Element> {
+  requireText(name, 'Token Theme name');
+  return waitUntilValue(
+    async () => {
+      try {
+        const options = await themeOptions();
+        const matches = options.filter((option) => option.label === name);
+        if (matches.length > 1) {
+          throw new Error(
+            `Expected one Token Theme option ${JSON.stringify(name)}, found ${matches.length}`,
+          );
+        }
+        const match = matches[0];
+        return match === undefined
+          ? retryableObservation(
+              new Error(
+                `The Active themes list offers ${JSON.stringify(
+                  options.map((option) => option.label),
+                )}, not ${JSON.stringify(name)}`,
+              ),
+            )
+          : observedValue(match.element);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    () => true,
+    { description: `the Active themes option ${JSON.stringify(name)}` },
+  );
+}
+
+/**
+ * Wait until the named option reports itself chosen.
+ *
+ * Re-resolved each poll rather than held: the list re-renders on every toggle,
+ * and `aria-selected` read off the element as it looked before the click is a
+ * reading of the state the click was meant to change.
+ */
+async function waitForThemeOptionChosen(name: string): Promise<void> {
+  await waitUntil(
+    async () =>
+      (await (await themeOption(name)).getAttribute('aria-selected')) === 'true',
+    { description: `the Token Theme ${JSON.stringify(name)} to become active` },
+  );
+}
+
 // ── Authoring ───────────────────────────────────────────────────────────────
 
 /**
@@ -903,25 +1201,89 @@ export async function authorToken(
   token: TokenSpec,
 ): Promise<void> {
   requireText(token.path, 'Token path');
-  await openTokenModal(harness, token.type);
+  await openNewTokenForm(harness, token.type);
   await (await harness.editor.property(TOKEN_NAME_FIELD)).setValue(token.path);
   await authorTokenValue(harness, token);
   await saveToken(harness);
   await tokenChipElement(harness, token.path);
 }
 
-/** Open the create form for one type, through that type group's `+`. */
-async function openTokenModal(
+/**
+ * Open the create form for one type, through that type group's `+`, and hand
+ * back the form itself.
+ *
+ * The HANDLE, not just the act, because a case about a form being REFUSED has
+ * to keep reading that form: whether its Save will commit, and what it says
+ * when it will not. Both of those questions are asked of controls the inspector
+ * also names, so they are asked of the dialog rather than of the document.
+ */
+export async function openNewTokenForm(
   harness: Harness,
   type: TokenType,
-): Promise<void> {
+): Promise<DialogHarness> {
   const add = `Add ${TOKEN_TYPE_LABEL[type]} token`;
   await (await harness.editor.property(add)).click();
-  await waitForUniqueByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    SAVE_TOKEN,
-  );
+  const form = harness.editor.dialog(NEW_TOKEN_DIALOG);
+  await form.waitForOpen();
+  return form;
+}
+
+/**
+ * Open one Token's form through the chip's own menu — the way a designer edits
+ * a Token they can see.
+ *
+ * The returned {@link DialogHarness} is what makes this usable WHILE A NODE IS
+ * SELECTED: the form's fields are called `Name` and `Value`, and so are the
+ * inspector's, so a document-scoped lookup could only call that an ambiguity.
+ */
+export async function openTokenForm(
+  harness: Harness,
+  path: string,
+): Promise<DialogHarness> {
+  await harness.editor.contextMenu.openOn(await tokenChipElement(harness, path));
+  await harness.editor.contextMenu.select([EDIT_TOKEN_ROW]);
+  const form = harness.editor.dialog(EDIT_TOKEN_DIALOG);
+  await form.waitForOpen();
+  return form;
+}
+
+/** Commit the open Token form and settle on it closing. */
+export async function saveTokenForm(form: DialogHarness): Promise<void> {
+  await (await form.property(SAVE_TOKEN)).click();
+  await form.waitForClosed();
+}
+
+/** Abandon the open Token form and settle on it closing. */
+export async function cancelTokenForm(form: DialogHarness): Promise<void> {
+  await (await form.property(CANCEL_TOKEN)).click();
+  await form.waitForClosed();
+}
+
+/**
+ * Whether the open Token form will accept its draft — the one thing a refusal
+ * is visible as.
+ *
+ * The form states its objection in prose beside the field, but that prose
+ * carries no role and no name, so nothing outside the pixels can read it. What
+ * IS published is the Save button's own disabled state, which is also what the
+ * designer acts on: the form will not take this, and says so by not offering to.
+ */
+export async function tokenFormAcceptsDraft(
+  form: DialogHarness,
+): Promise<boolean> {
+  return (await form.property(SAVE_TOKEN)).enabled();
+}
+
+/** Wait until the open Token form settles on accepting (or refusing) its draft. */
+export async function waitForTokenFormAcceptsDraft(
+  form: DialogHarness,
+  expected: boolean,
+): Promise<void> {
+  await waitUntil(async () => (await tokenFormAcceptsDraft(form)) === expected, {
+    description: expected
+      ? 'the Token form to accept its draft'
+      : 'the Token form to refuse its draft',
+  });
 }
 
 async function authorTokenValue(
@@ -1272,6 +1634,51 @@ export async function waitForPropertyValue(
 }
 
 // ── Shared plumbing ─────────────────────────────────────────────────────────
+
+/**
+ * The one control with this accessible name, as an ELEMENT.
+ *
+ * Needed wherever a gesture is sent to a control rather than read off it — a
+ * right-click on a Set row, a press on an option inside a portalled list — since
+ * the harness's property control publishes what a control SAYS and not the
+ * handle its own input routes take.
+ */
+async function namedControl(
+  harness: Harness,
+  name: string,
+): Promise<WebdriverIO.Element> {
+  requireText(name, 'control name');
+  return waitUntilValue(
+    async () => {
+      try {
+        const controls = await findAllByAccessibleName(
+          harness.target,
+          harness.automationProfile,
+          name,
+          browser,
+        );
+        if (controls.length > 1) {
+          throw new Error(
+            `Expected one control named ${JSON.stringify(name)}, found ${controls.length}`,
+          );
+        }
+        const control = controls[0];
+        return control === undefined
+          ? retryableObservation(
+              new Error(`Control ${JSON.stringify(name)} is not materialized`),
+            )
+          : observedValue(control);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    () => true,
+    { description: `one control named ${JSON.stringify(name)}` },
+  );
+}
 
 /**
  * The one form control with this accessible name.

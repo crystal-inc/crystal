@@ -1,17 +1,32 @@
 import { expect } from '@wdio/globals';
 
-import { waitForUniqueByAccessibleName } from '../../../harness/core/accessibility/element.ts';
 import {
+  waitForAbsentByAccessibleName,
+  waitForUniqueByAccessibleName,
+} from '../../../harness/core/accessibility/element.ts';
+import {
+  TOKENS_FIXTURE,
   TOKENS_LIBRARY_SETS,
   TOKEN_TYPES,
   TOKEN_TYPE_LABEL,
+  applyToken,
+  cancelTokenForm,
   createTokenSet,
   authorToken,
   libraryTokenOfType,
   libraryTokenSpec,
+  openNewTokenForm,
+  openTokenForm,
   prepareTokensScenario,
+  readPropertyValue,
+  readTokenBinding,
   readTokenChipLines,
   runTokensCase,
+  saveTokenForm,
+  selectNode,
+  waitForPropertyValue,
+  waitForTokenBinding,
+  waitForTokenFormAcceptsDraft,
   type TokensLibraryEntry,
 } from './_tokensTestKit.ts';
 
@@ -92,6 +107,34 @@ function authoredValues(entry: TokensLibraryEntry): readonly string[] {
   return [entry.source];
 }
 
+// ── What the form will not take ─────────────────────────────────────────────
+
+/**
+ * The paths the refusal cases reach for.
+ *
+ * `TAKEN_PATH` is the Number exemplar the type matrix above has already
+ * written, which is what makes it taken. The other three are free, and stay
+ * free: every refusal case abandons its form rather than committing.
+ */
+const TAKEN_PATH = libraryTokenOfType('number').path;
+const FREE_PATH = 'number.spare';
+const UNNAMED_LEAF = 'unnamable';
+const UNVALUED_LEAF = 'unvaluable';
+
+/** The Token case 022 writes for itself, and the name it is moved to. */
+const USED_PATH = 'consent.width';
+const USED_SOURCE = '77';
+const RENAMED_PATH = 'consent.measure';
+
+/**
+ * How the form asks whether a rename should carry what points at the Token.
+ *
+ * The count is part of the question, and part of this assertion: one bound
+ * Property is one usage, and a row that said "0" or "2" would be describing a
+ * document this case did not build.
+ */
+const CONSENT_ROW = 'Update 1 usages across the workspace';
+
 describe('editor tokens — authoring a Set and every type', () => {
   before(async () => {
     await runTokensCase(async (harness) => {
@@ -156,4 +199,138 @@ describe('editor tokens — authoring a Set and every type', () => {
       });
     });
   }
+
+  // ── What the form will NOT take ───────────────────────────────────────────
+  //
+  // Everything above is the form saying yes. These four are the form saying no,
+  // and they belong here for the same reason: writing a Token is this file's
+  // subject, and a form that accepts anything is not a form.
+  //
+  // A refusal is visible as one thing — Save will not commit. The form also
+  // states its objection in prose beside the field, but that prose carries no
+  // role and no accessible name, so nothing outside the pixels can read it.
+  // That is a real gap and is reported as one; what these cases assert is what
+  // the designer acts on, which is the button that is not offered.
+  //
+  // Each of them then shows the refusal is ABOUT the thing it names: one edit
+  // to that one field, and the same form takes the same draft. Without that
+  // half, a form that never enabled Save at all would pass.
+
+  it('TOK-AUTH-019 — a Token cannot be written onto a path its Set already holds', async () => {
+    await runTokensCase(async (harness) => {
+      const form = await openNewTokenForm(harness, 'number');
+      await (await form.property('Value')).setValue('7');
+      await (await form.property('Name')).setValue(TAKEN_PATH);
+
+      await waitForTokenFormAcceptsDraft(form, false);
+
+      // …and it is the NAME being refused, not the draft: a path nobody holds
+      // makes the very same form commit-able.
+      await (await form.property('Name')).setValue(FREE_PATH);
+      await waitForTokenFormAcceptsDraft(form, true);
+
+      await cancelTokenForm(form);
+
+      // Nothing was written, and the path still holds the ONE Token it held —
+      // the chip lookup is what says so, since it refuses to answer when two
+      // chips claim one path.
+      const lines = await readTokenChipLines(harness, TAKEN_PATH);
+      expect(lines[0]).toBe(TAKEN_PATH);
+    });
+  });
+
+  it('TOK-AUTH-020 — a Token cannot be written without a name', async () => {
+    await runTokensCase(async (harness) => {
+      const form = await openNewTokenForm(harness, 'number');
+
+      // The value first, so the only thing missing is the name.
+      await (await form.property('Value')).setValue('7');
+      await waitForTokenFormAcceptsDraft(form, false);
+
+      await (await form.property('Name')).setValue(`number.${UNNAMED_LEAF}`);
+      await waitForTokenFormAcceptsDraft(form, true);
+
+      await cancelTokenForm(form);
+      await waitForAbsentByAccessibleName(
+        harness.target,
+        harness.automationProfile,
+        UNNAMED_LEAF,
+      );
+    });
+  });
+
+  it('TOK-AUTH-021 — a Token cannot be written without a value', async () => {
+    await runTokensCase(async (harness) => {
+      const form = await openNewTokenForm(harness, 'number');
+
+      // A new Token opens holding NOTHING — no zero, no placeholder value —
+      // so the name alone is not enough to commit it. That is the point of
+      // opening empty: a number nobody chose saves just as cleanly as one
+      // somebody did, and reads exactly like it afterwards.
+      await (await form.property('Name')).setValue(`number.${UNVALUED_LEAF}`);
+      await waitForTokenFormAcceptsDraft(form, false);
+
+      await (await form.property('Value')).setValue('7');
+      await waitForTokenFormAcceptsDraft(form, true);
+
+      await cancelTokenForm(form);
+      await waitForAbsentByAccessibleName(
+        harness.target,
+        harness.automationProfile,
+        UNVALUED_LEAF,
+      );
+    });
+  });
+
+  it('TOK-AUTH-022 — renaming a Token in use asks before it rewrites what points at it', async () => {
+    await runTokensCase(async (harness) => {
+      // Its own Token rather than one of the seventeen exemplars: this case
+      // MOVES what it writes, and the cases above are read by the rest of the
+      // suite under the names they were given.
+      await authorToken(harness, {
+        type: 'dimension',
+        path: USED_PATH,
+        value: USED_SOURCE,
+      });
+
+      await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
+      await applyToken(harness, USED_PATH);
+      await waitForTokenBinding(harness, 'Width', USED_PATH);
+      await waitForPropertyValue(harness, 'Width', USED_SOURCE);
+
+      // The form is addressed as a DIALOG from here on: a layer is selected, so
+      // `Name` and `Value` are on screen twice and only the dialog can say
+      // which pair is meant.
+      const form = await openTokenForm(harness, USED_PATH);
+
+      // Nothing has been changed yet, so there is nothing to consent to.
+      await waitForAbsentByAccessibleName(
+        harness.target,
+        harness.automationProfile,
+        CONSENT_ROW,
+      );
+
+      await (await form.property('Name')).setValue(RENAMED_PATH);
+
+      // Renaming a Token that something points at is TWO acts, and the form
+      // says so: it will move the Token, and it offers — separately, and by
+      // saying how many — to move what points at it. Here the offer is
+      // DECLINED, which is the half that proves the question is real: a form
+      // that rewrote consumers regardless would show the same row and reach the
+      // same end state as one that asked.
+      await (await form.property(CONSENT_ROW)).click();
+      await saveTokenForm(form);
+
+      // The Token moved…
+      const renamed = await readTokenChipLines(harness, RENAMED_PATH);
+      expect(renamed[0]).toBe(RENAMED_PATH);
+
+      // …and what pointed at it did not. The layer still asks for the name that
+      // is no longer there and still shows what that name last gave it — a
+      // break the designer can see, which is exactly what consenting to the
+      // rewrite would have avoided.
+      expect(await readTokenBinding(harness, 'Width')).toBe(USED_PATH);
+      expect(await readPropertyValue(harness, 'Width')).toBe(USED_SOURCE);
+    });
+  });
 });

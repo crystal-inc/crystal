@@ -246,10 +246,10 @@ only these two public lifecycle journeys.
 The suite a designer's own hands would run: found a Set, write a Token, choose a
 shape, click the Token, look at the canvas.
 
-Seven files, one question each. `authoring` is where a Set is founded and a
+Eight files, one question each. `authoring` is where a Set is founded and a
 Token of every registered type is written through the real modal — it opens on
 the `tokens` scenario, which seeds four subject nodes and no vocabulary at all.
-Every other file opens on `tokens-library`, the same four nodes with a Token of
+Most other files open on `tokens-library`, the same four nodes with a Token of
 each type, a reference, a modifier, an expression and three Sets — one per
 status — already in the document. That split is why a spec about applying can
 fail about applying: when each of them wrote its own vocabulary first, a broken
@@ -260,11 +260,19 @@ through the right-click menu. `apply-defaults` proves a plain click lands on the
 right property without asking. `type-scope` proves the opposite of a reach —
 that a narrow type REFUSES what its umbrella would offer, which is the only
 thing that makes a narrow type worth having. `sets` proves a Set's status
-decides what its Tokens may do. `selection` proves the act belongs to the
-selection, not to one shape. `edges` holds the fourteen places the model can
-bend; five of its cases are themselves about writing or editing a Token, so they
-keep driving the real modal, and one — switching Theme — needs two Sets sharing
-one path, which the library deliberately has none of, so it founds its own.
+decides what its Tokens may do, holding the cascade still. `cascade` moves it:
+which Set a path resolves in when several hold it, what an active Token Theme
+does to the statuses a hand set, and what a deleted Set leaves behind.
+`selection` proves the act belongs to the selection, not to one shape. `edges`
+holds the fifteen places the model can bend; six of its cases are themselves
+about writing or editing a Token, so they keep driving the real modal, and one —
+switching Theme — needs two Sets sharing one path, which the library
+deliberately has none of, so it founds its own.
+
+Four of `cascade`'s five cases found their own Sets for the same reason, and
+that reason is why the library has no shadowed path: a path answered by two Sets
+makes every OTHER spec's readings ambiguous, and is exactly the condition those
+cases are about.
 
 Composites (`typography`, `shadow`, `stroke`) and `border.width` appear only in
 `apply-defaults`: the right-click menu is built from `collectAvailableTargets`,
@@ -289,6 +297,10 @@ left-click road exclusively. A lane, not a gap.
 - `TOK-AUTH-016` — A Typography Token can be written through the modal: its `+` opens a form that accepts a whole text style, one control per registry field, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
 - `TOK-AUTH-017` — A Shadow Token can be written through the modal: its `+` opens a form that accepts a whole shadow, including its eight-digit colour, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
 - `TOK-AUTH-018` — A Stroke Token can be written through the modal: its `+` opens a form that accepts a whole border — colour, width and style together, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
+- `TOK-AUTH-019` — A Token cannot be written onto a path its Set already holds: the form will not commit a name that is taken, and it is the name it is refusing — a free path makes the same draft commit-able — so the path keeps the one Token it had.
+- `TOK-AUTH-020` — A Token cannot be written without a name: a complete value is not enough to commit one, and typing a name is what makes the same draft commit-able.
+- `TOK-AUTH-021` — A Token cannot be written without a value: a new Token opens holding nothing at all — no zero standing in for a number nobody chose — so a name alone will not commit it, and giving it a value is what makes the same draft commit-able.
+- `TOK-AUTH-022` — Renaming a Token something points at asks before it rewrites what points at it: the form offers to carry the usages, by count, and that offer is real — declined, the Token moves and the layer is left asking for the name that is no longer there, visibly, rather than being silently rewritten.
 - `TOK-TARGET-001` — A colour Token chosen for the first fill paints that fill, and the second fill keeps its own colour.
 - `TOK-TARGET-002` — An opacity Token chosen for the first fill's opacity binds that fill's opacity and no other fill's.
 - `TOK-TARGET-003` — A stroke-width Token chosen for the stroke width binds the stroke's own width.
@@ -367,6 +379,11 @@ left-click road exclusively. A lane, not a gap.
 - `TOK-SET-002` — A Token in a disabled Set can go nowhere: its chip is still listed and still clickable, and clicking it leaves the chosen layer's fill exactly as it was.
 - `TOK-SET-003` — A Token in a reference-only Set cannot be put on a property directly, for the same reason and with the same outcome: the fill does not change.
 - `TOK-SET-004` — But a reference-only Set still lends its Tokens to other Tokens: an enabled colour Token whose whole value is a reference into that Set applies, the fill reports the referenced colour, and the canvas shows it — which is what makes reference-only a different thing from disabled rather than a broken version of it.
+- `TOK-CASCADE-001` — With one path held by two enabled Sets, a layer gets the LATER Set's Token: a chip names a path and never a Set, so clicking the earlier Set's chip still lands the later Set's colour, in the fill row and on the canvas.
+- `TOK-CASCADE-002` — Reordering the Sets changes what the same untouched binding is worth: nothing is applied again and nothing is edited — the two Sets swap places and the layer repaints, because the last Set in the cascade is the one the path resolves in.
+- `TOK-CASCADE-003` — Deleting a Set leaves the layers it drove showing what it last gave them: the binding stays visible, naming a Token that is no longer there, and the shape keeps the paint and the size it was given — a break a designer can see and repair, not a silent revert.
+- `TOK-CASCADE-004` — An active Token Theme overrides the Set statuses set by hand: a Set switched off by hand refuses its Tokens, and a Theme that includes that Set puts them back in use — the row itself now reads Enabled, though nobody touched it.
+- `TOK-CASCADE-005` — Two Token Theme Groups are active at once, each deciding its own Sets: with one Group active the Set no active Theme speaks for is off, and switching the second Group on adds its Set without taking the first Group's away.
 - `TOK-SEL-001` — Choosing two layers and clicking a Token once applies it to both: each shows the Token's colour in its fill row and on the canvas, and neither has anything else bound as a side effect.
 - `TOK-SEL-002` — Choosing two layers where the Token fits only one and clicking it once applies it where it fits and passes silently over the rest: the text layer takes the font size, and the rectangle keeps its size with nothing newly bound.
 - `TOK-EDGE-001` — applying the same Token to the same property a second time unbinds it: one gesture both takes a decision and reverses it; the chosen fill moves while its sibling fill and the stroke do not, and unbinding releases the property while leaving the value it last wrote.
@@ -377,9 +394,10 @@ left-click road exclusively. A lane, not a gap.
 - `TOK-EDGE-006` — a Token that references another resolves through the chain: a property bound to an alias reports the alias and carries the value the chain ends on.
 - `TOK-EDGE-007` — a Token written as arithmetic resolves to the computed value: `{primitives.spacing.base} * 2` is a value, not a label.
 - `TOK-EDGE-008` — a colour Token carrying a modifier renders the modified colour: two Tokens sharing one base differ on the canvas by the modifier alone, and the modified one is the lighter.
-- `TOK-EDGE-009` — editing a Token value updates every property bound to it: changing a Token is one decision that reaches every shape that took it, with no re-apply and without deselecting.
+- `TOK-EDGE-009` — editing a Token value updates every property bound to it: changing a Token is one decision that reaches every shape that took it, with no re-apply and without deselecting — on the canvas as well as in the panel, including the shape that was not selected while the edit was made.
 - `TOK-EDGE-010` — switching Theme gives a different value on the same untouched binding: the active Theme decides which Set a path resolves in; the binding never changes. The one case here that founds its own two Sets, because the claim needs two Sets holding one path.
 - `TOK-EDGE-011` — renaming a used Token carries its bindings to the new name: tidying names is not an edit to the design.
-- `TOK-EDGE-012` — deleting a used Token leaves the binding visible rather than failing silently: a deleted Token becomes a broken reference the designer can see and repair, not a property that quietly kept an untraceable value.
+- `TOK-EDGE-012` — deleting a used Token leaves the binding visible rather than failing silently: a deleted Token becomes a broken reference the designer can see and repair, not a property that quietly kept an untraceable value — and the shape stays on the canvas wearing the paint that Token last gave it.
 - `TOK-EDGE-013` — a Token applies to a shape that has only just been drawn: a shape nobody has touched is a legal target: the fill is really repainted, not merely reported bound.
 - `TOK-EDGE-014` — a gradient fill is not a colour target, so the colour falls through to the next solid paint: a colour Token offers itself only to solid paints, and takes the first one in order: the second fill while it is solid, the stroke once it is not.
+- `TOK-EDGE-015` — two Tokens that name each other resolve to nothing, visibly: a loop is reported as unresolved on both ends rather than as a number nobody chose; putting one on a layer is allowed and leaves a visible binding to repair, exactly as a deleted Token does, but invents no value for the property; and the editor keeps answering.
