@@ -4,6 +4,7 @@ import {
   APP_SHELL_FOREGROUND_Z_INDEX,
   WORK_SURFACE_CORNER_RADIUS,
   WORK_SURFACE_GUTTER,
+  WORK_SPACE_LEADING_INSET,
 } from '../metrics';
 
 interface AppShellWorkSpaceProps {
@@ -14,7 +15,7 @@ interface AppShellWorkSpaceProps {
 
 const WORK_SPACE_SURFACE_BOUNDS = {
   top: 0,
-  left: 0,
+  left: WORK_SPACE_LEADING_INSET,
   right: WORK_SURFACE_GUTTER,
   bottom: WORK_SURFACE_GUTTER,
   borderRadius: WORK_SURFACE_CORNER_RADIUS,
@@ -24,7 +25,9 @@ const FLUSH_WORK_SPACE_SURFACE_BOUNDS = {
   top: 0,
   right: 0,
   bottom: 0,
-  left: 0,
+  // Flush means no FRAME, not flush to the shell's edge: the leading gutter is
+  // the slot's, and every occupant keeps it.
+  left: WORK_SPACE_LEADING_INSET,
   borderRadius: 0,
 } satisfies CSSProperties;
 
@@ -64,7 +67,12 @@ export function AppShellWorkSpace({
     <section
       aria-label={ariaLabel}
       className='relative min-h-0 shrink-0 pointer-events-auto'
-      style={{ width, backgroundColor: 'var(--app-surface-bg)' }}
+      // No background of its own: the gutter must show the shell through it,
+      // and the surface inside already paints everything to the right of it.
+      // The gutter comes OUT of the panel's width rather than being added to
+      // it, so the titlebar above — which is that same width — still ends where
+      // the space does.
+      style={{ width }}
     >
       <div
         className='absolute flex min-h-0 min-w-0 flex-col overflow-hidden bg-app-surface'
