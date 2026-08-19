@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { WorkspaceDoc } from '@repo/workspace';
 
@@ -116,5 +116,25 @@ describe('Canvas Tokens module', () => {
       await screen.findByRole('combobox', { name: 'Active themes' }),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Token sets' })).toBeTruthy();
+  });
+
+  it('closes those controls with a click anywhere else', async () => {
+    const { user } = await renderWithDoc(
+      <CanvasTokensModule minHeight={220} onDismiss={() => {}} />,
+      { setup: seedThreeStatuses },
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Themes and Token Sets' }),
+    );
+    await screen.findByRole('combobox', { name: 'Active themes' });
+
+    await user.click(document.body);
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('combobox', { name: 'Active themes' }),
+      ).toBeNull(),
+    );
   });
 });
