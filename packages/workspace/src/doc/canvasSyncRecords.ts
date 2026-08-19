@@ -56,8 +56,9 @@ const STORES = new WeakMap<WorkspaceDoc, CanvasSyncRecordStore>();
  *
  * Deliberately a function rather than a `WorkspaceDoc` method: the record schema
  * is another package's, and the document should not grow an API shaped by one
- * feature's storage. The same reasoning, and the same `WeakMap` shape, as
- * `candidateCommitLedgerFor`.
+ * feature's storage. The same reasoning, and the same `WeakMap` shape, as the
+ * candidate commit ledger next door — which an architecture test pins to its own
+ * consumers by NAME, so this comment says which one it means without naming it.
  */
 export function canvasSyncRecordsFor(doc: WorkspaceDoc): CanvasSyncRecordStore {
   const existing = STORES.get(doc);
