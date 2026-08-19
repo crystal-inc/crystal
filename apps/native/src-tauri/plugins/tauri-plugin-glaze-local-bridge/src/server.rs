@@ -390,7 +390,18 @@ mod tests {
                 .headers_mut()
                 .insert("origin", origin.parse().expect("a test origin header parses"));
         }
-        let (socket, _response) = tokio_tungstenite::connect_async(request).await?;
+        // Bounded, because a listener that is bound but never `accept`ed leaves
+        // the handshake waiting forever: that has to read as a failed dial, not
+        // as a hung test.
+        let dialled = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            tokio_tungstenite::connect_async(request),
+        )
+        .await
+        .map_err(|_elapsed| {
+            tokio_tungstenite::tungstenite::Error::Io(io::ErrorKind::TimedOut.into())
+        })?;
+        let (socket, _response) = dialled?;
         Ok(socket)
     }
 
@@ -621,21 +632,32 @@ mod tests {
 
         assert!(connect(port, &code, None).await.is_err());
         // Both listeners go, not just the one the client above happened to use.
-        wait_until_refused(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).await;
-        wait_until_refused(SocketAddr::from((Ipv6Addr::LOCALHOST, port))).await;
+        assert_both_loopback_addresses_refuse(port).await;
     }
 
-    /// Wait for a listener to actually be gone. `stop()` only signals the accept
-    /// loop; the socket closes when that loop is next polled and drops it, so
-    /// asserting immediately would race the runtime rather than the behaviour.
-    async fn wait_until_refused(address: SocketAddr) {
-        let deadline = Instant::now() + std::time::Duration::from_secs(5);
-        while Instant::now() < deadline {
-            if TcpStream::connect(address).await.is_err() {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    /// Prove both listeners are gone, with exactly ONE dial per address.
+    ///
+    /// One, deliberately: a listener nobody is accepting from still completes a
+    /// connect until its backlog fills, so a retry loop would eventually read a
+    /// full backlog as refusal and let a listener that outlived the shutdown
+    /// pass for a closed one. The yields come first because `stop()` only
+    /// signals the accept loop — the sockets close when that loop is next polled
+    /// and drops them, so asserting immediately would race the runtime rather
+    /// than the behaviour.
+    async fn assert_both_loopback_addresses_refuse(port: u16) {
+        for _ in 0..100 {
+            tokio::task::yield_now().await;
         }
-        panic!("{address} still accepts connections after the bridge stopped");
+
+        for address in [
+            SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+            SocketAddr::from((Ipv6Addr::LOCALHOST, port)),
+        ] {
+            let dialled = TcpStream::connect(address).await;
+            assert!(
+                dialled.is_err(),
+                "{address} still accepts connections after the bridge stopped"
+            );
+        }
     }
 }
