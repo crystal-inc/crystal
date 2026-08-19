@@ -5,6 +5,11 @@
  * nothing ever will — that is what makes every decision in canvas sync a table
  * test over literals. Later tickets widen these types; they do not add a second
  * seam beside them.
+ *
+ * The one thing it does reach for is `../properties`, which is plain data of the
+ * same kind: what a property is measured in, and how close two readings of it
+ * have to be. It lives outside this folder because the CLIENT half needs the
+ * identical answer, and two tables would be two answers.
  */
 
 /** One node, as one side sees it. */
@@ -69,12 +74,3 @@ export interface SyncRejection {
  * cannot drift (see the fidelity rule in the parent spec).
  */
 export const SUPPORTED_NODE_KINDS: ReadonlySet<string> = new Set(['rectangle']);
-
-/**
- * Positions closer than this are the same position.
- *
- * A design tool normalizes geometry through a transform matrix, so a written
- * `100` reads back as `99.99999`. Exact comparison would see a difference,
- * write it back, read a new rounding, and loop forever.
- */
-export const DEFAULT_POSITION_TOLERANCE = 0.001;

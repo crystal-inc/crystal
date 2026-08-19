@@ -6,6 +6,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./properties": "./src/properties/index.ts",
     "./protocol": "./src/protocol/index.ts",
     "./reconcile": "./src/reconcile/index.ts",
     "./session": "./src/session/index.ts"

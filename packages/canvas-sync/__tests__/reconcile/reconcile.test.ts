@@ -154,7 +154,7 @@ describe('reconcile', () => {
     expect(result.baseline.nodes).toEqual([rect('a', 10, 10)]);
   });
 
-  it('honours a caller-supplied tolerance', () => {
+  it('honours a caller-supplied tolerance, per property TYPE', () => {
     const input = {
       baseline: { nodes: [rect('a', 0, 0)] },
       client: { observedAt: 20, nodes: [rect('a', 0.5, 0)] },
@@ -162,6 +162,38 @@ describe('reconcile', () => {
     } as const;
 
     expect(reconcile(input).document).toHaveLength(1);
-    expect(reconcile({ ...input, tolerance: 1 }).document).toHaveLength(0);
+    expect(reconcile({ ...input, tolerances: { 'length-px': 1 } }).document).toHaveLength(0);
+  });
+
+  it('does not launder a rename into a move', () => {
+    // A name is not measured, so the two sides differ on it exactly — and it is
+    // still not a placement, so nothing moves. Comparing whole nodes with one
+    // epsilon would emit a move here for a node that never moved.
+    const result = reconcile({
+      baseline: { nodes: [rect('a', 10, 10, 'Hero')] },
+      client: { observedAt: 20, nodes: [rect('a', 10, 10, 'Hero renamed')] },
+      document: { observedAt: 10, nodes: [rect('a', 10, 10, 'Hero')] },
+    });
+
+    expect(result.document).toEqual([]);
+    expect(result.client).toEqual([]);
+  });
+
+  it('suppresses a whole page of normalized read-backs, not just one node', () => {
+    // The loop this prevents is per node: one node classified wrongly is enough
+    // to write, re-read, and go round again.
+    const baseline = [rect('a', 100, 40), rect('b', 300, 300), rect('c', 0, 0)];
+    const result = reconcile({
+      baseline: { nodes: baseline },
+      client: {
+        observedAt: 20,
+        nodes: [rect('a', 99.99999, 40.000004), rect('b', 300.0000001, 299.999999), rect('c', 0, -0.0000003)],
+      },
+      document: { observedAt: 10, nodes: baseline },
+    });
+
+    expect(result.document).toEqual([]);
+    expect(result.client).toEqual([]);
+    expect(result.baseline.nodes).toEqual(baseline);
   });
 });
