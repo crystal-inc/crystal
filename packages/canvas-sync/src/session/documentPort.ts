@@ -89,11 +89,62 @@ export interface SyncDocumentCreated {
   readonly nodeId: string;
 }
 
+/**
+ * Why a node the document holds is not among the ones it reported.
+ *
+ * The same two facts the SDK's own page read distinguishes (`DropReason`), and
+ * for the same reason: a designer acts differently on each.
+ */
+export type SyncDocumentDropReason =
+  /** Its kind maps, but one of its own values has no neutral reading. */
+  | 'UnreadableProperty'
+  /** Its container could not be read, so there is nothing here to hold it. */
+  | 'UnsupportedAncestor';
+
+/**
+ * One node the document holds but this port could not read.
+ *
+ * A page read must not THROW on the first node it cannot describe — one angular
+ * gradient anywhere on the page would otherwise stop the pairing in both
+ * directions — and it must not omit it silently either, because a node missing
+ * from a page read is indistinguishable from a node somebody deleted, and the
+ * reconciler would remove the other side's copy of it.
+ *
+ * So the node is named here, with the reason its read gave, and the session
+ * feeds it to the reconciler's cut channel. This is the mirror image of the
+ * client's own `dropped` list, which already worked this way.
+ */
+export interface SyncDocumentDrop {
+  readonly nodeId: string;
+  /** The neutral kind word, or the document's own word when there is none. */
+  readonly kind: string;
+  readonly name: string;
+  readonly reason: SyncDocumentDropReason;
+  /** What refused, in the reader's own words. */
+  readonly detail: string;
+}
+
+/** What a page read returns: what it could carry, and what it could not. */
+export interface SyncDocumentRead {
+  /** Parents before children. */
+  readonly nodes: readonly SyncDocumentNode[];
+  /** Nodes this read could not carry — never silently absent. */
+  readonly dropped: readonly SyncDocumentDrop[];
+}
+
 export interface SyncDocumentPort {
   /** The page a pairing binds to, or `null` when no document is open. */
   activePage(): SyncDocumentPage | null;
-  /** The page's whole tree right now, parents before children. */
-  readPage(pageId: string): readonly SyncDocumentNode[];
+  /**
+   * The page's whole tree right now, parents before children — together with
+   * everything on it this port could not read.
+   *
+   * It must not throw. A read is performed on every pass in both directions, so
+   * one node it cannot describe would take the whole pairing down silently; the
+   * node belongs in {@link SyncDocumentRead.dropped} instead, where it becomes
+   * an element and a reason a designer can see.
+   */
+  readPage(pageId: string): SyncDocumentRead;
   /**
    * Apply every operation as EXACTLY ONE labeled undo entry.
    *

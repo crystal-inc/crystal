@@ -352,6 +352,17 @@ export type RejectionReason =
   | 'UnsupportedNodeKind'
   /** It carries a property whose absence would misrepresent it — a mask. */
   | 'UnsupportedProperty'
+  /**
+   * Its KIND is carriable, but one of its own values has no neutral reading —
+   * an angular gradient, a fill that varies across text ranges.
+   *
+   * Its own reason, and not `UnsupportedNodeKind`, because the two say different
+   * things to a designer: one means "this sort of element never crosses", the
+   * other means "this particular element has something on it that does not". A
+   * side that reported the second as the first would send someone looking for a
+   * product limitation instead of at their own gradient.
+   */
+  | 'UnreadableProperty'
   /** Its container could not cross, so there is nothing to put it in. */
   | 'UnsupportedAncestor'
   /** It is an instance of a component that does not cross, or of none. */
@@ -365,6 +376,7 @@ export type RejectionReason =
 export const REJECTION_REASONS = {
   UnsupportedNodeKind: true,
   UnsupportedProperty: true,
+  UnreadableProperty: true,
   UnsupportedAncestor: true,
   UnboundInstance: true,
   UnmappedNode: true,

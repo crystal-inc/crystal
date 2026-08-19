@@ -132,10 +132,12 @@ export const SYNC_OPERATION_KINDS = {
 /**
  * Why a node was cut.
  *
- * All three are derived, never listed: the registry refusing the node's kind,
- * the registry refusing a property the node cannot be itself without, and either
- * refusal reaching the node's children — which cannot exist on a side where
- * their container does not.
+ * Four of the five are derived, never listed: the registry refusing the node's
+ * kind, the registry refusing a property the node cannot be itself without,
+ * either refusal reaching the node's children — which cannot exist on a side
+ * where their container does not — and an instance whose component did not
+ * cross. The fifth, `UnreadableProperty`, comes from a side's own read saying it
+ * could not carry the node; the reconciler is told, it does not decide.
  */
 export type SyncRejectionReason =
   /** The capability registry has no available way to create this kind. */
@@ -145,6 +147,15 @@ export type SyncRejectionReason =
    * and the registry does not carry that property.
    */
   | 'UnsupportedProperty'
+  /**
+   * The side that holds it could not READ it into the neutral model: its kind
+   * maps, but one of its own values has no neutral shape.
+   *
+   * The one reason here that is not derived from the registry — it is derived
+   * from a read that refused, and it arrives with the refusal's own words. See
+   * {@link ReconcileInput.unreadable}.
+   */
+  | 'UnreadableProperty'
   /** Its container could not cross, so there is nothing to put it in. */
   | 'UnsupportedAncestor'
   /**

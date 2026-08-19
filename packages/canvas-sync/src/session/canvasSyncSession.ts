@@ -81,6 +81,7 @@ import {
   type SyncNodeState,
   type SyncOperation,
   type SyncPageState,
+  type SyncRejection,
 } from '../reconcile';
 import {
   pairingRecordKey,
@@ -90,7 +91,7 @@ import {
   type StoredPairing,
   type SyncRecordStore,
 } from '../record';
-import type { SyncDocumentNode, SyncDocumentOperation, SyncDocumentPort } from './documentPort';
+import type { SyncDocumentOperation, SyncDocumentPort } from './documentPort';
 
 /** The undo entry one incoming frame produces on the Crystal side. */
 export const SYNC_UNDO_LABEL = 'Sync from paired page';
@@ -448,23 +449,39 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     };
   };
 
-  /** Crystal's page in the same sync-key space. */
-  const documentStateFor = (pairing: Pairing): SyncNodeState[] => {
-    const nodes: readonly SyncDocumentNode[] = options.document.readPage(pairing.documentPageId);
-    for (const node of nodes) bindDocument(pairing.mapping, node.id);
-    return nodes.map((node) => ({
-      nodeKey: pairing.mapping.syncOfDocument.get(node.id)!,
-      kind: node.kind,
-      parentKey: node.parentId === null ? null : (pairing.mapping.syncOfDocument.get(node.parentId) ?? null),
-      index: node.index,
-      properties: node.properties,
-      ...(node.componentId === undefined
-        ? {}
-        : {
-            componentKey:
-              node.componentId === null ? null : (pairing.mapping.syncOfDocument.get(node.componentId) ?? null),
-          }),
-    }));
+  /**
+   * Crystal's page in the same sync-key space, plus what its own read refused.
+   *
+   * A refused node earns a sync key like any other. Without one it could not be
+   * named to the reconciler at all, and a node this side cannot describe still
+   * has a counterpart over there that must not be deleted for it.
+   */
+  const documentStateFor = (pairing: Pairing): { nodes: SyncNodeState[]; unreadable: SyncRejection[] } => {
+    const read = options.document.readPage(pairing.documentPageId);
+    for (const node of read.nodes) bindDocument(pairing.mapping, node.id);
+    for (const drop of read.dropped) bindDocument(pairing.mapping, drop.nodeId);
+    return {
+      nodes: read.nodes.map((node) => ({
+        nodeKey: pairing.mapping.syncOfDocument.get(node.id)!,
+        kind: node.kind,
+        parentKey: node.parentId === null ? null : (pairing.mapping.syncOfDocument.get(node.parentId) ?? null),
+        index: node.index,
+        properties: node.properties,
+        ...(node.componentId === undefined
+          ? {}
+          : {
+              componentKey:
+                node.componentId === null ? null : (pairing.mapping.syncOfDocument.get(node.componentId) ?? null),
+            }),
+      })),
+      unreadable: read.dropped.map((drop) => ({
+        nodeKey: pairing.mapping.syncOfDocument.get(drop.nodeId)!,
+        name: drop.name,
+        kind: drop.kind,
+        reason: drop.reason,
+        detail: drop.detail,
+      })),
+    };
   };
 
   /**
@@ -497,7 +514,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   const resumeBaseline = (pairing: Pairing, client: SyncPageState): SyncBaseline => {
     const clientByKey = new Map(client.nodes.map((node) => [node.nodeKey, node]));
     const nodes: SyncNodeState[] = [];
-    for (const node of documentStateFor(pairing)) {
+    for (const node of documentStateFor(pairing).nodes) {
       const counterpart = clientByKey.get(node.nodeKey);
       if (counterpart === undefined) continue;
       const nodeId = pairing.mapping.documentOfSync.get(node.nodeKey);
@@ -708,9 +725,21 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     pairing.nodeSync = next;
   };
 
-  /** Forget sync keys for nodes neither side holds any more. */
-  const prune = (pairing: Pairing, client: SyncPageState, document: readonly SyncNodeState[]): void => {
-    const alive = new Set([...client.nodes, ...document].map((node) => node.nodeKey));
+  /**
+   * Forget sync keys for nodes neither side holds any more.
+   *
+   * A node this side could not READ is still held — it is on the page, we simply
+   * cannot describe it — so its key stays. Pruning it would forget the
+   * correspondence, and the moment it became readable again the pairing would
+   * treat it as a new node and duplicate it on the far side.
+   */
+  const prune = (
+    pairing: Pairing,
+    client: SyncPageState,
+    document: readonly SyncNodeState[],
+    unreadable: readonly SyncRejection[],
+  ): void => {
+    const alive = new Set([...client.nodes, ...document, ...unreadable].map((node) => node.nodeKey));
     for (const syncKey of [...pairing.mapping.clientOfSync.keys(), ...pairing.mapping.documentOfSync.keys()]) {
       if (alive.has(syncKey)) continue;
       const clientKey = pairing.mapping.clientOfSync.get(syncKey);
@@ -757,7 +786,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // on the screen — "this kind cannot be created" for a gradient that simply
     // has no neutral reading.
     const droppedByClient: RejectedNode[] = pairing.droppedByClient.map((element) => ({ ...element }));
-    const documentNodes = documentStateFor(pairing);
+    // Crystal's own read has the same two answers the client's does: what it
+    // could carry, and what it could not. The second goes to the reconciler as a
+    // cut rather than being left out, so an angular gradient here loses one node
+    // by name instead of stopping the pairing or deleting its counterpart.
+    const { nodes: documentNodes, unreadable } = documentStateFor(pairing);
     const result = reconcile({
       baseline: pairing.baseline,
       client: clientState,
@@ -766,6 +799,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // whether or not Crystal was the later hand.
       document: { observedAt: pairing.documentChangedAt, nodes: documentNodes },
       boundary: pairing.boundary,
+      unreadable,
       ...(adopt === undefined ? {} : { adopt }),
     });
 
@@ -815,7 +849,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       })),
     ];
     pairing.rejected = rejected;
-    prune(pairing, clientState, documentNodes);
+    prune(pairing, clientState, documentNodes, unreadable);
     // Against the page as this pass FOUND it. Anything this pass just built or
     // removed lands in the record on the very next one, because applying to the
     // document is itself a document change and the observer answers it.

@@ -1,6 +1,7 @@
 import type { SyncPropertyBag } from '../../src/properties';
 import type {
   SyncDocumentCreated,
+  SyncDocumentDrop,
   SyncDocumentNode,
   SyncDocumentOperation,
   SyncDocumentPage,
@@ -16,6 +17,12 @@ export interface FakeDocument {
   setPage(page: SyncDocumentPage | null): void;
   /** A person changing something in Crystal, with no client involved. */
   edit(id: string, properties: SyncPropertyBag): void;
+  /**
+   * This node is still on the page, but the reader can no longer describe it —
+   * an angular gradient painted onto it, say. Pass `null` to make it readable
+   * again.
+   */
+  refuseToRead(id: string, detail: string | null): void;
   readonly observerCount: number;
 }
 
@@ -24,6 +31,8 @@ export function fakeDocument(
   page: SyncDocumentPage | null = { id: 'doc-page', name: 'Page 1' },
 ): FakeDocument {
   const byId = new Map(seed.map((node) => [node.id, node]));
+  /** Nodes the page still holds that this reader refuses, by id. */
+  const unreadable = new Map<string, SyncDocumentDrop>();
   const commits: { label: string; operations: readonly SyncDocumentOperation[] }[] = [];
   const observers = new Set<() => void>();
   let activePage = page;
@@ -72,12 +81,29 @@ export function fakeDocument(
       if (node) byId.set(id, { ...node, properties: { ...node.properties, ...properties } });
       announce();
     },
+    refuseToRead(id, detail) {
+      if (detail === null) unreadable.delete(id);
+      else {
+        const node = byId.get(id);
+        unreadable.set(id, {
+          nodeId: id,
+          kind: node?.kind ?? 'rect',
+          name: typeof node?.properties.name === 'string' ? node.properties.name : id,
+          reason: 'UnreadableProperty',
+          detail,
+        });
+      }
+      announce();
+    },
     get observerCount() {
       return observers.size;
     },
     port: {
       activePage: () => activePage,
-      readPage: (pageId) => (pageId === activePage?.id ? [...byId.values()] : []),
+      readPage: (pageId) =>
+        pageId === activePage?.id
+          ? { nodes: [...byId.values()].filter((node) => !unreadable.has(node.id)), dropped: [...unreadable.values()] }
+          : { nodes: [], dropped: [] },
       applyOperations: async (_pageId, label, operations) => {
         commits.push({ label, operations });
         const created: SyncDocumentCreated[] = [];

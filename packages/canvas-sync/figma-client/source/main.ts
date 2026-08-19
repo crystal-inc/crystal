@@ -231,7 +231,11 @@ export async function run(universal: Universal): Promise<void> {
       nodeKey: String(element.id),
       kind: element.hostKind,
       name: element.name,
-      reason: element.reason === 'UnsupportedAncestor' ? 'UnsupportedAncestor' : 'UnsupportedNodeKind',
+      // The SDK's three drop reasons are the protocol's three, word for word.
+      // Folding `UnreadableProperty` into `UnsupportedNodeKind` — as this did —
+      // told a designer their rectangle was an unsupported KIND when what
+      // actually refused was the gradient painted on it.
+      reason: element.reason,
       detail: element.detail,
     }));
 
