@@ -213,6 +213,13 @@ const DESCRIPTORS = [
   // reader that carried an instance without its overrides would put the
   // component's defaults on the other canvas and say nothing — so the refusal is
   // declared, and named to the user, rather than left to be discovered.
+  // TODO: Add component-property DEFINITION authoring once there is a neutral
+  // operation for it. figma has `addComponentProperty` / `editComponentProperty`
+  // on a component, and glaze has the same pair, but the neutral SDK models
+  // neither — so a definition's default and its options have no way to cross.
+  // DECLARED so a pairing can say that once, rather than leaving a designer to
+  // find that a property arrived with an empty default nobody chose.
+  { method: 'node.componentPropertyDefs', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { calls: ['addComponentProperty', 'editComponentProperty'], reads: ['componentPropertyDefinitions'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'the neutral SDK has no operation that authors a component-property definition, so a definition itself has no faithful target on any host' },
   { method: 'node.instanceOverrides', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { reads: ['overrides'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'the two hosts model a per-layer override so differently that there is no neutral route from an instance root to a layer inside it' },
 ] satisfies readonly CapabilityDescriptor[];
 

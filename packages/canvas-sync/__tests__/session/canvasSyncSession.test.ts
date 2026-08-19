@@ -292,6 +292,10 @@ describe('what is cut is named', () => {
       property: 'changing which component an instance points at',
       detail: 'node.instanceSwap is unavailable on glaze',
     });
+    expect(pairedBody(reply).cutProperties).toContainEqual({
+      property: 'componentPropertyDefs',
+      detail: 'node.componentPropertyDefs is unavailable on glaze',
+    });
     // …and the two that DO cross are not on the list.
     const named = pairedBody(reply).cutProperties.map((entry) => entry.property);
     expect(named).not.toContain('variantProperties');
