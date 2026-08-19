@@ -97,6 +97,36 @@
   --panel-gutter: 20px;
 }
 
+/* The connected tab's fill, which stops short of its own bottom edge so the
+   document arriving underneath is seen rather than covered. `TitlebarSurface`
+   opens the bar over exactly this band.
+
+   NO BLUR, and that is the point rather than an omission. A `backdrop-filter`
+   samples a neighbourhood, so at the bar's edge it reports content from BELOW
+   the edge — pulling a shape that has not arrived yet up into the tab while the
+   real pixels just under the bar stay empty. The result is a dark smear, a
+   light gap and then the shape: three bands where there should be one
+   continuous surface. What is painted here instead is the document itself,
+   given way to by the tab's own colour, so the two are the same image and there
+   is nothing for a seam to form between. */
+.page-tab-connected-surface {
+  background-image: linear-gradient(
+    to bottom,
+    var(--page-tab-connected-bg) calc(100% - 11px),
+    transparent
+  );
+}
+
+/* A shoulder is the canvas reaching out from under the tab, so it gives way on
+   the same schedule the tab's fill does — its box IS the band. A radial
+   gradient cannot also carry a vertical fade, so the mask carries it. Without
+   this the document stops at the tab's two vertical edges and the fillets stay
+   a flat colour, which is the join the shoulders exist to hide. */
+.page-tab-shoulder-surface {
+  mask-image: linear-gradient(to top, transparent, #000);
+  -webkit-mask-image: linear-gradient(to top, transparent, #000);
+}
+
 /* The selection is deliberately quieter than the shared glass bar/chat surfaces. */
 [data-native-toolbar-glass='selection'] {
   background: color-mix(in srgb, var(--foreground) 10%, transparent);
