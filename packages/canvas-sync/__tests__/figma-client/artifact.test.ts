@@ -164,6 +164,26 @@ describe('canvas-sync Figma artifact', () => {
     expect(status).toContain('entry.detail');
   });
 
+  it('reports a value it could not read on an element it DID carry', () => {
+    const main = mainSource();
+
+    // Every frame that describes the page carries it, or the loss reaches
+    // Crystal on some reports and not others — which is worse than never,
+    // because the panel would clear itself between edits.
+    for (const frame of ['page.pair', 'page.state', 'page.written']) {
+      const body = main.slice(main.indexOf(`clientMessage('${frame}'`));
+      expect(body.slice(0, 500), `${frame} carries unreadable`).toContain('unreadable');
+    }
+
+    // And this side says it too, from its own memory rather than from a reply:
+    // the element crossed, so it is not in `rejected`, and a status built only
+    // from the reply would leave the loss unmentioned right where the designer
+    // is looking.
+    const status = functionBody(main, 'sayStatus');
+    expect(status).toContain('entry.property');
+    expect(status).toContain('entry.detail');
+  });
+
   it('says when Crystal has stopped carrying, rather than looking healthy', () => {
     const main = mainSource();
 
