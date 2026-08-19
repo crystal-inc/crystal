@@ -49,6 +49,26 @@ async function typeName(user: UserEvent, name: string) {
   await user.keyboard(name);
 }
 
+/**
+ * A new Token opens with its Value EMPTY, so every case that only cares about
+ * the type landing has to say what the Token is worth before Save is offered —
+ * the same way it has to say what it is called.
+ */
+async function typeValue(user: UserEvent, value: string) {
+  const valueInput = screen.getByLabelText('Value') as HTMLInputElement;
+  await user.click(valueInput);
+  await user.clear(valueInput);
+  await user.keyboard(value);
+}
+
+/** One composite field of the open dialog, addressed by its rendered label. */
+async function typeField(user: UserEvent, label: string, value: string) {
+  const field = screen.getByLabelText(label) as HTMLInputElement;
+  await user.click(field);
+  await user.clear(field);
+  await user.keyboard(value);
+}
+
 describe('EditTokenModal — create-flow type picker', () => {
   afterEach(() => cleanup());
 
@@ -56,6 +76,7 @@ describe('EditTokenModal — create-flow type picker', () => {
     const { user, doc } = await openCreateModal('spacing');
 
     await typeName(user, 'gap');
+    await typeValue(user, '8');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(getTestToken(doc.tokenStore, SET_ID, 'gap')?.type).toBe('spacing');
@@ -65,6 +86,13 @@ describe('EditTokenModal — create-flow type picker', () => {
     const { user, doc } = await openCreateModal('typography');
 
     await typeName(user, 'heading');
+    // Every required part is blank on open, so the composite is saveable only
+    // once each has been authored.
+    await typeField(user, 'Font family', 'Inter');
+    await typeField(user, 'Font size', '16');
+    await typeField(user, 'Font weight', '400');
+    await typeField(user, 'Line height', '24');
+    await typeField(user, 'Letter spacing', '0');
     expect(
       screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled,
     ).toBe(false);
@@ -94,21 +122,29 @@ describe('EditTokenModal — create-flow type picker', () => {
     });
   });
 
-  it('clearing a numeric value then Save persists 0 (not an empty/broken source)', async () => {
+  /**
+   * A cleared numeric value is a QUESTION, not a zero. The form used to
+   * normalize it to '0' so that Save could never persist an unresolvable
+   * source; it now refuses the save instead, which keeps the store just as
+   * clean without inventing a number the designer never typed.
+   */
+  it('clearing a numeric value blocks Save rather than persisting a 0', async () => {
     const { user, doc } = await openCreateModal('spacing');
 
     await typeName(user, 'gap');
+    await typeValue(user, '16');
 
     const valueInput = screen.getByLabelText('Value') as HTMLInputElement;
-    await user.click(valueInput);
     await user.clear(valueInput);
-    // Save without committing (no Enter). Empty numeric must normalize to '0',
-    // never persist an unresolvable empty source.
-    await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(getTestToken(doc.tokenStore, SET_ID, 'gap')?.value).toMatchObject({
-      source: '0',
+    const save = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Save',
     });
+    expect(save.disabled).toBe(true);
+    expect(screen.getByText('Value cannot be empty')).toBeTruthy();
+    await user.click(save);
+
+    expect(getTestToken(doc.tokenStore, SET_ID, 'gap')).toBeUndefined();
   });
 
   it('offers no scope selection at all', async () => {
@@ -119,6 +155,7 @@ describe('EditTokenModal — create-flow type picker', () => {
     expect(within(dialog).queryByRole('button', { name: 'Stroke' })).toBeNull();
 
     await typeName(user, 'brand');
+    await typeValue(user, '2');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     const created = getTestToken(doc.tokenStore, SET_ID, 'brand');

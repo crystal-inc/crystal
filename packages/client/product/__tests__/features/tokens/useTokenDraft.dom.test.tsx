@@ -80,10 +80,133 @@ describe('useTokenDraft', () => {
 
     act(() => {
       result.current.setName('heading');
+      // A composite opens with every typed-in part blank, so the form is
+      // saveable only once each required part has been said.
+      result.current.setValue({
+        type: 'typography',
+        parts: {
+          fontFamily: 'Inter',
+          fontSize: '16',
+          fontWeight: '400',
+          lineHeight: '24',
+          letterSpacing: '0',
+        },
+      });
     });
 
     expect(result.current.type).toBe('typography');
     expect(result.current.canSave).toBe(true);
+  });
+
+  /**
+   * The empty-by-default contract, per authoring kind. A field the designer
+   * TYPES INTO opens with nothing in it; an ENUMERATED field keeps its
+   * registry default, because blank is not one of the values it can hold; and
+   * colour keeps its default because no part of the picker can render an
+   * absent one.
+   */
+  it('opens a new Token holding nothing the author has not chosen', async () => {
+    const { wrapper } = await setup();
+
+    const numeric = renderDraft(wrapper, {
+      editTokenId: null,
+      editPath: null,
+      defaultType: 'spacing',
+    });
+    expect(numeric.result.current.value).toEqual({
+      type: 'spacing',
+      source: '',
+    });
+
+    const text = renderDraft(wrapper, {
+      editTokenId: null,
+      editPath: null,
+      defaultType: 'fontFamily',
+    });
+    expect(text.result.current.value).toEqual({
+      type: 'fontFamily',
+      source: '',
+    });
+
+    const enumerated = renderDraft(wrapper, {
+      editTokenId: null,
+      editPath: null,
+      defaultType: 'textCase',
+    });
+    expect(enumerated.result.current.value).toEqual({
+      type: 'textCase',
+      source: 'none',
+    });
+
+    const color = renderDraft(wrapper, {
+      editTokenId: null,
+      editPath: null,
+      defaultType: 'color',
+    });
+    expect(color.result.current.value).toEqual({
+      type: 'color',
+      source: '#000000ff',
+    });
+
+    // Each composite PART follows its own kind: the numbers and the family are
+    // blank, the enumerated shadow type and the colour keep their defaults.
+    const composite = renderDraft(wrapper, {
+      editTokenId: null,
+      editPath: null,
+      defaultType: 'shadow',
+    });
+    expect(composite.result.current.value).toEqual({
+      type: 'shadow',
+      parts: {
+        type: 'dropShadow',
+        color: '#00000040',
+        x: '',
+        y: '',
+        blur: '',
+        spread: '',
+      },
+    });
+  });
+
+  it('refuses to save while the value is empty, and names the empty slot', async () => {
+    const { doc, wrapper } = await setup();
+    const { result } = renderDraft(wrapper, {
+      editTokenId: null,
+      editPath: null,
+      defaultType: 'spacing',
+    });
+
+    act(() => result.current.setName('gap'));
+
+    // Named but unvalued: the same refusal an empty name gets, said in the
+    // same place the other value validators speak.
+    expect(result.current.canSave).toBe(false);
+    expect(result.current.validationError).toBe('Value cannot be empty');
+
+    await act(async () => {
+      await result.current.save();
+    });
+    expect(getTestToken(doc.tokenStore, SET_ID, 'gap')).toBeUndefined();
+
+    act(() => result.current.setValue({ type: 'spacing', source: '8' }));
+    expect(result.current.validationError).toBeNull();
+    expect(result.current.canSave).toBe(true);
+  });
+
+  it('names the composite part that is still empty', async () => {
+    const { wrapper } = await setup();
+    const { result } = renderDraft(wrapper, {
+      editTokenId: null,
+      editPath: null,
+      defaultType: 'typography',
+    });
+
+    act(() => result.current.setName('heading'));
+
+    // "Value" would not say WHICH of nine fields is missing, so the message
+    // carries the label of the control the author is looking at.
+    expect(result.current.validationError).toBe('Font family cannot be empty');
+    expect(result.current.canSave).toBe(false);
   });
 
   it('save (create) writes the Token to the store', async () => {
@@ -96,6 +219,7 @@ describe('useTokenDraft', () => {
 
     act(() => {
       result.current.setName('gap');
+      result.current.setValue({ type: 'spacing', source: '8' });
     });
 
     let outcome: { conflict?: boolean } = {};
@@ -112,7 +236,10 @@ describe('useTokenDraft', () => {
   it('awaits a failed create, keeps the draft, and exposes a visible save error', async () => {
     const { doc, wrapper } = await setup();
     const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: 'fontFamily' });
-    act(() => result.current.setName('message'));
+    act(() => {
+      result.current.setName('message');
+      result.current.setValue({ type: 'fontFamily', source: 'Inter' });
+    });
     doc.tokenStore.removeSet(SET_ID);
 
     let outcome: {

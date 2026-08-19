@@ -637,6 +637,10 @@ describe('Tokens panel — Token type catalog', () => {
     const nameInput = screen.getByLabelText('Name');
     await user.click(nameInput);
     await user.keyboard('space.gap');
+    // The Value field opens empty, so the Token has to be given one before it
+    // can be saved.
+    await user.click(screen.getByLabelText('Value'));
+    await user.keyboard('8');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
@@ -658,6 +662,8 @@ describe('Tokens panel — Token type catalog', () => {
     const nameInput = screen.getByLabelText('Name');
     await user.click(nameInput);
     await user.keyboard('radius.md');
+    await user.click(screen.getByLabelText('Value'));
+    await user.keyboard('4');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {

@@ -17,7 +17,7 @@ interface TextValueInputProps {
   tokenType?: TokenSourceGrammar;
   /** Path of the token being edited -- excluded from autocomplete. */
   excludePath?: string;
-  /** When true, commits parse as numeric (fallback 0). When false, commits as string. */
+  /** When true, the source is trimmed on commit. When false, it commits verbatim. */
   numeric?: boolean;
 }
 
@@ -32,10 +32,13 @@ export function TextValueInput({
   const effectiveType = tokenType ?? (numeric ? 'number' : 'keyword');
 
   function handleCommit(committed: string) {
-    const trimmed = committed.trim();
-
     if (numeric) {
-      const source = trimmed || '0';
+      // A cleared numeric field stays CLEARED. It used to fall back to '0',
+      // which is the very accident the empty-by-default seed exists to stop: a
+      // number nobody chose that saves cleanly and reads exactly like one
+      // somebody did. Nothing unresolvable reaches the store, because
+      // `useTokenDraft` refuses to save while the value is empty.
+      const source = committed.trim();
       onChange({ ...value, source } as TokenValue);
       setText(source);
     } else {
@@ -52,10 +55,10 @@ export function TextValueInput({
         setText(t);
         // Push to the parent on EVERY keystroke so the parent value is never
         // stale: the modal's Save reads `value` synchronously while the
-        // blur-commit is debounced (150ms). Apply the SAME numeric normalization
-        // as `handleCommit` (empty → '0') so a cleared field saved via Save can
-        // never persist an unresolvable empty source.
-        onChange({ ...value, source: numeric ? t.trim() || '0' : t } as TokenValue);
+        // blur-commit is debounced (150ms). Same normalization as
+        // `handleCommit`, so what Save sees mid-debounce is what a commit
+        // would have written — an emptied field included.
+        onChange({ ...value, source: numeric ? t.trim() : t } as TokenValue);
       }}
       onCommit={(t) => {
         setEditing(false);
@@ -65,7 +68,9 @@ export function TextValueInput({
       tokenType={effectiveType}
       excludePath={excludePath}
       className={`h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none${numeric ? ' font-mono' : ''}`}
-      placeholder={numeric ? '0' : undefined}
+      // Not '0' any more: a placeholder standing in a field that no longer
+      // falls back to zero would promise a value the form will refuse to save.
+      placeholder={numeric ? 'Enter a number' : 'Enter a value'}
     />
   );
 }
