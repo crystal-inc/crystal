@@ -80,6 +80,10 @@ export {
   CURRENT_WORKSPACE_SCHEMA_VERSION,
   WorkspaceSchemaVersionError,
 } from './doc/workspaceSchema';
+export {
+  canvasSyncRecordsFor,
+  type CanvasSyncRecordStore,
+} from './doc/canvasSyncRecords';
 export { WorkspacePage } from './doc/WorkspacePage';
 export {
   PAGE_GROUP_COLORS,
