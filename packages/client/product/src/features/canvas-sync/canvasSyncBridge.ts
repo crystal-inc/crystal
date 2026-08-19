@@ -12,6 +12,7 @@ import { devTrace } from '@repo/shared';
 import { encodeFrame, LOCAL_BRIDGE_PORT } from '@repo/canvas-sync/protocol';
 import {
   createCanvasSyncSession,
+  type CanvasSyncHostIdentity,
   type CanvasSyncPairingStatus,
   type SyncDocumentPort,
 } from '@repo/canvas-sync/session';
@@ -20,7 +21,7 @@ import type { LocalBridgeHostV1 } from '@/platform';
 export interface CanvasSyncBridgeOptions {
   readonly bridge: LocalBridgeHostV1;
   readonly document: SyncDocumentPort;
-  readonly host: { name: string; version: string };
+  readonly host: CanvasSyncHostIdentity;
   /** Defaults to the port the protocol publishes to every client. */
   readonly port?: number;
 }

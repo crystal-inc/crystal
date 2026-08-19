@@ -1,3 +1,4 @@
+import { LOCAL_BRIDGE_PORT } from '@repo/canvas-sync/protocol';
 import type { LocalBridgeConnectionV1, LocalBridgeHostV1 } from '@/platform';
 
 /**
@@ -22,7 +23,7 @@ export interface FakeLocalBridge {
   readonly issuedCodes: string[];
 }
 
-export function fakeLocalBridge(port = 48151): FakeLocalBridge {
+export function fakeLocalBridge(port = LOCAL_BRIDGE_PORT): FakeLocalBridge {
   const openListeners: ((connection: LocalBridgeConnectionV1) => void)[] = [];
   const frameListeners: ((message: { connectionId: string; frame: string }) => void)[] = [];
   const closeListeners: ((message: { connectionId: string }) => void)[] = [];

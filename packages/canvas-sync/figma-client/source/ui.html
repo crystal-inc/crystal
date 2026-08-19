@@ -24,6 +24,7 @@
     font: inherit; font-variant-numeric: tabular-nums; letter-spacing: 0.14em;
     text-transform: uppercase;
   }
+  input:disabled { opacity: 0.5; }
   button { margin-top: 12px; padding: 8px 14px; font: inherit; cursor: pointer; }
   button[disabled] { cursor: progress; opacity: 0.6; }
   #status { margin-top: 14px; white-space: pre-wrap; }
@@ -42,7 +43,9 @@
 
 <script>
   // Kept in step with `src/protocol/transport.ts` — the port is fixed so the
-  // only thing a person carries between the two applications is the code.
+  // only thing a person carries between the two applications is the code. A
+  // test asserts this literal against the constant, because this file is copied
+  // verbatim into the artifact and cannot import it.
   const BRIDGE_URL = (key) => 'ws://127.0.0.1:48151/?key=' + encodeURIComponent(key);
 
   const codeInput = document.getElementById('code');
@@ -50,43 +53,63 @@
   const statusLine = document.getElementById('status');
 
   let socket = null;
+  /** The stored session token, while we still believe in it. */
+  let storedToken = null;
 
   const toMain = (message) => parent.postMessage({ pluginMessage: message }, '*');
   const say = (text) => { statusLine.textContent = text; };
 
-  function connect(key) {
+  /** Fall back to asking for a code, so a dead token is never a dead end. */
+  function forgetStoredToken() {
+    storedToken = null;
+    connectButton.textContent = 'Allow and connect';
+    codeInput.disabled = false;
+    codeInput.placeholder = 'ABC123';
+    codeInput.value = '';
+  }
+
+  function connect(key, usedStoredToken) {
     if (socket) socket.close();
     connectButton.disabled = true;
     say('Connecting…');
 
+    let opened = false;
     socket = new WebSocket(BRIDGE_URL(key));
+
     socket.onopen = () => {
+      opened = true;
       connectButton.disabled = false;
       say('Connected to Crystal.');
       toMain({ type: 'ui.connected' });
     };
+
     socket.onmessage = (event) => {
       if (typeof event.data === 'string') toMain({ type: 'ui.frame', frame: event.data });
     };
+
     socket.onclose = () => {
       connectButton.disabled = false;
       socket = null;
-      // A refused handshake closes without ever opening, which is what a wrong
-      // or expired code looks like from here.
-      if (!statusLine.textContent.startsWith('Connected')) {
-        say('Crystal refused the connection. Check that canvas sync is running, and ask it for a fresh code.');
-      } else {
+      if (opened) {
         say('Disconnected from Crystal.');
+        toMain({ type: 'ui.disconnected', reason: 'closed' });
+        return;
       }
-      toMain({ type: 'ui.disconnected', reason: 'closed' });
+      // A refused handshake closes without ever opening — which is what a wrong
+      // code, an expired code, or a token Crystal forgot all look like from
+      // here. A stored token that gets this is dead, so stop believing in it.
+      if (usedStoredToken) forgetStoredToken();
+      say('Crystal refused the connection. Start canvas sync in Crystal and type the code it shows.');
+      toMain({ type: 'ui.disconnected', reason: 'refused' });
     };
+
     socket.onerror = () => { say('Could not reach Crystal on this machine.'); };
   }
 
   connectButton.onclick = () => {
-    const key = connectButton.dataset.sessionToken || codeInput.value.trim().toUpperCase();
+    const key = storedToken || codeInput.value.trim().toUpperCase();
     if (!key) { say('Type the pairing code Crystal is showing.'); return; }
-    connect(key);
+    connect(key, storedToken !== null);
   };
 
   window.onmessage = (event) => {
@@ -94,7 +117,7 @@
     if (!message) return;
     if (message.type === 'main.resume') {
       if (message.sessionToken) {
-        connectButton.dataset.sessionToken = message.sessionToken;
+        storedToken = message.sessionToken;
         connectButton.textContent = 'Allow and reconnect';
         codeInput.disabled = true;
         codeInput.placeholder = 'Already paired';

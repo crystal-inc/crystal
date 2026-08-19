@@ -92,8 +92,14 @@ function toRejected(nodeKey: string, node: ObservedNode | undefined, reason: Rej
  * on one of the two sides is ambiguous and is refused rather than guessed. Once
  * bound the mapping is authoritative, so a later rename breaks nothing.
  *
- * TODO: durable, name-independent identity is later ticket work. This mapping
- * lives for as long as the pairing does.
+ * The consequence, stated plainly because neither the ticket nor the spec picks
+ * a bootstrap: a client node moves its Crystal counterpart only when a page-level
+ * element of a supported kind already carries the same name. Everything else is
+ * reported as `UnmappedNode` rather than guessed at or created.
+ *
+ * TODO: a durable, name-independent bootstrap — and a way to bind a pair by
+ * hand — is later ticket work. This mapping lives for as long as the pairing
+ * does, and a Crystal restart drops it with the rest of the session state.
  */
 function buildMapping(
   clientNodes: readonly ObservedNode[],
@@ -142,6 +148,23 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   const now = options.now ?? (() => Date.now());
   const pairings = new Map<string, Pairing>();
   const connections = new Map<string, string>();
+  /**
+   * One frame at a time per pairing.
+   *
+   * Handling a frame reads the document, decides, and then awaits the write. Two
+   * frames in flight would both read the state before either wrote it — a lost
+   * update, and two undo entries where the user made one edit. A transport is
+   * free to hand frames over as fast as they arrive; ordering them is this
+   * session's job, not the transport's.
+   */
+  const queues = new Map<string, Promise<unknown>>();
+
+  const serialize = async <T>(sessionToken: string, task: () => Promise<T>): Promise<T> => {
+    const queued = (queues.get(sessionToken) ?? Promise.resolve()).then(task, task);
+    // A failed frame must not wedge the queue behind a rejected promise.
+    queues.set(sessionToken, queued.catch(() => undefined));
+    return queued;
+  };
 
   const error = (id: string, code: LocalApiErrorCode, message: string): HostMessage[] => [
     hostMessage('session.error', id, { code, message }),
@@ -267,21 +290,24 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
 
       const parsed = parseClientFrame(frame);
       if (!parsed.ok) return error(parsed.id ?? '', parsed.code, parsed.detail);
+      const message = parsed.message;
 
-      switch (parsed.message.kind) {
-        case 'session.hello':
-          return [
-            hostMessage('session.welcome', parsed.message.id, {
-              protocolVersion: parsed.message.protocolVersion,
-              sessionToken,
-              host: options.host,
-            }),
-          ];
-        case 'page.pair':
-          return handlePair(sessionToken, parsed.message);
-        case 'page.state':
-          return handleState(sessionToken, parsed.message);
-      }
+      return serialize(sessionToken, async () => {
+        switch (message.kind) {
+          case 'session.hello':
+            return [
+              hostMessage('session.welcome', message.id, {
+                protocolVersion: message.protocolVersion,
+                sessionToken,
+                host: options.host,
+              }),
+            ];
+          case 'page.pair':
+            return handlePair(sessionToken, message);
+          case 'page.state':
+            return handleState(sessionToken, message);
+        }
+      });
     },
 
     close(connectionId) {

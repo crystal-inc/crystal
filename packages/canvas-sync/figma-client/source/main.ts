@@ -11,7 +11,9 @@
  * moves strings.
  *
  * NOTHING is read before the user consents. The iframe opens on a consent
- * screen; the first read happens only after it reports that the user connected.
+ * screen; the page load, the change subscription and the first read all happen
+ * inside `startReading`, which only runs once the iframe reports that the person
+ * pressed Connect.
  */
 
 import {
@@ -35,7 +37,7 @@ const CHANGE_DEBOUNCE_MS = 120;
 type UiMessage =
   | { readonly type: 'ui.ready' }
   | { readonly type: 'ui.connected' }
-  | { readonly type: 'ui.disconnected'; readonly reason: string }
+  | { readonly type: 'ui.disconnected'; readonly reason: 'closed' | 'refused' }
   | { readonly type: 'ui.frame'; readonly frame: string };
 
 /** What this thread sends down. */
@@ -51,7 +53,7 @@ type MainMessage =
  * design tool is calling. A type with no neutral word travels verbatim, so
  * Crystal can name what it dropped.
  */
-const NEUTRAL_KIND: Record<string, string | undefined> = {
+const FIGMA_KIND_TO_NEUTRAL: Record<string, string | undefined> = {
   rect: 'rectangle',
   ellipse: 'ellipse',
   frame: 'frame',
@@ -71,6 +73,7 @@ export async function run(universal: Universal): Promise<void> {
 
   let connected = false;
   let paired = false;
+  let reading = false;
   let pending: ReturnType<typeof setTimeout> | undefined;
 
   const toUi = (message: MainMessage): void => figma.ui.postMessage(message);
@@ -79,7 +82,7 @@ export async function run(universal: Universal): Promise<void> {
     const page = await universal.readPage();
     const nodes: ObservedNode[] = page.nodes.map((node) => ({
       nodeKey: String(node.id),
-      kind: NEUTRAL_KIND[node.kind] ?? node.kind,
+      kind: FIGMA_KIND_TO_NEUTRAL[node.kind] ?? node.kind,
       name: node.name,
       x: node.x,
       y: node.y,
@@ -114,6 +117,25 @@ export async function run(universal: Universal): Promise<void> {
     }, CHANGE_DEBOUNCE_MS);
   };
 
+  /**
+   * The first thing that touches the file, and the reason it is a function
+   * rather than top-level work: consent has to have happened first.
+   *
+   * TODO: the parent spec asks for the snapshot to be PATCHED incrementally —
+   * `documentchange` names exactly which nodes and properties moved, so a page
+   * read should be bounded by pairing rather than by editing speed. This tracer
+   * re-reads the whole page on every debounced change and ignores the event
+   * payload; carrying it is later ticket work.
+   */
+  const startReading = async (): Promise<void> => {
+    if (reading) return;
+    reading = true;
+    // `documentchange` is unavailable under dynamic-page access until every page
+    // is loaded, and an edit on another page is still an edit we have to hear.
+    await figma.loadAllPagesAsync();
+    figma.on('documentchange', scheduleState);
+  };
+
   const onHostFrame = async (raw: string): Promise<void> => {
     const message = parseHostFrame(raw);
     if (message === null) return;
@@ -121,6 +143,7 @@ export async function run(universal: Universal): Promise<void> {
     if (isHostMessage(message, 'session.welcome')) {
       // Storing the token is what lets the plugin reopen into the same pairing.
       await figma.clientStorage.setAsync(SESSION_TOKEN_KEY, message.body.sessionToken);
+      await startReading();
       await sendPair();
       return;
     }
@@ -160,6 +183,10 @@ export async function run(universal: Universal): Promise<void> {
       case 'ui.disconnected':
         connected = false;
         paired = false;
+        // A refused handshake means the stored token is dead — Crystal forgets
+        // every pairing when its bridge stops. Dropping it here is what stops
+        // the plugin re-dialling a token that will never be accepted again.
+        if (message.reason === 'refused') void figma.clientStorage.deleteAsync(SESSION_TOKEN_KEY);
         return;
       case 'ui.frame':
         if (connected) void onHostFrame(message.frame);
@@ -168,9 +195,4 @@ export async function run(universal: Universal): Promise<void> {
         return;
     }
   };
-
-  // `documentchange` is unavailable under dynamic-page access until every page
-  // is loaded, and an edit on another page is still an edit we have to hear.
-  await figma.loadAllPagesAsync();
-  figma.on('documentchange', scheduleState);
 }

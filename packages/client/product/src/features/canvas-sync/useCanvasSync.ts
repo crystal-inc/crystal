@@ -16,17 +16,13 @@ import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { createCanvasSyncBridge, type CanvasSyncBridge } from './canvasSyncBridge';
 import { createWorkspaceDocumentPort } from './workspaceDocumentPort';
 
-/** Whether this shell can listen for a local client at all. */
-export function canvasSyncAvailable(): boolean {
-  return getClientHost().localBridge !== undefined;
-}
-
 export interface CanvasSyncPairingCode {
   readonly code: string;
   readonly expiresInMs: number;
 }
 
 export interface CanvasSyncState {
+  /** Whether this shell can listen for a local client at all. */
   readonly available: boolean;
   readonly port: number | null;
   readonly pairingCode: CanvasSyncPairingCode | null;
