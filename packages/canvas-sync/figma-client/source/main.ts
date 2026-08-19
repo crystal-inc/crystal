@@ -98,13 +98,17 @@ export async function run(universal: Universal): Promise<void> {
   /** Changes Figma announced and we have not yet decided about. */
   let announced: ObservedChange[] = [];
   /**
-   * When the changes waiting in `announced` HAPPENED.
+   * When the state about to be reported became true — the moment of the LAST
+   * announcement in the batch.
    *
-   * Not when the frame carrying them is sent: a debounce is deliberately as
-   * long as a drag's flood, and stamping at send time would make this side
-   * systematically later than it was and win ties it should lose. Both
-   * applications run on this machine — the bridge is loopback only — so the two
-   * clocks are the same clock.
+   * Neither end of the batch is arbitrary. Stamping at send time would put this
+   * side a whole debounce later than it was, and stamping at the batch's first
+   * event would put it a whole drag EARLIER, because what is reported is where
+   * the drag ended and not where it began. Both make a simultaneous edit resolve
+   * by an accident of timing rather than by whose hand was last.
+   *
+   * Both applications run on this machine — the bridge is loopback only — so
+   * the two clocks are the same clock and the comparison means something.
    */
   let announcedAt = 0;
 
@@ -168,11 +172,13 @@ export async function run(universal: Universal): Promise<void> {
    * is Crystal's own write coming back and the batch ends.
    */
   const reportIfChanged = async (): Promise<void> => {
-    if (!paired) return;
     const changes = announced;
     const observedAt = announcedAt;
+    // Taken before the pairing check: a change announced before pairing is
+    // already in the snapshot `page.pair` sends, and keeping it would leave a
+    // stale time attached to the next real batch.
     announced = [];
-    if (changes.length === 0) return;
+    if (!paired || changes.length === 0) return;
 
     const update = await absorbChanges(mirror, changes, reader);
     mirror = update.mirror;
@@ -193,7 +199,7 @@ export async function run(universal: Universal): Promise<void> {
    * property sync carries, so that decision stays in one testable place.
    */
   const onDocumentChange = (event: DocumentChangeEvent): void => {
-    if (announced.length === 0) announcedAt = Date.now();
+    announcedAt = Date.now();
     for (const change of event.documentChanges) {
       if (change.type === 'CREATE') announced.push({ kind: 'created', nodeKey: String(change.id) });
       else if (change.type === 'DELETE') announced.push({ kind: 'removed', nodeKey: String(change.id) });
