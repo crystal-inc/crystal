@@ -11,6 +11,7 @@
 import { devTrace } from '@repo/shared';
 import { CAPABILITIES } from '@glaze/universal-plugin';
 import { encodeFrame, LOCAL_BRIDGE_PORT } from '@repo/canvas-sync/protocol';
+import type { SyncRecordStore } from '@repo/canvas-sync/record';
 import {
   createCanvasSyncSession,
   type CanvasSyncHostIdentity,
@@ -23,6 +24,13 @@ import { CRYSTAL_CAPABILITY_HOST } from './workspaceDocumentPort';
 export interface CanvasSyncBridgeOptions {
   readonly bridge: LocalBridgeHostV1;
   readonly document: SyncDocumentPort;
+  /**
+   * Where pairings are remembered — the workspace document, outside undo scope.
+   *
+   * Handed in rather than reached for, so the one file that knows about Yjs is
+   * still the one file that knows about Yjs.
+   */
+  readonly records: SyncRecordStore;
   readonly host: CanvasSyncHostIdentity;
   /** Defaults to the port the protocol publishes to every client. */
   readonly port?: number;
@@ -34,7 +42,19 @@ export interface CanvasSyncBridge {
   /** Mint the code the user reads out of Crystal and types into the client. */
   issuePairingCode(): Promise<{ code: string; expiresInMs: number }>;
   pairings(): readonly CanvasSyncPairingStatus[];
-  /** Stop relaying, stop listening, and forget every pairing. */
+  /** Stop carrying anything in either direction, without unpairing. */
+  pause(pairingId: string): void;
+  /** Carry again, reconciling the two pages as they are now. */
+  resume(pairingId: string): Promise<void>;
+  /** Let the two pages diverge deliberately, and forget the correspondence. */
+  unpair(pairingId: string): void;
+  /**
+   * Stop relaying and stop listening.
+   *
+   * The BRIDGE forgets every session token, so a client has to present a fresh
+   * code next time. The pairings themselves are in the document and outlive
+   * this — which is the difference between hanging up and unpairing.
+   */
   stop(): Promise<void>;
 }
 
@@ -47,6 +67,7 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
     // to the registry is the whole edit that changes what crosses.
     registry: CAPABILITIES,
     capabilityHost: CRYSTAL_CAPABILITY_HOST,
+    records: options.records,
     // The reverse direction: a change a person makes in Crystal has no inbound
     // frame to answer, so the session pushes. Fire and forget, like the relay
     // below — whether a pairing has anyone to send TO is the session's own
@@ -99,6 +120,12 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
     issuePairingCode: () => options.bridge.issuePairingCode(),
 
     pairings: () => session.pairings(),
+
+    pause: (pairingId) => session.pause(pairingId),
+
+    resume: (pairingId) => session.resume(pairingId),
+
+    unpair: (pairingId) => session.unpair(pairingId),
 
     async stop() {
       for (const unsubscribe of unsubscribes) unsubscribe();

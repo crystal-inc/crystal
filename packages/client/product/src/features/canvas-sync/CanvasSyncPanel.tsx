@@ -1,22 +1,45 @@
 /**
- * The pairing surface: start the bridge, show the code, list what is paired.
+ * The pairing surface: start the bridge, show the code, and say — for each
+ * pairing — whether anything is actually crossing right now.
  *
- * On a shell without a local bridge it says so and offers nothing, which is the
- * same choice the ACP chat path makes — a feature that cannot work here is
- * explained, never hidden and never presented as broken.
+ * On a shell without a local bridge it reports the typed unavailability instead
+ * of offering controls, which is the same choice the ACP chat path makes: a
+ * feature that cannot work here is explained, never hidden and never presented
+ * as broken.
+ *
+ * The status line is deliberately three separate facts rather than one word.
+ * "Connected" says a socket is open; "paused" says a person stopped the flow;
+ * "N not sent yet" says the two pages differ. A single green light would be true
+ * of a pairing that is connected, paused, and twelve edits behind.
  */
 
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useCanvasSync } from './useCanvasSync';
 
+/** What is happening to this pairing right now, in the order it matters. */
+function pairingStatus(pairing: {
+  connected: boolean;
+  paused: boolean;
+  unsynchronizedNodes: number;
+  synchronizedAt: number | null;
+}): string {
+  if (pairing.paused) return 'paused — nothing is crossing in either direction';
+  if (!pairing.connected) return 'disconnected — waiting for the other tool';
+  if (pairing.unsynchronizedNodes > 0) {
+    return `${pairing.unsynchronizedNodes} element${pairing.unsynchronizedNodes === 1 ? '' : 's'} not sent yet`;
+  }
+  return pairing.synchronizedAt === null
+    ? 'connected'
+    : `in sync as of ${new Date(pairing.synchronizedAt).toLocaleTimeString()}`;
+}
+
 export function CanvasSyncPanel() {
   const sync = useCanvasSync();
 
-  if (!sync.available) {
+  if (sync.unavailable !== null) {
     return (
-      <div className='p-4 text-sm opacity-70'>
-        Canvas sync connects to a design tool running on this machine, which the desktop app can do and
-        the browser cannot. Open Crystal in the desktop app to use it.
+      <div className='p-4 text-sm opacity-70' role='status'>
+        {sync.unavailable.detail}
       </div>
     );
   }
@@ -51,10 +74,23 @@ export function CanvasSyncPanel() {
             ) : (
               <ul>
                 {sync.pairings.map((pairing) => (
-                  <li key={pairing.sessionToken}>
+                  <li key={pairing.pairingId}>
                     <div>
-                      {pairing.pageName} — {pairing.mappedNodes} in sync,{' '}
-                      {pairing.connected ? 'connected' : 'disconnected'}
+                      {pairing.pageName} — {pairing.mappedNodes} in sync, {pairingStatus(pairing)}
+                    </div>
+                    <div className='flex gap-2'>
+                      {/*
+                        Pausing is how a designer experiments in one tool without
+                        polluting the other; unpairing is how they let the two
+                        pages diverge for good. Both are deliberate, so both are
+                        a button rather than something that happens to them.
+                      */}
+                      {pairing.paused ? (
+                        <Button onClick={() => void sync.resume(pairing.pairingId)}>Resume</Button>
+                      ) : (
+                        <Button onClick={() => sync.pause(pairing.pairingId)}>Pause</Button>
+                      )}
+                      <Button onClick={() => sync.unpair(pairing.pairingId)}>Unpair</Button>
                     </div>
                     {/*
                       What sync cannot carry is CUT, and the designer is told
