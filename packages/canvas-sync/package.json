@@ -1,0 +1,31 @@
+{
+  "name": "@repo/canvas-sync",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./protocol": "./src/protocol/index.ts",
+    "./reconcile": "./src/reconcile/index.ts",
+    "./session": "./src/session/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest --watch",
+    "check-types": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "build:client": "tsx figma-client/build.ts"
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.130.0",
+    "@glaze/plugin-runtime": "workspace:*",
+    "@glaze/universal-plugin": "workspace:*",
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "eslint": "catalog:eslint-9",
+    "tsx": "catalog:",
+    "typescript": "catalog:typescript-5",
+    "vitest": "catalog:testing"
+  }
+}
