@@ -1,0 +1,82 @@
+/**
+ * How a pairing's losses are said, once, to both surfaces.
+ *
+ * The rule under test is not cosmetic. `PASS_THROUGH` is figma's default blend
+ * mode on every frame and every group, so a refused blend mode on a real page is
+ * not an exception — it is a hundred identical exceptions — and a line each
+ * would bury the pairing's own status and hide the one genuinely unusual loss.
+ */
+
+import { describe, expect, it } from 'vitest';
+import {
+  describeUnreadableGroup,
+  groupUnreadableValues,
+  UNREADABLE_NAMES_SHOWN,
+  type UnreadableValue,
+} from '../../src/protocol';
+
+const refusal = (nodeKey: string, name: string, over: Partial<UnreadableValue> = {}): UnreadableValue => ({
+  nodeKey,
+  kind: 'FRAME',
+  name,
+  property: 'blendMode',
+  detail: 'figma blend mode "PASS_THROUGH" has no neutral reading',
+  ...over,
+});
+
+describe('groupUnreadableValues', () => {
+  it('says one loss once, however many elements had it', () => {
+    const groups = groupUnreadableValues([
+      refusal('f1', 'Frame 1'),
+      refusal('f2', 'Frame 2'),
+      refusal('f3', 'Frame 3'),
+    ]);
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.names).toEqual(['Frame 1', 'Frame 2', 'Frame 3']);
+  });
+
+  it('keeps two reasons for one property apart', () => {
+    // A sentence that merged these would attach one reason to elements it is
+    // not true of — the same silent inaccuracy this channel exists to prevent.
+    const groups = groupUnreadableValues([
+      refusal('r1', 'Sweep', { property: 'fills', detail: 'cannot read figma paint type: GRADIENT_ANGULAR' }),
+      refusal('t1', 'Label', { property: 'fills', detail: 'fills vary across this node' }),
+    ]);
+
+    expect(groups.map((group) => group.names)).toEqual([['Sweep'], ['Label']]);
+  });
+
+  it('falls back to the element key when the element has no name', () => {
+    expect(groupUnreadableValues([refusal('f1', '')])[0]?.names).toEqual(['f1']);
+  });
+});
+
+describe('describeUnreadableGroup', () => {
+  it('says the element crossed, which is the whole distinction', () => {
+    const [group] = groupUnreadableValues([refusal('f1', 'Frame 1')]);
+
+    const sentence = describeUnreadableGroup(group!);
+    expect(sentence).toBe(
+      'Carried without blendMode: Frame 1 — figma blend mode "PASS_THROUGH" has no neutral reading',
+    );
+    // "not carried" would send a designer looking for elements that are there.
+    expect(sentence).not.toContain('Not carried');
+  });
+
+  it('names a few elements and counts the rest, rather than listing a page', () => {
+    const many = Array.from({ length: 50 }, (_, at) => refusal(`f${at}`, `Frame ${at}`));
+    const [group] = groupUnreadableValues(many);
+
+    const sentence = describeUnreadableGroup(group!);
+    expect(sentence).toContain('Frame 0, Frame 1, Frame 2 and 47 more');
+    expect(UNREADABLE_NAMES_SHOWN).toBe(3);
+  });
+
+  it('counts nothing when every element fits', () => {
+    const [group] = groupUnreadableValues([refusal('f1', 'Frame 1'), refusal('f2', 'Frame 2')]);
+
+    expect(describeUnreadableGroup(group!)).toContain('Frame 1, Frame 2 —');
+    expect(describeUnreadableGroup(group!)).not.toContain('more');
+  });
+});

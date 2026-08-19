@@ -25,6 +25,7 @@ import {
   MAX_PROPERTY_DEPTH,
   MAX_PROPERTY_MEMBERS,
   MAX_TEXT_LENGTH,
+  MAX_UNREADABLE_VALUES,
   PAGE_ADOPTIONS,
   PAGE_OPERATION_KINDS,
   REJECTION_REASONS,
@@ -39,7 +40,7 @@ import {
   type PageOperation,
   type PageStateBody,
   type RejectedNode,
-  type UnreadableProperty,
+  type UnreadableValue,
 } from './envelope';
 
 export type ParsedClientFrame =
@@ -220,18 +221,35 @@ function parseCreatedNodes(value: unknown): readonly CreatedNode[] | null {
   return created;
 }
 
+/**
+ * The four fields every report of a loss names: WHICH element, and WHY.
+ *
+ * Said once because all three loss shapes carry it — a dropped element, a
+ * rejected node, an unreadable value — and a fourth would carry it too. What
+ * differs between them is the one field saying what KIND of loss it is, so that
+ * is all each caller checks for itself.
+ */
+function parseLostElement(
+  value: unknown,
+): { readonly nodeKey: string; readonly kind: string; readonly name: string; readonly detail: string } | null {
+  if (!isRecord(value)) return null;
+  const nodeKey = text(value.nodeKey);
+  const kind = label(value.kind);
+  const name = label(value.name);
+  const detail = label(value.detail);
+  if (nodeKey === null || kind === null || name === null || detail === null) return null;
+  return { nodeKey, kind, name, detail };
+}
+
 function parseDroppedElements(value: unknown): readonly DroppedElement[] | null {
   if (!Array.isArray(value) || value.length > MAX_OBSERVED_NODES) return null;
   const dropped: DroppedElement[] = [];
   for (const entry of value) {
-    if (!isRecord(entry)) return null;
-    const nodeKey = text(entry.nodeKey);
-    const kind = label(entry.kind);
-    const name = label(entry.name);
-    const detail = label(entry.detail);
-    const reason = typeof entry.reason === 'string' && entry.reason in REJECTION_REASONS ? entry.reason : null;
-    if (nodeKey === null || kind === null || name === null || detail === null || reason === null) return null;
-    dropped.push({ nodeKey, kind, name, reason: reason as DroppedElement['reason'], detail });
+    const element = parseLostElement(entry);
+    const reason =
+      isRecord(entry) && typeof entry.reason === 'string' && entry.reason in REJECTION_REASONS ? entry.reason : null;
+    if (element === null || reason === null) return null;
+    dropped.push({ ...element, reason: reason as DroppedElement['reason'] });
   }
   return dropped;
 }
@@ -244,20 +262,21 @@ function parseDroppedElements(value: unknown): readonly DroppedElement[] | null 
  * than a relaxation: a client built before the field existed dropped those
  * elements whole and reported them in `dropped`, so it genuinely had none of
  * these. Present-but-malformed is refused like everything else.
+ *
+ * Bounded by its OWN limit and not by the node count: one element can refuse
+ * several of its values, so a page well inside the node bound can name more
+ * losses than there are nodes, and refusing the frame for that would fail the
+ * pairing over a page nobody would call large.
  */
-function parseUnreadableProperties(value: unknown): readonly UnreadableProperty[] | null {
+function parseUnreadableValues(value: unknown): readonly UnreadableValue[] | null {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > MAX_OBSERVED_NODES) return null;
-  const unreadable: UnreadableProperty[] = [];
+  if (!Array.isArray(value) || value.length > MAX_UNREADABLE_VALUES) return null;
+  const unreadable: UnreadableValue[] = [];
   for (const entry of value) {
-    if (!isRecord(entry)) return null;
-    const nodeKey = text(entry.nodeKey);
-    const kind = label(entry.kind);
-    const name = label(entry.name);
-    const property = text(entry.property);
-    const detail = label(entry.detail);
-    if (nodeKey === null || kind === null || name === null || property === null || detail === null) return null;
-    unreadable.push({ nodeKey, kind, name, property, detail });
+    const element = parseLostElement(entry);
+    const property = isRecord(entry) ? text(entry.property) : null;
+    if (element === null || property === null) return null;
+    unreadable.push({ ...element, property });
   }
   return unreadable;
 }
@@ -268,7 +287,7 @@ function parseObservedPage(body: Record<string, unknown>): PageStateBody | null 
   const observedAt = finite(body.observedAt);
   const nodes = parseObservedNodes(body.nodes);
   const dropped = parseDroppedElements(body.dropped);
-  const unreadable = parseUnreadableProperties(body.unreadable);
+  const unreadable = parseUnreadableValues(body.unreadable);
   if (pageKey === null || observedAt === null || nodes === null || dropped === null || unreadable === null) {
     return null;
   }
@@ -398,7 +417,7 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
       const adopt = typeof body.adopt === 'string' && body.adopt in PAGE_ADOPTIONS ? (body.adopt as PageAdoption) : null;
       const nodes = parseObservedNodes(body.nodes);
       const dropped = parseDroppedElements(body.dropped);
-      const unreadable = parseUnreadableProperties(body.unreadable);
+      const unreadable = parseUnreadableValues(body.unreadable);
       if (
         pageKey === null ||
         pageName === null ||

@@ -71,7 +71,7 @@ export type DropReason =
   /**
    * The node itself could not be read.
    *
-   * NOT one value with no neutral reading — that is {@link UnreadableProperty},
+   * NOT one value with no neutral reading — that is {@link UnreadableValue},
    * which leaves the node in `nodes` with the value absent and named. This is
    * the read of the NODE failing: a host getter that threw something other than
    * a typed capability refusal, so nothing here can say which part of the answer
@@ -118,9 +118,17 @@ export interface DroppedNode {
  * we could not read it". Without the second, a stripped value would say the
  * first, which is false and silent at the same time.
  */
-export interface UnreadableProperty {
-  /** The field of {@link PageNodeSnapshot} that is therefore absent. */
-  readonly property: string;
+export interface UnreadableValue {
+  /**
+   * The field of {@link PageNodeSnapshot} that is therefore absent.
+   *
+   * Typed as a KEY of that snapshot rather than as a string, so a reader cannot
+   * be told a value is missing under a name the shape does not have — the loss
+   * would then be named and unfindable at the same time. It is not a second
+   * closed list either: the names come from the one shape they describe, so a
+   * field renamed there is a compile error here.
+   */
+  readonly property: keyof PageNodeSnapshot;
   /** What refused, in the host's own words. */
   readonly detail: string;
 }
@@ -195,9 +203,9 @@ export interface PageNodeSnapshot extends NodeSnapshot {
    *
    * ABSENT when nothing was refused, rather than an empty array, so the common
    * node carries no extra shape at all. Every entry names a field above that is
-   * therefore absent — see {@link UnreadableProperty}.
+   * therefore absent — see {@link UnreadableValue}.
    */
-  readonly unreadable?: readonly UnreadableProperty[];
+  readonly unreadable?: readonly UnreadableValue[];
 }
 
 /**

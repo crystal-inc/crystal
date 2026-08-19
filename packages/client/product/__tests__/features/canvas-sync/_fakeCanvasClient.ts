@@ -24,7 +24,7 @@ import {
   type DroppedElement,
   type PageOperation,
   type RejectedNode,
-  type UnreadableProperty,
+  type UnreadableValue,
 } from '@repo/canvas-sync/protocol';
 import {
   absorbChanges,
@@ -205,7 +205,7 @@ export function fakeCanvasClient(options: {
   const dropped = (): DroppedElement[] => [...unreadable.values()];
 
   /** Values it could not read on nodes it DID carry, named against each node. */
-  const unreadableProperties = (): UnreadableProperty[] =>
+  const unreadableValues = (): UnreadableValue[] =>
     [...refusedValues].flatMap(([nodeKey, properties]) =>
       unreadable.has(nodeKey) || !nodes.has(nodeKey)
         ? []
@@ -251,7 +251,7 @@ export function fakeCanvasClient(options: {
         observedAt,
         nodes: mirror.nodes,
         dropped: dropped(),
-        unreadable: unreadableProperties(),
+        unreadable: unreadableValues(),
       })),
       'page.state',
     );
@@ -391,7 +391,7 @@ export function fakeCanvasClient(options: {
         rejected,
         nodes: mirror.nodes,
         dropped: dropped(),
-        unreadable: unreadableProperties(),
+        unreadable: unreadableValues(),
       })),
       'page.written',
     );
@@ -459,7 +459,7 @@ export function fakeCanvasClient(options: {
           adopt,
           nodes: mirror.nodes,
           dropped: dropped(),
-          unreadable: unreadableProperties(),
+          unreadable: unreadableValues(),
         })),
         'page.pair',
       );

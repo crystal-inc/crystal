@@ -60,6 +60,16 @@ export const MAX_TEXT_LENGTH = 512;
 export const MAX_CONTENT_LENGTH = 64 * 1024;
 /** Most nodes one page-state frame may report. */
 export const MAX_OBSERVED_NODES = 10_000;
+/**
+ * Most refused values one page report may name.
+ *
+ * Its OWN bound rather than the node count, because one element can refuse
+ * several of its values at once — a frame with an angular gradient, a
+ * `PASS_THROUGH` blend and a gradient stroke names three. Counting these against
+ * the node bound would refuse a whole frame, and therefore fail the pairing,
+ * over a page nobody would call large.
+ */
+export const MAX_UNREADABLE_VALUES = 8 * MAX_OBSERVED_NODES;
 /** Most operations one page-write frame may carry. */
 export const MAX_PAGE_OPERATIONS = 10_000;
 /** How deeply one property value may nest — a paint set is three or four. */
@@ -252,7 +262,7 @@ export interface DroppedElement {
  * element, and saying it as the other would tell a designer that no element
  * carries its blend mode when almost every one of them does.
  */
-export interface UnreadableProperty {
+export interface UnreadableValue {
   readonly nodeKey: string;
   /** The client's own type word for the element, verbatim. */
   readonly kind: string;
@@ -282,7 +292,7 @@ export interface PagePairBody {
    * empty list is therefore true of that client rather than lenient, and it is
    * what lets an already-installed plugin keep working without a protocol bump.
    */
-  readonly unreadable?: readonly UnreadableProperty[];
+  readonly unreadable?: readonly UnreadableValue[];
 }
 
 /** The client's current view of a paired page. */
@@ -294,7 +304,7 @@ export interface PageStateBody {
   /** Elements on that page the client's own read could not carry. */
   readonly dropped: readonly DroppedElement[];
   /** Values of elements that DID cross which the client could not read. */
-  readonly unreadable?: readonly UnreadableProperty[];
+  readonly unreadable?: readonly UnreadableValue[];
 }
 
 /**
@@ -322,7 +332,7 @@ export interface PageWrittenBody {
   /** Elements on that page the client's own read could not carry. */
   readonly dropped: readonly DroppedElement[];
   /** Values of elements that DID cross which the client could not read. */
-  readonly unreadable?: readonly UnreadableProperty[];
+  readonly unreadable?: readonly UnreadableValue[];
 }
 
 export type ClientMessage =

@@ -13,6 +13,7 @@
  * of a pairing that is connected, paused, and twelve edits behind.
  */
 
+import { describeUnreadableGroup, groupUnreadableValues } from '@repo/canvas-sync/protocol';
 import type { CanvasSyncPairingStatus } from '@repo/canvas-sync/session';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useCanvasSync } from './useCanvasSync';
@@ -69,74 +70,79 @@ export function CanvasSyncPanel() {
               <p className='opacity-60'>Nothing paired yet.</p>
             ) : (
               <ul>
-                {sync.pairings.map((pairing) => (
-                  <li key={pairing.pairingId}>
-                    <div>
-                      {pairing.pageName} — {pairing.mappedNodes} in sync, {pairingStatus(pairing)}
-                    </div>
-                    <div className='flex gap-2'>
+                {sync.pairings.map((pairing) => {
+                  // Identical losses said ONCE. On a real page a refused blend
+                  // mode is not an exception — a frame's default is one — and a
+                  // line per element would bury the pairing's own status.
+                  const unreadable = groupUnreadableValues(pairing.unreadableValues);
+                  return (
+                    <li key={pairing.pairingId}>
+                      <div>
+                        {pairing.pageName} — {pairing.mappedNodes} in sync, {pairingStatus(pairing)}
+                      </div>
+                      <div className='flex gap-2'>
+                        {/*
+                          Pausing is how a designer experiments in one tool without
+                          polluting the other; unpairing is how they let the two
+                          pages diverge for good. Both are deliberate, so both are
+                          a button rather than something that happens to them.
+                        */}
+                        {pairing.paused ? (
+                          <Button onClick={() => void sync.resume(pairing.pairingId)}>Resume</Button>
+                        ) : (
+                          <Button onClick={() => sync.pause(pairing.pairingId)}>Pause</Button>
+                        )}
+                        <Button onClick={() => sync.unpair(pairing.pairingId)}>Unpair</Button>
+                      </div>
                       {/*
-                        Pausing is how a designer experiments in one tool without
-                        polluting the other; unpairing is how they let the two
-                        pages diverge for good. Both are deliberate, so both are
-                        a button rather than something that happens to them.
+                        What sync cannot carry is CUT, and the designer is told
+                        which element and why. Silence here would look exactly
+                        like a page that came across whole.
                       */}
-                      {pairing.paused ? (
-                        <Button onClick={() => void sync.resume(pairing.pairingId)}>Resume</Button>
-                      ) : (
-                        <Button onClick={() => sync.pause(pairing.pairingId)}>Pause</Button>
+                      {pairing.rejected.length > 0 && (
+                        <ul className='opacity-70'>
+                          {pairing.rejected.map((cut) => (
+                            <li key={cut.nodeKey}>
+                              Not carried: {cut.name === '' ? cut.nodeKey : cut.name} ({cut.kind}) — {cut.detail}
+                            </li>
+                          ))}
+                        </ul>
                       )}
-                      <Button onClick={() => sync.unpair(pairing.pairingId)}>Unpair</Button>
-                    </div>
-                    {/*
-                      What sync cannot carry is CUT, and the designer is told
-                      which element and why. Silence here would look exactly
-                      like a page that came across whole.
-                    */}
-                    {pairing.rejected.length > 0 && (
-                      <ul className='opacity-70'>
-                        {pairing.rejected.map((cut) => (
-                          <li key={cut.nodeKey}>
-                            Not carried: {cut.name === '' ? cut.nodeKey : cut.name} ({cut.kind}) — {cut.detail}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {pairing.cutProperties.length > 0 && (
-                      <p className='opacity-70'>
-                        Not carried on any element:{' '}
-                        {pairing.cutProperties.map((cut) => cut.property).join(', ')}.
-                      </p>
-                    )}
-                    {/*
-                      Its own list, beside the other two and not folded into
-                      either, because it is a third fact. These elements DID
-                      cross, so calling them "not carried" would be false; and
-                      the property crosses on nearly every other element, so
-                      folding it into the pairing-wide line above would say no
-                      element carries its blend mode when almost all of them do.
-                      The element and the value are named together, which is the
-                      same never-silent shape the "Not carried" list has.
-                    */}
-                    {pairing.unreadableProperties.length > 0 && (
-                      <ul className='opacity-70'>
-                        {pairing.unreadableProperties.map((cut) => (
-                          <li key={`${cut.nodeKey}:${cut.property}`}>
-                            Carried without {cut.property}: {cut.name === '' ? cut.nodeKey : cut.name} ({cut.kind}) —{' '}
-                            {cut.detail}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {pairing.pendingClientOperations.length > 0 && (
-                      <p className='opacity-70'>
-                        {pairing.pendingClientOperations.length} change
-                        {pairing.pendingClientOperations.length === 1 ? '' : 's'} the paired page has
-                        not accepted yet.
-                      </p>
-                    )}
-                  </li>
-                ))}
+                      {pairing.cutProperties.length > 0 && (
+                        <p className='opacity-70'>
+                          Not carried on any element:{' '}
+                          {pairing.cutProperties.map((cut) => cut.property).join(', ')}.
+                        </p>
+                      )}
+                      {/*
+                        Its own list, beside the other two and not folded into
+                        either, because it is a third fact. These elements DID
+                        cross, so calling them "not carried" would be false; and
+                        the property crosses on nearly every other element, so
+                        folding it into the pairing-wide line above would say no
+                        element carries its blend mode when almost all of them do.
+
+                        The wording is `@repo/canvas-sync`'s, shared with the
+                        plugin's own status line, so the two surfaces cannot come
+                        to describe one loss in two ways.
+                      */}
+                      {unreadable.length > 0 && (
+                        <ul className='opacity-70'>
+                          {unreadable.map((group) => (
+                            <li key={`${group.property}:${group.detail}`}>{describeUnreadableGroup(group)}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {pairing.pendingClientOperations.length > 0 && (
+                        <p className='opacity-70'>
+                          {pairing.pendingClientOperations.length} change
+                          {pairing.pendingClientOperations.length === 1 ? '' : 's'} the paired page has
+                          not accepted yet.
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

@@ -32,7 +32,9 @@
 
 import {
   clientMessage,
+  describeUnreadableGroup,
   encodeFrame,
+  groupUnreadableValues,
   isHostMessage,
   parseHostFrame,
   type CreatedNode,
@@ -41,7 +43,7 @@ import {
   type PageAdoption,
   type PageOperation,
   type RejectedNode,
-  type UnreadableProperty,
+  type UnreadableValue,
 } from '../../src/protocol';
 import {
   absorbChanges,
@@ -254,7 +256,7 @@ export async function run(universal: Universal): Promise<void> {
    * inside it — cross. The property is named against the element it happened to,
    * so the absence cannot be read as "this frame blends normally".
    */
-  const asUnreadable = (nodes: readonly PageNodeSnapshot[]): UnreadableProperty[] =>
+  const asUnreadable = (nodes: readonly PageNodeSnapshot[]): UnreadableValue[] =>
     nodes.flatMap((node) =>
       (node.unreadable ?? []).map((entry) => ({
         nodeKey: String(node.id),
@@ -277,8 +279,8 @@ export async function run(universal: Universal): Promise<void> {
     pageName: string;
     nodes: ObservedNode[];
     dropped: DroppedElement[];
-    unreadableKeys: string[];
-    unreadable: UnreadableProperty[];
+    droppedKeys: string[];
+    unreadable: UnreadableValue[];
   }> => {
     const page = await universal.readPage(mirror.pageKey === '' ? undefined : mirror.pageKey);
     return {
@@ -286,7 +288,7 @@ export async function run(universal: Universal): Promise<void> {
       pageName: page.name,
       nodes: page.nodes.map(observed),
       dropped: asDropped(page.dropped),
-      unreadableKeys: refusedKeys(page.dropped),
+      droppedKeys: refusedKeys(page.dropped),
       unreadable: asUnreadable(page.nodes),
     };
   };
@@ -294,7 +296,20 @@ export async function run(universal: Universal): Promise<void> {
   /** What the last whole-page read refused, kept so every report can repeat it. */
   let dropped: DroppedElement[] = [];
   /** The values it could not read on elements it DID carry, kept for the same reason. */
-  let unreadable: UnreadableProperty[] = [];
+  let unreadable: UnreadableValue[] = [];
+
+  /**
+   * Only refusals about elements this page still holds.
+   *
+   * The mirror IS what this page holds, so an entry with no node behind it is
+   * about something that has gone. `dropped` deliberately gets no such filter:
+   * its elements are the ones NOT in the mirror, and the same rule would erase
+   * the whole list.
+   */
+  const onlyHeld = (values: readonly UnreadableValue[]): UnreadableValue[] => {
+    const held = new Set(mirror.nodes.map((node) => node.nodeKey));
+    return values.filter((value) => held.has(value.nodeKey));
+  };
 
   const sendPair = async (): Promise<void> => {
     const page = await readWholePage();
@@ -337,7 +352,7 @@ export async function run(universal: Universal): Promise<void> {
       const page = await readWholePage();
       dropped = page.dropped;
       unreadable = page.unreadable;
-      return { pageKey: page.pageKey, nodes: page.nodes, unreadable: page.unreadableKeys };
+      return { pageKey: page.pageKey, nodes: page.nodes, unreadable: page.droppedKeys };
     },
     readNodes: async (nodeKeys) => {
       const read = await universal.readNodes(nodeKeys.map((key) => nodeId(key)));
@@ -377,6 +392,10 @@ export async function run(universal: Universal): Promise<void> {
 
     const update = await absorbChanges(mirror, changes, reader);
     mirror = update.mirror;
+    // A value refusal belongs to an element this page HOLDS. A deletion costs no
+    // read — the event IS the fact — so nothing would otherwise take the entry
+    // away, and the panel would go on naming an element the designer deleted.
+    unreadable = onlyHeld(unreadable);
     if (update.changed) sendState(observedAt);
   };
 
@@ -873,12 +892,12 @@ export async function run(universal: Universal): Promise<void> {
         // An element carried without one of its values is not in `rejected` —
         // it crossed — so a status line built only from the reply would leave
         // the loss unmentioned on the surface the designer is looking at.
-        unreadable.length === 0
-          ? ''
-          : `Carried without some values:\n` +
-            unreadable
-              .map((entry) => `• ${entry.name || entry.nodeKey} (${entry.kind}) — ${entry.property}: ${entry.detail}`)
-              .join('\n'),
+        //
+        // Grouped and worded by the SAME function Crystal's panel uses. A
+        // frame's default blend mode is refused, so on a real page this is a
+        // hundred identical sentences unless it is said once — and two
+        // surfaces wording one loss differently is its own kind of silence.
+        ...groupUnreadableValues(unreadable).map((group) => `• ${describeUnreadableGroup(group)}`),
       ]
         .filter((line) => line !== '')
         .join('\n'),
