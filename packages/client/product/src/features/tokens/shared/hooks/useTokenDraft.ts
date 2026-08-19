@@ -45,6 +45,8 @@ interface DraftInit {
   editTokenId: TokenId | null;
   editPath: string | null;
   defaultType: TokenType | null;
+  /** Group the new Token joins — its path prefix, without a trailing dot. */
+  namePrefix?: string | null;
 }
 
 /** Everything the create/edit form needs — type, fields, derived flags, handlers. */
@@ -59,6 +61,8 @@ export interface TokenDraft {
   // derived flags
   isEditMode: boolean;
   isEmpty: boolean;
+  /** The group the Token is being created into, or null. */
+  namePrefix: string | null;
   isDuplicate: boolean;
   validationError: string | null;
   saveError: string | null;
@@ -141,8 +145,22 @@ export function useTokenDraft(
 
   const initialName = existing?.name ?? editPath ?? '';
   const [name, setName] = useState(initialName);
+
+  /**
+   * The group this Token is being created INTO, or null for a Token named from
+   * the root.
+   *
+   * The field holds only the leaf, because that is the part the user is
+   * deciding; the group is already answered by the `+` they pressed. What the
+   * store is told is the two joined — a Token's path IS its identity, and there
+   * is no second field on the record holding a folder.
+   */
+  const namePrefix = isEditMode ? null : (init.namePrefix ?? null);
+  const path =
+    namePrefix === null ? name : `${namePrefix}.${name.trim()}`;
+
   const targetSetId = isEditMode && editSetId !== null ? editSetId : (setId ?? '');
-  const destinationLookup = useTokenAtPath(targetSetId, name);
+  const destinationLookup = useTokenAtPath(targetSetId, path);
   const [value, setValue] = useState<TokenValue>(
     existing?.value ?? getDefaultTokenValue(type),
   );
@@ -261,7 +279,8 @@ export function useTokenDraft(
   const showConsentRow = hasNameChanged && usageTotal > 0;
 
   const isEmpty = name.trim() === '';
-  const isDuplicate = !isEmpty && name !== editPath && destinationLookup.kind !== 'Missing';
+  const isDuplicate =
+    !isEmpty && path !== editPath && destinationLookup.kind !== 'Missing';
 
   // Run engine validators on the typed value + name. Only raw values get
   // range-checked — references and expressions resolve at display time
@@ -303,7 +322,7 @@ export function useTokenDraft(
         liveEditRef.current = null;
         await session?.commit('Edit token');
       } else {
-        const created = await setToken(setId, name, nextToken);
+        const created = await setToken(setId, path, nextToken);
         if (!created.ok) {
           const error = describeCreateTokenFailure(created);
           setSaveError(error);
@@ -346,6 +365,7 @@ export function useTokenDraft(
     updateConsumers,
     isEditMode,
     isEmpty,
+    namePrefix,
     isDuplicate,
     validationError,
     saveError,

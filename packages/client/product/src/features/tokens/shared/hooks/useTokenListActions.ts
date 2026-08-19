@@ -22,6 +22,8 @@ export function useTokenListActions(activeSetId: string | null) {
   const [editingTokenId, setEditingTokenId] = useState<TokenId | null>(null);
   const [editingSetId, setEditingSetId] = useState<string | null>(null);
   const [creatingType, setCreatingType] = useState<TokenType | null>(null);
+  /** Group a new Token joins, when the `+` pressed belonged to one. */
+  const [creatingPrefix, setCreatingPrefix] = useState<string | null>(null);
   // Where the modal should open. Set alongside the path/type by the start
   // helpers so the modal anchors near whatever trigger opened it.
   const [anchor, setAnchor] = useState<ModalAnchor>(null);
@@ -38,17 +40,22 @@ export function useTokenListActions(activeSetId: string | null) {
   const { confirm, element: confirmDialog } = useConfirmDialog();
 
   // Open the CREATE modal for `type`, anchored near the trigger (if provided).
-  const startCreate = useCallback((type: TokenType, at?: ModalAnchor) => {
-    setEditingSetId(null);
-    setEditingTokenId(null);
-    setEditingPath(null);
-    setCreatingType(type);
-    setAnchor(at ?? null);
-  }, []);
+  const startCreate = useCallback(
+    (type: TokenType, at?: ModalAnchor, prefix?: string) => {
+      setEditingSetId(null);
+      setEditingTokenId(null);
+      setEditingPath(null);
+      setCreatingType(type);
+      setCreatingPrefix(prefix ?? null);
+      setAnchor(at ?? null);
+    },
+    [],
+  );
 
   // Open the EDIT modal for `path`, anchored near the trigger (if provided).
   const startEdit = useCallback((setId: string, tokenId: TokenId, path: string, at?: ModalAnchor) => {
     setCreatingType(null);
+    setCreatingPrefix(null);
     setEditingSetId(setId);
     setEditingTokenId(tokenId);
     setEditingPath(path);
@@ -136,6 +143,7 @@ export function useTokenListActions(activeSetId: string | null) {
     editingSetId,
     editingTokenId,
     creatingType,
+    creatingPrefix,
     anchor,
     startCreate,
     startEdit,

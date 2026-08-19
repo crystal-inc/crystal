@@ -23,6 +23,8 @@ interface EditTokenModalProps {
   editTokenId: TokenId | null;
   editPath: string | null;
   defaultType: TokenType | null;
+  /** Group a new Token joins — shown above the field and prepended on save. */
+  namePrefix?: string | null;
   onClose: () => void;
   onCreatedInSet?: (setId: string) => void;
   /** Trigger-relative point to open beside (Floating UI flips/shifts/sizes it
@@ -30,7 +32,7 @@ interface EditTokenModalProps {
   anchor?: { x: number; y: number };
 }
 
-export function EditTokenModal({ setId, editSetId, editTokenId, editPath, defaultType, onClose, onCreatedInSet, anchor }: EditTokenModalProps) {
+export function EditTokenModal({ setId, editSetId, editTokenId, editPath, defaultType, namePrefix, onClose, onCreatedInSet, anchor }: EditTokenModalProps) {
   // All create/edit form logic lives in the shared `useTokenDraft` hook so
   // the panel + the manager drive the SAME type/value/validation/save
   // behavior. The modal owns only chrome: overlay positioning, the rendered
@@ -55,12 +57,14 @@ export function EditTokenModal({ setId, editSetId, editTokenId, editPath, defaul
     setDescription,
     setUpdateConsumers,
     save,
-  } = useTokenDraft(setId, { editSetId, editTokenId, editPath, defaultType });
+    namePrefix: draftPrefix,
+  } = useTokenDraft(setId, { editSetId, editTokenId, editPath, defaultType, namePrefix });
 
   // Accessible name (header) + initial-focus target (the Name input) for the
   // dialog's focus manager — without an explicit initialFocus, the manager
   // focuses the first tabbable (the ✕) instead of the Name field.
   const titleId = useId();
+  const nameFieldId = useId();
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   // Re-targeting at a different token/type (edit A → edit B, edit → create)
@@ -148,16 +152,31 @@ export function EditTokenModal({ setId, editSetId, editTokenId, editPath, defaul
                   same name. */}
               {/* Name */}
               <fieldset className="flex flex-col gap-1.5">
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-label text-[var(--foreground-muted)]">Name</span>
-                  <input
-                    ref={nameInputRef}
-                    className={`h-8 w-full px-2 rounded-md text-label ${INPUT_GRAY} ${isDuplicate ? 'ring-1 ring-red-400/50' : ''}`}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Enter name (use . to group)"
-                  />
+                {/* Associated by id rather than wrapping, so the group line
+                 *  below can sit between the caption and the field without
+                 *  becoming part of what the field is CALLED. */}
+                <label
+                  htmlFor={nameFieldId}
+                  className="text-label text-[var(--foreground-muted)]"
+                >
+                  Name
                 </label>
+                {/* The group is already decided by the `+` that opened this
+                 *  form, so the field asks only for the leaf — this says where
+                 *  that leaf lands. */}
+                {draftPrefix !== null && (
+                  <span className="text-caption text-[var(--foreground)]">
+                    {draftPrefix}.
+                  </span>
+                )}
+                <input
+                  id={nameFieldId}
+                  ref={nameInputRef}
+                  className={`h-8 w-full px-2 rounded-md text-label ${INPUT_GRAY} ${isDuplicate ? 'ring-1 ring-red-400/50' : ''}`}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Enter name (use . to group)"
+                />
                 {/* The grouping rule lives in the placeholder, where it is read
                  *  while the field is empty and gone once it is not. A standing
                  *  paragraph under every name field explains the same thing to
