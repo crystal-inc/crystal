@@ -50,7 +50,10 @@ export function PageGroupCapsule({
       id={`page-group-${groupId}`}
       data-page-group-id={groupId}
       className={cn(
-        'relative flex shrink-0 items-center gap-0.5 bg-[var(--page-group-bg)] p-0.5',
+        /* Shrinkable, so the tabs INSIDE a group narrow with the strip the
+           same way loose ones do. A `shrink-0` capsule would hold its group at
+           full width and make every tab outside it absorb the whole squeeze. */
+        'relative flex min-w-0 items-center gap-0.5 bg-[var(--page-group-bg)] p-0.5',
         PAGE_GROUP_GEOMETRY_CLASS_NAME,
         dropActive && PAGE_STRIP_DROP_RING_CLASS_NAME,
         isDragging && 'opacity-40',

@@ -17,7 +17,10 @@ import { PageGroupCapsule } from './page-tabs/PageGroupCapsule';
 import { PageGroupChip } from './page-tabs/PageGroupChip';
 import { PageGroupMenu } from './page-tabs/PageGroupMenu';
 import { PageTab } from './page-tabs/PageTab';
-import { PAGE_STRIP_FOCUS_RING_CLASS_NAME } from './page-tabs/styles';
+import {
+  PAGE_STRIP_FOCUS_RING_CLASS_NAME,
+  PAGE_TAB_WIDTH_CLASS_NAME,
+} from './page-tabs/styles';
 import { TOP_BAR_ICON_BUTTON_BASE_CLASS_NAME } from './topBarStyles';
 import { usePageTabDrag } from './page-tabs/usePageTabDrag';
 import { usePageTabSelection } from './page-tabs/usePageTabSelection';
@@ -80,7 +83,7 @@ export function TopBarPages() {
     const active = page.id === activePageId;
     return (
       <ContextMenu key={page.id}>
-        <ContextMenu.Trigger className='h-full shrink-0'>
+        <ContextMenu.Trigger className={cn('h-full', PAGE_TAB_WIDTH_CLASS_NAME)}>
           <PageTab
             id={page.id}
             name={page.name}
