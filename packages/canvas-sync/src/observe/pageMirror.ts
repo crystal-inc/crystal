@@ -33,9 +33,8 @@
  * the reads because only the client can perform them.
  */
 
-import { sameValue, type SyncProperty, type SyncToleranceOverrides } from '../properties';
-import type { ObservedNode } from '../protocol';
-import type { SyncOperation } from '../reconcile';
+import { sameValue, type SyncProperty, type SyncPropertyValue } from '../properties';
+import type { ObservedNode, PageOperation } from '../protocol';
 
 /** The page as the client last knew it, in report order. */
 export interface PageMirror {
@@ -87,21 +86,29 @@ export const CARRIED_PROPERTY_ALIASES: Readonly<Record<string, SyncProperty>> = 
   name: 'name',
 };
 
-/** The properties compared when deciding whether a node changed. */
-const COMPARED: readonly SyncProperty[] = ['x', 'y', 'name', 'kind'];
+/** A mutable copy of a mirrored node, while one is being folded. */
+type NodeDraft = { -readonly [K in keyof ObservedNode]: ObservedNode[K] };
 
-function readProperty(node: ObservedNode, property: SyncProperty): number | string {
-  switch (property) {
-    case 'x':
-      return node.x;
-    case 'y':
-      return node.y;
-    case 'name':
-      return node.name;
-    case 'kind':
-      return node.kind;
-  }
-}
+/**
+ * How to get one carried property off a node, and how to put it back.
+ *
+ * ONE record rather than a list beside a pair of switches: the `satisfies`
+ * makes it exhaustive over {@link SyncProperty}, so adding a property to that
+ * union is a compile error here until it says how it is read and written.
+ * A hand-kept list would let a new property silently stop being compared, which
+ * is precisely the drift the property table exists to prevent.
+ */
+const CARRIED = {
+  x: { get: (node) => node.x, copy: (into, from) => { into.x = from.x; } },
+  y: { get: (node) => node.y, copy: (into, from) => { into.y = from.y; } },
+  name: { get: (node) => node.name, copy: (into, from) => { into.name = from.name; } },
+  kind: { get: (node) => node.kind, copy: (into, from) => { into.kind = from.kind; } },
+} as const satisfies Record<
+  SyncProperty,
+  { get: (node: ObservedNode) => SyncPropertyValue; copy: (into: NodeDraft, from: ObservedNode) => void }
+>;
+
+const CARRIED_PROPERTIES = Object.keys(CARRIED) as readonly SyncProperty[];
 
 /**
  * The node as it should now be recorded, and whether anything about it moved.
@@ -111,34 +118,15 @@ function readProperty(node: ObservedNode, property: SyncProperty): number | stri
  * of echoes ratchet a position away one hundred-thousandth at a time, and the
  * value we hold is the one both sides agreed on.
  */
-function settle(
-  known: ObservedNode,
-  read: ObservedNode,
-  tolerances: SyncToleranceOverrides | undefined,
-): { node: ObservedNode; changed: boolean } {
-  const moved = COMPARED.filter(
-    (property) => !sameValue(property, readProperty(known, property), readProperty(read, property), tolerances),
+function absorb(known: ObservedNode, read: ObservedNode): { node: ObservedNode; changed: boolean } {
+  const moved = CARRIED_PROPERTIES.filter(
+    (property) => !sameValue(property, CARRIED[property].get(known), CARRIED[property].get(read)),
   );
   if (moved.length === 0) return { node: known, changed: false };
 
-  const settled = { ...known };
-  for (const property of moved) {
-    switch (property) {
-      case 'x':
-        settled.x = read.x;
-        break;
-      case 'y':
-        settled.y = read.y;
-        break;
-      case 'name':
-        settled.name = read.name;
-        break;
-      case 'kind':
-        settled.kind = read.kind;
-        break;
-    }
-  }
-  return { node: settled, changed: true };
+  const draft: NodeDraft = { ...known };
+  for (const property of moved) CARRIED[property].copy(draft, read);
+  return { node: draft, changed: true };
 }
 
 /** The baseline read, performed once per connection. */
@@ -170,11 +158,7 @@ export function planPageRead(changes: readonly ObservedChange[], mirror: PageMir
 }
 
 /** Fold a partial re-read into the mirror. */
-export function patchMirror(
-  mirror: PageMirror,
-  read: readonly ObservedNode[],
-  tolerances?: SyncToleranceOverrides,
-): MirrorUpdate {
+export function patchMirror(mirror: PageMirror, read: readonly ObservedNode[]): MirrorUpdate {
   if (read.length === 0) return { mirror, changed: false };
 
   const byKey = new Map(read.map((node) => [node.nodeKey, node]));
@@ -184,9 +168,9 @@ export function patchMirror(
     const fresh = byKey.get(known.nodeKey);
     if (fresh === undefined) return known;
     byKey.delete(known.nodeKey);
-    const settled = settle(known, fresh, tolerances);
-    if (settled.changed) changed = true;
-    return settled.node;
+    const absorbed = absorb(known, fresh);
+    if (absorbed.changed) changed = true;
+    return absorbed.node;
   });
 
   // A read that names a node the mirror does not hold is news by definition.
@@ -203,7 +187,6 @@ export function replaceMirror(
   mirror: PageMirror,
   pageKey: string,
   read: readonly ObservedNode[],
-  tolerances?: SyncToleranceOverrides,
 ): MirrorUpdate {
   if (pageKey !== mirror.pageKey) return { mirror: materializePage(pageKey, read), changed: true };
 
@@ -217,12 +200,47 @@ export function replaceMirror(
       return { ...fresh };
     }
     if (mirror.nodes[index]?.nodeKey !== fresh.nodeKey) changed = true;
-    const settled = settle(previous, fresh, tolerances);
-    if (settled.changed) changed = true;
-    return settled.node;
+    const absorbed = absorb(previous, fresh);
+    if (absorbed.changed) changed = true;
+    return absorbed.node;
   });
 
   return { mirror: { pageKey, nodes }, changed };
+}
+
+/**
+ * What a client can read of its own page.
+ *
+ * Supplied by the client because only the client can perform a read; everything
+ * decided ABOUT those reads stays here, where it is a table test.
+ */
+export interface PageReader {
+  /** The whole page, with its identity. Used when the node set has moved. */
+  readPage(): Promise<{ readonly pageKey: string; readonly nodes: readonly ObservedNode[] }>;
+  /** Just these nodes. Order does not matter; a node that is gone may be absent. */
+  readNodes(nodeKeys: readonly string[]): Promise<readonly ObservedNode[]>;
+}
+
+/**
+ * The whole decision a client makes when its host announces changes: what to
+ * read, and whether what came back is worth telling Crystal about.
+ *
+ * One function so that a client is a pair of reads and a socket, with no
+ * judgement of its own. A second implementation of this walk would be a second
+ * answer to "is this our own echo", and the two would drift.
+ */
+export async function absorbChanges(
+  mirror: PageMirror,
+  changes: readonly ObservedChange[],
+  reader: PageReader,
+): Promise<MirrorUpdate> {
+  const plan = planPageRead(changes, mirror);
+  if (plan.kind === 'none') return { mirror, changed: false };
+  if (plan.kind === 'page') {
+    const page = await reader.readPage();
+    return replaceMirror(mirror, page.pageKey, page.nodes);
+  }
+  return patchMirror(mirror, await reader.readNodes(plan.nodeKeys));
 }
 
 /**
@@ -232,7 +250,7 @@ export function replaceMirror(
  * write then reads back equal to the mirror and goes no further, and a genuine
  * edit made in the same moment reads back different and does.
  */
-export function noteWrite(mirror: PageMirror, operations: readonly SyncOperation[]): PageMirror {
+export function noteWrite(mirror: PageMirror, operations: readonly PageOperation[]): PageMirror {
   if (operations.length === 0) return mirror;
 
   const written = new Map(operations.map((operation) => [operation.nodeKey, operation]));

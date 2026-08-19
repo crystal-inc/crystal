@@ -306,18 +306,34 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     expect(client.position('fig-1')).toMatchObject({ x: expect.closeTo(420, 3) });
   });
 
+  /** A Crystal edit with no wait after it, so the next one can overlap it. */
+  const startMoveInCrystal = async (nodeId: string, x: number, y: number): Promise<void> => {
+    await doc.atomic('Move', () => {
+      doc.getPage(pageId)!.sceneGraph.updateComponent(nodeId, 'transform', { x, y });
+    });
+  };
+
   it('drives edits from both sides and ends with both pages equal and quiet', async () => {
-    const script: (() => Promise<void>)[] = [
+    // Turns taken one at a time, then turns that deliberately overlap: a write
+    // still on the wire while the other hand moves is the case that separates a
+    // value comparison from a mute window.
+    const takingTurns: (() => Promise<void>)[] = [
       () => moveInCrystal('doc-hero', 10, 10),
       () => client.drag('fig-2', 20, 20),
       () => moveInCrystal('doc-badge', 30, 30),
       () => client.drag('fig-1', 40, 40),
-      () => moveInCrystal('doc-hero', 50, 50),
+    ];
+    for (const step of takingTurns) await step();
+
+    const overlapping: (() => Promise<void>)[] = [
+      () => startMoveInCrystal('doc-hero', 50, 50),
       () => client.drag('fig-1', 60, 60),
-      () => moveInCrystal('doc-badge', 70, 70),
+      () => startMoveInCrystal('doc-badge', 70, 70),
       () => client.drag('fig-2', 80, 80),
     ];
-    for (const step of script) await step();
+    // The overlapping hands are the client's, and they are unambiguously later.
+    client.clock.skew = 5_000;
+    for (const step of overlapping) await step();
 
     // Nothing has touched either document since the last step. Whatever the two
     // are doing now, they are doing to each other.
@@ -333,11 +349,17 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     expect(bridge.sent.length).toBe(framesAfterInput);
     expect(sync.pairings()[0]?.pendingClientOperations).toEqual([]);
 
-    // EQUAL: the last hand on each rectangle is where both pages have it.
+    // EQUAL: the two pages hold the same rectangles in the same places. WHICH
+    // hand won is last-write-wins, pinned deterministically elsewhere; what this
+    // test says is that both sides agree on the answer.
+    expect(client.position('fig-1').x).toBeCloseTo(nodeAt('doc-hero').x, 3);
+    expect(client.position('fig-1').y).toBeCloseTo(nodeAt('doc-hero').y, 3);
+    expect(client.position('fig-2').x).toBeCloseTo(nodeAt('doc-badge').x, 3);
+    expect(client.position('fig-2').y).toBeCloseTo(nodeAt('doc-badge').y, 3);
+
+    // And they agree on something that was actually edited, not on the seed.
     expect(nodeAt('doc-hero')).toMatchObject({ x: expect.closeTo(60, 3), y: expect.closeTo(60, 3) });
     expect(nodeAt('doc-badge')).toMatchObject({ x: expect.closeTo(80, 3), y: expect.closeTo(80, 3) });
-    expect(client.position('fig-1')).toMatchObject({ x: expect.closeTo(60, 3), y: expect.closeTo(60, 3) });
-    expect(client.position('fig-2')).toMatchObject({ x: expect.closeTo(80, 3), y: expect.closeTo(80, 3) });
   });
 
   it('does not swallow a genuine client edit made while one of our writes is in flight', async () => {
@@ -354,7 +376,7 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     expect(client.position('fig-2')).toMatchObject({ x: expect.closeTo(500, 3), y: expect.closeTo(500, 3) });
   });
 
-  it('does not swallow a genuine edit to the very node our write is in flight for', async () => {
+  it('lets a later hand on the same rectangle win, after our write has landed', async () => {
     await doc.atomic('Move', () => {
       doc.getPage(pageId)!.sceneGraph.updateComponent('doc-hero', 'transform', { x: 500, y: 500 });
     });
@@ -362,12 +384,30 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
 
     // The person now drags the same rectangle somewhere else. Their hand is the
     // later one, so it wins — and it must reach Crystal at all.
-    client.clock.now += 10_000;
+    client.clock.skew = 10_000;
     await client.drag('fig-1', 120, 120);
     await bridge.settle();
 
     expect(nodeAt('doc-hero')).toMatchObject({ x: expect.closeTo(120, 3), y: expect.closeTo(120, 3) });
     expect(client.position('fig-1')).toMatchObject({ x: expect.closeTo(120, 3), y: expect.closeTo(120, 3) });
+  });
+
+  it('says so, and goes quiet, when the client cannot make the change', async () => {
+    client.refuseWrites();
+    await moveInCrystal('doc-hero', 420, 260);
+
+    const framesAfterInput = bridge.sent.length;
+    await bridge.settle();
+    await bridge.settle();
+
+    // Quiet: asking again would earn the same refusal for ever.
+    expect(bridge.sent.length).toBe(framesAfterInput);
+    // And not silent: the two pages are unequal, and Crystal says which move is
+    // outstanding rather than showing a calm that looks like agreement.
+    expect(client.position('fig-1')).toMatchObject({ x: 0, y: 0 });
+    expect(sync.pairings()[0]?.pendingClientOperations).toEqual([
+      { kind: 'move', nodeKey: 'fig-1', x: 420, y: 260 },
+    ]);
   });
 
   it('never writes anything into the client to support the filter', async () => {

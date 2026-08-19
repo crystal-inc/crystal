@@ -194,13 +194,19 @@ export interface RejectedNode {
  * Why a node was cut. Closed, because the product turns each value into a
  * sentence a designer reads.
  */
-export type RejectionReason = 'UnsupportedNodeKind' | 'UnmappedNode' | 'AmbiguousName';
+export type RejectionReason =
+  | 'UnsupportedNodeKind'
+  | 'UnmappedNode'
+  | 'AmbiguousName'
+  /** The side asked to make the change tried, and its document refused. */
+  | 'WriteRefused';
 
 /** The same closed set as data, so an inbound reason can be checked against it. */
 export const REJECTION_REASONS = {
   UnsupportedNodeKind: true,
   UnmappedNode: true,
   AmbiguousName: true,
+  WriteRefused: true,
 } as const satisfies Record<RejectionReason, true>;
 
 export interface PageAppliedBody {

@@ -468,6 +468,57 @@ describe('createCanvasSyncSession — the reverse direction', () => {
     expect(writes()).toEqual([]);
   });
 
+  it('stops asking for a change the client says it cannot make, and keeps it visibly pending', async () => {
+    const { sync, document, writes, settle } = session();
+    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+    document.edit('doc-a', 240, 120);
+    await settle();
+    expect(writes()).toHaveLength(1);
+
+    // The client tried and its document refused — a locked node, a page that
+    // closed. Its page therefore still reports the OLD position, which
+    // reconciles to the very operation it just turned down.
+    await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
+      pageKey: 'client-page',
+      observedAt: 300,
+      applied: 0,
+      rejected: [{ nodeKey: 'n1', name: 'Hero', kind: 'rectangle', reason: 'WriteRefused' }],
+      nodes: [observed('n1', 'Hero', 0, 0)],
+    })));
+    await settle();
+
+    // Asking again would earn the same refusal, and the two would talk forever.
+    expect(writes()).toHaveLength(1);
+    // And the two pages are NOT equal, which the product can say out loud.
+    expect(sync.pairings()[0]?.pendingClientOperations).toEqual([
+      { kind: 'move', nodeKey: 'n1', x: 240, y: 120 },
+    ]);
+  });
+
+  it('asks once more when a fresh hand moves the page', async () => {
+    const { sync, document, writes, settle } = session();
+    await pair(sync, [observed('n1', 'Hero', 0, 0)]);
+    document.edit('doc-a', 240, 120);
+    await settle();
+    await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
+      pageKey: 'client-page',
+      observedAt: 300,
+      applied: 0,
+      rejected: [{ nodeKey: 'n1', name: 'Hero', kind: 'rectangle', reason: 'WriteRefused' }],
+      nodes: [observed('n1', 'Hero', 0, 0)],
+    })));
+    await settle();
+    expect(writes()).toHaveLength(1);
+
+    // Whatever stopped the client may be over by now, and a person has just
+    // acted again — that is worth one more attempt, not a permanent giving up.
+    document.edit('doc-a', 500, 500);
+    await settle();
+
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]?.operations).toEqual([{ kind: 'move', nodeKey: 'n1', x: 500, y: 500 }]);
+  });
+
   it('watches the new page and lets the old one go when a client re-pairs', async () => {
     const { sync, document } = session();
     await pair(sync, [observed('n1', 'Hero', 0, 0)]);

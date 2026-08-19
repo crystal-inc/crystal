@@ -23,13 +23,12 @@ import {
   type RejectedNode,
 } from '@repo/canvas-sync/protocol';
 import {
+  absorbChanges,
   materializePage,
   noteWrite,
-  patchMirror,
-  planPageRead,
-  replaceMirror,
   type ObservedChange,
   type PageMirror,
+  type PageReader,
 } from '@repo/canvas-sync/observe';
 import type { FakeLocalBridge } from './_fakeLocalBridge';
 
@@ -48,7 +47,16 @@ export interface FakeCanvasClient {
   position(nodeKey: string): { x: number; y: number };
   /** Frames this client put on the wire, by kind. */
   readonly sentKinds: string[];
-  readonly clock: { now: number };
+  /**
+   * How far ahead of this machine's clock this client's hand is, in ms.
+   *
+   * Both applications run on one machine — the bridge is loopback only — so the
+   * two clocks ARE one clock, and a test that wants a hand to be unambiguously
+   * later says so here rather than inventing a clock of its own.
+   */
+  readonly clock: { skew: number };
+  /** Make this client's document refuse every write, the way a locked node does. */
+  refuseWrites(): void;
 }
 
 /**
@@ -70,7 +78,9 @@ export function fakeCanvasClient(options: {
 }): FakeCanvasClient {
   const nodes = new Map<string, ClientNode>(Object.entries(options.nodes).map(([key, node]) => [key, { ...node }]));
   const sentKinds: string[] = [];
-  const clock = { now: 1_000 };
+  const clock = { skew: 0 };
+  let refusing = false;
+  const observedNow = (): number => Date.now() + clock.skew;
 
   let mirror: PageMirror = materializePage(options.pageKey, []);
   let paired = false;
@@ -88,28 +98,32 @@ export function fakeCanvasClient(options: {
     await options.bridge.deliver(options.connectionId, frame);
   };
 
-  const sendState = async (): Promise<void> => {
+  const sendState = async (observedAt: number): Promise<void> => {
     await send(
       encodeFrame(clientMessage('page.state', `client-${++frameCounter}`, {
         pageKey: mirror.pageKey,
-        observedAt: (clock.now += 1),
+        observedAt,
         nodes: mirror.nodes,
       })),
       'page.state',
     );
   };
 
-  /** Exactly what the shipped client does with a batch of announcements. */
-  const digest = async (changes: readonly ObservedChange[]): Promise<void> => {
-    if (!paired) return;
-    const plan = planPageRead(changes, mirror);
-    if (plan.kind === 'none') return;
+  const reader: PageReader = {
+    readPage: async () => ({ pageKey: options.pageKey, nodes: wholePage() }),
+    readNodes: async (nodeKeys) => nodeKeys.filter((key) => nodes.has(key)).map(observed),
+  };
 
-    const update = plan.kind === 'page'
-      ? replaceMirror(mirror, options.pageKey, wholePage())
-      : patchMirror(mirror, plan.nodeKeys.map(observed));
+  /**
+   * The SHIPPED decision, not a restatement of it: `absorbChanges` is the same
+   * function the Figma client calls. This file supplies the two reads and the
+   * socket, which is all a client is.
+   */
+  const reportIfChanged = async (changes: readonly ObservedChange[], observedAt: number): Promise<void> => {
+    if (!paired) return;
+    const update = await absorbChanges(mirror, changes, reader);
     mirror = update.mirror;
-    if (update.changed) await sendState();
+    if (update.changed) await sendState(observedAt);
   };
 
   const applyWrite = async (pageKey: string, operations: readonly PageOperation[]): Promise<void> => {
@@ -123,6 +137,10 @@ export function fakeCanvasClient(options: {
         rejected.push({ nodeKey: operation.nodeKey, name: '', kind: '', reason: 'UnmappedNode' });
         continue;
       }
+      if (refusing) {
+        rejected.push({ nodeKey: operation.nodeKey, name: node.name, kind: node.kind, reason: 'WriteRefused' });
+        continue;
+      }
       // Through the matrix on the way in, exactly like the real thing.
       node.x = normalize(operation.x);
       node.y = normalize(operation.y);
@@ -133,7 +151,7 @@ export function fakeCanvasClient(options: {
     await send(
       encodeFrame(clientMessage('page.written', `client-${++frameCounter}`, {
         pageKey: mirror.pageKey,
-        observedAt: (clock.now += 1),
+        observedAt: observedNow(),
         applied: applicable.length,
         rejected,
         nodes: mirror.nodes,
@@ -143,11 +161,14 @@ export function fakeCanvasClient(options: {
 
     // The host announces our write too, and cannot say it was ours. This is the
     // event the filter exists for.
-    await digest(applicable.map((operation) => ({
-      kind: 'properties' as const,
-      nodeKey: operation.nodeKey,
-      properties: ['x', 'y'],
-    })));
+    await reportIfChanged(
+      applicable.map((operation) => ({
+        kind: 'properties' as const,
+        nodeKey: operation.nodeKey,
+        properties: ['x', 'y'],
+      })),
+      observedNow(),
+    );
   };
 
   options.bridge.onSent(({ connectionId, frame }) => {
@@ -161,6 +182,9 @@ export function fakeCanvasClient(options: {
   return {
     sentKinds,
     clock,
+    refuseWrites() {
+      refusing = true;
+    },
     position(nodeKey) {
       const node = nodes.get(nodeKey)!;
       return { x: node.x, y: node.y };
@@ -188,7 +212,10 @@ export function fakeCanvasClient(options: {
       if (node === undefined) return;
       node.x = normalize(x);
       node.y = normalize(y);
-      await digest([{ kind: 'properties', nodeKey, properties: ['x', 'y'] }]);
+      // Stamped when the hand moved, not when the frame goes — the same rule
+      // the shipped client follows, and the one that makes a tie mean anything.
+      const observedAt = observedNow();
+      await reportIfChanged([{ kind: 'properties', nodeKey, properties: ['x', 'y'] }], observedAt);
     },
   };
 }
