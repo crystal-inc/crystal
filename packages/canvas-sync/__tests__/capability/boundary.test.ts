@@ -71,7 +71,23 @@ describe('the boundary is the capability registry', () => {
     // `text.setCharacters` is `degrade` everywhere — an audited loss, not an
     // absence, so text content still crosses.
     expect(b.carriesProperty('characters')).toBe(true);
-    expect(b.properties).toEqual(SYNC_PROPERTIES);
+    // …and `node.isMask` is `unavailable` everywhere, so `isMask` does not.
+    // That row is DECLARED precisely so it can refuse: without it a mask would
+    // cross as a plain rectangle and nothing would say so.
+    expect(b.carriesProperty('isMask')).toBe(false);
+    expect(b.properties).toEqual(SYNC_PROPERTIES.filter((property) => property !== 'isMask'));
+  });
+
+  it('names the constitutive properties it refuses, which cut a whole node', () => {
+    // An ordinary refused property is simply not carried; a constitutive one
+    // takes its node with it, because the node cannot be itself without it.
+    expect(boundary().constitutiveRefusals).toEqual(['isMask']);
+    const honoured = createCapabilityBoundary({
+      registry: [...REGISTRY.filter((row) => row.method !== 'node.isMask'),
+        { method: 'node.isMask', hosts: { figma: 'map', glaze: 'map', penpot: 'map' } }],
+      hosts: PAIR,
+    });
+    expect(honoured.constitutiveRefusals).toEqual([]);
   });
 
   it('has a registry capability for every property the table carries', () => {
@@ -117,7 +133,17 @@ describe('adding a registry entry changes behaviour, with no other edit', () => 
 
   it('cuts every geometry property together, because one row carries them all', () => {
     const without = boundary(withCell('node.transform', 'glaze', 'unavailable'));
-    expect(without.properties).toEqual(['opacity', 'visible', 'locked', 'blendMode', 'cornerRadius', 'fills', 'strokes', 'effects', 'characters']);
+    expect(without.properties).toEqual([
+      'opacity',
+      'visible',
+      'locked',
+      'blendMode',
+      'cornerRadius',
+      'fills',
+      'strokes',
+      'effects',
+      'characters',
+    ]);
   });
 
   it('stops reparenting and deleting when the registry withdraws those rows', () => {

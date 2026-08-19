@@ -566,6 +566,7 @@ interface StyledNode {
   bottomRightRadius?: number;
   bottomLeftRadius?: number;
   characters?: string;
+  isMask?: boolean;
   children?: readonly SceneNode[];
 }
 
@@ -656,6 +657,10 @@ const toPageNode = (
         ...(effects === undefined ? {} : { effects }),
         ...(blendMode === undefined ? {} : { blendMode }),
         ...(styled.characters === undefined ? {} : { characters: styled.characters }),
+        // Reported ALWAYS when the host has the notion, not only when true: a
+        // caller has to be able to tell "not a mask" from "this reader does not
+        // know about masks".
+        ...(styled.isMask === undefined ? {} : { isMask: styled.isMask }),
       },
     };
   } catch (cause) {

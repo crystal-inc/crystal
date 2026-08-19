@@ -206,7 +206,7 @@ describe('creating, deleting and reparenting round-trip', () => {
     });
 
     expect(result.document).toEqual([
-      { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', parentKey: null, index: 2, properties: { name: 'c', x: 0, y: 0 } },
+      { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', parentKey: null, after: 'b', properties: { name: 'c', x: 0, y: 0 } },
     ]);
     expect(result.client).toEqual([]);
   });
@@ -265,7 +265,7 @@ describe('creating, deleting and reparenting round-trip', () => {
       document: page([node('frame', { kind: 'frame' }), node('a', { index: 1 })], 1_000),
     });
 
-    expect(result.document).toEqual([{ kind: 'place', nodeKey: 'a', parentKey: 'frame', index: 0 }]);
+    expect(result.document).toEqual([{ kind: 'place', nodeKey: 'a', parentKey: 'frame', after: null }]);
   });
 
   it('carries a reorder as a move of the node that moved, not of everything after it', () => {
@@ -280,7 +280,7 @@ describe('creating, deleting and reparenting round-trip', () => {
     // genuinely differ. What matters is that the ranks are computed over the
     // CARRIED siblings, so an unrelated create or delete cannot cause this.
     expect(result.document.every((operation) => operation.kind === 'place')).toBe(true);
-    expect(result.document).toContainEqual({ kind: 'place', nodeKey: 'c', parentKey: null, index: 0 });
+    expect(result.document).toContainEqual({ kind: 'place', nodeKey: 'c', parentKey: null, after: null });
   });
 
   it('does not reorder anything because a sibling was created on one side only', () => {
@@ -525,5 +525,193 @@ describe('the registry governs structure too, not only kinds and properties', ()
 
     expect(reconcile({ ...input, boundary }).document).toEqual([{ kind: 'delete', nodeKey: 'b' }]);
     expect(reconcile({ ...input, boundary: withoutMethod('node.remove') }).document).toEqual([]);
+  });
+});
+
+describe('a mask is cut and named, not carried as a plain shape', () => {
+  const masked = (nodeKey: string, index = 0) =>
+    node(nodeKey, { index, properties: { name: 'Mask', isMask: true } });
+
+  it('cuts a node the registry cannot honour the masking of, though its KIND is carriable', () => {
+    // The gap the kind-level rule does not reach: `rect` crosses fine, so a
+    // masking rectangle would have arrived as a plain rectangle — the document
+    // looking right and being wrong, which is worse than a refusal.
+    const result = run({ adopt: 'client', client: page([node('a'), masked('m', 1)]), document: page([]) });
+
+    expect(boundary.carriesKind('rect')).toBe(true);
+    expect(result.rejected).toEqual([
+      {
+        nodeKey: 'm',
+        name: 'Mask',
+        kind: 'rect',
+        reason: 'UnsupportedProperty',
+        // The registry HAS the row now, and the row is what refuses.
+        detail: 'isMask: node.isMask is unavailable on glaze',
+      },
+    ]);
+    expect(result.document.map((operation) => operation.nodeKey)).toEqual(['a']);
+  });
+
+  it('carries the same rectangle happily when it is not masking', () => {
+    const result = run({
+      adopt: 'client',
+      client: page([node('m', { properties: { name: 'Mask', isMask: false } })]),
+      document: page([]),
+    });
+    expect(result.rejected).toEqual([]);
+    expect(result.document).toHaveLength(1);
+  });
+
+  it('cuts it whichever side is masking, because it is the same node either way', () => {
+    const paired = baselineOf([node('m')]);
+    const result = run({
+      baseline: paired,
+      client: page([node('m')]),
+      document: page([masked('m')]),
+    });
+    expect(result.rejected.map((rejection) => rejection.reason)).toEqual(['UnsupportedProperty']);
+  });
+
+  it('cuts what the mask contains too, for the ordinary reason', () => {
+    const result = run({
+      adopt: 'client',
+      client: page([
+        node('m', { kind: 'frame', properties: { name: 'Mask', isMask: true } }),
+        node('inside', { parentKey: 'm' }),
+      ]),
+      document: page([]),
+    });
+
+    expect(result.rejected.map((rejection) => [rejection.nodeKey, rejection.reason])).toEqual([
+      ['m', 'UnsupportedProperty'],
+      ['inside', 'UnsupportedAncestor'],
+    ]);
+  });
+
+  it('stops cutting the moment a registry row says a host honours it', () => {
+    // The same "one new row changes behaviour" property, now reaching a
+    // property rather than a kind.
+    const grown = createCapabilityBoundary({
+      registry: [...REGISTRY, { method: 'node.isMask', hosts: { figma: 'map', glaze: 'map', penpot: 'map' } }],
+      hosts: ['glaze', 'figma'],
+    });
+    const client = page([masked('m')]);
+
+    expect(run({ adopt: 'client', client, document: page([]) }).rejected).toHaveLength(1);
+    const grownResult = reconcile({ baseline: EMPTY_BASELINE, boundary: grown, adopt: 'client', client, document: page([]) });
+    expect(grownResult.rejected).toEqual([]);
+    // And it is carried as an ordinary property, because that is all it ever was.
+    expect(grownResult.document[0]?.kind === 'create' && grownResult.document[0].properties.isMask).toBe(true);
+  });
+
+  it('never sends the flag while the registry refuses it', () => {
+    const paired = baselineOf([node('a')]);
+    const result = run({
+      baseline: paired,
+      client: page([node('a', { properties: { isMask: false } })], 2_000),
+      document: page([node('a')], 1_000),
+    });
+    // Refused means refused: it is in no operation, in either direction.
+    expect(result.document).toEqual([]);
+    expect(result.client).toEqual([]);
+  });
+});
+
+describe('cut content never reshuffles the siblings around it', () => {
+  it('names a NEIGHBOUR rather than a number, so an index cannot be miscounted', () => {
+    // The two sides do not have the same children — cut content lives on one
+    // side only — so a position stated as "index 2" lands somewhere else over
+    // there and shoves everything behind it along.
+    const three = baselineOf([node('a'), node('b', { index: 1 }), node('c', { index: 2 })]);
+    const result = run({
+      baseline: three,
+      client: page([node('b'), node('c', { index: 1 }), node('a', { index: 2 })], 2_000),
+      document: page([node('a'), node('b', { index: 1 }), node('c', { index: 2 })], 1_000),
+    });
+
+    for (const operation of result.document) {
+      expect(operation.kind).toBe('place');
+      expect(operation.kind === 'place' && 'index' in operation).toBe(false);
+    }
+    // `a` went to the back, behind `c`.
+    expect(result.document).toContainEqual({ kind: 'place', nodeKey: 'a', parentKey: null, after: 'c' });
+  });
+
+  it('anchors to the carried sibling, skipping over cut content between them', () => {
+    // `x` sits between `a` and `b` on the client and cannot cross. The anchor
+    // must be `a` — the node the other side actually has — not "index 2".
+    const paired = baselineOf([node('a'), node('b', { index: 1 })]);
+    const result = run({
+      baseline: paired,
+      client: page(
+        [node('b'), node('x', { kind: 'polygon', index: 1 }), node('a', { index: 2 })],
+        2_000,
+      ),
+      document: page([node('a'), node('b', { index: 1 })], 1_000),
+    });
+
+    expect(result.rejected.map((rejection) => rejection.nodeKey)).toEqual(['x']);
+    // Both carried siblings swapped, so both move — and `a`'s anchor is `b`,
+    // the node the other side actually has, never "the thing at index 2".
+    expect(result.document).toEqual([
+      { kind: 'place', nodeKey: 'b', parentKey: null, after: null },
+      { kind: 'place', nodeKey: 'a', parentKey: null, after: 'b' },
+    ]);
+  });
+
+  it('emits nothing at all when only cut content moved', () => {
+    // Nobody touched a carried node, so nothing carried may move.
+    const paired = baselineOf([node('a'), node('b', { index: 1 })]);
+    const result = run({
+      baseline: paired,
+      client: page(
+        [node('x', { kind: 'polygon' }), node('a', { index: 1 }), node('b', { index: 2 })],
+        2_000,
+      ),
+      document: page([node('a'), node('b', { index: 1 })], 1_000),
+    });
+
+    expect(result.document).toEqual([]);
+    expect(result.client).toEqual([]);
+  });
+
+  it('orders a batch of moves front to back, so each anchors to one already put right', () => {
+    const four = baselineOf([
+      node('a'),
+      node('b', { index: 1 }),
+      node('c', { index: 2 }),
+      node('d', { index: 3 }),
+    ]);
+    const result = run({
+      baseline: four,
+      client: page(
+        [node('d'), node('c', { index: 1 }), node('b', { index: 2 }), node('a', { index: 3 })],
+        2_000,
+      ),
+      document: page(
+        [node('a'), node('b', { index: 1 }), node('c', { index: 2 }), node('d', { index: 3 })],
+        1_000,
+      ),
+    });
+
+    expect(result.document).toEqual([
+      { kind: 'place', nodeKey: 'd', parentKey: null, after: null },
+      { kind: 'place', nodeKey: 'c', parentKey: null, after: 'd' },
+      { kind: 'place', nodeKey: 'b', parentKey: null, after: 'c' },
+      { kind: 'place', nodeKey: 'a', parentKey: null, after: 'b' },
+    ]);
+  });
+
+  it('anchors a created node to the carried sibling it follows', () => {
+    const paired = baselineOf([node('a'), node('b', { index: 1 })]);
+    const result = run({
+      baseline: paired,
+      client: page([node('a'), node('b', { index: 1 }), node('c', { kind: 'ellipse', index: 2 })], 2_000),
+      document: page([node('a'), node('b', { index: 1 })], 1_000),
+    });
+
+    expect(result.document).toEqual([
+      { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', parentKey: null, after: 'b', properties: { name: 'c', x: 0, y: 0 } },
+    ]);
   });
 });

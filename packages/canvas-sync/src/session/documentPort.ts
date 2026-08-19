@@ -48,7 +48,16 @@ export type SyncDocumentOperation =
       readonly nodeKind: string;
       /** An existing node id, a `ref` created earlier in this batch, or `null`. */
       readonly parentId: string | null;
-      readonly index: number;
+      /**
+       * The sibling to sit immediately after, or `null` for first among the
+       * nodes this pairing carries.
+       *
+       * A neighbour rather than an index: the two pages do not have the same
+       * children, because content the boundary cut exists on one side only, and
+       * an absolute index would shove everything behind it along. Resolve it
+       * locally — find the sibling, insert after it — and nothing else moves.
+       */
+      readonly after: string | null;
       readonly properties: SyncPropertyBag;
     }
   | { readonly kind: 'delete'; readonly nodeId: string }
@@ -56,7 +65,8 @@ export type SyncDocumentOperation =
       readonly kind: 'place';
       readonly nodeId: string;
       readonly parentId: string | null;
-      readonly index: number;
+      /** The sibling to sit immediately after, or `null` for first. */
+      readonly after: string | null;
     }
   | { readonly kind: 'update'; readonly nodeId: string; readonly properties: SyncPropertyBag };
 

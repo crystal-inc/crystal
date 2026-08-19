@@ -132,6 +132,10 @@ const propertiesOf = (node: PageNodeSnapshot): SyncPropertyBag => ({
   ...(node.strokes === undefined ? {} : { strokes: asJson(node.strokes) }),
   ...(node.effects === undefined ? {} : { effects: asJson(node.effects) }),
   ...(node.characters === undefined ? {} : { characters: node.characters }),
+  // Reported precisely so it can be REFUSED. The registry says no host honours
+  // a mask, so Crystal cuts the whole node and names it — and a reader that
+  // stayed quiet here would have handed over a plain shape instead.
+  ...(node.isMask === undefined ? {} : { isMask: node.isMask }),
 });
 
 const observed = (node: PageNodeSnapshot): ObservedNode => ({
@@ -424,6 +428,35 @@ export async function run(universal: Universal): Promise<void> {
       }
     }
 
+    /**
+     * Where each anchored operation actually lands, resolved before the edit.
+     *
+     * An operation names a NEIGHBOUR, not a number, so that content Crystal
+     * cannot carry never shifts anything: the node goes immediately after the
+     * sibling named, wherever that sibling happens to sit among children Crystal
+     * has never heard of. Resolving it needs the parent's current children,
+     * which is a read, and an `edit` closure must be synchronous — so it happens
+     * here.
+     */
+    const childrenOf = async (parentKey: string | null): Promise<readonly string[]> => {
+      const parent = await figma.getNodeByIdAsync(parentKey ?? mirror.pageKey);
+      return parent !== null && 'children' in parent ? parent.children.map((child) => child.id) : [];
+    };
+
+    const indexes = new Map<string, number>();
+    for (const operation of applicable) {
+      if (operation.kind !== 'create' && operation.kind !== 'place') continue;
+      const target = operation.kind === 'create' ? operation.ref : operation.nodeKey;
+      // A parent being created in this same batch has no children yet, and a
+      // ref anchor has no position yet — both mean "first", which is where a
+      // subtree's own first child belongs anyway.
+      const siblings = operation.parentKey !== null && refs.has(operation.parentKey)
+        ? []
+        : await childrenOf(operation.parentKey);
+      const at = operation.after === null ? -1 : siblings.indexOf(operation.after);
+      indexes.set(target, at + 1);
+    }
+
     let applied = 0;
     const created: CreatedNode[] = [];
     const staged: AppliedOperation[] = [];
@@ -465,14 +498,14 @@ export async function run(universal: Universal): Promise<void> {
                   handles.set(operation.ref, handle);
                   refOfTemp.set(String(handle.ref), operation.ref);
                   applyProperties(handle, operation.properties);
-                  tx.placeNode(handle as never, parentOf(operation.parentKey) as never, operation.index);
+                  tx.placeNode(handle as never, parentOf(operation.parentKey) as never, indexes.get(operation.ref) ?? 0);
                   break;
                 }
                 case 'delete':
                   handleOf(operation.nodeKey).remove();
                   break;
                 case 'place':
-                  tx.placeNode(handleOf(operation.nodeKey) as never, parentOf(operation.parentKey) as never, operation.index);
+                  tx.placeNode(handleOf(operation.nodeKey) as never, parentOf(operation.parentKey) as never, indexes.get(operation.nodeKey) ?? 0);
                   break;
                 case 'update':
                   applyProperties(handleOf(operation.nodeKey), operation.properties);
@@ -495,13 +528,18 @@ export async function run(universal: Universal): Promise<void> {
               nodeKey,
               nodeKind: operation.nodeKind,
               parentKey: resolve(operation.parentKey),
-              index: operation.index,
+              index: indexes.get(operation.ref) ?? 0,
               properties: operation.properties,
             });
             continue;
           }
           if (operation.kind === 'place') {
-            staged.push({ kind: 'place', nodeKey: operation.nodeKey, parentKey: resolve(operation.parentKey), index: operation.index });
+            staged.push({
+              kind: 'place',
+              nodeKey: operation.nodeKey,
+              parentKey: resolve(operation.parentKey),
+              index: indexes.get(operation.nodeKey) ?? 0,
+            });
             continue;
           }
           staged.push(operation);

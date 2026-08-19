@@ -87,17 +87,30 @@ export function fakeDocument(
         const resolve = (key: string | null): string | null =>
           key === null ? null : (realOf.get(key) ?? key);
 
+        /** An operation names a NEIGHBOUR; this page turns it into a position. */
+        const indexAfter = (parentId: string | null, after: string | null): number => {
+          if (after === null) return 0;
+          const siblings = [...byId.values()]
+            .filter((node) => node.parentId === parentId)
+            .sort((left, right) => left.index - right.index);
+          const at = siblings.findIndex((node) => node.id === after);
+          return at < 0 ? 0 : at + 1;
+        };
+
         for (const operation of operations) {
           switch (operation.kind) {
             case 'create': {
               const id = `doc-${++minted}`;
               realOf.set(operation.ref, id);
               created.push({ ref: operation.ref, nodeId: id });
+              const parentId = resolve(operation.parentId);
+              // Half a place, so a later sibling still sorts behind it.
+              const at = indexAfter(parentId, resolve(operation.after));
               byId.set(id, {
                 id,
                 kind: operation.nodeKind,
-                parentId: resolve(operation.parentId),
-                index: operation.index,
+                parentId,
+                index: at - 0.5,
                 properties: { ...operation.properties },
               });
               break;
@@ -107,7 +120,9 @@ export function fakeDocument(
               break;
             case 'place': {
               const node = byId.get(operation.nodeId);
-              if (node) byId.set(node.id, { ...node, parentId: resolve(operation.parentId), index: operation.index });
+              if (node === undefined) break;
+              const parentId = resolve(operation.parentId);
+              byId.set(node.id, { ...node, parentId, index: indexAfter(parentId, resolve(operation.after)) - 0.5 });
               break;
             }
             case 'update': {

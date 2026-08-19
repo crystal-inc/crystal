@@ -122,7 +122,16 @@ export type PageOperation =
       readonly nodeKind: string;
       /** An existing node key, a `ref` created earlier in this frame, or `null`. */
       readonly parentKey: string | null;
-      readonly index: number;
+      /**
+       * The sibling to sit immediately after, or `null` for first.
+       *
+       * A NEIGHBOUR rather than an index, because the two sides do not have the
+       * same siblings: content the host cut exists on one side only, so a
+       * number counted on one lands somewhere else on the other, and inserting
+       * at an absolute index shoves everything behind it along. Naming a
+       * neighbour moves nothing a person did not move.
+       */
+      readonly after: string | null;
       readonly properties: SyncPropertyBag;
     }
   | { readonly kind: 'delete'; readonly nodeKey: string }
@@ -130,7 +139,8 @@ export type PageOperation =
       readonly kind: 'place';
       readonly nodeKey: string;
       readonly parentKey: string | null;
-      readonly index: number;
+      /** The sibling to sit immediately after, or `null` for first. */
+      readonly after: string | null;
     }
   | { readonly kind: 'update'; readonly nodeKey: string; readonly properties: SyncPropertyBag };
 
@@ -321,6 +331,8 @@ export interface RejectedNode {
 export type RejectionReason =
   /** The capability registry has no available way to create this kind. */
   | 'UnsupportedNodeKind'
+  /** It carries a property whose absence would misrepresent it — a mask. */
+  | 'UnsupportedProperty'
   /** Its container could not cross, so there is nothing to put it in. */
   | 'UnsupportedAncestor'
   /** The operation named a node this side does not have. */
@@ -331,6 +343,7 @@ export type RejectionReason =
 /** The same closed set as data, so an inbound reason can be checked against it. */
 export const REJECTION_REASONS = {
   UnsupportedNodeKind: true,
+  UnsupportedProperty: true,
   UnsupportedAncestor: true,
   UnmappedNode: true,
   WriteRefused: true,

@@ -201,6 +201,22 @@ export function fakeCanvasClient(options: {
     const realOf = new Map<string, string>();
     const resolve = (key: string | null): string | null => (key === null ? null : (realOf.get(key) ?? key));
 
+    /**
+     * An operation names a NEIGHBOUR; this page turns it into a position.
+     *
+     * The point of the anchor is that the walk below counts THIS page's
+     * children — including the ones Crystal never heard of — so cut content
+     * stays exactly where it was.
+     */
+    const indexAfter = (parentKey: string | null, after: string | null): number => {
+      if (after === null) return 0;
+      const siblings = [...nodes.entries()]
+        .filter(([, node]) => node.parentKey === parentKey)
+        .sort((left, right) => left[1].index - right[1].index);
+      const at = siblings.findIndex(([key]) => key === after);
+      return at < 0 ? 0 : at + 1;
+    };
+
     for (const operation of operations) {
       const target = operation.kind === 'create' ? operation.ref : operation.nodeKey;
       if (refusing) {
@@ -219,10 +235,12 @@ export function fakeCanvasClient(options: {
           const nodeKey = `client-node-${++minted}`;
           realOf.set(operation.ref, nodeKey);
           created.push({ ref: operation.ref, nodeKey });
+          const parentKey = resolve(operation.parentKey);
           const node: ClientNode = {
             kind: operation.nodeKind,
-            parentKey: resolve(operation.parentKey),
-            index: operation.index,
+            parentKey,
+            // Half a place, so a later sibling still sorts behind it.
+            index: indexAfter(parentKey, resolve(operation.after)) - 0.5,
             properties: {},
           };
           nodes.set(nodeKey, node);
@@ -242,7 +260,7 @@ export function fakeCanvasClient(options: {
         case 'place': {
           const node = nodes.get(operation.nodeKey)!;
           node.parentKey = resolve(operation.parentKey);
-          node.index = operation.index;
+          node.index = indexAfter(node.parentKey, resolve(operation.after)) - 0.5;
           applied.push({ kind: 'place', nodeKey: operation.nodeKey, parentKey: node.parentKey, index: node.index });
           announced.push({ kind: 'properties', nodeKey: operation.nodeKey, properties: ['parent', 'order'] });
           break;

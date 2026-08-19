@@ -108,6 +108,34 @@ function placements(
   return result;
 }
 
+/** Each parent's carried children, in order — what a neighbour is named from. */
+function siblingOrder(placements_: ReadonlyMap<string, Placement>): ReadonlyMap<string, readonly string[]> {
+  const byParent = new Map<string, { key: string; rank: number }[]>();
+  for (const [key, placement] of placements_) {
+    const parent = placement.parentKey ?? '';
+    const siblings = byParent.get(parent);
+    if (siblings === undefined) byParent.set(parent, [{ key, rank: placement.rank }]);
+    else siblings.push({ key, rank: placement.rank });
+  }
+  return new Map(
+    [...byParent].map(([parent, siblings]) => [
+      parent,
+      [...siblings].sort((left, right) => left.rank - right.rank).map((entry) => entry.key),
+    ]),
+  );
+}
+
+/** The carried sibling this one should sit immediately after, or `null` for first. */
+function neighbourBefore(
+  order: ReadonlyMap<string, readonly string[]>,
+  placement: Placement,
+  key: string,
+): string | null {
+  const siblings = order.get(placement.parentKey ?? '') ?? [];
+  const at = siblings.indexOf(key);
+  return at <= 0 ? null : (siblings[at - 1] ?? null);
+}
+
 function samePlacement(left: Placement | undefined, right: Placement | undefined): boolean {
   if (left === undefined || right === undefined) return left === right;
   return left.parentKey === right.parentKey && left.rank === right.rank;
@@ -161,13 +189,37 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     const node = stateOf(key);
     if (node === undefined) continue;
     const verdict = boundary.kind(node.kind);
-    if (verdict.carried) continue;
+    if (!verdict.carried) {
+      cutReason.set(key, {
+        nodeKey: key,
+        name: nameOf(node),
+        kind: node.kind,
+        reason: 'UnsupportedNodeKind',
+        detail: describeVerdict(verdict),
+      });
+      continue;
+    }
+
+    // A KNOWN kind can still be uncarriable. A mask is a rectangle whose whole
+    // purpose is the flag, so carrying the rectangle without it would put a
+    // plain shape on the other canvas and say nothing — the document would look
+    // right and be wrong. Which properties are like that, and which capability
+    // each needs, are both stated in `../capability`; the registry decides.
+    //
+    // Either side reporting it is enough: the node is the same node, and it is
+    // no more carriable in one direction than the other.
+    const constitutive = boundary.constitutiveRefusals.find(
+      (property) =>
+        clientNodes.get(key)?.properties[property] === true || documentNodes.get(key)?.properties[property] === true,
+    );
+    if (constitutive === undefined) continue;
+    const refusal = boundary.property(constitutive);
     cutReason.set(key, {
       nodeKey: key,
       name: nameOf(node),
       kind: node.kind,
-      reason: 'UnsupportedNodeKind',
-      detail: describeVerdict(verdict),
+      reason: 'UnsupportedProperty',
+      detail: refusal.carried ? constitutive : `${constitutive}: ${describeVerdict(refusal)}`,
     });
   }
 
@@ -250,12 +302,20 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   const carriedBag = (bag: SyncPropertyBag): SyncPropertyBag =>
     pickProperties(bag, (property) => carriedProperties.has(property));
 
-  const createOperation = (key: string, node: SyncNodeState, placement: Placement | undefined): SyncOperation => ({
+  const clientArrivalOrder = siblingOrder(clientArrivals);
+  const documentArrivalOrder = siblingOrder(documentArrivals);
+
+  const createOperation = (
+    key: string,
+    node: SyncNodeState,
+    placement: Placement | undefined,
+    order: ReadonlyMap<string, readonly string[]>,
+  ): SyncOperation => ({
     kind: 'create',
     nodeKey: key,
     nodeKind: node.kind,
     parentKey: placement?.parentKey ?? node.parentKey,
-    index: placement?.rank ?? node.index,
+    after: placement === undefined ? null : neighbourBefore(order, placement, key),
     properties: carriedBag(node.properties),
   });
 
@@ -265,11 +325,11 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
 
   for (const key of creationOrder(createOnDocument)) {
     const node = clientNodes.get(key);
-    if (node !== undefined) documentOperations.push(createOperation(key, node, clientArrivals.get(key)));
+    if (node !== undefined) documentOperations.push(createOperation(key, node, clientArrivals.get(key), clientArrivalOrder));
   }
   for (const key of creationOrder(createOnClient)) {
     const node = documentNodes.get(key);
-    if (node !== undefined) clientOperations.push(createOperation(key, node, documentArrivals.get(key)));
+    if (node !== undefined) clientOperations.push(createOperation(key, node, documentArrivals.get(key), documentArrivalOrder));
   }
 
   // ---- 3. What it looks like ----------------------------------------------
@@ -329,6 +389,14 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
 
   const agreedPlacement = new Map<string, Placement>();
   const carriesPlacement = boundary.structure('place').carried;
+  const clientOrder = siblingOrder(clientPlacements);
+  const documentOrder = siblingOrder(documentPlacements);
+  const placements_: {
+    key: string;
+    rank: number;
+    operation: SyncOperation;
+    into: SyncOperation[];
+  }[] = [];
 
   for (const key of carriesPlacement ? common : []) {
     const client = clientPlacements.get(key);
@@ -346,14 +414,24 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
 
     const clientDecides = clientWins(clientMoved, documentMoved, input.client.observedAt, input.document.observedAt);
     const winner = clientDecides ? client : document;
-    // The side that did NOT decide is the side that has to move.
-    (clientDecides ? documentOperations : clientOperations).push({
-      kind: 'place',
-      nodeKey: key,
-      parentKey: winner.parentKey,
-      index: winner.rank,
+    // Front to back, each node anchored to the neighbour already put right, so
+    // a batch of moves applies in one pass without any of them fighting.
+    placements_.push({
+      key,
+      rank: winner.rank,
+      operation: {
+        kind: 'place',
+        nodeKey: key,
+        parentKey: winner.parentKey,
+        after: neighbourBefore(clientDecides ? clientOrder : documentOrder, winner, key),
+      },
+      into: clientDecides ? documentOperations : clientOperations,
     });
     agreedPlacement.set(key, winner);
+  }
+
+  for (const entry of [...placements_].sort((left, right) => left.rank - right.rank)) {
+    entry.into.push(entry.operation);
   }
 
   // ---- Deletions, children before parents ---------------------------------

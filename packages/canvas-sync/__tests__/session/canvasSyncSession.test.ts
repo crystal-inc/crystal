@@ -254,8 +254,16 @@ describe('what is cut is named', () => {
     sync.open('c1', 'token-1');
 
     const [reply] = await pair(sync, [observed('n1')]);
-    expect(reply?.body).toMatchObject({
-      cutProperties: [{ property: 'blendMode', detail: 'node.blendMode is unavailable on figma' }],
+    expect(pairedBody(reply).cutProperties).toContainEqual({
+      property: 'blendMode',
+      detail: 'node.blendMode is unavailable on figma',
+    });
+    // `isMask` is on that list for every pairing, because the registry refuses
+    // it on every host — and saying so once is how a designer learns that a
+    // mask will not travel BEFORE they wonder where it went.
+    expect(pairedBody(reply).cutProperties).toContainEqual({
+      property: 'isMask',
+      detail: 'node.isMask is unavailable on glaze',
     });
   });
 
