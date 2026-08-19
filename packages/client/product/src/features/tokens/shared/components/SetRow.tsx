@@ -64,7 +64,8 @@ const STATUS_LABEL: Record<TokenSetStatus, string> = {
 
 const STATUS_TITLE: Record<TokenSetStatus, string> = {
   enabled: 'Enabled — tokens in this set are used on the canvas',
-  'reference-only': "Reference only — tokens are available for other sets to reference, but aren't applied to the canvas directly",
+  'reference-only':
+    "Reference only — tokens are available for other sets to reference, but aren't applied to the canvas directly",
   disabled: 'Disabled — this set is ignored completely',
 };
 
@@ -105,7 +106,7 @@ function StatusIndicator({ status, onChange }: StatusIndicatorProps) {
       <ContextMenu>
         <ContextMenu.Trigger>
           <button
-            type="button"
+            type='button'
             className={`${base} ${tone} cursor-pointer`}
             title={STATUS_TITLE[status]}
             aria-label={`Set status: ${STATUS_LABEL[status]}`}
@@ -149,7 +150,7 @@ export function SetRow({
     return (
       <InlineRenameInput
         name={name}
-        className="px-3 py-1.5"
+        className='px-3 py-1.5'
         onCommit={(next) => {
           if (!next) {
             onRenameDone();
@@ -166,7 +167,7 @@ export function SetRow({
   const dimmed = status === 'disabled';
   const nameButton = (
     <button
-      type="button"
+      type='button'
       aria-pressed={selected}
       style={{ paddingLeft: setRowIndent(level) }}
       // Its own row, not a menu item: a Set carries a drag handle and a status
@@ -179,29 +180,42 @@ export function SetRow({
     >
       {draggable && (
         <span
-          className="shrink-0 opacity-0 group-hover:opacity-60 text-[var(--foreground-muted)] -ml-1"
+          className='shrink-0 opacity-0 group-hover:opacity-60 text-[var(--foreground-muted)] -ml-1'
           aria-hidden
         >
           <GripVertical size={11} />
         </span>
       )}
-      <span className="truncate flex-1">{name}</span>
-      {badge && <span className="text-caption text-[var(--foreground-muted)] shrink-0 mr-1">{badge}</span>}
+      <span className='truncate flex-1'>{name}</span>
+      {badge && (
+        <span className='text-caption text-[var(--foreground-muted)] shrink-0 mr-1'>
+          {badge}
+        </span>
+      )}
     </button>
   );
   // Nested form controls inside a <button> are invalid HTML — keep the
   // status dropdown as a sibling positioned over the row's right edge.
   return (
-    <div className={`group relative flex items-center w-full rounded-md transition-colors ${
-      selected
-        ? 'bg-[var(--surface-hover)]'
-        : dimmed
-          ? 'opacity-60 hover:bg-[var(--surface-hover)]'
-          : 'hover:bg-[var(--surface-hover)]'
-    }`}>
+    // Selected is the shell's own selected-menu surface, not the hover one.
+    // Both used to be `--surface-hover`, so the Set whose Tokens you were
+    // looking at was indistinguishable from the Set under the pointer — and on
+    // the way out of the row the mark vanished entirely. The row already speaks
+    // the chrome vocabulary for its scale and ink, so this is chrome's answer
+    // to the same question rather than a colour invented here.
+    //
+    // Hover is dropped while selected: it is lighter than the selection, so
+    // pointing at the selected row would have wiped the very mark it carries.
+    // Dimming stays independent of both — a disabled Set reads as disabled
+    // whether or not it happens to be the one selected.
+    <div
+      className={`group relative flex items-center w-full rounded-md transition-colors ${
+        selected ? 'bg-app-menu-selected' : 'hover:bg-[var(--surface-hover)]'
+      } ${dimmed ? 'opacity-60' : ''}`}
+    >
       {menu ? menu(nameButton) : nameButton}
       {status && (
-        <div className="shrink-0 pr-2">
+        <div className='shrink-0 pr-2'>
           <StatusIndicator status={status} onChange={onStatusChange} />
         </div>
       )}
