@@ -375,6 +375,74 @@ export async function findAllByAccessibleName<Element>(
   return findAllElements(root, selector);
 }
 
+/**
+ * Everything named `name` — INCLUDING a form control named only by the `<label>`
+ * that wraps it, which the platform's own name query cannot see on web (see
+ * {@link wrappingLabelSelector}).
+ *
+ * Both questions are asked together, the platform's own first, and the answers
+ * are merged: the supplement can only ever ADD to what the platform found. An
+ * element both reach appears once — {@link dedupeElements} recognises it by the
+ * element id WebDriver keeps stable for a node throughout a session.
+ *
+ * The result is deliberately UNFILTERED, because "which of these is the control"
+ * is a different question per caller: a property lookup keeps anything
+ * interactive (a button, a combobox, a role-bearing div), while
+ * {@link findAllFormControlsByAccessibleName} keeps only what a form control is.
+ */
+export async function findAllByAccessibleNameOrWrappingLabel(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+  root: AccessibleNameSearchRoot<WebdriverIO.Element>,
+): Promise<readonly WebdriverIO.Element[]> {
+  const wrappingLabel = selectorForWrappingLabelName(
+    target,
+    automationProfile,
+    name,
+  );
+  const [named, wrapped] = await Promise.all([
+    findAllByAccessibleName(target, automationProfile, name, root),
+    wrappingLabel === null
+      ? Promise.resolve<readonly WebdriverIO.Element[]>([])
+      : findAllElements<WebdriverIO.Element>(root, wrappingLabel),
+  ]);
+  return dedupeElements([...named, ...wrapped]);
+}
+
+/**
+ * The FORM CONTROLS named `name` — an `input`, `select` or `textarea` and
+ * nothing else.
+ *
+ * For a caller that needs the ELEMENT rather than a `PropertyControl`, because
+ * it is going to choose an option through it or read its tag. The label text
+ * element that `aria/` answers with for a wrapping label is not a form control
+ * and drops out here, which is the whole point: without this the caller sees a
+ * `<span>`, or — once the supplement exists but is not asked for — nothing at
+ * all.
+ *
+ * Returns every match rather than asserting one, so the caller keeps its own
+ * "one or none" decision and the wording of its own error.
+ */
+export async function findAllFormControlsByAccessibleName(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+  root: AccessibleNameSearchRoot<WebdriverIO.Element>,
+): Promise<readonly WebdriverIO.Element[]> {
+  const candidates = await findAllByAccessibleNameOrWrappingLabel(
+    target,
+    automationProfile,
+    name,
+    root,
+  );
+  const tags = await Promise.all(
+    candidates.map(async (element) => (await element.getTagName()).toLowerCase()),
+  );
+  const formControls: ReadonlySet<string> = new Set(WRAPPING_LABEL_CONTROLS);
+  return candidates.filter((_, index) => formControls.has(tags[index] ?? ""));
+}
+
 export async function findAllElements<Element>(
   root: AccessibleNameSearchRoot<Element>,
   selector: string,
