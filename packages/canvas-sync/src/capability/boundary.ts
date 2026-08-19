@@ -118,6 +118,7 @@ export const SYNC_PROPERTY_CAPABILITY = {
   variantProperties: 'node.variantProps',
   componentProperties: 'node.componentProperties',
   instanceOverrides: 'node.instanceOverrides',
+  componentPropertyDefs: 'node.componentPropertyDefs',
 } as const satisfies Record<SyncProperty, string>;
 
 /**

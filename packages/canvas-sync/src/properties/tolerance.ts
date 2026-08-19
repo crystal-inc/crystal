@@ -104,7 +104,19 @@ export type SyncProperty =
    * here is what puts it in the pairing's cut list instead of leaving a designer
    * to discover that an overridden label crossed as the component's default.
    */
-  | 'instanceOverrides';
+  | 'instanceOverrides'
+  /**
+   * A component set's typed property DEFINITIONS — each one's default and, for
+   * an instance-swap, its options.
+   *
+   * Reported by nobody and carried by nobody, like {@link instanceOverrides},
+   * and here for the same reason: so the pairing can SAY so. Neither host can
+   * author a definition through the neutral surface, so a value arriving for a
+   * property the receiving set has never heard of lands in a definition minted
+   * with an EMPTY default. Naming that is the difference between a stated loss
+   * and a designer wondering who chose that default.
+   */
+  | 'componentPropertyDefs';
 
 /**
  * The measurement a property IS — the thing a tolerance can be stated about.
@@ -148,6 +160,7 @@ export const SYNC_PROPERTY_TYPES = {
   variantProperties: 'variant-map',
   componentProperties: 'component-property-map',
   instanceOverrides: 'override-set',
+  componentPropertyDefs: 'override-set',
 } as const satisfies Record<SyncProperty, SyncPropertyType>;
 
 /**

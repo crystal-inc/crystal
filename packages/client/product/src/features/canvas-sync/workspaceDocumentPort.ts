@@ -88,6 +88,32 @@ type SceneComponentWriter = <K extends keyof BaseNode['components']>(
 const asJson = (value: unknown): SyncPropertyValue => value as SyncPropertyValue;
 
 /**
+ * Does this variant get to be the set's default?
+ *
+ * A set is born naming no default — none of its variants exists yet — so the
+ * first one to arrive claims it. A plain `??` would not do the job: the seed is
+ * an empty string, which is not nullish, so the set would go on naming nothing
+ * for ever and every reader of `defaultVariantId` would find a node that is not
+ * there.
+ */
+/**
+ * The empty answer for each typed component-property kind.
+ *
+ * Used only when a definition has to be minted for a value that arrived without
+ * one — see the call site for why borrowing the value would be worse.
+ */
+const EMPTY_DEFAULT = {
+  boolean: false,
+  text: '',
+  instanceSwap: '',
+} as const satisfies Record<ComponentPropertyType, string | boolean>;
+
+const defaultVariantIdOf = (set: BaseNode, variant: BaseNode): boolean => {
+  const named = set.components.componentSet?.defaultVariantId;
+  return named === undefined || named === '' || named === variant.id;
+};
+
+/**
  * The neutral kind of a Crystal node.
  *
  * Crystal has no `component` node TYPE: a component set is a frame carrying the
@@ -327,20 +353,33 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
     const axes: VariantAxis[] = [...(set.components.componentSet?.variantAxes ?? [])];
     const coordinates: Record<VariantAxisId, string> = { ...(node.components.componentVariant?.coordinates ?? {}) };
 
+    // An axis's DEFAULT is what the set's default variant sits at — a fact about
+    // the set, not about whichever variant happened to arrive first. So it is
+    // taken from this variant only while this variant IS the default one, and
+    // an axis minted by any other variant takes that variant's value until the
+    // default arrives and corrects it.
+    const claims = defaultVariantIdOf(set, node);
+
     for (const [name, value] of Object.entries(named)) {
-      let axis = axes.find((candidate) => candidate.name === name);
-      if (axis === undefined) {
-        axis = { id: generateVariantAxisId(), name, values: [value], defaultValue: value };
-        axes.push(axis);
-      } else if (!axis.values.includes(value)) {
-        axis = { ...axis, values: [...axis.values, value] };
-        axes[axes.findIndex((candidate) => candidate.name === name)] = axis;
+      const at = axes.findIndex((candidate) => candidate.name === name);
+      if (at === -1) {
+        axes.push({ id: generateVariantAxisId(), name, values: [value], defaultValue: value });
+      } else {
+        const axis = axes[at]!;
+        axes[at] = {
+          ...axis,
+          values: axis.values.includes(value) ? axis.values : [...axis.values, value],
+          ...(claims ? { defaultValue: value } : {}),
+        };
       }
-      coordinates[axis.id] = value;
+      coordinates[axes.find((candidate) => candidate.name === name)!.id] = value;
     }
 
+    // A set is born naming no default variant — none exists yet — so the first
+    // variant to arrive claims it. `??` would not do: the seed is an empty
+    // string, which is not nullish, and the set would name nothing for ever.
     graph.updateComponent(set.id, 'componentSet', {
-      defaultVariantId: set.components.componentSet?.defaultVariantId ?? node.id,
+      defaultVariantId: claims ? node.id : set.components.componentSet!.defaultVariantId,
       variantAxes: axes,
     });
     graph.updateComponent(node.id, 'componentVariant', { coordinates });
@@ -366,7 +405,13 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
     for (const [name, entry] of Object.entries(named)) {
       let definition = definitions.find((candidate) => candidate.name === name);
       if (definition === undefined) {
-        definition = { id: generateId(), name, type: entry.type, defaultValue: entry.value };
+        // The DEFINITION does not cross — `node.componentPropertyDefs` says so,
+        // and the pairing names that loss once. What arrives is one instance's
+        // OVERRIDE, and an override is not evidence of what the component's
+        // default is. So the minted definition takes an empty default for its
+        // type rather than borrowing this instance's value and passing a guess
+        // off as the component's own answer.
+        definition = { id: generateId(), name, type: entry.type, defaultValue: EMPTY_DEFAULT[entry.type] };
         definitions.push(definition);
       }
       values[definition.id] = entry.value;

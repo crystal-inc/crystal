@@ -80,12 +80,15 @@ describe('the boundary is the capability registry', () => {
     // from an instance root to a layer inside it, so it is declared unavailable
     // and the pairing SAYS so instead of quietly shipping the defaults.
     expect(b.carriesProperty('instanceOverrides')).toBe(false);
+    // …and a component-property DEFINITION, for the same kind of reason: no
+    // host authors one through the neutral surface, so a definition's default
+    // cannot cross even though the values instances carry do.
+    expect(b.carriesProperty('componentPropertyDefs')).toBe(false);
     // The two that DO cross, because the registry has real rows for them.
     expect(b.carriesProperty('variantProperties')).toBe(true);
     expect(b.carriesProperty('componentProperties')).toBe(true);
-    expect(b.properties).toEqual(
-      SYNC_PROPERTIES.filter((property) => property !== 'isMask' && property !== 'instanceOverrides'),
-    );
+    const declaredUnavailable = new Set(['isMask', 'instanceOverrides', 'componentPropertyDefs']);
+    expect(b.properties).toEqual(SYNC_PROPERTIES.filter((property) => !declaredUnavailable.has(property)));
   });
 
   it('names the constitutive properties it refuses, which cut a whole node', () => {
