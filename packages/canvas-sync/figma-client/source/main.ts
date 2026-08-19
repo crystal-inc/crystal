@@ -56,6 +56,7 @@ import {
   nodeId,
   type DroppedNode,
   type NodeId,
+  type NodeKind,
   type PageNodeSnapshot,
   type Staged,
   type Tx,
@@ -360,31 +361,32 @@ export async function run(universal: Universal): Promise<void> {
   };
 
   /**
-   * A created handle, widened to the shape every write site here uses.
+   * The SDK's creators, keyed by the kind each one makes.
    *
-   * `createRectangle` and friends hand back a per-kind handle — a line has no
-   * `fills` — which is exactly right for a plugin author writing code against
-   * one kind. This client works from DATA instead, so it checks the kind against
-   * {@link WRITABLE_BY_KIND} at runtime and needs one handle type to hold.
+   * `satisfies Record<NodeKind, …>` is the guard that matters: `NodeKind` is the
+   * SDK's own createable set, so a kind added there is a compile error here
+   * until this says how to make one. It is a DISPATCH over methods, not a second
+   * opinion about what may cross — the registry decided that long before an
+   * operation reached this file.
+   *
+   * Each creator hands back a per-kind handle (a line has no `fills`), which is
+   * right for an author writing against one kind; this client works from DATA,
+   * so it holds the wide one.
    */
+  const CREATORS = {
+    rect: (tx: Tx) => tx.createRectangle() as Staged,
+    ellipse: (tx: Tx) => tx.createEllipse() as Staged,
+    frame: (tx: Tx) => tx.createFrame() as Staged,
+    text: (tx: Tx) => tx.createText() as Staged,
+    line: (tx: Tx) => tx.createLine() as Staged,
+  } as const satisfies Record<NodeKind, (tx: Tx) => Staged>;
+
   const createByKind = (tx: Tx, kind: string): Staged | null => {
-    switch (kind) {
-      case 'rect':
-        return tx.createRectangle() as Staged;
-      case 'ellipse':
-        return tx.createEllipse() as Staged;
-      case 'frame':
-        return tx.createFrame() as Staged;
-      case 'text':
-        return tx.createText() as Staged;
-      case 'line':
-        return tx.createLine() as Staged;
-      default:
-        // Crystal's boundary already cut everything else, so reaching here means
-        // this client and the registry disagree. Refusing loudly is the only
-        // honest answer — a silent skip would look like a successful sync.
-        return null;
-    }
+    const creator = (CREATORS as Record<string, ((tx: Tx) => Staged) | undefined>)[kind];
+    // Crystal's boundary already cut everything else, so reaching here means
+    // this client and the registry disagree. Refusing loudly is the only honest
+    // answer — a silent skip would look like a successful sync.
+    return creator === undefined ? null : creator(tx);
   };
 
   /**
