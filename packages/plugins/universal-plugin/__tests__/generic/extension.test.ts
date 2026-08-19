@@ -5,6 +5,7 @@ import { createUniversal } from '../../src/frontends/universal/universal';
 import { nodeId } from '../../src/ir/operation';
 import { solid } from '../../src/paint';
 import type { Capabilities } from '../../src/capabilities';
+import { componentStubs } from '../_componentStubs';
 
 /**
  * PROOF: a whole new host is ONE `HostAdapter` module + ZERO core edits.
@@ -101,18 +102,7 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
     assertNodeKind: () => {},
     assertPlacement: () => {},
     assertGroup: () => {},
-    createComponent: () => {
-    throw new Error('not used by this fake');
-    },
-    createComponentSet: () => {
-    throw new Error('not used by this fake');
-    },
-    createInstance: () => {
-    throw new Error('not used by this fake');
-    },
-    assertComponent: () => {},
-    assertComponentSet: () => {},
-    assertInstance: () => {},
+    ...componentStubs,
     assertUngroup: () => {},
     assertScalar: () => {},
     assertFills: () => {},

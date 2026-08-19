@@ -11,6 +11,7 @@ import type { Effect } from '../../src/effect';
 import type { LayoutGrid } from '../../src/layoutGrid';
 import type { Capabilities } from '../../src/capabilities';
 import { Unavailable } from '../../src/errors';
+import { componentStubs } from '../_componentStubs';
 
 /**
  * A DEFERRED / async-command fake {@link HostAdapter} — the shape a host like the
@@ -113,18 +114,7 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
     assertNodeKind: () => {},
     assertPlacement: () => {},
     assertGroup: () => {},
-    createComponent: () => {
-    throw new Error('not used by this fake');
-    },
-    createComponentSet: () => {
-    throw new Error('not used by this fake');
-    },
-    createInstance: () => {
-    throw new Error('not used by this fake');
-    },
-    assertComponent: () => {},
-    assertComponentSet: () => {},
-    assertInstance: () => {},
+    ...componentStubs,
     assertUngroup: () => {},
     assertScalar: () => {},
     assertFills: () => {

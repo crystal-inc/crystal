@@ -24,7 +24,7 @@ import { SYNC_UNDO_LABEL } from '@repo/canvas-sync/session';
 import { createCanvasSyncBridge } from '@/features/canvas-sync/canvasSyncBridge';
 import { createWorkspaceDocumentPort } from '@/features/canvas-sync/workspaceDocumentPort';
 import { fakeLocalBridge, type FakeLocalBridge } from './_fakeLocalBridge';
-import { fakeCanvasClient, type FakeCanvasClient } from './_fakeCanvasClient';
+import { fakeCanvasClient, type ClientNode, type FakeCanvasClient } from './_fakeCanvasClient';
 
 function rect(id: string, name: string, x = 0, y = 0): BaseNode {
   return {
@@ -683,8 +683,8 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
   let pageId: string;
 
   /** A set, one variant of it, and `USES` instances — as a client reports them. */
-  const designSystem = (): Record<string, Partial<import('./_fakeCanvasClient').ClientNode>> => {
-    const nodes: Record<string, Partial<import('./_fakeCanvasClient').ClientNode>> = {
+  const designSystem = (): Record<string, Partial<ClientNode>> => {
+    const nodes: Record<string, Partial<ClientNode>> = {
       'fig-set': { kind: 'componentSet', index: 0, properties: { name: 'Button', x: 0, y: 0 } },
       'fig-variant': {
         kind: 'component',

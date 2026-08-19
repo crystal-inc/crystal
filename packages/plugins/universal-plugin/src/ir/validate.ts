@@ -95,6 +95,36 @@ export function validateOps(ops: readonly Operation[]): void {
       }
     };
 
+    /**
+     * An operation that makes ONE node out of several that already exist.
+     *
+     * `group` and `create-component-set` are the same shape and ask the same
+     * well-formedness question — at least one member, no duplicates, the new
+     * node is not its own member, a resolvable parent that is not a member, a
+     * sane index. `member` names what the host calls them, so the message a
+     * caller reads is about the operation they wrote.
+     */
+    const assertCombination = (
+      ref: string,
+      members: readonly string[],
+      parent: string | null,
+      index: number | undefined,
+      member: string,
+    ): void => {
+      if (members.length === 0) at(`must contain at least one ${member} ref`);
+      if (new Set(members).size !== members.length) at(`${member} refs must be unique`);
+      if (members.includes(ref)) at(`the new ref cannot be one of its own ${member}s`);
+      if (parent !== null && typeof parent !== 'string') at('parent must be a node ref or null');
+      for (const memberRef of members) assertUsable(memberRef);
+      if (parent !== null) {
+        assertUsable(parent);
+        if (members.includes(parent)) at(`parent cannot be one of the ${member}s`);
+      }
+      if (index !== undefined && (!Number.isInteger(index) || index < 0)) {
+        at('index must be a non-negative integer');
+      }
+    };
+
     if (typeof op.ref !== 'string') at('missing ref');
     switch (op.kind) {
       case 'create':
@@ -117,20 +147,9 @@ export function validateOps(ops: readonly Operation[]): void {
         materializedProduced.add(op.ref);
         break;
       case 'create-component-set':
-        // At least one, because a set is made BY combining — there is no empty
-        // component set on any host to create and fill afterwards.
-        if (op.variants.length === 0) at('variants must contain at least one component ref');
-        if (new Set(op.variants).size !== op.variants.length) at('variant refs must be unique');
-        if (op.variants.includes(op.ref)) at('the new set ref cannot be one of its variants');
-        if (op.parent !== null && typeof op.parent !== 'string') at('parent must be a node ref or null');
-        for (const ref of op.variants) assertUsable(ref);
-        if (op.parent !== null) {
-          assertUsable(op.parent);
-          if (op.variants.includes(op.parent)) at('parent cannot be one of the variants');
-        }
-        if (op.index !== undefined && (!Number.isInteger(op.index) || op.index < 0)) {
-          at('index must be a non-negative integer');
-        }
+        // A set is made BY combining — same shape as a group, and the same
+        // well-formedness question, so the same check answers both.
+        assertCombination(op.ref, op.variants, op.parent, op.index, 'component');
         materializedProduced.add(op.ref);
         break;
       case 'create-instance':
@@ -141,18 +160,7 @@ export function validateOps(ops: readonly Operation[]): void {
         materializedProduced.add(op.ref);
         break;
       case 'group':
-        if (op.nodes.length === 0) at('nodes must contain at least one node ref');
-        if (new Set(op.nodes).size !== op.nodes.length) at('grouped node refs must be unique');
-        if (op.nodes.includes(op.ref)) at('the new group ref cannot be one of its children');
-        if (op.parent !== null && typeof op.parent !== 'string') at('parent must be a node ref or null');
-        for (const ref of op.nodes) assertUsable(ref);
-        if (op.parent !== null) {
-          assertUsable(op.parent);
-          if (op.nodes.includes(op.parent)) at('parent cannot be one of the grouped nodes');
-        }
-        if (op.index !== undefined && (!Number.isInteger(op.index) || op.index < 0)) {
-          at('index must be a non-negative integer');
-        }
+        assertCombination(op.ref, op.nodes, op.parent, op.index, 'grouped node');
         materializedProduced.add(op.ref);
         break;
       case 'ungroup':
