@@ -8,7 +8,8 @@ export type E2EScenarioId =
   | 'text-properties'
   | 'component-instance-property-overrides'
   | 'selection-transforms'
-  | 'tokens';
+  | 'tokens'
+  | 'tokens-library';
 export type E2ESessionStorageMode = 'clear' | 'preserve';
 
 export interface E2EViewportPrecondition {
