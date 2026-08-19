@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Settings2, X } from '@repo/ui-kit/icons';
-import { Popover } from '@repo/ui-kit/containers/Popover';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
@@ -31,9 +30,6 @@ export function CanvasTokensModule({
   onDismiss,
 }: CanvasTokensModuleProps) {
   const tokens = useEnabledTokens();
-  const [settingsTrigger, setSettingsTrigger] = useState<HTMLElement | null>(
-    null,
-  );
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   return (
@@ -41,7 +37,7 @@ export function CanvasTokensModule({
       as='section'
       aria-labelledby={HEADING_ID}
       radius={RIGHT_PANEL_MODULE_RADIUS}
-      className='pointer-events-auto flex min-h-0 shrink-0 flex-col px-1 py-2'
+      className='pointer-events-auto relative flex min-h-0 shrink-0 flex-col px-1 py-2'
       style={{ minHeight }}
     >
       <div className='flex items-center gap-1 pb-2 pr-1'>
@@ -56,17 +52,15 @@ export function CanvasTokensModule({
         {/* What is active decides what this list even contains, so the way to
          *  change it opens FROM here — to the side, leaving the Tokens in
          *  view while the choice is made. */}
-        <span ref={setSettingsTrigger} className='flex'>
-          <IconButton
-            icon={Settings2}
-            size={12}
-            variant='compact'
-            active={settingsOpen}
-            ariaLabel='Themes and Token Sets'
-            title='Themes and Token Sets'
-            onClick={() => setSettingsOpen((open) => !open)}
-          />
-        </span>
+        <IconButton
+          icon={Settings2}
+          size={12}
+          variant='compact'
+          active={settingsOpen}
+          ariaLabel='Themes and Token Sets'
+          title='Themes and Token Sets'
+          onClick={() => setSettingsOpen((open) => !open)}
+        />
         {/* Appearing on its own means it needs a way out that does not involve
          *  opening the panel it is standing in for. */}
         <IconButton
@@ -85,15 +79,19 @@ export function CanvasTokensModule({
         </div>
       </ScrollArea>
 
-      {settingsOpen && settingsTrigger ? (
-        <Popover
-          anchor={settingsTrigger}
-          onClose={() => setSettingsOpen(false)}
-          placement='right-start'
-          gap={8}
+      {settingsOpen ? (
+        /* A sibling module, not a menu surface: it is the same card as the
+         *  Tokens it sits beside, and it starts past this one's trailing edge
+         *  so neither covers the other. `FloatingContainer` owns the fill,
+         *  radius and shadow; the placement is ours. */
+        <FloatingContainer
+          as='section'
+          aria-label='Themes and Token Sets'
+          radius={RIGHT_PANEL_MODULE_RADIUS}
+          className='absolute left-full top-0 z-50 ml-1.5 w-[280px] py-1'
         >
           <CanvasTokenSettings />
-        </Popover>
+        </FloatingContainer>
       ) : null}
     </FloatingContainer>
   );
