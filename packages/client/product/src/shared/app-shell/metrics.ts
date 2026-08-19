@@ -53,3 +53,17 @@ export const CONTROL_ROW_INSET = (APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2;
 export const RIGHT_CONTROLS_TOP = APP_SHELL_BAR_HEIGHT + CONTROL_ROW_INSET;
 export const RIGHT_TRACK_CONTROLS_TOP = CONTROL_ROW_INSET;
 export const RIGHT_PANEL_TOP = APP_SHELL_BAR_HEIGHT * 2;
+
+/** A toolbar action's height — the shared Button's `h-7`. */
+export const TOOLBAR_ACTION_HEIGHT = 28;
+/** What a toolbar action leaves above itself inside its bar row. */
+export const TOOLBAR_ACTION_ROW_INSET =
+  (APP_SHELL_BAR_HEIGHT - TOOLBAR_ACTION_HEIGHT) / 2;
+
+/**
+ * The dashboard's right panel starts level with the action row's buttons — not
+ * with the row itself, and not flush under the title separator, where it read as
+ * glued to the bar above it.
+ */
+export const DASHBOARD_RIGHT_PANEL_TOP =
+  APP_SHELL_BAR_HEIGHT + TOOLBAR_ACTION_ROW_INSET;
