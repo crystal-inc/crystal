@@ -118,6 +118,63 @@ async function readUiAutomatorChecked(
   );
 }
 
+/** The label-able form controls a wrapping `<label>` can name in this product. */
+const WRAPPING_LABEL_CONTROLS = ["input", "select", "textarea"] as const;
+
+function xpathStringLiteral(value: string): string {
+  // An XPath 1.0 string literal has no escape sequence, so a name carrying the
+  // quote character it would be written with has nowhere to go. Refusing is
+  // loud; interpolating anyway (which `aria/` does) silently builds a selector
+  // that means something else.
+  if (value.includes('"')) {
+    throw new Error(
+      'Web accessible names cannot contain a double quote (U+0022)',
+    );
+  }
+  return `"${value}"`;
+}
+
+/**
+ * The clause WDIO's `aria/` is MISSING, for a control named by the label that
+ * wraps it.
+ *
+ * `aria/` is not the accessible-name algorithm — it is a fixed XPath union, and
+ * its only wrapping-label clause reads the label's DIRECT text nodes:
+ *
+ *     .//input[ancestor::label[normalize-space(text()) = "Value"]]
+ *
+ * The product writes `<label><span>Value</span><input/></label>`, which this
+ * repo's own testing conventions name as THE way to give an input an accessible
+ * name without inventing a prop for it. That label has no direct text, so the
+ * clause misses, the union falls through to its text-content clause, and the
+ * lookup answers with the SPAN. A caller then clicks the span — which does move
+ * focus into the input — and waits for the SPAN to hold focus, which it never
+ * will. It hangs rather than fails.
+ *
+ * The product is correct and the tool is incomplete, so the shortfall is made up
+ * here. Putting an `aria-label` on an already-correctly-named control would be
+ * the tail wagging the dog, and it would have to be done once per field forever.
+ *
+ * Two clauses, because one string cannot say both things:
+ *
+ * - the label's WHOLE text equals the name — which covers a name sitting in a
+ *   nested `<span>`, and one split across several elements;
+ * - some element inside the label has exactly that text — which covers a label
+ *   wrapping a native `<select>`, whose `<option>` text would otherwise be
+ *   concatenated into the label's string value and equal nothing.
+ *
+ * They overlap, and that costs nothing: an XPath union evaluates to a node-SET,
+ * so a control both clauses reach is still returned once. A label carrying BOTH
+ * direct text and a span cannot match twice for the same reason.
+ */
+function wrappingLabelSelector(name: string): string {
+  const literal = xpathStringLiteral(name);
+  return WRAPPING_LABEL_CONTROLS.flatMap((control) => [
+    `.//${control}[ancestor::label[normalize-space(.) = ${literal}]]`,
+    `.//${control}[ancestor::label[.//*[normalize-space(text()) = ${literal}]]]`,
+  ]).join(" | ");
+}
+
 /**
  * A focused accessibility transport: how to build an accessible-name selector
  * and how to read a checkbox's checked state on that platform. Adding a target
@@ -126,6 +183,12 @@ async function readUiAutomatorChecked(
  */
 export interface LocatorStrategy {
   accessibleNameSelector(name: string): string;
+  /**
+   * The EXTRA query a form control named by the `<label>` wrapping it needs on
+   * this platform, or `null` where the platform's own name query already finds
+   * it. See {@link wrappingLabelSelector} for what web is missing.
+   */
+  wrappingLabelSelector(name: string): string | null;
   selectedMarkerSelector(): string;
   readonly accessibleNameAttribute: string;
   isChecked(element: WebdriverIO.Element): Promise<boolean>;
@@ -139,6 +202,7 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   // property. Byte-identical to the pre-registry web behavior.
   "web-aria": {
     accessibleNameSelector: (name) => `aria/${name}`,
+    wrappingLabelSelector,
     selectedMarkerSelector: () => '[role="treeitem"][aria-selected="true"]',
     accessibleNameAttribute: "aria-label",
     isChecked: readWebCheckboxChecked,
@@ -153,6 +217,8 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   "macos-xctest": {
     accessibleNameSelector: (name) =>
       `-ios predicate string:title == '${escapeMac2PredicateString(name)}'`,
+    // The native trees expose a control's own name, so nothing is missing.
+    wrappingLabelSelector: () => null,
     selectedMarkerSelector: () => "-ios predicate string:selected == 1",
     accessibleNameAttribute: "title",
     isChecked: readXcTestCheckboxValue,
@@ -168,6 +234,8 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   "ios-xctest": {
     accessibleNameSelector: (name) =>
       `-ios predicate string:name == '${escapeMac2PredicateString(name)}'`,
+    // The native trees expose a control's own name, so nothing is missing.
+    wrappingLabelSelector: () => null,
     selectedMarkerSelector: () => "-ios predicate string:selected == 1",
     accessibleNameAttribute: "name",
     isChecked: readXcTestCheckboxValue,
@@ -183,6 +251,8 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   "android-uiautomator": {
     accessibleNameSelector: (name) =>
       `android=new UiSelector().description("${escapeUiAutomatorString(name)}")`,
+    // The native trees expose a control's own name, so nothing is missing.
+    wrappingLabelSelector: () => null,
     selectedMarkerSelector: () => "android=new UiSelector().selected(true)",
     accessibleNameAttribute: "content-desc",
     isChecked: readUiAutomatorChecked,
@@ -207,6 +277,20 @@ export function selectorForAccessibleName(
   name: string,
 ): string {
   return locatorStrategyFor(target, automationProfile).accessibleNameSelector(
+    name,
+  );
+}
+
+/**
+ * The extra query a form control named by its wrapping `<label>` needs, or
+ * `null` where {@link selectorForAccessibleName} already reaches it.
+ */
+export function selectorForWrappingLabelName(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): string | null {
+  return locatorStrategyFor(target, automationProfile).wrappingLabelSelector(
     name,
   );
 }
@@ -254,6 +338,31 @@ export function readElementSelected(
   element: WebdriverIO.Element,
 ): Promise<boolean> {
   return locatorStrategyFor(target, automationProfile).isSelected(element);
+}
+
+/**
+ * Merge the results of the selectors that together mean "named X", keeping the
+ * first occurrence of each element.
+ *
+ * WebDriver hands back the SAME element id for the same node throughout a
+ * session, so an element two selectors both reach is recognised and kept once.
+ * Anything without an id — a test double — is passed through untouched rather
+ * than being collapsed with its neighbours.
+ */
+export function dedupeElements<Element>(
+  elements: readonly Element[],
+): readonly Element[] {
+  const seen = new Set<string>();
+  const unique: Element[] = [];
+  for (const element of elements) {
+    const id = (element as { readonly elementId?: unknown }).elementId;
+    if (typeof id === "string") {
+      if (seen.has(id)) continue;
+      seen.add(id);
+    }
+    unique.push(element);
+  }
+  return unique;
 }
 
 export async function findAllByAccessibleName<Element>(
