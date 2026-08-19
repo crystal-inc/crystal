@@ -18,20 +18,22 @@ import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useWorkSpace } from './WorkSpaceContext';
 
-/** How many tasks the list shows before the "Show more" affordance appears. */
-const COLLAPSED_TASK_COUNT = 5;
-
 /**
- * The floor the Tokens module keeps beside the canvas, in pixels: its heading
- * plus roughly three type groups with a row of chips each. Below that it stops
- * being a place to pick from and becomes a scrollbar with a title.
+ * How the canvas column divides itself.
  *
- * It is a floor for Tokens and therefore a CEILING for Layers, which would
- * otherwise grow to `max-h-full` and leave nothing. Stated once, as a number
- * rather than a fraction of the viewport, because what has to fit is rows —
- * and a row is a fixed height whatever the window is doing.
+ * Layers is the subject — it IS the document — so it takes whatever the others
+ * leave and is the only one without a ceiling. Tasks and Tokens are references
+ * a designer glances at: each grows to its content, stops at a cap, and scrolls
+ * past it.
+ *
+ * Nothing here is calculated against anything else. A module that is absent, or
+ * shorter than its cap, simply does not take the room — and flex hands what is
+ * left to Layers. That is what lets the column breathe on a document with no
+ * Tokens without any of these numbers knowing about the others.
  */
-const CANVAS_TOKENS_MIN_HEIGHT = 220;
+const TASKS_MAX_HEIGHT = 200;
+const CANVAS_TOKENS_MAX_HEIGHT = 280;
+const LAYERS_MIN_HEIGHT = 160;
 
 const ACTION_CONTROL_CLASS =
   'flex shrink-0 items-center justify-center rounded-xl bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
@@ -50,10 +52,6 @@ export function SidebarHomeView() {
   const rootLayerIds = useSceneRootIds();
   const layersScrollContainerRef = useRef<HTMLDivElement>(null);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
-  const [showAllTasks, setShowAllTasks] = useState(false);
-  const visibleTasks = showAllTasks
-    ? workSpace.tasks
-    : workSpace.tasks.slice(0, COLLAPSED_TASK_COUNT);
   const hasLayers = rootLayerIds.length > 0;
   const canvasTokensDismissed = useCanvasTokensStore(
     (state) => state.dismissed,
@@ -106,12 +104,13 @@ export function SidebarHomeView() {
           </button>
         </div>
 
-        {visibleTasks.length > 0 ? (
+        {workSpace.tasks.length > 0 ? (
           <FloatingContainer
             as='section'
             aria-label='Tasks'
             radius={RIGHT_PANEL_MODULE_RADIUS}
-            className='pointer-events-auto shrink-0 px-1 py-2'
+            className='pointer-events-auto flex min-h-0 shrink-0 flex-col px-1 py-2'
+            style={{ maxHeight: TASKS_MAX_HEIGHT }}
           >
             <div
               role='heading'
@@ -121,57 +120,54 @@ export function SidebarHomeView() {
               Tasks
             </div>
 
-            <div className='flex flex-col gap-0.5 px-1'>
-              {/* The menu stays mounted and only its CHILD swaps for the
+            {/* Scrolled rather than truncated: "Show more" made the reader ask
+                for a list they had already asked for, and the module has a cap
+                now, so there is a place for the overflow to go. */}
+            <ScrollArea className='min-h-0 flex-1'>
+              <div className='flex flex-col gap-0.5 px-1 pb-1'>
+                {/* The menu stays mounted and only its CHILD swaps for the
                   rename input. Unmounting the menu instead makes its
                   focus-return land on whatever is left, which blurs the
                   freshly-focused input and drops straight back out of edit
                   mode. */}
-              {visibleTasks.map((task) => (
-                <RenameDuplicateDeleteMenu
-                  key={task.id}
-                  onRename={() => setEditingTaskId(task.id)}
-                  onDuplicate={() => workSpace.duplicateTask(task.id)}
-                  onDelete={() => {
-                    workSpace.removeTask(task.id);
-                    setEditingTaskId((current) =>
-                      current === task.id ? null : current,
-                    );
-                  }}
-                >
-                  {task.id === editingTaskId ? (
-                    <TaskNameInput
-                      title={task.title}
-                      onRename={(title) => workSpace.renameTask(task.id, title)}
-                      onFinish={() => setEditingTaskId(null)}
-                    />
-                  ) : (
-                    <AppShell.Menu.Button
-                      emphasis='content'
-                      pressed={
-                        workSpace.open &&
-                        workSpace.view.kind === 'chat' &&
-                        workSpace.view.taskId === task.id
-                      }
-                      onClick={() => workSpace.selectTask(task.id)}
-                      onDoubleClick={() => setEditingTaskId(task.id)}
-                    >
-                      <span className='truncate'>{task.title}</span>
-                    </AppShell.Menu.Button>
-                  )}
-                </RenameDuplicateDeleteMenu>
-              ))}
-
-              {workSpace.tasks.length > COLLAPSED_TASK_COUNT && (
-                <AppShell.Menu.Button
-                  emphasis='content'
-                  onClick={() => setShowAllTasks((current) => !current)}
-                  className='text-foreground-muted'
-                >
-                  {showAllTasks ? 'Show less' : 'Show more'}
-                </AppShell.Menu.Button>
-              )}
-            </div>
+                {workSpace.tasks.map((task) => (
+                  <RenameDuplicateDeleteMenu
+                    key={task.id}
+                    onRename={() => setEditingTaskId(task.id)}
+                    onDuplicate={() => workSpace.duplicateTask(task.id)}
+                    onDelete={() => {
+                      workSpace.removeTask(task.id);
+                      setEditingTaskId((current) =>
+                        current === task.id ? null : current,
+                      );
+                    }}
+                  >
+                    {task.id === editingTaskId ? (
+                      <TaskNameInput
+                        title={task.title}
+                        onRename={(title) =>
+                          workSpace.renameTask(task.id, title)
+                        }
+                        onFinish={() => setEditingTaskId(null)}
+                      />
+                    ) : (
+                      <AppShell.Menu.Button
+                        emphasis='content'
+                        pressed={
+                          workSpace.open &&
+                          workSpace.view.kind === 'chat' &&
+                          workSpace.view.taskId === task.id
+                        }
+                        onClick={() => workSpace.selectTask(task.id)}
+                        onDoubleClick={() => setEditingTaskId(task.id)}
+                      >
+                        <span className='truncate'>{task.title}</span>
+                      </AppShell.Menu.Button>
+                    )}
+                  </RenameDuplicateDeleteMenu>
+                ))}
+              </div>
+            </ScrollArea>
           </FloatingContainer>
         ) : null}
 
@@ -180,14 +176,12 @@ export function SidebarHomeView() {
             as='section'
             aria-labelledby='sidebar-layers-heading'
             radius={RIGHT_PANEL_MODULE_RADIUS}
-            className='pointer-events-auto flex h-fit min-h-0 flex-col px-1 py-2'
+            className='pointer-events-auto flex min-h-0 flex-1 flex-col px-1 py-2'
             // Capped so the Tokens module below always has its floor. Without
             // one open, the whole column is still the layers' to take.
-            style={{
-              maxHeight: canvasTokensShown
-                ? `calc(100% - ${CANVAS_TOKENS_MIN_HEIGHT + CONTROL_ROW_INSET}px)`
-                : '100%',
-            }}
+            // No ceiling: Layers takes whatever the capped modules leave, which
+            // is what makes it the largest whatever else is on screen.
+            style={{ minHeight: LAYERS_MIN_HEIGHT }}
           >
             <div
               id='sidebar-layers-heading'
@@ -211,7 +205,7 @@ export function SidebarHomeView() {
 
         {canvasTokensShown ? (
           <CanvasTokensModule
-            minHeight={CANVAS_TOKENS_MIN_HEIGHT}
+            maxHeight={CANVAS_TOKENS_MAX_HEIGHT}
             onDismiss={dismissCanvasTokens}
           />
         ) : null}

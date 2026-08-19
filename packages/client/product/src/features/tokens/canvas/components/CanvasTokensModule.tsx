@@ -15,8 +15,8 @@ import { CanvasTokenSettings } from './CanvasTokenSettings';
 const HEADING_ID = 'canvas-tokens-heading';
 
 interface CanvasTokensModuleProps {
-  /** Floor the module keeps, so it stays a place to pick from. */
-  minHeight: number;
+  /** Ceiling the module keeps: a reference to glance at, not the subject. */
+  maxHeight: number;
   /** The reader does not want it here. Its own control, so it has a way out. */
   onDismiss: () => void;
 }
@@ -30,7 +30,7 @@ interface CanvasTokensModuleProps {
  * cannot be called conditionally. Mounting can.
  */
 export function CanvasTokensModule({
-  minHeight,
+  maxHeight,
   onDismiss,
 }: CanvasTokensModuleProps) {
   const tokens = useEnabledTokens();
@@ -47,7 +47,7 @@ export function CanvasTokensModule({
     <div
       ref={setSettingsTrigger}
       className='flex min-h-0 shrink-0 flex-col'
-      style={{ minHeight }}
+      style={{ maxHeight }}
     >
       <FloatingContainer
         as='section'
