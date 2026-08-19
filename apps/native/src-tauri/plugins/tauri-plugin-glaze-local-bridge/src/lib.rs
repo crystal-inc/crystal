@@ -132,7 +132,10 @@ async fn local_bridge_start<R: Runtime>(
     let authority = Arc::clone(&state.authority);
     let server = server::start(Arc::new(TauriEventSink { app }), authority, port)
         .await
-        .map_err(|error| format!("the local bridge could not bind loopback port {port}: {error}"))?;
+        // The error already names the address and port it could not take, and on
+        // the ephemeral path `port` here is still 0 — so restating it would be
+        // noise at best and a contradiction at worst.
+        .map_err(|error| format!("the local bridge could not start: {error}"))?;
     let port = server.port();
     *state.server.lock().expect("local bridge state poisoned") = Some(server);
     Ok(BridgeStarted { port })

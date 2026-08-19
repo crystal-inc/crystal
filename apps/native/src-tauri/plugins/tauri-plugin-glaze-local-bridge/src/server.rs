@@ -129,8 +129,22 @@ impl Drop for BridgeServer {
 /// since `localhost` resolves per client, whether a client reached it would be
 /// luck — the exact non-determinism binding both exists to remove. Better to
 /// refuse loudly at startup, where the caller already surfaces the error.
-async fn bind_loopback_pair(port: u16) -> io::Result<(TcpListener, TcpListener)> {
-    let v4 = TcpListener::bind(SocketAddr::from((BRIDGE_ADDRESS_V4, port))).await?;
+///
+/// Every failure here names the address it could not take, so this is the only
+/// layer that has to phrase one — the caller adds no addressing of its own. The
+/// `kind()` of the underlying error is carried through, so `AddrInUse` stays
+/// matchable; only the raw OS number is lost, and no caller reads it.
+///
+/// Returns the port both listeners share, so the caller does not ask again.
+async fn bind_loopback_pair(port: u16) -> io::Result<(TcpListener, TcpListener, u16)> {
+    let v4 = TcpListener::bind(SocketAddr::from((BRIDGE_ADDRESS_V4, port)))
+        .await
+        .map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("could not bind {BRIDGE_ADDRESS_V4}:{port} ({error})"),
+            )
+        })?;
     let port = v4.local_addr()?.port();
     let v6 = TcpListener::bind(SocketAddr::from((BRIDGE_ADDRESS_V6, port)))
         .await
@@ -143,7 +157,7 @@ async fn bind_loopback_pair(port: u16) -> io::Result<(TcpListener, TcpListener)>
                 ),
             )
         })?;
-    Ok((v4, v6))
+    Ok((v4, v6, port))
 }
 
 /// Bind the loopback listeners and start accepting.
@@ -157,8 +171,7 @@ pub async fn start<E: BridgeEvents>(
     authority: Arc<Mutex<PairingAuthority>>,
     port: u16,
 ) -> io::Result<BridgeServer> {
-    let (v4, v6) = bind_loopback_pair(port).await?;
-    let port = v4.local_addr()?.port();
+    let (v4, v6, port) = bind_loopback_pair(port).await?;
     let connections: Connections = Arc::new(Mutex::new(HashMap::new()));
     let (shutdown, mut shutdown_signal) = oneshot::channel();
 
@@ -168,13 +181,20 @@ pub async fn start<E: BridgeEvents>(
         // signal and the connection-id sequence — a caller is one connection
         // here regardless of the address it came in on. Breaking out drops both
         // listeners together, which is what stops accepting.
+        //
+        // Two facts make selecting over three branches safe. `select!` polls
+        // them in RANDOM order, so neither family starves the other and neither
+        // drowns the shutdown; and `TcpListener::accept` is cancel-safe, so the
+        // losing branch's dropped future costs nothing — no connection is
+        // consumed by a poll that did not win.
         let ids = AtomicU64::new(0);
         loop {
+            // A failed accept is one caller's problem, not the listener's, on
+            // either family.
             let stream = tokio::select! {
                 _ = &mut shutdown_signal => break,
                 accepted = v4.accept() => match accepted {
                     Ok((stream, _peer)) => stream,
-                    // A failed accept is one caller's problem, not the listener's.
                     Err(_) => continue,
                 },
                 accepted = v6.accept() => match accepted {
@@ -412,7 +432,10 @@ mod tests {
 
         assert!(BRIDGE_ADDRESS_V4.is_loopback());
         assert!(BRIDGE_ADDRESS_V6.is_loopback());
-        // The port is real and reachable on both loopback addresses.
+        // The port is real and reachable on both loopback addresses. Reachable
+        // is all a bare TCP dial can show — a bound listener answers one even if
+        // nothing ever accepts it — so that a client is really SERVED on either
+        // address is `accepts_a_client_on_either_loopback_address`'s claim.
         assert!(server.port() > 0);
         assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, server.port()))
             .await
@@ -427,7 +450,7 @@ mod tests {
     /// for half the clients that use it.
     #[tokio::test]
     async fn binds_both_loopback_families_on_one_port() {
-        let (v4, v6) = bind_loopback_pair(0)
+        let (v4, v6, published) = bind_loopback_pair(0)
             .await
             .expect("both loopback listeners bind");
         let v4_address = v4.local_addr().expect("the ipv4 listener has an address");
@@ -437,12 +460,35 @@ mod tests {
         assert!(v6_address.is_ipv6(), "{v6_address} is not IPv6");
         assert!(v4_address.ip().is_loopback(), "{v4_address} is not loopback");
         assert!(v6_address.ip().is_loopback(), "{v6_address} is not loopback");
-        assert_ne!(v4_address.port(), 0, "an ephemeral bind resolves to a real port");
-        assert_eq!(
-            v4_address.port(),
-            v6_address.port(),
-            "one published port, both families"
+        assert_ne!(published, 0, "an ephemeral bind resolves to a real port");
+        // The number the caller publishes is the number BOTH sockets are on.
+        assert_eq!(v4_address.port(), published, "ipv4 is not on the published port");
+        assert_eq!(v6_address.port(), published, "ipv6 is not on the published port");
+    }
+
+    /// The other order. Nothing is half-bound when IPv4 itself is taken, but the
+    /// refusal still has to say which address it was — this crate is the only
+    /// layer that knows, so `local_bridge_start` can pass the error straight on.
+    #[tokio::test]
+    async fn refuses_to_start_when_the_ipv4_address_is_taken() {
+        let held = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+            .await
+            .expect("an ephemeral ipv4 loopback port is available");
+        let port = held
+            .local_addr()
+            .expect("the held listener has an address")
+            .port();
+
+        let refused = bind_loopback_pair(port)
+            .await
+            .expect_err("the ipv4 half is taken, so the pair must not bind");
+
+        let reported = refused.to_string();
+        assert!(
+            reported.contains("127.0.0.1") && reported.contains(&port.to_string()),
+            "the refusal must name the address it could not take, got {reported}"
         );
+        drop(held);
     }
 
     /// A bridge up on one family only is a coin flip per client, so a second
@@ -635,29 +681,38 @@ mod tests {
         assert_both_loopback_addresses_refuse(port).await;
     }
 
-    /// Prove both listeners are gone, with exactly ONE dial per address.
-    ///
-    /// One, deliberately: a listener nobody is accepting from still completes a
-    /// connect until its backlog fills, so a retry loop would eventually read a
-    /// full backlog as refusal and let a listener that outlived the shutdown
-    /// pass for a closed one. The yields come first because `stop()` only
-    /// signals the accept loop — the sockets close when that loop is next polled
-    /// and drops them, so asserting immediately would race the runtime rather
-    /// than the behaviour.
     async fn assert_both_loopback_addresses_refuse(port: u16) {
-        for _ in 0..100 {
-            tokio::task::yield_now().await;
-        }
-
         for address in [
             SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
             SocketAddr::from((Ipv6Addr::LOCALHOST, port)),
         ] {
-            let dialled = TcpStream::connect(address).await;
-            assert!(
-                dialled.is_err(),
-                "{address} still accepts connections after the bridge stopped"
-            );
+            assert_refuses(address).await;
         }
+    }
+
+    /// Longest a stopped listener is given to actually close, and the most dials
+    /// spent finding out. `stop()` only signals the accept loop — the sockets
+    /// close when that loop is next polled and drops them — so asserting on the
+    /// first dial would race the runtime rather than the behaviour.
+    ///
+    /// The CAP is what keeps the assertion honest. A listener nobody accepts
+    /// from still completes a connect until its backlog fills, so an unbounded
+    /// retry would eventually read a full backlog as refusal and let a listener
+    /// that outlived the shutdown pass for a closed one. Ten dials is far below
+    /// any listen backlog, so a listener that is still up answers every one.
+    const REFUSAL_ATTEMPTS: usize = 10;
+    const REFUSAL_GRACE: std::time::Duration = std::time::Duration::from_millis(20);
+
+    async fn assert_refuses(address: SocketAddr) {
+        for _ in 0..REFUSAL_ATTEMPTS {
+            if TcpStream::connect(address).await.is_err() {
+                return;
+            }
+            tokio::time::sleep(REFUSAL_GRACE).await;
+        }
+        panic!(
+            "{address} answered all {REFUSAL_ATTEMPTS} dials after the bridge stopped, \
+             so its listener outlived the shutdown"
+        );
     }
 }
