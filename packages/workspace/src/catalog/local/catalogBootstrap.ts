@@ -142,13 +142,16 @@ export function applyBootstrap(
       );
     }
 
-    // A draft rather than a workspace in the seeded project: the first thing to
-    // open should be the user's own scratch surface, and the project stays an
-    // empty shelf they fill deliberately. Only the catalog record is written —
-    // the document itself is created on first open, exactly as it is for a
-    // workspace made from the add button.
+    // Inside the seeded project rather than in Drafts, so the project a fresh
+    // catalog opens on is not an empty shelf. Only the catalog record is
+    // written — the document itself is created on first open, exactly as it is
+    // for a workspace made from the add button.
     const { workspaceId } = bootstrap;
-    if (workspaceId !== undefined && !roots.workspaces.has(workspaceId)) {
+    if (
+      workspaceId !== undefined &&
+      projectId !== undefined &&
+      !roots.workspaces.has(workspaceId)
+    ) {
       const sortKey = nextSortKey(roots.workspaces);
       roots.workspaces.set(
         workspaceId,
@@ -157,9 +160,9 @@ export function applyBootstrap(
             id: workspaceId,
             name: DEFAULT_WORKSPACE_NAME,
             location: {
-              kind: 'draft',
+              kind: 'project',
               teamId: bootstrap.team.id,
-              ownerId: bootstrap.userId,
+              projectId,
             },
             sortKey,
             createdBy: bootstrap.userId,

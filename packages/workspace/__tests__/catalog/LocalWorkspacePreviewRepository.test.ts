@@ -156,9 +156,9 @@ describe('LocalWorkspacePreviewRepository', () => {
             teamId: team.id,
             userId: identity.userId,
           }),
-        ).resolves.toContainEqual(
+        ).resolves.toEqual([
           expect.objectContaining({ id, thumbnail: reference }),
-        );
+        ]);
       } finally {
         await reopened.destroy();
       }

@@ -164,8 +164,8 @@ describe('LocalWorkspaceCatalog', () => {
     }
   });
 
-  it('opens a fresh catalog on one untitled draft', async () => {
-    const dbName = 'designer-workspace-catalog-v1:test:default-draft';
+  it('opens a fresh catalog on one untitled workspace inside its project', async () => {
+    const dbName = 'designer-workspace-catalog-v1:test:default-workspace';
     const generateId = vi
       .fn<() => string>()
       .mockReturnValueOnce('draft-user')
@@ -178,32 +178,42 @@ describe('LocalWorkspaceCatalog', () => {
       const identity = await catalog.getLocalIdentity();
       const team = await catalog.getCurrentTeam();
 
+      const [project] = await catalog.listProjects(team.id);
+
       await expect(
         catalog.listWorkspaces({
-          kind: 'drafts',
+          kind: 'project',
           teamId: team.id,
-          userId: identity.userId,
+          projectId: project!.id,
         }),
       ).resolves.toEqual([
         expect.objectContaining({
           id: 'draft-workspace',
           name: 'Untitled',
           location: {
-            kind: 'draft',
+            kind: 'project',
             teamId: team.id,
-            ownerId: identity.userId,
+            projectId: project!.id,
           },
           trashedAt: null,
         }),
       ]);
+      // Nothing lands in Drafts: the seeded workspace belongs to the project.
+      await expect(
+        catalog.listWorkspaces({
+          kind: 'drafts',
+          teamId: team.id,
+          userId: identity.userId,
+        }),
+      ).resolves.toEqual([]);
     } finally {
       await catalog.destroy();
       await deleteDatabase(dbName);
     }
   });
 
-  it('seeds the draft once, however many times the catalog is opened', async () => {
-    const dbName = 'designer-workspace-catalog-v1:test:default-draft-once';
+  it('seeds the workspace once, however many times the catalog is opened', async () => {
+    const dbName = 'designer-workspace-catalog-v1:test:default-workspace-once';
     const generated = [
       'd-user',
       'd-team',
@@ -213,17 +223,17 @@ describe('LocalWorkspaceCatalog', () => {
     ];
     const generateId = vi.fn(() => generated.shift()!);
     const first = await createLocalWorkspaceCatalog({ dbName, generateId });
-    const identity = await first.getLocalIdentity();
     const team = await first.getCurrentTeam();
+    const [project] = await first.listProjects(team.id);
     await first.destroy();
 
     const reopened = await createLocalWorkspaceCatalog({ dbName, generateId });
     try {
       await expect(
         reopened.listWorkspaces({
-          kind: 'drafts',
+          kind: 'project',
           teamId: team.id,
-          userId: identity.userId,
+          projectId: project!.id,
         }),
       ).resolves.toEqual([expect.objectContaining({ id: 'd-workspace' })]);
     } finally {
@@ -556,14 +566,13 @@ describe('LocalWorkspaceCatalog', () => {
     try {
       const identity = await catalog.getLocalIdentity();
       const team = await catalog.getCurrentTeam();
-      // A fresh catalog seeds its own draft, so "nothing was read from the
-      // legacy database" is about the legacy row, not about the list being bare.
-      const drafts = await catalog.listWorkspaces({
-        kind: 'drafts',
-        teamId: team.id,
-        userId: identity.userId,
-      });
-      expect(drafts.map((workspace) => workspace.id)).not.toContain('legacy');
+      await expect(
+        catalog.listWorkspaces({
+          kind: 'drafts',
+          teamId: team.id,
+          userId: identity.userId,
+        }),
+      ).resolves.toEqual([]);
       await expect(
         catalog.listWorkspaces({
           kind: 'recent',
@@ -858,10 +867,7 @@ describe('LocalWorkspaceCatalog', () => {
           teamId: team.id,
           userId: identity.userId,
         });
-        expect(drafts.map((workspace) => workspace.id)).toContain(readable.id);
-        expect(drafts.map((workspace) => workspace.id)).not.toContain(
-          'from-the-future',
-        );
+        expect(drafts.map((workspace) => workspace.id)).toEqual([readable.id]);
       } finally {
         await reopened.destroy();
       }
