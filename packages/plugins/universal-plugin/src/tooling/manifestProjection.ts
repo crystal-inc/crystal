@@ -11,12 +11,19 @@ export type BuildHost = 'figma' | 'penpot';
 export type FigmaDistributionProfile = 'development' | 'public-community';
 
 /**
- * TODO: Figma documents `dynamic-page` as the only accepted `documentAccess`
- * value and requires the field on every new plugin. The union exists so the
- * caller states the choice instead of the projection assuming it, and it grows
- * if Figma ever accepts a second value.
+ * Figma documents `dynamic-page` as the only accepted `documentAccess` value and
+ * requires the field on every new plugin. The union exists so the caller states
+ * the choice instead of the projection assuming it, and it grows if Figma ever
+ * accepts a second value.
  */
 export type FigmaDocumentAccess = 'dynamic-page';
+
+/** The `networkAccess` block of a projected Figma manifest. */
+interface FigmaNetworkAccess {
+  readonly allowedDomains: readonly string[];
+  readonly reasoning?: string;
+  readonly devAllowedDomains?: readonly string[];
+}
 
 export type FigmaPluginIdStatus = 'registered' | 'fixture-placeholder';
 
@@ -122,19 +129,43 @@ function figmaProjection(
     };
   }
 
-  // An unverified identity is a loss on every path below, refusal included.
-  const losses: ManifestProjectionLoss[] = figma.pluginIdStatus === 'fixture-placeholder'
-    ? [{
-        kind: 'ExternalIdentityUnverified',
-        field: 'id',
-        detail: 'The fixture placeholder is not a Figma-assigned plugin identity and is not runnable as-is.',
-      }]
-    : [];
-  const identityUnverified = losses.length > 0;
-
+  const identityUnverified = figma.pluginIdStatus === 'fixture-placeholder';
   // `["none"]` is Figma's documented "block all external network resources" list.
   const grantedOrigins = manifest.network?.allowedOrigins ?? [];
   const allowedDomains = grantedOrigins.length > 0 ? [...grantedOrigins] : ['none'];
+  // Development origins open a local channel while the plugin is loaded from its
+  // own manifest. A public Community artifact is built without them rather than
+  // carrying a development server into a release.
+  const requestedDevDomains = figma.devAllowedDomains ?? [];
+  const shipsDevDomains = figma.distribution === 'development';
+  // A reasoning explains the granted domains, so with none granted there is nothing to explain.
+  const emitsReasoning = figma.networkReasoning !== undefined && grantedOrigins.length > 0;
+
+  // Every loss is collected before the refusal below, so refusing for one reason
+  // never hides the others.
+  const losses: ManifestProjectionLoss[] = [];
+  if (identityUnverified) {
+    losses.push({
+      kind: 'ExternalIdentityUnverified',
+      field: 'id',
+      detail: 'The fixture placeholder is not a Figma-assigned plugin identity and is not runnable as-is.',
+    });
+  }
+  if (!shipsDevDomains && requestedDevDomains.length > 0) {
+    losses.push({
+      kind: 'DevelopmentNetworkExcluded',
+      field: 'networkAccess.devAllowedDomains',
+      detail: 'A public Community artifact is built without the caller\'s development-only origins.',
+    });
+  }
+  if (figma.networkReasoning !== undefined && !emitsReasoning) {
+    losses.push({
+      kind: 'NetworkReasoningUnused',
+      field: 'networkAccess.reasoning',
+      detail: 'A reasoning justifies granted domains, and this manifest grants none, so it is left out.',
+    });
+  }
+
   if (requiresNetworkReasoning(allowedDomains) && figma.networkReasoning === undefined) {
     return {
       ok: false,
@@ -154,19 +185,13 @@ function figmaProjection(
     };
   }
 
-  // Development origins open a local channel while the plugin is loaded from its
-  // own manifest. A public Community artifact is built without them rather than
-  // carrying a development server into a release.
-  const requestedDevDomains = figma.devAllowedDomains ?? [];
-  const shipsDevDomains = figma.distribution === 'development';
-  // A reasoning explains the granted domains, so with none granted there is nothing to explain.
-  const emitsReasoning = figma.networkReasoning !== undefined && grantedOrigins.length > 0;
-
-  const networkAccess: Record<string, unknown> = { allowedDomains };
-  if (emitsReasoning) networkAccess.reasoning = figma.networkReasoning;
-  if (shipsDevDomains && requestedDevDomains.length > 0) {
-    networkAccess.devAllowedDomains = [...requestedDevDomains];
-  }
+  const networkAccess: FigmaNetworkAccess = {
+    allowedDomains,
+    ...(emitsReasoning ? { reasoning: figma.networkReasoning } : {}),
+    ...(shipsDevDomains && requestedDevDomains.length > 0
+      ? { devAllowedDomains: [...requestedDevDomains] }
+      : {}),
+  };
 
   const projected: Record<string, unknown> = {
     name: manifest.name,
@@ -179,20 +204,6 @@ function figmaProjection(
   };
   if (manifest.ui) projected.ui = 'ui.html';
 
-  if (!shipsDevDomains && requestedDevDomains.length > 0) {
-    losses.push({
-      kind: 'DevelopmentNetworkExcluded',
-      field: 'networkAccess.devAllowedDomains',
-      detail: 'A public Community artifact is built without the caller\'s development-only origins.',
-    });
-  }
-  if (figma.networkReasoning !== undefined && !emitsReasoning) {
-    losses.push({
-      kind: 'NetworkReasoningUnused',
-      field: 'networkAccess.reasoning',
-      detail: 'A reasoning justifies granted domains, and this manifest grants none, so it is left out.',
-    });
-  }
   return {
     ok: true,
     manifest: projected,

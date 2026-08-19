@@ -216,6 +216,29 @@ describe('projectHostManifest', () => {
     });
   });
 
+  it('reports every loss it found rather than only the one it refused on', () => {
+    expect(projectHostManifest('figma', localManifest, {
+      description: 'Network fixture',
+      figma: figma({
+        pluginId: '__FIGMA_PLUGIN_ID__',
+        pluginIdStatus: 'fixture-placeholder',
+        distribution: 'public-community',
+        devAllowedDomains: ['ws://localhost:8787'],
+      }),
+    })).toMatchObject({
+      ok: false,
+      report: {
+        status: 'unavailable',
+        distribution: 'public-community',
+        losses: [
+          { kind: 'ExternalIdentityUnverified' },
+          { kind: 'DevelopmentNetworkExcluded' },
+          { kind: 'NetworkReasoningMissing' },
+        ],
+      },
+    });
+  });
+
   it('emits caller-supplied development origins in the development profile', () => {
     expect(projectHostManifest('figma', manifest(), {
       description: 'Network fixture',
