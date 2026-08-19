@@ -62,6 +62,7 @@ import {
   PageTabWorkSurfaceBridge,
 } from './page-tabs/PageTabWorkSurfaceBridge';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
+import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -408,6 +409,14 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                 />
               ) : null}
             </AppShell.RightPanel.Controls>
+
+            {/* Last, and in the shell rather than in the canvas layer: this is
+                the only surface that says the canvas is dead and how to get it
+                back, so nothing the shell draws may cover it. Sharing the
+                frame's stacking context is what lets its foreground z-index
+                outrank the empty-canvas mark (z-10) — from inside the canvas's
+                own `z-0` layer no z-index could. */}
+            <RendererFatalOverlay />
           </AppShell.Frame>
         </WorkSpaceContext>
       </AppShell.Provider>
