@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import {
   APP_SHELL_BAR_HEIGHT,
   APP_SHELL_STORAGE_KEYS,
@@ -21,6 +21,28 @@ interface WorkspaceAppShellProps {
 const DASHBOARD_PANEL_PERSISTENCE = {
   storage: appShellStorage,
 } as const;
+
+interface DashboardShellStyle extends CSSProperties {
+  '--app-shell-bg': string;
+  '--color-app-shell': string;
+}
+
+/**
+ * The same shell the canvas has: white behind everything, with the work surface
+ * carrying the canvas's own default colour on top of it. Stated as an override
+ * rather than a token, the way the editor states it, so the two screens agree
+ * without the rest of the app following along.
+ *
+ * Both names, because they are read by different paths and only one of them is
+ * lazy. `--app-shell-bg` is what the work-surface decorations read directly.
+ * `--color-app-shell` is what `bg-app-shell` compiles to, and its value is
+ * substituted where it is declared — at `:root` — so overriding only the raw
+ * variable here would leave every `bg-app-shell` still resolving to the old grey.
+ */
+const DASHBOARD_SHELL_STYLE: DashboardShellStyle = {
+  '--app-shell-bg': 'var(--app-surface-bg)',
+  '--color-app-shell': 'var(--app-surface-bg)',
+};
 
 export function WorkspaceAppShell({
   sidebar,
@@ -59,7 +81,11 @@ export function WorkspaceAppShell({
       }}
       meta={{}}
     >
-      <AppShell.Frame aria-label='Workspace dashboard' className='bg-app-shell'>
+      <AppShell.Frame
+        aria-label='Workspace dashboard'
+        className='bg-app-shell'
+        style={DASHBOARD_SHELL_STYLE}
+      >
         <Panel.Provider {...leftPanel}>
           <AppShell.LeftPanel aria-label='Workspace navigation'>
             <Panel.Docked as='div'>{sidebar}</Panel.Docked>
