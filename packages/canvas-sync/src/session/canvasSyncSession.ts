@@ -801,8 +801,16 @@ interface PendingReturn {
   readonly target: string;
   readonly fileName: string;
   readonly documentName: string;
-  /** The link the returning client presented, already rebuilt by this side. */
-  readonly fileUrl: string | null;
+  /**
+   * The client's whole file as it reported it, kept for the resume to reconcile
+   * against.
+   *
+   * The link it presented is deliberately NOT lifted out beside this. It rides
+   * inside the report, and `resumePairing` reads it through `parseFileLink`
+   * there — a copy here would be a second place for "which address did this
+   * client claim" to be answered, which is the thing a pairing must not have two
+   * of.
+   */
   readonly body: ReconnectReport;
   /** Where to answer, and under which correlation id, when this is decided. */
   readonly sessionToken: string;
@@ -2955,7 +2963,6 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // named what the CALLER said it was would be a question about a claim.
       fileName: pairing.fileName,
       documentName: file.name,
-      fileUrl: parseFileLink(pairing.target, message.body.fileUrl)?.webUrl ?? null,
       body: message.body,
       sessionToken,
       connectionId,
