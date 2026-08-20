@@ -148,8 +148,15 @@ export interface PairedFigma {
    * the moment there is a token to return with, so `false` is what the shipped
    * plugin sends on a return — and a test that always sent `true` could never
    * see the case where Crystal then says the return is off.
+   *
+   * `answer` is what the person in CRYSTAL does with the question a return now
+   * raises. A `session.reconnect` binds nothing on its own: Crystal names the
+   * pairing to somebody there and waits. `'allow'` — the default — presses yes,
+   * which is what every case written before the press existed meant. `'hold'`
+   * leaves the question standing, which is what a case ABOUT the press wants:
+   * nothing is bound and `returnRequests()` says so.
    */
-  reopen(adopt?: PageAdoption, chose?: boolean): Promise<void>;
+  reopen(adopt?: PageAdoption, chose?: boolean, answer?: 'allow' | 'decline' | 'hold'): Promise<void>;
   /** Did the main thread ask the panel to put the adoption question back? */
   askedToChoose(): boolean;
   /** Crystal lets the pairing go, as a person pressing Unpair does. */
@@ -442,11 +449,20 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
     sent,
     clientKinds,
     clientFrames,
-    reopen: async (adopt = 'client', chose = false) => {
+    reopen: async (adopt = 'client', chose = false, answer = 'allow') => {
       fake.ui.send({ type: 'ui.ready' });
       await settle();
       fake.ui.send({ type: 'ui.connected', adopt, chose });
       await settle();
+      // Crystal put the return to a person here, exactly as it does for a first
+      // pairing that would remove content, and nothing is bound until they
+      // press. Answered through the same call the panel makes — and then
+      // everything either side has to say is carried, as after any other frame.
+      const asked = session.returnRequests()[0];
+      if (asked !== undefined && answer !== 'hold') {
+        await session.decideReturn(asked.requestId, answer === 'allow');
+        await settle();
+      }
     },
     askedToChoose: () => chosen,
     unpair: () => {
