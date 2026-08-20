@@ -156,11 +156,11 @@ describe('an edit made in Crystal reaches figma', () => {
       ],
     });
 
-    const refusals = paired.sent.flatMap((message) =>
-      message.kind === 'page.applied' || message.kind === 'page.paired' ? message.body.rejected : [],
-    );
+    // Crystal's own pairing list — the surface a designer paired from.
+    const refusals = paired.pairing()?.writeRefusals ?? [];
     expect(refusals.map((entry) => entry.reason)).toContain('WriteRefused');
-    expect(refusals.find((entry) => entry.reason === 'WriteRefused')?.detail).toMatch(/radialGradientFill/);
+    expect(refusals[0]?.detail).toMatch(/radialGradientFill/);
+    // ...and the plugin's panel, which is what is in front of them in figma.
     expect(paired.statuses().join('\n')).toMatch(/radialGradientFill/);
   });
 

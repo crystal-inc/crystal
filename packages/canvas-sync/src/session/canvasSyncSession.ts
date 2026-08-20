@@ -213,6 +213,20 @@ export interface CanvasSyncPairingStatus {
    * the two pages are not equal yet.
    */
   readonly pendingClientOperations: readonly SyncOperation[];
+  /**
+   * Changes the client could not carry out, in the CLIENT's own words.
+   *
+   * A fourth loss, distinct from all three above, and the one whose absence made
+   * a dead direction unfindable. {@link rejected} and {@link cutProperties} are
+   * answers about what CANNOT cross; {@link unreadableValues} is about a value
+   * that could not be read. This is about a change that crossed, was asked for,
+   * and could not be applied on the far side — the client said so, and Crystal
+   * used to keep it to itself.
+   *
+   * Derived from the last write report, never accumulated: a refusal stops being
+   * reported because the change landed, not because time passed.
+   */
+  readonly writeRefusals: readonly RejectedNode[];
 }
 
 export interface CanvasSyncSession {
@@ -316,6 +330,8 @@ interface Pairing {
    * either side — and the operations stay visibly pending in the meantime.
    */
   readonly refusedByClient: Set<string>;
+  /** Those same refusals with the client's REASON kept, so a person can read it. */
+  writeRefusals: readonly RejectedNode[];
   /** The connection this pairing is reachable on, or `null` while it is away. */
   connectionId: string | null;
   unobserve: () => void;
@@ -992,6 +1008,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         cutProperties: pairing.cutProperties,
         unreadableValues: pairing.unreadableByClient,
         pendingClientOperations: pairing.pendingClientOperations,
+        writeRefusals: pairing.writeRefusals,
       };
     });
 
@@ -1145,6 +1162,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       unreadableByClient: message.body.unreadable ?? [],
       cutProperties: cutPropertiesFor(boundary),
       refusedByClient: new Set(),
+      writeRefusals: [],
       unobserve: () => undefined,
     };
     pairings.set(pairingId, pairing);
@@ -1227,6 +1245,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // Bind BEFORE reading the reported page, so the nodes the client just built
     // arrive under the key we asked for rather than under a fresh one.
     for (const created of message.body.created) bindClientTo(pairing.mapping, created.ref, created.nodeKey);
+    // Kept whole, not reduced to a set of keys. The set is what stops the same
+    // refusal being asked for again; the REASON is what lets a person find out
+    // why an edit they made is not on the other canvas, and dropping it is what
+    // made a dead direction look like a healthy one.
+    pairing.writeRefusals = message.body.rejected;
     for (const refusal of message.body.rejected) {
       const syncKey = pairing.mapping.syncOfClient.get(refusal.nodeKey) ?? refusal.nodeKey;
       pairing.refusedByClient.add(syncKey);
@@ -1297,6 +1320,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       unreadableByClient: [],
       cutProperties: cutPropertiesFor(boundary),
       refusedByClient: new Set(),
+      writeRefusals: [],
       connectionId: null,
       unobserve: () => undefined,
     };
