@@ -1748,6 +1748,47 @@ describe('a pairing binds two FILES, and pages carry like anything else', () => 
     expect(cut[1]?.detail).toContain('Explorations');
   });
 
+  it('does NOT cut a page the client still holds and merely could not CHANGE', async () => {
+    // A refused DELETE, RENAME or MOVE is nothing like a refused CREATE: the
+    // page is right there on both sides and one change to it did not land.
+    // Cutting its content for that would destroy the pairing's grip on a whole
+    // page over a rename, which is worse than the loss it was reporting.
+    const { sync, document } = session(fakeDocument([]));
+    await pair(sync, [observed('n1'), observed('n2', { pageKey: 'client-page-2' })], { pages: TWO_PAGES });
+    expect(document.nodes()).toHaveLength(2);
+
+    await sync.receive('c1', encodeFrame(clientMessage('file.written', 'w', {
+      fileKey: 'client-file',
+      // Still holding BOTH pages — which is what says this was not a create.
+      pages: TWO_PAGES,
+      observedAt: 3_000,
+      applied: 0,
+      created: [],
+      createdPages: [],
+      rejected: [],
+      rejectedPages: [
+        {
+          pageKey: 'client-page-2',
+          name: 'Settings',
+          reason: 'WriteRefused',
+          detail: 'a figma file must keep at least one page',
+        },
+      ],
+      nodes: [observed('n1'), observed('n2', { pageKey: 'client-page-2' })],
+      dropped: [],
+    })));
+
+    const pairing = sync.pairings()[0]!;
+    // Nothing cut — the page and its element still cross.
+    expect(pairing.rejected).toEqual([]);
+    expect(pairing.mappedPages).toBe(2);
+    // And the refusal is still SAID, through the channel a refused node write
+    // uses, so a designer reads one list of "asked for, refused over there".
+    expect(pairing.writeRefusals.map((entry) => [entry.kind, entry.name, entry.reason])).toEqual([
+      ['page', 'Settings', 'WriteRefused'],
+    ]);
+  });
+
   it('stops asking for a page the client refused, until something else moves', async () => {
     const { sync, document, writes, settle } = session(fakeDocument([]));
     await pair(sync, [observed('n1')]);

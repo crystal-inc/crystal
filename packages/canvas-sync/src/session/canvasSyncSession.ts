@@ -1342,26 +1342,58 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   };
 
   /**
-   * Pages the client could not make, in the pairing's own key space.
+   * What the client said about the pages it could not change, split by what the
+   * answer MEANS.
    *
-   * A refused page is one the client was asked to CREATE, so it exists on this
-   * side only and its `pageKey` on the wire is the `ref` we sent — which IS the
-   * sync key. Looked up through the mapping anyway, and falling back to the key
-   * verbatim, so a client that answered about a page it already held is handled
-   * by the same line rather than by a second one.
+   * A refused page-CREATE is a page that does not exist over there and cannot be
+   * made, so its content cannot cross either: it is cut, and everything on it is
+   * cut with it. A refused DELETE, RENAME or MOVE is nothing of the sort — the
+   * page is right there on both sides, and one change to it did not land. Cutting
+   * its content for that would destroy the pairing's grip on a whole page over a
+   * rename, which is worse than the loss it was reporting.
    *
-   * The client's own words are kept: it is the only side that knows whether the
-   * file is out of pages or its document refused for some other reason, and
-   * re-deriving a reason here would put the wrong sentence on the screen.
+   * The two are told apart by a fact already on the frame rather than by a new
+   * field: a page the client still REPORTS is a page it still holds, so it cannot
+   * be one that could not be made. A create's `pageKey` is the `ref` we sent —
+   * which IS the sync key — and no reported page carries it.
+   *
+   * The client's own words are kept either way: it is the only side that knows
+   * whether the file is out of pages or its document refused for some other
+   * reason, and re-deriving a reason here would put the wrong sentence on screen.
    */
-  const notePageRefusals = (pairing: Pairing, refused: readonly RejectedPage[]): SyncRejection[] =>
-    refused.map((refusal) => ({
-      nodeKey: pairing.mapping.syncOfClientPage.get(refusal.pageKey) ?? refusal.pageKey,
-      name: refusal.name,
-      kind: SYNC_PAGE_KIND,
-      reason: 'UnavailablePage',
-      detail: refusal.detail,
-    }));
+  const notePageRefusals = (
+    pairing: Pairing,
+    refused: readonly RejectedPage[],
+    reportedPages: readonly ObservedPage[],
+  ): { readonly unavailable: SyncRejection[]; readonly unchanged: RejectedNode[] } => {
+    const held = new Set(reportedPages.map((page) => page.pageKey));
+    const unavailable: SyncRejection[] = [];
+    const unchanged: RejectedNode[] = [];
+    for (const refusal of refused) {
+      const key = pairing.mapping.syncOfClientPage.get(refusal.pageKey) ?? refusal.pageKey;
+      if (held.has(refusal.pageKey)) {
+        // The page is still there; a change to it is what failed. Reported
+        // through the same channel a refused node write is, so a designer reads
+        // one list of "asked for, could not be applied over there".
+        unchanged.push({
+          nodeKey: key,
+          name: refusal.name,
+          kind: SYNC_PAGE_KIND,
+          reason: 'WriteRefused',
+          detail: refusal.detail,
+        });
+        continue;
+      }
+      unavailable.push({
+        nodeKey: key,
+        name: refusal.name,
+        kind: SYNC_PAGE_KIND,
+        reason: 'UnavailablePage',
+        detail: refusal.detail,
+      });
+    }
+    return { unavailable, unchanged };
+  };
 
   /**
    * How many nodes this pairing actually CARRIES — one counterpart on each side.
@@ -1684,17 +1716,20 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // Kept whole, not reduced to a set of keys. The set is what stops the same
     // refusal being asked for again; the REASON is what lets a person find out
     // why an edit they made is not on the other canvas, and dropping it is what
-    // made a dead direction look like a healthy one.
-    pairing.writeRefusals = message.body.rejected;
+    // made a dead direction look like a healthy one. Assigned below, together
+    // with the page changes that could not be applied, so the panel shows one
+    // list of "asked for, refused over there" rather than two.
     for (const refusal of message.body.rejected) {
       const syncKey = pairing.mapping.syncOfClient.get(refusal.nodeKey) ?? refusal.nodeKey;
       pairing.refusedByClient.add(syncKey);
     }
-    // A refused PAGE is remembered the same way and used for more: it cuts
-    // everything on that page, named, rather than merely suppressing an
-    // operation. A page the client refused is one it was asked to CREATE, so it
-    // has no client id and the ref we asked under is the sync key itself.
-    pairing.pageRefusals = notePageRefusals(pairing, message.body.rejectedPages);
+    // A page the client could not MAKE is used for more than suppression: it
+    // cuts everything on that page, named. A page it still holds and could not
+    // CHANGE is an ordinary write refusal and must not cut anything — see
+    // `notePageRefusals`, which is where the two are told apart.
+    const pageAnswers = notePageRefusals(pairing, message.body.rejectedPages, message.body.pages);
+    pairing.pageRefusals = pageAnswers.unavailable;
+    pairing.writeRefusals = [...message.body.rejected, ...pageAnswers.unchanged];
 
     const clientState = clientStateFor(
       pairing.mapping,
