@@ -2,6 +2,7 @@ import { browser } from '@wdio/globals';
 import { inspectorScrollContainer } from './inspector.ts';
 
 import {
+  domElementBounds,
   findAllByAccessibleName,
   findAllByAccessibleNameOrWrappingLabel,
   findAllElements,
@@ -167,6 +168,42 @@ async function findPropertyControls(
   );
 }
 
+/**
+ * Say WHICH controls answered to one name.
+ *
+ * A bare count is the least useful thing this failure can report: "found 2"
+ * describes every ambiguity identically, so the reader's next step is always to
+ * reproduce it by hand. Naming the two — what they are, where they sit, and
+ * what each is showing — usually IS the diagnosis, because the second one is
+ * almost always a surface nobody meant to still be open.
+ *
+ * Best-effort: an element that has gone stale between the match and the
+ * description says so rather than replacing the ambiguity with a driver error.
+ */
+async function describeAmbiguousControls(
+  name: string,
+  controls: readonly WebdriverIO.Element[],
+): Promise<string> {
+  const described = await Promise.all(
+    controls.map(async (control) => {
+      try {
+        const [tag, role, rect, value] = await Promise.all([
+          control.getTagName(),
+          control.getAttribute('role'),
+          domElementBounds(control),
+          control.getValue().catch(() => ''),
+        ]);
+        const where = `${Math.round(rect.x)},${Math.round(rect.y)} ${Math.round(rect.width)}x${Math.round(rect.height)}`;
+        const showing = value === '' ? '' : ` showing ${JSON.stringify(value)}`;
+        return `<${tag}${role === null ? '' : ` role=${role}`}> at ${where}${showing}`;
+      } catch {
+        return '<detached>';
+      }
+    }),
+  );
+  return `Expected one property control ${JSON.stringify(name)}, found ${controls.length}: ${described.join(' AND ')}`;
+}
+
 async function observeValue(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -183,9 +220,7 @@ async function observeValue(
   }
 
   if (matches.length > 1) {
-    throw new Error(
-      `Expected one property control ${JSON.stringify(name)}, found ${matches.length}`,
-    );
+    throw new Error(await describeAmbiguousControls(name, matches));
   }
   const control = matches[0];
   if (control === undefined) {
@@ -236,6 +271,9 @@ async function requireUniqueControl(
     scope,
   );
   if (controls.length !== 1 || controls[0] === undefined) {
+    if (controls.length > 1) {
+      throw new Error(await describeAmbiguousControls(name, controls));
+    }
     throw new Error(
       `Expected one property control ${JSON.stringify(name)}, found ${controls.length}`,
     );

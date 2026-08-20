@@ -117,6 +117,48 @@ async function readOpenDialogs(): Promise<readonly OpenDialog[]> {
   );
 }
 
+/** How many times a stuck overlay is offered the user's own dismissal before
+ *  the harness stops and names it. Nested surfaces are the reason it is more
+ *  than one: a colour picker over a Token modal is two Escapes. */
+const DISMISS_ATTEMPTS = 4;
+
+/**
+ * Leave no overlay standing.
+ *
+ * A scenario reset rebuilds the document, the selection and the viewport, but a
+ * dialog is React state inside the panel that opened it and survives all three.
+ * That is invisible while every case passes and ruinous the moment one does
+ * not: a case that dies before its Save leaves its modal open, and the modal
+ * then covers the layer rows the NEXT case clicks and offers a second control
+ * for every field name it shares with the inspector. Measured on the macOS run:
+ * one leaked `New Token` modal accounted for 36 unreachable controls and 35
+ * ambiguous lookups — 71 failures with one cause.
+ *
+ * Escape is the user's own dismissal, so this closes surfaces the way the
+ * product says they close rather than reaching past it. A surface that will not
+ * go is reported BY NAME, because "something is still open" is the one fact
+ * that makes the next failure legible.
+ */
+export async function dismissOpenOverlays(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  pressEscape: () => Promise<void>,
+): Promise<void> {
+  requireDomAccessibility(target, automationProfile);
+  for (let attempt = 0; attempt < DISMISS_ATTEMPTS; attempt += 1) {
+    const open = await readOpenDialogs();
+    if (open.length === 0) return;
+    await pressEscape();
+  }
+  const remaining = await readOpenDialogs();
+  if (remaining.length === 0) return;
+  throw new Error(
+    `An earlier case left ${remaining.length} overlay(s) open that Escape does not close: ${JSON.stringify(
+      remaining.map((dialog) => dialog.title || '<unnamed>'),
+    )}`,
+  );
+}
+
 export function createDialog(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
