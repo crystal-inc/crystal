@@ -8,6 +8,7 @@ import { createPropertyPanelSelection } from '@/features/editor/ui/properties/pr
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { AppearanceInputs } from '@/features/editor/ui/properties/sections/AppearanceInputs';
+import { CornerRadiusInputs } from '@/features/editor/ui/properties/sections/CornerRadiusInputs';
 
 afterEach(cleanup);
 
@@ -16,7 +17,7 @@ function CornerHarness() {
   const targets = useResolvedNodeTargets(['rect']);
   const selection = createPropertyPanelSelection(targets);
   return (
-    <AppearanceInputs selection={selection} cornerRadiusSelection={selection} />
+    <CornerRadiusInputs selection={selection} />
   );
 }
 
@@ -67,7 +68,6 @@ describe('AppearanceInputs', () => {
       id: 'rect',
     });
     rendered.rerender(<CornerHarness />);
-    await rendered.user.click(screen.getByRole('button', { name: 'Appearance' }));
 
     // The field used to state the TOP-LEFT corner as though it were the value
     // of all four, so a genuine 4 and four corners of which one is 4 were the
@@ -96,7 +96,6 @@ describe('AppearanceInputs', () => {
       id: 'rect',
     });
     rendered.rerender(<CornerHarness />);
-    await rendered.user.click(screen.getByRole('button', { name: 'Appearance' }));
 
     const input = screen.getByLabelText('Corner radius') as HTMLInputElement;
     expect(input.value).toBe('6');

@@ -11,7 +11,7 @@ import { uniformValue } from '@repo/shared';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { FillInputs } from '@/features/editor/ui/properties/sections/FillInputs';
-import { AppearanceInputs } from '@/features/editor/ui/properties/sections/AppearanceInputs';
+import { CornerRadiusInputs } from '@/features/editor/ui/properties/sections/CornerRadiusInputs';
 import { EffectsInputs } from '@/features/editor/ui/properties/sections/EffectsInputs';
 import { ExportSection } from '@/features/editor/ui/properties/sections/ExportSection';
 
@@ -45,7 +45,7 @@ function AppearanceCornerHarness() {
   const targets = useResolvedNodeTargets(['rect']);
   const selection = createPropertyPanelSelection(targets);
   return (
-    <AppearanceInputs selection={selection} cornerRadiusSelection={selection} />
+    <CornerRadiusInputs selection={selection} />
   );
 }
 
@@ -78,25 +78,26 @@ describe('additive property sections — empty state', () => {
     });
   });
 
-  it('shows the corner radius beside opacity, with no category to open', async () => {
-    const { user } = await renderForRect(<AppearanceCornerHarness />);
-    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+  it('keeps its category but not its empty state', async () => {
+    await renderForRect(<AppearanceCornerHarness />);
 
-    // Corner Radius is no longer a category of its own, so there is no header
-    // to open and no `+` to reveal the field — a radius of zero is a fact about
-    // the node, and a category you must open to learn nothing is worse than the
-    // row it was hiding.
-    expect(screen.queryByRole('button', { name: 'Corner Radius' })).toBeNull();
+    // Corner radius has a heading of its own again — it brings four values,
+    // two modes and a slider with it, and a row belongs in a section while
+    // five rows and their own controls ARE one.
+    expect(screen.getByRole('button', { name: 'Corner Radius' })).toBeTruthy();
+
+    // What did not come back is the `+`. A radius of zero is a fact about the
+    // node, so the field is simply here — a category you must open to learn
+    // nothing is worse than the row it was hiding.
     expect(
       screen.queryByRole('button', { name: 'Add corner radius' }),
     ).toBeNull();
     expect(screen.getByLabelText('Corner radius')).toBeTruthy();
-    expect(screen.getByLabelText('Opacity')).toBeTruthy();
   });
 
+
   it('offers only the expand control until the corners are expanded', async () => {
-    const { user } = await renderForRect(<AppearanceCornerHarness />, 12);
-    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await renderForRect(<AppearanceCornerHarness />, 12);
 
     // Collapsed, the row states one value and offers the one control that acts
     // on it. Smoothing beside it would be a second question asked before the
@@ -111,7 +112,6 @@ describe('additive property sections — empty state', () => {
 
   it('offers smoothing on a shape with no radius yet', async () => {
     const { user } = await renderForRect(<AppearanceCornerHarness />);
-    await user.click(screen.getByRole('button', { name: 'Appearance' }));
     await user.click(screen.getByTitle('Per-corner radius'));
 
     // Smoothing at radius zero changes no pixel — but hiding the control until
@@ -137,9 +137,6 @@ describe('additive property sections — empty state', () => {
       id: 'rect',
     });
     rendered.rerender(<AppearanceCornerHarness />);
-    await rendered.user.click(
-      screen.getByRole('button', { name: 'Appearance' }),
-    );
 
     expect(screen.queryByTitle('Per-corner radius')).toBeNull();
     expect(screen.getByTitle('Corner smoothing')).toBeTruthy();
@@ -147,7 +144,6 @@ describe('additive property sections — empty state', () => {
 
   it('reveals smoothing beneath the corners once they are expanded', async () => {
     const { user } = await renderForRect(<AppearanceCornerHarness />, 12);
-    await user.click(screen.getByRole('button', { name: 'Appearance' }));
     await user.click(screen.getByTitle('Per-corner radius'));
 
     // Expanding reveals what each corner is; it does not take away the ability
