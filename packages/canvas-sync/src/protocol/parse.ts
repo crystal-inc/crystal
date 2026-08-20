@@ -15,12 +15,14 @@
 
 import { SYNC_PROPERTY_TYPES, type SyncProperty, type SyncPropertyBag, type SyncPropertyValue } from '../properties';
 import {
+  FILE_PAGE_OPERATION_KINDS,
   HOST_MESSAGE_KINDS,
   LOCAL_API_CHANNEL,
   LOCAL_API_PROTOCOL_VERSION,
   MAX_CONTENT_LENGTH,
   MAX_FRAME_LENGTH,
   MAX_OBSERVED_NODES,
+  MAX_OBSERVED_PAGES,
   MAX_PAGE_OPERATIONS,
   MAX_PROPERTY_DEPTH,
   MAX_PROPERTY_MEMBERS,
@@ -28,18 +30,23 @@ import {
   MAX_UNREADABLE_VALUES,
   PAGE_ADOPTIONS,
   PAGE_OPERATION_KINDS,
+  PAGE_REJECTION_REASONS,
   REJECTION_REASONS,
   type ClientMessage,
   type CreatedNode,
+  type CreatedPage,
   type DroppedElement,
+  type FilePageOperation,
+  type FileStateBody,
   type HostMessage,
   type HostMessageKind,
   type LocalApiErrorCode,
   type ObservedNode,
+  type ObservedPage,
   type PageAdoption,
   type PageOperation,
-  type PageStateBody,
   type RejectedNode,
+  type RejectedPage,
   type UnreadableValue,
 } from './envelope';
 
@@ -161,18 +168,21 @@ function parsePropertyBag(value: unknown): SyncPropertyBag | null {
 function parseObservedNode(value: unknown): ObservedNode | null {
   if (!isRecord(value)) return null;
   const nodeKey = text(value.nodeKey);
+  const pageKey = text(value.pageKey);
   const kind = text(value.kind);
   const parentKey = optionalKey(value.parentKey);
   const index = ordinal(value.index);
   const properties = parsePropertyBag(value.properties);
-  if (nodeKey === null || kind === null || parentKey === null || index === null || properties === null) return null;
+  if (nodeKey === null || pageKey === null || kind === null) return null;
+  if (parentKey === null || index === null || properties === null) return null;
+  const node = { nodeKey, pageKey, kind, parentKey: parentKey.key, index, properties };
   // ABSENT and `null` are different facts here: absent means "not an instance",
   // `null` means "an instance of nothing". Only the second describes a node the
   // reconciler has to cut, so the two must survive parsing separately.
-  if (value.componentKey === undefined) return { nodeKey, kind, parentKey: parentKey.key, index, properties };
+  if (value.componentKey === undefined) return node;
   const componentKey = optionalKey(value.componentKey);
   if (componentKey === null) return null;
-  return { nodeKey, kind, parentKey: parentKey.key, index, properties, componentKey: componentKey.key };
+  return { ...node, componentKey: componentKey.key };
 }
 
 function parseObservedNodes(value: unknown): readonly ObservedNode[] | null {
@@ -184,6 +194,27 @@ function parseObservedNodes(value: unknown): readonly ObservedNode[] | null {
     nodes.push(node);
   }
   return nodes;
+}
+
+/**
+ * The file's pages.
+ *
+ * Bounded by its own ceiling rather than by the node one: a page costs a name
+ * and an ordinal, and the two are limited by different things.
+ */
+function parseObservedPages(value: unknown): readonly ObservedPage[] | null {
+  if (!Array.isArray(value) || value.length > MAX_OBSERVED_PAGES) return null;
+  const pages: ObservedPage[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) return null;
+    const pageKey = text(entry.pageKey);
+    // A page's name may be empty, like any other name; its KEY may not.
+    const name = label(entry.name);
+    const index = ordinal(entry.index);
+    if (pageKey === null || name === null || index === null) return null;
+    pages.push({ pageKey, name, index });
+  }
+  return pages;
 }
 
 function parseRejectedNode(value: unknown): RejectedNode | null {
@@ -219,6 +250,35 @@ function parseCreatedNodes(value: unknown): readonly CreatedNode[] | null {
     created.push({ ref, nodeKey });
   }
   return created;
+}
+
+function parseCreatedPages(value: unknown): readonly CreatedPage[] | null {
+  if (!Array.isArray(value) || value.length > MAX_OBSERVED_PAGES) return null;
+  const created: CreatedPage[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) return null;
+    const ref = text(entry.ref);
+    const pageKey = text(entry.pageKey);
+    if (ref === null || pageKey === null) return null;
+    created.push({ ref, pageKey });
+  }
+  return created;
+}
+
+function parseRejectedPages(value: unknown): readonly RejectedPage[] | null {
+  if (!Array.isArray(value) || value.length > MAX_OBSERVED_PAGES) return null;
+  const rejected: RejectedPage[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) return null;
+    const pageKey = text(entry.pageKey);
+    const name = label(entry.name);
+    const detail = label(entry.detail);
+    const reason =
+      typeof entry.reason === 'string' && entry.reason in PAGE_REJECTION_REASONS ? entry.reason : null;
+    if (pageKey === null || name === null || detail === null || reason === null) return null;
+    rejected.push({ pageKey, name, detail, reason: reason as RejectedPage['reason'] });
+  }
+  return rejected;
 }
 
 /**
@@ -281,17 +341,17 @@ function parseUnreadableValues(value: unknown): readonly UnreadableValue[] | nul
   return unreadable;
 }
 
-/** The part `page.state` and `page.written` share: which page, when, and what is on it. */
-function parseObservedPage(body: Record<string, unknown>): PageStateBody | null {
-  const pageKey = text(body.pageKey);
+/** The part `file.state` and `file.written` share: which file, when, and what is in it. */
+function parseObservedFile(body: Record<string, unknown>): FileStateBody | null {
+  const fileKey = text(body.fileKey);
   const observedAt = finite(body.observedAt);
+  const pages = parseObservedPages(body.pages);
   const nodes = parseObservedNodes(body.nodes);
   const dropped = parseDroppedElements(body.dropped);
   const unreadable = parseUnreadableValues(body.unreadable);
-  if (pageKey === null || observedAt === null || nodes === null || dropped === null || unreadable === null) {
-    return null;
-  }
-  return { pageKey, observedAt, nodes, dropped, unreadable };
+  if (fileKey === null || observedAt === null || pages === null) return null;
+  if (nodes === null || dropped === null || unreadable === null) return null;
+  return { fileKey, observedAt, pages, nodes, dropped, unreadable };
 }
 
 function parsePageOperation(value: unknown): PageOperation | null {
@@ -302,16 +362,18 @@ function parsePageOperation(value: unknown): PageOperation | null {
     case 'create': {
       const ref = text(value.ref);
       const nodeKind = text(value.nodeKind);
+      const pageKey = text(value.pageKey);
       const parentKey = optionalKey(value.parentKey);
       const after = optionalKey(value.after);
       const componentKey = optionalKey(value.componentKey);
       const properties = parsePropertyBag(value.properties);
-      if (ref === null || nodeKind === null || parentKey === null || after === null || properties === null) return null;
-      if (componentKey === null) return null;
+      if (ref === null || nodeKind === null || pageKey === null || parentKey === null) return null;
+      if (after === null || properties === null || componentKey === null) return null;
       return {
         kind: 'create',
         ref,
         nodeKind,
+        pageKey,
         parentKey: parentKey.key,
         after: after.key,
         componentKey: componentKey.key,
@@ -324,10 +386,11 @@ function parsePageOperation(value: unknown): PageOperation | null {
     }
     case 'place': {
       const nodeKey = text(value.nodeKey);
+      const pageKey = text(value.pageKey);
       const parentKey = optionalKey(value.parentKey);
       const after = optionalKey(value.after);
-      if (nodeKey === null || parentKey === null || after === null) return null;
-      return { kind: 'place', nodeKey, parentKey: parentKey.key, after: after.key };
+      if (nodeKey === null || pageKey === null || parentKey === null || after === null) return null;
+      return { kind: 'place', nodeKey, pageKey, parentKey: parentKey.key, after: after.key };
     }
     case 'update': {
       const nodeKey = text(value.nodeKey);
@@ -336,6 +399,56 @@ function parsePageOperation(value: unknown): PageOperation | null {
       return { kind: 'update', nodeKey, properties };
     }
   }
+}
+
+function parseFilePageOperation(value: unknown): FilePageOperation | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.kind !== 'string' || !(value.kind in FILE_PAGE_OPERATION_KINDS)) return null;
+
+  switch (value.kind as FilePageOperation['kind']) {
+    case 'create-page': {
+      const ref = text(value.ref);
+      const name = label(value.name);
+      const after = optionalKey(value.after);
+      if (ref === null || name === null || after === null) return null;
+      return { kind: 'create-page', ref, name, after: after.key };
+    }
+    case 'delete-page': {
+      const pageKey = text(value.pageKey);
+      return pageKey === null ? null : { kind: 'delete-page', pageKey };
+    }
+    case 'rename-page': {
+      const pageKey = text(value.pageKey);
+      const name = label(value.name);
+      if (pageKey === null || name === null) return null;
+      return { kind: 'rename-page', pageKey, name };
+    }
+    case 'move-page': {
+      const pageKey = text(value.pageKey);
+      const after = optionalKey(value.after);
+      if (pageKey === null || after === null) return null;
+      return { kind: 'move-page', pageKey, after: after.key };
+    }
+  }
+}
+
+/**
+ * The page changes a host asks a client to make.
+ *
+ * Exported for the same reason {@link parsePageOperations} is: this is part of
+ * the one host frame a client acts on by writing into the user's document, and
+ * the loopback port could be answered by anything on the machine. Bounded by the
+ * page ceiling, because a frame that renamed ten thousand pages is not a frame.
+ */
+export function parseFilePageOperations(value: unknown): readonly FilePageOperation[] | null {
+  if (!Array.isArray(value) || value.length > MAX_OBSERVED_PAGES) return null;
+  const operations: FilePageOperation[] = [];
+  for (const entry of value) {
+    const operation = parseFilePageOperation(entry);
+    if (operation === null) return null;
+    operations.push(operation);
+  }
+  return operations;
 }
 
 /**
@@ -411,44 +524,52 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
       }
       return { ok: true, message: { ...envelope, kind, body: { client: { name, version, capabilityHost } } } };
     }
-    case 'page.pair': {
-      const pageKey = text(body.pageKey);
-      const pageName = label(body.pageName);
+    case 'file.pair': {
+      const fileKey = text(body.fileKey);
+      const fileName = label(body.fileName);
       const adopt = typeof body.adopt === 'string' && body.adopt in PAGE_ADOPTIONS ? (body.adopt as PageAdoption) : null;
+      const pages = parseObservedPages(body.pages);
       const nodes = parseObservedNodes(body.nodes);
       const dropped = parseDroppedElements(body.dropped);
       const unreadable = parseUnreadableValues(body.unreadable);
-      if (
-        pageKey === null ||
-        pageName === null ||
-        adopt === null ||
-        nodes === null ||
-        dropped === null ||
-        unreadable === null
-      ) {
-        return refuse('MalformedFrame', 'page.pair needs a page key, a page name, an adoption side and a node list', id);
+      if (fileKey === null || fileName === null || adopt === null || pages === null) {
+        return refuse('MalformedFrame', 'file.pair needs a file key, a file name, an adoption side and a page list', id);
       }
-      return { ok: true, message: { ...envelope, kind, body: { pageKey, pageName, adopt, nodes, dropped, unreadable } } };
+      if (nodes === null || dropped === null || unreadable === null) {
+        return refuse('MalformedFrame', 'file.pair needs a node list and a dropped list', id);
+      }
+      return {
+        ok: true,
+        message: { ...envelope, kind, body: { fileKey, fileName, adopt, pages, nodes, dropped, unreadable } },
+      };
     }
-    case 'page.state': {
-      const state = parseObservedPage(body);
+    case 'file.state': {
+      const state = parseObservedFile(body);
       if (state === null) {
-        return refuse('MalformedFrame', 'page.state needs a page key, an observation time and a node list', id);
+        return refuse('MalformedFrame', 'file.state needs a file key, an observation time, a page list and a node list', id);
       }
       return { ok: true, message: { ...envelope, kind, body: state } };
     }
-    case 'page.written': {
-      // A write report IS a page state, plus what the client managed to do with
+    case 'file.written': {
+      // A write report IS a file state, plus what the client managed to do with
       // what it was asked. Parsing the shared part once is what keeps the two
-      // bodies from drifting into two different ideas of a reported page.
-      const state = parseObservedPage(body);
+      // bodies from drifting into two different ideas of a reported file.
+      const state = parseObservedFile(body);
       const applied = finite(body.applied);
       const created = parseCreatedNodes(body.created);
+      const createdPages = parseCreatedPages(body.createdPages);
       const rejected = parseRejectedNodes(body.rejected);
-      if (state === null || applied === null || created === null || rejected === null) {
-        return refuse('MalformedFrame', 'page.written needs a page state, a count, a created list and a rejected list', id);
+      const rejectedPages = parseRejectedPages(body.rejectedPages);
+      if (state === null || applied === null || created === null || createdPages === null) {
+        return refuse('MalformedFrame', 'file.written needs a file state, a count and both created lists', id);
       }
-      return { ok: true, message: { ...envelope, kind, body: { ...state, applied, created, rejected } } };
+      if (rejected === null || rejectedPages === null) {
+        return refuse('MalformedFrame', 'file.written needs a rejected list and a rejected-pages list', id);
+      }
+      return {
+        ok: true,
+        message: { ...envelope, kind, body: { ...state, applied, created, createdPages, rejected, rejectedPages } },
+      };
     }
     default:
       return refuse('UnknownMessageKind', `"${kind}" is not in this API's vocabulary`, id);
@@ -488,16 +609,17 @@ export function parseHostFrame(raw: unknown): HostMessage | null {
   const body = decoded.body;
   if (!isRecord(body)) return null;
 
-  if (decoded.kind === 'page.write') {
-    const pageKey = text(body.pageKey);
+  if (decoded.kind === 'file.write') {
+    const fileKey = text(body.fileKey);
+    const pages = parseFilePageOperations(body.pages);
     const operations = parsePageOperations(body.operations);
-    if (pageKey === null || operations === null) return null;
+    if (fileKey === null || pages === null || operations === null) return null;
     return {
       channel: LOCAL_API_CHANNEL,
       protocolVersion: LOCAL_API_PROTOCOL_VERSION,
       id,
-      kind: 'page.write',
-      body: { pageKey, operations },
+      kind: 'file.write',
+      body: { fileKey, pages, operations },
     };
   }
 
