@@ -256,3 +256,16 @@ product package, including a soak test that drives edits from both sides and
 ends by asserting **quiet** — zero operations and zero frames after the last
 input, rather than a state that happens to agree. Convergence is not quiet: an
 oscillation converges over and over.
+
+End-to-end coverage against the real **Figma adapter** lives in
+`__tests__/figma-client/`, and it is a different question from either of those.
+Every other suite here stops at a fake client: it can prove Crystal ASKED for
+something, never that anything arrived. `_pairedFigma.ts` wires the real client
+through its real `figma.ui` message protocol, the real SDK adapter through
+`createUniversal`, the real session, encoder and bounded parser in both
+directions, and the same fake host the adapter's own tests use
+(`@glaze/universal-plugin/testing/figma`) — then watches a figma document. Reach
+for it whenever a change could alter what the far side actually receives; do not
+build a second harness beside it, and do not build a second fake figma. The
+outbound direction was completely dead for the whole of CRY-157 and 342 green
+tests said nothing, because by construction none of them could.
