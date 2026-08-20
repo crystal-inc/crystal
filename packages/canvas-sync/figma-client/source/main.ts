@@ -493,8 +493,10 @@ export async function run(universal: Universal): Promise<void> {
       frame: returning
         ? encodeFrame(clientMessage('session.reconnect', nextFrameId(), {
             fileKey: file.fileKey,
-            // Not decoration on this frame: it is the identity Crystal's gate
-            // turns on, and a return without it is refused.
+            // Corroboration rather than the identity the gate turns on: a
+            // link that CONTRADICTS the pairing's refuses the return, and an
+            // absent one refuses nothing. A build that cannot name its file
+            // still gets home, because a person in Crystal decides.
             ...(file.fileUrl === undefined ? {} : { fileUrl: file.fileUrl }),
             ...seen,
           }))
@@ -2021,17 +2023,24 @@ export async function run(universal: Universal): Promise<void> {
         return;
       }
       if (message.body.code === 'NotReconnectable') {
-        // Crystal will not even put the question — the pairing went between its
-        // yes and this frame, or somebody else is on it now. This side
-        // deliberately does NOT fall back to `file.pair` on its own: that frame
-        // carries an adoption, the panel had stopped asking for one because a
-        // return does not need it, and pairing on a stale default is how a
-        // designer loses a file to a race. So the question comes back instead.
+        // Crystal will not put the question, or will not act on one it put — the
+        // pairing went, somebody else is on it, or the document changed under
+        // it. This side deliberately does NOT fall back to `file.pair` on its
+        // own: that frame carries an adoption, the panel had stopped asking for
+        // one because a return does not need it, and pairing on a stale default
+        // is how a designer loses a file to a race. So the question comes back
+        // instead.
+        //
+        // Crystal's OWN sentence is shown rather than one invented here. There
+        // are four reasons this code arrives and they are not the same fact —
+        // "no pairing to return to" is false of the one where somebody else is
+        // on it — and a client that hardcoded one of them would be telling a
+        // designer something Crystal knows to be untrue.
         waitingOnCrystal = null;
         toUi({ type: 'main.choose' });
         toUi({
           type: 'main.status',
-          text: 'Crystal has no pairing to return this file to any more. Choose how the two should meet and connect again.',
+          text: `${message.body.message} Choose how the two should meet and connect again.`,
         });
         return;
       }
