@@ -26,7 +26,7 @@ which is what makes every decision in canvas sync a table test.
 | `src/properties/` | What sync carries, what unit each property is measured in, and how close two readings must be to be the same reading. |
 | `src/protocol/`   | The wire contract: versioned envelope, closed vocabulary, and the bounded parser inbound frames come through. |
 | `src/observe/`    | The client half of echo suppression: a mirror of the file, patched from change events, compared per property type — and when to speak while a hand is still moving. |
-| `src/reconcile/`  | The pure reconciler — three states in, operations for each side plus a new baseline out.       |
+| `src/reconcile/`  | The pure reconciler — three states in, operations for each side plus a new baseline out — and the PLAN of what each way of meeting would do, measured by running it. |
 | `src/record/`     | What a pairing REMEMBERS: the durable record kept in the Crystal document, the bounded parser it is read back through, and the way back to the other side's file. |
 | `src/session/`    | Pairings, the identity mapping, and the walk from a validated frame to one labeled document action. |
 | `figma-client/`   | One client of the API: a Figma plugin built through `@glaze/universal-plugin`'s build tooling. |
@@ -85,31 +85,82 @@ exposes an override only as the sublayer node itself while Crystal carries an
 explicit layer-path model, and neither reads as the other. That loss is named
 once for the pairing rather than discovered.
 
-## The first pairing adopts rather than guesses
+## The first pairing never guesses, and by default it deletes nothing
 
 The first time two files meet there is no shared history, and every automatic
 way of guessing which node is which — matching names, positions, or tree paths —
 mis-pairs on a real page, where names repeat and two documents are not the same
 shape. Mis-pairing is worse than not pairing: it silently moves the wrong thing.
 
-So one side is named authoritative and the other is rebuilt from it. Every
-correspondence is then one the pairing CREATED, node by node, as it built the
-counterpart. Afterwards there is a shared history and ordinary reconciliation
+So the two files meet in one of three ways, and every one of them ends with the
+same property: **every correspondence is one the pairing CREATED, never one it
+inferred.** Afterwards there is a shared history and ordinary reconciliation
 takes over, keyed by a **sync key** belonging to neither side — which is what
 lets a node that exists on only one side be talked about at all, and therefore
 what makes creation round-trip.
 
+- **`merge`** — the DEFAULT. Neither side is authoritative: everything each side
+  holds is CREATED on the other, at its own coordinates, and nothing is deleted
+  anywhere.
+- **`client`** / **`document`** — one side is named authoritative and the other
+  is rebuilt from it. Everything the losing side held is REMOVED.
+
 **A PAGE's identity comes from exactly the same place, and that is the strictest
 application of the rule.** `Page 1` exists in every file ever made, so matching
 pages on their names looks like identity and is not — and where a mis-paired node
-moves one element, a mis-paired page moves everything on it. Under adoption the
-losing side's pages are removed and the winning side's are rebuilt, so every page
-key is one this pairing minted while it built the page. A page created later
-crosses like any other content, and the far side reports back what it called the
-page it made; that report is the moment the correspondence exists. Page keys and
-node keys come from one counter, so no page key is ever also a node key.
+moves one element, a mis-paired page moves everything on it. Under a rebuild the
+losing side's pages are removed and the winning side's are rebuilt; under a merge
+each side's pages are created on the other. Either way every page key is one this
+pairing minted while it built the page, and no `Page 1` was ever laid over
+another. A page created later crosses like any other content, and the far side
+reports back what it called the page it made; that report is the moment the
+correspondence exists. Page keys and node keys come from one counter, so no page
+key is ever also a node key.
 
 Nothing is written into the user's file to support any of it.
+
+### A merge is a UNION, and does not pretend to be more
+
+There is no identity between two files that have never met, so a merge duplicates
+whatever both of them hold. That is stated rather than hidden: deciding that two
+elements are "the same" from their names, their coordinates or their tree paths is
+precisely the guess this feature refuses. Two rectangles at the same spot in two
+documents are not known to be the same rectangle.
+
+What makes the duplication liveable is that **a page is carried content**. A page
+one side holds does not exist on the other, so it is CREATED there and everything
+on it is created on that new page — arriving content lands on its own pages, at
+its own coordinates, with nothing already under it. The separation a person needs
+comes out of the page rules rather than out of an offset somebody invented, so
+nothing is moved and nothing is renamed, and a merge is undone by deleting a page.
+
+The person then merges by hand, on the canvas, where they can see both. After
+that, ordinary reconciliation takes over with **no special case at all**: `merge`
+is simply the mode in which neither side is authoritative, which is the state
+every pass after the first is already in.
+
+### Nothing is rebuilt without being asked, on the side that loses the work
+
+`planAdoption` works out what each mode would DO before anything is written, by
+running the reconciler in that mode and counting the operations it produced — so
+a plan cannot describe something other than what will happen. Both surfaces then
+say the same numbers, in the same words: which side is authoritative, which is
+rebuilt, what each holds, what arrives, what goes, and how much arriving content
+lands on top of content already there.
+
+A mode whose plan would take content away from the open Crystal document is
+answered `file.proposed` and HELD. No pairing, no record, no write, until
+somebody in Crystal answers `decideAdoption` — so declining is a deletion from a
+Map rather than an undo of something half-made, and the pairing the proposal
+would have replaced is left exactly as it was.
+
+**The gate turns on the CONSEQUENCE rather than on the mode**, and it turns on
+ELEMENTS rather than pages. "Rebuild this document from the other file" removes
+everything when the document holds a design and removes nothing when it is
+empty — the common case, the one the feature was built for, and one nobody
+should have to confirm. And every new Crystal document holds one empty `Page 1`,
+which a rebuild always replaces; gating on pages would put a prompt on the most
+ordinary pairing there is, and a prompt that always appears is one nobody reads.
 
 ## A page that cannot be made is cut, and named
 
@@ -207,10 +258,11 @@ Every condition is checked in `canReconnect`, and a refusal is the default:
 
 1. **A stored record of a previous, human-approved pairing exists.** Every
    pairing the session holds got there one of two ways: a person answered the
-   adoption question in `file.pair`, or that answer was read back out of the
-   document. There is no third way to make one, so matching a caller against a
-   pairing is matching it against a human decision. A first-time pair has no such
-   record and uses the code.
+   question of how the two files should meet — in `file.pair`, or in Crystal's
+   own panel when the answer would have removed content here — or that answer was
+   read back out of the document. There is no third way to make one, so matching
+   a caller against a pairing is matching it against a human decision. A
+   first-time pair has no such record and uses the code.
 2. **Exactly one pairing is active.** With two, "which one did you mean" would be
    answered by something the caller supplied.
 3. **The caller is the file that pairing is bound to** — see below, because this
@@ -254,8 +306,8 @@ from that structurally rather than from a check: it has **no `adopt` field**, so
 no reconnect can rebuild one side's file from the other; and the host answers it
 only by rebinding a pairing that already exists, so it can never create one.
 
-The client half matters as much, because the panel stops asking which side wins
-the moment it has a token to return with — and whether the return is ON is
+The client half matters as much, because the panel stops asking how the two
+files should meet the moment it has a token to return with — and whether the return is ON is
 Crystal's answer rather than the panel's guess. So the frame that reports Connect
 says whether the question was actually on SCREEN, and the client may send the
 frame that acts on an adoption only when it was. Told no with the question
