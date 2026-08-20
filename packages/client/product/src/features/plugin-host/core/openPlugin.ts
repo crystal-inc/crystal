@@ -7,7 +7,7 @@ import type {
   PluginVm,
   PluginVmExit,
   PluginVmSession,
-} from '@glaze/plugin-runtime';
+} from '@crystal/plugin-runtime';
 import { createPluginRpcBridge } from './bridge';
 
 export interface InstalledPluginArtifactReader {

@@ -17,9 +17,9 @@
 
 ## Scope guard
 
-- `.private/glaze-ai` and the complete uncommitted Task10 exact-PNG set are unrelated and must remain
+- `.private/crystal-ai` and the complete uncommitted Task10 exact-PNG set are unrelated and must remain
   untouched and unstaged.
-- P4c implementation lives in `.private/glaze-server`; only the private-repository pointer, these
+- P4c implementation lives in `.private/crystal-server`; only the private-repository pointer, these
   P4c evidence documents, and the exact P4b architecture allow-list may change in the parent
   worktree.
 

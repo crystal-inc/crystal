@@ -159,7 +159,7 @@ export function compileE2EOrchestrationPlan(
             "run",
             RUNNER_CONFIG[profile.id],
             ...filterArgs,
-            "--glaze-profile-scope",
+            "--crystal-profile-scope",
             scope,
           ],
           cwd: e2eRoot,

@@ -16,7 +16,7 @@ export type PrimaryAxisAlign =
  *  HORIZONTAL row (the same gating the mainstream design-tool auto-layout model
  *  applies to a baseline counter-align). A non-text child (or one whose text
  *  layout isn't measured yet) falls back to bottom-align. Plain CSS flex
- *  `align-items` has no `baseline` in the Penpot host, so glaze diverges upward
+ *  `align-items` has no `baseline` in the Penpot host, so crystal diverges upward
  *  here (a Penpot export degrades that value to `end`/`center`). */
 export type CrossAxisAlign = 'min' | 'center' | 'max' | 'baseline';
 
@@ -87,7 +87,7 @@ export interface LayoutChildConfig {
    * (undefined ⇒ 1), so a set of fill children with no explicit weight share the
    * space equally — the original behavior. The mainstream tool's public model
    * is binary (`layoutGrow` 0/1) and Penpot's plugin API exposes only a fill/auto enum, so
-   * a numeric weight is a glaze/CSS superset both hosts map onto (their fill ⇒ 1).
+   * a numeric weight is a crystal/CSS superset both hosts map onto (their fill ⇒ 1).
    */
   primaryGrow?: number;
   /**

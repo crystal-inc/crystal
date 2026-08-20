@@ -28,8 +28,8 @@ interface PointerObservation {
 }
 
 type NativePointerObservationWindow = Window & {
-  __glazeNativePointerEvents?: ObservedPointerEvent[];
-  __glazeNativePointerPointerId?: number;
+  __crystalNativePointerEvents?: ObservedPointerEvent[];
+  __crystalNativePointerPointerId?: number;
 };
 
 let initialBootId: string | undefined;
@@ -75,17 +75,17 @@ async function installCanvasObservation(): Promise<void> {
     }
 
     const observationWindow = window as NativePointerObservationWindow;
-    observationWindow.__glazeNativePointerEvents = [];
-    observationWindow.__glazeNativePointerPointerId = undefined;
+    observationWindow.__crystalNativePointerEvents = [];
+    observationWindow.__crystalNativePointerPointerId = undefined;
 
     const observe = (event: PointerEvent): void => {
       let captureRequested = false;
       if (event.type === "pointerdown") {
         captureRequested = true;
         canvas.setPointerCapture(event.pointerId);
-        observationWindow.__glazeNativePointerPointerId = event.pointerId;
+        observationWindow.__crystalNativePointerPointerId = event.pointerId;
       }
-      const events = observationWindow.__glazeNativePointerEvents;
+      const events = observationWindow.__crystalNativePointerEvents;
       if (events === undefined) {
         throw new Error("Native pointer observation state disappeared");
       }
@@ -109,8 +109,8 @@ async function installCanvasObservation(): Promise<void> {
 async function readCanvasObservation(): Promise<PointerObservation> {
   return browser.execute(() => {
     const observationWindow = window as NativePointerObservationWindow;
-    const events = observationWindow.__glazeNativePointerEvents ?? [];
-    const pointerId = observationWindow.__glazeNativePointerPointerId;
+    const events = observationWindow.__crystalNativePointerEvents ?? [];
+    const pointerId = observationWindow.__crystalNativePointerPointerId;
     const candidates = Array.from(
       document.querySelectorAll<HTMLCanvasElement>("canvas"),
     );

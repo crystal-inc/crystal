@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createFigmaBackend } from '../../src/backends/figma';
 import { createPenpotBackend } from '../../src/backends/penpot';
-import { createGlazeBackend } from '../../src/backends/glaze';
+import { createCrystalBackend } from '../../src/backends/crystal';
 import { createUniversal } from '../../src/frontends/universal/universal';
 import { Unavailable } from '../../src/errors';
 import { nodeId, type Operation } from '../../src/ir/operation';
@@ -10,11 +10,11 @@ import { neutralBlendModeToFigma } from '../../src/convert/figma';
 import type { HostBackend } from '../../src/backends/HostBackend';
 import { createFakeFigma } from './figma/_fakeFigma';
 import { createFakePenpot } from './penpot/_fakePenpot';
-import { createFakeGlaze } from './glaze/_fakeGlaze';
+import { createFakeCrystal } from './crystal/_fakeCrystal';
 
 /**
  * Fix A3 — a blend mode OUTSIDE the neutral 16 (Figma has `PLUS_LIGHTER` etc.) has
- * no faithful neutral target. Figma already threw on it; penpot + glaze wrote it
+ * no faithful neutral target. Figma already threw on it; penpot + crystal wrote it
  * SILENTLY, and the atomic pre-flight was VALUE-FREE so a bad value only surfaced
  * mid-apply (after earlier writes in the same commit had already landed). This
  * suite pins the day-0-clean behaviour: an out-of-16 value throws a typed
@@ -32,7 +32,7 @@ interface HostFixture {
   backend: HostBackend;
   /** How many nodes the host has materialized (0 == nothing written). */
   nodeCount(): number;
-  /** The blend mode that lands on the host for a neutral mode (Figma UPPERCASEs; penpot/glaze identity). */
+  /** The blend mode that lands on the host for a neutral mode (Figma UPPERCASEs; penpot/crystal identity). */
   landedFor(mode: BlendMode): string;
   /** The blend mode currently on the last materialized node. */
   lastBlendMode(): string | undefined;
@@ -64,11 +64,11 @@ const HOSTS: readonly { host: string; build: () => HostFixture }[] = [
     },
   },
   {
-    host: 'glaze',
+    host: 'crystal',
     build: () => {
-      const g = createFakeGlaze();
+      const g = createFakeCrystal();
       return {
-        backend: createGlazeBackend(g.surface),
+        backend: createCrystalBackend(g.surface),
         nodeCount: () => g.nodes.length,
         landedFor: (mode) => mode,
         lastBlendMode: () =>
@@ -127,8 +127,8 @@ describe('Fix A3 — the bad value is caught in PRE-FLIGHT: a valid write in the
     expect(seed.x).toBe(1);
   });
 
-  it('[glaze] a buffered scalar edit never reaches the surface (pre-flight rejects; flush never runs)', async () => {
-    const g = createFakeGlaze();
+  it('[crystal] a buffered scalar edit never reaches the surface (pre-flight rejects; flush never runs)', async () => {
+    const g = createFakeCrystal();
     g.seed({
       id: 'a',
       type: 'rect',
@@ -142,7 +142,7 @@ describe('Fix A3 — the bad value is caught in PRE-FLIGHT: a valid write in the
       visible: true,
       locked: false,
     });
-    const backend = createGlazeBackend(g.surface);
+    const backend = createCrystalBackend(g.surface);
     const id = nodeId('a');
     const ops: Operation[] = [
       { kind: 'set-scalar', ref: id, prop: 'x', value: 42 },
@@ -157,8 +157,8 @@ describe('Fix A3 — the bad value is caught in PRE-FLIGHT: a valid write in the
   });
 });
 
-describe("linear-burn — a real glaze/render-core mode OUTSIDE the neutral 16 → LOUD degrade (never silent)", () => {
-  // `linear-burn` (like its sibling `linear-dodge`) is a first-class glaze blend
+describe("linear-burn — a real crystal/render-core mode OUTSIDE the neutral 16 → LOUD degrade (never silent)", () => {
+  // `linear-burn` (like its sibling `linear-dodge`) is a first-class crystal blend
   // that render-core paints via a custom SkSL blender, but it has no faithful
   // target in the SDK's neutral 16-CSS vocabulary. It must degrade to a typed
   // `Unavailable` on every host — never a silent write. The neutral set is NOT

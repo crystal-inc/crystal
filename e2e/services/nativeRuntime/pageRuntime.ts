@@ -35,7 +35,7 @@ export type NativePageRuntimeResult =
 
 const PAGE_RUNTIME_BODY = `
 const __storage = window.sessionStorage;
-const __documentSymbol = Symbol.for("glaze.e2e.document-identity");
+const __documentSymbol = Symbol.for("crystal.e2e.document-identity");
 if (!window[__documentSymbol]) {
   const __random =
     window.crypto && typeof window.crypto.randomUUID === "function"
@@ -208,7 +208,7 @@ if (__operation === "remove-session-storage-item") {
   return { kind: "session-storage-mutated" };
 }
 
-const __faultSymbol = Symbol.for("glaze.e2e.session-storage-faults");
+const __faultSymbol = Symbol.for("crystal.e2e.session-storage-faults");
 if (__operation === "enable-session-storage-faults") {
   if (
     !__payload ||

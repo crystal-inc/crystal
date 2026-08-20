@@ -88,7 +88,7 @@ function isPassiveYjsTransaction(transaction: Transaction): boolean {
 }
 
 const TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META =
-  'glazeTextEditorBootstrapTransaction';
+  'crystalTextEditorBootstrapTransaction';
 
 /**
  * Pointer down/move transactions are intermediate states of one selection
@@ -248,10 +248,10 @@ function plainTextPasteSlice(state: EditorState, text: string): Slice {
 //   1. Suppress the browser's native `::selection` paint and `caretColor` —
 //      `selectionDecorationPlugin` renders both selection band and caret as
 //      DOM overlays; the natives would double-paint with browser defaults.
-//   2. `.glaze-text-selection` — per-line rects emitted by the plugin.
+//   2. `.crystal-text-selection` — per-line rects emitted by the plugin.
 //      `color-mix` gives `--selection` 30% alpha so the canvas-rendered
 //      glyphs underneath stay visible through the translucent band.
-//   3. `.glaze-caret` + `@keyframes glaze-caret-blink` — 1px-wide vertical
+//   3. `.crystal-caret` + `@keyframes crystal-caret-blink` — 1px-wide vertical
 //      strip positioned from the engine's text layout (see
 //      `selectionDecoration.ts`). The 1.06s step-end animation matches the
 //      platform-standard caret blink rate. Restart-on-move is automatic —
@@ -266,30 +266,30 @@ function injectPMStyles(): void {
   const style = document.createElement('style');
   style.textContent =
     `.ProseMirror::selection,.ProseMirror *::selection{background:transparent;}` +
-    `.glaze-text-selection{` +
+    `.crystal-text-selection{` +
     `background-color:var(--selection);` +
     `opacity:0.35;` +
     `}` +
-    `.glaze-caret{` +
+    `.crystal-caret{` +
     `width:1px;` +
     `background-color:var(--foreground,#000);` +
-    `animation:glaze-caret-blink 1.06s step-end infinite;` +
+    `animation:crystal-caret-blink 1.06s step-end infinite;` +
     `}` +
-    `@keyframes glaze-caret-blink{` +
+    `@keyframes crystal-caret-blink{` +
     `0%,50%{opacity:1;}` +
     `50.01%,100%{opacity:0;}` +
     `}` +
     // Respect user's reduced-motion preference — disable caret blink.
     // WCAG 2.3.3 (Animation from Interactions).
     `@media (prefers-reduced-motion: reduce){` +
-    `.glaze-caret{animation:none;opacity:1;}` +
+    `.crystal-caret{animation:none;opacity:1;}` +
     `}` +
     // Windows High Contrast / forced-colors: use system colors so caret
     // and selection remain visible. Without this, the inline
     // background-color from the plugin gets coerced to Canvas (invisible).
     `@media (forced-colors: active){` +
-    `.glaze-caret{forced-color-adjust:none;background-color:CanvasText!important;}` +
-    `.glaze-text-selection{forced-color-adjust:none;background-color:Highlight!important;opacity:1!important;}` +
+    `.crystal-caret{forced-color-adjust:none;background-color:CanvasText!important;}` +
+    `.crystal-text-selection{forced-color-adjust:none;background-color:Highlight!important;opacity:1!important;}` +
     `}`;
   document.head.appendChild(style);
   pmStylesInjected = true;

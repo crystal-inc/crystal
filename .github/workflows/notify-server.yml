@@ -1,13 +1,13 @@
 name: Notify server repo of new commit
 
-# Fires on every push to glaze's main. Sends a repository_dispatch event to
-# the glaze-server repo so its `bump-glaze-pointer.yml` workflow can update the
-# .private/glaze back-submodule pointer.
+# Fires on every push to crystal's main. Sends a repository_dispatch event to
+# the crystal-server repo so its `bump-crystal-pointer.yml` workflow can update the
+# .private/crystal back-submodule pointer.
 #
 # Loop guard: a push that ONLY moves submodule pointers (an auto-bump landing)
 # carries no information the sibling repos don't already have, and dispatching
 # it would cause an infinite ping-pong. We detect this by net-diffing
-# before..after and skipping when every changed path is one of glaze's
+# before..after and skipping when every changed path is one of crystal's
 # submodule pointers. The pointer set is DERIVED from .gitmodules, so it can
 # never go stale: a push moving ANY pointer (or several) is equally
 # information-free and equally skipped, and adding a submodule needs no edit
@@ -97,36 +97,36 @@ jobs:
       # Fail LOUDLY when the dispatch target is not configured.
       # peter-evans/repository-dispatch declares its `repository` input with
       # `default: ${{ github.repository }}` (and no `required: true`), so an unset
-      # or empty vars.GLAZE_SERVER_REPO_NAME makes the dispatch below target THIS
-      # repo instead: the job goes green, glaze-server never hears about the push,
+      # or empty vars.CRYSTAL_SERVER_REPO_NAME makes the dispatch below target THIS
+      # repo instead: the job goes green, crystal-server never hears about the push,
       # and the cross-repo sync loop is silently dead with no red signal anywhere.
       # Deliberately carries NO `if:` — a misconfiguration must never be able to
       # skip the assertion that catches it.
       - name: Assert dispatch target is configured
         env:
-          TARGET_REPO: ${{ vars.GLAZE_SERVER_REPO_NAME }}
+          TARGET_REPO: ${{ vars.CRYSTAL_SERVER_REPO_NAME }}
         run: |
           if [ -z "${TARGET_REPO:-}" ]; then
-            echo "::error title=GLAZE_SERVER_REPO_NAME is not set::Cross-repo dispatch target is unconfigured; refusing to dispatch."
-            echo "The Actions variable GLAZE_SERVER_REPO_NAME is unset or empty."
+            echo "::error title=CRYSTAL_SERVER_REPO_NAME is not set::Cross-repo dispatch target is unconfigured; refusing to dispatch."
+            echo "The Actions variable CRYSTAL_SERVER_REPO_NAME is unset or empty."
             echo
             echo "Why this is fatal rather than a warning:"
             echo "  peter-evans/repository-dispatch defaults its 'repository' input to the"
             echo "  CURRENT repository (github.repository). With the variable empty, this"
-            echo "  workflow would dispatch 'glaze-updated' to ITSELF — green, notifying nobody,"
-            echo "  leaving the glaze <-> glaze-server submodule sync loop silently broken."
+            echo "  workflow would dispatch 'crystal-updated' to ITSELF — green, notifying nobody,"
+            echo "  leaving the crystal <-> crystal-server submodule sync loop silently broken."
             echo
             echo "How to fix — set an Actions *variable* (not a secret) named:"
-            echo "  GLAZE_SERVER_REPO_NAME"
+            echo "  CRYSTAL_SERVER_REPO_NAME"
             echo "to the full 'owner/repo' of the repo to notify:"
-            echo "  glaze-design/glaze-server"
+            echo "  crystal-inc/crystal-server"
             echo
             echo "Where to set it:"
             echo "  Repo scope: Settings > Secrets and variables > Actions > Variables tab"
-            echo "  Org scope:  https://github.com/organizations/glaze-design/settings/variables/actions"
+            echo "  Org scope:  https://github.com/organizations/crystal-inc/settings/variables/actions"
             echo
             echo "Convention: the sibling pointers use the same full owner/repo form,"
-            echo "e.g. GLAZE_AI_REPO_NAME = glaze-design/glaze-ai."
+            echo "e.g. CRYSTAL_AI_REPO_NAME = crystal-inc/crystal-ai."
             exit 1
           fi
           echo "Dispatch target: ${TARGET_REPO}"
@@ -136,18 +136,19 @@ jobs:
         id: app-token
         uses: actions/create-github-app-token@v1
         with:
+          # Still GLAZE_*: GitHub cannot rename a secret, and its value is write-only.
           app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
           private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
-          owner: glaze-design
-          repositories: glaze-server
+          owner: crystal-inc
+          repositories: crystal-server
 
-      - name: Dispatch glaze-updated event to server repo
+      - name: Dispatch crystal-updated event to server repo
         if: steps.gate.outputs.skip != 'true'
         uses: peter-evans/repository-dispatch@v3
         with:
           token: ${{ steps.app-token.outputs.token }}
-          repository: ${{ vars.GLAZE_SERVER_REPO_NAME }}
-          event-type: glaze-updated
+          repository: ${{ vars.CRYSTAL_SERVER_REPO_NAME }}
+          event-type: crystal-updated
           client-payload: |
             {
               "sha": "${{ github.sha }}"

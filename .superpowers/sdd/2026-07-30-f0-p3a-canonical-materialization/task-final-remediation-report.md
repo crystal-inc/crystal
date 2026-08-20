@@ -5,7 +5,7 @@
 - Status: DONE
 - Outer workspace implementation: `7c6d541965906abd967f5dbcf4ca938b64ea3621`
   (`fix(workspace): close candidate patch authority gaps`)
-- `.private/glaze-server` implementation: `06082516a3d844bb96443e01b5414601545700de`
+- `.private/crystal-server` implementation: `06082516a3d844bb96443e01b5414601545700de`
   (`fix(frontier-run): bind artifacts to active branch context`)
 - Outer implementation base: `6898ad314d628dc51e77af56c3691cff353e457c`
 - Server implementation base: `df821cebf8bf29540edffc2533c260093a859fc9`
@@ -205,5 +205,5 @@ identical unrestricted rerun passed all 580 tests, including both Chromium cases
 - The closed component-patch codec intentionally remains closed to fills/strokes/effects
   replacement; this remediation relies on the existing item operations and children update path as
   required by the brief.
-- The expected outer status after the report commit is only an unstaged `.private/glaze-server`
+- The expected outer status after the report commit is only an unstaged `.private/crystal-server`
   gitlink change. The submodule itself is clean.

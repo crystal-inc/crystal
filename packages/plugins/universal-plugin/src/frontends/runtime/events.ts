@@ -11,7 +11,7 @@ import type {
  * streams back into a classic `on(kind, cb)` / `off(kind, cb)` fan-out — exactly
  * the shape `figma.on(...)` / `penpot.on(...)` expect.
  *
- * Three neutral kinds are the intersection glaze can serve today:
+ * Three neutral kinds are the intersection crystal can serve today:
  *   - `selectionchange` ← `selectionChanged`
  *   - `pagechange`      ← `pageChanged`  (figma `currentpagechange` / penpot `pagechange`)
  *   - `documentchange`  ← the three node streams (`nodeAdded` / `nodeChanged` /

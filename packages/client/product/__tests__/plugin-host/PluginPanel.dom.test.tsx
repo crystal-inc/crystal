@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
-import { installPlugin, type PluginVm, type PluginVmSession } from '@glaze/plugin-runtime';
+import { installPlugin, type PluginVm, type PluginVmSession } from '@crystal/plugin-runtime';
 import { usePluginHostStore } from '@/features/plugin-host/core/pluginHostStore';
 import {
   IndexedDbPluginArtifactStore,
@@ -42,7 +42,7 @@ async function installFixture(): Promise<void> {
   const result = await installPlugin({
     source: {
       kind: 'local-file',
-      fileName: 'test.glaze-plugin',
+      fileName: 'test.crystal-plugin',
       bytes: await packageBytes(),
     },
     store: new IndexedDbPluginArtifactStore(),

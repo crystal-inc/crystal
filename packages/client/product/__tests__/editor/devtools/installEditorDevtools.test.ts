@@ -20,10 +20,10 @@ describe('installEditorDevtools', () => {
     installEditorDevtools();
 
     expect(EDITOR_DEVTOOLS_INSTALL_SENTINEL).toBe(
-      'GLAZE_EDITOR_DEVTOOLS_TRACE_INSTALL',
+      'CRYSTAL_EDITOR_DEVTOOLS_TRACE_INSTALL',
     );
     expect(getDevTraceStore()?.installationId).toBe(
-      'GLAZE_EDITOR_DEVTOOLS_TRACE_INSTALL',
+      'CRYSTAL_EDITOR_DEVTOOLS_TRACE_INSTALL',
     );
   });
 

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const pluginNetworkClaimsSchema = z.object({
   version: z.literal(1),
-  audience: z.literal('glaze-plugin-network'),
+  audience: z.literal('crystal-plugin-network'),
   userId: z.string().min(1).max(128),
   sessionId: z.string().min(1).max(128),
   pluginId: z.string().min(3).max(128),

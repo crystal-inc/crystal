@@ -10,7 +10,7 @@ import {
   type PluginArtifactStore,
   type PluginInstallation,
   type PluginVm,
-} from '@glaze/plugin-runtime';
+} from '@crystal/plugin-runtime';
 import { createPluginRpcBridge } from '@/features/plugin-host/core/bridge';
 import { openPlugin } from '@/features/plugin-host/core/openPlugin';
 
@@ -29,7 +29,7 @@ const artifact = (permissions: readonly string[] = ['document.read']): Installed
     permissions: permissions as never,
   },
   packageBytes: Uint8Array.of(1),
-  provenance: { kind: 'local-file', fileName: 'test.glaze-plugin' },
+  provenance: { kind: 'local-file', fileName: 'test.crystal-plugin' },
   trust: { status: 'Unverified' },
 });
 

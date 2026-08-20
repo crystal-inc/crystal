@@ -57,7 +57,7 @@ function installStorageBrowser(): { readonly log: string[] } {
         }
         throw new Error(`Unexpected web operation ${operation}`);
       },
-      async glazeGetSessionStorageItem(key: string) {
+      async crystalGetSessionStorageItem(key: string) {
         log.push(`native:get:${key}`);
         return {
           status: "success",
@@ -67,7 +67,7 @@ function installStorageBrowser(): { readonly log: string[] } {
           value: values.get(key) ?? null,
         };
       },
-      async glazeSetSessionStorageItem(key: string, value: string) {
+      async crystalSetSessionStorageItem(key: string, value: string) {
         log.push(`native:set:${key}:${value}`);
         values.set(key, value);
         return {
@@ -76,7 +76,7 @@ function installStorageBrowser(): { readonly log: string[] } {
           command: "set_session_storage_item",
         };
       },
-      async glazeRemoveSessionStorageItem(key: string) {
+      async crystalRemoveSessionStorageItem(key: string) {
         log.push(`native:remove:${key}`);
         values.delete(key);
         return {
@@ -85,7 +85,7 @@ function installStorageBrowser(): { readonly log: string[] } {
           command: "remove_session_storage_item",
         };
       },
-      async glazeEnableSessionStorageFaults(
+      async crystalEnableSessionStorageFaults(
         faults: Readonly<{ read: boolean; write: boolean }>,
       ) {
         log.push(`native:fault:${faults.read}:${faults.write}`);
@@ -96,7 +96,7 @@ function installStorageBrowser(): { readonly log: string[] } {
           ...faults,
         };
       },
-      async glazeRestoreSessionStorageFaults() {
+      async crystalRestoreSessionStorageFaults() {
         log.push("native:restore");
         return {
           status: "success",

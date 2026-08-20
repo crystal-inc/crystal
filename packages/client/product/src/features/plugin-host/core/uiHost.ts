@@ -1,5 +1,5 @@
 /**
- * `createUiHost` — the product implementation of the neutral `@glaze/universal-plugin`
+ * `createUiHost` — the product implementation of the neutral `@crystal/universal-plugin`
  * `PluginUI` contract (R4). It is the `ui` capability injected into the R3
  * `SessionBackend`: `pluginBackend.ts` injects this implementation for the
  * active plugin session, while headless/no-document hosts retain the SDK's
@@ -15,7 +15,7 @@
  * verbatim in both directions and never inspects or rewraps it.
  */
 
-import type { PluginUI, PluginUIShowOptions } from '@glaze/universal-plugin/session';
+import type { PluginUI, PluginUIShowOptions } from '@crystal/universal-plugin/session';
 import type { PluginBridge } from './bridge';
 import { usePluginHostStore } from './pluginHostStore';
 

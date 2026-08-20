@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { SessionBackend } from '@glaze/universal-plugin/session';
-import type { InstalledPluginArtifact, JsonValue } from '@glaze/plugin-runtime';
+import type { SessionBackend } from '@crystal/universal-plugin/session';
+import type { InstalledPluginArtifact, JsonValue } from '@crystal/plugin-runtime';
 import { createPluginRpcDispatcher } from '@/features/plugin-host/core/rpcDispatcher';
 
 const artifact = { pluginId: 'plugin.rpc-test' } as InstalledPluginArtifact;

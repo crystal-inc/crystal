@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildUniversalPlugin, projectHostManifest } from '@glaze/universal-plugin/tooling';
+import { buildUniversalPlugin, projectHostManifest } from '@crystal/universal-plugin/tooling';
 
 describe('tooling public surface', () => {
   it('exports the single build and manifest-projection pipeline', () => {

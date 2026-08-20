@@ -14,7 +14,7 @@ test('web E2E server defaults to the documented local port', () => {
 });
 
 test('web E2E server accepts one run-scoped port override', () => {
-  assert.deepEqual(resolveWebE2EServer({ GLAZE_E2E_WEB_PORT: '4217' }), {
+  assert.deepEqual(resolveWebE2EServer({ CRYSTAL_E2E_WEB_PORT: '4217' }), {
     port: 4217,
     baseUrl: 'http://127.0.0.1:4217',
   });
@@ -23,8 +23,8 @@ test('web E2E server accepts one run-scoped port override', () => {
 test('web E2E server rejects invalid port overrides before WDIO starts', () => {
   for (const value of ['', '0', '65536', '41.73', 'port']) {
     assert.throws(
-      () => resolveWebE2EServer({ GLAZE_E2E_WEB_PORT: value }),
-      /GLAZE_E2E_WEB_PORT must be an integer between 1 and 65535/,
+      () => resolveWebE2EServer({ CRYSTAL_E2E_WEB_PORT: value }),
+      /CRYSTAL_E2E_WEB_PORT must be an integer between 1 and 65535/,
     );
   }
 });

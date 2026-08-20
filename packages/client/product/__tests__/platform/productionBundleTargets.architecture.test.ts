@@ -15,14 +15,14 @@ const packageJson = JSON.parse(
   readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
 ) as { scripts: Record<string, string> };
 const expectedForbiddenMarkers = [
-  'GLAZE_DEV_AI_EXPERIMENTS',
+  'CRYSTAL_DEV_AI_EXPERIMENTS',
   'v1-autocomplete-local',
   '[ai-devPanel]',
   'autocomplete.demo-suggestion',
-  'GLAZE_EDITOR_DEVTOOLS',
-  'GLAZE_EDITOR_DEVTOOLS_TRACE_INSTALL',
+  'CRYSTAL_EDITOR_DEVTOOLS',
+  'CRYSTAL_EDITOR_DEVTOOLS_TRACE_INSTALL',
   'editor devtools',
-  'glaze-dev-trace-recording',
+  'crystal-dev-trace-recording',
   'Reset E2E fixture:',
   'E2E reset status',
   '__FRONTIER_RENDER_E2E_BRIDGE_V1__',
@@ -58,7 +58,7 @@ async function withTempDirectory(
   run: (directory: string) => Promise<void>,
 ): Promise<void> {
   const directory = await mkdtemp(
-    join(tmpdir(), 'glaze-production-boundary-test-'),
+    join(tmpdir(), 'crystal-production-boundary-test-'),
   );
   try {
     await run(directory);

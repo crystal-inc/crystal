@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createPenpotBackend } from '@glaze/universal-plugin/penpot';
+import { createPenpotBackend } from '@crystal/universal-plugin/penpot';
 
 // The core barrel must NOT transitively import the penpot adapter, so a non-penpot
 // bundle never pulls penpot code. Assert src/index.ts references no penpot adapter

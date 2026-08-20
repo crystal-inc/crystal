@@ -1,28 +1,28 @@
-name: Bump glaze-server submodule
+name: Bump crystal-server submodule
 
-# Fires when the glaze-server repo pushes to main (via repository_dispatch from
-# its notify-glaze.yml). Advances the .private/glaze-server submodule pointer
+# Fires when the crystal-server repo pushes to main (via repository_dispatch from
+# its notify-crystal.yml). Advances the .private/crystal-server submodule pointer
 # and opens a PR with a compare-link + commit list for review.
 #
-# Idempotency: each bump uses a unique branch (submodule-bump/glaze-server/<sha>).
+# Idempotency: each bump uses a unique branch (submodule-bump/crystal-server/<sha>).
 # Before creating the new PR, any existing open submodule-bump/* PRs whose ONLY
-# changed path is .private/glaze-server are closed and their branches deleted.
+# changed path is .private/crystal-server are closed and their branches deleted.
 # PRs that match the label + branch prefix but touch additional files are left
 # untouched — the content check rules out a false-positive deletion even if the
 # label/prefix were ever set on something unexpected. So only the latest bump PR
 # is alive at any time. User merges manually.
 #
-# Coexistence with bump-ai-submodule.yml: glaze has TWO bump bots. They cannot
+# Coexistence with bump-ai-submodule.yml: crystal has TWO bump bots. They cannot
 # close each other's PRs because the stale-close filter requires the PR's single
 # changed path to equal THIS workflow's submodule path. The branch names are
-# additionally namespaced per submodule (glaze-ai keeps the flat
-# submodule-bump/<sha>, this one nests under submodule-bump/glaze-server/), so
+# additionally namespaced per submodule (crystal-ai keeps the flat
+# submodule-bump/<sha>, this one nests under submodule-bump/crystal-server/), so
 # two bots can never collide on the same head ref via a short-SHA coincidence.
 # Both forms still satisfy the shared `submodule-bump/` prefix filter.
 
 on:
   repository_dispatch:
-    types: [glaze-server-updated]
+    types: [crystal-server-updated]
 
 jobs:
   bump:
@@ -48,7 +48,7 @@ jobs:
           echo "SHORT_SHA=${PAYLOAD_SHA:0:7}" >> "$GITHUB_ENV"
           echo "FULL_SHA=$PAYLOAD_SHA" >> "$GITHUB_ENV"
 
-      - name: Checkout glaze
+      - name: Checkout crystal
         uses: actions/checkout@v4
         with:
           submodules: false
@@ -58,33 +58,34 @@ jobs:
       - name: Capture current submodule pointer (pre-bump)
         id: old-sha
         run: |
-          OLD=$(git rev-parse HEAD:.private/glaze-server)
+          OLD=$(git rev-parse HEAD:.private/crystal-server)
           echo "sha=$OLD" >> "$GITHUB_OUTPUT"
           echo "short=${OLD:0:7}" >> "$GITHUB_OUTPUT"
 
-      - name: Generate App token (for glaze-server access)
+      - name: Generate App token (for crystal-server access)
         id: app-token
         uses: actions/create-github-app-token@v1
         with:
+          # Still GLAZE_*: GitHub cannot rename a secret, and its value is write-only.
           app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
           private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
-          owner: glaze-design
-          repositories: glaze-server
+          owner: crystal-inc
+          repositories: crystal-server
 
-      - name: Initialize glaze-server submodule (non-recursive)
+      - name: Initialize crystal-server submodule (non-recursive)
         env:
-          GLAZE_SERVER_TOKEN: ${{ steps.app-token.outputs.token }}
+          CRYSTAL_SERVER_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           git config submodule.recurse false
-          git -c "url.https://x-access-token:${GLAZE_SERVER_TOKEN}@github.com/.insteadOf=git@github.com:" \
-              submodule update --init .private/glaze-server
+          git -c "url.https://x-access-token:${CRYSTAL_SERVER_TOKEN}@github.com/.insteadOf=git@github.com:" \
+              submodule update --init .private/crystal-server
 
       - name: Point submodule at new SHA
         env:
-          GLAZE_SERVER_TOKEN: ${{ steps.app-token.outputs.token }}
+          CRYSTAL_SERVER_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          cd .private/glaze-server
-          git -c "url.https://x-access-token:${GLAZE_SERVER_TOKEN}@github.com/.insteadOf=git@github.com:" \
+          cd .private/crystal-server
+          git -c "url.https://x-access-token:${CRYSTAL_SERVER_TOKEN}@github.com/.insteadOf=git@github.com:" \
               fetch origin main
           git checkout "$FULL_SHA"
 
@@ -93,9 +94,9 @@ jobs:
         env:
           OLD: ${{ steps.old-sha.outputs.sha }}
           NEW: ${{ env.FULL_SHA }}
-          SOURCE_REPO: ${{ vars.GLAZE_SERVER_REPO_NAME }}
+          SOURCE_REPO: ${{ vars.CRYSTAL_SERVER_REPO_NAME }}
         run: |
-          cd .private/glaze-server
+          cd .private/crystal-server
           if subjects=$(git log --pretty=format:'%s' "$OLD..$NEW" 2>/dev/null) && [ -n "$subjects" ]; then
             log=$(echo "$subjects" | sed -nE "s|.*\(#([0-9]+)\)[[:space:]]*\$|- ${SOURCE_REPO}#\1|p")
             if [ -z "$log" ]; then
@@ -115,7 +116,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -o pipefail
-          SUBMODULE_PATH=".private/glaze-server"
+          SUBMODULE_PATH=".private/crystal-server"
 
           # `gh pr list` is queried into a VARIABLE, not a process substitution.
           # GitHub's default `run` shell is `bash -e` WITHOUT pipefail, and a
@@ -144,7 +145,7 @@ jobs:
           while IFS= read -r pr; do
             [ -n "$pr" ] || continue
             echo "→ Closing stale submodule-bump PR #$pr + deleting branch"
-            gh pr close "$pr" --delete-branch --comment "Superseded by newer glaze-server submodule update."
+            gh pr close "$pr" --delete-branch --comment "Superseded by newer crystal-server submodule update."
           done <<< "$stale"
 
       # PRs opened with the default GITHUB_TOKEN do NOT trigger `pull_request`
@@ -158,17 +159,18 @@ jobs:
       # A GitHub App installation token is not subject to that guard, so the PR
       # it opens triggers workflows normally.
       #
-      # PREREQUISITE: glaze-sync-bot must hold `pull_requests: write` alongside
+      # PREREQUISITE: crystal-sync-bot must hold `pull_requests: write` alongside
       # its existing `contents: write`. As of writing it does NOT (the org
       # installation grants contents:write + metadata:read only). Requesting the
       # permissions explicitly below makes this step fail LOUDLY at token-mint
       # time — the API returns 422 naming the missing permission — instead of
       # failing cryptically with a 403 at PR creation. Grant it in the App's
       # settings, then approve the permission update on the org installation.
-      - name: Generate App token (for opening the PR in glaze)
+      - name: Generate App token (for opening the PR in crystal)
         id: pr-token
         uses: actions/create-github-app-token@v1
         with:
+          # Still GLAZE_*: GitHub cannot rename a secret, and its value is write-only.
           app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
           private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
@@ -180,20 +182,20 @@ jobs:
         uses: peter-evans/create-pull-request@v6
         with:
           token: ${{ steps.pr-token.outputs.token }}
-          branch: submodule-bump/glaze-server/${{ env.SHORT_SHA }}
+          branch: submodule-bump/crystal-server/${{ env.SHORT_SHA }}
           base: main
-          add-paths: .private/glaze-server
-          commit-message: "chore(submodule): bump glaze-server to ${{ env.SHORT_SHA }}"
-          title: "chore(submodule): bump glaze-server to ${{ env.SHORT_SHA }}"
+          add-paths: .private/crystal-server
+          commit-message: "chore(submodule): bump crystal-server to ${{ env.SHORT_SHA }}"
+          title: "chore(submodule): bump crystal-server to ${{ env.SHORT_SHA }}"
           body: |
-            **${{ steps.old-sha.outputs.short }} → ${{ env.SHORT_SHA }}** · [view diff](https://github.com/${{ vars.GLAZE_SERVER_REPO_NAME }}/compare/${{ steps.old-sha.outputs.sha }}...${{ env.FULL_SHA }})
+            **${{ steps.old-sha.outputs.short }} → ${{ env.SHORT_SHA }}** · [view diff](https://github.com/${{ vars.CRYSTAL_SERVER_REPO_NAME }}/compare/${{ steps.old-sha.outputs.sha }}...${{ env.FULL_SHA }})
 
             ### Included PRs
 
             ${{ steps.changelog.outputs.list }}
 
             ---
-            Triggered by push to `${{ vars.GLAZE_SERVER_REPO_NAME }}` main.
+            Triggered by push to `${{ vars.CRYSTAL_SERVER_REPO_NAME }}` main.
           labels: |
             automated
             submodule-bump
