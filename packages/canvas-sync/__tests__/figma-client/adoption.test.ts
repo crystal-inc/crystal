@@ -17,7 +17,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pairFigma, type PairedFigma, type PairFigmaOptions } from './_pairedFigma';
-import { describeAdoptionSide } from '../../src/protocol';
+import { describeAdoptionChoice, describeAdoptionSide } from '../../src/protocol';
+import { needsClientConsent } from '../../src/reconcile';
 import { documentNode } from '../session/_fakeDocument';
 
 let paired: PairedFigma | undefined;
@@ -378,6 +379,21 @@ describe('content the client could not describe is still content, and still prot
     expect(said).toBe(
       'the paired file holds 4 elements on 1 page, 4 of them beyond what this pairing can describe; ' +
         '1 element and 1 page arrive; 0 elements and 1 page are REMOVED.',
+    );
+  });
+
+  it('marks the button as an ASK, so the press that destroys does not look ordinary', async () => {
+    paired = await pairFigma({ ...figmaHoldsAGroup, adopt: 'client', confirm: 'hold' });
+
+    const proposal = paired.session.proposals()[0];
+    const rebuild = proposal?.plans.find((plan) => plan.mode === 'document');
+    expect(rebuild).toBeDefined();
+    // The exact call Crystal's panel makes for this button, through the exact
+    // predicate the session refuses on — so the label and the gate cannot come
+    // to disagree. Unmarked, this is the press that took the file.
+    expect(needsClientConsent(rebuild!, proposal!.requested)).toBe(true);
+    expect(describeAdoptionChoice(rebuild!.mode, 'document', needsClientConsent(rebuild!, proposal!.requested))).toBe(
+      'Ask — Rebuild the paired file from this document',
     );
   });
 
