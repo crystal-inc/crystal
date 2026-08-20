@@ -32,7 +32,7 @@ function Harness({
     <AiChatSpace
       draft={draft}
       task={task}
-      onSendMessage={(content) =>
+      onRecordPrompt={(content) =>
         setTask((current) => ({
           ...current,
           messages: [
@@ -65,28 +65,28 @@ function HeaderHarness() {
 afterEach(cleanup);
 
 describe('AiChatSpace', () => {
-  it('starts a draft from the panel input and records the prompt in the transcript', async () => {
+  it('records the prompt and starts exactly one Frontier draft', async () => {
     const user = userEvent.setup();
     const start = vi.fn();
+    const onRecordPrompt = vi.fn();
     render(
-      <Harness
+      <AiChatSpace
+        task={INITIAL_TASK}
+        onRecordPrompt={onRecordPrompt}
         draft={{ state: { kind: 'idle' }, start, cancel: () => undefined }}
       />,
     );
 
     await user.type(
       screen.getByRole('textbox', { name: 'Ask AI' }),
-      'A pricing page{Enter}',
+      'A pricing page',
     );
+    await user.click(screen.getByRole('button', { name: /send/i }));
 
-    // Both: the draft acts on the prompt, and the conversation keeps the record of
-    // what was asked.
+    expect(onRecordPrompt).toHaveBeenCalledOnce();
+    expect(onRecordPrompt).toHaveBeenCalledWith('A pricing page');
+    expect(start).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledWith('A pricing page');
-    expect(
-      within(screen.getByRole('log', { name: 'Conversation' })).getByText(
-        'A pricing page',
-      ),
-    ).toBeTruthy();
   });
 
   it('reports the planned sections and lets a running draft be cancelled', async () => {

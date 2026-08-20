@@ -87,4 +87,13 @@ describe('product build-kind gates', () => {
       /URLSearchParams\(window\.location\.search\)[\s\S]*has\(['"]stream['"]\)[\s\S]*import\(\s*['"]@\/features\/editor\/devtools\/tabs\/performance\/profilerFeed['"]\s*\)/,
     );
   });
+
+  it('keeps the editor chat dispatch free of ACP dependencies', () => {
+    expect(readProductSource('features/editor/ai-chat/AiChatSpace.tsx')).not.toContain(
+      'AcpPermissionModal',
+    );
+    expect(
+      readProductSource('features/editor/templates/primary/WorkSpaceContext.ts'),
+    ).not.toContain('useAcpChat');
+  });
 });

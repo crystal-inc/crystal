@@ -2,12 +2,11 @@ import { useRef, useState } from 'react';
 import type { AiTask } from '@/features/editor/templates/primary/WorkSpaceContext';
 import { AiChatInput } from '@/features/editor/ui/ai';
 import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
-import { AcpPermissionModal } from '@/features/ai-agent/AcpPermissionModal';
 import { AiChatTranscript } from './AiChatTranscript';
 
 export interface AiChatSpaceProps {
   task: AiTask;
-  onSendMessage(content: string): void;
+  onRecordPrompt(content: string): void;
   /**
    * The live draft, when this build can run one. Absent means the panel is chat only — the draft
    * route answers 403 outside development, so a production surface that offered generation would be
@@ -24,15 +23,12 @@ export interface AiChatSpaceProps {
   }>;
 }
 
-export function AiChatSpace({ task, onSendMessage, draft }: AiChatSpaceProps) {
+export function AiChatSpace({ task, onRecordPrompt, draft }: AiChatSpaceProps) {
   const [value, setValue] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const handleSubmit = (content: string) => {
-    onSendMessage(content);
-    // The transcript records what was asked; the draft is what acts on it. Both, because a prompt
-    // that vanished from the conversation the moment it started working would leave the panel with
-    // no record of the request.
+    onRecordPrompt(content);
     draft?.start(content);
     setValue('');
     requestAnimationFrame(() => {
@@ -41,7 +37,6 @@ export function AiChatSpace({ task, onSendMessage, draft }: AiChatSpaceProps) {
   };
 
   return (
-    // `relative` anchors the permission overlay below.
     <div className='relative flex h-full min-h-0 flex-col bg-app-surface'>
       <AiChatTranscript messages={task.messages} endRef={bottomRef} />
       <div className='shrink-0 px-3 pb-3 pt-2'>
@@ -62,10 +57,6 @@ export function AiChatSpace({ task, onSendMessage, draft }: AiChatSpaceProps) {
           autoFocus
         />
       </div>
-      {/* The agent asks before each tool call, and an unanswered request is
-          auto-rejected after a timeout — so without this the agent can talk but
-          can never touch the scene. */}
-      <AcpPermissionModal />
     </div>
   );
 }

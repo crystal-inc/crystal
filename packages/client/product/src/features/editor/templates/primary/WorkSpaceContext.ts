@@ -1,6 +1,5 @@
 import { createContext, use, useCallback, useMemo, useState } from 'react';
 import { generateId } from '@repo/shared';
-import { useAcpChat } from '@/features/ai-agent/useAcpChat';
 
 export interface AiChatMessage {
   readonly id: string;
@@ -28,7 +27,7 @@ export interface WorkSpaceValue {
   renameTask(taskId: string, title: string): void;
   duplicateTask(taskId: string): void;
   removeTask(taskId: string): void;
-  sendMessage(taskId: string, content: string): void;
+  recordPrompt(taskId: string, content: string): void;
 }
 
 interface WorkSpacePanelControls {
@@ -42,7 +41,6 @@ export function useWorkSpaceValue({
   open,
   toggle,
 }: WorkSpacePanelControls): WorkSpaceValue {
-  const chat = useAcpChat();
   const [tasks, setTasks] = useState<ReadonlyArray<AiTask>>([]);
   const [view, setView] = useState<WorkSpaceView>({ kind: 'variables' });
 
@@ -113,9 +111,6 @@ export function useWorkSpaceValue({
       if (index === -1) return;
       const remaining = tasks.filter((task) => task.id !== taskId);
       setTasks(remaining);
-      // Closing the conversation stops its agent; otherwise the subprocess
-      // outlives the chat that started it.
-      chat.end(taskId);
       if (view.kind !== 'chat' || view.taskId !== taskId) return;
       const fallback = remaining[Math.min(index, remaining.length - 1)];
       setView(
@@ -124,7 +119,7 @@ export function useWorkSpaceValue({
           : { kind: 'variables' },
       );
     },
-    [tasks, view, chat],
+    [tasks, view],
   );
 
   const appendMessage = useCallback(
@@ -140,25 +135,7 @@ export function useWorkSpaceValue({
     [],
   );
 
-  /** Grow the LAST message of a task — the assistant reply as it streams. */
-  const appendToLastMessage = useCallback((taskId: string, delta: string) => {
-    setTasks((current) =>
-      current.map((task) => {
-        if (task.id !== taskId) return task;
-        const last = task.messages[task.messages.length - 1];
-        if (!last || last.role !== 'assistant') return task;
-        return {
-          ...task,
-          messages: [
-            ...task.messages.slice(0, -1),
-            { ...last, content: last.content + delta },
-          ],
-        };
-      }),
-    );
-  }, []);
-
-  const sendMessage = useCallback(
+  const recordPrompt = useCallback(
     (taskId: string, content: string) => {
       const nextContent = content.trim();
       if (!nextContent || !tasks.some((task) => task.id === taskId)) return;
@@ -167,21 +144,8 @@ export function useWorkSpaceValue({
         role: 'user',
         content: nextContent,
       });
-
-      // The reply bubble is appended before the agent is reached so the send
-      // feels answered immediately; it fills in as the stream arrives, and
-      // carries the explanation when there is nothing to reach.
-      appendMessage(taskId, {
-        id: `message-${generateId()}`,
-        role: 'assistant',
-        content: '',
-      });
-
-      chat.send(taskId, nextContent, (delta) =>
-        appendToLastMessage(taskId, delta),
-      );
     },
-    [tasks, chat, appendMessage, appendToLastMessage],
+    [tasks, appendMessage],
   );
 
   return useMemo(
@@ -195,7 +159,7 @@ export function useWorkSpaceValue({
       renameTask,
       duplicateTask,
       removeTask,
-      sendMessage,
+      recordPrompt,
     }),
     [
       open,
@@ -207,7 +171,7 @@ export function useWorkSpaceValue({
       renameTask,
       duplicateTask,
       removeTask,
-      sendMessage,
+      recordPrompt,
     ],
   );
 }
