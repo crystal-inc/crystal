@@ -8,12 +8,15 @@ export {
 } from './canvasSyncSession';
 export type {
   SyncDocumentCreated,
+  SyncDocumentCreatedPage,
   SyncDocumentDrop,
   SyncDocumentDropReason,
+  SyncDocumentFile,
   SyncDocumentUnreadableValue,
   SyncDocumentNode,
   SyncDocumentOperation,
   SyncDocumentPage,
+  SyncDocumentPageOperation,
   SyncDocumentPort,
   SyncDocumentRead,
 } from './documentPort';

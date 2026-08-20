@@ -1,6 +1,7 @@
 export {
   createMemorySyncRecordStore,
   MAX_RECORD_NODES,
+  MAX_RECORD_PAGES,
   MAX_RECORD_TEXT_LENGTH,
   pairingRecordKey,
   parseStoredPairing,
