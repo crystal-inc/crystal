@@ -94,9 +94,15 @@ export type DropReason =
  * absent and named in {@link PageNodeSnapshot.unreadable}. The silent loss this
  * shape exists to prevent is a stripped value nobody is told about, and naming
  * it prevents that at the cost of one property rather than the whole element —
- * which matters because a refused value is ordinary. `PASS_THROUGH` is figma's
- * default blend mode on every frame and group, so dropping the node for it took
- * every container in every real document, and everything inside it, away.
+ * which matters because a refused value is ordinary. A frame carrying a radial
+ * gradient, or a `LINEAR_BURN` blend, is a frame; dropping the node for it takes
+ * the container and everything inside it away over one value nobody asked about.
+ *
+ * The example that made this rule was `PASS_THROUGH`, figma's default blend on
+ * every frame and group, which used to be refused and so emptied every real
+ * document. It is no longer refused (CRY-168 — it reads as `normal`, matching the
+ * `.fig` importer), but the granularity it forced is right for every value that
+ * still is.
  */
 export interface DroppedNode {
   readonly id: NodeId;

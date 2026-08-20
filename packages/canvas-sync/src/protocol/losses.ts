@@ -5,13 +5,19 @@
  * panel and the plugin's own status line — and two renderings of one fact drift
  * into two different accounts of what a pairing lost.
  *
- * The whole problem this solves is repetition. `PASS_THROUGH` is figma's default
- * blend mode on every frame and every group, so on a real page the refusal is
- * not an exception, it is a hundred identical exceptions. One line per element
- * would bury the pairing's status under its own footnotes and make a genuinely
- * unusual loss — the one angular gradient — impossible to spot. So identical
- * losses are said once, and the elements are NAMED rather than counted, because
- * a count is not something a designer can act on.
+ * The whole problem this solves is repetition. A refused value is not an
+ * exception on a real page — a document built from one styled component refuses
+ * the same value on every instance of it — so it is a hundred identical
+ * exceptions. One line per element would bury the pairing's status under its own
+ * footnotes and make a genuinely unusual loss — the one angular gradient —
+ * impossible to spot. So identical losses are said once, and the elements are
+ * NAMED rather than counted, because a count is not something a designer can act
+ * on.
+ *
+ * The case that made this rule was `PASS_THROUGH`, figma's default blend on every
+ * frame and group, which used to be refused on every one of them. CRY-168 stopped
+ * refusing it — it reads as `normal`, matching the `.fig` importer — which lowers
+ * the volume without changing the argument.
  */
 
 import type { RejectedNode, UnreadableValue } from './envelope';

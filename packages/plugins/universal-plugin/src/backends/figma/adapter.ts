@@ -569,10 +569,13 @@ const toSnapshot = (id: NodeId, node: BaseNode): NodeSnapshot => {
 // - A node that cannot be READ drops whole and is named in `dropped`, because
 //   there is no trustworthy half of the answer to carry.
 //
-// The first granularity is not a relaxation. `PASS_THROUGH` is figma's default
-// blend mode on every frame and every group, and it genuinely has no neutral
-// equivalent — so a rule that dropped the node for it dropped every container in
-// every real document, and everything inside it, and reported an empty page.
+// The first granularity is not a relaxation. It was forced by `PASS_THROUGH`,
+// figma's default blend mode on every frame and every group: a rule that dropped
+// the node for it dropped every container in every real document, and everything
+// inside it, and reported an empty page. That value is no longer refused at all
+// (CRY-168 — it reads as `normal`, matching the `.fig` importer), and the
+// granularity stands for the values that still are: a radial gradient fill, a
+// `LINEAR_BURN` blend, a gradient-painted stroke.
 // ---------------------------------------------------------------------------
 
 /** Figma's per-node style surface, as far as the page read touches it. */
@@ -731,9 +734,9 @@ const definitionsOf = (component: ComponentNode | null): ComponentPropertyDefini
  * The distinction decides whether a refusal costs one property or one element,
  * so it is drawn by TYPE rather than by where the throw came from. `Unavailable`
  * and `Unimplemented` are the SDK's own typed statements about a capability —
- * "figma blend mode PASS_THROUGH has no neutral reading", "cannot read figma
- * paint type GRADIENT_ANGULAR". Each is a complete fact about ONE value, and
- * everything else about the node is still true.
+ * "figma blend mode LINEAR_BURN has no neutral reading", "cannot read figma paint
+ * type GRADIENT_ANGULAR". Each is a complete fact about ONE value, and everything
+ * else about the node is still true.
  *
  * Anything else — a host getter that threw, a promise that rejected — says
  * nothing about which part of the read is trustworthy, so it is not treated as a

@@ -203,8 +203,8 @@ export interface CanvasSyncPairingStatus {
    * it as either of them would be false. It is not {@link rejected}: those
    * elements did not cross and these did. It is not {@link cutProperties}:
    * that says a property crosses on NOTHING, and this one crosses on almost
-   * everything — a frame whose blend mode is figma's default `PASS_THROUGH` is
-   * the case that matters, and every other frame carries its blend mode fine.
+   * everything — a frame whose one fill is a radial gradient is the case that
+   * matters, and every other frame carries its fills fine.
    */
   readonly unreadableValues: readonly UnreadableValue[];
   /**
