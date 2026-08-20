@@ -79,4 +79,31 @@ describe('canvas sync is unreachable from a shell that cannot listen', () => {
       createCanvasSyncBridge({ bridge: shell.localBridge, document, records, host });
     }
   });
+
+  it('refuses a shell that holds the gate but will not say when it fired', () => {
+    // The other half of the optional-capability idiom, and the one this feature
+    // got wrong for a whole ticket. `localBridge` is optional because a shell may
+    // genuinely be unable to listen; announcing a burned pairing window is NOT a
+    // second capability a shell may decline, because any shell that can hold the
+    // gate can say that the gate fired.
+    //
+    // Optional here would have compiled the silence this exists to close: a
+    // build that binds the socket, caps the guesses, cancels the code, and never
+    // tells the person at the keyboard.
+    const mute = {
+      start: async () => ({ port: 8787 }),
+      stop: async () => undefined,
+      issuePairingCode: async () => ({ code: 'X', expiresInMs: 1 }),
+      send: async () => undefined,
+      onOpen: () => () => undefined,
+      onFrame: () => () => undefined,
+      onClose: () => () => undefined,
+    };
+
+    // @ts-expect-error a local bridge that cannot report a burned pairing window
+    // is not a `LocalBridgeHostV1`. If `onPairingBurned` became optional, this
+    // error would disappear and the directive itself would fail.
+    const shell: LocalBridgeHostV1 = mute;
+    void shell;
+  });
 });
