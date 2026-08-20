@@ -1,0 +1,204 @@
+/// <reference types="@figma/plugin-typings" />
+
+/**
+ * Pages, end to end, against the real figma client and the real figma adapter.
+ *
+ * Every other suite here watches ELEMENTS cross. This one watches PAGES cross,
+ * which is the thing CRY-172 added and the thing nothing else would notice: a
+ * pairing that carried every element on the first page and quietly ignored the
+ * second would pass every test in this directory.
+ *
+ * The two sides are the real ones — `figma-client/source/main.ts` through its
+ * own `figma.ui` protocol, the SDK's figma backend, the real session, the real
+ * bounded parser — so a page that is reported here was read off a figma
+ * document, and a page that appears here was made by `figma.createPage()`.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pairFigma, type PairedFigma } from './_pairedFigma';
+import { documentNode } from '../session/_fakeDocument';
+
+let paired: PairedFigma | undefined;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  paired?.dispose();
+  paired = undefined;
+  vi.useRealTimers();
+});
+
+describe('a pairing binds the FILE, so every page carries', () => {
+  it('adopts every one of figma’s pages into Crystal, content and all', async () => {
+    paired = await pairFigma({
+      figmaSeed: (fake) => {
+        const hero = fake.makeNode('RECTANGLE');
+        hero.name = 'Hero';
+        fake.page.appendChild(hero);
+
+        const settings = fake.makePage('figma-settings', 'Settings');
+        const toggle = fake.makeNode('ELLIPSE');
+        toggle.name = 'Toggle';
+        settings.appendChild(toggle);
+      },
+    });
+
+    expect(paired.document.pages().map((page) => page.name)).toEqual(['Page 1', 'Settings']);
+    // Content on the page nobody is looking at crossed too, which is the whole
+    // of the ticket: the second page is not a special case, it is the ordinary
+    // one.
+    const byPage = new Map(paired.document.pages().map((page) => [page.id, page.name]));
+    expect(
+      paired.document.nodes().map((node) => [byPage.get(node.pageId), node.properties.name]),
+    ).toEqual([
+      ['Page 1', 'Hero'],
+      ['Settings', 'Toggle'],
+    ]);
+    expect(paired.pairing()?.mappedPages).toBe(2);
+  });
+
+  it('makes a page in figma when one is made in Crystal, and puts the content on it', async () => {
+    paired = await pairFigma();
+    const before = paired.pages().length;
+
+    paired.document.addPage('doc-explorations', 'Explorations');
+    await paired.settle();
+
+    expect(paired.pages()).toHaveLength(before + 1);
+    const made = paired.pages().find((page) => page.name === 'Explorations');
+    expect(made, 'figma should have been asked to make the page').toBeDefined();
+    expect(paired.pairing()?.mappedPages).toBe(2);
+
+    // Drawing on it is a SECOND pass, and deliberately so: two Crystal
+    // mutations inside one settle hit CRY-173, where each document change
+    // produces its own write frame before the client has answered the first, so
+    // the far side builds the content twice and the pairing never goes quiet.
+    // That defect predates this branch — it reproduces at `811d6bb77` with two
+    // plain nodes and no page involved — and it is not this ticket's to fix.
+    paired.document.add(
+      documentNode('doc-sketch', { pageId: 'doc-explorations', properties: { name: 'Sketch', x: 5, y: 6 } }),
+    );
+    await paired.settle();
+
+    // The element landed on the page that was made FOR it, not on whichever
+    // page figma happened to have open — which is the one thing `placeNode`
+    // could not say, and the reason the client places a top-level node itself.
+    const filled = paired.pages().find((page) => page.name === 'Explorations');
+    expect(filled?.children.map((child) => child.name)).toEqual(['Sketch']);
+    expect(paired.figma.figma.currentPage.name).toBe('Page 1');
+  });
+
+  it('carries a rename made in Crystal', async () => {
+    paired = await pairFigma();
+    const pageId = paired.document.pages()[0]!.id;
+
+    paired.document.renamePage(pageId, 'Landing');
+    await paired.settle();
+
+    expect(paired.pages().map((page) => page.name)).toEqual(['Landing']);
+  });
+
+  it('carries a page removed in Crystal, and its content goes with it', async () => {
+    paired = await pairFigma({
+      figmaSeed: (fake) => {
+        const settings = fake.makePage('figma-settings', 'Settings');
+        const toggle = fake.makeNode('ELLIPSE');
+        toggle.name = 'Toggle';
+        settings.appendChild(toggle);
+      },
+    });
+    expect(paired.pages()).toHaveLength(2);
+
+    const going = paired.document.pages().find((page) => page.name === 'Settings')!;
+    paired.document.removePage(going.id);
+    await paired.settle();
+
+    expect(paired.pages().map((page) => page.name)).toEqual(['Page 1']);
+    expect(paired.named('Toggle')).toBeUndefined();
+  });
+
+  it('hears an edit on a page nobody is looking at, in both directions', async () => {
+    paired = await pairFigma({
+      figmaSeed: (fake) => {
+        const settings = fake.makePage('figma-settings', 'Settings');
+        const toggle = fake.makeNode('ELLIPSE');
+        toggle.name = 'Toggle';
+        toggle.x = 0;
+        settings.appendChild(toggle);
+      },
+    });
+    // figma's current page is the FIRST one throughout — nothing here ever
+    // navigates, which is exactly the point.
+    expect(paired.figma.figma.currentPage.name).toBe('Page 1');
+
+    // figma → Crystal, on the page nobody is viewing.
+    const toggle = paired.named('Toggle')!;
+    toggle.x = 321;
+    paired.announce([
+      { type: 'PROPERTY_CHANGE', id: toggle.id, node: toggle, properties: ['x'], origin: 'LOCAL' } as unknown as DocumentChange,
+    ]);
+    await paired.settle();
+    const inCrystal = paired.document.nodes().find((node) => node.properties.name === 'Toggle');
+    expect(inCrystal?.properties.x).toBe(321);
+
+    // Crystal → figma, on the same page.
+    paired.document.edit(inCrystal!.id, { y: 654 });
+    await paired.settle();
+    expect(paired.named('Toggle')?.y).toBe(654);
+    expect(paired.figma.figma.currentPage.name).toBe('Page 1');
+  });
+
+  it('is quiet once the pages agree, rather than pushing them back and forth', async () => {
+    paired = await pairFigma({
+      figmaSeed: (fake) => {
+        fake.makePage('figma-settings', 'Settings');
+      },
+    });
+
+    const before = paired.sent.length;
+    await paired.settle();
+
+    // Nothing outstanding, and nothing said. A pairing that re-derived a page
+    // operation every pass would never reach this line.
+    expect(paired.sent.length).toBe(before);
+    expect(paired.pairing()?.pendingClientOperations).toEqual([]);
+    expect(paired.pairing()?.rejected).toEqual([]);
+  });
+
+  it('names the page AND its content when figma will not make one', async () => {
+    paired = await pairFigma();
+    // figma's real refusal is a plan limit, which no fake can have. What CAN be
+    // reproduced is the shape of it: `createPage` throws, the client reports the
+    // page it could not make in figma's own words, and Crystal cuts the page and
+    // everything that was on it — which is the criterion, and it does not depend
+    // on WHY figma refused.
+    const surface = paired.figma.figma as unknown as { createPage: () => never };
+    const original = surface.createPage;
+    surface.createPage = () => {
+      throw new Error('Cannot create a page: this file is on the Starter plan');
+    };
+
+    // Two passes, for the reason the page-creation case above gives: two
+    // Crystal mutations inside one settle hit CRY-173, which predates this
+    // branch and is not this ticket's to fix.
+    paired.document.add(
+      documentNode('doc-sketch', { pageId: 'doc-fourth', properties: { name: 'Sketch' } }),
+    );
+    paired.document.addPage('doc-fourth', 'Explorations');
+    await paired.settle();
+    surface.createPage = original;
+
+    const cut = paired.pairing()!.rejected;
+    expect(cut.map((entry) => [entry.kind, entry.name, entry.reason])).toEqual([
+      ['page', 'Explorations', 'UnavailablePage'],
+      ['rect', 'Sketch', 'UnavailablePage'],
+    ]);
+    expect(cut[0]?.detail).toContain('Starter plan');
+    // And the plugin's own panel says it, from its own memory — a loss stated
+    // only in Crystal is a loss the designer in figma never hears about.
+    expect(paired.statuses().join('\n')).toContain('Page not carried: Explorations');
+    expect(paired.statuses().join('\n')).toContain('cannot hold another page');
+  });
+});
