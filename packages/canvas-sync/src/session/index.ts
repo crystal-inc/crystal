@@ -4,6 +4,7 @@ export {
   type CanvasSyncHostIdentity,
   type CanvasSyncPairingStatus,
   type CanvasSyncProposal,
+  type CanvasSyncReturnRequest,
   type CanvasSyncSession,
   type CanvasSyncSessionOptions,
 } from './canvasSyncSession';
