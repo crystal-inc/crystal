@@ -21,6 +21,7 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canvasSyncRecordsFor, type WorkspaceDoc } from '@repo/workspace';
+import { createNode } from '@repo/engine/nodes';
 import { pairingRecordKey, STORED_PAIRING_VERSION } from '@repo/canvas-sync/record';
 import type { LocalBridgeHostV1 } from '@/platform';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
@@ -91,6 +92,102 @@ describe('canvas sync on a shell that can listen', () => {
       pageName: 'Cover',
       nodes,
     });
+
+  /**
+   * A Crystal document that already holds work, so a rebuild has something to
+   * take away.
+   *
+   * The whole gate turns on the consequence rather than on the mode, so the
+   * only way to reach the question is to give this document something to lose.
+   */
+  const bindActivePageWithWork = (doc: WorkspaceDoc): void => {
+    bindActivePage(doc);
+    doc.getPages()[0]!.sceneGraph.addNode(
+      createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }),
+    );
+  };
+
+  it('asks before it rebuilds this document, and does nothing until somebody answers', async () => {
+    // The defect this whole ticket is about, walked through the SHIPPED panel:
+    // the direction of a first pairing used to be chosen entirely in the other
+    // tool while this surface said nothing and asked nothing.
+    //
+    // Only the socket and the far side are faked. The panel, the hook, the
+    // bridge, the session, the planner, the reconciler and the `WorkspaceDoc`
+    // are all real, so what is asserted here is what a person would see.
+    shell.localBridge = bridge.host;
+    const { user, doc } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePageWithWork });
+    await user.click(screen.getByRole('button', { name: 'Start canvas sync' }));
+
+    const other = client({ 'fig-1': { kind: 'rect', index: 0, properties: { name: 'Hero' } } });
+    await other.pair('client');
+    await bridge.settle();
+
+    // Asked, not done. The question names the file, says what it would cost,
+    // and offers the alternative — and nothing has been written.
+    expect(await screen.findByText(/would remove content from this document/)).toBeTruthy();
+    // Said for the mode that was ASKED for and again beside each alternative,
+    // because a person choosing between them needs both costed.
+    expect(screen.getAllByText(/this document holds 1 element on 1 page/).length).toBeGreaterThan(1);
+    expect(screen.getAllByText(/1 element and 1 page are REMOVED/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /^Merge — keep both/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Do not pair' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Unpair' })).toBeNull();
+    expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBe(1);
+
+    // Merging instead: nothing here is deleted, and the other file's element
+    // arrives on a page of its own.
+    await user.click(screen.getByRole('button', { name: /^Merge — keep both/ }));
+    await bridge.settle();
+
+    await screen.findByRole('button', { name: 'Unpair' });
+    expect(screen.queryByText(/would remove content from this document/)).toBeNull();
+    expect(doc.getPages()).toHaveLength(2);
+    const names = doc
+      .getPages()
+      .flatMap((page) => [...page.sceneGraph.getAllNodes().values()].map((node) => node.name));
+    expect(names.sort()).toEqual(['Hero', 'Rectangle']);
+  });
+
+  it('leaves both files alone when the person here says no', async () => {
+    shell.localBridge = bridge.host;
+    const { user, doc } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePageWithWork });
+    await user.click(screen.getByRole('button', { name: 'Start canvas sync' }));
+
+    const other = client({ 'fig-1': { kind: 'rect', index: 0, properties: { name: 'Hero' } } });
+    await other.pair('client');
+    await bridge.settle();
+    await screen.findByRole('button', { name: 'Do not pair' });
+
+    await user.click(screen.getByRole('button', { name: 'Do not pair' }));
+    await bridge.settle();
+
+    // Nothing was created when the question was asked, so refusing is not an
+    // undo: both documents are exactly as they were, and unpaired.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Do not pair' })).toBeNull());
+    expect(screen.getByText('Nothing paired yet.')).toBeTruthy();
+    expect(doc.getPages()).toHaveLength(1);
+    expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBe(1);
+  });
+
+  it('does not ask when the mode takes nothing away, and says what the merge did', async () => {
+    // A merge removes nothing by construction, so it never asks — and it is
+    // still REPORTED, because a pairing that moved a file's worth of content
+    // and said only "paired" is the never-silent rule failing at its loudest
+    // moment.
+    shell.localBridge = bridge.host;
+    const { user } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePageWithWork });
+    await user.click(screen.getByRole('button', { name: 'Start canvas sync' }));
+
+    const other = client({ 'fig-1': { kind: 'rect', index: 0, properties: { name: 'Hero' } } });
+    await other.pair('merge');
+    await bridge.settle();
+
+    await screen.findByRole('button', { name: 'Unpair' });
+    expect(screen.queryByText(/would remove content from this document/)).toBeNull();
+    expect(screen.getByText(/this document holds 1 element on 1 page; 1 element and 1 page arrive; nothing is removed\./)).toBeTruthy();
+    expect(screen.getByText(/Nothing arriving in this document lands on top of what is already there/)).toBeTruthy();
+  });
 
   it('offers a way back to the paired file, and only when it knows one', async () => {
     // Coming back to a pairing should be a press. The button is offered only
