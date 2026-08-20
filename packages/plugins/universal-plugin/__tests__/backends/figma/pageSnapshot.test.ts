@@ -110,15 +110,20 @@ describe('figma page snapshot', () => {
   });
 
   it('carries a node whose blend mode has no neutral reading, WITHOUT it, and names it', async () => {
-    // `PASS_THROUGH` is figma's DEFAULT blend mode on every frame and group, and
-    // it genuinely has no neutral equivalent — it means the container does not
-    // isolate its children, which `normal` does not mean. So the value is
-    // refused, as it should be. Dropping the frame for it took every real
-    // container in every real document, and everything inside them, with it.
+    // `LINEAR_BURN` genuinely has no neutral equivalent: it is outside the 16 CSS
+    // modes the neutral vocabulary carries, and no other mode means what it means.
+    // So the value is refused, as it should be. Dropping the whole frame for it
+    // took everything inside the frame with it, which is the defect this pins.
+    //
+    // This case used `PASS_THROUGH` until CRY-168, and the change is the point:
+    // PASS_THROUGH is figma's DEFAULT on every frame and group, and refusing it
+    // made sync stricter than the `.fig` importer on the same data — the importer
+    // has always read it as `normal`. It now reads as `normal` on both paths, so
+    // a value that IS still refused is needed to exercise this path.
     const { figma, page, makeNode } = createFakeFigma();
     const frame = makeNode('FRAME');
     frame.name = 'Frame 1';
-    frame.blendMode = 'PASS_THROUGH' as never;
+    frame.blendMode = 'LINEAR_BURN' as never;
     const rect = makeNode('RECTANGLE');
     rect.name = 'Rectangle 1';
     page.appendChild(frame);
@@ -136,10 +141,29 @@ describe('figma page snapshot', () => {
     expect('blendMode' in snapshot.nodes[0]!).toBe(false);
     // And NAMED, so absence cannot be read as "this frame blends normally".
     expect(snapshot.nodes[0]!.unreadable).toEqual([
-      { property: 'blendMode', detail: expect.stringContaining('PASS_THROUGH') },
+      { property: 'blendMode', detail: expect.stringContaining('LINEAR_BURN') },
     ]);
     // A node with nothing refused says so by carrying no list at all.
     expect(snapshot.nodes[1]!.unreadable).toBeUndefined();
+  });
+
+  it("reads figma's default container blend mode rather than refusing it", async () => {
+    // The CRY-168 resolution, pinned where it bites: `PASS_THROUGH` is on every
+    // frame and group of every real document, so refusing it reported `0 in sync`
+    // on a page holding one frame and one rectangle. It reads as `normal`, which
+    // is what the `.fig` importer has always done with it, and nothing is named as
+    // unreadable — sync must not be stricter than import on the same data.
+    const { figma, page, makeNode } = createFakeFigma();
+    const frame = makeNode('FRAME');
+    frame.name = 'Frame 1';
+    frame.blendMode = 'PASS_THROUGH' as never;
+    page.appendChild(frame);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.dropped).toEqual([]);
+    expect(snapshot.nodes[0]!.blendMode).toBe('normal');
+    expect(snapshot.nodes[0]!.unreadable).toBeUndefined();
   });
 
   it('degrades any refused property to absent, not only a blend mode', async () => {

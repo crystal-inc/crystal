@@ -134,7 +134,17 @@ const DESCRIPTORS = [
   // (a solid vs gradient paint is classified at runtime). `descriptorForConfigField('fills')`
   // returns the FIRST match (`node.solidFill`) by design — the paint-type
   // classifier picks the precise capability.
-  { method: 'node.gradientFill', route: 'operation', tier: 'extended', configField: 'fills', op: 'set-fills', syntax: { writes: ['fills'], config: ['fills'] }, async: false, hosts: H({ figma: 'degrade', glaze: 'map', penpot: 'map' }), note: 'linear/radial neutral fills; unsupported host cases remain never-silent' },
+  { method: 'node.gradientFill', route: 'operation', tier: 'extended', configField: 'fills', op: 'set-fills', syntax: { writes: ['fills'], config: ['fills'] }, async: false, hosts: H({ figma: 'degrade', glaze: 'map', penpot: 'map' }), note: 'LINEAR neutral gradient fills; radial has its own row below because figma refuses it, and unsupported host cases remain never-silent' },
+  // A row of its OWN, and not a cell of `node.gradientFill`, because the two
+  // answers differ on figma: a linear gradient maps, a radial one is refused
+  // outright by `convert/figma/paint`. Sharing one row forced one word to cover
+  // both, and `degrade` was the word chosen — so the registry believed a radial
+  // gradient crossed with a loss when in fact it did not cross at all, under a
+  // capability name (`node.radialGradientFill`) the registry had never heard of.
+  // That refusal poisoned a whole write frame (CRY-171). The name here and the
+  // name the converter throws under are now the same string, taken from the
+  // shared figma vocabulary, and a test asserts it.
+  { method: 'node.radialGradientFill', route: 'operation', tier: 'extended', configField: null, op: 'set-fills', syntax: { writes: ['fills'], config: ['fills'] }, async: false, hosts: H({ figma: 'unavailable', glaze: 'map', penpot: 'map' }), note: 'radial neutral gradient fill through the shared fills operation; figma READS one into the neutral model and cannot WRITE one back until its gradientTransform is mapped, so the cell is an audited refusal rather than a degrade' },
   { method: 'node.solidStroke', route: 'operation', tier: 'extended', configField: 'strokes', op: 'set-strokes', syntax: { writes: ['strokes'], config: ['strokes'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'solid stroke replacement through the shared stroke operation' },
   { method: 'node.imageFill', route: 'operation', tier: 'extended', configField: null, op: 'set-fills', syntax: { writes: ['fills'], config: ['fills'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'unavailable' }), note: 'canonical image paint through whole-fill replacement; Penpot ImageData cannot be reconstructed from a stable id' },
   { method: 'node.imageAdjust', route: 'operation', tier: 'extended', configField: null, op: 'set-image-properties', syntax: { calls: ['setImageProperties'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'unavailable' }), note: 'dedicated image-node patch; Figma projects it onto the node image paint' },

@@ -13,6 +13,7 @@ import {
   figmaTransformToCrop,
 } from './image';
 import { adjustmentsAreNeutral } from '../../image';
+import { FIGMA_PAINT_KINDS } from '../../vocabulary/figma';
 
 export { figmaConstraintToNeutral, neutralConstraintToFigma } from './constraints';
 export { neutralLayoutGridsToFigma, figmaLayoutGridsToNeutral } from './layoutGrid';
@@ -46,9 +47,9 @@ export const figmaConverter: HostConverter<Paint, FigmaStroke, Effect> = {
   paintToHost: (paint) => ({ value: convertPaintToFigma(paint), degrades: [] }),
   paintToNeutral(hostPaint) {
     switch (hostPaint.type) {
-      case 'SOLID':
+      case FIGMA_PAINT_KINDS.solid.figma:
         return solid(figmaRGBToHex(hostPaint.color, hostPaint.opacity ?? 1));
-      case 'GRADIENT_LINEAR':
+      case FIGMA_PAINT_KINDS['linear-gradient'].figma:
         return linearGradient({
           // Preserve the full matrix (rotation/shear) on the neutral paint; `angle`
           // stays a derived fallback so axis-only consumers still work.
@@ -59,7 +60,7 @@ export const figmaConverter: HostConverter<Paint, FigmaStroke, Effect> = {
             position: s.position,
           })),
         });
-      case 'IMAGE': {
+      case FIGMA_PAINT_KINDS.image.figma: {
         if (hostPaint.imageHash === null) {
           throw new Unavailable('paint.toNeutral', 'figma', 'image paint has no image hash');
         }

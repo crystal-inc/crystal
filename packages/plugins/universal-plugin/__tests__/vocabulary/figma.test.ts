@@ -1,0 +1,192 @@
+/**
+ * The shared figma vocabulary, and the invariants that keep it honest.
+ *
+ * These are not tests of a converter — the converters have their own. They are
+ * tests of the TABLE: that its read direction inverts cleanly, that what it claims
+ * about the neutral vocabulary is true of the neutral vocabulary, and that every
+ * capability it names is a row the registry actually carries.
+ *
+ * That last one is the whole point of the `capability` column. Before CRY-168 the
+ * registry called `node.gradientFill` `degrade` on figma while the converter threw
+ * for `node.radialGradientFill`, a method with no registry row at all — one
+ * question, two answers, in two places that could not see each other.
+ */
+import { describe, expect, it } from 'vitest';
+import { CAPABILITIES } from '../../src/capabilities/descriptor';
+import { isNeutralBlendMode, NEUTRAL_BLEND_MODES } from '../../src/blendMode';
+import { IMAGE_SCALE_MODES, isImageFit } from '../../src/image';
+import {
+  FIGMA_BLEND_MODES,
+  FIGMA_CONSTRAINTS,
+  FIGMA_IMAGE_SCALE_MODES,
+  FIGMA_PAINT_KINDS,
+  FIGMA_STROKE_ALIGNS,
+  FIGMA_STROKE_CAPS,
+  FIGMA_UNMODELLED_VOCABULARY,
+  figmaAffineToFlat6,
+  figmaReader,
+  figmaSpellings,
+  flat6ToFigmaAffine,
+  readFigmaBlendMode,
+  readFigmaPaintKind,
+  type FigmaReading,
+} from '../../src/vocabulary/figma';
+
+const TABLES: ReadonlyArray<readonly [string, Readonly<Record<string, FigmaReading>>]> = [
+  ['blend mode', FIGMA_BLEND_MODES],
+  ['constraints', FIGMA_CONSTRAINTS],
+  ['stroke align', FIGMA_STROKE_ALIGNS],
+  ['stroke cap', FIGMA_STROKE_CAPS],
+  ['image scale mode', FIGMA_IMAGE_SCALE_MODES],
+  ['paint kind', FIGMA_PAINT_KINDS],
+];
+
+describe('every table inverts cleanly', () => {
+  for (const [name, table] of TABLES) {
+    it(`${name}: each figma spelling reads back as exactly one canonical value`, () => {
+      // `figmaReader` throws on a spelling two rows both claim, so simply building
+      // it is the assertion; the count check catches a row that lost its spelling.
+      const reader = figmaReader(table);
+      const declared = Object.values(table).reduce(
+        (total, row) => total + 1 + (row.alsoRead?.length ?? 0),
+        0,
+      );
+      expect(reader.size).toBe(declared);
+    });
+
+    it(`${name}: the write spelling of every canonical value reads back as that value`, () => {
+      const reader = figmaReader(table);
+      for (const [canonical, row] of Object.entries(table)) {
+        expect(reader.get(row.figma), `${row.figma} → ${canonical}`).toBe(canonical);
+      }
+    });
+
+    it(`${name}: a spelling only READ never doubles as one we write`, () => {
+      const written = new Set(Object.values(table).map((row) => row.figma));
+      for (const row of Object.values(table)) {
+        for (const spelling of row.alsoRead ?? []) {
+          expect(written.has(spelling), `${spelling} is both read-only and written`).toBe(false);
+        }
+      }
+    });
+
+    it(`${name}: a row outside the neutral vocabulary explains who reads it`, () => {
+      for (const [canonical, row] of Object.entries(table)) {
+        if (row.neutral) continue;
+        // The never-silent rule applied to the table itself: a value one side
+        // handles and the other does not is a DECLARATION a reader can check, so
+        // it has to say something. A bare `neutral: false` is silence with a flag.
+        expect(row.note, `${canonical} claims to be outside the neutral vocabulary`).toBeTruthy();
+      }
+    });
+  }
+});
+
+describe('what the blend table claims about the neutral vocabulary is true of it', () => {
+  it('every row marked neutral is one of the neutral 16, and every row not marked is not', () => {
+    for (const [canonical, row] of Object.entries(FIGMA_BLEND_MODES)) {
+      expect(isNeutralBlendMode(canonical), `${canonical}.neutral`).toBe(row.neutral);
+    }
+  });
+
+  it('every one of the neutral 16 has a row, so no mode can be forgotten', () => {
+    for (const mode of NEUTRAL_BLEND_MODES) {
+      expect(Object.keys(FIGMA_BLEND_MODES)).toContain(mode);
+    }
+  });
+
+  it("reads figma's default container blend as normal, matching the .fig importer", () => {
+    // The disagreement CRY-168 exists to end, pinned at the table.
+    expect(readFigmaBlendMode('PASS_THROUGH')).toBe('normal');
+    // …and NORMAL is what a normal blend writes back as, not PASS_THROUGH.
+    expect(FIGMA_BLEND_MODES.normal.figma).toBe('NORMAL');
+  });
+
+  it('names the two modes only Crystal carries rather than leaving them out', () => {
+    for (const canonical of ['linear-dodge', 'linear-burn'] as const) {
+      expect(FIGMA_BLEND_MODES[canonical].neutral).toBe(false);
+      expect(FIGMA_BLEND_MODES[canonical].note).toContain('importer');
+    }
+  });
+});
+
+describe('the scale-mode table carries both readings of one decision', () => {
+  it('every neutral scale mode has a row and a CSS object-fit reading', () => {
+    for (const mode of IMAGE_SCALE_MODES) {
+      const row = FIGMA_IMAGE_SCALE_MODES[mode];
+      expect(row, mode).toBeDefined();
+      expect(isImageFit(row.fit), `${mode}.fit`).toBe(true);
+    }
+  });
+
+  it("figma's FILL is cover, not a stretch — the clash this table exists to state once", () => {
+    expect(FIGMA_IMAGE_SCALE_MODES.fill.fit).toBe('cover');
+    expect(FIGMA_IMAGE_SCALE_MODES.fit.fit).toBe('contain');
+  });
+});
+
+describe('the paint-kind table and the capability registry agree', () => {
+  const methods = new Set(CAPABILITIES.map((row) => row.method));
+
+  it('every capability the table names is a row the registry carries', () => {
+    for (const [kind, row] of Object.entries(FIGMA_PAINT_KINDS)) {
+      if (row.capability === null) continue;
+      expect(methods.has(row.capability), `${kind} → ${row.capability}`).toBe(true);
+    }
+  });
+
+  it('a paint kind carries a capability exactly when the neutral model has a member for it', () => {
+    // Both halves, because each catches a different lie: a neutral kind with no
+    // capability is the CRY-171 defect (a refusal nothing can look up), and a
+    // non-neutral kind WITH one claims registry surface that describes nothing.
+    for (const [kind, row] of Object.entries(FIGMA_PAINT_KINDS)) {
+      expect(row.capability !== null, `${kind}: neutral=${row.neutral}`).toBe(row.neutral);
+    }
+  });
+
+  it('a radial gradient is refused on figma, and the registry says so in the same words', () => {
+    const capability = FIGMA_PAINT_KINDS['radial-gradient'].capability;
+    expect(capability).toBe('node.radialGradientFill');
+    const row = CAPABILITIES.find((candidate) => candidate.method === capability);
+    expect(row?.hosts.figma).toBe('unavailable');
+  });
+
+  it('reads the three gradient shapes figma has, and names the two the neutral model lacks', () => {
+    expect(readFigmaPaintKind('GRADIENT_RADIAL')).toBe('radial-gradient');
+    expect(readFigmaPaintKind('GRADIENT_ANGULAR')).toBe('angular-gradient');
+    expect(readFigmaPaintKind('GRADIENT_DIAMOND')).toBe('diamond-gradient');
+    expect(FIGMA_PAINT_KINDS['angular-gradient'].neutral).toBe(false);
+    expect(FIGMA_PAINT_KINDS['diamond-gradient'].neutral).toBe(false);
+  });
+});
+
+describe('the gradient-transform reshape', () => {
+  const rows = [
+    [1, 2, 3],
+    [4, 5, 6],
+  ] as const;
+
+  it('flattens row-major and back without moving a number', () => {
+    expect(figmaAffineToFlat6(rows)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(flat6ToFigmaAffine([1, 2, 3, 4, 5, 6])).toEqual(rows);
+    expect(figmaAffineToFlat6(flat6ToFigmaAffine([9, 8, 7, 6, 5, 4]))).toEqual([9, 8, 7, 6, 5, 4]);
+  });
+});
+
+describe('vocabulary neither side models', () => {
+  it('names it rather than leaving it out', () => {
+    // A concept absent from every table reads as "nobody thought about it"; a
+    // concept named here reads as "both sides looked and neither has a word".
+    expect(Object.keys(FIGMA_UNMODELLED_VOCABULARY)).toContain('strokeJoin');
+    for (const [concept, reason] of Object.entries(FIGMA_UNMODELLED_VOCABULARY)) {
+      expect(reason.length, concept).toBeGreaterThan(20);
+    }
+  });
+
+  it('does not claim a concept a table already reads', () => {
+    const claimed = new Set(TABLES.flatMap(([, table]) => figmaSpellings(table)));
+    for (const concept of Object.keys(FIGMA_UNMODELLED_VOCABULARY)) {
+      expect(claimed.has(concept), concept).toBe(false);
+    }
+  });
+});

@@ -16,6 +16,7 @@
     "./facade/penpot": "./src/frontends/facade/penpot/penpotFacade.ts",
     "./session": "./src/frontends/session/index.ts",
     "./testing/figma": "./src/testing/fakeFigma.ts",
+    "./vocabulary/figma": "./src/vocabulary/figma.ts",
     "./tooling": "./src/tooling/index.ts"
   },
   "scripts": {
