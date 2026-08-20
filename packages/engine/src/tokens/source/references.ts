@@ -68,6 +68,13 @@ export function asPureReference(source: string): string | null {
   const path = refs[0]!;
   // The trimmed source must match the canonical wrapper for that path.
   if (trimmed === `{${path}}` || trimmed === `$${path}`) return path;
+  // A brace may pad its path: `{ dim.base }` names the same token as
+  // `{dim.base}`. Whitespace typed inside a brace is a typing habit, not a
+  // different reference, and reading it as an unresolvable one strands an
+  // edit the user cannot see anything wrong with.
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    if (trimmed.slice(1, -1).trim() === path) return path;
+  }
   return null;
 }
 
