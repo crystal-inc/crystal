@@ -23,6 +23,7 @@ import {
 import type { SyncPropertyBag } from '../../src/properties';
 import { createMemorySyncRecordStore } from '../../src/record';
 import { createCanvasSyncSession, type CanvasSyncPairingStatus } from '../../src/session/canvasSyncSession';
+import { confirmPending } from './_confirmAdoption';
 import { documentNode, fakeDocument, type FakeDocument } from './_fakeDocument';
 
 const CLIENT_PAGE = 'client-page-1';
@@ -89,7 +90,7 @@ function gesturing(
         client: { name: 'probe', version: '1.0.0', capabilityHost: 'figma' },
       })),
     );
-    await sync.receive(
+    const replies = await sync.receive(
       'c1',
       encodeFrame(clientMessage('file.pair', 'p', {
         fileKey: 'client-file',
@@ -100,6 +101,11 @@ function gesturing(
         dropped: [],
       })),
     );
+    // A mode that would remove content from this document is held until
+    // somebody here confirms it. Every case below is about what happens AFTER a
+    // pairing exists, so the question is answered through the real
+    // `decideAdoption` rather than avoided by choosing a gentler mode.
+    await confirmPending(sync, replies, pushed);
     await settle();
   };
 

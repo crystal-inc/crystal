@@ -17,7 +17,10 @@ import {
   createCanvasSyncSession,
   SYNC_UNDO_LABEL,
   type CanvasSyncPairingStatus,
+  type CanvasSyncSession,
+  type CanvasSyncSessionOptions,
 } from '../../src/session/canvasSyncSession';
+import { confirmPending } from './_confirmAdoption';
 import { documentNode, fakeDocument, type FakeDocument } from './_fakeDocument';
 
 const HOST = { name: 'Crystal', version: '0.0.0' } as const;
@@ -67,7 +70,7 @@ function session(
   const pushed: { connectionId: string; message: HostMessage }[] = [];
   /** Pairing lists the session handed out unprompted — what the panel shows. */
   const announced: (readonly CanvasSyncPairingStatus[])[] = [];
-  const sync = createCanvasSyncSession({
+  const sync = trackedSession({
     document: document.port,
     host: HOST,
     registry: CAPABILITIES,
@@ -96,6 +99,31 @@ function session(
 
 type Sync = ReturnType<typeof session>['sync'];
 
+/**
+ * Each session's pushed frames, so `pair` can read what a CONFIRMATION produced.
+ *
+ * A first pairing that would remove content from the document is now held until
+ * somebody in Crystal answers, and the frames its confirmation produces are
+ * PUSHED — the `file.pair` they answer was replied to with `file.proposed` when
+ * it arrived. Registering the log here rather than threading it through seventy
+ * call sites keeps that one new step inside the one helper it belongs to.
+ */
+const pushedBySession = new WeakMap<CanvasSyncSession, HostMessage[]>();
+
+/** A session whose pushed frames `pair` can find. Otherwise unchanged. */
+function trackedSession(options: CanvasSyncSessionOptions): CanvasSyncSession {
+  const log: HostMessage[] = [];
+  const sync = createCanvasSyncSession({
+    ...options,
+    send: (connectionId, message) => {
+      log.push(message);
+      options.send(connectionId, message);
+    },
+  });
+  pushedBySession.set(sync, log);
+  return sync;
+}
+
 const hello = (sync: Sync, connectionId = 'c1', capabilityHost = 'figma'): Promise<readonly HostMessage[]> =>
   sync.receive(
     connectionId,
@@ -117,7 +145,7 @@ const pair = async (
 ): Promise<readonly HostMessage[]> => {
   const connectionId = options.connectionId ?? 'c1';
   if (options.greet !== false) await hello(sync, connectionId);
-  return sync.receive(
+  const replies = await sync.receive(
     connectionId,
     encodeFrame(clientMessage('file.pair', 'p', {
       fileKey: options.fileKey ?? 'client-file',
@@ -129,6 +157,12 @@ const pair = async (
       unreadable: options.unreadable ?? [],
     })),
   );
+  // Rebuilding a document that already holds something is now a QUESTION, and
+  // the default `adopt: 'client'` asks it against `hero()`. Answering yes is
+  // what every test here has always meant, so it is answered — through the real
+  // `decideAdoption`, never around it. A pairing that needs no confirmation (an
+  // empty document, or a merge) never reaches this.
+  return confirmPending(sync, replies, pushedBySession.get(sync) ?? []);
 };
 
 /**
@@ -193,7 +227,7 @@ describe('createCanvasSyncSession', () => {
 
   it('refuses to pair when Crystal has no document open', async () => {
     const document = fakeDocument([], null);
-    const sync = createCanvasSyncSession({
+    const sync = trackedSession({
       document: document.port,
       host: HOST,
       registry: CAPABILITIES,
@@ -324,7 +358,7 @@ describe('what is cut is named', () => {
     const narrowed = CAPABILITIES.map((row) =>
       row.method === 'node.blendMode' ? { ...row, hosts: { ...row.hosts, figma: 'unavailable' } } : row,
     );
-    const sync = createCanvasSyncSession({
+    const sync = trackedSession({
       document: document.port,
       host: HOST,
       registry: narrowed,
@@ -355,7 +389,7 @@ describe('what is cut is named', () => {
     // pairing time — which is the only moment before a designer starts working
     // in a document that will quietly not carry them.
     const document = hero();
-    const sync = createCanvasSyncSession({
+    const sync = trackedSession({
       document: document.port,
       host: HOST,
       registry: CAPABILITIES,
@@ -393,7 +427,7 @@ describe('what is cut is named', () => {
     const narrowed = CAPABILITIES.map((row) =>
       row.method === 'node.reparent' ? { ...row, hosts: { ...row.hosts, figma: 'unavailable' } } : row,
     );
-    const sync = createCanvasSyncSession({
+    const sync = trackedSession({
       document: document.port,
       host: HOST,
       registry: narrowed,
@@ -413,7 +447,7 @@ describe('what is cut is named', () => {
 
   it('carries nothing at all rather than guessing when the registry is empty', async () => {
     const document = hero();
-    const sync = createCanvasSyncSession({
+    const sync = trackedSession({
       document: document.port,
       host: HOST,
       registry: [],
@@ -506,7 +540,7 @@ describe('carrying a change from the client', () => {
         return applyOperations(...args);
       },
     };
-    const sync = createCanvasSyncSession({
+    const sync = trackedSession({
       document: slowPort,
       host: HOST,
       registry: CAPABILITIES,
@@ -1543,7 +1577,7 @@ describe('two clients pairing at the same moment', () => {
       },
     };
     const sent: { connectionId: string; message: HostMessage }[] = [];
-    const sync = createCanvasSyncSession({
+    const sync = trackedSession({
       document: slowPort,
       host: HOST,
       registry: CAPABILITIES,
@@ -1560,9 +1594,16 @@ describe('two clients pairing at the same moment', () => {
     await hello(sync, 'c2', 'penpot');
 
     // The first client is rebuilt FROM Crystal, so its pass produces writes and
-    // nothing to apply here. The second rebuilds Crystal, so its pass writes to
-    // the document and waits — which is precisely the gap the first one's answer
-    // is assembled across.
+    // nothing to apply here. The second MERGES, so its pass creates the client's
+    // element in this document and waits — which is precisely the gap the first
+    // one's answer is assembled across.
+    //
+    // A merge rather than `adopt: 'client'`, which is what this used to ask for:
+    // rebuilding a document that holds two elements is now a question put to a
+    // person here, so it would not have written anything at all and the gap this
+    // test needs would never have opened. A merge writes to the document without
+    // taking anything away from it, which is exactly the property that lets it
+    // proceed unasked — and it is the same await.
     const both = await Promise.all([
       sync.receive('c1', encodeFrame(clientMessage('file.pair', 'p1', {
         fileKey: 'client-file-1',
@@ -1576,7 +1617,7 @@ describe('two clients pairing at the same moment', () => {
         fileKey: 'client-file-2',
         fileName: 'Cover',
         pages: ONE_PAGE,
-        adopt: 'client',
+        adopt: 'merge',
         nodes: [observed('pen-1')],
         dropped: [],
       }))),

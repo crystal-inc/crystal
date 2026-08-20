@@ -41,6 +41,7 @@
 import { pickProperties, sameValue, type SyncProperty, type SyncPropertyBag, type SyncToleranceOverrides } from '../properties';
 import { describeVerdict, type SyncCapabilityBoundary } from '../capability';
 import {
+  authoritativeSide,
   SYNC_PAGE_KIND,
   type SyncAdoption,
   type SyncBaseline,
@@ -61,9 +62,15 @@ export interface ReconcileInput {
   /** What the capability registry says can cross between these two hosts. */
   readonly boundary: SyncCapabilityBoundary;
   /**
-   * Set ONLY on a pairing's first pass. Names which side's content is
-   * authoritative, so the two pages meet by adoption rather than by a guess —
-   * see {@link SyncAdoption}.
+   * Set ONLY on a pairing's first pass. Says how the two files meet — rebuilt
+   * from one side, or merged with neither authoritative — so that they meet by a
+   * decision rather than by a guess. See {@link SyncAdoption}.
+   *
+   * Absent behaves exactly as `'merge'`, and that is not a coincidence to be
+   * tidied away: every pass after the first has no authoritative side either, so
+   * "merge" is the name of the state ordinary reconciliation is permanently in.
+   * It is what makes the promise that a merged pairing needs no special case
+   * afterwards a structural fact rather than a claim.
    */
   readonly adopt?: SyncAdoption;
   /**
@@ -266,6 +273,15 @@ function ancestorsOf(key: string, parentOf: ReadonlyMap<string, string | null>):
 
 export function reconcile(input: ReconcileInput): ReconcileResult {
   const { boundary, tolerances } = input;
+  /**
+   * Which side, if either, this pass rebuilds the other from.
+   *
+   * Read ONCE, through the table in `./state`, rather than compared against a
+   * literal at each of the four places that ask. Two of those places decide
+   * whether content is DELETED, so a mode that fell through them by not matching
+   * any literal would delete nothing on one and everything on another.
+   */
+  const authority = authoritativeSide(input.adopt);
   const baseline = byKey(input.baseline.nodes);
   const clientNodes = byKey(input.client.nodes);
   const documentNodes = byKey(input.document.nodes);
@@ -329,8 +345,8 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     if (wanted === undefined) continue;
     const removing =
       previously !== undefined ||
-      (input.adopt === 'document' && onClient !== undefined) ||
-      (input.adopt === 'client' && onDocument !== undefined);
+      (authority === 'document' && onClient !== undefined) ||
+      (authority === 'client' && onDocument !== undefined);
 
     if (removing) {
       if (onClient !== undefined) deletePageOnClient.push(key);
@@ -537,7 +553,7 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     // Only one side has it. The baseline is what tells a creation from a
     // deletion; without one, an adoption pass removes it from the losing side.
     if (baseline.has(key)) return true;
-    return (input.adopt === 'document' && onClient) || (input.adopt === 'client' && onDocument);
+    return (authority === 'document' && onClient) || (authority === 'client' && onDocument);
   };
 
   for (const key of keys) {
@@ -678,13 +694,13 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
       // Only the client has it. Either it is new there, or the document removed
       // it — the baseline is what tells the two apart.
       if (previous !== undefined) deleteOnClient.push(key);
-      else if (input.adopt === 'document') deleteOnClient.push(key);
+      else if (authority === 'document') deleteOnClient.push(key);
       else createOnDocument.push(key);
       continue;
     }
     if (document !== undefined) {
       if (previous !== undefined) deleteOnDocument.push(key);
-      else if (input.adopt === 'client') deleteOnDocument.push(key);
+      else if (authority === 'client') deleteOnDocument.push(key);
       else createOnClient.push(key);
       continue;
     }

@@ -401,7 +401,7 @@ export interface SyncRejection {
 }
 
 /**
- * Which side's content wins when the two FILES first meet.
+ * How the two FILES meet when they first meet.
  *
  * The FIRST pairing is the one moment with no shared history to reason from: both
  * files are full of pages and nodes the other has never heard of, and every
@@ -410,18 +410,175 @@ export interface SyncRejection {
  * files are not the same shape. Mis-pairing is worse than not pairing: it
  * silently moves the wrong thing.
  *
- * So the first pairing does not guess. One side is named as authoritative and the
- * other is rebuilt from it, which makes every correspondence one this pairing
- * CREATED rather than one it inferred. Afterwards there is a shared history, and
- * ordinary reconciliation takes over.
+ * So the first pairing does not guess. What it does instead is one of three
+ * things, and every one of them ends with the same property: **every
+ * correspondence is one this pairing CREATED, never one it inferred.**
+ *
+ * - `merge` — the DEFAULT, and the only one that deletes nothing. Neither side is
+ *   authoritative: everything the client holds is created on the document and
+ *   everything the document holds is created on the client, each at its own
+ *   coordinates. See below, because the consequence is the whole of why this is
+ *   safe rather than merely gentle.
+ * - `client` — the client's file is authoritative and the document is rebuilt
+ *   from it. Everything this document held is REMOVED.
+ * - `document` — the mirror image; the client's file is rebuilt.
  *
  * **This is exactly how page identity is settled, and it is why nothing here
  * matches pages by name.** Two files both holding a `Page 1` and a `Page 2` is the
  * ordinary case, not the exotic one — the names say nothing about whether the two
- * hold the same work. Under adoption the losing side's pages are removed and the
+ * hold the same work. Under a REBUILD the losing side's pages are removed and the
  * winning side's are rebuilt in their place, so each surviving page's key is one
  * this pairing minted while it built the page, and no `Page 1` was ever laid over
  * another. Where a mis-paired node moves one element, a mis-paired page moves
  * everything on it, so this is the one place the rule is strictest.
+ *
+ * ## Why a merge does not need an identity it does not have
+ *
+ * A merge is a union, and a union of two files with no correspondence between
+ * them duplicates whatever both of them hold. That is stated rather than hidden,
+ * because the alternative — deciding that two elements are "the same" from their
+ * names, their coordinates or their tree paths — is the guess this whole feature
+ * refuses. Two rectangles at the same spot in two documents are not known to be
+ * the same rectangle.
+ *
+ * What makes the duplication liveable is that **a page is carried content**. A
+ * page one side holds does not exist on the other, so it is CREATED there, and
+ * every element on it is created on that new page. Arriving content therefore
+ * lands on its own pages, at its own coordinates, with nothing already under it —
+ * the separation the person needs comes out of the page rules rather than out of
+ * an offset somebody invented. Nothing is moved and nothing is renamed, so a
+ * merge is reversible by deleting a page.
+ *
+ * The person then merges by hand, on the canvas, where they can see both. After
+ * that there is a shared history and ordinary reconciliation takes over with no
+ * special case at all: `merge` is simply the mode in which neither side is
+ * authoritative, which is the state EVERY pass after the first is already in.
  */
-export type SyncAdoption = 'client' | 'document';
+export type SyncAdoption = 'client' | 'document' | 'merge';
+
+/**
+ * The same closed set as data, so a mode arriving from outside can be checked
+ * against it — with {@link Object.hasOwn}, never with `in`, which would accept
+ * `constructor` and every other name on the prototype chain.
+ */
+export const SYNC_ADOPTIONS = {
+  client: true,
+  document: true,
+  merge: true,
+} as const satisfies Record<SyncAdoption, true>;
+
+/**
+ * What a first pairing does when nobody has said otherwise.
+ *
+ * The mode that cannot destroy anything is the one a person gets by default, and
+ * the two that can are reached only by choosing them and — where the choice
+ * would remove content — by confirming them on the side that loses it.
+ */
+export const DEFAULT_SYNC_ADOPTION: SyncAdoption = 'merge';
+
+/**
+ * Which side, if either, is authoritative in each mode.
+ *
+ * A table rather than two comparisons, and exhaustive over {@link SyncAdoption},
+ * so that a fourth mode cannot be added without SAYING which side it rebuilds.
+ * The alternative — `adopt === 'document'` scattered through the reconciler —
+ * makes a new mode mean "merge" by silence, which is the one kind of default
+ * this feature must never acquire by accident.
+ */
+export const ADOPTION_AUTHORITY = {
+  client: 'client',
+  document: 'document',
+  merge: null,
+} as const satisfies Record<SyncAdoption, 'client' | 'document' | null>;
+
+/**
+ * The authoritative side of a mode, or `null` when neither is.
+ *
+ * Reads the table above by own-property lookup, so a value that reached here
+ * without passing a parser — the reconciler is a library and its callers are not
+ * all in this package — cannot pick a member off `Object.prototype`.
+ */
+export function authoritativeSide(adopt: SyncAdoption | undefined): 'client' | 'document' | null {
+  if (adopt === undefined || !Object.hasOwn(ADOPTION_AUTHORITY, adopt)) return null;
+  return ADOPTION_AUTHORITY[adopt];
+}
+
+/**
+ * What one adoption mode would do to ONE side, before anything is written.
+ *
+ * Counts rather than lists, deliberately. A first pairing between two real files
+ * moves hundreds of elements, and a surface that named them would be a wall of
+ * text nobody reads at the exact moment somebody has to decide something. What a
+ * person needs is the shape of the consequence — how much is arriving, how much
+ * is going, and whether any of it lands on top of what is already there.
+ *
+ * Every number is measured from the operations the reconciler ACTUALLY produces
+ * for that mode, never from a second reading of the rules, so a plan cannot
+ * describe something other than what will happen.
+ */
+export interface AdoptionSideOutcome {
+  /** Elements this side holds right now. */
+  readonly holds: number;
+  /** Pages this side holds right now. */
+  readonly holdsPages: number;
+  /** Elements that will be created here. */
+  readonly arriving: number;
+  /** Pages that will be created here. */
+  readonly arrivingPages: number;
+  /**
+   * What those pages are called, in the order they arrive.
+   *
+   * Named rather than counted because this is the one place a name genuinely
+   * helps: a page is the container arriving content lands in, there are a few of
+   * them rather than hundreds, and `Page 1` arriving into a file that already
+   * has a `Page 1` is the thing a person most needs to be told. Nothing is
+   * renamed to avoid it — a rename is an edit, it would carry back across the
+   * pairing, and it would change the name of a page in somebody's other file.
+   */
+  readonly arrivingPageNames: readonly string[];
+  /** Elements that will be REMOVED from here. Zero in a merge, by construction. */
+  readonly removed: number;
+  /** Pages that will be REMOVED from here. Zero in a merge, by construction. */
+  readonly removedPages: number;
+  /**
+   * Of the arriving top-level elements, how many land where something this side
+   * KEEPS is already drawn.
+   *
+   * The number that decides whether a merge is comfortable or a mess, and the
+   * reason it can be stated honestly is that a merge carries pages too: content
+   * arriving from the other file lands on pages created for it, where nothing is
+   * already drawn, so this is normally zero. Stating it as a measurement rather
+   * than as a promise is what keeps it true if the page rules ever change.
+   *
+   * Measured between TOP-LEVEL elements only, in page coordinates, on the same
+   * page — a child's coordinates are its parent's frame and a child always
+   * overlaps its own parent, so counting them would measure the file's own
+   * nesting rather than the collision a person would see. Rotation is ignored:
+   * this is boxes, not geometry, and it errs toward reporting an overlap.
+   */
+  readonly overlapping: number;
+  /**
+   * Arriving top-level elements whose box could not be read, so
+   * {@link overlapping} is a floor rather than an exact count.
+   *
+   * Said rather than folded in either direction. Counting an unmeasurable
+   * element as overlapping would invent a collision; counting it as clear would
+   * promise one is absent. Neither is known, so it is its own number.
+   */
+  readonly unmeasured: number;
+}
+
+/**
+ * What one adoption mode would do to BOTH sides.
+ *
+ * Both, always, because the two are not symmetrical and the asymmetry is the
+ * point: a person pressing a button in one tool is deciding what happens in the
+ * other one, which they cannot see.
+ */
+export interface AdoptionPlan {
+  readonly mode: SyncAdoption;
+  /** What this mode does to the Crystal document. */
+  readonly document: AdoptionSideOutcome;
+  /** What this mode does to the paired client's file. */
+  readonly client: AdoptionSideOutcome;
+}
