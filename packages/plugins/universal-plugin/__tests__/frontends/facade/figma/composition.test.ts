@@ -2,16 +2,16 @@
 import { describe, it, expect } from 'vitest';
 import { runFigmaPlugin, type FigmaLike } from '../../../../src/frontends/facade/figma/figmaFacade';
 import { createPenpotBackend } from '../../../../src/backends/penpot';
-import { createGlazeBackend } from '../../../../src/backends/glaze';
+import { createCrystalBackend } from '../../../../src/backends/crystal';
 import { createFigmaBackend } from '../../../../src/backends/figma';
 import { angleToGradientTransform } from '../../../../src/convert/figma/gradientTransform';
 import { createFakePenpot } from '../../../backends/penpot/_fakePenpot';
-import { createFakeGlaze } from '../../../backends/glaze/_fakeGlaze';
+import { createFakeCrystal } from '../../../backends/crystal/_fakeCrystal';
 import { createFakeFigma } from '../../../../src/testing/fakeFigma';
 
 /**
- * The composition proof for `@glaze/universal-plugin`: ONE Figma-style plugin, written once
- * against the `figma.*` API, runs UNCHANGED on the penpot, glaze, AND figma
+ * The composition proof for `@crystal/universal-plugin`: ONE Figma-style plugin, written once
+ * against the `figma.*` API, runs UNCHANGED on the penpot, crystal, AND figma
  * backends. This is the reverse-path headline — "any plugin → everywhere".
  *
  * The SAME `figmaPlugin` function below is defined exactly once and fed to three
@@ -43,13 +43,13 @@ const figmaPlugin2 = (figma: FigmaLike): void => {
   ];
 };
 
-/** Loose view over glaze's buffered component bag (fake stores it as `Record<string, unknown>`). */
-interface GlazeComps {
+/** Loose view over crystal's buffered component bag (fake stores it as `Record<string, unknown>`). */
+interface CrystalComps {
   transform?: Record<string, number>;
   fills?: { paint: unknown }[];
 }
 
-describe('composition — one figma plugin runs unchanged on penpot + glaze + figma', () => {
+describe('composition — one figma plugin runs unchanged on penpot + crystal + figma', () => {
   it('a Figma plugin, unchanged, produced a shape on Penpot', async () => {
     const { penpot, page } = createFakePenpot();
 
@@ -65,20 +65,20 @@ describe('composition — one figma plugin runs unchanged on penpot + glaze + fi
     expect(node.fills[0]!.fillOpacity).toBe(1);
   });
 
-  it('a Figma plugin, unchanged, produced a node on glaze', async () => {
-    const fake = createFakeGlaze();
+  it('a Figma plugin, unchanged, produced a node on crystal', async () => {
+    const fake = createFakeCrystal();
 
-    await runFigmaPlugin(createGlazeBackend(fake.surface), figmaPlugin);
+    await runFigmaPlugin(createCrystalBackend(fake.surface), figmaPlugin);
 
     // ONE insertNode carrying the full neutral component bag.
     expect(fake.nodes.length).toBe(1);
     const node = fake.nodes[0]!;
     expect(node.type).toBe('rect');
 
-    const comps = node.components as GlazeComps;
+    const comps = node.components as CrystalComps;
     expect(comps.transform!.x).toBe(20);
     expect(comps.transform!.width).toBe(300);
-    // figma SOLID {r:0,g:0,b:1} → neutral solid → glaze paint (RGBA, 0..1 channels)
+    // figma SOLID {r:0,g:0,b:1} → neutral solid → crystal paint (RGBA, 0..1 channels)
     expect(comps.fills![0]!.paint).toEqual({ type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } });
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAPABILITIES } from '@glaze/universal-plugin';
+import { CAPABILITIES } from '@crystal/universal-plugin';
 import {
   createCapabilityBoundary,
   describeVerdict,
@@ -18,7 +18,7 @@ import { SYNC_PROPERTIES } from '../../src/properties';
 const REGISTRY: readonly CapabilityRow[] = CAPABILITIES;
 
 /** The two ends of a real pairing: Crystal, and a Figma client. */
-const PAIR = ['glaze', 'figma'] as const;
+const PAIR = ['crystal', 'figma'] as const;
 
 const boundary = (registry: readonly CapabilityRow[] = REGISTRY, hosts: readonly string[] = PAIR) =>
   createCapabilityBoundary({ registry, hosts });
@@ -59,8 +59,8 @@ describe('the boundary is the capability registry', () => {
 
   it('carries a kind only where BOTH ends of the pairing can create it', () => {
     // `node.create.line` is `unavailable` on penpot and `map` on the other two.
-    expect(boundary(REGISTRY, ['glaze', 'figma']).carriesKind('line')).toBe(true);
-    expect(boundary(REGISTRY, ['glaze', 'penpot']).carriesKind('line')).toBe(false);
+    expect(boundary(REGISTRY, ['crystal', 'figma']).carriesKind('line')).toBe(true);
+    expect(boundary(REGISTRY, ['crystal', 'penpot']).carriesKind('line')).toBe(false);
   });
 
   it('keeps the method and the refusing host on the VERDICT, and out of the sentence', () => {
@@ -70,7 +70,7 @@ describe('the boundary is the capability registry', () => {
     // a capability-host id are written for whoever maintains the registry, and
     // this sentence reaches somebody who installed a plugin from a public
     // listing and has never heard of any of it.
-    const verdict = boundary(REGISTRY, ['glaze', 'penpot']).kind('line');
+    const verdict = boundary(REGISTRY, ['crystal', 'penpot']).kind('line');
     expect(verdict).toEqual({ carried: false, method: 'node.create.line', host: 'penpot' });
 
     const sentence = describeVerdict(verdict as Extract<typeof verdict, { carried: false }>);
@@ -134,7 +134,7 @@ describe('the boundary is the capability registry', () => {
     expect(boundary().constitutiveRefusals).toEqual(['isMask']);
     const honoured = createCapabilityBoundary({
       registry: [...REGISTRY.filter((row) => row.method !== 'node.isMask'),
-        { method: 'node.isMask', hosts: { figma: 'map', glaze: 'map', penpot: 'map' } }],
+        { method: 'node.isMask', hosts: { figma: 'map', crystal: 'map', penpot: 'map' } }],
       hosts: PAIR,
     });
     expect(honoured.constitutiveRefusals).toEqual([]);
@@ -164,7 +164,7 @@ describe('adding a registry entry changes behaviour, with no other edit', () => 
     // frame is a resting place.
     const grown: readonly CapabilityRow[] = [
       ...REGISTRY,
-      { method: SYNC_KIND_CAPABILITY.polygon, hosts: { figma: 'map', glaze: 'map', penpot: 'unavailable' } },
+      { method: SYNC_KIND_CAPABILITY.polygon, hosts: { figma: 'map', crystal: 'map', penpot: 'unavailable' } },
     ];
 
     expect(boundary(grown).carriesKind('polygon')).toBe(false);
@@ -183,7 +183,7 @@ describe('adding a registry entry changes behaviour, with no other edit', () => 
     // decides, and one cell is the whole edit.
     expect(SYNC_BUILDABLE_KINDS.has('line')).toBe(true);
     expect(boundary().carriesKind('line')).toBe(true);
-    expect(boundary(REGISTRY, ['glaze', 'penpot']).carriesKind('line')).toBe(false);
+    expect(boundary(REGISTRY, ['crystal', 'penpot']).carriesKind('line')).toBe(false);
   });
 
   it('cuts a kind the moment the registry marks its creator unavailable', () => {
@@ -203,7 +203,7 @@ describe('adding a registry entry changes behaviour, with no other edit', () => 
   });
 
   it('cuts every geometry property together, because one row carries them all', () => {
-    const without = boundary(withCell('node.transform', 'glaze', 'unavailable'));
+    const without = boundary(withCell('node.transform', 'crystal', 'unavailable'));
     expect(without.properties).toEqual([
       'opacity',
       'visible',
@@ -228,7 +228,7 @@ describe('adding a registry entry changes behaviour, with no other edit', () => 
     expect(boundary().structure('place').carried).toBe(true);
     expect(boundary().structure('delete').carried).toBe(true);
     expect(boundary(withCell('node.reparent', 'figma', 'unavailable')).structure('place').carried).toBe(false);
-    expect(boundary(withCell('node.remove', 'glaze', 'unavailable')).structure('delete').carried).toBe(false);
+    expect(boundary(withCell('node.remove', 'crystal', 'unavailable')).structure('delete').carried).toBe(false);
   });
 
   it('cuts everything when the registry is empty, rather than falling back to a default', () => {
@@ -239,7 +239,7 @@ describe('adding a registry entry changes behaviour, with no other edit', () => 
   });
 
   it('treats a host the registry row never mentions as unavailable', () => {
-    expect(boundary(REGISTRY, ['glaze', 'sketch']).carriesKind('rect')).toBe(false);
+    expect(boundary(REGISTRY, ['crystal', 'sketch']).carriesKind('rect')).toBe(false);
   });
 });
 
@@ -287,7 +287,7 @@ describe('page structure is a claim about the two PORTS, and it is checkable', (
   });
 
   it('cuts every page change on a pairing whose far side has no page port', () => {
-    const pageless = boundary(REGISTRY, ['glaze', 'penpot']);
+    const pageless = boundary(REGISTRY, ['crystal', 'penpot']);
     for (const change of Object.keys(SYNC_PAGE_STRUCTURE) as SyncPageChange[]) {
       const verdict = pageless.pages(change);
       expect(verdict.carried, change).toBe(false);
@@ -306,9 +306,9 @@ describe('page structure is a claim about the two PORTS, and it is checkable', (
 
   it('does not carry a relocation on any pairing, because no pair of ports can', () => {
     // Crystal's scene graphs are per page and `@repo/workspace` has no
-    // cross-page move, so `glaze` is deliberately absent from the relocate set.
+    // cross-page move, so `crystal` is deliberately absent from the relocate set.
     // The consequence is a CUT, and `reconcile.test.ts` pins that it is named.
-    expect(SYNC_PAGE_RELOCATE_HOSTS.has('glaze')).toBe(false);
+    expect(SYNC_PAGE_RELOCATE_HOSTS.has('crystal')).toBe(false);
     expect(boundary().pages('relocate').carried).toBe(false);
   });
 
@@ -329,7 +329,7 @@ describe('a host profile named off the prototype chain', () => {
     // `constructor` passed EVERY capability in the registry and the boundary
     // carried things neither end can write.
     for (const host of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__']) {
-      const boundary = createCapabilityBoundary({ registry: CAPABILITIES, hosts: ['glaze', host] });
+      const boundary = createCapabilityBoundary({ registry: CAPABILITIES, hosts: ['crystal', host] });
 
       expect(boundary.kind('rect').carried, host).toBe(false);
       expect(boundary.property('x').carried, host).toBe(false);
@@ -354,7 +354,7 @@ describe('a node KIND named off the prototype chain', () => {
     // be pinned on the rendered sentence as well, back when that sentence
     // interpolated the method — but the sentence no longer names a method at
     // all, so asserting on it would prove only that a constant is a constant.
-    const boundary = createCapabilityBoundary({ registry: CAPABILITIES, hosts: ['figma', 'glaze'] });
+    const boundary = createCapabilityBoundary({ registry: CAPABILITIES, hosts: ['figma', 'crystal'] });
 
     for (const kind of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__']) {
       const verdict = boundary.kind(kind);
@@ -368,7 +368,7 @@ describe('a node KIND named off the prototype chain', () => {
   });
 
   it('still carries a kind that is genuinely a kind', () => {
-    const boundary = createCapabilityBoundary({ registry: CAPABILITIES, hosts: ['figma', 'glaze'] });
+    const boundary = createCapabilityBoundary({ registry: CAPABILITIES, hosts: ['figma', 'crystal'] });
     expect(boundary.kind('rect').carried).toBe(true);
   });
 });

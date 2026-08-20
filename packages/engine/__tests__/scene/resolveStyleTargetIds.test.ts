@@ -65,6 +65,22 @@ describe('style target policy', () => {
     expect(resolveStyleTargetIds(graph, [group.id], 'fill')).not.toContain(nestedRect.id);
   });
 
+  it('agrees with the component registry about which types carry fills and effects', () => {
+    // These two lists used to be hand-maintained beside the registry and had drifted: `fill` had
+    // lost `image` and `effect` had lost `section`, so the properties panel resolved an empty
+    // target list and editing silently did nothing.
+    const { graph, group, children } = groupWithChildren(['image']);
+    const [image] = children;
+    expect(resolveStyleTargetIds(graph, [group.id], 'fill')).toEqual([image!.id]);
+
+    const sectionGraph = createStandaloneSceneGraph();
+    const section = createNode('section', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    sectionGraph.addNode(section);
+    expect(resolveStyleTargetIds(sectionGraph, [section.id], 'effect')).toEqual([section.id]);
+  });
+
   it('corner radius skips incompatible descendants while per-side stroke is rect-only', () => {
     const { graph, group, children } = groupWithChildren(['rect', 'ellipse', 'frame', 'image']);
     const [rect, , frame, image] = children;

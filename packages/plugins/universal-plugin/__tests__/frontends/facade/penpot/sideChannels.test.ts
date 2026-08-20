@@ -55,7 +55,7 @@ describe('penpot.uploadMediaData → runtime.image (DEGRADE — shape divergence
     expect(media.name).toBe('hero');
     expect(media.mtype).toBe('image/png');
     expect(await media.data()).toEqual(bytes);
-    // recorded divergence: penpot's ImageData carries width/height — the glaze
+    // recorded divergence: penpot's ImageData carries width/height — the crystal
     // registry doesn't decode them, so they are absent (not a silent 0).
     expect('width' in media).toBe(false);
     expect('height' in media).toBe(false);

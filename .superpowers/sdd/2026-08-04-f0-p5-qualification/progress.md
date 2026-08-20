@@ -20,9 +20,9 @@ suite against this production adapter alongside the P6 copy-risk authority.
 
 ## Scope guard
 
-- `.private/glaze-ai` and the complete uncommitted Task 10 / EXT-2 exact-PNG set are unrelated and
+- `.private/crystal-ai` and the complete uncommitted Task 10 / EXT-2 exact-PNG set are unrelated and
   must remain untouched and unstaged.
-- P5 implementation lives in `.private/glaze-server`; only the private-repository pointer and these
+- P5 implementation lives in `.private/crystal-server`; only the private-repository pointer and these
   P5 evidence documents may change in the parent worktree.
 - No GUI/mouse/keyboard automation. CLI, in-process Fastify injection, and headless runners only.
 

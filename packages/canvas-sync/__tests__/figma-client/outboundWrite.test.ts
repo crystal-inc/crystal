@@ -14,7 +14,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { radialGradient } from '@glaze/universal-plugin';
+import { radialGradient } from '@crystal/universal-plugin';
 import { pairFigma, propertyChange, type PairedFigma } from './_pairedFigma';
 import { documentNode } from '../session/_fakeDocument';
 import type { SyncPropertyValue } from '../../src/properties';

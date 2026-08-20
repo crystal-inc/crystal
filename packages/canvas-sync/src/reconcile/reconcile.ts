@@ -470,7 +470,7 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
 
   // A component that is not inside a component SET has nowhere to exist.
   //
-  // This is a structural fact about the model, not a preference: glaze has no
+  // This is a structural fact about the model, not a preference: crystal has no
   // component outside a set — `node.create.component`'s own registry note says
   // so — so a lone one has no faithful target there. Cutting it here is what
   // stops the far side being asked to build something it would have to refuse,

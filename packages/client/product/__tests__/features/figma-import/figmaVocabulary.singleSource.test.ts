@@ -21,7 +21,7 @@
  * that no longer occurs fails too, so the list cannot rot into a wishlist.
  *
  * This guard covers the `.fig` importer only. Its twin in
- * `@glaze/universal-plugin` covers that package's figma converter, backend and
+ * `@crystal/universal-plugin` covers that package's figma converter, backend and
  * façade — including `backends/figma/adapter.ts`, which held a second copy of the
  * image scale-mode table through this ticket's first pass precisely because the
  * first version of this guard read `convert/figma` and nothing else.
@@ -41,7 +41,7 @@ import {
   FIGMA_STROKE_CAPS,
   figmaSpellings,
   type FigmaReading,
-} from '@glaze/universal-plugin/vocabulary/figma';
+} from '@crystal/universal-plugin/vocabulary/figma';
 
 /** Every Figma spelling the shared tables own, derived — never re-listed. */
 // Annotated, because the tables key on different canonical unions and an
@@ -202,7 +202,7 @@ describe('one source of truth for what a Figma value means', () => {
       for (const spelling of ownedSpellingsIn(path)) {
         if (!allowed.has(spelling)) {
           offences.push(
-            `${rel} spells "${spelling}", which @glaze/universal-plugin/vocabulary/figma already owns. ` +
+            `${rel} spells "${spelling}", which @crystal/universal-plugin/vocabulary/figma already owns. ` +
               'Read it from the shared table, or add a waiver saying which DIFFERENT concept this is.',
           );
         }

@@ -22,7 +22,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FakeNode } from '@glaze/universal-plugin/testing/figma';
+import type { FakeNode } from '@crystal/universal-plugin/testing/figma';
 import { pairFigma, type PairedFigma } from './_pairedFigma';
 import { documentNode } from '../session/_fakeDocument';
 

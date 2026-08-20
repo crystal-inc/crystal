@@ -23,8 +23,8 @@
   },
   "devDependencies": {
     "@figma/plugin-typings": "^1.130.0",
-    "@glaze/plugin-runtime": "workspace:*",
-    "@glaze/universal-plugin": "workspace:*",
+    "@crystal/plugin-runtime": "workspace:*",
+    "@crystal/universal-plugin": "workspace:*",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "eslint": "catalog:eslint-9",

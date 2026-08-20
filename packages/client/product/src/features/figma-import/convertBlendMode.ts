@@ -1,10 +1,10 @@
 import { BLEND_MODES, type BlendMode } from '@repo/paint';
-import { readFigmaBlendMode } from '@glaze/universal-plugin/vocabulary/figma';
+import { readFigmaBlendMode } from '@crystal/universal-plugin/vocabulary/figma';
 import type { PushWarning } from './importWarnings';
 
 /**
  * Which Figma blend mode means which is decided ONCE, in
- * `@glaze/universal-plugin/vocabulary/figma`, and read here and by the sync SDK's
+ * `@crystal/universal-plugin/vocabulary/figma`, and read here and by the sync SDK's
  * figma converter. Before CRY-168 both sides carried their own copy and they
  * disagreed: this file mapped `PASS_THROUGH` to `normal` silently while the SDK
  * refused it, and nobody noticed until a real document went through.

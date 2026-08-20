@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { createFigmaBackend } from '../../src/backends/figma';
 import { createPenpotBackend } from '../../src/backends/penpot';
-import { createGlazeBackend } from '../../src/backends/glaze';
+import { createCrystalBackend } from '../../src/backends/crystal';
 import { Unavailable } from '../../src/errors';
 import { nodeId, type Operation } from '../../src/ir/operation';
 import type { HostBackend } from '../../src/backends/HostBackend';
 import { createFakeFigma } from '../../src/testing/fakeFigma';
 import { createFakePenpot } from './penpot/_fakePenpot';
-import { createFakeGlaze } from './glaze/_fakeGlaze';
+import { createFakeCrystal } from './crystal/_fakeCrystal';
 
 /**
  * A scalar prop that names a member of `Object.prototype`.
@@ -28,7 +28,7 @@ import { createFakeGlaze } from './glaze/_fakeGlaze';
  *   both arguments, so the write was silently dropped — the exact outcome the
  *   `Unavailable` exists to prevent, reached through the guard meant to prevent
  *   it.
- * - **glaze** is worse. Its table returns a route rather than a writer, so
+ * - **crystal** is worse. Its table returns a route rather than a writer, so
  *   `route.component` and `route.key` were both `undefined` and the value was
  *   written into a component named by the STRING `"undefined"`, under a key of
  *   the same name. Real data, in a fabricated place.
@@ -89,14 +89,14 @@ const HOSTS: readonly { readonly host: string; readonly build: () => HostFixture
     },
   },
   {
-    host: 'glaze',
+    host: 'crystal',
     build: () => {
-      const fake = createFakeGlaze();
+      const fake = createFakeCrystal();
       fake.seed({ id: 'a', ...SEED_RECT });
       return {
-        backend: createGlazeBackend(fake.surface),
+        backend: createCrystalBackend(fake.surface),
         ref: nodeId('a'),
-        // An edit to an EXISTING glaze node is buffered and flushed as an
+        // An edit to an EXISTING crystal node is buffered and flushed as an
         // `updateComponent`, so the route the table resolved is visible here as
         // the call's `key` — which is what makes the fabricated one visible too.
         x: () =>
@@ -123,15 +123,15 @@ describe('a set-scalar naming a prop off Object.prototype', () => {
 });
 
 /**
- * The glaze half deserves its own case, because "was not refused" understates
+ * The crystal half deserves its own case, because "was not refused" understates
  * what happened there: the value did not vanish, it landed.
  */
-describe('the glaze route table', () => {
+describe('the crystal route table', () => {
   it('writes nothing into a component named after an unresolved route', async () => {
     for (const prop of PROTOTYPE_PROPS) {
-      const fake = createFakeGlaze();
+      const fake = createFakeCrystal();
       fake.seed({ id: 'a', ...SEED_RECT });
-      const backend = createGlazeBackend(fake.surface);
+      const backend = createCrystalBackend(fake.surface);
 
       await expect(
         backend.commit('hostile scalar', [{ kind: 'set-scalar', ref: nodeId('a'), prop, value: 42 }]),

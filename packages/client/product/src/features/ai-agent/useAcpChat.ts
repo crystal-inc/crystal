@@ -23,7 +23,7 @@ const CHAT_PROVIDER_ID = 'acp:claude-code';
 
 const UNAVAILABLE_MESSAGE: Record<AcpUnavailableReason, string> = {
   'no-agent-host':
-    'AI chat runs an agent CLI on your machine, which the desktop app can do and the browser cannot. Open Glaze in the desktop app to use it.',
+    'AI chat runs an agent CLI on your machine, which the desktop app can do and the browser cannot. Open Crystal in the desktop app to use it.',
   'unknown-provider': 'That chat provider is not available in this build.',
 };
 

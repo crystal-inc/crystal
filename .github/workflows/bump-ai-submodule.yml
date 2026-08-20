@@ -1,12 +1,12 @@
-name: Bump glaze-ai submodule
+name: Bump crystal-ai submodule
 
-# Fires when the glaze-ai repo pushes to main (via repository_dispatch from
-# notify-glaze.yml). Advances the .private/glaze-ai submodule pointer and
+# Fires when the crystal-ai repo pushes to main (via repository_dispatch from
+# notify-crystal.yml). Advances the .private/crystal-ai submodule pointer and
 # opens a PR with a compare-link + commit list for review.
 #
 # Idempotency: each bump uses a unique branch (submodule-bump/<sha>). Before
 # creating the new PR, any existing open submodule-bump/* PRs whose ONLY
-# changed path is .private/glaze-ai are closed and their branches deleted.
+# changed path is .private/crystal-ai are closed and their branches deleted.
 # PRs that match the label + branch prefix but touch additional files are
 # left untouched — the content check rules out a false-positive deletion
 # even if the label/prefix were ever set on something unexpected. So only
@@ -14,7 +14,7 @@ name: Bump glaze-ai submodule
 
 on:
   repository_dispatch:
-    types: [glaze-ai-updated]
+    types: [crystal-ai-updated]
 
 jobs:
   bump:
@@ -40,7 +40,7 @@ jobs:
           echo "SHORT_SHA=${PAYLOAD_SHA:0:7}" >> "$GITHUB_ENV"
           echo "FULL_SHA=$PAYLOAD_SHA" >> "$GITHUB_ENV"
 
-      - name: Checkout glaze
+      - name: Checkout crystal
         uses: actions/checkout@v4
         with:
           submodules: false
@@ -50,33 +50,34 @@ jobs:
       - name: Capture current submodule pointer (pre-bump)
         id: old-sha
         run: |
-          OLD=$(git rev-parse HEAD:.private/glaze-ai)
+          OLD=$(git rev-parse HEAD:.private/crystal-ai)
           echo "sha=$OLD" >> "$GITHUB_OUTPUT"
           echo "short=${OLD:0:7}" >> "$GITHUB_OUTPUT"
 
-      - name: Generate App token (for glaze-ai access)
+      - name: Generate App token (for crystal-ai access)
         id: app-token
         uses: actions/create-github-app-token@v1
         with:
+          # Still GLAZE_*: GitHub cannot rename a secret, and its value is write-only.
           app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
           private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
-          owner: glaze-design
-          repositories: glaze-ai
+          owner: crystal-inc
+          repositories: crystal-ai
 
-      - name: Initialize glaze-ai submodule (non-recursive)
+      - name: Initialize crystal-ai submodule (non-recursive)
         env:
-          GLAZE_AI_TOKEN: ${{ steps.app-token.outputs.token }}
+          CRYSTAL_AI_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           git config submodule.recurse false
-          git -c "url.https://x-access-token:${GLAZE_AI_TOKEN}@github.com/.insteadOf=git@github.com:" \
-              submodule update --init .private/glaze-ai
+          git -c "url.https://x-access-token:${CRYSTAL_AI_TOKEN}@github.com/.insteadOf=git@github.com:" \
+              submodule update --init .private/crystal-ai
 
       - name: Point submodule at new SHA
         env:
-          GLAZE_AI_TOKEN: ${{ steps.app-token.outputs.token }}
+          CRYSTAL_AI_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          cd .private/glaze-ai
-          git -c "url.https://x-access-token:${GLAZE_AI_TOKEN}@github.com/.insteadOf=git@github.com:" \
+          cd .private/crystal-ai
+          git -c "url.https://x-access-token:${CRYSTAL_AI_TOKEN}@github.com/.insteadOf=git@github.com:" \
               fetch origin main
           git checkout "$FULL_SHA"
 
@@ -85,9 +86,9 @@ jobs:
         env:
           OLD: ${{ steps.old-sha.outputs.sha }}
           NEW: ${{ env.FULL_SHA }}
-          SOURCE_REPO: ${{ vars.GLAZE_AI_REPO_NAME }}
+          SOURCE_REPO: ${{ vars.CRYSTAL_AI_REPO_NAME }}
         run: |
-          cd .private/glaze-ai
+          cd .private/crystal-ai
           if subjects=$(git log --pretty=format:'%s' "$OLD..$NEW" 2>/dev/null) && [ -n "$subjects" ]; then
             log=$(echo "$subjects" | sed -nE "s|.*\(#([0-9]+)\)[[:space:]]*\$|- ${SOURCE_REPO}#\1|p")
             if [ -z "$log" ]; then
@@ -107,7 +108,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -o pipefail
-          SUBMODULE_PATH=".private/glaze-ai"
+          SUBMODULE_PATH=".private/crystal-ai"
 
           # `gh pr list` is queried into a VARIABLE, not a process substitution.
           # GitHub's default `run` shell is `bash -e` WITHOUT pipefail, and a
@@ -136,7 +137,7 @@ jobs:
           while IFS= read -r pr; do
             [ -n "$pr" ] || continue
             echo "→ Closing stale submodule-bump PR #$pr + deleting branch"
-            gh pr close "$pr" --delete-branch --comment "Superseded by newer glaze-ai submodule update."
+            gh pr close "$pr" --delete-branch --comment "Superseded by newer crystal-ai submodule update."
           done <<< "$stale"
 
       # See the long note in bump-server-submodule.yml: a PR opened with the
@@ -145,11 +146,12 @@ jobs:
       # required check an AI bump PR authored by GITHUB_TOKEN would deadlock on
       # "Expected — waiting for status" exactly like a server bump PR — even
       # though the AI submodule is not itself part of the server's type surface.
-      # Same fix, same prerequisite (glaze-sync-bot needs pull_requests: write).
-      - name: Generate App token (for opening the PR in glaze)
+      # Same fix, same prerequisite (crystal-sync-bot needs pull_requests: write).
+      - name: Generate App token (for opening the PR in crystal)
         id: pr-token
         uses: actions/create-github-app-token@v1
         with:
+          # Still GLAZE_*: GitHub cannot rename a secret, and its value is write-only.
           app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
           private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
@@ -163,18 +165,18 @@ jobs:
           token: ${{ steps.pr-token.outputs.token }}
           branch: submodule-bump/${{ env.SHORT_SHA }}
           base: main
-          add-paths: .private/glaze-ai
-          commit-message: "chore(submodule): bump glaze-ai to ${{ env.SHORT_SHA }}"
-          title: "chore(submodule): bump glaze-ai to ${{ env.SHORT_SHA }}"
+          add-paths: .private/crystal-ai
+          commit-message: "chore(submodule): bump crystal-ai to ${{ env.SHORT_SHA }}"
+          title: "chore(submodule): bump crystal-ai to ${{ env.SHORT_SHA }}"
           body: |
-            **${{ steps.old-sha.outputs.short }} → ${{ env.SHORT_SHA }}** · [view diff](https://github.com/${{ vars.GLAZE_AI_REPO_NAME }}/compare/${{ steps.old-sha.outputs.sha }}...${{ env.FULL_SHA }})
+            **${{ steps.old-sha.outputs.short }} → ${{ env.SHORT_SHA }}** · [view diff](https://github.com/${{ vars.CRYSTAL_AI_REPO_NAME }}/compare/${{ steps.old-sha.outputs.sha }}...${{ env.FULL_SHA }})
 
             ### Included PRs
 
             ${{ steps.changelog.outputs.list }}
 
             ---
-            Triggered by push to `${{ vars.GLAZE_AI_REPO_NAME }}` main.
+            Triggered by push to `${{ vars.CRYSTAL_AI_REPO_NAME }}` main.
           labels: |
             automated
             submodule-bump

@@ -473,7 +473,7 @@ export function serializeVariableStore(store: VariableStore): SerializedVariable
 
   const baseFontSize = store.getBaseFontSize();
   const result: SerializedVariableStore = {
-    kind: 'glaze-variable-store',
+    kind: 'crystal-variable-store',
     schemaVersion: 1,
     sets,
     modes,
@@ -715,7 +715,7 @@ function assertValidImportedIdentityStrings(
 function assertCanonicalVariableStoreShape(data: unknown): asserts data is SerializedVariableStore {
   assertSerializedContainerShape(data);
   const envelope = data as unknown as Record<string, unknown>;
-  if (envelope.kind !== 'glaze-variable-store') invalidRelation('import.kind', envelope.kind);
+  if (envelope.kind !== 'crystal-variable-store') invalidRelation('import.kind', envelope.kind);
   if (envelope.schemaVersion !== 1) {
     invalidRelation('import.schemaVersion', envelope.schemaVersion);
   }

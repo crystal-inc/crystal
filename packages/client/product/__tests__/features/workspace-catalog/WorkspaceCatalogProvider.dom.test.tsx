@@ -224,7 +224,12 @@ describe('WorkspaceCatalogProvider', () => {
       />,
     );
 
-    expect(await screen.findByText("Default's Team")).not.toBeNull();
+    // The sidebar names no team, so the proof that the team query resolved is
+    // the navigation it gates: these links mount only once `useCurrentTeam`
+    // settles against the injected catalog.
+    expect(
+      await screen.findByRole('link', { name: 'All projects' }),
+    ).not.toBeNull();
     expect(createWorkspaceCatalog).toHaveBeenCalledOnce();
     expect(fake.catalog.getLocalIdentity).toHaveBeenCalledOnce();
     expect(fake.catalog.getCurrentTeam).toHaveBeenCalledOnce();

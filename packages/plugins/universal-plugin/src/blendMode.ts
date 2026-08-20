@@ -7,7 +7,7 @@ import type { HostId } from './host';
  * This runtime tuple is the SINGLE source of truth for "which blend modes the SDK
  * models": the {@link BlendMode} TYPE is derived from it (so the type union and the
  * runtime set can never drift), and every host's write path PLUS the atomic
- * pre-flight validate a candidate value against it. Penpot + glaze store this
+ * pre-flight validate a candidate value against it. Penpot + crystal store this
  * casing 1:1; Figma's UPPERCASE set is a strict superset that maps down (see
  * `convert/figma/blendMode`). A value outside these 16 (e.g. Figma's `PLUS_LIGHTER`)
  * has no faithful neutral target, so it degrades to a typed {@link Unavailable} on
@@ -50,7 +50,7 @@ export function isNeutralBlendMode(value: unknown): value is BlendMode {
  * Assert `value` is one of the neutral 16 blend modes, else throw a typed
  * {@link Unavailable} stamped with `host`. The single throw helper shared by every
  * host's blendMode write path AND the atomic pre-flight, so an out-of-16 value is
- * NEVER written silently — it degrades identically on figma / penpot / glaze.
+ * NEVER written silently — it degrades identically on figma / penpot / crystal.
  */
 export function assertNeutralBlendMode(host: HostId, value: unknown): asserts value is BlendMode {
   if (!isNeutralBlendMode(value)) {

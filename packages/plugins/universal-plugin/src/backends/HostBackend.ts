@@ -16,11 +16,11 @@ export type CreatedSink = (created: ReadonlyMap<NodeId, NodeId>) => void;
 /**
  * The shared frontend↔backend contract: the read/write port every host backend
  * satisfies. The engine (`createBackend`) RETURNS one; the universal frontend
- * (`createUniversal`) CONSUMES one. Host-agnostic — figma/glaze/penpot each
+ * (`createUniversal`) CONSUMES one. Host-agnostic — figma/crystal/penpot each
  * provide an adapter the engine wraps into this shape.
  *
  * The RICH read members are OPTIONAL and forwarded straight off the adapter's
- * read port (R1): a backend built from a reading adapter (glaze) carries them, so
+ * read port (R1): a backend built from a reading adapter (crystal) carries them, so
  * the façade rich-read harness can pick them up; a one-shot recorder backend
  * (figma / penpot today) omits them, exactly as its adapter does.
  */

@@ -67,7 +67,7 @@ const FIGMA_TYPE: Record<ReadableNodeKind, string | null> = {
 function figmaType(kind: ReadableNodeKind): string {
   const type = FIGMA_TYPE[kind];
   if (type !== null) return type;
-  throw new Unavailable('node.type', 'figma', `glaze node kind "${kind}" has no faithful Figma SceneNode type`);
+  throw new Unavailable('node.type', 'figma', `crystal node kind "${kind}" has no faithful Figma SceneNode type`);
 }
 
 /**

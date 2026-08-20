@@ -86,7 +86,7 @@ import {
   type Staged,
   type Tx,
   type Universal,
-} from '@glaze/universal-plugin';
+} from '@crystal/universal-plugin';
 
 /** Figma injects the built `ui.html` here. */
 declare const __html__: string;
@@ -1034,7 +1034,7 @@ export async function run(universal: Universal): Promise<void> {
    *
    * The same convention is applied in the READ direction by the SDK's figma
    * adapter. It is restated rather than imported on purpose: that adapter lives
-   * behind the `@glaze/universal-plugin/figma` subpath so a non-figma bundle
+   * behind the `@crystal/universal-plugin/figma` subpath so a non-figma bundle
    * never pulls figma code, and an isolation test enforces it — reaching in for
    * two lines would couple this client to the whole backend.
    */

@@ -32,13 +32,13 @@ describe('test-only embedded WebDriver', () => {
       /tauri-plugin-wdio\s*=\s*\{[^}]*version\s*=\s*"1"[^}]*optional\s*=\s*true[^}]*\}/,
     );
     expect(cargo).toMatch(
-      /e2e-runtime\s*=\s*\[\s*"e2e-webdriver",\s*"dep:tauri-plugin-glaze-e2e-runtime",?\s*\]/,
+      /e2e-runtime\s*=\s*\[\s*"e2e-webdriver",\s*"dep:tauri-plugin-crystal-e2e-runtime",?\s*\]/,
     );
     expect(cargo).toMatch(
       /tauri-plugin-wdio-webdriver\s*=\s*\{[^}]*version\s*=\s*"1"[^}]*optional\s*=\s*true[^}]*\}/,
     );
     expect(cargo).toMatch(
-      /tauri-plugin-glaze-e2e-runtime\s*=\s*\{[^}]*path\s*=\s*"plugins\/tauri-plugin-glaze-e2e-runtime"[^}]*optional\s*=\s*true[^}]*\}/,
+      /tauri-plugin-crystal-e2e-runtime\s*=\s*\{[^}]*path\s*=\s*"plugins\/tauri-plugin-crystal-e2e-runtime"[^}]*optional\s*=\s*true[^}]*\}/,
     );
     expect(cargo).toContain(
       'tauri = { version = "~2.11.5", features = ["macos-private-api"] }',
@@ -52,12 +52,12 @@ describe('test-only embedded WebDriver', () => {
       /#\[cfg\(feature = "e2e-webdriver"\)\][\s\S]*\.plugin\(tauri_plugin_wdio_webdriver::init\(\)\)/,
     );
     expect(lib).toMatch(
-      /#\[cfg\(feature = "e2e-runtime"\)\][\s\S]*\.plugin\(tauri_plugin_glaze_e2e_runtime::init\(\)\)/,
+      /#\[cfg\(feature = "e2e-runtime"\)\][\s\S]*\.plugin\(tauri_plugin_crystal_e2e_runtime::init\(\)\)/,
     );
     for (const content of [defaultConfig, defaultCapability]) {
       expect(content).not.toContain('"wdio:');
       expect(content).not.toContain('wdio-webdriver');
-      expect(content).not.toContain('glaze-e2e-runtime');
+      expect(content).not.toContain('crystal-e2e-runtime');
     }
     expect(packageJson).toMatchObject({
       devDependencies: {
@@ -87,11 +87,11 @@ describe('test-only embedded WebDriver', () => {
                 'fs:allow-write-file',
                 'wdio:default',
                 'wdio-webdriver:default',
-                'glaze-e2e-runtime:allow-runtime-identity',
-                'glaze-e2e-runtime:allow-capabilities',
-                'glaze-e2e-runtime:allow-perform',
-                'glaze-e2e-runtime:allow-begin-held',
-                'glaze-e2e-runtime:allow-release-all',
+                'crystal-e2e-runtime:allow-runtime-identity',
+                'crystal-e2e-runtime:allow-capabilities',
+                'crystal-e2e-runtime:allow-perform',
+                'crystal-e2e-runtime:allow-begin-held',
+                'crystal-e2e-runtime:allow-release-all',
               ],
             },
           ],
@@ -103,7 +103,7 @@ describe('test-only embedded WebDriver', () => {
   it('keeps the native E2E runtime local to Rust and registers exact commands', () => {
     const pluginRoot = resolve(
       tauriRoot,
-      'plugins/tauri-plugin-glaze-e2e-runtime',
+      'plugins/tauri-plugin-crystal-e2e-runtime',
     );
     const cargo = readFileSync(resolve(tauriRoot, 'Cargo.toml'), 'utf8');
     const pluginCargo = readFileSync(resolve(pluginRoot, 'Cargo.toml'), 'utf8');
@@ -114,18 +114,18 @@ describe('test-only embedded WebDriver', () => {
     // It deliberately does not pin the rest of the list — a second local plugin
     // (the local-bridge crate) is a legitimate neighbour, not a regression here.
     expect(cargo).toMatch(
-      /\[workspace\][\s\S]*members\s*=\s*\[[\s\S]*"plugins\/tauri-plugin-glaze-e2e-runtime"/,
+      /\[workspace\][\s\S]*members\s*=\s*\[[\s\S]*"plugins\/tauri-plugin-crystal-e2e-runtime"/,
     );
     expect(pluginCargo).toContain(
-      'name = "tauri-plugin-glaze-e2e-runtime"',
+      'name = "tauri-plugin-crystal-e2e-runtime"',
     );
     expect(pluginCargo).toContain(
-      'links = "tauri-plugin-glaze-e2e-runtime"',
+      'links = "tauri-plugin-crystal-e2e-runtime"',
     );
     expect(build).toMatch(
       /const COMMANDS:\s*&\[&str\]\s*=\s*&\[[\s\S]*"runtime_identity",[\s\S]*"capabilities",[\s\S]*"perform",[\s\S]*"release_all",?[\s\S]*\]/,
     );
-    expect(lib).toContain('Builder::new("glaze-e2e-runtime")');
+    expect(lib).toContain('Builder::new("crystal-e2e-runtime")');
     expect(lib).toMatch(
       /tauri::generate_handler!\[[\s\S]*runtime::runtime_identity[\s\S]*capabilities[\s\S]*perform[\s\S]*release_all[\s\S]*\]/,
     );
@@ -145,10 +145,10 @@ describe('test-only embedded WebDriver', () => {
 
     const removedIdentities = [
       'e2e-native-' + 'input',
-      'glaze-e2e-' + 'input',
+      'crystal-e2e-' + 'input',
       'e2e-native-' + 'pointer',
-      'glaze-e2e-native-' + 'pointer',
-      'tauri-plugin-glaze-e2e-native-' + 'pointer',
+      'crystal-e2e-native-' + 'pointer',
+      'tauri-plugin-crystal-e2e-native-' + 'pointer',
     ];
     for (const content of [cargo, lib, e2eConfig]) {
       for (const identity of removedIdentities) {

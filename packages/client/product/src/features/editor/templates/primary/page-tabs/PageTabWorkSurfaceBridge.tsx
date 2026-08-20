@@ -188,6 +188,26 @@ export function PageTabConnectedWorkSurfaceFrame(
   );
 }
 
+/**
+ * The connected tab's live geometry, for chrome that has to OPEN UP for it.
+ *
+ * Separate from `usePageTabWorkSurfaceCandidate` because the question is a
+ * different one: a tab asks whether IT is the candidate, while the titlebar
+ * asks where the candidate IS so it can stop painting there. Both read the same
+ * measurement, so the two answers cannot drift.
+ */
+export function usePageTabWorkSurfaceExtension(): {
+  topExtension: WorkSurfaceTopExtension | null;
+} {
+  const context = use(PageTabWorkSurfaceContext);
+  if (!context) {
+    throw new Error(
+      'usePageTabWorkSurfaceExtension must be used inside PageTabWorkSurfaceBridge',
+    );
+  }
+  return { topExtension: context.topExtension };
+}
+
 export function usePageTabWorkSurfaceCandidate(candidate: boolean): {
   candidateRef: RefCallback<HTMLElement> | undefined;
   connected: boolean;

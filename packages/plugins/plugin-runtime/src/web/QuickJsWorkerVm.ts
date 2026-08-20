@@ -151,7 +151,7 @@ function defaultWorkerFactory(): PluginWorker {
   if (typeof Worker === 'undefined') throw new Error('module Workers are unavailable');
   return new Worker(new URL('./pluginWorker.ts', import.meta.url), {
     type: 'module',
-    name: 'glaze-plugin-quickjs',
+    name: 'crystal-plugin-quickjs',
   });
 }
 

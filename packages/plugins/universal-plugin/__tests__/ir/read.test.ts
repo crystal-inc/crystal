@@ -1,20 +1,20 @@
 import { describe, it, expect } from 'vitest';
-import { glazeAdapter } from '../../src/backends/glaze/adapter';
-import type { GlazeRichNode } from '../../src/backends/glaze/surface';
-import { createFakeGlaze } from '../backends/glaze/_fakeGlaze';
+import { crystalAdapter } from '../../src/backends/crystal/adapter';
+import type { CrystalRichNode } from '../../src/backends/crystal/surface';
+import { createFakeCrystal } from '../backends/crystal/_fakeCrystal';
 import { nodeId } from '../../src/ir/operation';
 import { Unavailable } from '../../src/errors';
 
 /**
- * R1 — the RICH read model round-trip. A stub `GlazeSurface`'s host node is
- * mapped by the REAL glaze adapter (host→neutral converters) into the neutral
+ * R1 — the RICH read model round-trip. A stub `CrystalSurface`'s host node is
+ * mapped by the REAL crystal adapter (host→neutral converters) into the neutral
  * `RichNodeSnapshot`, so fills / strokes / corner / effects / children / parent /
  * characters survive intact — and an unmappable host construct degrades to a
  * typed `Unavailable`, never a silent drop.
  */
 
-/** A fully-populated glaze rich node (all read buckets exercised). */
-const richRect: GlazeRichNode = {
+/** A fully-populated crystal rich node (all read buckets exercised). */
+const richRect: CrystalRichNode = {
   id: 'r1',
   type: 'rect',
   x: 10,
@@ -50,11 +50,11 @@ const richRect: GlazeRichNode = {
   renderedBounds: { x: 10, y: 20, width: 100, height: 40 },
 };
 
-describe('RichNodeSnapshot — host → neutral round-trip via the glaze adapter', () => {
+describe('RichNodeSnapshot — host → neutral round-trip via the crystal adapter', () => {
   it('maps fills / strokes / corner / effects / hierarchy through the neutral shape', async () => {
-    const fake = createFakeGlaze();
+    const fake = createFakeCrystal();
     fake.seedRich(richRect);
-    const adapter = glazeAdapter(fake.surface);
+    const adapter = crystalAdapter(fake.surface);
 
     const rich = await adapter.getNodeRich!(nodeId('r1'));
     if (rich === null) throw new Error('expected a rich snapshot');
@@ -91,9 +91,9 @@ describe('RichNodeSnapshot — host → neutral round-trip via the glaze adapter
   });
 
   it('carries text characters on a text node', async () => {
-    const fake = createFakeGlaze();
+    const fake = createFakeCrystal();
     fake.seedRich({ ...richRect, id: 't1', type: 'text', fills: [], strokes: [], childrenIds: [], parentId: null, characters: 'hello' });
-    const adapter = glazeAdapter(fake.surface);
+    const adapter = crystalAdapter(fake.surface);
 
     const rich = await adapter.getNodeRich!(nodeId('t1'));
     expect(rich?.characters).toBe('hello');
@@ -101,10 +101,10 @@ describe('RichNodeSnapshot — host → neutral round-trip via the glaze adapter
   });
 
   it('findAll returns the whole tree and honours a neutral filter', async () => {
-    const fake = createFakeGlaze();
+    const fake = createFakeCrystal();
     fake.seedRich(richRect);
     fake.seedRich({ ...richRect, id: 'e1', type: 'ellipse', name: 'Dot', fills: [], strokes: [], childrenIds: [] });
-    const adapter = glazeAdapter(fake.surface);
+    const adapter = crystalAdapter(fake.surface);
 
     const all = await adapter.findAll!();
     expect(all.map((n) => String(n.id)).sort()).toEqual(['e1', 'r1']);
@@ -114,11 +114,11 @@ describe('RichNodeSnapshot — host → neutral round-trip via the glaze adapter
   });
 
   it('getSelectionRich / getPageRoot resolve seeded rich nodes', async () => {
-    const fake = createFakeGlaze();
+    const fake = createFakeCrystal();
     fake.seedRich(richRect);
     fake.setSelection(['r1']);
     fake.setPageRoot('r1');
-    const adapter = glazeAdapter(fake.surface);
+    const adapter = crystalAdapter(fake.surface);
 
     expect((await adapter.getSelectionRich!()).map((n) => String(n.id))).toEqual(['r1']);
     expect(String((await adapter.getPageRoot!())?.id)).toBe('r1');
@@ -126,7 +126,7 @@ describe('RichNodeSnapshot — host → neutral round-trip via the glaze adapter
   });
 
   it('degrades a gradient-painted stroke to a typed Unavailable on read (never silent)', async () => {
-    const fake = createFakeGlaze();
+    const fake = createFakeCrystal();
     fake.seedRich({
       ...richRect,
       id: 'bad',
@@ -140,7 +140,7 @@ describe('RichNodeSnapshot — host → neutral round-trip via the glaze adapter
         },
       ],
     });
-    const adapter = glazeAdapter(fake.surface);
+    const adapter = crystalAdapter(fake.surface);
 
     await expect(adapter.getNodeRich!(nodeId('bad'))).rejects.toBeInstanceOf(Unavailable);
   });

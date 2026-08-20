@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiTask } from '@/features/editor/templates/primary/WorkSpaceContext';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
+import type { LiveDraftStateV1 } from '@/features/live-draft';
 
 const INITIAL_TASK: AiTask = {
   id: 'task-1',
@@ -22,11 +23,14 @@ const INITIAL_TASK: AiTask = {
   ],
 };
 
-function Harness() {
+function Harness({
+  draft,
+}: Readonly<{ draft?: React.ComponentProps<typeof AiChatSpace>['draft'] }> = {}) {
   const [task, setTask] = useState<AiTask>(INITIAL_TASK);
 
   return (
     <AiChatSpace
+      draft={draft}
       task={task}
       onSendMessage={(content) =>
         setTask((current) => ({
@@ -61,6 +65,60 @@ function HeaderHarness() {
 afterEach(cleanup);
 
 describe('AiChatSpace', () => {
+  it('starts a draft from the panel input and records the prompt in the transcript', async () => {
+    const user = userEvent.setup();
+    const start = vi.fn();
+    render(
+      <Harness
+        draft={{ state: { kind: 'idle' }, start, cancel: () => undefined }}
+      />,
+    );
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'A pricing page{Enter}',
+    );
+
+    // Both: the draft acts on the prompt, and the conversation keeps the record of
+    // what was asked.
+    expect(start).toHaveBeenCalledWith('A pricing page');
+    expect(
+      within(screen.getByRole('log', { name: 'Conversation' })).getByText(
+        'A pricing page',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('reports the planned sections and lets a running draft be cancelled', async () => {
+    const user = userEvent.setup();
+    const cancel = vi.fn();
+    const drafting: LiveDraftStateV1 = {
+      kind: 'drafting',
+      committing: false,
+      slots: [
+        { sectionId: 's1', intent: 'Hero', complete: true },
+        { sectionId: 's2', intent: 'Pricing table', complete: false },
+      ],
+    };
+    render(
+      <Harness draft={{ state: drafting, start: vi.fn(), cancel }} />,
+    );
+
+    const sections = screen.getByRole('list', { name: 'Planned sections' });
+    expect(within(sections).getByText('Hero')).toBeTruthy();
+    expect(within(sections).getByText('Pricing table')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel draft' }));
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('is chat only when the build cannot run a draft', () => {
+    render(<Harness />);
+
+    expect(screen.queryByRole('region', { name: 'Draft progress' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+  });
+
   it('presents the transcript without repeating titlebar task controls', () => {
     render(<Harness />);
 

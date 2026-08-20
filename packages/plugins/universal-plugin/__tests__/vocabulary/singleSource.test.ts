@@ -6,7 +6,7 @@
  * importer, the other reader of the same tables. Two guards rather than one
  * because a lower-layer package must not reach up into a higher one to police it
  * (`.oneagent/rules/import-hygiene.md` §3), and because a contributor running
- * `pnpm --filter @glaze/universal-plugin test` should get the answer for the code
+ * `pnpm --filter @crystal/universal-plugin test` should get the answer for the code
  * they are editing without running Crystal's suite. The ~25 lines of directory
  * walking are duplicated; the DECISION — which spellings are owned — is not, and
  * that is the part drift lives in.

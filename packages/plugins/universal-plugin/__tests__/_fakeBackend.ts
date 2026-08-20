@@ -102,7 +102,7 @@ export function fakeBackend(
   };
 
   const capabilities: Capabilities = {
-    host: 'glaze',
+    host: 'crystal',
     has: (c) => c === cap('text'),
     fidelity: () => 'native',
   };

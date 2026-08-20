@@ -20,7 +20,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { CAPABILITIES } from '@glaze/universal-plugin';
+import { CAPABILITIES } from '@crystal/universal-plugin';
 import {
   clientMessage,
   encodeFrame,
@@ -47,7 +47,7 @@ function stubborn(document: FakeDocument) {
     document: document.port,
     host: { name: 'Crystal', version: '0.0.0' },
     registry: CAPABILITIES,
-    capabilityHost: 'glaze',
+    capabilityHost: 'crystal',
     records: createMemorySyncRecordStore(),
     now: () => 100,
     send: (_connectionId, message) => pushed.push(message),

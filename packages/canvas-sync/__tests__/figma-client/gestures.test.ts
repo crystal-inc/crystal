@@ -13,7 +13,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FakeFigma } from '@glaze/universal-plugin/testing/figma';
+import type { FakeFigma } from '@crystal/universal-plugin/testing/figma';
 import { pairFigma, propertyChange, type PairedFigma } from './_pairedFigma';
 import { documentNode } from '../session/_fakeDocument';
 

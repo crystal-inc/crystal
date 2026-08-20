@@ -1,7 +1,7 @@
-# @glaze/universal-plugin
+# @crystal/universal-plugin
 
 An open-source (Apache-2.0) SDK for building design-tool plugins that run **from a
-single source** on Figma, glaze and Penpot. Maintained by the glaze team;
+single source** on Figma, Crystal and Penpot. Maintained by the Crystal team;
 contributions welcome. Not affiliated with Figma or Penpot — see `TRADEMARKS.md`.
 
 > **Pre-release** (`0.0.0`, name provisional). Async-first, transactional API; every
@@ -12,7 +12,7 @@ contributions welcome. Not affiliated with Figma or Penpot — see `TRADEMARKS.m
 - **Author once against the neutral `universal.*` API** — write a new plugin against one
   host-agnostic surface; it runs unchanged on all three tools.
 - **Drop-in façades** — run an EXISTING `figma.*` / `penpot.*` plugin on the other hosts
-  with no source change (`@glaze/universal-plugin/facade/figma` · `/facade/penpot`).
+  with no source change (`@crystal/universal-plugin/facade/figma` · `/facade/penpot`).
 
 ## Architecture — a narrow-waist / compiler-IR
 
@@ -23,7 +23,7 @@ adding a capability = one new registry row (mega-generic, registry-driven, never
 
 ```
 authoring (universal.*)  ┐                        ┌  createFigmaBackend
-figma façade             ├──▶  Operation IR  ──▶──┼  createGlazeBackend
+figma façade             ├──▶  Operation IR  ──▶──┼  createCrystalBackend
 penpot façade            ┘    (validate / dump)   └  createPenpotBackend
 ```
 
@@ -50,8 +50,8 @@ penpot façade            ┘    (validate / dump)   └  createPenpotBackend
 
 | Import | What |
 |---|---|
-| `@glaze/universal-plugin` | the neutral `universal.*` core + IR + capabilities |
-| `.../figma` · `.../glaze` · `.../penpot` | the per-host write backends |
+| `@crystal/universal-plugin` | the neutral `universal.*` core + IR + capabilities |
+| `.../figma` · `.../crystal` · `.../penpot` | the per-host write backends |
 | `.../facade/figma` · `.../facade/penpot` | the inbound façades (run a host plugin elsewhere) |
 | `.../session` | the long-lived plugin session (per-action commit) + runtime ports |
 | `.../testing/figma` | an in-memory fake figma host, for testing a tool BUILT on the SDK against the real adapter. Never imported from production — a test enforces it |
@@ -65,8 +65,8 @@ maps each call to a registry method, and prints a per-host compat report
 (build / degrade / unavailable) + `compat-report.json`. `--strict` exits non-zero when a
 call is blocked on every host.
 
-`@glaze/universal-plugin/tooling` exposes the single build pipeline used by the golden
-fixture. It bundles one neutral source for Glaze, Figma, and Penpot, projects the canonical
+`@crystal/universal-plugin/tooling` exposes the single build pipeline used by the golden
+fixture. It bundles one neutral source for Crystal, Figma, and Penpot, projects the canonical
 manifest, and writes one structured capability/manifest projection report. Host identity
 or policy that cannot be proven is reported as unverified or unavailable, never promoted
 to a successful compatibility claim.
@@ -84,7 +84,7 @@ The same test pins the artifact's codec-construction budget at **zero**. Lazy co
 alone was not enough to get there: a deferred codec still throws the first time a runtime
 without one reaches it, and the plugin-data write path — `validatePrivatePluginDataEntry`,
 called from the Figma adapter on Figma's main thread — was exactly such a path. Quotas are
-therefore COUNTED with `@glaze/plugin-runtime`'s `utf8ByteLength` rather than measured with
+therefore COUNTED with `@crystal/plugin-runtime`'s `utf8ByteLength` rather than measured with
 a codec. Zero is the only budget that cannot hide a crash on a path a fixture never takes.
 
 The Figma target takes a **distribution profile** — `development` (loaded locally from its
@@ -96,12 +96,12 @@ supplied by the caller — the projection refuses to build a manifest Figma woul
 rather than inventing a reason. Private-organization distribution is not a target.
 
 **Network access is two gates for two runtimes, and they are not derived from each other.**
-The canonical `network.allowedOrigins` is what the Glaze sandbox enforces at runtime, and it
+The canonical `network.allowedOrigins` is what the Crystal sandbox enforces at runtime, and it
 is deliberately narrow — canonical HTTPS origins, no `ws`, no IP literals. Figma's
 `allowedDomains` governs a different runtime with a different grammar and must express
 patterns that policy cannot, such as a local bridge on `ws://127.0.0.1`. Those are supplied
 to the Figma projection separately and unioned with the canonical origins. Widening the
-Glaze policy to cover Figma's manifest would weaken the sandbox boundary for every plugin,
+Crystal policy to cover Figma's manifest would weaken the sandbox boundary for every plugin,
 so it is not done.
 
 ## Current scope
@@ -113,6 +113,6 @@ total validation, capability metadata, and an explicit adapter outcome. Lossy co
 emit structured `DegradeWarning`s; unsupported host behavior throws a typed `Unavailable`.
 
 This package does not execute untrusted code. Artifact validation, permissions, RPC, and
-the VM port live in `@glaze/plugin-runtime`; concrete sandbox engines remain the sole
+the VM port live in `@crystal/plugin-runtime`; concrete sandbox engines remain the sole
 execution boundary. Deferred capabilities stay explicit in the descriptor rather than
 being approximated by the SDK.

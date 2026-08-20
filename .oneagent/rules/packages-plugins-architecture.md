@@ -15,11 +15,11 @@ The directory itself is not a package. Each child owns its own manifest, depende
 
 | Package                                                 | Role                                                                                                                                                                                          |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@glaze/plugin-runtime`                                 | Artifact parsing, manifest validation, install lifecycle, permissions, RPC envelopes, request ledger, plugin data, storage, network-origin policy, `PluginVm`, and browser `QuickJsWorkerVm`. |
-| `glaze-plugin-runtime-native`                           | Rust QuickJS-NG guest runtime, wire protocol, resource limits, native network broker, and macOS XPC service/client.                                                                           |
-| [`@glaze/universal-plugin`](universal-plugin/README.md) | Host-neutral authoring SDK, operation IR, capability registry, Glaze/Figma/Penpot backends and façades, session layer, and `uplug` tooling.                                                   |
+| `@crystal/plugin-runtime`                                 | Artifact parsing, manifest validation, install lifecycle, permissions, RPC envelopes, request ledger, plugin data, storage, network-origin policy, `PluginVm`, and browser `QuickJsWorkerVm`. |
+| `crystal-plugin-runtime-native`                           | Rust QuickJS-NG guest runtime, wire protocol, resource limits, native network broker, and macOS XPC service/client.                                                                           |
+| [`@crystal/universal-plugin`](universal-plugin/README.md) | Host-neutral authoring SDK, operation IR, capability registry, Crystal/Figma/Penpot backends and façades, session layer, and `uplug` tooling.                                                   |
 
-`@glaze/plugin-runtime` and `@glaze/universal-plugin` are currently private workspace packages with Apache-2.0 source licensing. The Rust runtime is an internal, non-published crate consumed by `apps/native`.
+`@crystal/plugin-runtime` and `@crystal/universal-plugin` are currently private workspace packages with Apache-2.0 source licensing. The Rust runtime is an internal, non-published crate consumed by `apps/native`.
 
 ## Responsibility split
 
@@ -27,24 +27,24 @@ The directory itself is not a package. Each child owns its own manifest, depende
 plugin artifact (.zip)
         │ parse + validate + digest
         ▼
-@glaze/plugin-runtime
+@crystal/plugin-runtime
   ├─ installation/catalog contract
   ├─ permission authorization
   ├─ RPC/storage/network contracts
   └─ PluginVm interface
         │
         ├─ browser → QuickJsWorkerVm
-        └─ native  → glaze-plugin-runtime-native
+        └─ native  → crystal-plugin-runtime-native
                          ├─ macOS XPC sandbox
                          └─ native network broker
 
-@glaze/universal-plugin
+@crystal/universal-plugin
   └─ plugin authoring API and host adapters used inside the sandbox
 ```
 
 The runtime controls whether code may execute and which host operations it may request. The universal SDK controls how plugin code describes design-tool operations across supported hosts. Neither package receives application stores directly.
 
-**Known open: the SDK currently imports runtime VALUES, which inverts that arrow.** Four SDK modules import runtime values rather than types — `universal-plugin/src/ir/validate.ts:6` (`SHARED_PLUGIN_DATA_NAMESPACE_PATTERN`) and `universal-plugin/src/backends/{figma,penpot,glaze}/adapter.ts` (`validatePrivatePluginDataEntry`, `validateSharedPluginDataEntry`). Every one is a validation contract rather than a host capability, so each drags a package written for the browser sandbox and the Crystal host into a bundle that ships to somebody else's plugin sandbox, where its assumptions do not hold. That is the structural cause of a whole bug class: the runtime's module-scope `TextEncoder`s killed every Figma plugin this SDK built, and they arrived through these four imports. The symptom is fixed — the artifact constructs no codec at all — but the direction is still backwards, so the next runtime-only assumption will travel the same road. Fixing it means owning the plugin-data contract somewhere both packages may depend on, and letting `@glaze/plugin-runtime` import that — not the reverse. Recorded as open, deliberately not done here; it also touches `workspace/src/plugin-data/PluginDataStore.ts`. Type-only imports are fine and stay.
+**Known open: the SDK currently imports runtime VALUES, which inverts that arrow.** Four SDK modules import runtime values rather than types — `universal-plugin/src/ir/validate.ts:6` (`SHARED_PLUGIN_DATA_NAMESPACE_PATTERN`) and `universal-plugin/src/backends/{figma,penpot,crystal}/adapter.ts` (`validatePrivatePluginDataEntry`, `validateSharedPluginDataEntry`). Every one is a validation contract rather than a host capability, so each drags a package written for the browser sandbox and the Crystal host into a bundle that ships to somebody else's plugin sandbox, where its assumptions do not hold. That is the structural cause of a whole bug class: the runtime's module-scope `TextEncoder`s killed every Figma plugin this SDK built, and they arrived through these four imports. The symptom is fixed — the artifact constructs no codec at all — but the direction is still backwards, so the next runtime-only assumption will travel the same road. Fixing it means owning the plugin-data contract somewhere both packages may depend on, and letting `@crystal/plugin-runtime` import that — not the reverse. Recorded as open, deliberately not done here; it also touches `workspace/src/plugin-data/PluginDataStore.ts`. Type-only imports are fine and stay.
 
 ## TypeScript runtime
 
@@ -81,7 +81,7 @@ The package exports validated contracts from its root barrel. Consumers should n
 - The default library and stdio host support conformance testing and reusable embedding.
 - Feature `native-host` enables the permissioned HTTP/DNS broker.
 - Feature `macos-host` enables the macOS XPC service and authenticated client.
-- The macOS service is packaged as `GlazePluginHost.xpc`, App-Sandboxed, signature-pinned, and authenticated with a per-connection secret.
+- The macOS service is packaged as `CrystalPluginHost.xpc`, App-Sandboxed, signature-pinned, and authenticated with a per-connection secret.
 
 See the [macOS host packaging reference](plugin-runtime-native/macos/README.md) for bundle assembly and signing rules.
 
@@ -100,13 +100,13 @@ See the [macOS host packaging reference](plugin-runtime-native/macos/README.md) 
 ## Verification
 
 ```bash
-pnpm --filter @glaze/plugin-runtime test
-pnpm --filter @glaze/plugin-runtime check-types
-pnpm --filter @glaze/plugin-runtime lint
+pnpm --filter @crystal/plugin-runtime test
+pnpm --filter @crystal/plugin-runtime check-types
+pnpm --filter @crystal/plugin-runtime lint
 
-pnpm --filter @glaze/universal-plugin test
-pnpm --filter @glaze/universal-plugin check-types
-pnpm --filter @glaze/universal-plugin lint
+pnpm --filter @crystal/universal-plugin test
+pnpm --filter @crystal/universal-plugin check-types
+pnpm --filter @crystal/universal-plugin lint
 
 cd packages/plugins/plugin-runtime-native
 cargo test

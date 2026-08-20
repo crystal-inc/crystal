@@ -10,7 +10,7 @@ import type { CornerRadius, NodeId, NodeSnapshot } from './operation';
 /**
  * The neutral RICH read model — the superset both Figma and Penpot map to.
  *
- * NEUTRAL by construction: like `paint.ts` / `stroke.ts` / `backends/glaze/surface.ts`,
+ * NEUTRAL by construction: like `paint.ts` / `stroke.ts` / `backends/crystal/surface.ts`,
  * there is deliberately NO `@repo/*` import here. `Effect` mirrors `@repo/paint`'s
  * runtime shape by STRUCTURE only (the neutral `BlendMode` vocabulary lives in its
  * own module, `../blendMode`), and the read superset mirrors what BOTH
@@ -239,7 +239,7 @@ export interface PageNodeSnapshot extends NodeSnapshot {
    *
    * Keyed by name rather than by the host's own key deliberately, and this is
    * the one place the page read differs from {@link RichNodeSnapshot}: the two
-   * hosts have no common key space (figma names an axis, glaze mints an id), so
+   * hosts have no common key space (figma names an axis, crystal mints an id), so
    * a raw host key is meaningless to anyone but its host. The name is what the
    * designer typed and what both hosts can find the axis by.
    */
@@ -311,14 +311,14 @@ export interface RichNodeSnapshot extends NodeSnapshot {
   /**
    * Present ONLY on a variant / instance node — the resolved VARIANT-axis values,
    * keyed by the property's stable host key (Figma `instance.variantProperties`,
-   * glaze's resolved axis coordinates). Absent on a plain node, so a façade
+   * crystal's resolved axis coordinates). Absent on a plain node, so a façade
    * reaching for it there throws (never a silent empty map).
    */
   readonly variantProperties?: Record<string, string>;
   /**
    * Present ONLY on an instance node — the typed component properties (BOOLEAN /
    * TEXT / INSTANCE_SWAP, plus VARIANT), keyed by the property's stable host key
-   * (Figma `instance.componentProperties`, glaze `componentProperties.values` ⊕ the
+   * (Figma `instance.componentProperties`, crystal `componentProperties.values` ⊕ the
    * set's def types). Absent on a non-instance node.
    */
   readonly componentProperties?: Record<string, ComponentPropertyValue>;

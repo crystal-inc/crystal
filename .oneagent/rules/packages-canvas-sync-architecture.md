@@ -29,7 +29,7 @@ which is what makes every decision in canvas sync a table test.
 | `src/reconcile/`  | The pure reconciler — three states in, operations for each side plus a new baseline out — and the PLAN of what each way of meeting would do, measured by running it. |
 | `src/record/`     | What a pairing REMEMBERS: the durable record kept in the Crystal document, the bounded parser it is read back through, and the way back to the other side's file. |
 | `src/session/`    | Pairings, the identity mapping, and the walk from a validated frame to one labeled document action. |
-| `figma-client/`   | One client of the API: a Figma plugin built through `@glaze/universal-plugin`'s build tooling. |
+| `figma-client/`   | One client of the API: a Figma plugin built through `@crystal/universal-plugin`'s build tooling. |
 
 Subpath exports mirror that split: `.`, `./capability`, `./properties`,
 `./protocol`, `./observe`, `./reconcile`, `./record`, `./session`.
@@ -763,7 +763,7 @@ about whether two readings are the same reading, which the tolerance table owns.
 
 ## Where the rest of it lives
 
-- **The socket and the gate** — `apps/native/src-tauri/plugins/tauri-plugin-glaze-local-bridge`.
+- **The socket and the gate** — `apps/native/src-tauri/plugins/tauri-plugin-crystal-local-bridge`.
   It binds BOTH loopback addresses — `127.0.0.1` and `::1` — on one port, refuses
   any connection without a live pairing code or session token, and then relays
   frames without reading them. Both, and not either: a client is granted the
@@ -834,7 +834,7 @@ something, never that anything arrived. `_pairedFigma.ts` wires the real client
 through its real `figma.ui` message protocol, the real SDK adapter through
 `createUniversal`, the real session, encoder and bounded parser in both
 directions, and the same fake host the adapter's own tests use
-(`@glaze/universal-plugin/testing/figma`) — then watches a figma document. Reach
+(`@crystal/universal-plugin/testing/figma`) — then watches a figma document. Reach
 for it whenever a change could alter what the far side actually receives; do not
 build a second harness beside it, and do not build a second fake figma.
 

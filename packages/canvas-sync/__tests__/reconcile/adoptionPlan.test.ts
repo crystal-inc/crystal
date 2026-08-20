@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { CAPABILITIES } from '@glaze/universal-plugin';
+import { CAPABILITIES } from '@crystal/universal-plugin';
 import { createCapabilityBoundary } from '../../src/capability';
 import {
   ADOPTION_ORDER,
@@ -34,7 +34,7 @@ import {
 } from '../../src/reconcile';
 import type { SyncPropertyBag } from '../../src/properties';
 
-const boundary = createCapabilityBoundary({ registry: CAPABILITIES, hosts: ['glaze', 'figma'] });
+const boundary = createCapabilityBoundary({ registry: CAPABILITIES, hosts: ['crystal', 'figma'] });
 
 const pageRef = (pageKey: string, name = pageKey, index = 0): SyncPageState => ({ pageKey, name, index });
 

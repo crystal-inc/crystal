@@ -69,7 +69,7 @@ test("Mac2 stages external clipboard data atomically through the native page run
   _setGlobal(
     "browser",
     {
-      async glazeActivateAccessibleControl(request: unknown) {
+      async crystalActivateAccessibleControl(request: unknown) {
         requests.push(request);
         return {
           status: "success",

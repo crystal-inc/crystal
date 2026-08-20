@@ -5,7 +5,7 @@ import { assertValidFlexChildLayout, assertValidFlexLayout } from '../flexLayout
 import { assertValidVariableValue } from '../variable';
 import type { Stroke, StrokeCap } from '../stroke';
 import type { LayoutGridAlignment, LayoutGridPattern } from '../layoutGrid';
-import { SHARED_PLUGIN_DATA_NAMESPACE_PATTERN } from '@glaze/plugin-runtime';
+import { SHARED_PLUGIN_DATA_NAMESPACE_PATTERN } from '@crystal/plugin-runtime';
 
 export class InvalidOpError extends Error {
   constructor(msg: string) { super(msg); this.name = 'InvalidOpError'; }
@@ -208,7 +208,7 @@ export function validateOps(ops: readonly Operation[]): void {
         // stroke align or a grid pattern, it names no neutral vocabulary: it is
         // a HOST-ROUTED name, and the three hosts genuinely disagree about it —
         // penpot carves `clipContent` out of its setter table and writes it
-        // through the board's own flag, glaze resolves a component + key rather
+        // through the board's own flag, crystal resolves a component + key rather
         // than a writer, and figma writes the property directly. So "which
         // scalars can be written" is a question each host answers for itself,
         // its refusal is the typed `Unavailable` that names the host and the

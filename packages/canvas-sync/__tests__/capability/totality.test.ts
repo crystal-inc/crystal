@@ -28,7 +28,7 @@
  * capability is unaccounted for.
  */
 import { describe, expect, it } from 'vitest';
-import { CAPABILITIES } from '@glaze/universal-plugin';
+import { CAPABILITIES } from '@crystal/universal-plugin';
 // `SYNC_CAPABILITY_RIDES_ON` and `SYNC_CUT_CAPABILITIES` come from the module
 // rather than the barrel: they are DECLARATIONS this guard reads, not surface a
 // consumer of this package should be able to reach, and exporting data whose
@@ -49,7 +49,7 @@ import {
 const REGISTRY: readonly CapabilityRow[] = CAPABILITIES;
 
 /** The two ends of a real pairing: Crystal, and a Figma client. */
-const PAIR = ['glaze', 'figma'] as const;
+const PAIR = ['crystal', 'figma'] as const;
 
 /**
  * Every capability this package genuinely CARRIES.
@@ -116,7 +116,7 @@ describe('no capability the registry reports available is silently uncarried', (
     // asking a question the registry has already answered.
     const grown: readonly CapabilityRow[] = [
       ...REGISTRY,
-      { method: 'node.somethingBrandNew', hosts: { figma: 'map', glaze: 'map', penpot: 'unavailable' } },
+      { method: 'node.somethingBrandNew', hosts: { figma: 'map', crystal: 'map', penpot: 'unavailable' } },
     ];
 
     expect(unaccountedIn(grown)).toEqual(['node.somethingBrandNew']);
@@ -128,7 +128,7 @@ describe('no capability the registry reports available is silently uncarried', (
     // capabilities through, since figma degrades every one of them.
     const degraded: readonly CapabilityRow[] = [
       ...REGISTRY,
-      { method: 'node.somethingDegraded', hosts: { figma: 'degrade', glaze: 'degrade', penpot: 'unavailable' } },
+      { method: 'node.somethingDegraded', hosts: { figma: 'degrade', crystal: 'degrade', penpot: 'unavailable' } },
     ];
 
     expect(unaccountedIn(degraded)).toEqual(['node.somethingDegraded']);
@@ -137,7 +137,7 @@ describe('no capability the registry reports available is silently uncarried', (
   it('lets an unavailable row through, because the registry has already cut it', () => {
     const refused: readonly CapabilityRow[] = [
       ...REGISTRY,
-      { method: 'node.somethingRefused', hosts: { figma: 'unavailable', glaze: 'map', penpot: 'map' } },
+      { method: 'node.somethingRefused', hosts: { figma: 'unavailable', crystal: 'map', penpot: 'map' } },
     ];
 
     expect(unaccountedIn(refused)).toEqual([]);
@@ -149,7 +149,7 @@ describe('no capability the registry reports available is silently uncarried', (
     // them used to be "accounted for" by a table entry that carries nothing.
     const grown: readonly CapabilityRow[] = [
       ...REGISTRY,
-      { method: SYNC_KIND_CAPABILITY.polygon, hosts: { figma: 'map', glaze: 'map', penpot: 'unavailable' } },
+      { method: SYNC_KIND_CAPABILITY.polygon, hosts: { figma: 'map', crystal: 'map', penpot: 'unavailable' } },
     ];
 
     expect(unaccountedIn(grown)).toEqual([SYNC_KIND_CAPABILITY.polygon]);
@@ -162,7 +162,7 @@ describe('no capability the registry reports available is silently uncarried', (
     // only fail to carry a mask, it would empty `constitutiveRefusals` and every
     // masked node would quietly stop being cut and named.
     const flipped: readonly CapabilityRow[] = REGISTRY.map((row) =>
-      row.method === method ? { ...row, hosts: { ...row.hosts, figma: 'map', glaze: 'map' } } : row,
+      row.method === method ? { ...row, hosts: { ...row.hosts, figma: 'map', crystal: 'map' } } : row,
     );
 
     expect(unaccountedIn(flipped)).toEqual([method]);

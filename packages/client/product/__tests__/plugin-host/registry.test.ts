@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_PLUGIN_PACKAGE_LIMITS } from '@glaze/plugin-runtime';
+import { DEFAULT_PLUGIN_PACKAGE_LIMITS } from '@crystal/plugin-runtime';
 import { PluginRegistry } from '@/features/plugin-host/plugins/registry';
 import {
   IndexedDbPluginArtifactStore,
@@ -40,7 +40,7 @@ describe('PluginRegistry', () => {
     const store = new IndexedDbPluginArtifactStore();
     const confirm = vi.fn(async (): Promise<boolean> => true);
     const first = new PluginRegistry(store);
-    expect(await first.installLocal('test.glaze-plugin', await packageBytes(), confirm)).toMatchObject({ ok: true });
+    expect(await first.installLocal('test.crystal-plugin', await packageBytes(), confirm)).toMatchObject({ ok: true });
 
     const restarted = new PluginRegistry(new IndexedDbPluginArtifactStore());
     expect(await restarted.list()).toEqual({
@@ -55,7 +55,7 @@ describe('PluginRegistry', () => {
           declaredPermissions: ['document.read'],
           grantedPermissions: ['document.read'],
           grantedNetworkOrigins: [],
-          provenance: { kind: 'local-file', fileName: 'test.glaze-plugin' },
+          provenance: { kind: 'local-file', fileName: 'test.crystal-plugin' },
           trust: { status: 'Unverified' },
         },
       ],
@@ -69,15 +69,15 @@ describe('PluginRegistry', () => {
     // returns the wider `ArrayBufferLike` form, so copy into a narrowed view.
     const download = vi.fn(async () => new Response(new Uint8Array(bytes), { status: 200 }));
     const registry = new PluginRegistry(new IndexedDbPluginArtifactStore(), download);
-    const result = await registry.installHttps('https://plugins.example/test.glaze-plugin', async () => true);
+    const result = await registry.installHttps('https://plugins.example/test.crystal-plugin', async () => true);
     expect(result).toMatchObject({ ok: true });
-    expect(download).toHaveBeenCalledWith('https://plugins.example/test.glaze-plugin', { redirect: 'error' });
+    expect(download).toHaveBeenCalledWith('https://plugins.example/test.crystal-plugin', { redirect: 'error' });
   });
 
   it('revokes grants through a digest-bound registry operation', async () => {
     const store = new IndexedDbPluginArtifactStore();
     const registry = new PluginRegistry(store);
-    const installed = await registry.installLocal('test.glaze-plugin', await packageBytes(), async () => true);
+    const installed = await registry.installLocal('test.crystal-plugin', await packageBytes(), async () => true);
     expect(installed.ok).toBe(true);
     if (!installed.ok) return;
 
@@ -100,14 +100,14 @@ describe('PluginRegistry', () => {
   it('rejects an oversized HTTPS response without replacing the active snapshot', async () => {
     const store = new IndexedDbPluginArtifactStore();
     const registry = new PluginRegistry(store);
-    expect(await registry.installLocal('test.glaze-plugin', await packageBytes(), async () => true)).toMatchObject({
+    expect(await registry.installLocal('test.crystal-plugin', await packageBytes(), async () => true)).toMatchObject({
       ok: true,
     });
     const oversized = new Response('x', {
       headers: { 'content-length': String(DEFAULT_PLUGIN_PACKAGE_LIMITS.maxArchiveBytes + 1) },
     });
     const updater = new PluginRegistry(store, async () => oversized);
-    expect(await updater.installHttps('https://plugins.example/update.glaze-plugin', async () => true)).toEqual({
+    expect(await updater.installHttps('https://plugins.example/update.crystal-plugin', async () => true)).toEqual({
       ok: false,
       error: {
         kind: 'DownloadTooLarge',

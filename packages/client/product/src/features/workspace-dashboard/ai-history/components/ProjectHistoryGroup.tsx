@@ -40,6 +40,9 @@ export function ProjectHistoryGroup({
         </AppShell.Menu.SectionHeader>
 
         <AppShell.Menu.Disclosure.Content>
+          {/* The one indent left in this menu: a chat belongs to the project
+              above it, and without the step its title starts level with the
+              project's folder icon and reads as a sibling. */}
           <AppShell.Menu.Indent>
             <AppShell.Menu.List aria-label={`${project.name} chats`}>
               {project.chats.map((title, chatIndex) => (

@@ -14,8 +14,8 @@ Each variant is exported as a named `config` array so flat-config consumers can
 spread or re-export it directly.
 
 The `server` variant's only consumer, `apps/server`, lives in the private
-`glaze-server` submodule — `apps/server` is a symlink into
-`.private/glaze-server`. The variant is published from this package either way;
+`crystal-server` submodule — `apps/server` is a symlink into
+`.private/crystal-server`. The variant is published from this package either way;
 without access to that repository nothing in the monorepo consumes it.
 
 ## Usage

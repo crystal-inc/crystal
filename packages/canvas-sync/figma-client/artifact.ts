@@ -9,8 +9,8 @@
  * first would loosen the sandbox boundary for every plugin Crystal runs.
  */
 
-import type { PluginManifest } from '@glaze/plugin-runtime';
-import type { FigmaProjectionOptions } from '@glaze/universal-plugin/tooling';
+import type { PluginManifest } from '@crystal/plugin-runtime';
+import type { FigmaProjectionOptions } from '@crystal/universal-plugin/tooling';
 import { LOCAL_BRIDGE_HOST, LOCAL_BRIDGE_PORT } from '../src/protocol';
 
 export const CANVAS_SYNC_BRIDGE_ORIGIN = `ws://${LOCAL_BRIDGE_HOST}:${LOCAL_BRIDGE_PORT}`;

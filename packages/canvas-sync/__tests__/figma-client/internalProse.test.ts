@@ -18,23 +18,23 @@ import { countOccurrences, stripInternalProse } from '../../figma-client/interna
 
 /** One descriptor row, in the shape the bundler emits. */
 const ROW =
-  'async:!1,hosts:w({figma:"map",glaze:"map",penpot:"map"}),note:"uniform AND per-corner"';
+  'async:!1,hosts:w({figma:"map",crystal:"map",penpot:"map"}),note:"uniform AND per-corner"';
 
 describe('stripping internal prose from a public bundle', () => {
   it('empties a note and leaves the row around it alone', () => {
     const { code, notesEmptied } = stripInternalProse(ROW);
 
     expect(notesEmptied).toBe(1);
-    expect(code).toBe('async:!1,hosts:w({figma:"map",glaze:"map",penpot:"map"}),note:""');
+    expect(code).toBe('async:!1,hosts:w({figma:"map",crystal:"map",penpot:"map"}),note:""');
   });
 
   it('takes the internal codename and the competing tool out of the prose', () => {
     const bundle =
-      'note:"glaze has no mask model, so a masked node has no faithful neutral target on any host",'
+      'note:"crystal has no mask model, so a masked node has no faithful neutral target on any host",'
       + 'note:"Penpot exposes no faithful two-point line primitive"';
     const { code } = stripInternalProse(bundle);
 
-    expect(countOccurrences(code, 'glaze')).toBe(0);
+    expect(countOccurrences(code, 'crystal')).toBe(0);
     expect(countOccurrences(code, 'Penpot')).toBe(0);
   });
 
@@ -52,7 +52,7 @@ describe('stripping internal prose from a public bundle', () => {
     // `penpot:"map"` as a sentence about a competing product.
     const { code } = stripInternalProse(ROW);
 
-    expect(countOccurrences(code, 'glaze:"map"')).toBe(1);
+    expect(countOccurrences(code, 'crystal:"map"')).toBe(1);
     expect(countOccurrences(code, 'penpot:"map"')).toBe(1);
   });
 

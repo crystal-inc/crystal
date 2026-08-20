@@ -12,7 +12,7 @@ import { componentStubs } from '../_componentStubs';
  * A MINIMAL in-memory {@link HostAdapter} over plain record handles — the whole
  * host surface a new host would write, faked with zero real infra. It exercises
  * the shared engine's validate → assert-all → pre-hydrate → apply flow without
- * any figma / glaze / penpot code.
+ * any figma / crystal / penpot code.
  */
 type Rec = Record<string, unknown>;
 
@@ -22,9 +22,9 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
 } {
   const records: Rec[] = [];
   let n = 0;
-  const capabilities: Capabilities = { host: 'glaze', has: () => false, fidelity: () => 'none' };
+  const capabilities: Capabilities = { host: 'crystal', has: () => false, fidelity: () => 'none' };
   const adapter: HostAdapter<Rec> = {
-    host: 'glaze',
+    host: 'crystal',
     pluginData: {
       setPrivate: () => {},
       setShared: () => {},
@@ -111,7 +111,7 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
     assertUngroup: () => {},
     assertScalar: () => {},
     assertFills: () => {
-      if (opts.failFills) throw new Unavailable('node.fill', 'glaze', 'fills unsupported in this fake');
+      if (opts.failFills) throw new Unavailable('node.fill', 'crystal', 'fills unsupported in this fake');
     },
     assertStrokes: () => {},
     assertEffects: () => {},
@@ -191,7 +191,7 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     records.push(existing);
     let n = 0;
     const adapter: HostAdapter<Record<string, unknown>> = {
-      host: 'glaze',
+      host: 'crystal',
       pluginData: {
         setPrivate: () => {},
         setShared: () => {},
@@ -205,7 +205,7 @@ describe('createBackend — shared engine over a HostAdapter', () => {
         assertSet: () => {},
         assertVariable: () => {},
       },
-      capabilities: { host: 'glaze', has: () => false, fidelity: () => 'none' },
+      capabilities: { host: 'crystal', has: () => false, fidelity: () => 'none' },
       createNode: (kind) => {
         const rec: Record<string, unknown> = { kind };
         records.push(rec);

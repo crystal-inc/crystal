@@ -25,7 +25,7 @@ test("keeps the canonical program protocol-neutral", () => {
     "utf8",
   );
 
-  assert.doesNotMatch(source, /glaze-(?:keyboard|mouse|wheel)/);
+  assert.doesNotMatch(source, /crystal-(?:keyboard|mouse|wheel)/);
   assert.doesNotMatch(source, /\\uE0[0-9A-F]{2}/i);
   assert.doesNotMatch(source, /button:\s*(?:0|1|2)\b/);
   assert.doesNotMatch(source, /requiredCapabilities\s*:/);

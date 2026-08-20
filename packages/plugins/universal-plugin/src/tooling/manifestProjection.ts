@@ -1,4 +1,4 @@
-import { isPermissionName, type PermissionName, type PluginManifest } from '@glaze/plugin-runtime';
+import { isPermissionName, type PermissionName, type PluginManifest } from '@crystal/plugin-runtime';
 import { requiresNetworkReasoning } from './figmaNetworkAccess';
 
 export type BuildHost = 'figma' | 'penpot';
@@ -37,7 +37,7 @@ export interface FigmaProjectionOptions {
   readonly documentAccess?: FigmaDocumentAccess;
   /**
    * Match patterns the plugin may reach in every artifact, unioned with the
-   * canonical policy's origins. This is where a pattern the Glaze origin policy
+   * canonical policy's origins. This is where a pattern the Crystal origin policy
    * cannot express — a `ws://` scheme, a loopback literal — enters the Figma
    * manifest, so it does not have to be smuggled into a canonical grant.
    */
@@ -165,12 +165,12 @@ function figmaProjection(
   const identityUnverified = figma.pluginIdStatus === 'fixture-placeholder';
 
   // Two gates, two runtimes. `manifest.network.allowedOrigins` is the canonical
-  // policy the Glaze sandbox enforces at runtime, and it is deliberately narrow:
+  // policy the Crystal sandbox enforces at runtime, and it is deliberately narrow:
   // canonical HTTPS origins, no `ws`, no IP literals. Figma's `allowedDomains`
   // governs a different runtime with a different grammar, and it has to express
-  // patterns the Glaze gate does not — a local bridge on `ws://127.0.0.1` among
+  // patterns the Crystal gate does not — a local bridge on `ws://127.0.0.1` among
   // them. So the caller supplies those separately and the two are unioned here.
-  // Do NOT collapse this by widening the Glaze origin policy: that gate decides
+  // Do NOT collapse this by widening the Crystal origin policy: that gate decides
   // what plugins running inside Crystal may reach, and loosening it to satisfy
   // Figma's manifest would weaken the sandbox boundary for every plugin.
   const grantedOrigins = manifest.network?.allowedOrigins ?? [];
@@ -287,7 +287,7 @@ function penpotProjection(
         losses: [{
           kind: 'ExactNetworkPolicyUnavailable',
           field: 'network.allowedOrigins',
-          detail: 'Penpot manifest v2 cannot enforce Glaze exact-origin grants.',
+          detail: 'Penpot manifest v2 cannot enforce Crystal exact-origin grants.',
         }],
       },
     };

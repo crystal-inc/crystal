@@ -72,11 +72,11 @@ describe('AgentPage', () => {
       name: 'Start a chat',
     });
     const prompt = within(chatStart).getByRole('textbox', {
-      name: 'Ask Glaze',
+      name: 'Ask Crystal',
     });
 
     expect(chatStart.contains(prompt)).toBe(true);
-    expect((prompt as HTMLTextAreaElement).placeholder).toBe('Ask Glaze…');
+    expect((prompt as HTMLTextAreaElement).placeholder).toBe('Ask Crystal…');
   });
 
   it('uses the visible examples label as the suggestion group name', async () => {
@@ -102,7 +102,7 @@ describe('AgentPage', () => {
     ).toBeTruthy();
     expect(screen.getByText('Scope')).toBeTruthy();
     expect(
-      screen.getByRole('textbox', { name: 'Ask Glaze' }),
+      screen.getByRole('textbox', { name: 'Ask Crystal' }),
     ).toBeTruthy();
     const destination = screen.getByRole('combobox', {
       name: 'Destination',
@@ -135,7 +135,7 @@ describe('AgentPage', () => {
     const { catalog } = renderAgent();
 
     const prompt = await screen.findByRole('textbox', {
-      name: 'Ask Glaze',
+      name: 'Ask Crystal',
     });
     // The composer renders before the team query settles, so the history has to
     // be awaited on its own rather than inherited from the composer's wait.

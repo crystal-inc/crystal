@@ -1,7 +1,6 @@
-/* eslint-disable react-refresh/only-export-components */
 import { createContext, use, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { QuickJsWorkerVm, type PluginInstallConfirmation, type PluginVm } from '@glaze/plugin-runtime';
+import { QuickJsWorkerVm, type PluginInstallConfirmation, type PluginVm } from '@crystal/plugin-runtime';
 import { openPlugin } from '../../core/openPlugin';
 import { createPluginBackend } from '../../core/pluginBackend';
 import { createPluginRpcDispatcher } from '../../core/rpcDispatcher';

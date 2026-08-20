@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { CAPABILITIES } from '@glaze/universal-plugin';
+import { CAPABILITIES } from '@crystal/universal-plugin';
 import {
   clientMessage,
   encodeFrame,
@@ -76,7 +76,7 @@ function session(document = hero(), records: SyncRecordStore = createMemorySyncR
     document: document.port,
     host: HOST,
     registry: CAPABILITIES,
-    capabilityHost: 'glaze',
+    capabilityHost: 'crystal',
     records,
     now: () => 100,
     send: (_connectionId, message) => {

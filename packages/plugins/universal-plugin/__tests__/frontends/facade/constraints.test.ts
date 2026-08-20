@@ -77,7 +77,7 @@ describe('penpot façade — per-axis constraints ⇄ neutral', () => {
   });
 });
 
-describe('neutral pivot is loss-free — figma value → glaze neutral → penpot value → neutral', () => {
+describe('neutral pivot is loss-free — figma value → crystal neutral → penpot value → neutral', () => {
   const NEUTRAL_VALUES = ['min', 'max', 'center', 'stretch', 'scale'] as const;
 
   it('every neutral value survives a figma round-trip', () => {

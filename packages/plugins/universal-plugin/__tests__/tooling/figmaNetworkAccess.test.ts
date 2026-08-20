@@ -15,8 +15,8 @@ describe('isLocalOrDevelopmentPattern', () => {
     'https://127.42.0.9/health',
     '[::1]',
     'ws://[::1]:8080',
-    'glaze.local',
-    'http://glaze.local:1234',
+    'crystal.local',
+    'http://crystal.local:1234',
   ])('reads %s as a local or development server', (pattern) => {
     expect(isLocalOrDevelopmentPattern(pattern)).toBe(true);
   });

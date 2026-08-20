@@ -27,7 +27,7 @@ import {
   RELEASE_MARKERS,
   type FigmaArtifact,
 } from '../../figma-client/release';
-import { projectHostManifest } from '@glaze/universal-plugin/tooling';
+import { projectHostManifest } from '@crystal/universal-plugin/tooling';
 
 /** An artifact with nothing wrong with it, as the baseline every case varies. */
 function artifact(over: Partial<FigmaArtifact> = {}): FigmaArtifact {

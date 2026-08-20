@@ -23,7 +23,7 @@ expect_plist_value() {
 
 expect_plist_value CFBundleDisplayName Crystal
 expect_plist_value CFBundleName Crystal
-expect_plist_value CFBundleIdentifier com.glaze.editor
+expect_plist_value CFBundleIdentifier com.crystal.design
 expect_plist_value CFBundleExecutable Crystal
 
-echo "macOS app bundle exposes Crystal while retaining its technical identity"
+echo "macOS app bundle carries the Crystal name and identifier"

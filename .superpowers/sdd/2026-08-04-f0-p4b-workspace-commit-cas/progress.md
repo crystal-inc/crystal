@@ -172,7 +172,7 @@
   skipped; workspace typecheck and lint pass; root `pnpm check-types` passes all 18 tasks; full engine
   210 files / 2,792 passed; `git diff --check` pass.
 - Five-axis review: correctness, API/architecture, security, performance, and maintainability have
-  no open Critical or Important finding. Task 10's exact-PNG/macOS set and `.private/glaze-ai`
+  no open Critical or Important finding. Task 10's exact-PNG/macOS set and `.private/crystal-ai`
   pointer remain excluded and unstaged.
 
 ## Task 7 — Architecture guard, full verification, and closeout
@@ -216,7 +216,7 @@
   durable/idempotent, and browser/request orchestration remains reserved for P4c.
 - Scope evidence: the index is empty before the scoped Task 7 commit; every edit command in this task
   targeted only the six workspace Task 7 files and the two ledgers. The pre-existing Task 10 exact-PNG
-  paths and `.private/glaze-ai` pointer remain unstaged and were never edited by P4b.
+  paths and `.private/crystal-ai` pointer remain unstaged and were never edited by P4b.
 
 ## P4b closeout
 

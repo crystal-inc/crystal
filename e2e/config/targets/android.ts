@@ -27,7 +27,7 @@ import {
 } from "../remoteProvider.ts";
 
 /**
- * Android emulator target — Appium UiAutomator2 driver over the packaged glaze
+ * Android emulator target — Appium UiAutomator2 driver over the packaged crystal
  * app.
  *
  * The app path is DERIVED from the deterministic emulator build-output location
@@ -57,8 +57,8 @@ const automationProfile = configureAutomationProfile(
   ANDROID_APPIUM_PROFILE,
 );
 const remote = resolveRemoteSession();
-const deviceName = process.env.GLAZE_ANDROID_DEVICE ?? "Android Emulator";
-const osVersion = process.env.GLAZE_ANDROID_VERSION ?? "managed";
+const deviceName = process.env.CRYSTAL_ANDROID_DEVICE ?? "Android Emulator";
+const osVersion = process.env.CRYSTAL_ANDROID_VERSION ?? "managed";
 export const execution = configureExecution(
   createExecutionContext(
     createTargetExecutionProfile(target, automationProfile, {
@@ -82,10 +82,10 @@ const capabilities = {
   "appium:app": appPath,
   "appium:deviceName": deviceName,
   // Named AVD to boot/attach — recorded here, overridable per machine.
-  ...(process.env.GLAZE_ANDROID_AVD === undefined
+  ...(process.env.CRYSTAL_ANDROID_AVD === undefined
     ? {}
-    : { "appium:avd": process.env.GLAZE_ANDROID_AVD }),
-  ...(process.env.GLAZE_ANDROID_VERSION === undefined
+    : { "appium:avd": process.env.CRYSTAL_ANDROID_AVD }),
+  ...(process.env.CRYSTAL_ANDROID_VERSION === undefined
     ? {}
     : { "appium:platformVersion": osVersion }),
   "appium:autoGrantPermissions": true,

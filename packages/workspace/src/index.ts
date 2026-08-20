@@ -48,6 +48,7 @@ export type {
 } from './catalog';
 
 export {
+  DEFAULT_WORKSPACE_NAME,
   createLocalWorkspaceCatalog,
   type LocalWorkspaceCatalogOptions,
 } from './catalog';

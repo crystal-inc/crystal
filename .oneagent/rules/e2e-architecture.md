@@ -5,7 +5,7 @@ globs: "e2e/**"
 applyTo: "e2e/**"
 ---
 
-# Glaze E2E
+# Crystal E2E
 
 The E2E workspace owns the product-level test runner, its public CLI, the
 cross-platform harness, and generated failure artifacts. Product fixtures live
@@ -133,7 +133,7 @@ At the workspace level:
 
 - the suite exercises the shared product in `packages/client/product` through independent web and
   native composition roots, and may also cover `apps/server` — which lives in the private
-  `glaze-server` submodule, with `apps/server` a symlink into `.private/glaze-server`, so
+  `crystal-server` submodule, with `apps/server` a symlink into `.private/crystal-server`, so
   server-backed scenarios require access to that repository — rather than belonging to one app;
 - it is a test subsystem, not a deployable product application;
 - Appium, WebdriverIO, computer-vision, and artifact dependencies stay isolated;

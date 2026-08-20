@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createFakeFigma } from '@glaze/universal-plugin/testing/figma';
+import { createFakeFigma } from '@crystal/universal-plugin/testing/figma';
 
 /**
  * `./testing/figma` is a published subpath that ships a FAKE host.
@@ -26,7 +26,7 @@ function productionSources(directory: string): string[] {
 describe('testing-fake isolation', () => {
   it('no production module imports the figma fake', () => {
     const reaching = productionSources(SOURCE).filter((path) =>
-      /from\s+['"][^'"]*testing\/fakeFigma['"]|@glaze\/universal-plugin\/testing/.test(readFileSync(path, 'utf8')),
+      /from\s+['"][^'"]*testing\/fakeFigma['"]|@crystal\/universal-plugin\/testing/.test(readFileSync(path, 'utf8')),
     );
     expect(reaching).toEqual([]);
   });

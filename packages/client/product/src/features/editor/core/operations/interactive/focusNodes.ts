@@ -1,13 +1,16 @@
-import { fitBoundsToViewport, getUnionWorldBounds } from '@repo/engine/geometry';
+import { getUnionWorldBounds } from '@repo/engine/geometry';
 import { requireGraph } from '@/features/editor/core/stores/scene';
-import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
+import { focusBounds } from './focusBounds';
 
 /**
  * Animate the canvas viewport to fit `ids` (world-space union) at ~80%
  * of the canvas. Mirror of `createPresetFrameFromViewport`'s session-state
  * pattern: read viewport-side state, delegate to engine primitives, write
  * back via the viewport store's `animateTo`.
+ *
+ * This function's own job is the RESOLUTION — ids to a world rectangle; the framing itself belongs
+ * to `focusBounds`, which callers holding a rectangle already (a projected overlay, a measured
+ * region) reach for directly.
  *
  * No-ops when:
  *   - `ids` is empty,
@@ -18,16 +21,5 @@ export function focusNodes(ids: readonly string[]): void {
   if (ids.length === 0) return;
   const bounds = getUnionWorldBounds(requireGraph(), ids);
   if (!bounds) return;
-  // The visible rect, not the surface — the surface spans the window and is
-  // partly behind the panels. `fitBoundsToViewport` centres in a rect at the
-  // origin, so shift its result by the visible offset.
-  const visible = getCanvasVisibleRect();
-  if (visible.width === 0 || visible.height === 0) return;
-  const target = fitBoundsToViewport(bounds, {
-    width: visible.width,
-    height: visible.height,
-  });
-  useViewportStore
-    .getState()
-    .animateTo({ ...target, x: target.x + visible.x, y: target.y + visible.y });
+  focusBounds(bounds);
 }

@@ -9,9 +9,9 @@
     "core:window:allow-start-dragging",
     "dialog:default",
     "fs:allow-write-file",
-    "glaze-local-bridge:allow-local-bridge-start",
-    "glaze-local-bridge:allow-local-bridge-stop",
-    "glaze-local-bridge:allow-local-bridge-issue-pairing-code",
-    "glaze-local-bridge:allow-local-bridge-send"
+    "crystal-local-bridge:allow-local-bridge-start",
+    "crystal-local-bridge:allow-local-bridge-stop",
+    "crystal-local-bridge:allow-local-bridge-issue-pairing-code",
+    "crystal-local-bridge:allow-local-bridge-send"
   ]
 }

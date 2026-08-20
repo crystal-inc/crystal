@@ -5,7 +5,7 @@ import { importVariables } from '@/features/variables/shared/operations/importEx
 import { addTestSet } from '../../_variableTestUtils';
 
 describe('variable import replacement preflight', () => {
-  it('rejects a malformed canonical Glaze export before deleting or notifying', async () => {
+  it('rejects a malformed canonical Crystal export before deleting or notifying', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `variables-import-${crypto.randomUUID()}`,
     });
@@ -16,7 +16,7 @@ describe('variable import replacement preflight', () => {
     const file = new File(
       [
         JSON.stringify({
-          kind: 'glaze-variable-store',
+          kind: 'crystal-variable-store',
           schemaVersion: 1,
           sets: { imported: { name: 'Imported', variables: null } },
           modes: {},
