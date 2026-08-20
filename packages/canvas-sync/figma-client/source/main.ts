@@ -108,7 +108,16 @@ type MainMessage =
   | { readonly type: 'main.frame'; readonly frame: string }
   | { readonly type: 'main.status'; readonly text: string }
   /** Crystal no longer knows this pairing — ask for a code again. */
-  | { readonly type: 'main.unpaired' };
+  | { readonly type: 'main.unpaired' }
+  /**
+   * Put the adoption question back on screen.
+   *
+   * A return does not need it, so the panel stops asking the moment there is a
+   * token to return with. This is the one thing that can undo that: Crystal
+   * turned the shortcut down, so the destructive question is live again and the
+   * person has to answer it before anything binds.
+   */
+  | { readonly type: 'main.choose' };
 
 let frameCounter = 0;
 const nextFrameId = (): string => `figma-${++frameCounter}`;
@@ -221,6 +230,14 @@ export async function run(universal: Universal): Promise<void> {
   let paired = false;
   let reading = false;
   let adopt: PageAdoption = 'client';
+  /**
+   * Crystal said this file may return to a pairing without a code.
+   *
+   * Its answer, remembered rather than re-derived: the two conditions behind it
+   * are facts about Crystal's own state, and a second opinion formed here would
+   * be the guess the whole exchange exists to replace.
+   */
+  let returning = false;
   let pending: ReturnType<typeof setTimeout> | undefined;
   /** The file as we last knew it. The echo filter's whole memory. */
   let mirror: FileMirror = materializeFile('', [], []);
@@ -311,6 +328,34 @@ export async function run(universal: Universal): Promise<void> {
     figma.root.children.map((page, index) => ({ pageKey: page.id, name: page.name, index }));
 
   /**
+   * Where this file lives, so Crystal can offer to reopen it — or nothing.
+   *
+   * `figma.root.id` is what the pairing calls the file, and it is `0:0` in every
+   * Figma file ever made: an identity within this document, not an address. The
+   * address needs `figma.fileKey`, and Figma hands that only to plugins running
+   * under `enablePrivatePluginApi` — a private organization plugin, or a
+   * development build whose manifest asks for it. Every other build gets
+   * `undefined` and says nothing, which is the honest answer: Crystal then
+   * offers no button rather than one that opens nothing.
+   *
+   * TODO: the artifact does not yet ask for `enablePrivatePluginApi`, so this is
+   * `undefined` in both built profiles today. The public Community build cannot
+   * have it at all; the development build could, and that is a manifest
+   * projection change in `@glaze/universal-plugin`.
+   *
+   * The slug is decoration — Figma serves the file from the key alone — so it is
+   * built out of the characters that need no escaping and dropped entirely when
+   * nothing survives. Crystal re-derives its own URL from these parts anyway and
+   * never navigates to this string as sent.
+   */
+  const fileUrl = (): string | undefined => {
+    const key = figma.fileKey;
+    if (typeof key !== 'string' || !/^[A-Za-z0-9]{8,64}$/.test(key)) return undefined;
+    const slug = figma.root.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 120);
+    return `https://www.figma.com/design/${key}${slug === '' ? '' : `/${slug}`}`;
+  };
+
+  /**
    * The whole FILE, read page by page.
    *
    * Each page is named explicitly rather than taken as `figma.currentPage`,
@@ -321,6 +366,7 @@ export async function run(universal: Universal): Promise<void> {
   const readWholeFile = async (): Promise<{
     fileKey: string;
     fileName: string;
+    fileUrl: string | undefined;
     pages: ObservedPage[];
     nodes: ObservedNode[];
     dropped: DroppedElement[];
@@ -339,7 +385,16 @@ export async function run(universal: Universal): Promise<void> {
       droppedKeys.push(...refusedKeys(read.dropped));
       unreadable.push(...asUnreadable(read.nodes));
     }
-    return { fileKey: figma.root.id, fileName: figma.root.name, pages, nodes, dropped, droppedKeys, unreadable };
+    return {
+      fileKey: figma.root.id,
+      fileName: figma.root.name,
+      fileUrl: fileUrl(),
+      pages,
+      nodes,
+      dropped,
+      droppedKeys,
+      unreadable,
+    };
   };
 
   /**
@@ -373,7 +428,17 @@ export async function run(universal: Universal): Promise<void> {
     return values.filter((value) => held.has(value.nodeKey));
   };
 
-  const sendPair = async (): Promise<void> => {
+  /**
+   * Bind this file to Crystal — as a FIRST pairing or as a RETURN to one.
+   *
+   * One function for both because the read is the same read: neither side keeps
+   * a baseline across a disconnection, so a client establishes one by reporting
+   * its whole file either way. Only the frame differs, and the difference is the
+   * whole point of the second one — `session.reconnect` carries no adoption, so
+   * returning to a pairing cannot rebuild a file, whatever this thread believes
+   * about which side should win.
+   */
+  const sendBinding = async (returning: boolean): Promise<void> => {
     const file = await readWholeFile();
     // No unreadable set: a node the FIRST read could not describe was never
     // materialized, so it is not one this mirror holds. It travels to Crystal
@@ -382,17 +447,18 @@ export async function run(universal: Universal): Promise<void> {
     mirror = materializeFile(file.fileKey, file.pages, file.nodes);
     dropped = file.dropped;
     unreadable = file.unreadable;
+    const seen = { pages: file.pages, nodes: file.nodes, dropped, unreadable };
     toUi({
       type: 'main.frame',
-      frame: encodeFrame(clientMessage('file.pair', nextFrameId(), {
-        fileKey: file.fileKey,
-        fileName: file.fileName,
-        adopt,
-        pages: file.pages,
-        nodes: file.nodes,
-        dropped,
-        unreadable,
-      })),
+      frame: returning
+        ? encodeFrame(clientMessage('session.reconnect', nextFrameId(), { fileKey: file.fileKey, ...seen }))
+        : encodeFrame(clientMessage('file.pair', nextFrameId(), {
+            fileKey: file.fileKey,
+            fileName: file.fileName,
+            ...(file.fileUrl === undefined ? {} : { fileUrl: file.fileUrl }),
+            adopt,
+            ...seen,
+          })),
     });
   };
 
@@ -1528,7 +1594,26 @@ export async function run(universal: Universal): Promise<void> {
       // Storing the token is what lets the plugin reopen into the same pairing.
       await figma.clientStorage.setAsync(SESSION_TOKEN_KEY, message.body.sessionToken);
       await startReading();
-      await sendPair();
+      // ASK before binding. The answer decides which of two frames goes next,
+      // and the difference matters: one of them can rebuild this file from
+      // Crystal's and the other cannot. Asking costs one round trip and takes
+      // the decision away from what this side happens to remember.
+      toUi({
+        type: 'main.frame',
+        frame: encodeFrame(clientMessage('session.status', nextFrameId(), { fileKey: figma.root.id })),
+      });
+      return;
+    }
+    if (isHostMessage(message, 'session.active')) {
+      // `true` means Crystal has a stored record of a pairing this exact file
+      // has been in, and exactly one pairing is active — its conditions, checked
+      // on its side. This thread does not re-derive them; it does what it is
+      // told, because the fact that decides them lives over there.
+      returning = message.body.reconnectable;
+      if (returning) {
+        toUi({ type: 'main.status', text: 'Returning to the pairing this file already has. Nothing is rebuilt.' });
+      }
+      await sendBinding(returning);
       return;
     }
     if (isHostMessage(message, 'file.paired')) {
@@ -1577,6 +1662,21 @@ export async function run(universal: Universal): Promise<void> {
         toUi({
           type: 'main.status',
           text: 'Crystal has unpaired this file. The two documents are now independent; connect again with a new code to pair them.',
+        });
+        return;
+      }
+      // The shortcut was refused between Crystal saying yes and this frame
+      // arriving — a second pairing appeared, or somebody unpaired. This side
+      // deliberately does NOT fall back to `file.pair` on its own: that frame
+      // carries an adoption, the panel had stopped asking for one because a
+      // return does not need it, and pairing on a stale default is how a
+      // designer loses a file to a race. So the question comes back instead.
+      if (message.body.code === 'NotReconnectable') {
+        returning = false;
+        toUi({ type: 'main.choose' });
+        toUi({
+          type: 'main.status',
+          text: 'Crystal no longer has a single pairing to return to. Choose which side wins and connect again.',
         });
         return;
       }
