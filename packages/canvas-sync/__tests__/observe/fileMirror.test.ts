@@ -1,20 +1,34 @@
 import { describe, expect, it } from 'vitest';
-import type { ObservedNode } from '../../src/protocol';
+import type { ObservedNode, ObservedPage } from '../../src/protocol';
 import type { SyncPropertyBag } from '../../src/properties';
 import {
   absorbChanges,
-  materializePage,
+  materializeFile,
   noteWrite,
   patchMirror,
-  planPageRead,
+  planFileRead,
   replaceMirror,
   type ObservedChange,
 } from '../../src/observe';
+
+/**
+ * The page every one-page case sits on.
+ *
+ * A mirror spans a FILE, so even a case about one page has to say which. Naming
+ * it once keeps every test below about the thing it is testing, and it is the
+ * reduction that has to hold: a file with one page behaves as the one-page
+ * mirror did.
+ */
+const PAGE = 'page-1';
+const FILE = 'file-1';
+const pageRef = (pageKey: string, name = pageKey, index = 0): ObservedPage => ({ pageKey, name, index });
+const ONE_PAGE: readonly ObservedPage[] = [pageRef(PAGE, 'Page 1')];
 
 function node(
   nodeKey: string,
   options: {
     kind?: string;
+    pageKey?: string;
     parentKey?: string | null;
     index?: number;
     properties?: SyncPropertyBag;
@@ -22,6 +36,7 @@ function node(
 ): ObservedNode {
   return {
     nodeKey,
+    pageKey: options.pageKey ?? PAGE,
     kind: options.kind ?? 'rect',
     parentKey: options.parentKey ?? null,
     index: options.index ?? 0,
@@ -37,8 +52,8 @@ const at = (source: ObservedNode, properties: SyncPropertyBag): ObservedNode => 
   properties: { ...source.properties, ...properties },
 });
 
-function mirror(): ReturnType<typeof materializePage> {
-  return materializePage('page-1', [HERO, BADGE]);
+function mirror(): ReturnType<typeof materializeFile> {
+  return materializeFile(FILE, ONE_PAGE, [HERO, BADGE]);
 }
 
 function change(nodeKey: string, properties: readonly string[]): ObservedChange {
@@ -52,15 +67,24 @@ function change(nodeKey: string, properties: readonly string[]): ObservedChange 
  * absent from what a read returns and named in its refusal list, which is the
  * distinction the mirror is built on.
  */
-function reader(nodes: readonly ObservedNode[], unreadable: readonly string[] = [], pageKey = 'page-1') {
+function reader(
+  nodes: readonly ObservedNode[],
+  unreadable: readonly string[] = [],
+  fileKey = FILE,
+  pages: readonly ObservedPage[] = ONE_PAGE,
+) {
   const calls: string[] = [];
   const refused = new Set(unreadable);
   return {
     calls,
     reader: {
-      readPage: async () => {
-        calls.push('page');
-        return { pageKey, nodes: nodes.filter((entry) => !refused.has(entry.nodeKey)), unreadable };
+      readFile: async () => {
+        calls.push('file');
+        return { fileKey, pages, nodes: nodes.filter((entry) => !refused.has(entry.nodeKey)), unreadable };
+      },
+      readPages: async () => {
+        calls.push('pages');
+        return pages;
       },
       readNodes: async (nodeKeys: readonly string[]) => {
         calls.push(`nodes:${nodeKeys.join(',')}`);
@@ -73,34 +97,36 @@ function reader(nodes: readonly ObservedNode[], unreadable: readonly string[] = 
   };
 }
 
-describe('planPageRead', () => {
+describe('planFileRead', () => {
   it('reads nothing at all for a change to a property sync does not carry', () => {
     // The cheapest possible outcome, and the common one: a person editing
     // something outside the boundary must not cost a page read, let alone a
     // frame on the wire.
-    expect(planPageRead([change('a', ['exportSettings', 'reactions'])], mirror())).toEqual({
+    expect(planFileRead([change('a', ['exportSettings', 'reactions'])], mirror())).toEqual({
       kind: 'none',
       removed: [],
+      pages: false,
     });
   });
 
   it('reads only the nodes the event named', () => {
-    expect(planPageRead([change('a', ['x', 'y'])], mirror())).toEqual({
+    expect(planFileRead([change('a', ['x', 'y'])], mirror())).toEqual({
       kind: 'nodes',
       nodeKeys: ['a'],
       removed: [],
+      pages: false,
     });
   });
 
   it('names each node once however many of its properties moved', () => {
-    const plan = planPageRead([change('a', ['x']), change('a', ['y']), change('b', ['name'])], mirror());
-    expect(plan).toEqual({ kind: 'nodes', nodeKeys: ['a', 'b'], removed: [] });
+    const plan = planFileRead([change('a', ['x']), change('a', ['y']), change('b', ['name'])], mirror());
+    expect(plan).toEqual({ kind: 'nodes', nodeKeys: ['a', 'b'], removed: [], pages: false });
   });
 
   it('recognises a host that reports a move as its transform', () => {
     // Figma reports a placement change on `relativeTransform`. A client that
     // only knew the word "x" would read nothing and go silent on every drag.
-    expect(planPageRead([change('a', ['relativeTransform'])], mirror())).toMatchObject({
+    expect(planFileRead([change('a', ['relativeTransform'])], mirror())).toMatchObject({
       kind: 'nodes',
       nodeKeys: ['a'],
     });
@@ -108,54 +134,56 @@ describe('planPageRead', () => {
 
   it('recognises every carried property, not only the geometric ones', () => {
     for (const word of ['fills', 'strokes', 'effects', 'characters', 'blendMode', 'cornerRadius', 'opacity', 'visible', 'locked']) {
-      expect(planPageRead([change('a', [word])], mirror())).toMatchObject({ kind: 'nodes', nodeKeys: ['a'] });
+      expect(planFileRead([change('a', [word])], mirror())).toMatchObject({ kind: 'nodes', nodeKeys: ['a'] });
     }
   });
 
   it('reads a node that moved in the TREE, which is not a property change', () => {
-    expect(planPageRead([change('a', ['parent'])], mirror())).toMatchObject({ kind: 'nodes', nodeKeys: ['a'] });
-    expect(planPageRead([change('a', ['order'])], mirror())).toMatchObject({ kind: 'nodes', nodeKeys: ['a'] });
+    expect(planFileRead([change('a', ['parent'])], mirror())).toMatchObject({ kind: 'nodes', nodeKeys: ['a'] });
+    expect(planFileRead([change('a', ['order'])], mirror())).toMatchObject({ kind: 'nodes', nodeKeys: ['a'] });
   });
 
   it('reads only the new node when one is created, never the whole page', () => {
     // The criterion this whole module exists for: after the baseline read, a
     // page read is bounded by pairing rather than by editing speed.
-    expect(planPageRead([{ kind: 'created', nodeKey: 'c' }], mirror())).toEqual({
+    expect(planFileRead([{ kind: 'created', nodeKey: 'c' }], mirror())).toEqual({
       kind: 'nodes',
       nodeKeys: ['c'],
       removed: [],
+      pages: false,
     });
   });
 
   it('needs no read at all for a removal — the event IS the fact', () => {
-    expect(planPageRead([{ kind: 'removed', nodeKey: 'a' }], mirror())).toEqual({
+    expect(planFileRead([{ kind: 'removed', nodeKey: 'a' }], mirror())).toEqual({
       kind: 'none',
       removed: ['a'],
+      pages: false,
     });
   });
 
   it('does not read a node that was created and removed in the same batch', () => {
-    const plan = planPageRead(
+    const plan = planFileRead(
       [{ kind: 'created', nodeKey: 'c' }, { kind: 'removed', nodeKey: 'c' }],
       mirror(),
     );
-    expect(plan).toEqual({ kind: 'none', removed: ['c'] });
+    expect(plan).toEqual({ kind: 'none', removed: ['c'], pages: false });
   });
 
   it('reads a node created earlier in the same batch when a later event names it', () => {
-    const plan = planPageRead(
+    const plan = planFileRead(
       [{ kind: 'created', nodeKey: 'c' }, change('c', ['x'])],
       mirror(),
     );
-    expect(plan).toEqual({ kind: 'nodes', nodeKeys: ['c'], removed: [] });
+    expect(plan).toEqual({ kind: 'nodes', nodeKeys: ['c'], removed: [], pages: false });
   });
 
   it('re-materializes rather than guessing when it is told about a node it does not know', () => {
-    expect(planPageRead([change('unknown', ['x'])], mirror())).toEqual({ kind: 'page' });
+    expect(planFileRead([change('unknown', ['x'])], mirror())).toEqual({ kind: 'file' });
   });
 
   it('answers an empty batch with no read', () => {
-    expect(planPageRead([], mirror())).toEqual({ kind: 'none', removed: [] });
+    expect(planFileRead([], mirror())).toEqual({ kind: 'none', removed: [], pages: false });
   });
 });
 
@@ -259,7 +287,7 @@ describe('patchMirror', () => {
   });
 
   it('forgets a removed node without a read, and takes its subtree with it', () => {
-    const tree = materializePage('page-1', [
+    const tree = materializeFile(FILE, ONE_PAGE, [
       node('frame', { kind: 'frame' }),
       node('child', { parentKey: 'frame' }),
       node('grandchild', { parentKey: 'child' }),
@@ -271,7 +299,7 @@ describe('patchMirror', () => {
   });
 
   it('closes the gap a removal leaves in the sibling order', () => {
-    const three = materializePage('page-1', [node('a'), node('b', { index: 1 }), node('c', { index: 2 })]);
+    const three = materializeFile(FILE, ONE_PAGE, [node('a'), node('b', { index: 1 }), node('c', { index: 2 })]);
     const patched = patchMirror(three, [], ['b']);
 
     expect(patched.mirror.nodes.map((entry) => [entry.nodeKey, entry.index])).toEqual([
@@ -330,7 +358,7 @@ describe('absorbChanges', () => {
     }
 
     expect(calls).toEqual(['nodes:c', 'nodes:a', 'nodes:a']);
-    expect(calls).not.toContain('page');
+    expect(calls).not.toContain('file');
     expect(held.nodes.map((entry) => entry.nodeKey)).toEqual(['a', 'c']);
   });
 
@@ -338,37 +366,37 @@ describe('absorbChanges', () => {
     const { reader: pageReader, calls } = reader([HERO]);
     const update = await absorbChanges(mirror(), [change('never-seen', ['x'])], pageReader);
 
-    expect(calls).toEqual(['page']);
+    expect(calls).toEqual(['file']);
     expect(update.changed).toBe(true);
   });
 });
 
 describe('replaceMirror', () => {
   it('is quiet when the whole page comes back as it was', () => {
-    const replaced = replaceMirror(mirror(), 'page-1', [at(HERO, { x: 99.99999, y: 40.000004 }), BADGE]);
+    const replaced = replaceMirror(mirror(), FILE, ONE_PAGE, [at(HERO, { x: 99.99999, y: 40.000004 }), BADGE]);
 
     expect(replaced.changed).toBe(false);
     expect(replaced.mirror.nodes[0]?.properties).toMatchObject({ x: 100, y: 40 });
   });
 
   it('notices a node that has gone', () => {
-    const replaced = replaceMirror(mirror(), 'page-1', [HERO]);
+    const replaced = replaceMirror(mirror(), FILE, ONE_PAGE, [HERO]);
 
     expect(replaced.changed).toBe(true);
     expect(replaced.mirror.nodes).toEqual([HERO]);
   });
 
   it('notices a node that has arrived', () => {
-    const replaced = replaceMirror(mirror(), 'page-1', [HERO, BADGE, node('c', { index: 2 })]);
+    const replaced = replaceMirror(mirror(), FILE, ONE_PAGE, [HERO, BADGE, node('c', { index: 2 })]);
 
     expect(replaced.changed).toBe(true);
   });
 
-  it('treats a different page as entirely new', () => {
-    const replaced = replaceMirror(mirror(), 'page-2', [HERO, BADGE]);
+  it('treats a different file as entirely new', () => {
+    const replaced = replaceMirror(mirror(), 'file-2', ONE_PAGE, [HERO, BADGE]);
 
     expect(replaced.changed).toBe(true);
-    expect(replaced.mirror.pageKey).toBe('page-2');
+    expect(replaced.mirror.fileKey).toBe('file-2');
   });
 });
 
@@ -381,7 +409,7 @@ describe('noteWrite', () => {
 
   it('records a node we created, so its announcement reads as our own', () => {
     const written = noteWrite(mirror(), [
-      { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', parentKey: null, index: 2, properties: { name: 'New', x: 5, y: 5 } },
+      { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', pageKey: PAGE, parentKey: null, index: 2, properties: { name: 'New', x: 5, y: 5 } },
     ]);
 
     expect(written.nodes.map((entry) => entry.nodeKey)).toEqual(['a', 'b', 'c']);
@@ -389,12 +417,12 @@ describe('noteWrite', () => {
   });
 
   it('records a node we deleted, along with its subtree', () => {
-    const tree = materializePage('page-1', [node('frame', { kind: 'frame' }), node('child', { parentKey: 'frame' })]);
+    const tree = materializeFile(FILE, ONE_PAGE, [node('frame', { kind: 'frame' }), node('child', { parentKey: 'frame' })]);
     expect(noteWrite(tree, [{ kind: 'delete', nodeKey: 'frame' }]).nodes).toEqual([]);
   });
 
   it('records a node we reparented', () => {
-    const written = noteWrite(mirror(), [{ kind: 'place', nodeKey: 'a', parentKey: 'b', index: 0 }]);
+    const written = noteWrite(mirror(), [{ kind: 'place', nodeKey: 'a', pageKey: PAGE, parentKey: 'b', index: 0 }]);
 
     expect(written.nodes[0]).toMatchObject({ nodeKey: 'a', parentKey: 'b', index: 0 });
     expect(patchMirror(written, [{ ...HERO, parentKey: 'b', index: 0 }]).changed).toBe(false);
@@ -408,9 +436,10 @@ describe('an instance is what it is an instance OF', () => {
   });
 
   it('keeps the binding when it re-reads a node, so it is not lost on the first edit', async () => {
-    const before = materializePage('page-1', [bound('button')]);
+    const before = materializeFile(FILE, ONE_PAGE, [bound('button')]);
     const after = await absorbChanges(before, [change('use', ['name'])], {
-      readPage: async () => ({ pageKey: 'page-1', nodes: [], unreadable: [] }),
+      readFile: async () => ({ fileKey: FILE, pages: ONE_PAGE, nodes: [], unreadable: [] }),
+      readPages: async () => ONE_PAGE,
       readNodes: async () => ({
         nodes: [{ ...bound('button'), properties: { name: 'Renamed', x: 0, y: 0 } }],
         unreadable: [],
@@ -425,9 +454,10 @@ describe('an instance is what it is an instance OF', () => {
     // Nothing else about the node moved: same kind, same name, same position.
     // Only what it is an instance OF changed — which is not a property edit,
     // it makes the node a different thing, so the mirror has to notice.
-    const before = materializePage('page-1', [bound('button')]);
+    const before = materializeFile(FILE, ONE_PAGE, [bound('button')]);
     const after = await absorbChanges(before, [change('use', ['name'])], {
-      readPage: async () => ({ pageKey: 'page-1', nodes: [], unreadable: [] }),
+      readFile: async () => ({ fileKey: FILE, pages: ONE_PAGE, nodes: [], unreadable: [] }),
+      readPages: async () => ONE_PAGE,
       readNodes: async () => ({ nodes: [bound('badge')], unreadable: [] }),
     });
 
@@ -480,12 +510,12 @@ describe('a node that stops being readable is news, not silence', () => {
     // on the page; a node it simply did not mention has been deleted. The kept
     // one goes back where it was rather than onto the end, so the array still
     // reads as the page.
-    const kept = replaceMirror(mirror(), 'page-1', [BADGE], ['a']);
+    const kept = replaceMirror(mirror(), FILE, ONE_PAGE, [BADGE], ['a']);
     expect(kept.mirror.nodes.map((entry) => entry.nodeKey)).toEqual(['a', 'b']);
     expect(kept.mirror.unreadable).toEqual(['a']);
     expect(kept.changed).toBe(true);
 
-    const gone = replaceMirror(mirror(), 'page-1', [BADGE]);
+    const gone = replaceMirror(mirror(), FILE, ONE_PAGE, [BADGE]);
     expect(gone.mirror.nodes.map((entry) => entry.nodeKey)).toEqual(['b']);
     expect(gone.changed).toBe(true);
   });
@@ -506,5 +536,130 @@ describe('a node that stops being readable is news, not silence', () => {
     const written = noteWrite(refused, [{ kind: 'delete', nodeKey: 'a' }]);
 
     expect(written.unreadable).toEqual([]);
+  });
+});
+
+describe('the mirror spans a FILE, and pages echo like everything else', () => {
+  const TWO_PAGES: readonly ObservedPage[] = [pageRef(PAGE, 'Page 1', 0), pageRef('page-2', 'Page 2', 1)];
+
+  it('plans a page read, and only a page read, for a page change', () => {
+    expect(planFileRead([{ kind: 'pages' }], mirror())).toEqual({ kind: 'none', removed: [], pages: true });
+  });
+
+  it('reads the page list ONCE however many page events arrive in one batch', async () => {
+    const { calls, reader: source } = reader([HERO, BADGE]);
+    await absorbChanges(mirror(), [{ kind: 'pages' }, { kind: 'pages' }, { kind: 'pages' }], source);
+
+    expect(calls).toEqual(['pages']);
+  });
+
+  it('is quiet when the page list comes back exactly as it was — our own write', async () => {
+    const { reader: source } = reader([HERO, BADGE]);
+    const update = await absorbChanges(mirror(), [{ kind: 'pages' }], source);
+
+    expect(update.changed).toBe(false);
+    expect(update.mirror.pages).toEqual(ONE_PAGE);
+  });
+
+  it('reports a page that arrived', async () => {
+    const { reader: source } = reader([HERO, BADGE], [], FILE, TWO_PAGES);
+    const update = await absorbChanges(mirror(), [{ kind: 'pages' }], source);
+
+    expect(update.changed).toBe(true);
+    expect(update.mirror.pages.map((page) => page.pageKey)).toEqual([PAGE, 'page-2']);
+  });
+
+  it('reports a page that was renamed, and one that was reordered', async () => {
+    const renamed = await absorbChanges(mirror(), [{ kind: 'pages' }], reader([], [], FILE, [pageRef(PAGE, 'Landing')]).reader);
+    expect(renamed.changed).toBe(true);
+    expect(renamed.mirror.pages[0]?.name).toBe('Landing');
+
+    const start = materializeFile(FILE, TWO_PAGES, []);
+    const reordered = await absorbChanges(start, [{ kind: 'pages' }], reader([], [], FILE, [
+      pageRef('page-2', 'Page 2', 0),
+      pageRef(PAGE, 'Page 1', 1),
+    ]).reader);
+    expect(reordered.changed).toBe(true);
+    expect(reordered.mirror.pages.map((page) => page.pageKey)).toEqual(['page-2', PAGE]);
+  });
+
+  it('does not read the page list at all when nothing said pages moved', async () => {
+    const { calls, reader: source } = reader([HERO, BADGE]);
+    await absorbChanges(mirror(), [change('a', ['x'])], source);
+
+    expect(calls).toEqual(['nodes:a']);
+  });
+
+  it('ranks each page\'s top level on its OWN page', () => {
+    // Two first children, one per page. A mirror that grouped every parentless
+    // node together would renormalize one of them to index 1 and report a move
+    // nobody made.
+    const two = materializeFile(FILE, TWO_PAGES, [
+      node('a', { pageKey: PAGE, index: 0 }),
+      node('b', { pageKey: 'page-2', index: 0 }),
+    ]);
+    const patched = patchMirror(two, [node('a', { pageKey: PAGE, index: 0 })]);
+
+    expect(patched.changed).toBe(false);
+    expect(patched.mirror.nodes.map((entry) => [entry.nodeKey, entry.index])).toEqual([
+      ['a', 0],
+      ['b', 0],
+    ]);
+  });
+
+  it('treats a node moved to another page as changed, not as the same node', () => {
+    const patched = patchMirror(mirror(), [{ ...HERO, pageKey: 'page-2' }]);
+
+    expect(patched.changed).toBe(true);
+    expect(patched.mirror.nodes[0]?.pageKey).toBe('page-2');
+  });
+
+  it('records a page we created, so its announcement reads as our own', async () => {
+    const written = noteWrite(mirror(), [], [
+      { kind: 'create-page', pageKey: 'page-2', name: 'Drafts', index: 1 },
+    ]);
+
+    expect(written.pages.map((page) => page.pageKey)).toEqual([PAGE, 'page-2']);
+    const echo = await absorbChanges(written, [{ kind: 'pages' }], reader([], [], FILE, [
+      pageRef(PAGE, 'Page 1', 0),
+      pageRef('page-2', 'Drafts', 1),
+    ]).reader);
+    expect(echo.changed).toBe(false);
+  });
+
+  it('records a page we deleted, and takes its content with it', () => {
+    const two = materializeFile(FILE, TWO_PAGES, [
+      node('a', { pageKey: PAGE }),
+      node('b', { pageKey: 'page-2' }),
+    ]);
+    const written = noteWrite(two, [], [{ kind: 'delete-page', pageKey: 'page-2' }]);
+
+    expect(written.pages.map((page) => page.pageKey)).toEqual([PAGE]);
+    expect(written.nodes.map((entry) => entry.nodeKey)).toEqual(['a']);
+  });
+
+  it('records a rename and a reorder we wrote', () => {
+    const renamed = noteWrite(mirror(), [], [{ kind: 'rename-page', pageKey: PAGE, name: 'Landing' }]);
+    expect(renamed.pages[0]?.name).toBe('Landing');
+
+    const two = materializeFile(FILE, TWO_PAGES, []);
+    const moved = noteWrite(two, [], [{ kind: 'move-page', pageKey: 'page-2', index: -1 }]);
+    expect(moved.pages.map((page) => [page.pageKey, page.index])).toEqual([
+      ['page-2', 0],
+      [PAGE, 1],
+    ]);
+  });
+
+  it('carries a subtree with the node whose page we moved', () => {
+    const two = materializeFile(FILE, TWO_PAGES, [
+      node('frame', { kind: 'frame', pageKey: PAGE }),
+      node('child', { pageKey: PAGE, parentKey: 'frame' }),
+    ]);
+    const written = noteWrite(two, [{ kind: 'place', nodeKey: 'frame', pageKey: 'page-2', parentKey: null, index: 0 }]);
+
+    expect(written.nodes.map((entry) => [entry.nodeKey, entry.pageKey])).toEqual([
+      ['frame', 'page-2'],
+      ['child', 'page-2'],
+    ]);
   });
 });

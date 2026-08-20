@@ -1,16 +1,17 @@
 export { CARRIED_PROPERTY_ALIASES, STRUCTURAL_ALIASES } from './carriedPropertyAliases';
 export {
   absorbChanges,
-  materializePage,
+  materializeFile,
   noteWrite,
   patchMirror,
-  planPageRead,
+  planFileRead,
   replaceMirror,
   type AppliedOperation,
+  type AppliedPageOperation,
+  type FileMirror,
+  type FileReader,
+  type FileReadPlan,
   type MirrorUpdate,
   type NodeRead,
   type ObservedChange,
-  type PageMirror,
-  type PageReader,
-  type PageReadPlan,
-} from './pageMirror';
+} from './fileMirror';
