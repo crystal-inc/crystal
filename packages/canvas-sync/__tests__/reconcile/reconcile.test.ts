@@ -4,9 +4,12 @@ import { createCapabilityBoundary, type CapabilityRow } from '../../src/capabili
 import {
   EMPTY_BASELINE,
   reconcile,
+  splitPageOperations,
   type SyncBaseline,
+  type SyncFileState,
   type SyncNodeState,
   type SyncOperation,
+  type SyncPageOperation,
   type SyncPageState,
 } from '../../src/reconcile';
 import type { SyncPropertyBag } from '../../src/properties';
@@ -19,8 +22,21 @@ import type { SyncPropertyBag } from '../../src/properties';
 const REGISTRY: readonly CapabilityRow[] = CAPABILITIES;
 const boundary = createCapabilityBoundary({ registry: REGISTRY, hosts: ['glaze', 'figma'] });
 
+/**
+ * The page every one-page case sits on, present on BOTH sides.
+ *
+ * A pairing binds two files, so a state has to say which pages it holds even
+ * when it holds one. Naming it here keeps every case below about the thing it is
+ * actually testing, and it is the reduction that has to hold: a file with one
+ * page must behave exactly as the one-page pairing did.
+ */
+const PAGE = 'page-1';
+const pageRef = (pageKey: string, name = pageKey, index = 0): SyncPageState => ({ pageKey, name, index });
+const ONE_PAGE: readonly SyncPageState[] = [pageRef(PAGE)];
+
 interface NodeOptions {
   readonly kind?: string;
+  readonly pageKey?: string;
   readonly parentKey?: string | null;
   readonly index?: number;
   readonly properties?: SyncPropertyBag;
@@ -29,6 +45,7 @@ interface NodeOptions {
 
 const node = (nodeKey: string, options: NodeOptions = {}): SyncNodeState => ({
   nodeKey,
+  pageKey: options.pageKey ?? PAGE,
   kind: options.kind ?? 'rect',
   parentKey: options.parentKey ?? null,
   index: options.index ?? 0,
@@ -54,14 +71,31 @@ const componentIn = (setKey: string, nodeKey: string, options: NodeOptions = {})
   node(nodeKey, { ...options, kind: 'component', parentKey: setKey }),
 ];
 
-const page = (nodes: readonly SyncNodeState[], observedAt = 1_000): SyncPageState => ({ observedAt, nodes });
-const baselineOf = (nodes: readonly SyncNodeState[]): SyncBaseline => ({ nodes });
+/** A file holding exactly the one shared page, and these nodes on it. */
+const page = (nodes: readonly SyncNodeState[], observedAt = 1_000): SyncFileState => ({
+  observedAt,
+  pages: ONE_PAGE,
+  nodes,
+});
+
+/** A file holding named pages, for the cases that are ABOUT pages. */
+const file = (
+  pages: readonly SyncPageState[],
+  nodes: readonly SyncNodeState[] = [],
+  observedAt = 1_000,
+): SyncFileState => ({ observedAt, pages, nodes });
+
+const baselineOf = (nodes: readonly SyncNodeState[], pages: readonly SyncPageState[] = ONE_PAGE): SyncBaseline => ({
+  pages,
+  nodes,
+});
 
 const run = (
-  input: Partial<Parameters<typeof reconcile>[0]> & { client: SyncPageState; document: SyncPageState },
+  input: Partial<Parameters<typeof reconcile>[0]> & { client: SyncFileState; document: SyncFileState },
 ) => reconcile({ baseline: EMPTY_BASELINE, boundary, ...input });
 
 const kinds = (operations: readonly SyncOperation[]) => operations.map((operation) => operation.kind);
+const pageKinds = (operations: readonly SyncPageOperation[]) => operations.map((operation) => operation.kind);
 
 describe('the boundary is the registry, and a cut node is named', () => {
   it('cuts a node whose kind the registry cannot create, and says which capability refused', () => {
@@ -235,7 +269,7 @@ describe('creating, deleting and reparenting round-trip', () => {
     });
 
     expect(result.document).toEqual([
-      { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', parentKey: null, after: 'b', componentKey: null, properties: { name: 'c', x: 0, y: 0 } },
+      { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', pageKey: PAGE, parentKey: null, after: 'b', componentKey: null, properties: { name: 'c', x: 0, y: 0 } },
     ]);
     expect(result.client).toEqual([]);
   });
@@ -294,7 +328,7 @@ describe('creating, deleting and reparenting round-trip', () => {
       document: page([node('frame', { kind: 'frame' }), node('a', { index: 1 })], 1_000),
     });
 
-    expect(result.document).toEqual([{ kind: 'place', nodeKey: 'a', parentKey: 'frame', after: null }]);
+    expect(result.document).toEqual([{ kind: 'place', nodeKey: 'a', pageKey: PAGE, parentKey: 'frame', after: null }]);
   });
 
   it('carries a reorder as a move of the node that moved, not of everything after it', () => {
@@ -309,7 +343,7 @@ describe('creating, deleting and reparenting round-trip', () => {
     // genuinely differ. What matters is that the ranks are computed over the
     // CARRIED siblings, so an unrelated create or delete cannot cause this.
     expect(result.document.every((operation) => operation.kind === 'place')).toBe(true);
-    expect(result.document).toContainEqual({ kind: 'place', nodeKey: 'c', parentKey: null, after: null });
+    expect(result.document).toContainEqual({ kind: 'place', nodeKey: 'c', pageKey: PAGE, parentKey: null, after: null });
   });
 
   it('does not reorder anything because a sibling was created on one side only', () => {
@@ -663,7 +697,7 @@ describe('cut content never reshuffles the siblings around it', () => {
       expect(operation.kind === 'place' && 'index' in operation).toBe(false);
     }
     // `a` went to the back, behind `c`.
-    expect(result.document).toContainEqual({ kind: 'place', nodeKey: 'a', parentKey: null, after: 'c' });
+    expect(result.document).toContainEqual({ kind: 'place', nodeKey: 'a', pageKey: PAGE, parentKey: null, after: 'c' });
   });
 
   it('anchors to the carried sibling, skipping over cut content between them', () => {
@@ -683,8 +717,8 @@ describe('cut content never reshuffles the siblings around it', () => {
     // Both carried siblings swapped, so both move — and `a`'s anchor is `b`,
     // the node the other side actually has, never "the thing at index 2".
     expect(result.document).toEqual([
-      { kind: 'place', nodeKey: 'b', parentKey: null, after: null },
-      { kind: 'place', nodeKey: 'a', parentKey: null, after: 'b' },
+      { kind: 'place', nodeKey: 'b', pageKey: PAGE, parentKey: null, after: null },
+      { kind: 'place', nodeKey: 'a', pageKey: PAGE, parentKey: null, after: 'b' },
     ]);
   });
 
@@ -724,10 +758,10 @@ describe('cut content never reshuffles the siblings around it', () => {
     });
 
     expect(result.document).toEqual([
-      { kind: 'place', nodeKey: 'd', parentKey: null, after: null },
-      { kind: 'place', nodeKey: 'c', parentKey: null, after: 'd' },
-      { kind: 'place', nodeKey: 'b', parentKey: null, after: 'c' },
-      { kind: 'place', nodeKey: 'a', parentKey: null, after: 'b' },
+      { kind: 'place', nodeKey: 'd', pageKey: PAGE, parentKey: null, after: null },
+      { kind: 'place', nodeKey: 'c', pageKey: PAGE, parentKey: null, after: 'd' },
+      { kind: 'place', nodeKey: 'b', pageKey: PAGE, parentKey: null, after: 'c' },
+      { kind: 'place', nodeKey: 'a', pageKey: PAGE, parentKey: null, after: 'b' },
     ]);
   });
 
@@ -740,7 +774,7 @@ describe('cut content never reshuffles the siblings around it', () => {
     });
 
     expect(result.document).toEqual([
-      { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', parentKey: null, after: 'b', componentKey: null, properties: { name: 'c', x: 0, y: 0 } },
+      { kind: 'create', nodeKey: 'c', nodeKind: 'ellipse', pageKey: PAGE, parentKey: null, after: 'b', componentKey: null, properties: { name: 'c', x: 0, y: 0 } },
     ]);
   });
 });
@@ -1452,5 +1486,338 @@ describe('the five the registry declared and nothing carried', () => {
     });
 
     expect(result.client).toEqual([]);
+  });
+});
+
+describe('a pairing binds two FILES, and pages are carried content', () => {
+  it('carries content on every page, not only on one', () => {
+    const result = run({
+      adopt: 'client',
+      client: file(
+        [pageRef('p1', 'Home', 0), pageRef('p2', 'Settings', 1)],
+        [node('a', { pageKey: 'p1' }), node('b', { pageKey: 'p2' })],
+      ),
+      document: file([pageRef('p1', 'Home', 0), pageRef('p2', 'Settings', 1)]),
+    });
+
+    expect(result.document.map((operation) => operation.nodeKey)).toEqual(['a', 'b']);
+    expect(result.document).toContainEqual(expect.objectContaining({ nodeKey: 'a', pageKey: 'p1' }));
+    expect(result.document).toContainEqual(expect.objectContaining({ nodeKey: 'b', pageKey: 'p2' }));
+  });
+
+  it('ranks each page\'s top level on its OWN page, so two pages do not share one order', () => {
+    // Both pages have a first child. Grouping every parentless node together
+    // would rank one of them second and emit a placement nobody asked for.
+    const both = file(
+      [pageRef('p1', 'One', 0), pageRef('p2', 'Two', 1)],
+      [node('a', { pageKey: 'p1', index: 0 }), node('b', { pageKey: 'p2', index: 0 })],
+    );
+    const result = run({ baseline: baselineOf(both.nodes, both.pages), client: both, document: both });
+
+    expect(result.document).toEqual([]);
+    expect(result.client).toEqual([]);
+  });
+
+  it('carries a page created on either side, and nothing else with it', () => {
+    const result = run({
+      baseline: baselineOf([], [pageRef('p1', 'Home', 0)]),
+      client: file([pageRef('p1', 'Home', 0), pageRef('p2', 'Drafts', 1)]),
+      document: file([pageRef('p1', 'Home', 0)]),
+    });
+
+    expect(result.documentPages).toEqual([{ kind: 'create-page', pageKey: 'p2', name: 'Drafts', after: 'p1' }]);
+    expect(result.clientPages).toEqual([]);
+  });
+
+  it('carries a page deletion, so neither file accumulates what the other removed', () => {
+    const result = run({
+      baseline: baselineOf([], [pageRef('p1', 'Home', 0), pageRef('p2', 'Drafts', 1)]),
+      client: file([pageRef('p1', 'Home', 0)]),
+      document: file([pageRef('p1', 'Home', 0), pageRef('p2', 'Drafts', 1)]),
+    });
+
+    expect(result.documentPages).toEqual([{ kind: 'delete-page', pageKey: 'p2' }]);
+  });
+
+  it('removes a deleted page\'s content WITH the page, never node by node', () => {
+    const result = run({
+      baseline: baselineOf(
+        [node('a', { pageKey: 'p2' })],
+        [pageRef('p1', 'Home', 0), pageRef('p2', 'Drafts', 1)],
+      ),
+      client: file([pageRef('p1', 'Home', 0)]),
+      document: file([pageRef('p1', 'Home', 0), pageRef('p2', 'Drafts', 1)], [node('a', { pageKey: 'p2' })]),
+    });
+
+    expect(result.documentPages).toEqual([{ kind: 'delete-page', pageKey: 'p2' }]);
+    // No per-node deletion: asking for both would ask the far side to delete
+    // something the page deletion already took.
+    expect(result.document).toEqual([]);
+  });
+
+  it('carries a rename, resolved by the same last-write-wins rule a property is', () => {
+    const later = run({
+      baseline: baselineOf([], [pageRef('p1', 'Home', 0)]),
+      client: file([pageRef('p1', 'Landing', 0)], [], 9_000),
+      document: file([pageRef('p1', 'Home', 0)], [], 1_000),
+    });
+    expect(later.documentPages).toEqual([{ kind: 'rename-page', pageKey: 'p1', name: 'Landing' }]);
+
+    const earlier = run({
+      baseline: baselineOf([], [pageRef('p1', 'Home', 0)]),
+      client: file([pageRef('p1', 'Landing', 0)], [], 1_000),
+      document: file([pageRef('p1', 'Hub', 0)], [], 9_000),
+    });
+    expect(earlier.clientPages).toEqual([{ kind: 'rename-page', pageKey: 'p1', name: 'Hub' }]);
+  });
+
+  it('carries a reorder as a move of the page that moved, anchored to a neighbour', () => {
+    const result = run({
+      baseline: baselineOf([], [pageRef('p1', 'One', 0), pageRef('p2', 'Two', 1), pageRef('p3', 'Three', 2)]),
+      client: file([pageRef('p2', 'Two', 0), pageRef('p1', 'One', 1), pageRef('p3', 'Three', 2)], [], 9_000),
+      document: file([pageRef('p1', 'One', 0), pageRef('p2', 'Two', 1), pageRef('p3', 'Three', 2)], [], 1_000),
+    });
+
+    expect(result.documentPages).toEqual([
+      { kind: 'move-page', pageKey: 'p2', after: null },
+      { kind: 'move-page', pageKey: 'p1', after: 'p2' },
+    ]);
+  });
+
+  it('carries a node moved from one page to another as an ordinary placement', () => {
+    const pages = [pageRef('p1', 'One', 0), pageRef('p2', 'Two', 1)];
+    const result = run({
+      baseline: baselineOf([node('a', { pageKey: 'p1' })], pages),
+      client: file(pages, [node('a', { pageKey: 'p2' })], 9_000),
+      document: file(pages, [node('a', { pageKey: 'p1' })], 1_000),
+    });
+
+    expect(result.document).toEqual([{ kind: 'place', nodeKey: 'a', pageKey: 'p2', parentKey: null, after: null }]);
+  });
+
+  it('says nothing at all when the two files already agree about their pages', () => {
+    const pages = [pageRef('p1', 'One', 0), pageRef('p2', 'Two', 1)];
+    const result = run({
+      baseline: baselineOf([], pages),
+      client: file(pages),
+      document: file(pages),
+    });
+
+    expect(result.documentPages).toEqual([]);
+    expect(result.clientPages).toEqual([]);
+    expect(result.baseline.pages).toEqual([pageRef('p1', 'One', 0), pageRef('p2', 'Two', 1)]);
+  });
+});
+
+describe('page identity is never a name, and never a position', () => {
+  /**
+   * The criterion that decides whether this is safe to ship.
+   *
+   * A mis-paired node moves one element; a mis-paired page moves everything on
+   * it. `Page 1` and `Page 2` exist in every file ever made, so any rule that
+   * treated the NAME as the identity would take two unrelated documents and lay
+   * one over the other. There is no such rule: a page's identity is the sync key
+   * the pairing minted, and a first pairing mints one per page as ADOPTION
+   * builds it.
+   */
+  const clientPages = [pageRef('c1', 'Page 1', 0), pageRef('c2', 'Page 2', 1)];
+  const documentPages = [pageRef('d1', 'Page 1', 0), pageRef('d2', 'Page 2', 1)];
+  const clientWork = [node('marketing-hero', { pageKey: 'c1' }), node('marketing-cta', { pageKey: 'c2' })];
+  const documentWork = [node('design-system-token', { pageKey: 'd1' }), node('design-system-icon', { pageKey: 'd2' })];
+
+  it('does not pair two files\' identically named pages — it adopts one side and builds the other', () => {
+    const result = run({
+      adopt: 'client',
+      client: file(clientPages, clientWork),
+      document: file(documentPages, documentWork),
+    });
+
+    // The document's own `Page 1` and `Page 2` are REMOVED, and the client's are
+    // built beside them. Nothing was laid over anything.
+    expect(result.documentPages).toEqual([
+      { kind: 'create-page', pageKey: 'c1', name: 'Page 1', after: null },
+      { kind: 'create-page', pageKey: 'c2', name: 'Page 2', after: 'c1' },
+      { kind: 'delete-page', pageKey: 'd1' },
+      { kind: 'delete-page', pageKey: 'd2' },
+    ]);
+    // The client's work lands on the pages this pass just created — named by the
+    // key the pairing minted, never by "the page called Page 1".
+    expect(result.document).toEqual([
+      expect.objectContaining({ kind: 'create', nodeKey: 'marketing-hero', pageKey: 'c1' }),
+      expect.objectContaining({ kind: 'create', nodeKey: 'marketing-cta', pageKey: 'c2' }),
+    ]);
+    // And the document's own work is not touched at all: it leaves with its page.
+    expect(result.document.map((operation) => operation.nodeKey)).not.toContain('design-system-token');
+    expect(result.client).toEqual([]);
+  });
+
+  it('adopts the document just as symmetrically, with the client rebuilt from it', () => {
+    const result = run({
+      adopt: 'document',
+      client: file(clientPages, clientWork),
+      document: file(documentPages, documentWork),
+    });
+
+    expect(pageKinds(result.clientPages)).toEqual(['create-page', 'create-page', 'delete-page', 'delete-page']);
+    expect(result.clientPages.slice(0, 2)).toEqual([
+      { kind: 'create-page', pageKey: 'd1', name: 'Page 1', after: null },
+      { kind: 'create-page', pageKey: 'd2', name: 'Page 2', after: 'd1' },
+    ]);
+    expect(result.documentPages).toEqual([]);
+  });
+
+  it('never lets a shared NAME make one page out of two, however many they share', () => {
+    // Four pages, one name between them. If anything anywhere matched on names,
+    // this is where it would collapse.
+    const result = run({
+      adopt: 'client',
+      client: file([pageRef('c1', 'Page 1', 0), pageRef('c2', 'Page 1', 1)]),
+      document: file([pageRef('d1', 'Page 1', 0), pageRef('d2', 'Page 1', 1)]),
+    });
+
+    const created = result.documentPages.flatMap((operation) =>
+      operation.kind === 'create-page' ? [operation.pageKey] : [],
+    );
+    const deleted = result.documentPages.flatMap((operation) =>
+      operation.kind === 'delete-page' ? [operation.pageKey] : [],
+    );
+    expect(created).toEqual(['c1', 'c2']);
+    expect(deleted).toEqual(['d1', 'd2']);
+    expect(result.baseline.pages).toEqual([]);
+  });
+
+  it('keeps a correspondence once it exists, and reconciles rather than re-adopting', () => {
+    // The SAME two files, one pass later: the keys are shared now, so the pages
+    // are common and only what actually changed crosses.
+    const pages = [pageRef('c1', 'Page 1', 0), pageRef('c2', 'Page 2', 1)];
+    const result = run({
+      baseline: baselineOf([], pages),
+      client: file([pageRef('c1', 'Page One', 0), pageRef('c2', 'Page 2', 1)], [], 9_000),
+      document: file(pages, [], 1_000),
+    });
+
+    expect(result.documentPages).toEqual([{ kind: 'rename-page', pageKey: 'c1', name: 'Page One' }]);
+  });
+});
+
+describe('a page that cannot be made on the other side is cut, and named', () => {
+  const FOURTH = pageRef('p4', 'Explorations', 3);
+  const refusal = {
+    nodeKey: 'p4',
+    name: 'Explorations',
+    kind: 'page',
+    reason: 'UnavailablePage',
+    detail: 'this file is capped at 3 pages on its current plan',
+  } as const;
+
+  it('names the page itself, with the reason, in the same list every other cut is in', () => {
+    const result = run({
+      baseline: baselineOf([], [pageRef('p1', 'Home', 0)]),
+      client: file([pageRef('p1', 'Home', 0), FOURTH], [node('a', { pageKey: 'p4' })]),
+      document: file([pageRef('p1', 'Home', 0)]),
+      unavailablePages: [refusal],
+    });
+
+    expect(result.rejected[0]).toEqual(refusal);
+    expect(result.documentPages).toEqual([]);
+  });
+
+  it('cuts every element on it, and names the page as the reason', () => {
+    const result = run({
+      baseline: baselineOf([], [pageRef('p1', 'Home', 0)]),
+      client: file(
+        [pageRef('p1', 'Home', 0), FOURTH],
+        [node('hero', { pageKey: 'p4' }), node('label', { pageKey: 'p4', parentKey: 'hero' })],
+      ),
+      document: file([pageRef('p1', 'Home', 0)]),
+      unavailablePages: [refusal],
+    });
+
+    expect(result.rejected.map((rejection) => [rejection.nodeKey, rejection.reason])).toEqual([
+      ['p4', 'UnavailablePage'],
+      ['hero', 'UnavailablePage'],
+      ['label', 'UnavailablePage'],
+    ]);
+    expect(result.rejected[1]?.detail).toContain('Explorations');
+    // Cut means CUT: nothing on that page reaches an operation on either side.
+    expect(result.document).toEqual([]);
+    expect(result.client).toEqual([]);
+  });
+
+  it('leaves every OTHER page carrying normally', () => {
+    const result = run({
+      baseline: baselineOf([], [pageRef('p1', 'Home', 0)]),
+      client: file(
+        [pageRef('p1', 'Home', 0), FOURTH],
+        [node('kept', { pageKey: 'p1' }), node('lost', { pageKey: 'p4' })],
+      ),
+      document: file([pageRef('p1', 'Home', 0)]),
+      unavailablePages: [refusal],
+    });
+
+    expect(result.document).toEqual([expect.objectContaining({ nodeKey: 'kept', pageKey: 'p1' })]);
+  });
+
+  it('cuts a page a pairing cannot create AT ALL, and says which build cannot', () => {
+    // A pairing whose far side has no page port: the whole of page structure is
+    // refused, once, and the content of a page that would have had to be made
+    // goes with it — named, never silently skipped.
+    const pagelessBoundary = createCapabilityBoundary({ registry: REGISTRY, hosts: ['glaze', 'penpot'] });
+    const result = reconcile({
+      baseline: { pages: [pageRef('p1', 'Home', 0)], nodes: [] },
+      boundary: pagelessBoundary,
+      client: file([pageRef('p1', 'Home', 0), pageRef('p2', 'Drafts', 1)], [node('a', { pageKey: 'p2' })]),
+      document: file([pageRef('p1', 'Home', 0)]),
+    });
+
+    expect(result.rejected[0]).toMatchObject({
+      nodeKey: 'p2',
+      kind: 'page',
+      reason: 'UnavailablePage',
+      detail: 'create a page is not a capability this build carries',
+    });
+    expect(result.documentPages).toEqual([]);
+    expect(result.document).toEqual([]);
+  });
+});
+
+describe('page operations are applied in three phases, and the split says so', () => {
+  it('puts every deletion after everything else', () => {
+    const { before, after } = splitPageOperations([
+      { kind: 'create-page', pageKey: 'p2', name: 'New', after: null },
+      { kind: 'delete-page', pageKey: 'p1' },
+      { kind: 'rename-page', pageKey: 'p3', name: 'Renamed' },
+    ]);
+
+    expect(pageKinds(before)).toEqual(['create-page', 'rename-page']);
+    expect(pageKinds(after)).toEqual(['delete-page']);
+  });
+
+  it('lets a node move OFF a page that is being deleted, because the move runs first', () => {
+    // The case the phases exist for. Without them the page deletion destroys a
+    // node that exists on both sides and was only being moved.
+    const result = run({
+      baseline: baselineOf(
+        [node('a', { pageKey: 'p1' })],
+        [pageRef('p1', 'Going', 0), pageRef('p2', 'Staying', 1)],
+      ),
+      client: file([pageRef('p2', 'Staying', 0)], [node('a', { pageKey: 'p2' })], 9_000),
+      document: file(
+        [pageRef('p1', 'Going', 0), pageRef('p2', 'Staying', 1)],
+        [node('a', { pageKey: 'p1' })],
+        1_000,
+      ),
+    });
+
+    expect(result.document).toContainEqual({
+      kind: 'place',
+      nodeKey: 'a',
+      pageKey: 'p2',
+      parentKey: null,
+      after: null,
+    });
+    const { before, after } = splitPageOperations(result.documentPages);
+    expect(before).toEqual([]);
+    expect(after).toEqual([{ kind: 'delete-page', pageKey: 'p1' }]);
   });
 });

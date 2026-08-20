@@ -15,14 +15,49 @@
  * lets a node introduced on ONE side be talked about before the other side has
  * an id for it — the case a shared client-id key space cannot express, and the
  * reason creation could not round-trip before.
+ *
+ * **A page is named the same way, and that is the whole of page identity.** At a
+ * first pairing there is no correspondence between two files' pages any more than
+ * between their nodes, and the trap is worse: `Page 1` exists in every file, so
+ * matching on names LOOKS like identity and is not — and where a mis-paired node
+ * moves one element, a mis-paired page moves everything on it. So a page earns a
+ * sync key by the same route a node does: adoption BUILDS the counterpart and the
+ * key is minted as it is built, or a page created later is carried across and the
+ * far side reports back what it called the page it made. Nothing is ever inferred
+ * from a name, a position, or a count. See {@link SyncAdoption}.
  */
 
 import type { SyncPropertyBag } from '../properties';
+
+/**
+ * One page, as one side sees it.
+ *
+ * A page is CONTENT here, not a container the pairing was configured with: it is
+ * created, deleted, renamed and reordered like anything else, and it carries a
+ * sync key of its own so that a page existing on only one side can still be
+ * talked about. Its two carried facts are its name and its order; everything else
+ * about a page is the nodes on it.
+ */
+export interface SyncPageState {
+  /** The pairing-owned identity both sides are keyed by. */
+  readonly pageKey: string;
+  readonly name: string;
+  /** Position among ALL the file's pages. Compared as an ORDER, never as a number. */
+  readonly index: number;
+}
 
 /** One node, as one side sees it. */
 export interface SyncNodeState {
   /** The pairing-owned identity both sides are keyed by. */
   readonly nodeKey: string;
+  /**
+   * The sync key of the page this node is on.
+   *
+   * Required, on every node, because `parentKey: null` no longer says where a
+   * node is: a pairing binds two FILES, so "a direct child of the page" has to
+   * name WHICH page or every file's top level would read as one page's.
+   */
+  readonly pageKey: string;
   /** The neutral kind word. The capability boundary reads it; nothing else does. */
   readonly kind: string;
   /** The sync key of this node's parent, or `null` for a direct child of the page. */
@@ -43,10 +78,12 @@ export interface SyncNodeState {
   readonly componentKey?: string | null;
 }
 
-/** One page, as one side sees it, at one moment. */
-export interface SyncPageState {
+/** One FILE, as one side sees it, at one moment — every page and everything on them. */
+export interface SyncFileState {
   /** That side's clock. Used only to break a simultaneous-edit tie. */
   readonly observedAt: number;
+  readonly pages: readonly SyncPageState[];
+  /** Every node on every page, each naming the page it is on. */
   readonly nodes: readonly SyncNodeState[];
 }
 
@@ -56,13 +93,18 @@ export interface SyncPageState {
  * This is a delta-state baseline, NOT a replay log: it says where things were,
  * never how they got there. A baseline a week old therefore converges in one
  * pass instead of replaying a week of edits.
+ *
+ * Pages are in it for the same reason nodes are: without them, a page one side
+ * deleted would be indistinguishable from a page the other side just created,
+ * and the pairing would either resurrect the deletion or delete the creation.
  */
 export interface SyncBaseline {
+  readonly pages: readonly SyncPageState[];
   readonly nodes: readonly SyncNodeState[];
 }
 
 /** The empty baseline — what a brand new pairing starts from. */
-export const EMPTY_BASELINE: SyncBaseline = { nodes: [] };
+export const EMPTY_BASELINE: SyncBaseline = { pages: [], nodes: [] };
 
 /**
  * One change to make to a page.
@@ -95,6 +137,15 @@ export type SyncOperation =
       readonly kind: 'create';
       readonly nodeKey: string;
       readonly nodeKind: string;
+      /**
+       * The page this node is created on — a page sync key, resolvable to a page
+       * created earlier in the SAME batch, exactly like {@link parentKey}.
+       *
+       * Named on the operation rather than inferred from the parent because a
+       * top-level node has no parent to infer it from, and a pairing that binds
+       * two files has more than one place such a node could land.
+       */
+      readonly pageKey: string;
       readonly parentKey: string | null;
       /** The carried sibling to sit immediately after, or `null` for first. */
       readonly after: string | null;
@@ -113,6 +164,8 @@ export type SyncOperation =
   | {
       readonly kind: 'place';
       readonly nodeKey: string;
+      /** The page this node ends up on — moving between pages is an ordinary place. */
+      readonly pageKey: string;
       readonly parentKey: string | null;
       /** The carried sibling to sit immediately after, or `null` for first. */
       readonly after: string | null;
@@ -128,6 +181,47 @@ export const SYNC_OPERATION_KINDS = {
   place: true,
   update: true,
 } as const satisfies Record<SyncOperationKind, true>;
+
+/**
+ * One change to make to a file's PAGES.
+ *
+ * Its own closed vocabulary beside {@link SyncOperation}, rather than four more
+ * members of it, because the two are applied against different things and in a
+ * fixed order: a node cannot be created on a page that does not exist yet, and a
+ * page cannot be removed while operations still name nodes on it. Keeping them
+ * apart makes that order a fact about the result's SHAPE — pages, then nodes —
+ * instead of a rule a reader has to know.
+ *
+ * A page deletion carries its content with it: every host removes a page's nodes
+ * with the page, so the reconciler emits no per-node deletion for them, exactly
+ * as it emits none for a node inside a subtree that is going.
+ */
+export type SyncPageOperation =
+  | {
+      readonly kind: 'create-page';
+      readonly pageKey: string;
+      readonly name: string;
+      /** The carried page to sit immediately after, or `null` for first. */
+      readonly after: string | null;
+    }
+  | { readonly kind: 'delete-page'; readonly pageKey: string }
+  | { readonly kind: 'rename-page'; readonly pageKey: string; readonly name: string }
+  | {
+      readonly kind: 'move-page';
+      readonly pageKey: string;
+      /** The carried page to sit immediately after, or `null` for first. */
+      readonly after: string | null;
+    };
+
+export type SyncPageOperationKind = SyncPageOperation['kind'];
+
+/** The same closed set as data, so a page-operation list can be checked against it. */
+export const SYNC_PAGE_OPERATION_KINDS = {
+  'create-page': true,
+  'delete-page': true,
+  'rename-page': true,
+  'move-page': true,
+} as const satisfies Record<SyncPageOperationKind, true>;
 
 /**
  * Why a node was cut.
@@ -183,7 +277,34 @@ export type SyncRejectionReason =
    * clocks. So it is cut and NAMED, which leaves both documents as their owners
    * made them and tells somebody the two have parted company.
    */
-  | 'KindDisagreement';
+  | 'KindDisagreement'
+  /**
+   * The PAGE this element is on does not exist on the other side and cannot be
+   * made there — or, on the page itself, the page is the thing that cannot be
+   * made.
+   *
+   * The page count is not symmetric between the two tools. Figma's Starter plan
+   * caps a file in a team project at three pages (Drafts are unlimited) and
+   * Crystal has no cap at all, so a fourth page can be perfectly ordinary on one
+   * side and impossible on the other. Dropping that page's content is the
+   * accepted answer — but it is a CUT like any other, so the page is named, its
+   * elements are named, and the reason travels with them. Never a silent skip.
+   *
+   * Its own reason and not `UnsupportedAncestor`, because a designer acts on it
+   * completely differently: nothing about the element is unsupported and nothing
+   * failed to read. The answer is a plan, or one fewer page — not a capability.
+   */
+  | 'UnavailablePage';
+
+/**
+ * The kind word a PAGE is cut under.
+ *
+ * A page cut travels through the same channel an element cut does — one list,
+ * one sentence, one surface — because a designer asking "what did not cross"
+ * should not have two places to look. This is what tells the two apart when the
+ * list is read back.
+ */
+export const SYNC_PAGE_KIND = 'page';
 
 /** A cut node, named together with its reason so the product can say both. */
 export interface SyncRejection {
@@ -196,18 +317,27 @@ export interface SyncRejection {
 }
 
 /**
- * Which side's content wins when the two pages first meet.
+ * Which side's content wins when the two FILES first meet.
  *
  * The FIRST pairing is the one moment with no shared history to reason from: both
- * pages are full of nodes the other has never heard of, and every automatic way
- * of guessing which is which — matching names, matching positions, matching tree
- * paths — mis-pairs on a real page, where names repeat and two documents are not
- * the same shape. Mis-pairing is worse than not pairing: it silently moves the
- * wrong thing.
+ * files are full of pages and nodes the other has never heard of, and every
+ * automatic way of guessing which is which — matching names, matching positions,
+ * matching tree paths — mis-pairs on a real document, where names repeat and two
+ * files are not the same shape. Mis-pairing is worse than not pairing: it
+ * silently moves the wrong thing.
  *
  * So the first pairing does not guess. One side is named as authoritative and the
  * other is rebuilt from it, which makes every correspondence one this pairing
  * CREATED rather than one it inferred. Afterwards there is a shared history, and
  * ordinary reconciliation takes over.
+ *
+ * **This is exactly how page identity is settled, and it is why nothing here
+ * matches pages by name.** Two files both holding a `Page 1` and a `Page 2` is the
+ * ordinary case, not the exotic one — the names say nothing about whether the two
+ * hold the same work. Under adoption the losing side's pages are removed and the
+ * winning side's are rebuilt in their place, so each surviving page's key is one
+ * this pairing minted while it built the page, and no `Page 1` was ever laid over
+ * another. Where a mis-paired node moves one element, a mis-paired page moves
+ * everything on it, so this is the one place the rule is strictest.
  */
 export type SyncAdoption = 'client' | 'document';

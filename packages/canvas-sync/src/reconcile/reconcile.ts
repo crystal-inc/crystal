@@ -5,8 +5,19 @@
  * sides are symmetric, which is what makes "both sides changed yields exactly one
  * winner" a table test rather than a pair of nearly-identical code paths.
  *
- * Four questions are answered here, in this order, and nothing else is:
+ * A state is a whole FILE: every page, and every node on every page. Pages are
+ * reconciled first and by exactly the same rules as nodes — what exists, what it
+ * is called, where it sits — because a page here is carried content and not a
+ * setting the pairing was configured with. Everything a page cannot do is then a
+ * cut the nodes on it inherit, named, in the one list every other cut is in.
  *
+ * Five questions are answered here, in this order, and nothing else is:
+ *
+ * 0. **Which pages there are.** A page one side has and the other does not is a
+ *    page to create or a page to delete, decided by the baseline exactly as a
+ *    node's existence is. A page that cannot be made on the other side is cut and
+ *    named, and every element on it is cut and named with it — see
+ *    {@link ReconcileInput.unavailablePages}.
  * 1. **What can cross at all.** The capability boundary — derived from the
  *    capability registry — is asked about every node's kind. A refused node is
  *    cut and named, together with its children, and never appears in an
@@ -30,20 +41,23 @@
 import { pickProperties, sameValue, type SyncProperty, type SyncPropertyBag, type SyncToleranceOverrides } from '../properties';
 import { describeVerdict, type SyncCapabilityBoundary } from '../capability';
 import {
+  SYNC_PAGE_KIND,
   type SyncAdoption,
   type SyncBaseline,
+  type SyncFileState,
   type SyncNodeState,
   type SyncOperation,
+  type SyncPageOperation,
   type SyncPageState,
   type SyncRejection,
 } from './state';
 
 export interface ReconcileInput {
   readonly baseline: SyncBaseline;
-  /** The paired client's page, in sync-key space. */
-  readonly client: SyncPageState;
-  /** Crystal's own page, in the same sync-key space. */
-  readonly document: SyncPageState;
+  /** The paired client's whole file, in sync-key space. */
+  readonly client: SyncFileState;
+  /** Crystal's own file, in the same sync-key space. */
+  readonly document: SyncFileState;
   /** What the capability registry says can cross between these two hosts. */
   readonly boundary: SyncCapabilityBoundary;
   /**
@@ -70,6 +84,22 @@ export interface ReconcileInput {
    */
   readonly unreadable?: readonly SyncRejection[];
   /**
+   * Pages a side could not MAKE, named in sync-key space with its own words.
+   *
+   * The page count is not symmetric: Figma's Starter plan caps a file in a team
+   * project at three pages, Drafts are unlimited, and Crystal has no cap at all.
+   * The registry cannot express that — it is a fact about one file's plan, not
+   * about a host — so it is only knowable by having tried, and it arrives here
+   * afterwards the same way a read's own refusal does.
+   *
+   * Dropping that page's content is the accepted answer, and this is what makes
+   * the drop a CUT instead of a silence: the page is named, everything on it is
+   * named, and the reason travels with them. Each entry's `nodeKey` is the PAGE's
+   * sync key and its `kind` is {@link SYNC_PAGE_KIND} — one rejection shape, so a
+   * designer asking what did not cross has one list to read.
+   */
+  readonly unavailablePages?: readonly SyncRejection[];
+  /**
    * Widen one property TYPE's tolerance. There is deliberately no single number
    * here: what counts as the same reading is a fact about the unit, so a caller
    * that needs looser pixels says so without also loosening a name.
@@ -82,17 +112,65 @@ export interface ReconcileResult {
   readonly document: readonly SyncOperation[];
   /** Send these to the client. */
   readonly client: readonly SyncOperation[];
+  /**
+   * Page changes for the Crystal document, in application order.
+   *
+   * Ordered creates → renames → moves → deletes, and applied in THREE phases
+   * with the node operations in the middle — see {@link splitPageOperations},
+   * which is the one place that rule is written down.
+   */
+  readonly documentPages: readonly SyncPageOperation[];
+  /** The same, for the client. */
+  readonly clientPages: readonly SyncPageOperation[];
   /** What both sides now agree on — hand this back on the next pass. */
   readonly baseline: SyncBaseline;
-  /** Nodes deliberately not carried, each with the reason. */
+  /** Pages and nodes deliberately not carried, each with the reason. */
   readonly rejected: readonly SyncRejection[];
 }
 
-/** A node's placement: which parent, and where among the CARRIED siblings. */
+/**
+ * Page operations split around the node operations they bracket.
+ *
+ * A page has to EXIST before a node can be created on it, and it must not be
+ * REMOVED until every node that is leaving it has been moved off — a node that
+ * moved from a deleted page to a surviving one exists on both sides and would
+ * otherwise end up on neither, destroyed by a page deletion that ran before the
+ * move. So the order is: make and rename and reorder pages, then apply every
+ * node operation, then remove the pages that are going.
+ *
+ * Written once, here, and used by BOTH appliers. Two implementations of an
+ * ordering rule is two chances to get it wrong in a way no test on either side
+ * would notice.
+ */
+export function splitPageOperations(operations: readonly SyncPageOperation[]): {
+  readonly before: readonly SyncPageOperation[];
+  readonly after: readonly SyncPageOperation[];
+} {
+  return {
+    before: operations.filter((operation) => operation.kind !== 'delete-page'),
+    after: operations.filter((operation) => operation.kind === 'delete-page'),
+  };
+}
+
+/** A node's placement: which page, which parent, and where among the CARRIED siblings. */
 interface Placement {
+  /** The page the node sits on — the grouping key for a node with no parent. */
+  readonly pageKey: string;
   readonly parentKey: string | null;
   readonly rank: number;
 }
+
+/**
+ * Which set of siblings a node is ranked within.
+ *
+ * A node with no parent is a direct child of its PAGE, and a pairing binds two
+ * files — so grouping every parentless node together, as a one-page pairing
+ * could, would rank the top level of every page as though it were one page's.
+ * The two key spaces do not collide: the session mints page keys and node keys
+ * from one counter, so no page key is ever also a node key.
+ */
+const siblingsOf = (node: { readonly parentKey: string | null; readonly pageKey: string }): string =>
+  node.parentKey ?? node.pageKey;
 
 function byKey(nodes: readonly SyncNodeState[]): ReadonlyMap<string, SyncNodeState> {
   return new Map(nodes.map((node) => [node.nodeKey, node]));
@@ -117,7 +195,7 @@ function placements(
   const kept = nodes.filter((node) => surviving.has(node.nodeKey));
   const byParent = new Map<string, SyncNodeState[]>();
   for (const node of kept) {
-    const parent = node.parentKey ?? '';
+    const parent = siblingsOf(node);
     const siblings = byParent.get(parent);
     if (siblings === undefined) byParent.set(parent, [node]);
     else siblings.push(node);
@@ -126,7 +204,9 @@ function placements(
   const result = new Map<string, Placement>();
   for (const siblings of byParent.values()) {
     const ordered = [...siblings].sort((left, right) => left.index - right.index);
-    ordered.forEach((node, rank) => result.set(node.nodeKey, { parentKey: node.parentKey, rank }));
+    ordered.forEach((node, rank) =>
+      result.set(node.nodeKey, { pageKey: node.pageKey, parentKey: node.parentKey, rank }),
+    );
   }
   return result;
 }
@@ -135,7 +215,7 @@ function placements(
 function siblingOrder(placements_: ReadonlyMap<string, Placement>): ReadonlyMap<string, readonly string[]> {
   const byParent = new Map<string, { key: string; rank: number }[]>();
   for (const [key, placement] of placements_) {
-    const parent = placement.parentKey ?? '';
+    const parent = siblingsOf(placement);
     const siblings = byParent.get(parent);
     if (siblings === undefined) byParent.set(parent, [{ key, rank: placement.rank }]);
     else siblings.push({ key, rank: placement.rank });
@@ -154,14 +234,32 @@ function neighbourBefore(
   placement: Placement,
   key: string,
 ): string | null {
-  const siblings = order.get(placement.parentKey ?? '') ?? [];
+  const siblings = order.get(siblingsOf(placement)) ?? [];
   const at = siblings.indexOf(key);
   return at <= 0 ? null : (siblings[at - 1] ?? null);
 }
 
 function samePlacement(left: Placement | undefined, right: Placement | undefined): boolean {
   if (left === undefined || right === undefined) return left === right;
-  return left.parentKey === right.parentKey && left.rank === right.rank;
+  // The PAGE is part of a placement now: a node moved to another page has the
+  // same parent (none) and can have the same rank, and only its page has moved.
+  return left.pageKey === right.pageKey && left.parentKey === right.parentKey && left.rank === right.rank;
+}
+
+/** Rank every page among the pages that will survive this pass. */
+function pagePlacements(
+  pages: readonly SyncPageState[],
+  surviving: ReadonlySet<string>,
+): ReadonlyMap<string, number> {
+  const kept = [...pages].filter((page) => surviving.has(page.pageKey)).sort((left, right) => left.index - right.index);
+  return new Map(kept.map((page, rank) => [page.pageKey, rank]));
+}
+
+/** The carried page a page should sit immediately after, or `null` for first. */
+function pageBefore(ranks: ReadonlyMap<string, number>, pageKey: string): string | null {
+  const ordered = [...ranks].sort((left, right) => left[1] - right[1]).map(([key]) => key);
+  const at = ordered.indexOf(pageKey);
+  return at <= 0 ? null : (ordered[at - 1] ?? null);
 }
 
 /**
@@ -194,6 +292,93 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   const clientNodes = byKey(input.client.nodes);
   const documentNodes = byKey(input.document.nodes);
 
+  // ---- 0. Which pages there are -------------------------------------------
+  //
+  // First, because every later section depends on it: a node on a page that
+  // cannot exist over there is cut, and a node on a page that is going is
+  // removed by the page rather than by an operation of its own.
+  //
+  // Nothing here matches a page by NAME. A page's identity is the sync key the
+  // pairing minted for it — at adoption, as it built the page — so two files
+  // that both hold a `Page 1` are two pages, and reconciling them is deciding
+  // which of the two exists on which side, never which is "really" the other.
+
+  const pageRejections = input.unavailablePages ?? [];
+  const clientPagesByKey = new Map(input.client.pages.map((page) => [page.pageKey, page]));
+  const documentPagesByKey = new Map(input.document.pages.map((page) => [page.pageKey, page]));
+  const baselinePagesByKey = new Map(input.baseline.pages.map((page) => [page.pageKey, page]));
+
+  const pageKeys = [
+    ...new Set([
+      ...clientPagesByKey.keys(),
+      ...documentPagesByKey.keys(),
+      ...baselinePagesByKey.keys(),
+      ...pageRejections.map((refusal) => refusal.nodeKey),
+    ]),
+  ];
+
+  const carriesPageCreate = boundary.pages('create');
+  const carriesPageDelete = boundary.pages('delete').carried;
+  const carriesPageRename = boundary.pages('rename').carried;
+  const carriesPageMove = boundary.pages('move').carried;
+
+  /** Pages that will not cross, each with the reason a designer reads. */
+  const cutPages = new Map<string, SyncRejection>();
+  for (const refusal of pageRejections) cutPages.set(refusal.nodeKey, refusal);
+
+  const createPageOnDocument: string[] = [];
+  const createPageOnClient: string[] = [];
+  const deletePageOnDocument: string[] = [];
+  const deletePageOnClient: string[] = [];
+  const commonPages: string[] = [];
+
+  for (const key of pageKeys) {
+    if (cutPages.has(key)) continue;
+    const onClient = clientPagesByKey.get(key);
+    const onDocument = documentPagesByKey.get(key);
+    const previously = baselinePagesByKey.get(key);
+
+    if (onClient !== undefined && onDocument !== undefined) {
+      commonPages.push(key);
+      continue;
+    }
+    // Only one side has it: the baseline is what tells a page somebody MADE
+    // from a page somebody DELETED, exactly as it does for a node. A first pass
+    // has no baseline, so adoption decides instead.
+    const wanted = onClient ?? onDocument;
+    if (wanted === undefined) continue;
+    const removing =
+      previously !== undefined ||
+      (input.adopt === 'document' && onClient !== undefined) ||
+      (input.adopt === 'client' && onDocument !== undefined);
+
+    if (removing) {
+      if (onClient !== undefined) deletePageOnClient.push(key);
+      else deletePageOnDocument.push(key);
+      continue;
+    }
+    // A page to MAKE on the other side. A pairing that cannot make one cuts it
+    // here and now, at the moment it would have been asked for, rather than
+    // asking every pass for as long as the page is in the file.
+    if (!carriesPageCreate.carried) {
+      cutPages.set(key, {
+        nodeKey: key,
+        name: wanted.name,
+        kind: SYNC_PAGE_KIND,
+        reason: 'UnavailablePage',
+        detail: describeVerdict(carriesPageCreate),
+      });
+      continue;
+    }
+    if (onClient !== undefined) createPageOnDocument.push(key);
+    else createPageOnClient.push(key);
+  }
+
+  // A page nobody can make takes everything on it. This is the "dropping that
+  // page's content is acceptable" case, and it is acceptable only because it is
+  // said out loud: the page is in the cut list and so is every element on it.
+  const pageCutOf = (pageKey: string): SyncRejection | undefined => cutPages.get(pageKey);
+
   const unreadable = input.unreadable ?? [];
   // An unreadable node is in no side's page state — that is what unreadable
   // means — so its key has to be named here or the cut below would have nothing
@@ -224,6 +409,24 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   // kept verbatim — re-deriving a reason here would put "this kind cannot be
   // created" on a rectangle whose gradient simply had no neutral reading.
   for (const refusal of unreadable) cutReason.set(refusal.nodeKey, refusal);
+
+  // Everything on a page that does not cross. Applied to EVERY node on it and
+  // not only to its roots, because the page is the reason for all of them and
+  // "its container does not cross" would send a designer looking at a frame.
+  for (const key of keys) {
+    if (cutReason.has(key)) continue;
+    const node = stateOf(key);
+    if (node === undefined) continue;
+    const pageCut = pageCutOf(node.pageKey);
+    if (pageCut === undefined) continue;
+    cutReason.set(key, {
+      nodeKey: key,
+      name: nameOf(node),
+      kind: node.kind,
+      reason: 'UnavailablePage',
+      detail: `the page "${pageCut.name}" does not cross: ${pageCut.detail}`,
+    });
+  }
 
   for (const key of keys) {
     if (cutReason.has(key)) continue;
@@ -424,6 +627,13 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   // A cut this pass made takes its subtree with it, like every other.
   sweepCutAncestors();
 
+  // Pages first in the list, then elements. A designer reading "these four
+  // things did not cross" is best served by learning that a whole page is one
+  // of them before reading the elements that were on it.
+  for (const key of pageKeys) {
+    const rejection = cutPages.get(key);
+    if (rejection !== undefined) rejected.push(rejection);
+  }
   for (const key of keys) {
     const rejection = cutReason.get(key);
     if (rejection !== undefined) rejected.push(rejection);
@@ -499,6 +709,10 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     kind: 'create',
     nodeKey: key,
     nodeKind: node.kind,
+    // The page in the pairing's OWN key space, which may be a page this same
+    // frame is about to create — the applier resolves it against what the page
+    // phase built, exactly as it resolves a parent created in the same batch.
+    pageKey: placement?.pageKey ?? node.pageKey,
     parentKey: placement?.parentKey ?? node.parentKey,
     after: placement === undefined ? null : neighbourBefore(order, placement, key),
     componentKey: node.componentKey ?? null,
@@ -625,6 +839,11 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
       operation: {
         kind: 'place',
         nodeKey: key,
+        // A node moved to another PAGE is an ordinary placement. Without the
+        // page on the operation it would read as "same parent, same rank" and
+        // never cross — a designer dragging a frame from one page to another
+        // would watch it stay where it was on the other side.
+        pageKey: winner.pageKey,
         parentKey: winner.parentKey,
         after: neighbourBefore(clientDecides ? clientOrder : documentOrder, winner, key),
       },
@@ -644,16 +863,29 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   // delete something that no longer exists.
 
   const carriesDeletion = boundary.structure('delete').carried;
-  const deleteOperations = (keys_: readonly string[], into: SyncOperation[]): void => {
+  const deleteOperations = (
+    keys_: readonly string[],
+    into: SyncOperation[],
+    side: ReadonlyMap<string, SyncNodeState>,
+    goingPages: ReadonlySet<string>,
+  ): void => {
     if (!carriesDeletion) return;
     const going = new Set(keys_);
     for (const key of keys_) {
       if (ancestorsOf(key, parentOf).some((ancestor) => going.has(ancestor))) continue;
+      // A node whose PAGE is going does not need its own operation either, for
+      // the same reason a node inside a going subtree does not: every host
+      // removes a page's content with the page, and asking for both would ask a
+      // side to delete something that no longer exists.
+      const pageKey = side.get(key)?.pageKey;
+      if (pageKey !== undefined && goingPages.has(pageKey)) continue;
       into.push({ kind: 'delete', nodeKey: key });
     }
   };
-  deleteOperations(deleteOnDocument, documentOperations);
-  deleteOperations(deleteOnClient, clientOperations);
+  const goingPagesOnDocument = new Set(carriesPageDelete ? deletePageOnDocument : []);
+  const goingPagesOnClient = new Set(carriesPageDelete ? deletePageOnClient : []);
+  deleteOperations(deleteOnDocument, documentOperations, documentNodes, goingPagesOnDocument);
+  deleteOperations(deleteOnClient, clientOperations, clientNodes, goingPagesOnClient);
 
   // ---- The new baseline ----------------------------------------------------
   //
@@ -667,6 +899,7 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     const placement = agreedPlacement.get(key) ?? documentPlacements.get(key);
     nextBaseline.push({
       nodeKey: key,
+      pageKey: placement?.pageKey ?? node.pageKey,
       kind: node.kind,
       parentKey: placement?.parentKey ?? node.parentKey,
       index: placement?.rank ?? node.index,
@@ -675,10 +908,106 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     });
   }
 
+  // ---- The pages, decided the same way and emitted in application order ----
+  //
+  // Deliberately AFTER the node sections, though it is section 0 in intent: the
+  // decisions above are what say which pages survive, and a page's rank is
+  // taken among the survivors for the same reason a node's is — a page only one
+  // side has shifts every rank behind it on that side alone.
+
+  const documentPages: SyncPageOperation[] = [];
+  const clientPages: SyncPageOperation[] = [];
+
+  const survivingPages = new Set([...commonPages, ...createPageOnDocument, ...createPageOnClient]);
+  const clientPageRanks = pagePlacements(input.client.pages, survivingPages);
+  const documentPageRanks = pagePlacements(input.document.pages, survivingPages);
+  const baselinePageRanks = pagePlacements(input.baseline.pages, new Set(commonPages));
+
+  const createdPage = (
+    page: SyncPageState,
+    ranks: ReadonlyMap<string, number>,
+  ): SyncPageOperation => ({
+    kind: 'create-page',
+    pageKey: page.pageKey,
+    name: page.name,
+    after: pageBefore(ranks, page.pageKey),
+  });
+
+  for (const key of createPageOnDocument) {
+    const page = clientPagesByKey.get(key);
+    if (page !== undefined) documentPages.push(createdPage(page, clientPageRanks));
+  }
+  for (const key of createPageOnClient) {
+    const page = documentPagesByKey.get(key);
+    if (page !== undefined) clientPages.push(createdPage(page, documentPageRanks));
+  }
+
+  // A page's NAME, resolved exactly like a carried property: the side that
+  // changed it wins, a tie goes to the document, and a side that did not move
+  // cannot win. There is no tolerance — a name is not measured.
+  const agreedPageName = new Map<string, string>();
+  const agreedPageRank = new Map<string, number>();
+  for (const key of commonPages) {
+    const client = clientPagesByKey.get(key)!;
+    const document = documentPagesByKey.get(key)!;
+    const previous = baselinePagesByKey.get(key);
+
+    if (client.name === document.name || !carriesPageRename) {
+      agreedPageName.set(key, document.name);
+    } else {
+      const clientMoved = previous === undefined || client.name !== previous.name;
+      const documentMoved = previous === undefined || document.name !== previous.name;
+      if (clientWins(clientMoved, documentMoved, input.client.observedAt, input.document.observedAt)) {
+        documentPages.push({ kind: 'rename-page', pageKey: key, name: client.name });
+        agreedPageName.set(key, client.name);
+      } else {
+        clientPages.push({ kind: 'rename-page', pageKey: key, name: document.name });
+        agreedPageName.set(key, document.name);
+      }
+    }
+
+    const clientRank = clientPageRanks.get(key);
+    const documentRank = documentPageRanks.get(key);
+    if (clientRank === undefined || documentRank === undefined) continue;
+    if (clientRank === documentRank || !carriesPageMove) {
+      agreedPageRank.set(key, documentRank);
+      continue;
+    }
+    const previousRank = baselinePageRanks.get(key);
+    const clientMoved = previousRank === undefined || clientRank !== previousRank;
+    const documentMoved = previousRank === undefined || documentRank !== previousRank;
+    const clientDecides = clientWins(clientMoved, documentMoved, input.client.observedAt, input.document.observedAt);
+    const ranks = clientDecides ? clientPageRanks : documentPageRanks;
+    (clientDecides ? documentPages : clientPages).push({
+      kind: 'move-page',
+      pageKey: key,
+      after: pageBefore(ranks, key),
+    });
+    agreedPageRank.set(key, ranks.get(key)!);
+  }
+
+  // Deletions last in each list — see `splitPageOperations` for the whole of
+  // why, and for the one place the phases are written down.
+  if (carriesPageDelete) {
+    for (const key of deletePageOnDocument) documentPages.push({ kind: 'delete-page', pageKey: key });
+    for (const key of deletePageOnClient) clientPages.push({ kind: 'delete-page', pageKey: key });
+  }
+
+  const nextBaselinePages: SyncPageState[] = commonPages.map((key) => {
+    const page = documentPagesByKey.get(key)!;
+    return {
+      pageKey: key,
+      name: agreedPageName.get(key) ?? page.name,
+      index: agreedPageRank.get(key) ?? documentPageRanks.get(key) ?? page.index,
+    };
+  });
+
   return {
     document: documentOperations,
     client: clientOperations,
-    baseline: { nodes: nextBaseline },
+    documentPages,
+    clientPages,
+    baseline: { pages: nextBaselinePages, nodes: nextBaseline },
     rejected,
   };
 }
