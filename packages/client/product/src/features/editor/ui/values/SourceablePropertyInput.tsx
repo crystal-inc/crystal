@@ -84,17 +84,37 @@ type ScrubAwareValueSourceInputProps = Omit<
   focused: boolean;
   draft: string;
   precision: number;
+  /** The selection disagrees about this value — see the blanking below. */
+  mixed?: boolean;
 };
 
 function ScrubAwareValueSourceInput({
   focused,
   draft,
   precision,
+  mixed,
   ...props
 }: ScrubAwareValueSourceInputProps) {
   const { state } = useInputContext();
   const displayText = formatPx(Number(state.displayValue), precision);
-  return <ValueSourceInput {...props} text={focused ? draft : displayText} />;
+  // A mixed field shows NOTHING while it is not being edited, so its "Mixed"
+  // placeholder is what the reader sees.
+  //
+  // The placeholder was always set; it just never got the chance to render,
+  // because a placeholder only shows in an empty field and every caller hands
+  // this one a concrete number — a `valueOrFallback(x, 0)`, or a corner
+  // radius's top-left standing in for four that disagree. So the field stated
+  // one of the values as though it were THE value, and the reader had no way
+  // to tell a genuine 4 from four corners of which one happens to be 4.
+  //
+  // Focused is different: the draft is what the reader is typing, and typing
+  // into a mixed field is how they make it uniform.
+  return (
+    <ValueSourceInput
+      {...props}
+      text={focused ? draft : mixed ? '' : displayText}
+    />
+  );
 }
 
 /**
@@ -372,6 +392,7 @@ export function SourceablePropertyInput({
             focused={focused}
             draft={draft}
             precision={precision}
+            mixed={mixed}
             onTextChange={handleDraftChange}
             onCommit={commit}
             onFocus={seedDraftOnFocus}
