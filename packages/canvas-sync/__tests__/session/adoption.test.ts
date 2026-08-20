@@ -236,8 +236,14 @@ describe('a rebuild of a document that holds work is put to a person here', () =
     await harness.settle();
 
     expect(harness.sync.pairings()).toHaveLength(1);
-    // One merge, not two: the client's element arrived once.
     expect(names(harness).sort()).toEqual(['Badge', 'Hero', 'fig-1']);
+    // ONE pairing announced, not two. The second pass is what makes this
+    // visible: it replaces the pairing the first had just built — dropping its
+    // record on the way through — and tells the client it is paired a second
+    // time, carrying a plan measured against a document that has already been
+    // merged. The document ends up right either way, which is exactly why the
+    // count is what this asserts on.
+    expect(harness.pushed.filter((message) => message.kind === 'file.paired')).toHaveLength(1);
   });
 
   it('does nothing at all when an id nobody proposed is answered', async () => {
