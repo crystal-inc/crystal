@@ -56,7 +56,35 @@ describe('reopening the plugin on a file that is already paired', () => {
       'session.status',
       'session.reconnect',
     ]);
+    // And Crystal's own half of it: the reconnect was answered by the QUESTION,
+    // and the pairing frame arrived only after the press.
+    const returning = paired.sent.findIndex((frame) => frame.kind === 'session.returning');
+    expect(returning).toBeGreaterThanOrEqual(0);
+    expect(paired.sent.slice(returning).map((frame) => frame.kind)).toContain('file.paired');
     expect(paired!.pairing()).toMatchObject({ mappedNodes: carried, connected: true });
+  });
+
+  it('binds nothing while the press is still waiting', async () => {
+    // THE criterion, through the real client: a stored token, a qualifying
+    // pairing, and nobody answering. What the plugin gets is the question and
+    // nothing else — no pairing frame, and no write in either direction.
+    paired = await pairFigma({
+      figmaSeed: (fake) => {
+        const rect = fake.makeNode('RECTANGLE');
+        rect.name = 'Hero';
+        fake.page.appendChild(rect);
+      },
+    });
+    const before = paired.sent.length;
+
+    await paired.reopen('client', false, 'hold');
+
+    const answered = paired.sent.slice(before).map((frame) => frame.kind);
+    expect(answered).toContain('session.returning');
+    expect(answered).not.toContain('file.paired');
+    expect(paired.session.returnRequests()).toHaveLength(1);
+    // The panel says what it is waiting for rather than reporting a success.
+    expect(paired.statuses().join('\n')).toContain('Waiting for somebody in Crystal');
   });
 
   it('cannot rebuild the file, whichever side the person would have chosen', async () => {
@@ -135,26 +163,54 @@ describe('reopening the plugin on a file that is already paired', () => {
     expect(paired.askedToChoose()).toBe(false);
   });
 
-  it('will not return without a code when figma will not say which file this is', async () => {
-    // The ordinary artifact today. `figma.fileKey` needs `enablePrivatePluginApi`
-    // and `figma.root.id` is `0:0` in every file, so this build has nothing that
-    // identifies a file — and the honest answer is the code, not a shortcut
-    // taken on a constant. The capability that would let Crystal offer to reopen
-    // the file is the same one that would let it return; without it, neither.
+  it('returns on a Community build, which figma will not tell which file it is in', async () => {
+    // THE ticket, end to end through the real client. Figma hands a plugin
+    // `figma.fileKey` only under `enablePrivatePluginApi`, and the public
+    // Community artifact cannot ask for it — so this build has nothing that
+    // identifies a file, `figma.root.id` being `0:0` in all of them. The old
+    // gate required exactly that identity, which made the whole feature
+    // unconditionally off on the only distribution it will ship to.
+    //
+    // A press needs no identity. So: no link, no code, one press, home.
     paired = await pairFigma({ fileKey: null });
     expect(paired.pairing()?.fileLink).toBeNull();
 
-    await paired.reopen('client', true);
+    await paired.reopen('client', false);
 
-    expect(paired.clientKinds).not.toContain('session.reconnect');
-    expect(paired.clientKinds.filter((kind) => kind === 'file.pair')).toHaveLength(2);
+    // It RETURNED — the frame that cannot adopt — rather than pairing again.
+    expect(paired.clientKinds).toContain('session.reconnect');
+    expect(paired.clientKinds.filter((kind) => kind === 'file.pair')).toHaveLength(1);
+    expect(paired.sent.map((frame) => frame.kind)).toContain('session.returning');
+    expect(paired.pairing()).toMatchObject({ connected: true });
+    // And the link is still absent, because the return did not invent one.
+    expect(paired.pairing()?.fileLink).toBeNull();
   });
 
-  it('tells the person it is returning rather than pairing', async () => {
+  it('puts the question back when somebody in Crystal declines the return', async () => {
     paired = await pairFigma();
 
-    await paired.reopen();
+    await paired.reopen('client', false, 'decline');
 
-    expect(paired.statuses().join('\n')).toContain('Nothing is rebuilt.');
+    expect(paired.session.returnRequests()).toEqual([]);
+    // The adoption question comes back, because the ordinary route is the way
+    // forward and that route needs an answer this side never gave.
+    expect(paired.askedToChoose()).toBe(true);
+    expect(paired.statuses().join('\n')).toContain('declined this return');
+    // And it did NOT quietly pair instead. A `file.pair` here would be the
+    // client acting on a radio default nobody was shown.
+    expect(paired.clientKinds.filter((kind) => kind === 'file.pair')).toHaveLength(1);
+  });
+
+  it('tells the person it is asking rather than that it has returned', async () => {
+    // Tense matters on this line. Until the press, nothing is bound — so a
+    // status saying this file IS back would be reporting something that has not
+    // happened and may not.
+    paired = await pairFigma();
+
+    await paired.reopen('client', false, 'hold');
+
+    const said = paired.statuses().join('\n');
+    expect(said).toContain('Asking Crystal to let this file back into the pairing');
+    expect(said).toContain('nothing will be rebuilt');
   });
 });

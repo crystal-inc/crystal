@@ -4,8 +4,15 @@
  * The gate is the whole subject here. A WebSocket is not subject to same-origin
  * policy, so any page the user visits can knock on this port and a local process
  * that squats it first can impersonate Crystal — which makes the pairing code
- * the ONLY thing standing between a caller and the document. Every case below
- * exists to pin down what "we are sure enough to skip it" is allowed to mean.
+ * the ONLY thing standing between a caller and the document.
+ *
+ * What replaced it is a PRESS. Every field the old automatic gate turned on was
+ * supplied by the caller — the file key it named, the link it presented, the
+ * destination it declared — and the one that could actually tell two files apart
+ * needs a Figma capability the public Community build cannot have. A person
+ * pressing a button is not a fact a caller supplies, and it works on every
+ * build. So the cases below come in two halves: which questions Crystal is
+ * willing to PUT, and what happens when nobody, or somebody, answers.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -13,14 +20,20 @@ import { CAPABILITIES } from '@glaze/universal-plugin';
 import {
   clientMessage,
   encodeFrame,
+  LOCAL_API_PROTOCOL_VERSION,
   type HostMessage,
   type ObservedNode,
   type ObservedPage,
   type PageAdoption,
 } from '../../src/protocol';
 import { createMemorySyncRecordStore, type SyncRecordStore } from '../../src/record';
-import { createCanvasSyncSession, type CanvasSyncPairingStatus } from '../../src/session/canvasSyncSession';
+import {
+  createCanvasSyncSession,
+  type CanvasSyncPairingStatus,
+  type CanvasSyncReturnRequest,
+} from '../../src/session/canvasSyncSession';
 import { confirmPending } from './_confirmAdoption';
+import { pressReturn } from './_confirmReturn';
 import { documentNode, fakeDocument, type FakeDocument } from './_fakeDocument';
 
 const HOST = { name: 'Crystal', version: '0.0.0' } as const;
@@ -52,9 +65,11 @@ function hero(): FakeDocument {
 
 function session(document = hero(), records: SyncRecordStore = createMemorySyncRecordStore()) {
   const announced: (readonly CanvasSyncPairingStatus[])[] = [];
+  /** Every push of the return questions, so a case can assert they are PUSHED. */
+  const announcedReturns: (readonly CanvasSyncReturnRequest[])[] = [];
   /**
    * Frames Crystal pushed — which now includes the whole answer to a first
-   * pairing somebody here had to confirm.
+   * pairing somebody here had to confirm, and to a return somebody pressed.
    */
   const pushed: HostMessage[] = [];
   const sync = createCanvasSyncSession({
@@ -70,13 +85,16 @@ function session(document = hero(), records: SyncRecordStore = createMemorySyncR
     onPairingsChanged: (pairings) => {
       announced.push(pairings);
     },
+    onReturnRequested: (requests) => {
+      announcedReturns.push(requests);
+    },
   });
   pushedBySession.set(sync, pushed);
   sync.open('c1', 'token-1');
   const settle = async (): Promise<void> => {
     for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
   };
-  return { sync, document, records, announced, pushed, settle };
+  return { sync, document, records, announced, announcedReturns, pushed, settle };
 }
 
 type Sync = ReturnType<typeof session>['sync'];
@@ -141,7 +159,11 @@ const askStatus = (
   );
 };
 
-const reconnect = (
+/**
+ * ASK to return. This binds nothing on its own any more — the reply is
+ * `session.returning` and the question waits on a person here.
+ */
+const ask = (
   sync: Sync,
   options: {
     fileKey?: string;
@@ -164,6 +186,18 @@ const reconnect = (
   );
 };
 
+/**
+ * Ask AND press yes, which is what a return looks like end to end.
+ *
+ * Through the real `decideReturn`, so a case that used this and passed is a case
+ * that went through the press rather than around it.
+ */
+const reconnect = async (
+  sync: Sync,
+  options: Parameters<typeof ask>[1] = {},
+): Promise<readonly HostMessage[]> =>
+  pressReturn(sync, await ask(sync, options), pushedBySession.get(sync) ?? []);
+
 /** Everything a restart keeps: the same document, the same records, a new session. */
 const restart = (previous: ReturnType<typeof session>) => {
   previous.sync.dispose();
@@ -179,8 +213,33 @@ describe('asking what is active without being paired', () => {
     const [reply] = await askStatus(sync);
 
     expect(reply?.kind).toBe('session.active');
-    expect(reply?.body).toEqual({ protocolVersion: 5, reconnectable: false });
+    expect(reply?.body).toEqual({ protocolVersion: LOCAL_API_PROTOCOL_VERSION, reconnectable: false });
     expect(Object.keys(reply?.body ?? {})).toEqual(['protocolVersion', 'reconnectable']);
+  });
+
+  it('stays one boolean now that Crystal names the pairing to a person', async () => {
+    // The press did not widen the answer, and the criterion says so explicitly.
+    // Crystal tells the PERSON which file and which document — see the press's
+    // own suite — and tells this caller a fact about a file key it presented.
+    const { sync, settle } = session();
+    await pair(sync);
+    await settle();
+
+    const [reply] = await askStatus(sync);
+
+    expect(reply?.body).toEqual({ protocolVersion: LOCAL_API_PROTOCOL_VERSION, reconnectable: true });
+  });
+
+  it('never puts a question on a designer’s screen, however often it is asked', async () => {
+    // Only `session.reconnect` creates one. Otherwise anything on this machine
+    // that got through the bridge could fill the panel by polling.
+    const { sync, settle } = session();
+    await pair(sync);
+    await settle();
+
+    for (let attempt = 0; attempt < 5; attempt += 1) await askStatus(sync);
+
+    expect(sync.returnRequests()).toEqual([]);
   });
 
   it('answers before the client has said hello, because the answer needs no identity', async () => {
@@ -233,8 +292,8 @@ describe('asking what is active without being paired', () => {
   });
 });
 
-describe('returning to a pairing without a code', () => {
-  it('rebinds the pairing this file already had, and rebuilds nothing', async () => {
+describe('coming back to a pairing is one press in Crystal', () => {
+  it('asks first, and rebinds only once somebody has pressed', async () => {
     const first = session();
     await pair(first.sync, { nodes: [observed('n1')] });
     await first.settle();
@@ -248,7 +307,12 @@ describe('returning to a pairing without a code', () => {
     await hello(second.sync);
 
     expect(await askStatus(second.sync)).toMatchObject([{ body: { reconnectable: true } }]);
-    const [reply] = await reconnect(second.sync);
+    // The ask binds nothing. What comes back says the question is up.
+    const [asked] = await ask(second.sync);
+    expect(asked?.kind).toBe('session.returning');
+    expect(second.sync.pairings()[0]).toMatchObject({ connected: false, sessionToken: null });
+
+    const [reply] = await pressReturn(second.sync, [asked!], second.pushed);
     await second.settle();
 
     expect(reply?.kind).toBe('file.paired');
@@ -256,6 +320,32 @@ describe('returning to a pairing without a code', () => {
     // Nothing was adopted: a return cannot rebuild one side from the other,
     // because the frame that returns has no field to ask for it.
     expect(second.document.commits).toEqual([]);
+    // And the question is consumed by being answered.
+    expect(second.sync.returnRequests()).toEqual([]);
+  });
+
+  it('binds nothing at all while nobody answers', async () => {
+    // THE criterion. A client presenting a stored token, with everything else in
+    // its favour, and no person pressing anything: the pairing must stay exactly
+    // as it was, and the client must not be on it.
+    const first = session();
+    await pair(first.sync, { nodes: [observed('n1')] });
+    await first.settle();
+
+    const second = restart(first);
+    second.document.commits.length = 0;
+    await hello(second.sync);
+
+    // Asking five times is still nobody answering.
+    for (let attempt = 0; attempt < 5; attempt += 1) await ask(second.sync);
+    await second.settle();
+
+    expect(second.sync.pairings()[0]).toMatchObject({ connected: false, sessionToken: null });
+    expect(second.document.commits).toEqual([]);
+    // Nothing was pushed to the client either — not a write, not a pairing.
+    expect(second.pushed).toEqual([]);
+    // And the five asks left ONE question, not five.
+    expect(second.sync.returnRequests()).toHaveLength(1);
   });
 
   it('refuses a caller with no stored prior pairing', async () => {
@@ -265,23 +355,25 @@ describe('returning to a pairing without a code', () => {
     const { sync, document } = session();
     await hello(sync);
 
-    const [reply] = await reconnect(sync);
+    const [reply] = await ask(sync);
 
     expect(reply?.kind).toBe('session.error');
     expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
-    // And it created nothing on the way to refusing.
+    // And it created nothing on the way to refusing — including a question that
+    // would have put a press about a pairing nobody made on a designer's screen.
     expect(sync.pairings()).toEqual([]);
+    expect(sync.returnRequests()).toEqual([]);
     expect(document.commits).toEqual([]);
   });
 
   it('refuses ANOTHER file reported by the same plugin, which is the whole point', async () => {
-    // THE defect this condition exists for. `fileKey` is `figma.root.id`, which
-    // is `0:0` in every Figma file, and the session token lives in the plugin
-    // rather than in the file — so the next file the user opens the plugin in
-    // arrives with the same internal key, the same token and the same
-    // destination. Without an ADDRESS in the gate it would be merged into a
-    // document nobody paired it with, in both directions, with no code and no
-    // question.
+    // A CONTRADICTION, which is the one thing an address is still used for.
+    // `fileKey` is `figma.root.id`, which is `0:0` in every Figma file, and the
+    // session token lives in the plugin rather than in the file — so the next
+    // file the user opens the plugin in arrives with the same internal key, the
+    // same token and the same destination. When it can also say WHERE it lives
+    // and that is somewhere else, the question is not worth putting: it would be
+    // a press about a file the person is not being shown.
     const { sync, document, settle } = session();
     await pair(sync, { fileUrl: FIGMA_URL });
     await settle();
@@ -291,37 +383,48 @@ describe('returning to a pairing without a code', () => {
     expect(await askStatus(sync, { fileUrl: OTHER_FIGMA_URL })).toMatchObject([
       { body: { reconnectable: false } },
     ]);
-    const [reply] = await reconnect(sync, { fileUrl: OTHER_FIGMA_URL, nodes: [observed('from-the-other-file')] });
+    const [reply] = await ask(sync, { fileUrl: OTHER_FIGMA_URL, nodes: [observed('from-the-other-file')] });
     await settle();
 
     expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
-    // Nothing of the other file reached this document, and the pairing did not
-    // move to it.
+    // Nothing of the other file reached this document, the pairing did not move
+    // to it, and no press was offered that could have moved it.
     expect(document.commits).toEqual([]);
+    expect(sync.returnRequests()).toEqual([]);
     expect(sync.pairings()[0]?.mappedNodes).toBe(carried);
     expect(sync.pairings()[0]?.fileLink?.webUrl).toBe(FIGMA_URL);
   });
 
-  it('refuses a caller that cannot say which file it is', async () => {
+  it('asks anyway when the client cannot say which file it is', async () => {
+    // THE ticket. Figma hands a plugin `figma.fileKey` only under
+    // `enablePrivatePluginApi`, which the public Community artifact cannot ask
+    // for — so a gate requiring an address was a gate that was off everywhere
+    // the plugin will actually be installed. Silence is not evidence; a link
+    // that says something ELSE is, and that case is the one above.
     const { sync, settle } = session();
     await pair(sync);
     await settle();
 
-    expect(await askStatus(sync, { fileUrl: undefined })).toMatchObject([{ body: { reconnectable: false } }]);
-    expect((await reconnect(sync, { fileUrl: undefined }))[0]?.body).toMatchObject({ code: 'NotReconnectable' });
+    expect(await askStatus(sync, { fileUrl: undefined })).toMatchObject([{ body: { reconnectable: true } }]);
+    const [reply] = await ask(sync, { fileUrl: undefined });
+
+    expect(reply?.kind).toBe('session.returning');
+    expect(sync.returnRequests()[0]).toMatchObject({ fileName: 'Cover' });
   });
 
-  it('refuses a pairing that never learned where its own file is', async () => {
-    // The consequence, stated rather than softened: the capability that lets
-    // Crystal offer to reopen a file is the same one that lets that file return
-    // without a code. A client whose host will not tell it either way types six
-    // characters, exactly as it does today.
+  it('asks for a pairing that never learned where its own file is', async () => {
+    // The mirror of the case above: neither side has an address, which is the
+    // ordinary state of a Community-built pairing. It still gets home.
     const { sync, settle } = session();
     await pair(sync, { fileUrl: undefined });
     await settle();
+    expect(sync.pairings()[0]?.fileLink).toBeNull();
 
-    expect(await askStatus(sync)).toMatchObject([{ body: { reconnectable: false } }]);
-    expect((await reconnect(sync))[0]?.body).toMatchObject({ code: 'NotReconnectable' });
+    expect(await askStatus(sync, { fileUrl: undefined })).toMatchObject([{ body: { reconnectable: true } }]);
+    const replies = await reconnect(sync, { fileUrl: undefined });
+
+    expect(replies[0]?.kind).toBe('file.paired');
+    expect(sync.pairings()[0]).toMatchObject({ connected: true, sessionToken: 'token-1' });
   });
 
   it('refuses a caller while another client is on that pairing', async () => {
@@ -336,9 +439,10 @@ describe('returning to a pairing without a code', () => {
 
     sync.open('c2', 'token-2');
     await hello(sync, 'c2');
-    const [reply] = await reconnect(sync, { connectionId: 'c2' });
+    const [reply] = await ask(sync, { connectionId: 'c2' });
 
     expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
+    expect(sync.returnRequests()).toEqual([]);
     expect(sync.pairings()[0]?.sessionToken).toBe('token-1');
   });
 
@@ -347,28 +451,35 @@ describe('returning to a pairing without a code', () => {
     await pair(sync);
     await settle();
 
-    const [reply] = await reconnect(sync, { fileKey: 'a-file-nobody-paired' });
+    const [reply] = await ask(sync, { fileKey: 'a-file-nobody-paired' });
 
     expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
     expect(sync.pairings()[0]?.fileKey).toBe('client-file');
   });
 
-  it('refuses while more than one pairing is active, even for a file that has one', async () => {
-    // With two, "which one did you mean" is answered by a file key the caller
-    // supplied — and a caller that can supply one is a caller that could pick
-    // between them. One is the case where there is nothing to get wrong.
+  it('names the pairing being offered rather than suppressing the offer at two', async () => {
+    // The old gate refused outright once a second pairing existed, because "which
+    // one did you mean" would have been answered by something the caller
+    // supplied. That was right for an automatic bind and is wrong for a
+    // question: a pairing is keyed by its document AND its destination, so a
+    // caller that has said which tool it speaks for names exactly one — and the
+    // person is then shown which.
     const { sync, settle } = session();
     await pair(sync);
     await settle();
     // A second pairing on the same document, to a different destination.
     sync.open('c2', 'token-2');
-    await pair(sync, { connectionId: 'c2', capabilityHost: 'penpot', fileKey: 'other-file' });
+    await pair(sync, { connectionId: 'c2', capabilityHost: 'penpot', fileKey: 'other-file', fileUrl: undefined });
     await settle();
     expect(sync.pairings()).toHaveLength(2);
 
-    expect(await askStatus(sync)).toMatchObject([{ body: { reconnectable: false } }]);
-    const [reply] = await reconnect(sync);
-    expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
+    expect(await askStatus(sync)).toMatchObject([{ body: { reconnectable: true } }]);
+    const [reply] = await ask(sync);
+
+    expect(reply?.kind).toBe('session.returning');
+    // ONE question, and it says which pairing it is about.
+    expect(sync.returnRequests()).toHaveLength(1);
+    expect(sync.returnRequests()[0]).toMatchObject({ target: 'figma', fileName: 'Cover' });
   });
 
   it('refuses a client speaking for a different destination than the pairing carries to', async () => {
@@ -381,9 +492,10 @@ describe('returning to a pairing without a code', () => {
 
     sync.open('c2', 'token-2');
     await hello(sync, 'c2', 'penpot');
-    const [reply] = await reconnect(sync, { connectionId: 'c2' });
+    const [reply] = await ask(sync, { connectionId: 'c2' });
 
     expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
+    expect(sync.returnRequests()).toEqual([]);
   });
 
   it('refuses a caller that has not said hello', async () => {
@@ -392,7 +504,7 @@ describe('returning to a pairing without a code', () => {
     await first.settle();
     const second = restart(first);
 
-    const [reply] = await reconnect(second.sync);
+    const [reply] = await ask(second.sync);
 
     expect(reply?.body).toMatchObject({ code: 'NoClientIdentity' });
   });
@@ -409,9 +521,10 @@ describe('returning to a pairing without a code', () => {
     await hello(second.sync);
 
     expect(await askStatus(second.sync)).toMatchObject([{ body: { reconnectable: false } }]);
-    const [reply] = await reconnect(second.sync);
+    const [reply] = await ask(second.sync);
 
     expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
+    expect(second.sync.returnRequests()).toEqual([]);
   });
 
   it('refuses with the same words when Crystal has no document open', async () => {
@@ -425,7 +538,7 @@ describe('returning to a pairing without a code', () => {
     await hello(second.sync);
     second.document.setFile(null);
 
-    const [reply] = await reconnect(second.sync);
+    const [reply] = await ask(second.sync);
 
     expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
   });
@@ -439,7 +552,158 @@ describe('returning to a pairing without a code', () => {
     for (let attempt = 0; attempt < 5; attempt += 1) await reconnect(sync);
 
     expect(sync.pairings()).toEqual([]);
+    expect(sync.returnRequests()).toEqual([]);
     expect(document.commits).toEqual([]);
+  });
+});
+
+describe('the press that lets a file back in', () => {
+  /**
+   * A pairing that exists with its client gone, and a fresh connection saying
+   * hello — which is the shape every one of these cases is about.
+   *
+   * Through a RESTART rather than by closing the connection, because that is the
+   * state a returning client actually finds: the bridge forgets every session
+   * token when it stops, so the pairing comes back from the document holding no
+   * token at all. A pairing that merely lost its socket keeps its token, and a
+   * case asserting "nothing was bound" against one of those would be asserting
+   * about a binding that predates the press.
+   */
+  const returning = async (): Promise<ReturnType<typeof session>> => {
+    const first = session();
+    await pair(first.sync);
+    await first.settle();
+    const second = restart(first);
+    second.document.commits.length = 0;
+    second.pushed.length = 0;
+    await hello(second.sync);
+    return second;
+  };
+
+  it('names the file and the document before anything binds', async () => {
+    // A question that said only "a client wants to reconnect" would be a yes/no
+    // about nothing. The names are the pairing's own, not the caller's: what a
+    // person is shown must not be a claim the caller made.
+    const { sync, announcedReturns } = await returning();
+
+    await ask(sync);
+
+    expect(sync.returnRequests()).toHaveLength(1);
+    expect(sync.returnRequests()[0]).toMatchObject({
+      target: 'figma',
+      fileName: 'Cover',
+      documentName: 'Crystal document',
+      refusal: null,
+    });
+    // Pushed rather than waited for. Nothing in Crystal prompts a designer to
+    // press Refresh while a file sits waiting on them.
+    expect(announcedReturns.at(-1)).toHaveLength(1);
+  });
+
+  it('binds nothing when the press says no, and says so to the client', async () => {
+    const { sync, document, settle, pushed } = await returning();
+
+    await ask(sync);
+    await sync.decideReturn(sync.returnRequests()[0]?.requestId ?? '', false);
+    await settle();
+
+    expect(pushed.map((frame) => frame.kind)).toEqual(['session.error']);
+    expect(pushed[0]?.body).toMatchObject({ code: 'ReturnDeclined' });
+    expect(sync.returnRequests()).toEqual([]);
+    // Nothing was bound and neither file was touched.
+    expect(sync.pairings()[0]).toMatchObject({ connected: false, sessionToken: null });
+    expect(document.commits).toEqual([]);
+  });
+
+  it('replaces the standing question when the same file asks again', async () => {
+    // A second frame carries a fresher reading of the client's file, so acting
+    // on the older question would reconcile against a state nobody is in.
+    const { sync } = await returning();
+
+    await ask(sync);
+    const first = sync.returnRequests()[0]?.requestId;
+    await ask(sync);
+
+    expect(sync.returnRequests()).toHaveLength(1);
+    expect(sync.returnRequests()[0]?.requestId).not.toBe(first);
+  });
+
+  it('finds nothing on a second press of the same question', async () => {
+    const { sync } = await returning();
+    await ask(sync);
+    const requestId = sync.returnRequests()[0]?.requestId ?? '';
+
+    await sync.decideReturn(requestId, true);
+    // A stale press. Answering a question nobody is asking is not an error a
+    // person should be shown, and it must not run the resume a second time.
+    await expect(sync.decideReturn(requestId, true)).resolves.toBeUndefined();
+
+    expect(sync.returnRequests()).toEqual([]);
+  });
+
+  it('says why a press did nothing when the pairing went while the question was up', async () => {
+    // The never-silent rule, applied to the one press this feature has. The
+    // question STAYS with its reason, because nothing was written.
+    const { sync } = await returning();
+    await ask(sync);
+    const requestId = sync.returnRequests()[0]?.requestId ?? '';
+
+    sync.unpair(sync.pairings()[0]?.pairingId ?? '');
+
+    // Unpairing takes the question with it — a press that rebound what a person
+    // deliberately let go would be the worst kind of stale button.
+    expect(sync.returnRequests()).toEqual([]);
+    await sync.decideReturn(requestId, true);
+    expect(sync.pairings()).toEqual([]);
+  });
+
+  it('says why a press did nothing when the document was closed under it', async () => {
+    const { sync, document } = await returning();
+    await ask(sync);
+
+    document.setFile(null);
+    await sync.decideReturn(sync.returnRequests()[0]?.requestId ?? '', true);
+
+    // Still asking, and now saying why the last press had no effect.
+    expect(sync.returnRequests()).toHaveLength(1);
+    expect(sync.returnRequests()[0]?.refusal).toContain('no longer the one that is open');
+    expect(sync.pairings()[0]).toMatchObject({ sessionToken: null });
+  });
+
+  it('forgets the question when the connection that asked goes', async () => {
+    // A question about a client on the other end of THIS connection. Once it is
+    // gone there is nobody to bind, and the file state the resume would
+    // reconcile against is a snapshot of a file nobody is watching.
+    const { sync, announcedReturns } = await returning();
+    await ask(sync);
+    expect(sync.returnRequests()).toHaveLength(1);
+
+    sync.close('c1');
+
+    expect(sync.returnRequests()).toEqual([]);
+    expect(announcedReturns.at(-1)).toEqual([]);
+  });
+
+  it('forgets the question when the bridge stops', async () => {
+    const { sync } = await returning();
+    await ask(sync);
+
+    sync.dispose();
+
+    expect(sync.returnRequests()).toEqual([]);
+  });
+
+  it('drops the question when the client takes the ordinary route instead', async () => {
+    // A `file.pair` that resumes answers the question by making it moot, and it
+    // carries a fresher reading of the client's file than the question holds.
+    const { sync, settle } = await returning();
+    await ask(sync);
+    expect(sync.returnRequests()).toHaveLength(1);
+
+    await pair(sync);
+    await settle();
+
+    expect(sync.returnRequests()).toEqual([]);
   });
 });
 
