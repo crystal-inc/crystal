@@ -217,7 +217,7 @@ describe('Fill row layout', () => {
   it('does not add an extra right gap for the collapsed color action', async () => {
     await setupPlainFill();
 
-    const action = screen.getByRole('button', { name: 'Bind color token' });
+    const action = screen.getByRole('button', { name: 'Token binding: Fill 1 color' });
     expect(action.classList.contains('-ml-1.5')).toBe(true);
     expect(action.classList.contains('group-hover:ml-0')).toBe(true);
   });

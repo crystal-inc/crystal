@@ -46,7 +46,7 @@ describe('PrimaryToolbar', () => {
     render(<PrimaryToolbar />);
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    const logoButton = screen.getByRole('button', { name: 'Glaze' });
+    const logoButton = screen.getByRole('button', { name: 'Crystal' });
 
     // Membership is the claim: a keyboard user scoping "Editor tools" reaches
     // the logo action too, and the mark itself is never announced beside the
@@ -61,7 +61,7 @@ describe('PrimaryToolbar', () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);
 
-    const logoButton = screen.getByRole('button', { name: 'Glaze' });
+    const logoButton = screen.getByRole('button', { name: 'Crystal' });
     const logo = logoButton.querySelector('svg');
 
     expect(logoButton.getAttribute('aria-pressed')).toBe('false');
@@ -86,7 +86,7 @@ describe('PrimaryToolbar', () => {
   it('keeps the AI prompt forced open for the empty-page intro, then leaves it normally open', async () => {
     const user = userEvent.setup();
     const view = render(<PrimaryToolbar forceAiOpen />);
-    const logoButton = screen.getByRole('button', { name: 'Glaze' });
+    const logoButton = screen.getByRole('button', { name: 'Crystal' });
 
     expect(logoButton.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
@@ -106,7 +106,7 @@ describe('PrimaryToolbar', () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);
 
-    const logoButton = screen.getByRole('button', { name: 'Glaze' });
+    const logoButton = screen.getByRole('button', { name: 'Crystal' });
     await user.click(logoButton);
 
     const prompt = screen.getByRole<HTMLTextAreaElement>('textbox', {
@@ -130,7 +130,7 @@ describe('PrimaryToolbar', () => {
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
 
-    await user.click(screen.getByRole('button', { name: 'Glaze' }));
+    await user.click(screen.getByRole('button', { name: 'Crystal' }));
 
     const prompt = screen.getByRole<HTMLTextAreaElement>('textbox', {
       name: 'Ask AI',

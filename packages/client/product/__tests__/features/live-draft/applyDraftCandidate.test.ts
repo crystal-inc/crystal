@@ -113,7 +113,7 @@ function candidate(
     candidateId: 'draft-1',
     rootIds: ['draft:root'],
     operations: [insertRoot('draft:root'), insertChild('draft:child', 'draft:root')],
-    snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+    snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
     resources: EMPTY_BUNDLE,
     ...overrides,
   };
@@ -807,12 +807,12 @@ describe('applyDraftCandidate', () => {
           operations: [
             insertRoot('draft:root'),
             {
-              kind: 'createVariableSet' as const,
+              kind: 'createTokenSet' as const,
               set: { id: 'draft-generated', name: 'generated' },
             },
             {
-              kind: 'setVariable' as const,
-              variable: {
+              kind: 'setToken' as const,
+              token: {
                 setId: 'draft-generated',
                 path: 'brand',
                 definition: {

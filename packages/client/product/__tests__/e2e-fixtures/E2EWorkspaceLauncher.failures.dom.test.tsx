@@ -112,13 +112,21 @@ function makeDoc(options?: { atomicError?: Error }) {
     getAllNodes: vi.fn(() => new Map()),
   };
   const page = { id: 'page-1', name: 'Page 1', sceneGraph };
+  // The reset clears the WHOLE Token domain, not just the Sets: a Theme
+  // outliving its scenario keeps answering lookups the next one never asked.
   const tokens = {
     getSets: vi.fn(() => new Map()),
     removeSet: vi.fn(),
+    getTokenThemes: vi.fn(() => new Map()),
+    removeTokenTheme: vi.fn(),
+    getTokenThemeGroups: vi.fn(() => new Map()),
+    removeTokenThemeGroup: vi.fn(),
+    getActiveTokenThemes: vi.fn(() => new Map()),
   };
   return {
     sceneGraph,
     tokens,
+    tokenStore: tokens,
     getPages: vi.fn(() => [page]),
     getPage: vi.fn((id: string) => (id === page.id ? page : undefined)),
     addPage: vi.fn(),
