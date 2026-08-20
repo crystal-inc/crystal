@@ -155,6 +155,42 @@ should have to confirm. And every new Crystal document holds one empty `Page 1`,
 which a rebuild always replaces; gating on pages would put a prompt on the most
 ordinary pairing there is, and a prompt that always appears is one nobody reads.
 
+### And the mirror of it, because the panel offers every mode
+
+Crystal's panel offers all three modes rather than only the one that was asked
+for — a person told "this removes 214 elements" needs somewhere to go that is not
+"cancel". But one of those three rebuilds the CLIENT's file, and a person here
+pressing it would destroy a file they cannot see, belonging to somebody who asked
+for the opposite direction and was never asked about this one. **Confirmed only
+by the side NOT being rebuilt is not confirmed**, which is the same sentence the
+gate above exists for, read the other way round.
+
+So `needsClientConsent` is the mirror of `removesFromDocument`, with one
+exemption: **the client asking for the mode itself.** A person choosing a rebuild
+of their own file is in that tool, looking at it, and their own panel says what it
+removes — so the rule is not "a mode that removes from the client is never
+applied", it is "a mode that removes from the client is applied only when the
+client is the one who asked for it".
+
+Pressing it here therefore ASKS. Crystal refuses, the question stays standing with
+the refusal named beside it, and the client is sent
+`AdoptionNeedsClientConsent` — which its panel answers by putting its own adoption
+question back. If that person agrees, they connect again choosing that mode, and
+the ordinary `file.pair` route pairs. **The consent is that frame**, which already
+exists and already means "this is how I want the two files to meet", so nothing
+was added to the surface a hostile local page can reach. The button's label says
+`Ask — …` for exactly the modes this applies to, decided by the same predicate the
+session refuses on, because the one press whose effect is nothing must not look
+like the one press that destroys a file.
+
+**A refused answer is named, never silent.** A proposal outlives an answer that
+could not be acted on and carries the reason on `refusal`: a mode only the other
+side can agree to, a client no longer connected, a document closed since the
+question was asked, a mode this session never planned. Two of those used to return
+in silence, so a person's press had no effect and no message. The question is
+still standing while a refusal is showing, because nothing was written — so every
+other answer on that panel still means what it did.
+
 ## A page that cannot be made is cut, and named
 
 The page count is not symmetric. Figma's Starter plan caps a file in a team
