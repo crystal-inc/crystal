@@ -21,6 +21,7 @@ import {
 } from '@repo/canvas-sync/protocol';
 import type { CanvasSyncPairingStatus } from '@repo/canvas-sync/session';
 import { Button } from '@repo/ui-kit/buttons/Button';
+import { openPairedFile } from './openPairedFile';
 import { useCanvasSync } from './useCanvasSync';
 
 /** What is happening to this pairing right now, in the order it matters. */
@@ -80,6 +81,10 @@ export function CanvasSyncPanel() {
                   // mode is not an exception — a frame's default is one — and a
                   // line per element would bury the pairing's own status.
                   const unreadable = groupUnreadableValues(pairing.unreadableValues);
+                  // Named here so the button below is guarded by the same value
+                  // it uses. `pairing.fileLink` narrowed in the JSX would need an
+                  // assertion to be read again inside the handler.
+                  const link = pairing.fileLink;
                   return (
                     <li key={pairing.pairingId}>
                       <div>
@@ -88,6 +93,23 @@ export function CanvasSyncPanel() {
                         {pairing.mappedPages === 1 ? '' : 's'} in sync, {pairingStatus(pairing)}
                       </div>
                       <div className='flex gap-2'>
+                        {/*
+                          Getting back to the other side is one press. It is
+                          offered only when the pairing actually knows where that
+                          file is — a client only says so when its host will tell
+                          it — because a button that opens nothing is worse than
+                          no button, and worse than a slower one.
+
+                          The desktop application is tried first and the browser
+                          is the fallback rather than the consolation; the order
+                          and both URLs come from `@repo/canvas-sync`, which is
+                          also the only thing that ever decided what they are.
+                        */}
+                        {link !== null && (
+                          <Button onClick={() => void openPairedFile(link)}>
+                            Open {pairing.fileName} in {pairing.target}
+                          </Button>
+                        )}
                         {/*
                           Pausing is how a designer experiments in one tool without
                           polluting the other; unpairing is how they let the two
