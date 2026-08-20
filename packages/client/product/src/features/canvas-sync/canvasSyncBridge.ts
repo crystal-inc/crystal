@@ -17,6 +17,7 @@ import {
   type CanvasSyncHostIdentity,
   type CanvasSyncPairingStatus,
   type CanvasSyncProposal,
+  type CanvasSyncReturnRequest,
   type SyncDocumentPort,
 } from '@repo/canvas-sync/session';
 import type { PageAdoption } from '@repo/canvas-sync/protocol';
@@ -62,6 +63,15 @@ export interface CanvasSyncBridgeOptions {
    * same silence with a different shape.
    */
   readonly onAdoptionProposed?: (proposals: readonly CanvasSyncProposal[]) => void;
+  /**
+   * A file that has been paired before wants back in, and nothing binds until
+   * somebody here presses.
+   *
+   * A push for the same reason the two above are: the person who has to answer
+   * is looking at a canvas in Crystal, and the client that asked is in another
+   * application. Nothing here would prompt them to press Refresh.
+   */
+  readonly onReturnRequested?: (requests: readonly CanvasSyncReturnRequest[]) => void;
 }
 
 export interface CanvasSyncBridge {
@@ -74,6 +84,10 @@ export interface CanvasSyncBridge {
   proposals(): readonly CanvasSyncProposal[];
   /** Answer one: pair in this mode, or `null` to refuse and pair at all. */
   decideAdoption(proposalId: string, mode: PageAdoption | null): Promise<void>;
+  /** Files waiting to come back to a pairing. Empty is the resting state. */
+  returnRequests(): readonly CanvasSyncReturnRequest[];
+  /** Answer one: let this file back onto its pairing, or turn it away. */
+  decideReturn(requestId: string, allow: boolean): Promise<void>;
   /** Stop carrying anything in either direction, without unpairing. */
   pause(pairingId: string): void;
   /** Carry again, reconciling the two pages as they are now. */
@@ -103,6 +117,7 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
     ...(options.liveTickMs === undefined ? {} : { liveTickMs: options.liveTickMs }),
     ...(options.onPairingsChanged === undefined ? {} : { onPairingsChanged: options.onPairingsChanged }),
     ...(options.onAdoptionProposed === undefined ? {} : { onAdoptionProposed: options.onAdoptionProposed }),
+    ...(options.onReturnRequested === undefined ? {} : { onReturnRequested: options.onReturnRequested }),
     // The reverse direction: a change a person makes in Crystal has no inbound
     // frame to answer, so the session pushes. Fire and forget, like the relay
     // below — whether a pairing has anyone to send TO is the session's own
@@ -168,6 +183,10 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
     proposals: () => session.proposals(),
 
     decideAdoption: (proposalId, mode) => session.decideAdoption(proposalId, mode),
+
+    returnRequests: () => session.returnRequests(),
+
+    decideReturn: (requestId, allow) => session.decideReturn(requestId, allow),
 
     pause: (pairingId) => session.pause(pairingId),
 

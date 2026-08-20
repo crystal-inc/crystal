@@ -19,7 +19,11 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { CanvasSyncPairingStatus, CanvasSyncProposal } from '@repo/canvas-sync/session';
+import type {
+  CanvasSyncPairingStatus,
+  CanvasSyncProposal,
+  CanvasSyncReturnRequest,
+} from '@repo/canvas-sync/session';
 import type { PageAdoption } from '@repo/canvas-sync/protocol';
 import { getClientHost } from '@/platform';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -74,6 +78,17 @@ export interface CanvasSyncState {
    * said nothing and asked nothing. Empty is the resting state.
    */
   readonly proposals: readonly CanvasSyncProposal[];
+  /**
+   * Files that have been paired with this document before and are asking to
+   * come back, which nothing has acted on.
+   *
+   * The second question this feature can put to a person here, and the one that
+   * replaced a rule nobody could satisfy: returning without a code used to turn
+   * on the client proving WHICH file it was, which needs a Figma capability the
+   * public Community build cannot have. A press works on every build. Empty is
+   * the resting state.
+   */
+  readonly returnRequests: readonly CanvasSyncReturnRequest[];
   readonly error: string | null;
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -88,6 +103,13 @@ export interface CanvasSyncState {
    * edit — so refusing is not an undo. Both files are exactly as they were.
    */
   decideAdoption(proposalId: string, mode: PageAdoption | null): Promise<void>;
+  /**
+   * Answer one return: let this file back onto its pairing, or turn it away.
+   *
+   * Nothing was bound when it asked, so `false` is not an undo — the pairing is
+   * exactly as it was and neither file has been touched.
+   */
+  decideReturn(requestId: string, allow: boolean): Promise<void>;
   refresh(): void;
 }
 
@@ -106,6 +128,7 @@ export function useCanvasSync(): CanvasSyncState {
   const [pairingCode, setPairingCode] = useState<CanvasSyncPairingCode | null>(null);
   const [pairings, setPairings] = useState<readonly CanvasSyncPairingStatus[]>([]);
   const [proposals, setProposals] = useState<readonly CanvasSyncProposal[]>([]);
+  const [returnRequests, setReturnRequests] = useState<readonly CanvasSyncReturnRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
   const localBridge = getClientHost().localBridge;
 
@@ -135,6 +158,7 @@ export function useCanvasSync(): CanvasSyncState {
   const refresh = useCallback(() => {
     setPairings(bridgeRef.current?.pairings() ?? []);
     setProposals(bridgeRef.current?.proposals() ?? []);
+    setReturnRequests(bridgeRef.current?.returnRequests() ?? []);
   }, []);
 
   const start = useCallback(async () => {
@@ -172,6 +196,12 @@ export function useCanvasSync(): CanvasSyncState {
       onAdoptionProposed: (next) => {
         if (mine !== null && bridgeRef.current === mine) setProposals(next);
       },
+      // The other question, pushed for the same reason: a file asking to come
+      // back arrives while somebody here is drawing, and nothing prompts them to
+      // press Refresh.
+      onReturnRequested: (next) => {
+        if (mine !== null && bridgeRef.current === mine) setReturnRequests(next);
+      },
     });
     mine = bridge;
     bridgeRef.current = bridge;
@@ -184,6 +214,7 @@ export function useCanvasSync(): CanvasSyncState {
       // other tool closed.
       setPairings(bridge.pairings());
       setProposals(bridge.proposals());
+      setReturnRequests(bridge.returnRequests());
     } catch (cause) {
       bridgeRef.current = null;
       // The session is ALIVE by now even though `start` failed: building the
@@ -204,6 +235,7 @@ export function useCanvasSync(): CanvasSyncState {
     setPairingCode(null);
     setPairings([]);
     setProposals([]);
+    setReturnRequests([]);
     await bridge?.stop();
   }, []);
 
@@ -250,12 +282,21 @@ export function useCanvasSync(): CanvasSyncState {
     [refresh],
   );
 
+  const decideReturn = useCallback(
+    async (requestId: string, allow: boolean) => {
+      await bridgeRef.current?.decideReturn(requestId, allow);
+      refresh();
+    },
+    [refresh],
+  );
+
   return {
     unavailable: localBridge === undefined ? SHELL_CANNOT_LISTEN : null,
     port,
     pairingCode,
     pairings,
     proposals,
+    returnRequests,
     error,
     start,
     stop,
@@ -264,6 +305,7 @@ export function useCanvasSync(): CanvasSyncState {
     resume,
     unpair,
     decideAdoption,
+    decideReturn,
     refresh,
   };
 }
