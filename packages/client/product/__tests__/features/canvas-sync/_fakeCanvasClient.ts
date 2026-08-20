@@ -67,11 +67,15 @@ export interface FakeCanvasClient {
    */
   askIfReconnectable(): Promise<boolean>;
   /**
-   * Come back to a pairing this file already has, without a code and without
-   * choosing which side wins.
+   * ASK to come back to a pairing this file already has, without a code and
+   * without choosing which side wins.
    *
    * No adoption argument, because the frame has no field for one. That is the
    * property, not an omission in the fake.
+   *
+   * It binds nothing on its own: Crystal names the pairing to somebody there and
+   * waits for a press. A caller wanting the whole return drives `decideReturn`
+   * afterwards, which is what the panel does.
    */
   reconnect(): Promise<void>;
   /** The code of the last `session.error` Crystal sent this client, if any. */
@@ -656,8 +660,10 @@ export function fakeCanvasClient(options: {
       await send(
         encodeFrame(clientMessage('session.reconnect', `client-${++frameCounter}`, {
           fileKey: options.fileKey,
-          // The identity the gate turns on. A client that cannot name its file
-          // is refused, which is the case the ordinary Figma build is in.
+          // Corroboration rather than the identity the gate turns on: a link
+          // that CONTRADICTS the pairing's refuses the return, and an absent one
+          // refuses nothing — which is the case the ordinary Figma build is in,
+          // and the reason a press decides instead.
           ...(options.fileUrl === undefined ? {} : { fileUrl: options.fileUrl }),
           pages: mirror.pages,
           nodes: mirror.nodes,

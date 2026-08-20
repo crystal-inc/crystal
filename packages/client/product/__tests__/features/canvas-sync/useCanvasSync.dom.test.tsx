@@ -229,11 +229,16 @@ describe('canvas sync on a shell that can listen', () => {
     expect(screen.getByText(/Nothing arriving in this document lands on top of what is already there/)).toBeTruthy();
   });
 
-  it('offers a way back to the paired file, and only when it knows one', async () => {
-    // Coming back to a pairing should be a press. The button is offered only
-    // when the pairing actually knows where that file is — a client says so only
-    // when its host will tell it — because a button that opens nothing is worse
-    // than none.
+  it('offers a way back to the paired file, and SAYS WHY when it knows none', async () => {
+    // Opening the paired file is a press. The button is offered only when the
+    // pairing actually knows where that file is — a client says so only when its
+    // host will tell it — because a button that opens nothing is worse than
+    // none.
+    //
+    // But the absence has to be spoken. On the build this plugin will actually
+    // ship as, Figma will not tell it which file it is in, so the control was
+    // simply not there and a designer had no way to tell that from Crystal
+    // having lost the address.
     shell.localBridge = bridge.host;
     const { user } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePage });
     await user.click(screen.getByRole('button', { name: 'Start canvas sync' }));
@@ -243,6 +248,8 @@ describe('canvas sync on a shell that can listen', () => {
     await bridge.settle();
     await screen.findByRole('button', { name: 'Unpair' });
     expect(screen.queryByRole('button', { name: /^Open/ })).toBeNull();
+    expect(screen.getByText(/the plugin never told Crystal where it lives/)).toBeTruthy();
+    expect(screen.getByText(/published to the Figma Community cannot say/)).toBeTruthy();
 
     // The same client, now able to say where its file lives.
     const located = client(
@@ -253,6 +260,64 @@ describe('canvas sync on a shell that can listen', () => {
     await bridge.settle();
 
     expect(await screen.findByRole('button', { name: 'Open Cover in Figma' })).toBeTruthy();
+  });
+
+  it('lets a file that has been paired before back in, on one press and no code', async () => {
+    // THE ticket, through the shipped panel. The client carries no file address
+    // — which is the public Figma Community build, the only one this will ship
+    // as — so nothing it says could ever prove which file it is. What decides is
+    // a person here pressing a button, and the question names the file first.
+    shell.localBridge = bridge.host;
+    const { user } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePage });
+    await user.click(screen.getByRole('button', { name: 'Start canvas sync' }));
+
+    const other = client({ 'fig-1': { kind: 'rect', index: 0, properties: { name: 'Hero' } } });
+    await other.pair();
+    await bridge.settle();
+    await screen.findByRole('button', { name: 'Unpair' });
+
+    // The plugin is closed and reopened: it still holds its token, so it asks
+    // rather than pairing again.
+    bridge.disconnect('c1');
+    expect(await other.askIfReconnectable()).toBe(true);
+    await other.reconnect();
+    await bridge.settle();
+
+    // Crystal names what it would bind, and has bound nothing.
+    expect(await screen.findByText(/has been paired with .* before and wants to reconnect/)).toBeTruthy();
+    expect(screen.getByText(/disconnected — waiting for the other tool/)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Let Cover back in' }));
+    await bridge.settle();
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Let Cover back in' })).toBeNull());
+    expect(screen.getByText(/Cover — 1 element across 1 page in sync, (connected|in sync as of)/)).toBeTruthy();
+    // It RETURNED rather than pairing again, so nothing could have been rebuilt.
+    expect(other.sentKinds.filter((kind) => kind === 'file.pair')).toHaveLength(1);
+  });
+
+  it('turns a returning file away when somebody here says not now', async () => {
+    shell.localBridge = bridge.host;
+    const { user } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePage });
+    await user.click(screen.getByRole('button', { name: 'Start canvas sync' }));
+
+    const other = client({ 'fig-1': { kind: 'rect', index: 0, properties: { name: 'Hero' } } });
+    await other.pair();
+    await bridge.settle();
+    await screen.findByRole('button', { name: 'Unpair' });
+
+    bridge.disconnect('c1');
+    await other.reconnect();
+    await bridge.settle();
+    await screen.findByRole('button', { name: 'Not now' });
+
+    await user.click(screen.getByRole('button', { name: 'Not now' }));
+    await bridge.settle();
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Not now' })).toBeNull());
+    // Nothing was bound, and the client was told why rather than left waiting.
+    expect(other.lastRefusal()).toBe('ReturnDeclined');
+    expect(screen.getByText(/disconnected — waiting for the other tool/)).toBeTruthy();
   });
 
   it('lets a designer pair, see status, pause, resume and unpair', async () => {

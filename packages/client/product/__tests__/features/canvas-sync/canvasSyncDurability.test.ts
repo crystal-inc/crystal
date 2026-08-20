@@ -241,7 +241,15 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
       expect(built('Badge').components.transform).toMatchObject({ x: 700, y: 700 });
     });
 
-    describe('coming back without retyping the code', () => {
+    describe('coming back is one press in Crystal', () => {
+      /** The press a person here gives, through the same call the panel makes. */
+      const press = async (allow = true): Promise<void> => {
+        const [request] = harness.sync.returnRequests();
+        if (request === undefined) throw new Error('Crystal put no return question to anybody');
+        await harness.sync.decideReturn(request.requestId, allow);
+        await harness.bridge.settle();
+      };
+
       it('returns to the pairing the document remembers, and rebuilds nothing', async () => {
         const namesBefore = [...graph().getAllNodes().values()].map((node) => node.name).sort();
         const before = harness.sync.pairings()[0]!;
@@ -253,6 +261,17 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
         expect(await next.client.askIfReconnectable()).toBe(true);
         await next.client.reconnect();
         await next.bridge.settle();
+
+        // Nothing is bound yet. This is the criterion, against a real document:
+        // a client with a stored token, everything else in its favour, and
+        // nobody having pressed anything.
+        expect(next.sync.pairings()[0]).toMatchObject({ connected: false, sessionToken: null });
+        expect(next.sync.returnRequests()).toHaveLength(1);
+        // And Crystal names what it would bind, before the press rather than
+        // after it.
+        expect(next.sync.returnRequests()[0]).toMatchObject({ fileName: 'Cover', target: 'figma' });
+
+        await press();
 
         expect(next.client.sentKinds).not.toContain('file.pair');
         expect(next.sync.pairings()[0]).toMatchObject({
@@ -266,14 +285,14 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
         expect([...graph().getAllNodes().values()].map((node) => node.name).sort()).toEqual(namesBefore);
       });
 
-      it('refuses a client that cannot say which file it is', async () => {
-        // The ordinary Figma build. `figma.root.id` is `0:0` in every file and
-        // the plugin's stored token travels with the plugin, so without an
-        // ADDRESS the next file the user opens the plugin in would present the
-        // same key, the same token and the same destination — and be merged into
-        // a document nobody paired it with.
+      it('gets a client home that cannot say which file it is', async () => {
+        // THE ticket, against a real document. Figma tells a plugin which file
+        // it is in only under `enablePrivatePluginApi`, which the public
+        // Community artifact cannot ask for — so a gate requiring that address
+        // was off on the only distribution this will ship to. A press needs no
+        // address.
         const next = await reopen();
-        const anonymous = fakeCanvasClient({
+        const community = fakeCanvasClient({
           bridge: next.bridge,
           connectionId: 'c3',
           fileKey: 'client-file-1',
@@ -283,12 +302,32 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
           nodes: PAGE,
         });
 
-        expect(await anonymous.askIfReconnectable()).toBe(false);
-        await anonymous.reconnect();
+        expect(await community.askIfReconnectable()).toBe(true);
+        await community.reconnect();
         await next.bridge.settle();
 
-        expect(anonymous.lastRefusal()).toBe('NotReconnectable');
+        expect(community.lastRefusal()).toBeNull();
         expect(next.sync.pairings()[0]?.connected).toBe(false);
+
+        await press();
+
+        expect(next.sync.pairings()[0]?.connected).toBe(true);
+        // It returned rather than pairing, so nothing could have been rebuilt.
+        expect(community.sentKinds).not.toContain('file.pair');
+        // And no address was invented on the way in.
+        expect(next.sync.pairings()[0]?.fileLink?.webUrl).toBe(FIGMA_URL);
+      });
+
+      it('turns a client away when the press says no, and binds nothing', async () => {
+        const next = await reopen();
+        await next.client.reconnect();
+        await next.bridge.settle();
+
+        await press(false);
+
+        expect(next.client.lastRefusal()).toBe('ReturnDeclined');
+        expect(next.sync.returnRequests()).toEqual([]);
+        expect(next.sync.pairings()[0]).toMatchObject({ connected: false, sessionToken: null });
       });
 
       it('refuses a DIFFERENT file the same plugin reports, with the same internal key', async () => {
