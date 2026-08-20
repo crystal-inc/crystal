@@ -25,6 +25,12 @@ interface PanelResizeDragBindings {
  * The handlers are rebound on every render, so they always close over the
  * latest `state` — no refs needed. The in-flight drag origin (start position +
  * size) is the one piece of mutable, non-render state, held in `dragRef`.
+ *
+ * The gesture is BRACKETED: `actions.beginResize` fires once at pointerdown and
+ * `actions.endResize` once when the pointer is released or the gesture is
+ * cancelled, so a provider whose range depends on the layout can freeze that
+ * range for the drag instead of re-deriving it from a layout the drag is
+ * changing. Everything between the two is arithmetic on the frozen origin.
  */
 export function usePanelResizeDrag(): PanelResizeDragBindings {
   const { state, actions } = usePanelContext();
@@ -35,6 +41,9 @@ export function usePanelResizeDrag(): PanelResizeDragBindings {
   const onPointerDown = useCallback(
     (e: PointerEvent<HTMLElement>) => {
       e.preventDefault();
+      // Before the origin is recorded, so a provider that measures on
+      // `beginResize` measures the layout the gesture STARTS from.
+      actions.beginResize?.();
       dragRef.current = {
         startPosition: axis === 'x' ? e.clientX : e.clientY,
         startSize: state.size,
@@ -47,7 +56,7 @@ export function usePanelResizeDrag(): PanelResizeDragBindings {
       document.body.style.userSelect = 'none';
       document.body.style.cursor = axis === 'x' ? 'col-resize' : 'row-resize';
     },
-    [axis, state.size],
+    [actions, axis, state.size],
   );
 
   const onPointerMove = useCallback(
@@ -61,19 +70,23 @@ export function usePanelResizeDrag(): PanelResizeDragBindings {
     [axis, state.side, actions],
   );
 
-  const endDrag = useCallback((e: PointerEvent<HTMLElement>) => {
-    if (!dragRef.current) return;
-    dragRef.current = null;
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
+  const endDrag = useCallback(
+    (e: PointerEvent<HTMLElement>) => {
+      if (!dragRef.current) return;
+      dragRef.current = null;
+      actions.endResize?.();
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore — capture was never established.
       }
-    } catch {
-      // Ignore — capture was never established.
-    }
-    document.body.style.userSelect = '';
-    document.body.style.cursor = '';
-  }, []);
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+    },
+    [actions],
+  );
 
   return {
     onPointerDown,

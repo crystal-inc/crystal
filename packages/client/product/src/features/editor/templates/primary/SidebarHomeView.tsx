@@ -16,9 +16,13 @@ import {
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
+import { useActiveSetApplicableTokens } from '@/features/tokens/shared/hooks';
 import { useWorkSpace } from './WorkSpaceContext';
 import { SidebarModuleRegion } from './sidebar-modules/SidebarModuleRegion';
-import { useSidebarModuleHeight } from './sidebar-modules/useSidebarModuleHeight';
+import {
+  useSidebarModuleHeight,
+  type SidebarModule,
+} from './sidebar-modules/useSidebarModuleHeight';
 
 /**
  * How the canvas column divides itself.
@@ -27,11 +31,11 @@ import { useSidebarModuleHeight } from './sidebar-modules/useSidebarModuleHeight
  * anything else is considered. Tasks and Tokens sit beneath it in that order of
  * claim: each grows to its content, stops at a ceiling, and scrolls past it.
  *
- * Nothing here is calculated against anything else. Every module sizes to what
- * it holds. When the column runs out, the ceilinged modules give way FIRST —
- * down to a floor that keeps them usable — and only then does Layers shrink and
- * scroll. So a document with two layers shows a card two layers tall, and one
- * with two hundred shows everything the column can spare.
+ * Automatically, no module is calculated against another: every one sizes to
+ * what it holds. When the column runs out, the ceilinged modules give way FIRST
+ * — down to a floor that keeps them usable — and only then does Layers shrink
+ * and scroll. So a document with two layers shows a card two layers tall, and
+ * one with two hundred shows everything the column can spare.
  *
  * ## And how the reader divides it instead
  *
@@ -59,6 +63,36 @@ import { useSidebarModuleHeight } from './sidebar-modules/useSidebarModuleHeight
  * That is what `pinnedClaim` is for: a pinned module claims from the column
  * exactly what it claimed before it was pinned, and PAINTS the rest past the
  * column's own bottom, over the canvas the column already floats on.
+ *
+ * ## What a DRAG is calculated against
+ *
+ * Painting past the region is exactly why a drag needs a bound, and the bound
+ * is the one place in this column where a module is stated in terms of the
+ * others. That is not a retreat from the rule above — it is the other regime.
+ * The modules still never MEASURE each other; a drag is held to the DECLARED
+ * floor of everything under it:
+ *
+ *     max = the column's own bottom          (`COLUMN_BOTTOM_INSET`, not the
+ *                                             window's — the column stops short
+ *                                             to clear the toolbar)
+ *         − the dragged module's top edge     the one measurement
+ *         − Σ (floor + gap) below it          declared constants, `reservedBelow`
+ *         − the rule's own thickness          so all of it stays grabbable
+ *
+ * Bounding a drag by what the panes below DECLARE they need is the settled
+ * answer to this problem — VS Code's split view, Swing's `JSplitPane`, Qt's
+ * `QSplitter` and GTK's `GtkPaned` all state it that way, and all of them run
+ * an automatic regime alongside it exactly as this column does.
+ *
+ * The bound is computed ONCE, at pointerdown, and frozen for the gesture — see
+ * `useSidebarModuleHeight`. A bound re-derived per pointer move is measured
+ * against the layout the same gesture is producing, and one that chases its own
+ * drag walks the card down to its floor with the reader still holding it.
+ *
+ * A module with nothing to scale offers no rule at all, and is not the one at
+ * the bottom for the purpose of drawing one. An empty Tokens card is a single
+ * sentence; there is nothing in it to be taller or shorter, so there is nothing
+ * for a rule to say. `ruleFor` is where both halves of that are decided.
  */
 
 /**
@@ -140,6 +174,20 @@ const TOKENS_PINNED_MAX_HEIGHT = TOKENS_MAX_HEIGHT * 2;
 const LAYERS_PINNED_MAX_HEIGHT = 2400;
 
 /**
+ * Where the column itself stops, measured up from the bottom of the window.
+ *
+ * It is not decoration and it is not a margin: the toolbar floats over the
+ * canvas along the bottom edge, and this is the room the column leaves it. The
+ * number is therefore the column's OWN bottom, and every bound measured "to the
+ * bottom" means to here — a drag taken to the window's bottom instead runs the
+ * card the last 80px over the toolbar, which is what it used to do.
+ *
+ * Stated once and used twice, as the column's `bottom` and as the origin of
+ * that bound, so the two cannot be edited apart.
+ */
+const COLUMN_BOTTOM_INSET = 80;
+
+/**
  * What each drag starts from before its region has reported its own height —
  * the first frame only, and every frame under jsdom, which has no layout to
  * report. The two ceilinged modules seed with their ceiling; Layers has none,
@@ -175,35 +223,99 @@ export function SidebarHomeView() {
   const canvasTokensShown =
     canvasTokensRequested &&
     !(workSpace.open && workSpace.view.kind === 'tokens');
+  const hasTasks = workSpace.tasks.length > 0;
+
+  // What the Tokens module has to show, asked here as well as inside the module
+  // because it is the COLUMN that has to know: a module with nothing in it
+  // offers no rule, and what a rule above it must leave for it depends on
+  // whether it is a palette or a sentence. One hook, one answer, read twice.
+  const canvasTokens = useActiveSetApplicableTokens();
+  const canvasTokensHaveContent = canvasTokens.tokens.length > 0;
 
   /**
-   * Which module the column ENDS on.
+   * The column as it actually stands, top to bottom.
    *
-   * The bottom rule belongs to whichever module is last, not to Tokens — Tokens
-   * is just usually the one. With Tokens dismissed the column ends on Layers,
-   * and a reader who could drag the bottom edge a moment ago finds nothing to
-   * grab; with no layers either it ends on Tasks. A rule between two cards
-   * divides them, and the last card's rule rides its own edge because there is
-   * nothing under it to divide from — that is a fact about POSITION, so it is
-   * derived here rather than written into one module.
+   * Two facts per module, and they are independent on purpose:
+   *
+   *   - `floor` is what a rule dragged ABOVE this module has to leave for it.
+   *     Declared, never measured — see the drag bound at the top of this file.
+   *     An empty Tokens card holds only a sentence, so it reserves the same
+   *     floor every module does rather than the palette's; over-reserving stops
+   *     a drag a little early, which is the harmless direction.
+   *   - `resizable` is whether this module has anything to scale, which is what
+   *     decides whether it carries a rule at all.
    */
-  const lastModule: 'tokens' | 'layers' | 'tasks' | null = canvasTokensShown
-    ? 'tokens'
-    : hasLayers
-      ? 'layers'
-      : workSpace.tasks.length > 0
-        ? 'tasks'
-        : null;
+  const column: ReadonlyArray<{
+    readonly module: SidebarModule;
+    readonly floor: number;
+    readonly resizable: boolean;
+  }> = [
+    ...(hasTasks
+      ? [{ module: 'tasks' as const, floor: MODULE_MIN_HEIGHT, resizable: true }]
+      : []),
+    ...(hasLayers
+      ? [
+          {
+            module: 'layers' as const,
+            floor: MODULE_MIN_HEIGHT,
+            resizable: true,
+          },
+        ]
+      : []),
+    ...(canvasTokensShown
+      ? [
+          {
+            module: 'tokens' as const,
+            floor: canvasTokensHaveContent
+              ? TOKENS_MIN_HEIGHT
+              : MODULE_MIN_HEIGHT,
+            resizable: canvasTokensHaveContent,
+          },
+        ]
+      : []),
+  ];
 
-  /** The rule a module carries, given whether it is the one at the bottom. */
+  /**
+   * How much of the window under a module's top edge is already spoken for: the
+   * clearance the column keeps at its own bottom, plus the floor and the gap of
+   * every module below it.
+   *
+   * A module that is not on screen reads as if it sat at the very top, which
+   * over-reserves — nothing is dragging it, so the number is never used, and a
+   * hook is called for it only because a hook cannot be called conditionally.
+   */
+  const reservedBelow = (module: SidebarModule): number => {
+    const index = column.findIndex((entry) => entry.module === module);
+    const below = index < 0 ? column : column.slice(index + 1);
+    return below.reduce(
+      (total, entry) => total + entry.floor + CONTROL_ROW_INSET,
+      COLUMN_BOTTOM_INSET,
+    );
+  };
+
+  /**
+   * The rule a module carries, or `null` for one that carries none.
+   *
+   * WHETHER there is a rule and WHERE it is drawn are two different questions,
+   * and folding them together is what used to leave the column without a bottom
+   * rule. A module with nothing to scale offers none — an empty Tokens card is
+   * one sentence, and a rule on it would be a control over nothing. Where a rule
+   * IS offered, its placement is a fact about POSITION: between two cards it
+   * divides them, and the last card's rule rides its own edge because there is
+   * nothing under it to divide from.
+   *
+   * So dismissing the Tokens content leaves Layers' rule as the column's
+   * bottom-most, drawn in the gap it has always been drawn in, because the
+   * empty card is still there below it.
+   */
   const ruleFor = (
-    module: 'tokens' | 'layers' | 'tasks',
+    module: SidebarModule,
     label: string,
-  ): { placement: 'gap' | 'edge'; label: string } => ({
-    placement: lastModule === module ? 'edge' : 'gap',
-    label,
-  });
-  const hasTasks = workSpace.tasks.length > 0;
+  ): { placement: 'gap' | 'edge'; label: string } | null => {
+    const index = column.findIndex((entry) => entry.module === module);
+    if (index < 0 || !column[index]!.resizable) return null;
+    return { placement: index === column.length - 1 ? 'edge' : 'gap', label };
+  };
 
   // Every module's height, whether or not the module is on screen: a hook
   // cannot be called conditionally, and a height the reader pinned has to
@@ -213,27 +325,34 @@ export function SidebarHomeView() {
     seedHeight: TASKS_MAX_HEIGHT,
     minHeight: MODULE_MIN_HEIGHT,
     maxHeight: TASKS_PINNED_MAX_HEIGHT,
+    reservedBelow: reservedBelow('tasks'),
   });
   const layersHeight = useSidebarModuleHeight({
     module: 'layers',
     seedHeight: LAYERS_SEED_HEIGHT,
     minHeight: MODULE_MIN_HEIGHT,
     maxHeight: LAYERS_PINNED_MAX_HEIGHT,
+    reservedBelow: reservedBelow('layers'),
   });
   const tokensHeight = useSidebarModuleHeight({
     module: 'tokens',
     seedHeight: TOKENS_MAX_HEIGHT,
     minHeight: MODULE_MIN_HEIGHT,
     maxHeight: TOKENS_PINNED_MAX_HEIGHT,
+    reservedBelow: reservedBelow('tokens'),
+    resizable: canvasTokensHaveContent,
   });
 
   return (
     <Layers.Provider scrollContainerRef={layersScrollContainerRef}>
       <div
-        className='pointer-events-none absolute bottom-20 z-40 flex flex-col'
+        className='pointer-events-none absolute z-40 flex flex-col'
         style={{
           left: WORK_SURFACE_GUTTER,
           top: CONTROL_ROW_INSET,
+          // The same number the drag bound starts from, said once — the column
+          // stops here, so that is where "as far down as it goes" is.
+          bottom: COLUMN_BOTTOM_INSET,
           gap: CONTROL_ROW_INSET,
           width: PROPERTIES_PANEL_DEFAULT_WIDTH,
         }}

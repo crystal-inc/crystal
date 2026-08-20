@@ -42,6 +42,21 @@ vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
   // the Token store, which these tests deliberately do not stand up.
   CanvasTokensModule: () => null,
 }));
+vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
+  // The canvas column reads the same store for itself now: a module with
+  // nothing to scale offers no rule, and only the Token store knows whether
+  // there is anything in it. An empty answer is the honest one for a shell
+  // with no document — everything else in the barrel stays real.
+  ...(await importOriginal<
+    typeof import('@/features/tokens/shared/hooks')
+  >()),
+  useActiveSetApplicableTokens: () => ({
+    setName: null,
+    tokens: [],
+    applicable: false,
+    emptyReason: 'no-sets' as const,
+  }),
+}));
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
   WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) =>
     children,
