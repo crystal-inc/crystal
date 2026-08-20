@@ -1,4 +1,5 @@
-import { createNode, textSchema } from "@repo/engine/nodes";
+import { textSchema } from "@repo/engine/nodes";
+import { createTestNode as createNode } from "@repo/engine/testing";
 import { DEFAULT_LAYOUT_CONFIG } from "@repo/engine/layout";
 import { createStandaloneSceneGraph } from "@repo/engine/testing";
 import { prosemirrorJSONToYXmlFragment } from "y-prosemirror";

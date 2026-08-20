@@ -10,7 +10,7 @@ import { computeImageHash } from '@repo/shared';
  * → `get`.
  *
  * `WorkspaceDoc.addImage` is CALLER-computed-hash by contract; the hash comes
- * from {@link computeImageHash} (same digest the render agent uses), so identical
+ * from {@link computeImageHash}, the one digest every producer uses, so identical
  * bytes always map to the same registry key — dedup for free.
  */
 export function createImagePort(doc: WorkspaceDoc): ImageRegistryPort {

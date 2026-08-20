@@ -18,10 +18,10 @@ interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'chi
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  // The accept action, in the app's ink. Not `--primary`: that blue also draws
-  // every focus ring in the product, so it cannot double as "this is the button
-  // that commits".
-  primary: 'bg-app-inverted text-app-inverted-foreground',
+  // Black, not brand blue: the filled call to action reads as the same near-black
+  // the canvas uses for its own foreground. `--primary` stays blue, so the
+  // selected-tool pill, ColorSwatch, focus rings and selection are untouched.
+  primary: 'bg-foreground text-primary-foreground hover:bg-foreground/90',
   // Same weight, different promise — reserved for actions that destroy.
   destructive: 'bg-red-500 text-white hover:bg-red-600',
   ghost: 'text-foreground-muted hover:bg-surface-hover hover:text-foreground',
@@ -50,7 +50,10 @@ export function Button({
     <button
       type={type}
       className={cn(
-        'inline-flex h-7 items-center justify-center gap-1 rounded-lg px-2 text-label font-medium transition-colors cursor-pointer',
+        // 30px is the shell's control height. Centred in a 42px bar row it
+        // leaves 6px above and below, which is the inset every other control in
+        // that row already sits on; at 28 the same row left 7.
+        'inline-flex h-[30px] items-center justify-center gap-1 rounded-md px-2 text-label font-medium transition-colors cursor-pointer',
         'disabled:cursor-not-allowed disabled:opacity-40',
         VARIANT_CLASSES[variant],
         className,

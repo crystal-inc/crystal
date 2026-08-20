@@ -13,9 +13,16 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import * as layoutGridsChromeModule from '../../../src/render-core/chrome/collectLayoutGridsChrome';
-import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import {
+  WorldTransformCache,
+  SpatialIndex,
+  type Point,
+} from '@repo/engine/geometry';
+import {
+  componentLayerId,
   LocalScene,
+  nodeSceneTarget,
+  resolveSceneTarget,
   type ComponentIndexReader,
   type SceneGraph,
 } from '@repo/engine/scene';
@@ -34,8 +41,22 @@ import type {
 import type { CanvasStateProvider } from '../../../src/types';
 import type { MarqueeState } from '../../../src/interactions/gestures/MarqueeInteraction';
 import type { PenPreviewState } from '../../../src/render-core/chrome/penChromeTypes';
+import type {
+  FlatChromeLabel,
+  FlatChromeState,
+} from '../../../src/render-core/chrome/encodeChrome';
 import { ChromeProducer } from '../../../src/render-core/chrome/ChromeProducer';
-import { nodeSelection } from '../../_sceneSelection';
+import { resolvedTargetHoverChrome } from '../../../src/render-core/chrome/collectResolvedTargetChrome';
+import { presenceSceneGraph } from '../../../src/rendering/helpers/presenceSceneGraph';
+import { contourAnchors } from './_chromeContour';
+import { nodeSelection, targetSelection } from '../../_sceneSelection';
+import type { RendererSceneSelection } from '../../../src/selection/projectSceneSelection';
+import {
+  boxGesturePresence,
+  creationPresence,
+  dragPresence,
+  dragPresenceMany,
+} from '../../_gesturePresence';
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
   CONTAINER_LABEL_COLOR_LIGHT,
@@ -55,10 +76,21 @@ interface ContextOptions {
   componentIndex?: ComponentIndexReader;
   selectedIds?: Set<string>;
   hoveredId?: string | null;
+  /**
+   * The active tool AND sub-tool, as the state provider reports them. One value
+   * because the producer reads only `activeTool`, and a tool whose sub-tool
+   * disagreed with it would be a state the product never produces. Defaults to
+   * 'move'.
+   */
+  activeTool?: string;
   lodFlags?: SharedEngineContext['lodFlags'];
   /** A live viewport getter so a test can mutate pan / scale between builds. */
   getViewport?: () => { x: number; y: number; scale: number };
   localPresence?: GesturePresence | null;
+  /** The frame a drag is currently aimed into — chrome for the destination. */
+  dropTargetFrameId?: string | null;
+  /** A complete selection, for the targets `nodeSelection` cannot express. */
+  selection?: RendererSceneSelection;
 }
 
 const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
@@ -86,9 +118,18 @@ function makeContext(
     getGraph: () => graph,
     getActivePageId: () => 'page',
     getComponentIndex: () => opts.componentIndex ?? EMPTY_COMPONENT_INDEX,
-    getSelection: () => nodeSelection(opts.selectedIds, opts.hoveredId ?? null),
+    getSelection: () =>
+      opts.selection ??
+      nodeSelection(
+        opts.selectedIds,
+        opts.hoveredId ?? null,
+        opts.dropTargetFrameId ?? null,
+      ),
     getViewport: opts.getViewport ?? (() => ({ x: 0, y: 0, scale: 1 })),
-    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+    getActiveTool: () => ({
+      activeTool: opts.activeTool ?? 'move',
+      activeSubTool: opts.activeTool ?? 'move',
+    }),
     getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff }),
     getEditingPathId: () => null,
     getEditingState: () => ({ nodeId: null }),
@@ -180,6 +221,581 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
     // One rubber-band guide: last vertex (40,0) → cursor (80,30).
     const rubber = chrome.penGuides.find((g) => g.isRubberBand);
     expect(rubber).toMatchObject({ x1: 40, y1: 0, x2: 80, y2: 30 });
+  });
+});
+
+function addRect(
+  graph: SceneGraph,
+  transform: { x: number; y: number; width: number; height: number },
+): string {
+  const node = createTestNode('rect', {
+    transform: { ...transform, rotation: 0 },
+  });
+  graph.addNode(node);
+  return node.id;
+}
+
+/** The hover outline this frame, read back as the corners it draws. */
+function hoverAnchors(chrome: FlatChromeState): Point[] {
+  return contourAnchors(chrome.hover?.contour ?? []);
+}
+
+/**
+ * Selecting an element does NOT take its hover outline away. That rule made
+ * sense while the two were the same rectangle and one simply covered the other;
+ * the selection frame is now a rectangle with handles and the hover outline
+ * traces the element's real contour, so suppressing hover threw away the only
+ * thing on screen showing the shape itself.
+ *
+ * The rule is pinned HERE, not on `collectHoverChrome`, because the collector
+ * no longer receives the selection at all — there is nothing left to assert
+ * about it in isolation. What has to stay true is that the producer, reading a
+ * live selection and a live hover off the state provider, emits the outline
+ * anyway; a re-introduced gate would most naturally land at this call site.
+ */
+describe('ChromeProducer — hover outline over a selected element', () => {
+  it('outlines a selected element the pointer is still resting on', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addRect(graph, { x: 10, y: 20, width: 80, height: 40 });
+
+    const chrome = new ChromeProducer(
+      makeContext({}, { graph, selectedIds: new Set([id]), hoveredId: id }),
+    ).build();
+
+    expect(chrome.hover).not.toBeNull();
+    expect(hoverAnchors(chrome)).toEqual([
+      { x: 10, y: 20 },
+      { x: 90, y: 20 },
+      { x: 90, y: 60 },
+      { x: 10, y: 60 },
+    ]);
+    // …alongside the selection frame, which is untouched: both are on screen.
+    expect(chrome.selection).toHaveLength(1);
+    expect(chrome.selection[0]).toMatchObject({
+      bbox: { x: 10, y: 20, w: 80, h: 40 },
+      showHandles: true,
+    });
+  });
+
+  it('outlines the element under the pointer, not the rest of the selection', () => {
+    const graph = createStandaloneSceneGraph();
+    const hovered = addRect(graph, { x: 0, y: 0, width: 40, height: 20 });
+    const other = addRect(graph, { x: 200, y: 100, width: 60, height: 30 });
+
+    const chrome = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          selectedIds: new Set([hovered, other]),
+          hoveredId: hovered,
+        },
+      ),
+    ).build();
+
+    expect(hoverAnchors(chrome)).toEqual([
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 20 },
+      { x: 0, y: 20 },
+    ]);
+  });
+
+  /**
+   * The component families reach the outline through a second collector
+   * (`resolvedTargetHoverChrome`, chosen whenever the hovered target resolves
+   * with a root instance). It carried the same suppression, and an instance
+   * that kept quiet while a plain rectangle spoke would be two products either
+   * side of a boundary the user cannot see.
+   */
+  it('outlines a selected instance the pointer is still resting on', () => {
+    const graph = createStandaloneSceneGraph();
+    const instance = createTestNode('frame', {
+      transform: { x: 10, y: 20, width: 80, height: 40, rotation: 0 },
+      instance: { componentSetId: 'set', variantId: 'variant' },
+    });
+    graph.addNode(instance);
+
+    const chrome = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          selectedIds: new Set([instance.id]),
+          hoveredId: instance.id,
+        },
+      ),
+    ).build();
+
+    expect(chrome.hover).not.toBeNull();
+    expect(hoverAnchors(chrome)).toEqual([
+      { x: 10, y: 20 },
+      { x: 90, y: 20 },
+      { x: 90, y: 60 },
+      { x: 10, y: 60 },
+    ]);
+  });
+
+  /**
+   * ...and it follows a gesture the same way the plain path does. The hit test
+   * asks about the scene as DRAWN, so an instance it hands back mid-gesture is
+   * the one at its gestured geometry; an outline still measured from the
+   * committed document would be drawn around empty canvas, which is the very
+   * detachment the plain rectangle used to suffer.
+   *
+   * The gesture here is a RESIZE rather than the move it was first written as,
+   * because a move no longer draws a hover outline at all (see "chrome a move
+   * gets out of the way of" below) and there would be nothing left to read
+   * through `build()`. What is being pinned is the producer wiring — that the
+   * resolved-hover path resolves its target against the scene as DRAWN.
+   *
+   * A resize is NOT the same transport as a drag, so this does not stand in for
+   * the drag case: presence x/y are true world positions for a drag and
+   * parent-local plus the committed parent offset for a box gesture, decoded by
+   * different branches of `effectiveTransform`. The drag half is pinned in the
+   * test below, under the collectors rather than through `build()`, so it
+   * survives this ticket hiding the outline and would still be there if this
+   * ticket were reverted.
+   */
+  it('follows a resized instance to the size the gesture is holding it at', () => {
+    const graph = createStandaloneSceneGraph();
+    const instance = createTestNode('frame', {
+      transform: { x: 10, y: 20, width: 80, height: 40, rotation: 0 },
+      instance: { componentSetId: 'set', variantId: 'variant' },
+    });
+    graph.addNode(instance);
+
+    const chrome = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          hoveredId: instance.id,
+          localPresence: boxGesturePresence('resize', instance.id, {
+            x: 10,
+            y: 20,
+            width: 160,
+            height: 80,
+            rotation: 0,
+          }),
+        },
+      ),
+    ).build();
+
+    expect(hoverAnchors(chrome)).toEqual([
+      { x: 10, y: 20 },
+      { x: 170, y: 20 },
+      { x: 170, y: 100 },
+      { x: 10, y: 100 },
+    ]);
+  });
+
+  /**
+   * The DRAG half of the rule above, asked of the three pieces the producer
+   * composes rather than of the producer.
+   *
+   * This is where CRY-125's fault lived: a resolved instance's outline measured
+   * from the committed document sat around empty canvas while the drag carried
+   * the instance away. CRY-126 stops DRAWING that outline, which is a decision
+   * about what to show — so the geometry underneath it is pinned here, below the
+   * gate, where hiding the outline cannot take the proof away with it. Reverting
+   * CRY-126 therefore cannot silently re-expose the bug.
+   *
+   * A drag's presence x/y are true WORLD positions, decoded by a different
+   * branch of `effectiveTransform` than a box gesture's parent-local pair, so
+   * the resize case above genuinely does not cover this one.
+   */
+  it('places a dragged instance layer outline where the drag is holding it', () => {
+    const graph = createStandaloneSceneGraph();
+    const instance = createTestNode('frame', {
+      transform: { x: 10, y: 20, width: 80, height: 40, rotation: 0 },
+      instance: { componentSetId: 'set', variantId: 'variant' },
+    });
+    graph.addNode(instance);
+
+    const wtc = new WorldTransformCache();
+    const drawn = presenceSceneGraph(
+      graph,
+      wtc,
+      dragPresence(graph, instance.id, 210, 120),
+    );
+    const resolved = resolveSceneTarget({
+      pageId: 'page',
+      graph: drawn,
+      components: EMPTY_COMPONENT_INDEX,
+      target: nodeSceneTarget(instance.id),
+    })!;
+
+    const hover = resolvedTargetHoverChrome(resolved)!;
+    expect(contourAnchors(hover.contour)).toEqual([
+      { x: 210, y: 120 },
+      { x: 290, y: 120 },
+      { x: 290, y: 160 },
+      { x: 210, y: 160 },
+    ]);
+  });
+
+  /**
+   * The tool condition is the one that stays. A selected, hovered element under
+   * a creation tool is still silent — only the "unless selected" clause went.
+   */
+  it('still says nothing under a tool other than move', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addRect(graph, { x: 10, y: 20, width: 80, height: 40 });
+
+    const chrome = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          selectedIds: new Set([id]),
+          hoveredId: id,
+          activeTool: 'rectangle',
+        },
+      ),
+    ).build();
+
+    expect(chrome.hover).toBeNull();
+  });
+});
+
+/**
+ * While something is being MOVED the canvas stops drawing what describes the
+ * element and keeps what says where it is going.
+ *
+ * The two halves are asserted apart because they are two different reasons. The
+ * selection frame, its handles, the corner knobs, the size badge and the hover
+ * outline all answer "what am I holding?", which the user can see for
+ * themselves once it is under the pointer — so they go. The snap guides, the
+ * measurements and the drop-target highlight answer "where will it land?",
+ * which is the whole reason the screen is being watched during a drag — so they
+ * stay, untouched.
+ *
+ * A move ONLY. A resize or a rotate is performed BY one of those handles, and a
+ * handle that vanished under the cursor holding it would be worse than the
+ * clutter it removed.
+ */
+describe('ChromeProducer — chrome a move gets out of the way of', () => {
+  /** The size badges this frame — the labels a selection contributes. */
+  function sizeBadges(chrome: FlatChromeState): readonly FlatChromeLabel[] {
+    return chrome.labels.filter((label) => label.sizeBadge);
+  }
+
+  function selectedRect(): { graph: SceneGraph; id: string } {
+    const graph = createStandaloneSceneGraph();
+    const id = addRect(graph, { x: 10, y: 20, width: 80, height: 40 });
+    return { graph, id };
+  }
+
+  it('draws the frame, its handles, the corner knobs, the badge and the outline with no gesture running', () => {
+    const { graph, id } = selectedRect();
+
+    const chrome = new ChromeProducer(
+      makeContext({}, { graph, selectedIds: new Set([id]), hoveredId: id }),
+    ).build();
+
+    expect(chrome.selection).toHaveLength(1);
+    expect(chrome.selection[0]).toMatchObject({ showHandles: true });
+    expect(chrome.cornerHandles).toHaveLength(1);
+    expect(sizeBadges(chrome)).toHaveLength(1);
+    expect(chrome.hover).not.toBeNull();
+  });
+
+  it('draws none of them while the element is being moved', () => {
+    const { graph, id } = selectedRect();
+
+    const chrome = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          selectedIds: new Set([id]),
+          hoveredId: id,
+          localPresence: dragPresence(graph, id, 210, 120),
+        },
+      ),
+    ).build();
+
+    expect(chrome.selection).toEqual([]);
+    expect(chrome.cornerHandles).toEqual([]);
+    expect(sizeBadges(chrome)).toEqual([]);
+    expect(chrome.hover).toBeNull();
+  });
+
+  it('keeps the snap guides on screen throughout the move', () => {
+    const { graph, id } = selectedRect();
+    const guides: SnapLine[] = [
+      { axis: 'x', value: 100, sourceId: 's1' },
+      { axis: 'y', value: 250, sourceId: 's2' },
+    ];
+
+    const chrome = new ChromeProducer(
+      makeContext(
+        { snapGuides: guides },
+        {
+          graph,
+          selectedIds: new Set([id]),
+          localPresence: dragPresence(graph, id, 210, 120),
+        },
+      ),
+    ).build();
+
+    expect(chrome.snapLines).toEqual([
+      { axis: 0, value: 100 },
+      { axis: 1, value: 250 },
+    ]);
+  });
+
+  /**
+   * The drop-target highlight rides the same collector as the selection frame
+   * and is emitted through the same wire array, so the one that describes the
+   * DESTINATION has to be told apart from the ones that describe the element.
+   * Hiding it with them would take away the only thing on screen saying which
+   * frame the element is about to land in.
+   */
+  it('keeps the highlight on the frame the move is aimed into', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 300, rotation: 0 },
+    });
+    graph.addNode(frame);
+    const id = addRect(graph, { x: 10, y: 20, width: 80, height: 40 });
+
+    const chrome = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          selectedIds: new Set([id]),
+          dropTargetFrameId: frame.id,
+          localPresence: dragPresence(graph, id, 210, 120),
+        },
+      ),
+    ).build();
+
+    expect(chrome.selection).toHaveLength(1);
+    expect(chrome.selection[0]).toMatchObject({
+      isDropTarget: true,
+      showHandles: false,
+      bbox: { x: 0, y: 0, w: 400, h: 300 },
+    });
+  });
+
+  it.each(['resize', 'rotate', 'scale'] as const)(
+    'keeps the frame and its handles through a %s, whose handle is the thing being held',
+    (kind) => {
+      const { graph, id } = selectedRect();
+
+      const chrome = new ChromeProducer(
+        makeContext(
+          {},
+          {
+            graph,
+            selectedIds: new Set([id]),
+            hoveredId: id,
+            localPresence: boxGesturePresence(kind, id, {
+              x: 10,
+              y: 20,
+              width: 160,
+              height: 80,
+              rotation: 0,
+            }),
+          },
+        ),
+      ).build();
+
+      expect(chrome.selection).toHaveLength(1);
+      expect(chrome.selection[0]).toMatchObject({
+        showHandles: true,
+        bbox: { x: 10, y: 20, w: 160, h: 80 },
+      });
+      expect(sizeBadges(chrome)).toHaveLength(1);
+      expect(chrome.hover).not.toBeNull();
+    },
+  );
+
+  /**
+   * Drag creation is the OTHER gesture with a profile, and its profile now
+   * decides its corner knobs the same way a move's does — the producer reads
+   * `cornerRadius` off whichever profile is in force rather than naming the two
+   * gesture kinds itself. That behaviour predates this ticket and had no test;
+   * routing it through the profile is what makes one necessary, because a field
+   * nothing reads back is a field that can be flipped without anything noticing.
+   *
+   * Creation keeps its frame, its handles and its badge — only the knobs and the
+   * rotation control go.
+   */
+  it('keeps the creation frame and badge while still hiding its corner knobs', () => {
+    const { graph, id } = selectedRect();
+
+    const chrome = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          selectedIds: new Set([id]),
+          localPresence: creationPresence(id, {
+            x: 10,
+            y: 20,
+            width: 80,
+            height: 40,
+            rotation: 0,
+          }),
+        },
+      ),
+    ).build();
+
+    expect(chrome.selection).toHaveLength(1);
+    expect(chrome.selection[0]).toMatchObject({ showHandles: true });
+    expect(sizeBadges(chrome)).toHaveLength(1);
+    expect(chrome.cornerHandles).toEqual([]);
+  });
+
+  /**
+   * Both endings of a move go through the same door: the gesture releases its
+   * presence, whether it committed or was thrown away. So there is one rule to
+   * hold — the chrome is decided by what presence says THIS frame, never by a
+   * flag a completed move would have to remember to lower.
+   */
+  it('brings everything back the moment the move releases its presence, committed or cancelled', () => {
+    const { graph, id } = selectedRect();
+    let live: GesturePresence | null = dragPresence(graph, id, 210, 120);
+    // ONE producer across both frames, so a latch that survived the gesture
+    // would still be set on the second build.
+    const opts: ContextOptions = {
+      graph,
+      selectedIds: new Set([id]),
+      hoveredId: id,
+      get localPresence() {
+        return live;
+      },
+    };
+
+    const producer = new ChromeProducer(makeContext({}, opts));
+
+    expect(producer.build().selection).toEqual([]);
+
+    live = null;
+
+    const after = producer.build();
+    expect(after.selection).toHaveLength(1);
+    expect(after.selection[0]).toMatchObject({ showHandles: true });
+    expect(after.cornerHandles).toHaveLength(1);
+    expect(sizeBadges(after)).toHaveLength(1);
+    expect(after.hover).not.toBeNull();
+  });
+
+  /**
+   * A multi-element move draws a light outline per member ON TOP of the one
+   * handle-bearing box per scope, and a badge per scope. All of them describe
+   * what is being held, so all of them go — the count of elements is not what
+   * the rule turns on.
+   */
+  it('draws nothing for either element of a two-element move', () => {
+    const graph = createStandaloneSceneGraph();
+    const a = addRect(graph, { x: 0, y: 0, width: 40, height: 20 });
+    const b = addRect(graph, { x: 200, y: 100, width: 60, height: 30 });
+
+    const opts = {
+      graph,
+      selectedIds: new Set([a, b]),
+      hoveredId: a,
+    } satisfies ContextOptions;
+
+    const still = new ChromeProducer(makeContext({}, opts)).build();
+    // Two light per-member outlines + one handle-bearing scope box.
+    expect(still.selection).toHaveLength(3);
+    expect(sizeBadges(still)).toHaveLength(1);
+
+    const moving = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          ...opts,
+          localPresence: dragPresenceMany(graph, [
+            { nodeId: a, x: 30, y: 15 },
+            { nodeId: b, x: 230, y: 115 },
+          ]),
+        },
+      ),
+    ).build();
+
+    expect(moving.selection).toEqual([]);
+    expect(sizeBadges(moving)).toEqual([]);
+    expect(moving.hover).toBeNull();
+  });
+
+  /**
+   * A layer selected INSIDE an instance reaches the selection frame through a
+   * second collector entirely. It has to obey the same rule: an instance whose
+   * frame stayed put while a plain rectangle's went away would be two products
+   * on either side of a boundary the user cannot see.
+   */
+  it('draws no frame for a selected instance layer while the move runs', () => {
+    const graph = createStandaloneSceneGraph();
+    const layerId = componentLayerId('label');
+    const set = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    const variant = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      componentVariant: { coordinates: {} },
+    });
+    const source = createTestNode('rect', {
+      transform: { x: 0, y: 0, width: 40, height: 20, rotation: 0 },
+      componentLayer: { id: layerId },
+    });
+    const instance = createTestNode('frame', {
+      transform: { x: 300, y: 100, width: 100, height: 100, rotation: 0 },
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(source, variant.id);
+    graph.addNode(instance);
+
+    const componentIndex: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        nodeId === set.id
+          ? { address: { pageId, nodeId }, node: set, scene: graph }
+          : undefined,
+      getComponentSet: ({ nodeId }) => (nodeId === set.id ? set : undefined),
+      getVariant: ({ variantId }) =>
+        variantId === variant.id ? variant : undefined,
+      getVariantLayer: ({ layerPath }) =>
+        layerPath.length === 1 && layerPath[0] === layerId ? source : undefined,
+      getInstances: () => [],
+    };
+    const selection = targetSelection([
+      { kind: 'instance-layer', instanceId: instance.id, layerPath: [layerId] },
+    ]);
+
+    const still = new ChromeProducer(
+      makeContext({}, { graph, componentIndex, selection }),
+    ).build();
+    // The component accent is what says this frame came from the resolved-target
+    // collector rather than the concrete one, so the move rule below is being
+    // read on the path it is meant for.
+    expect(still.selection).toHaveLength(1);
+    expect(still.selection[0]).toMatchObject({
+      usesComponentAccent: true,
+      showHandles: false,
+    });
+
+    const moving = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          componentIndex,
+          selection,
+          localPresence: dragPresence(graph, instance.id, 500, 260),
+        },
+      ),
+    ).build();
+    expect(moving.selection).toEqual([]);
   });
 });
 

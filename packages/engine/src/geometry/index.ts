@@ -39,6 +39,7 @@ export { WorldTransformCache } from './WorldTransformCache';
 export {
   DROP_OVERLAP_THRESHOLD,
   overlapsFrame,
+  distanceToBounds,
   getIntersectionArea,
   getNodeWorldBounds,
   getNodeStrokeOutset,
@@ -79,9 +80,13 @@ export {
 } from './zoom';
 export { SpatialIndex } from './SpatialIndex';
 export {
+  contourVerticesFromAffine,
+  type WorldContourVertex,
+  type WorldPoint,
+} from './contourGeometry';
+export {
   pathEditVerticesFromAffine,
   pathEditVerticesWorld,
-  type WorldPoint,
   type PathEditVertexWorld,
   type PathEditWorldFrame,
 } from './pathEditGeometry';
@@ -97,11 +102,19 @@ export {
 export {
   roundedRectContour,
   borderRegion,
+  drawnCornerRadii,
   strokeOutwardExtents,
   type PerCornerEllipse,
   type CornerRadii,
   type RectCornerRadii,
 } from './borderGeometry';
+export {
+  roundedCornerVertices,
+  roundContourCorners,
+  contourCornerRadii,
+  cornerSetbackDemand,
+  type CornerSpec,
+} from './cornerKernel';
 export {
   radialShapePoints,
   buildRadialContour,

@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
+import {
+  createInstanceNode,
+  hasComponent,
+  type PathVertex,
+} from '@repo/engine/nodes';
 import { componentLayerId, type SceneTarget } from '@repo/engine/scene';
+import { uniformValue } from '@repo/shared';
 import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
@@ -131,6 +136,34 @@ function replacementContext(
     context: { state } as unknown as SharedEngineContext,
     commitLabels,
   };
+}
+
+/** The four square corners of `createTestNode`'s neutral 100 x 100 box. */
+const BOX_CORNERS = [
+  { x: 0, y: 0 },
+  { x: 100, y: 0 },
+  { x: 100, y: 100 },
+  { x: 0, y: 100 },
+] as const;
+
+/** Every vertex of the path node a replacement shortcut left selected. */
+function replacementPathVertices(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  selectedIds: Set<string>,
+): PathVertex[] {
+  const result = graph.getNode([...selectedIds][0]!)!;
+  if (!hasComponent(result, 'path')) throw new Error('expected a path node');
+  return result.components.path.subPaths.flatMap((sub) => sub.vertices);
+}
+
+/**
+ * How many of the box's square corners the contour still lands on. A rounded
+ * rectangle stops short of all four; a sharp one sits on every one of them.
+ */
+function boxCornersOnContour(vertices: readonly PathVertex[]): number {
+  return BOX_CORNERS.filter((corner) =>
+    vertices.some((v) => Math.hypot(v.x - corner.x, v.y - corner.y) < 0.5),
+  ).length;
 }
 
 describe('handleEnterEditing', () => {
@@ -347,6 +380,49 @@ describe('path replacement shortcuts', () => {
     expect(result.components.fills).toEqual(source.components.fills);
     expect(result.components.strokes).toEqual(source.components.strokes);
     expect(result.components.effects).toEqual(source.components.effects);
+  });
+
+  it('flattens a rounded rectangle into a rounded contour, not its square box', async () => {
+    const graph = createStandaloneSceneGraph();
+    const source = createTestNode('rect', {
+      cornerRadius: { cornerRadius: uniformValue(20) },
+    });
+    graph.addNode(source);
+    const selectedIds = new Set([source.id]);
+    const fixture = replacementContext(graph, selectedIds);
+
+    await handleFlatten(fixture.context);
+
+    const vertices = replacementPathVertices(graph, selectedIds);
+    // The corners are drawn as curves, so the contour carries handles ...
+    expect(
+      vertices.some((v) => v.handleIn !== null || v.handleOut !== null),
+    ).toBe(true);
+    // ... and turns before reaching any square corner of the box.
+    expect(boxCornersOnContour(vertices)).toBe(0);
+  });
+
+  it('respects a rectangle corner radius in a Boolean result', async () => {
+    // Two rectangles of identical size and position, intersected. The only
+    // difference between the runs is the corner radius of the first one.
+    const intersectWithCornerRadius = async (cornerRadius: number) => {
+      const graph = createStandaloneSceneGraph();
+      const rounded = createTestNode('rect', {
+        cornerRadius: { cornerRadius: uniformValue(cornerRadius) },
+      });
+      const sharp = createTestNode('rect');
+      graph.addNode(rounded);
+      graph.addNode(sharp);
+      const selectedIds = new Set([rounded.id, sharp.id]);
+      const fixture = replacementContext(graph, selectedIds);
+
+      await handleBooleanOp(fixture.context, 'i');
+
+      return replacementPathVertices(graph, selectedIds);
+    };
+
+    expect(boxCornersOnContour(await intersectWithCornerRadius(0))).toBe(4);
+    expect(boxCornersOnContour(await intersectWithCornerRadius(40))).toBe(0);
   });
 
   it('keeps Boolean sources and selection intact when the commit fails', async () => {

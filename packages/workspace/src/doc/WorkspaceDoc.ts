@@ -301,7 +301,7 @@ export class WorkspaceDoc {
   private readonly editingSessionsListeners = new Set<() => void>();
   /**
    * Document image registry: content-hash → raw image bytes. Populated by the
-   * facade's `createImage` (render-agent `set_image_fill` flow) and read by the
+   * plugin facade's `createImage` and by importers, and read by the
    * renderer to resolve an `ImagePaint`'s `imageHash` to a texture. Bytes are
    * stored as a plain `Uint8Array`, which Yjs persists/syncs natively. Minimal
    * by design — no eviction / GC; the hash is computed by the caller.
@@ -637,9 +637,9 @@ export class WorkspaceDoc {
    * per-transaction path where a full `encodeStateAsUpdate` (megabytes once
    * images are registered) does not.
    *
-   * Deliberately not the image content-hash: that digest is pinned byte-for-byte
-   * to the render agent's copy so identical image bytes collide to one registry
-   * key, and a document revision must not inherit that compatibility contract.
+   * Deliberately not the image content-hash: that digest answers "are these the
+   * same bytes", which is a different question with a different migration cost —
+   * a document revision must not be pinned to the image registry's key format.
    */
   getRevision(): string {
     return `yjs-state:${sha256(Y.encodeSnapshot(Y.snapshot(this.ydoc)))}`;
@@ -914,8 +914,8 @@ export class WorkspaceDoc {
 
   /**
    * Register image bytes under their content hash. The caller computes `hash`
-   * (the render-agent facade uses the reference's deterministic hash so the
-   * same bytes always map to the same key). Idempotent: re-adding the same
+   * through `computeImageHash`, so the same bytes always map to the same key
+   * regardless of which producer registered them. Idempotent: re-adding the same
    * hash overwrites with identical bytes.
    *
    * The registry root is deliberately OUTSIDE the UndoManager scope: bytes are

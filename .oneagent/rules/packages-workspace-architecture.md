@@ -301,7 +301,7 @@ Two APIs answer two different questions, and mixing them up is expensive.
 
 `getRevision()` hashes an encoded Yjs snapshot — the state vector **plus** the delete set. That pair is a complete identity of document state (every item any client created, and which of them are deleted), it is stable across processes and tabs, and its encoding stays small no matter how much content the document holds. A plain state vector is not enough: a deletion would not move it.
 
-It deliberately does not reuse `computeImageHash` from `@repo/shared`. That digest is pinned byte-for-byte to the render agent's copy so identical image bytes collide to one registry key; a document identity must not inherit that compatibility contract.
+It deliberately does not reuse `computeImageHash` from `@repo/shared`. That digest answers "are these the same bytes", which is a different question with a different migration cost; a document identity must not be pinned to the image registry's key format.
 
 `captureSnapshot()` returns `{ workspaceId, update, revision }` — a full, self-contained serialization, so it belongs on deliberate capture paths (rendering a preview, handing a document to an isolated worker) and nowhere near a per-edit path. `WorkspaceDoc.createEphemeralFromSnapshot(snapshot)` rebuilds an unpersisted, fully initialized document from one.
 

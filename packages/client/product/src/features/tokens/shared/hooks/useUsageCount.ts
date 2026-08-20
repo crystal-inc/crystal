@@ -23,7 +23,6 @@ const cache = new WeakMap<WorkspaceDoc, CacheEntry>();
 export function useUsageIndex(): Map<string, UsageInfo> {
   const doc = useWorkspaceDoc();
   const v = useTokenVersion();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- cache keyed by (doc, version)
   return useMemo(() => {
     const cached = cache.get(doc);
     if (cached && cached.version === v) return cached.index;

@@ -14,6 +14,7 @@ import {
   resolvedTargetHoverChrome,
   resolvedTargetSelectionChrome,
 } from '../../../src/render-core/chrome/collectResolvedTargetChrome';
+import { contourAnchors } from './_chromeContour';
 import type { FlatChromeBox } from '../../../src/render-core/chrome/encodeChrome';
 
 function resolvedLayer(worldAffine?: Affine2D): ResolvedSceneTarget {
@@ -86,11 +87,67 @@ describe('resolved instance target chrome', () => {
     });
   });
 
-  it('suppresses hover when the same logical target is selected', () => {
+  /**
+   * Selection is no longer a condition on the hover outline, and it is not a
+   * parameter here any more — a selected instance keeps its outline exactly as
+   * a selected rectangle does (pinned in `ChromeProducer.test.ts`, 'hover
+   * outline over a selected element'). What did NOT go is the visibility rule:
+   * a hidden layer draws nothing.
+   */
+  it('suppresses hover for a layer that is not visible', () => {
     const target = resolvedLayer();
+    const hidden = {
+      ...target,
+      node: {
+        ...target.node,
+        components: {
+          ...target.node.components,
+          appearance: { ...target.node.components.appearance, visible: false },
+        },
+      },
+    };
 
-    expect(resolvedTargetHoverChrome(target, false)).not.toBeNull();
-    expect(resolvedTargetHoverChrome(target, true)).toBeNull();
+    expect(resolvedTargetHoverChrome(target)).not.toBeNull();
+    expect(resolvedTargetHoverChrome(hidden)).toBeNull();
+  });
+
+  /**
+   * A layer INSIDE an instance is outlined by the same rule as one outside it:
+   * its own shape, carried through the affine the instance chain gives it. A
+   * star inside an instance that hovered as a box would be a different product
+   * on either side of a boundary the user cannot see.
+   */
+  it('traces a star layer inside an instance on its own arms', () => {
+    const target = resolvedLayer();
+    const star = createTestNode('star', {
+      transform: { x: 0, y: 0, width: 40, height: 20 },
+    });
+    const hover = resolvedTargetHoverChrome({ ...target, node: star })!;
+
+    expect(hover.usesComponentAccent).toBe(true);
+    expect(hover.contour).toHaveLength(10);
+    const centre = mapAffinePoint(target.worldAffine, { x: 20, y: 10 });
+    const radii = contourAnchors(hover.contour).map((point) =>
+      Math.hypot(point.x - centre.x, point.y - centre.y),
+    );
+    expect(Math.min(...radii)).toBeLessThan(Math.max(...radii) * 0.75);
+  });
+
+  it('gives a layer the hit test has no contour for the four corners of its box', () => {
+    const target = resolvedLayer();
+    const hover = resolvedTargetHoverChrome(target)!;
+    const expected = [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 20 },
+      { x: 0, y: 20 },
+    ].map((point) => mapAffinePoint(target.worldAffine, point));
+
+    expect(hover.contour).toHaveLength(4);
+    contourAnchors(hover.contour).forEach((anchor, index) => {
+      expect(anchor.x).toBeCloseTo(expected[index]!.x, 9);
+      expect(anchor.y).toBeCloseTo(expected[index]!.y, 9);
+    });
   });
 
   it('projects a mirrored and skewed resolved layer without losing its flip geometry', () => {

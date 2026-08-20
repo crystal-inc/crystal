@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { browser } from '@wdio/globals';
 
 import type { E2ETarget } from '../core/runtime/target.ts';
+import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { Input } from '../core/input/input.ts';
 import { findAllByAccessibleName } from '../core/accessibility/element.ts';
 import {
@@ -99,13 +100,23 @@ async function defaultAccessibleValue(
   throw new Error(`${name} has no readable strict value`);
 }
 
+function requireInput(input: Input | undefined): Input {
+  if (input === undefined) {
+    throw new Error(
+      'createFrontierRenderHarness requires an Input when it is given an automation profile',
+    );
+  }
+  return input;
+}
+
 function defaultDependencies(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   input: Input,
 ): FrontierRenderTransportDependencies {
   return {
     findByAccessibleName: (name) =>
-      findAllByAccessibleName(target, name, browser),
+      findAllByAccessibleName(target, automationProfile, name, browser),
     clickControl: (element) =>
       input.clickControl(element as WebdriverIO.Element),
     readAccessibleValue: defaultAccessibleValue,
@@ -136,16 +147,26 @@ async function fallbackWait(
   throw new Error('Frontier render status did not reach a terminal state');
 }
 
+/**
+ * A spec passes `(target, automationProfile, input)` and gets the default
+ * accessibility-driven transport; a framework test passes its own
+ * `FrontierRenderTransportDependencies` in the second slot and needs neither.
+ */
 export function createFrontierRenderHarness(
   target: Readonly<E2ETarget>,
-  inputOrDependencies: Input | FrontierRenderTransportDependencies,
-  explicitDependencies?: FrontierRenderTransportDependencies,
+  automationProfileOrDependencies:
+    | Readonly<AutomationProfile>
+    | FrontierRenderTransportDependencies,
+  input?: Input,
 ) {
   const dependencies =
-    explicitDependencies ??
-    ('findByAccessibleName' in inputOrDependencies
-      ? inputOrDependencies
-      : defaultDependencies(target, inputOrDependencies));
+    'findByAccessibleName' in automationProfileOrDependencies
+      ? automationProfileOrDependencies
+      : defaultDependencies(
+          target,
+          automationProfileOrDependencies,
+          requireInput(input),
+        );
   const readStatus = async (): Promise<FrontierRenderStatus> => {
     const element = exactlyOne(
       await dependencies.findByAccessibleName(FRONTIER_RENDER_STATUS_NAME),

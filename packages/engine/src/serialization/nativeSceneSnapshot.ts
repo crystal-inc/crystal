@@ -37,6 +37,8 @@ export {
   type NativeSceneNodeComponentsSnapshot,
   type NativeSceneNodeSnapshot,
   type NativeSceneReadonly,
+  /** The version-stable alias. Prefer it over `…V4` so a version bump does not touch consumers. */
+  type NativeSceneSnapshot,
   type NativeSceneSnapshotV4,
   type NativeTokenThemeOverridesSnapshot,
   type NativeTextComponentSnapshot,

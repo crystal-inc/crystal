@@ -7,7 +7,7 @@ applyTo: "apps/native/**"
 
 # apps/native
 
-The independent Tauri composition root for Glaze on macOS and iOS. It installs the native `ClientHost` before rendering the shared `@repo/product` `ProductApp`.
+The independent Tauri composition root for Crystal on macOS and iOS. It installs the native `ClientHost` before rendering the shared `@repo/product` `ProductApp`.
 
 ## Ownership
 

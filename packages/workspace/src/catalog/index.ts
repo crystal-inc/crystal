@@ -1,5 +1,6 @@
 export type { WorkspaceCatalog } from './WorkspaceCatalog';
 export type { WorkspacePreviewRepository } from '../preview/types';
+export { DEFAULT_WORKSPACE_NAME } from './defaults';
 export {
   createLocalWorkspaceCatalog,
   type LocalWorkspaceCatalogOptions,

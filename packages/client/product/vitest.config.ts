@@ -50,6 +50,12 @@ export default defineConfig({
         test: {
           name: 'dom',
           environment: 'jsdom',
+          // The same budget the unit project takes. These render React and
+          // drive user-event, so they are the slower of the two, yet they were
+          // the only ones left on vitest's 5s default — which a busy machine
+          // running the whole project at once can cross without anything
+          // actually being wrong.
+          testTimeout: 15_000,
           // `.tsx` for component tests, `.ts` for a test that needs browser
           // globals without rendering anything — the suffix says which
           // ENVIRONMENT a file needs, and the extension says whether it has JSX.
@@ -57,6 +63,7 @@ export default defineConfig({
           exclude: [...excludeVendor, '**/*.browser.test.ts'],
           setupFiles: [
             'fake-indexeddb/auto',
+            './__tests__/_setup/testingLibrary.ts',
             './__tests__/_setup/localStorage.ts',
             './__tests__/_setup/clientHost.ts',
             './__tests__/_setup/resizeObserver.ts',

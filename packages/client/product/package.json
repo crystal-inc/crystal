@@ -11,7 +11,7 @@
     "./styles.css": "./src/styles/index.css"
   },
   "scripts": {
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "check-types": "tsc --noEmit",
     "test": "vitest run",
     "test:production-bundles": "tsx scripts/assert-production-dev-boundaries.ts",
@@ -26,7 +26,9 @@
     "@repo/ai": "workspace:*",
     "@repo/api-contracts": "workspace:*",
     "@repo/engine": "workspace:*",
+    "@repo/ai-mcp": "workspace:*",
     "@repo/paint": "workspace:*",
+    "@repo/render-core": "workspace:*",
     "@repo/renderer": "workspace:*",
     "@repo/shared": "workspace:*",
     "@repo/ui-kit": "workspace:*",

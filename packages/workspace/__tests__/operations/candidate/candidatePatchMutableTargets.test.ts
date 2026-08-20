@@ -1,4 +1,5 @@
-import { createNode, textFragmentToPmJson } from "@repo/engine/nodes";
+import { textFragmentToPmJson } from "@repo/engine/nodes";
+import { createTestNode as createNode } from "@repo/engine/testing";
 import { createNativeSceneResourceBundle } from "@repo/engine/serialization";
 import { describe, expect, it } from "vitest";
 import { WorkspaceTesting } from "../../../src/testing";

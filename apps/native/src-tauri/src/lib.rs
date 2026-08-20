@@ -9,6 +9,7 @@
 //! streams deltas/chrome/viewport here; the Metal layer paints the
 //! scene behind the transparent canvas hole.
 
+mod acp_agent;
 mod commands;
 mod detached_renderer;
 mod platform;
@@ -154,6 +155,9 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
 /// `RunEvent` — recorded as a follow-up, not built for the simulator-verified v1.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // `mut` is used only by the `e2e-runtime` window rewrite just below; a product
+    // build takes the context unchanged.
+    #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     #[cfg(feature = "e2e-runtime")]
     for window in &mut context.config_mut().app.windows {
@@ -195,6 +199,8 @@ pub fn run() {
             app.manage(plugin_artifact_store::PluginArtifactStoreState::new(
                 plugin_artifact_store,
             ));
+
+            app.manage(acp_agent::AcpAgentState::default());
 
             #[cfg(target_os = "macos")]
             app.manage(platform::macos::sandbox::PlatformSandboxState::new(
@@ -305,6 +311,10 @@ pub fn run() {
             commands::set_canvas_active,
             commands::set_toolbar_glass_rects,
             commands::host_platform,
+            acp_agent::acp_agent_spawn,
+            acp_agent::acp_agent_write,
+            acp_agent::acp_agent_kill,
+            acp_agent::acp_agent_working_dir,
             plugin_artifact_store::plugin_artifact_store_list,
             plugin_artifact_store::plugin_artifact_store_read,
             plugin_artifact_store::plugin_artifact_store_activate,

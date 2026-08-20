@@ -1,4 +1,4 @@
-import { createNode } from "@repo/engine/nodes";
+import { createTestNode as createNode } from "@repo/engine/testing";
 import { DEFAULT_LAYOUT_CONFIG } from "@repo/engine/layout";
 import { hashCanonicalJsonValue } from "@repo/shared";
 import { describe, expect, it } from "vitest";

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -14,7 +15,7 @@ const canvasRoot = readFileSync(
 describe('frontier render E2E bridge architecture', () => {
   it('uses the direct statically removable E2E guard at the sole production edge', () => {
     expect(canvasRoot).toMatch(
-      /const FrontierRenderE2EBridge = import\.meta\.env\.MODE === ['"]e2e['"]\s*\?\s*lazy\(/,
+      /const FrontierRenderE2EBridge =\s*import\.meta\.env\.VITE_E2E === ['"]true['"]\s*\?\s*lazy\(/,
     );
     expect(canvasRoot).toContain(
       "import('@/features/e2e-fixtures/frontier-render/FrontierRenderE2EBridge')",
@@ -23,7 +24,6 @@ describe('frontier render E2E bridge architecture', () => {
   });
 
   it('keeps the marker and bridge import out of every other normal production module', () => {
-    const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
     const matches = execFileSync(
       'rg',
       [

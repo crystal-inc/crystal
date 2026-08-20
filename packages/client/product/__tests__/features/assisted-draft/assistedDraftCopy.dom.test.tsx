@@ -37,7 +37,7 @@ const CANDIDATE: AssistedDraftCandidateV1 = Object.freeze({
   canonicalRenderHash: `sha256:${'1'.repeat(64)}`,
   render: { kind: 'image', dataUrl: 'data:image/png;base64,AA==' },
   checks: { structure: 'passed', conventions: 'issues', reuse: 'cleared' },
-});
+} as const);
 
 const EVERY_STATE: readonly AssistedDraftStateV1[] = [
   { kind: 'checking' },

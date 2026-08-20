@@ -1,7 +1,8 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import type { ExportResult } from '@repo/engine/export';
 import * as shared from '@repo/shared';
-import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
+import { buildTextDocFragment } from '@repo/engine/nodes';
+import { createTestNode as createNode } from '@repo/engine/testing';
 import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,

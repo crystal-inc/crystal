@@ -1,9 +1,14 @@
 import type { PathVertex, SubPath, BaseNode } from '../nodes/types';
-import { uniformValueOrNull } from '@repo/shared';
+import { expandCornerValue, uniformValueOrNull } from '@repo/shared';
 import { hasComponent } from '../nodes/guards';
 import { getGeometryConfig } from '../nodes/typeConfig';
 import { buildRadialContour } from '../geometry/radialShape';
-import { rectToSubPath, ellipseToSubPath, lineToSubPath } from './conversion';
+import {
+  rectToSubPath,
+  ellipseToSubPath,
+  lineToSubPath,
+  type RectCorners,
+} from './conversion';
 
 export interface PathBounds {
   minX: number;
@@ -102,13 +107,27 @@ export function nodeToSubPaths(node: BaseNode): SubPath[] {
   const t = node.components.transform;
   const rect = { x: 0, y: 0, width: t.width, height: t.height };
   switch (getGeometryConfig(node).primitive) {
-    case 'rect':     return [rectToSubPath(rect)];
+    case 'rect':     return [rectToSubPath(rect, rectCorners(node))];
     case 'ellipse':  return [ellipseToSubPath(rect)];
     case 'polyline': return hasComponent(node, 'points') ? [lineToSubPath(node.components.points.points)] : [];
     case 'path':     return hasComponent(node, 'path') ? node.components.path.subPaths : [];
     case 'radial':   return radialNodeToSubPaths(node, rect.width, rect.height);
     case 'none':     return [];
   }
+}
+
+/** The corner radius and smoothing a rect-primitive node wants for its own
+ *  outline. Absent components mean sharp corners, which is what the box was
+ *  before this conversion knew about corners at all. */
+function rectCorners(node: BaseNode): RectCorners {
+  return {
+    ...(hasComponent(node, 'cornerRadius')
+      ? { cornerRadii: expandCornerValue(node.components.cornerRadius.cornerRadius) }
+      : {}),
+    ...(hasComponent(node, 'cornerSmoothing')
+      ? { cornerSmoothing: node.components.cornerSmoothing.cornerSmoothing }
+      : {}),
+  };
 }
 
 /** Derive a polygon / star contour from the node's `radialShape` params via the

@@ -56,7 +56,7 @@ describe('native detached render-core architecture', () => {
     expect(lib).toContain('tauri::RunEvent::Exit');
   });
 
-  it('uses the one renderer-private decoder/compositor and the async export channel', () => {
+  it('uses the one renderer-private decoder/compositor and its own export transport', () => {
     const adapter = read(
       'apps/native/src/host/detached-renderer/createDetachedRenderCoreHost.native.ts',
     );
@@ -69,8 +69,12 @@ describe('native detached render-core architecture', () => {
         "from '@repo/renderer/render-core/browserCandidateRuntime'",
       );
     }
-    expect(adapter).toContain('createAsyncRenderCoreExportChannel');
+    // The detached session's export is one round-trip IPC call, so it supplies
+    // its own transport to the shared channel factory rather than reusing
+    // either bundled transport.
+    expect(adapter).toContain('createExportChannel(');
     expect(adapter).not.toContain('createRenderCoreExportChannel(');
+    expect(adapter).not.toContain('NativeExportTransport');
     expect(adapter).not.toMatch(
       /parsePngDimensions|parseJpegDimensions|rectanglesOverlap/,
     );

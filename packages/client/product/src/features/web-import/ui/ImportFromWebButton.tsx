@@ -11,6 +11,7 @@
  */
 import { useRef, useState, type ReactNode } from 'react';
 import { Globe, Loader2, X } from '@repo/ui-kit/icons';
+import { Button } from '@repo/ui-kit/buttons/Button';
 import { useMountEffect } from '@repo/shared/react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { captureErrorMessage } from '@/features/web-import/api/captureClient';
@@ -149,14 +150,15 @@ export function ImportFromWebButton({
 
   return (
     <>
-      <button
-        type='button'
+      {/* The shared Button, not a hand-rolled one: this sits beside Import .fig
+          in a collection toolbar, so it takes the same h-7 / rounded-md metrics
+          rather than carrying its own taller, rounder shape. */}
+      <Button
+        icon={<Globe aria-hidden='true' size={15} />}
         onClick={() => setOpen(true)}
-        className='flex items-center gap-1.5 px-4 py-2 rounded-lg border border-foreground/10 text-title font-medium text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer'
       >
-        <Globe size={15} />
         {children}
-      </button>
+      </Button>
 
       <Dialog
         open={open}
@@ -223,32 +225,29 @@ export function ImportFromWebButton({
         </div>
 
         <div className='flex items-center justify-end gap-2 px-5 py-4 border-t border-[var(--panel-separator)]'>
-          <button
-            type='button'
-            onClick={handleClose}
-            disabled={importing}
-            className='h-8 px-3 rounded-lg text-section-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors disabled:opacity-40'
-          >
+          {/* The shared Button for all three, so the dialog's actions carry the
+              same black, radius and height as every other action in the product
+              instead of restating a taller, rounder, blue set of their own. */}
+          <Button variant='ghost' onClick={handleClose} disabled={importing}>
             Cancel
-          </button>
+          </Button>
           {pending ? (
-            <button
-              type='button'
-              onClick={openPendingImport}
-              className='h-8 px-4 rounded-lg text-section-label font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors'
-            >
+            <Button variant='primary' onClick={openPendingImport}>
               Open workspace
-            </button>
+            </Button>
           ) : (
-            <button
-              type='button'
+            <Button
+              variant='primary'
+              icon={
+                importing ? (
+                  <Loader2 aria-hidden='true' size={12} className='animate-spin' />
+                ) : undefined
+              }
               onClick={() => void handleImport()}
               disabled={importing || url.trim().length === 0}
-              className='flex items-center gap-1.5 h-8 px-4 rounded-lg text-section-label font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 transition-colors'
             >
-              {importing && <Loader2 size={12} className='animate-spin' />}
               {importing ? 'Importing…' : 'Import'}
-            </button>
+            </Button>
           )}
         </div>
       </Dialog>
