@@ -487,11 +487,11 @@ export async function run(universal: Universal): Promise<void> {
    * address needs `figma.fileKey`, and Figma hands that only to plugins running
    * under `enablePrivatePluginApi` — a private organization plugin, or a
    * development build whose manifest asks for it. `artifact.ts` asks on the
-   * development profile and, because Figma would refuse a public Community
-   * artifact that did, does not ask on that one. So this is a string in a
-   * development build and `undefined` in the Community build, which is the
-   * honest answer for it: Crystal then offers no button rather than one that
-   * opens nothing.
+   * development profile and not on the Community one; that choice, and which
+   * part of it Figma actually documents, is reasoned where the choice is made
+   * rather than restated here. So there is a key in a development build and
+   * none in the Community build, which is the honest answer for it: Crystal
+   * then offers no button rather than one that opens nothing.
    *
    * Coming BACK to a pairing no longer depends on it. That used to be the same
    * question — the return gate turned on this address — and it made the whole
