@@ -19,28 +19,34 @@ import {
   encodeFrame,
   parseHostFrame,
   type CreatedNode,
+  type FilePageOperation,
   type ObservedNode,
+  type ObservedPage,
   type PageAdoption,
   type DroppedElement,
   type PageOperation,
   type RejectedNode,
   type UnreadableValue,
 } from '@repo/canvas-sync/protocol';
+import { splitPageOperations } from '@repo/canvas-sync/reconcile';
 import {
   absorbChanges,
   CARRIED_PROPERTY_ALIASES,
-  materializePage,
+  materializeFile,
   noteWrite,
   type AppliedOperation,
+  type AppliedPageOperation,
+  type FileMirror,
+  type FileReader,
   type ObservedChange,
-  type PageMirror,
-  type PageReader,
 } from '@repo/canvas-sync/observe';
 import type { SyncPropertyBag, SyncPropertyValue } from '@repo/canvas-sync/properties';
 import type { FakeLocalBridge } from './_fakeLocalBridge';
 
 export interface ClientNode {
   kind: string;
+  /** The page this node is on. A pairing binds the FILE, so every node names one. */
+  pageKey: string;
   parentKey: string | null;
   index: number;
   properties: SyncPropertyBag;
@@ -141,6 +147,9 @@ const KIND_PROPERTIES: Record<string, SyncPropertyBag> = {
 export function fakeCanvasClient(options: {
   bridge: FakeLocalBridge;
   connectionId: string;
+  fileKey: string;
+  fileName: string;
+  /** The client's first page — where a seeded node lands unless it says otherwise. */
   pageKey: string;
   pageName: string;
   nodes: Record<string, Partial<ClientNode>>;
@@ -150,6 +159,7 @@ export function fakeCanvasClient(options: {
       key,
       {
         kind: node.kind ?? 'rect',
+        pageKey: node.pageKey ?? options.pageKey,
         parentKey: node.parentKey ?? null,
         index: node.index ?? index,
         ...(node.componentKey === undefined ? {} : { componentKey: node.componentKey }),
@@ -176,7 +186,15 @@ export function fakeCanvasClient(options: {
   let minted = 0;
   const observedNow = (): number => Date.now() + clock.skew;
 
-  let mirror: PageMirror = materializePage(options.pageKey, []);
+  /** The client's pages, in order. The first is the one a seeded node lands on. */
+  const pages: ObservedPage[] = [{ pageKey: options.pageKey, name: options.pageName, index: 0 }];
+  let mintedPages = 0;
+  const renumberPages = (): void => {
+    pages.forEach((page, index) => {
+      pages[index] = { ...page, index };
+    });
+  };
+  let mirror: FileMirror = materializeFile(options.fileKey, pages, []);
   let paired = false;
   let frameCounter = 0;
 
@@ -185,6 +203,7 @@ export function fakeCanvasClient(options: {
     const refused = refusedValues.get(nodeKey);
     return {
       nodeKey,
+      pageKey: node.pageKey,
       kind: node.kind,
       parentKey: node.parentKey,
       index: node.index,
@@ -247,23 +266,26 @@ export function fakeCanvasClient(options: {
 
   const sendState = async (observedAt: number): Promise<void> => {
     await send(
-      encodeFrame(clientMessage('page.state', `client-${++frameCounter}`, {
-        pageKey: mirror.pageKey,
+      encodeFrame(clientMessage('file.state', `client-${++frameCounter}`, {
+        fileKey: mirror.fileKey,
+        pages: mirror.pages,
         observedAt,
         nodes: mirror.nodes,
         dropped: dropped(),
         unreadable: unreadableValues(),
       })),
-      'page.state',
+      'file.state',
     );
   };
 
-  const reader: PageReader = {
-    readPage: async () => ({
-      pageKey: options.pageKey,
+  const reader: FileReader = {
+    readFile: async () => ({
+      fileKey: options.fileKey,
+      pages: [...pages],
       nodes: wholePage(),
       unreadable: [...unreadable.keys()],
     }),
+    readPages: async () => [...pages],
     readNodes: async (nodeKeys) => ({
       nodes: nodeKeys.filter((key) => nodes.has(key) && !unreadable.has(key)).map(observed),
       unreadable: nodeKeys.filter((key) => unreadable.has(key)),
@@ -282,15 +304,85 @@ export function fakeCanvasClient(options: {
     if (update.changed) await sendState(observedAt);
   };
 
-  const applyWrite = async (pageKey: string, operations: readonly PageOperation[]): Promise<void> => {
-    if (!paired || pageKey !== mirror.pageKey) return;
+  const applyWrite = async (
+    fileKey: string,
+    pageOperations: readonly FilePageOperation[],
+    operations: readonly PageOperation[],
+  ): Promise<void> => {
+    if (!paired || fileKey !== mirror.fileKey) return;
 
     const rejected: RejectedNode[] = [];
     const created: CreatedNode[] = [];
+    const createdPages: { readonly ref: string; readonly pageKey: string }[] = [];
+    const appliedPages: AppliedPageOperation[] = [];
     const applied: AppliedOperation[] = [];
     const announced: ObservedChange[] = [];
     const realOf = new Map<string, string>();
+    const realPageOf = new Map<string, string>();
     const resolve = (key: string | null): string | null => (key === null ? null : (realOf.get(key) ?? key));
+    const resolvePage = (key: string): string => realPageOf.get(key) ?? key;
+
+    /** The client's three phases, split by the one implementation of the rule. */
+    const applyPages = (phase: readonly FilePageOperation[]): void => {
+      for (const operation of phase) {
+        const anchor = (after: string | null): number => {
+          if (after === null) return 0;
+          const at = pages.findIndex((page) => page.pageKey === resolvePage(after));
+          return at < 0 ? 0 : at + 1;
+        };
+        switch (operation.kind) {
+          case 'create-page': {
+            const pageKey = `client-page-${++mintedPages}`;
+            realPageOf.set(operation.ref, pageKey);
+            createdPages.push({ ref: operation.ref, pageKey });
+            pages.splice(anchor(operation.after), 0, { pageKey, name: operation.name, index: 0 });
+            renumberPages();
+            appliedPages.push({
+              kind: 'create-page',
+              pageKey,
+              name: operation.name,
+              index: pages.findIndex((page) => page.pageKey === pageKey),
+            });
+            break;
+          }
+          case 'delete-page': {
+            const at = pages.findIndex((page) => page.pageKey === operation.pageKey);
+            if (at < 0) break;
+            pages.splice(at, 1);
+            renumberPages();
+            // A page takes its content, exactly as both real hosts do.
+            for (const [key, node] of [...nodes]) {
+              if (node.pageKey !== operation.pageKey) continue;
+              nodes.delete(key);
+              announced.push({ kind: 'removed', nodeKey: key });
+            }
+            appliedPages.push({ kind: 'delete-page', pageKey: operation.pageKey });
+            break;
+          }
+          case 'rename-page': {
+            const at = pages.findIndex((page) => page.pageKey === operation.pageKey);
+            if (at < 0) break;
+            pages[at] = { ...pages[at]!, name: operation.name };
+            appliedPages.push({ kind: 'rename-page', pageKey: operation.pageKey, name: operation.name });
+            break;
+          }
+          case 'move-page': {
+            const at = pages.findIndex((page) => page.pageKey === operation.pageKey);
+            if (at < 0) break;
+            const [page] = pages.splice(at, 1);
+            pages.splice(anchor(operation.after), 0, page!);
+            renumberPages();
+            appliedPages.push({
+              kind: 'move-page',
+              pageKey: operation.pageKey,
+              index: pages.findIndex((entry) => entry.pageKey === operation.pageKey),
+            });
+            break;
+          }
+        }
+        announced.push({ kind: 'pages' });
+      }
+    };
 
     /**
      * An operation names a NEIGHBOUR; this page turns it into a position.
@@ -299,14 +391,17 @@ export function fakeCanvasClient(options: {
      * children — including the ones Crystal never heard of — so cut content
      * stays exactly where it was.
      */
-    const indexAfter = (parentKey: string | null, after: string | null): number => {
+    const indexAfter = (pageKey: string, parentKey: string | null, after: string | null): number => {
       if (after === null) return 0;
       const siblings = [...nodes.entries()]
-        .filter(([, node]) => node.parentKey === parentKey)
+        .filter(([, node]) => node.pageKey === pageKey && node.parentKey === parentKey)
         .sort((left, right) => left[1].index - right[1].index);
       const at = siblings.findIndex(([key]) => key === after);
       return at < 0 ? 0 : at + 1;
     };
+
+    const phased = splitPageOperations(pageOperations);
+    applyPages(phased.before);
 
     for (const operation of operations) {
       const target = operation.kind === 'create' ? operation.ref : operation.nodeKey;
@@ -327,11 +422,13 @@ export function fakeCanvasClient(options: {
           realOf.set(operation.ref, nodeKey);
           created.push({ ref: operation.ref, nodeKey });
           const parentKey = resolve(operation.parentKey);
+          const pageKey = resolvePage(operation.pageKey);
           const node: ClientNode = {
             kind: operation.nodeKind,
+            pageKey,
             parentKey,
             // Half a place, so a later sibling still sorts behind it.
-            index: indexAfter(parentKey, resolve(operation.after)) - 0.5,
+            index: indexAfter(pageKey, parentKey, resolve(operation.after)) - 0.5,
             properties: {},
             // An instance is born bound. Anything else has no binding at all,
             // which is a different fact from being bound to nothing.
@@ -345,6 +442,7 @@ export function fakeCanvasClient(options: {
             kind: 'create',
             nodeKey,
             nodeKind: node.kind,
+            pageKey: node.pageKey,
             parentKey: node.parentKey,
             index: node.index,
             properties: node.properties,
@@ -363,9 +461,16 @@ export function fakeCanvasClient(options: {
         }
         case 'place': {
           const node = nodes.get(operation.nodeKey)!;
+          node.pageKey = resolvePage(operation.pageKey);
           node.parentKey = resolve(operation.parentKey);
-          node.index = indexAfter(node.parentKey, resolve(operation.after)) - 0.5;
-          applied.push({ kind: 'place', nodeKey: operation.nodeKey, parentKey: node.parentKey, index: node.index });
+          node.index = indexAfter(node.pageKey, node.parentKey, resolve(operation.after)) - 0.5;
+          applied.push({
+            kind: 'place',
+            nodeKey: operation.nodeKey,
+            pageKey: node.pageKey,
+            parentKey: node.parentKey,
+            index: node.index,
+          });
           announced.push({ kind: 'properties', nodeKey: operation.nodeKey, properties: ['parent', 'order'] });
           break;
         }
@@ -381,20 +486,24 @@ export function fakeCanvasClient(options: {
         }
       }
     }
-    if (applied.length > 0) mirror = noteWrite(mirror, applied);
+    applyPages(phased.after);
+    if (applied.length > 0 || appliedPages.length > 0) mirror = noteWrite(mirror, applied, appliedPages);
 
     await send(
-      encodeFrame(clientMessage('page.written', `client-${++frameCounter}`, {
-        pageKey: mirror.pageKey,
+      encodeFrame(clientMessage('file.written', `client-${++frameCounter}`, {
+        fileKey: mirror.fileKey,
+        pages: mirror.pages,
         observedAt: observedNow(),
-        applied: applied.length,
+        applied: applied.length + appliedPages.length,
         created,
+        createdPages,
         rejected,
+        rejectedPages: [],
         nodes: mirror.nodes,
         dropped: dropped(),
         unreadable: unreadableValues(),
       })),
-      'page.written',
+      'file.written',
     );
 
     // The host announces our write too, and cannot say it was ours. This is the
@@ -406,8 +515,10 @@ export function fakeCanvasClient(options: {
     if (connectionId !== options.connectionId) return;
     const message = parseHostFrame(frame);
     if (message === null) return;
-    if (message.kind === 'page.paired') paired = true;
-    if (message.kind === 'page.write') void applyWrite(message.body.pageKey, message.body.operations);
+    if (message.kind === 'file.paired') paired = true;
+    if (message.kind === 'file.write') {
+      void applyWrite(message.body.fileKey, message.body.pages, message.body.operations);
+    }
   });
 
   return {
@@ -452,17 +563,18 @@ export function fakeCanvasClient(options: {
         })),
         'session.hello',
       );
-      mirror = materializePage(options.pageKey, wholePage());
+      mirror = materializeFile(options.fileKey, pages, wholePage());
       await send(
-        encodeFrame(clientMessage('page.pair', `client-${++frameCounter}`, {
-          pageKey: options.pageKey,
-          pageName: options.pageName,
+        encodeFrame(clientMessage('file.pair', `client-${++frameCounter}`, {
+          fileKey: options.fileKey,
+          fileName: options.fileName,
           adopt,
+          pages: mirror.pages,
           nodes: mirror.nodes,
           dropped: dropped(),
           unreadable: unreadableValues(),
         })),
-        'page.pair',
+        'file.pair',
       );
     },
     drag(nodeKey, x, y) {
@@ -496,6 +608,7 @@ export function fakeCanvasClient(options: {
     async create(nodeKey, node) {
       nodes.set(nodeKey, {
         kind: node.kind ?? 'rect',
+        pageKey: node.pageKey ?? options.pageKey,
         parentKey: node.parentKey ?? null,
         index: node.index ?? nodes.size,
         properties: {

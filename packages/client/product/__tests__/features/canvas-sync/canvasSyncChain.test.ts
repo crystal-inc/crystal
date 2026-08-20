@@ -15,6 +15,7 @@ import { canvasSyncRecordsFor, type WorkspaceDoc } from '@repo/workspace';
 import {
   clientMessage,
   encodeFrame,
+  LOCAL_API_PROTOCOL_VERSION,
   parseHostFrame,
   type HostMessage,
   type ObservedNode,
@@ -49,12 +50,29 @@ function rect(id: string, name: string, x = 0, y = 0): BaseNode {
 const fillsOf = (...paints: readonly { type: string; color: string }[]): SyncPropertyBag['fills'] =>
   paints as unknown as SyncPropertyBag['fills'];
 
+/**
+ * The client page every case here sits on.
+ *
+ * A pairing binds two FILES, so even a case about one page has to name it. The
+ * reduction that has to hold is that a file with one page behaves exactly as
+ * the one-page pairing did.
+ */
+const CLIENT_PAGE = 'figma-page-1';
+const CLIENT_PAGES = [{ pageKey: CLIENT_PAGE, name: 'Cover', index: 0 }] as const;
+
 function observed(
   nodeKey: string,
-  options: { kind?: string; parentKey?: string | null; index?: number; properties?: SyncPropertyBag } = {},
+  options: {
+    kind?: string;
+    pageKey?: string;
+    parentKey?: string | null;
+    index?: number;
+    properties?: SyncPropertyBag;
+  } = {},
 ): ObservedNode {
   return {
     nodeKey,
+    pageKey: options.pageKey ?? CLIENT_PAGE,
     kind: options.kind ?? 'rect',
     parentKey: options.parentKey ?? null,
     index: options.index ?? 0,
@@ -66,18 +84,16 @@ describe('canvas sync — a page carried into the document', () => {
   let doc: WorkspaceDoc;
   let bridge: FakeLocalBridge;
   let sync: ReturnType<typeof createCanvasSyncBridge>;
-  let pageId: string;
 
   beforeEach(async () => {
     doc = await WorkspaceTesting.open({
       workspaceId: `canvas-sync-${Math.random().toString(36).slice(2)}`,
     });
-    pageId = doc.getPages()[0]!.id;
 
     bridge = fakeLocalBridge();
     sync = createCanvasSyncBridge({
       bridge: bridge.host,
-      document: createWorkspaceDocumentPort({ doc, currentPageId: () => pageId }),
+      document: createWorkspaceDocumentPort({ doc }),
       records: canvasSyncRecordsFor(doc),
       host: { name: 'Crystal', version: 'test' },
     });
@@ -97,7 +113,7 @@ describe('canvas sync — a page carried into the document', () => {
 
   /** Narrow a reply to the pairing body, so a test reads fields rather than casts. */
   const pairedBody = (message: HostMessage | null | undefined) => {
-    if (message?.kind !== 'page.paired') throw new Error(`expected page.paired, got ${String(message?.kind)}`);
+    if (message?.kind !== 'file.paired') throw new Error(`expected file.paired, got ${String(message?.kind)}`);
     return message.body;
   };
 
@@ -106,16 +122,25 @@ describe('canvas sync — a page carried into the document', () => {
     await send(connectionId, clientMessage('session.hello', 'h', {
       client: { name: 'figma-canvas-sync', version: '2.0.0', capabilityHost: 'figma' },
     }));
-    await send(connectionId, clientMessage('page.pair', 'p', {
-      pageKey: 'figma-page-1',
-      pageName: 'Cover',
+    await send(connectionId, clientMessage('file.pair', 'p', {
+      fileKey: 'figma-file-1',
+      fileName: 'Cover',
       adopt: 'client',
+      pages: CLIENT_PAGES,
       nodes,
       dropped: [],
     }));
   };
 
-  const graph = () => doc.getPage(pageId)!.sceneGraph;
+  /**
+   * The scene graph of the page the pairing is ON, read live.
+   *
+   * Not the page id captured at setup: adopting the client REMOVES this
+   * document's own page and builds the client's in its place, which is how a
+   * page's correspondence comes into existence — created, never matched. A
+   * helper holding the old id would find nothing and say so as a crash.
+   */
+  const graph = () => doc.getPages()[0]!.sceneGraph;
   /** The Crystal node the pairing BUILT for a client node of this name. */
   const built = (name: string): BaseNode =>
     [...graph().getAllNodes().values()].find((node) => node.name === name)!;
@@ -162,8 +187,9 @@ describe('canvas sync — a page carried into the document', () => {
     expect(built('Caption').type).toBe('text');
     expect(readPlainText(built('Caption').components.text!.doc)).toBe('Hello');
 
-    await send('c1', clientMessage('page.state', 's', {
-      pageKey: 'figma-page-1',
+    await send('c1', clientMessage('file.state', 's', {
+      fileKey: 'figma-file-1',
+      pages: CLIENT_PAGES,
       observedAt: Date.now(),
       nodes: [observed('fig-text', { kind: 'text', properties: { name: 'Caption', characters: 'Goodbye' } })],
       dropped: [],
@@ -187,8 +213,9 @@ describe('canvas sync — a page carried into the document', () => {
   it('carries a move through the whole chain into the document', async () => {
     await pair('c1', [observed('fig-1', { properties: { name: 'Hero' } }), observed('fig-2', { index: 1, properties: { name: 'Badge', x: 300, y: 300 } })]);
 
-    await send('c1', clientMessage('page.state', 's', {
-      pageKey: 'figma-page-1',
+    await send('c1', clientMessage('file.state', 's', {
+      fileKey: 'figma-file-1',
+      pages: CLIENT_PAGES,
       observedAt: Date.now(),
       nodes: [
         observed('fig-1', { properties: { name: 'Hero', x: 420, y: 260 } }),
@@ -206,8 +233,9 @@ describe('canvas sync — a page carried into the document', () => {
     await pair('c1', [observed('fig-1', { properties: { name: 'Hero' } }), observed('fig-2', { index: 1, properties: { name: 'Badge' } })]);
     expect(graph().getRootIds()).toHaveLength(2);
 
-    await send('c1', clientMessage('page.state', 's', {
-      pageKey: 'figma-page-1',
+    await send('c1', clientMessage('file.state', 's', {
+      fileKey: 'figma-file-1',
+      pages: CLIENT_PAGES,
       observedAt: Date.now(),
       nodes: [observed('fig-1', { properties: { name: 'Hero' } })],
       dropped: [],
@@ -224,8 +252,9 @@ describe('canvas sync — a page carried into the document', () => {
     ]);
     expect(built('Hero').parentId).toBeNull();
 
-    await send('c1', clientMessage('page.state', 's', {
-      pageKey: 'figma-page-1',
+    await send('c1', clientMessage('file.state', 's', {
+      fileKey: 'figma-file-1',
+      pages: CLIENT_PAGES,
       observedAt: Date.now(),
       nodes: [
         observed('fig-frame', { kind: 'frame', properties: { name: 'Card' } }),
@@ -241,8 +270,9 @@ describe('canvas sync — a page carried into the document', () => {
     await pair('c1', [observed('fig-1', { properties: { name: 'Hero' } })]);
     const before = doc.undo.undoStackLength;
 
-    await send('c1', clientMessage('page.state', 's', {
-      pageKey: 'figma-page-1',
+    await send('c1', clientMessage('file.state', 's', {
+      fileKey: 'figma-file-1',
+      pages: CLIENT_PAGES,
       observedAt: Date.now(),
       nodes: [observed('fig-1', { properties: { name: 'Hero', x: 90, y: 90 } })],
       dropped: [],
@@ -260,8 +290,9 @@ describe('canvas sync — a page carried into the document', () => {
     ]);
     const before = doc.undo.undoStackLength;
 
-    await send('c1', clientMessage('page.state', 's', {
-      pageKey: 'figma-page-1',
+    await send('c1', clientMessage('file.state', 's', {
+      fileKey: 'figma-file-1',
+      pages: CLIENT_PAGES,
       observedAt: Date.now(),
       nodes: [
         observed('fig-1', { properties: { name: 'Hero', x: 10, y: 10 } }),
@@ -278,16 +309,18 @@ describe('canvas sync — a page carried into the document', () => {
 
   it('writes nothing back when the client re-reports what Crystal just wrote', async () => {
     await pair('c1', [observed('fig-1', { properties: { name: 'Hero' } })]);
-    await send('c1', clientMessage('page.state', 's1', {
-      pageKey: 'figma-page-1',
+    await send('c1', clientMessage('file.state', 's1', {
+      fileKey: 'figma-file-1',
+      pages: CLIENT_PAGES,
       observedAt: 1,
       nodes: [observed('fig-1', { properties: { name: 'Hero', x: 200, y: 100 } })],
       dropped: [],
     }));
     const after = doc.undo.undoStackLength;
 
-    await send('c1', clientMessage('page.state', 's2', {
-      pageKey: 'figma-page-1',
+    await send('c1', clientMessage('file.state', 's2', {
+      fileKey: 'figma-file-1',
+      pages: CLIENT_PAGES,
       observedAt: 2,
       // A design tool normalizes geometry, so the echo is not bit-identical.
       nodes: [observed('fig-1', { properties: { name: 'Hero', x: 199.999998, y: 100.000001 } })],
@@ -300,8 +333,8 @@ describe('canvas sync — a page carried into the document', () => {
   it('keeps the identity mapping on the Crystal side, out of the document', async () => {
     await pair('c1', [observed('fig-1', { properties: { name: 'Hero' } })]);
 
-    const paired = replies().find((message) => message?.kind === 'page.paired');
-    expect(paired?.body).toMatchObject({ mapped: 1, documentPage: { id: pageId } });
+    const paired = replies().find((message) => message?.kind === 'file.paired');
+    expect(paired?.body).toMatchObject({ mapped: 1, document: { id: doc.id } });
 
     // The document itself carries nothing about the pairing: identity lives in
     // the session, so nothing is written into the client's file to hold it.
@@ -316,7 +349,7 @@ describe('canvas sync — a page carried into the document', () => {
       observed('fig-4', { kind: 'polygon', index: 2, properties: { name: 'Squiggle' } }),
     ]);
 
-    const paired = replies().find((message) => message?.kind === 'page.paired');
+    const paired = replies().find((message) => message?.kind === 'file.paired');
     expect(paired?.body).toMatchObject({
       mapped: 1,
       rejected: [
@@ -339,7 +372,7 @@ describe('canvas sync — a page carried into the document', () => {
 
     expect(graph().getRootIds()).toHaveLength(1);
     expect(built('Cutout')).toBeUndefined();
-    const paired = replies().find((message) => message?.kind === 'page.paired');
+    const paired = replies().find((message) => message?.kind === 'file.paired');
     expect(paired?.body).toMatchObject({
       rejected: [{ nodeKey: 'fig-mask', name: 'Cutout', reason: 'UnsupportedProperty' }],
     });
@@ -359,8 +392,9 @@ describe('canvas sync — a page carried into the document', () => {
     ]);
     expect(graph().getRootIds().map((id) => graph().getNode(id)!.name)).toEqual(['Hero', 'Badge']);
 
-    await send('c1', clientMessage('page.state', 's', {
-      pageKey: 'figma-page-1',
+    await send('c1', clientMessage('file.state', 's', {
+      fileKey: 'figma-file-1',
+      pages: CLIENT_PAGES,
       observedAt: Date.now(),
       nodes: [
         observed('fig-2', { properties: { name: 'Badge' } }),
@@ -379,7 +413,7 @@ describe('canvas sync — a page carried into the document', () => {
       'c1',
       JSON.stringify({
         channel: 'crystal.local-document-api',
-        protocolVersion: 2,
+        protocolVersion: LOCAL_API_PROTOCOL_VERSION,
         id: 'x',
         kind: 'document.execute',
         body: { command: 'anything' },
@@ -401,15 +435,16 @@ describe('canvas sync — a page carried into the document', () => {
 
     // The plugin reopened, presented the token it stored, and did not re-pair.
     bridge.connect({ connectionId: 'c2', sessionToken, resumed: true });
-    await send('c2', clientMessage('page.state', 's', {
-      pageKey: 'figma-page-1',
+    await send('c2', clientMessage('file.state', 's', {
+      fileKey: 'figma-file-1',
+      pages: CLIENT_PAGES,
       observedAt: Date.now(),
       nodes: [observed('fig-1', { properties: { name: 'Hero', x: 77, y: 88 } })],
       dropped: [],
     }));
 
     expect(built('Hero').components.transform).toMatchObject({ x: 77, y: 88 });
-    expect(replies().at(-1)?.kind).toBe('page.applied');
+    expect(replies().at(-1)?.kind).toBe('file.applied');
   });
 
   it('reports the undo entry under the label a designer will read', async () => {
@@ -422,18 +457,16 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
   let bridge: FakeLocalBridge;
   let sync: ReturnType<typeof createCanvasSyncBridge>;
   let client: FakeCanvasClient;
-  let pageId: string;
 
   beforeEach(async () => {
     doc = await WorkspaceTesting.open({
       workspaceId: `canvas-sync-two-way-${Math.random().toString(36).slice(2)}`,
     });
-    pageId = doc.getPages()[0]!.id;
 
     bridge = fakeLocalBridge();
     sync = createCanvasSyncBridge({
       bridge: bridge.host,
-      document: createWorkspaceDocumentPort({ doc, currentPageId: () => pageId }),
+      document: createWorkspaceDocumentPort({ doc }),
       records: canvasSyncRecordsFor(doc),
       host: { name: 'Crystal', version: 'test' },
     });
@@ -442,6 +475,8 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     client = fakeCanvasClient({
       bridge,
       connectionId: 'c1',
+      fileKey: 'client-file-1',
+      fileName: 'Cover',
       pageKey: 'client-page-1',
       pageName: 'Cover',
       nodes: {
@@ -460,7 +495,15 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     await doc.destroy();
   });
 
-  const graph = () => doc.getPage(pageId)!.sceneGraph;
+  /**
+   * The scene graph of the page the pairing is ON, read live.
+   *
+   * Not the page id captured at setup: adopting the client REMOVES this
+   * document's own page and builds the client's in its place, which is how a
+   * page's correspondence comes into existence — created, never matched. A
+   * helper holding the old id would find nothing and say so as a crash.
+   */
+  const graph = () => doc.getPages()[0]!.sceneGraph;
   const built = (name: string): BaseNode => [...graph().getAllNodes().values()].find((node) => node.name === name)!;
   const nodeAt = (name: string) => built(name).components.transform;
 
@@ -814,7 +857,7 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     // node's place in the tree — there is nowhere for one to ride.
     const operations = bridge.sent
       .map(({ frame }) => parseHostFrame(frame))
-      .flatMap((message) => (message?.kind === 'page.write' ? message.body.operations : []));
+      .flatMap((message) => (message?.kind === 'file.write' ? message.body.operations : []));
 
     expect(operations.length).toBeGreaterThan(0);
     for (const operation of operations) {
@@ -847,7 +890,6 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
   let bridge: FakeLocalBridge;
   let sync: ReturnType<typeof createCanvasSyncBridge>;
   let client: FakeCanvasClient;
-  let pageId: string;
 
   /** A set, one variant of it, and `USES` instances — as a client reports them. */
   const designSystem = (): Record<string, Partial<ClientNode>> => {
@@ -875,12 +917,11 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
     doc = await WorkspaceTesting.open({
       workspaceId: `canvas-sync-components-${Math.random().toString(36).slice(2)}`,
     });
-    pageId = doc.getPages()[0]!.id;
 
     bridge = fakeLocalBridge();
     sync = createCanvasSyncBridge({
       bridge: bridge.host,
-      document: createWorkspaceDocumentPort({ doc, currentPageId: () => pageId }),
+      document: createWorkspaceDocumentPort({ doc }),
       records: canvasSyncRecordsFor(doc),
       host: { name: 'Crystal', version: 'test' },
     });
@@ -889,6 +930,8 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
     client = fakeCanvasClient({
       bridge,
       connectionId: 'c1',
+      fileKey: 'client-file-1',
+      fileName: 'Cover',
       pageKey: 'client-page-1',
       pageName: 'Cover',
       nodes: designSystem(),
@@ -902,7 +945,15 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
     await doc.destroy();
   }, FAN_OUT_TIMEOUT_MS);
 
-  const graph = () => doc.getPage(pageId)!.sceneGraph;
+  /**
+   * The scene graph of the page the pairing is ON, read live.
+   *
+   * Not the page id captured at setup: adopting the client REMOVES this
+   * document's own page and builds the client's in its place, which is how a
+   * page's correspondence comes into existence — created, never matched. A
+   * helper holding the old id would find nothing and say so as a crash.
+   */
+  const graph = () => doc.getPages()[0]!.sceneGraph;
   const nodesNamed = (name: string): BaseNode[] =>
     [...graph().getAllNodes().values()].filter((node) => node.name === name);
   const built = (name: string): BaseNode => nodesNamed(name)[0]!;
@@ -913,7 +964,7 @@ describe('canvas sync — a design system, and the fan-out an edit to one causes
     bridge.sent
       .slice(from)
       .map(({ frame }) => parseHostFrame(frame))
-      .flatMap((message) => (message?.kind === 'page.write' ? message.body.operations : []));
+      .flatMap((message) => (message?.kind === 'file.write' ? message.body.operations : []));
 
   it('builds the whole design system into the document, bound and shaped', () => {
     const set = built('Button');

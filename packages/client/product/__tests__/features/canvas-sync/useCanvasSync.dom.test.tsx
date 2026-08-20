@@ -81,6 +81,8 @@ describe('canvas sync on a shell that can listen', () => {
     fakeCanvasClient({
       bridge,
       connectionId: 'c1',
+      fileKey: 'client-file',
+      fileName: 'Cover',
       pageKey: 'client-page',
       pageName: 'Cover',
       nodes,
@@ -103,7 +105,7 @@ describe('canvas sync on a shell that can listen', () => {
     const other = client({ 'fig-1': { kind: 'rect', index: 0, properties: { name: 'Hero' } } });
     await other.pair();
     await bridge.settle();
-    expect(await screen.findByText(/Cover — 1 in sync/)).toBeTruthy();
+    expect(await screen.findByText(/Cover — 1 element across 1 page in sync/)).toBeTruthy();
 
     // PAUSE — and the status says what a pause means, not just that it happened.
     await user.click(screen.getByRole('button', { name: 'Pause' }));
@@ -166,7 +168,7 @@ describe('canvas sync on a shell that can listen', () => {
     await bridge.settle();
 
     // BOTH elements crossed.
-    expect(await screen.findByText(/Cover — 2 in sync/)).toBeTruthy();
+    expect(await screen.findByText(/Cover — 2 elements across 1 page in sync/)).toBeTruthy();
     expect(screen.queryByText(/Not carried:/)).toBeNull();
 
     // And the one value that did not is named, against the element it was on.

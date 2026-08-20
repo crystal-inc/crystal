@@ -44,7 +44,7 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
     const bridge = fakeLocalBridge();
     const sync = createCanvasSyncBridge({
       bridge: bridge.host,
-      document: createWorkspaceDocumentPort({ doc, currentPageId: () => pageId }),
+      document: createWorkspaceDocumentPort({ doc }),
       records: canvasSyncRecordsFor(doc),
       host: { name: 'Crystal', version: 'test' },
     });
@@ -55,6 +55,8 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
     fakeCanvasClient({
       bridge,
       connectionId,
+      fileKey: 'client-file-1',
+      fileName: 'Cover',
       pageKey: 'client-page-1',
       pageName: 'Cover',
       nodes: PAGE,
@@ -79,9 +81,13 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
     for (const doc of open) await doc.destroy();
   });
 
-  const graph = (doc = harness.doc, pageId = harness.pageId) => doc.getPage(pageId)!.sceneGraph;
-  const built = (name: string, doc = harness.doc, pageId = harness.pageId): BaseNode =>
-    [...graph(doc, pageId).getAllNodes().values()].find((node) => node.name === name)!;
+  /**
+   * The scene graph of the page the pairing is ON, read live — see the same
+   * helper in `canvasSyncChain.test.ts` for why the id is not captured.
+   */
+  const graph = (doc = harness.doc) => doc.getPages()[0]!.sceneGraph;
+  const built = (name: string, doc = harness.doc): BaseNode =>
+    [...graph(doc).getAllNodes().values()].find((node) => node.name === name)!;
 
   /** A person moving something on the Crystal canvas, as one labeled action. */
   const moveInCrystal = async (name: string, x: number, y: number): Promise<void> => {
@@ -175,8 +181,8 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
 
       expect(after).toMatchObject({
         pairingId: before!.pairingId,
-        pageKey: 'client-page-1',
-        pageName: 'Cover',
+        fileKey: 'client-file-1',
+        fileName: 'Cover',
         target: 'figma',
         connected: false,
         // The credential deliberately did NOT survive: a workspace document
