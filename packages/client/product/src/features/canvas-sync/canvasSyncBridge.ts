@@ -16,8 +16,10 @@ import {
   createCanvasSyncSession,
   type CanvasSyncHostIdentity,
   type CanvasSyncPairingStatus,
+  type CanvasSyncProposal,
   type SyncDocumentPort,
 } from '@repo/canvas-sync/session';
+import type { PageAdoption } from '@repo/canvas-sync/protocol';
 import type { LocalBridgeHostV1 } from '@/platform';
 import { CRYSTAL_CAPABILITY_HOST } from './workspaceDocumentPort';
 
@@ -50,6 +52,16 @@ export interface CanvasSyncBridgeOptions {
    * a person to ask about: an element cut ten minutes into a session.
    */
   readonly onPairingsChanged?: (pairings: readonly CanvasSyncPairingStatus[]) => void;
+  /**
+   * A first pairing is waiting on somebody HERE, because what the other tool
+   * asked for would take content away from this document.
+   *
+   * A push for the same reason the one above is, and more so: the whole defect
+   * it answers is that this side said nothing and asked nothing while the other
+   * tool decided the direction. An answer that had to be polled for would be the
+   * same silence with a different shape.
+   */
+  readonly onAdoptionProposed?: (proposals: readonly CanvasSyncProposal[]) => void;
 }
 
 export interface CanvasSyncBridge {
@@ -58,6 +70,10 @@ export interface CanvasSyncBridge {
   /** Mint the code the user reads out of Crystal and types into the client. */
   issuePairingCode(): Promise<{ code: string; expiresInMs: number }>;
   pairings(): readonly CanvasSyncPairingStatus[];
+  /** First pairings waiting on a person here. Empty is the resting state. */
+  proposals(): readonly CanvasSyncProposal[];
+  /** Answer one: pair in this mode, or `null` to refuse and pair at all. */
+  decideAdoption(proposalId: string, mode: PageAdoption | null): Promise<void>;
   /** Stop carrying anything in either direction, without unpairing. */
   pause(pairingId: string): void;
   /** Carry again, reconciling the two pages as they are now. */
@@ -86,6 +102,7 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
     records: options.records,
     ...(options.liveTickMs === undefined ? {} : { liveTickMs: options.liveTickMs }),
     ...(options.onPairingsChanged === undefined ? {} : { onPairingsChanged: options.onPairingsChanged }),
+    ...(options.onAdoptionProposed === undefined ? {} : { onAdoptionProposed: options.onAdoptionProposed }),
     // The reverse direction: a change a person makes in Crystal has no inbound
     // frame to answer, so the session pushes. Fire and forget, like the relay
     // below — whether a pairing has anyone to send TO is the session's own
@@ -147,6 +164,10 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
     issuePairingCode: () => options.bridge.issuePairingCode(),
 
     pairings: () => session.pairings(),
+
+    proposals: () => session.proposals(),
+
+    decideAdoption: (proposalId, mode) => session.decideAdoption(proposalId, mode),
 
     pause: (pairingId) => session.pause(pairingId),
 

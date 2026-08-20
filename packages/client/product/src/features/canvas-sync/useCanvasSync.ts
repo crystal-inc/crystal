@@ -19,7 +19,8 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { CanvasSyncPairingStatus } from '@repo/canvas-sync/session';
+import type { CanvasSyncPairingStatus, CanvasSyncProposal } from '@repo/canvas-sync/session';
+import type { PageAdoption } from '@repo/canvas-sync/protocol';
 import { getClientHost } from '@/platform';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { canvasSyncRecordsFor } from '@repo/workspace';
@@ -64,6 +65,15 @@ export interface CanvasSyncState {
   readonly port: number | null;
   readonly pairingCode: CanvasSyncPairingCode | null;
   readonly pairings: readonly CanvasSyncPairingStatus[];
+  /**
+   * First pairings the other tool asked for that would REMOVE content here, and
+   * which nothing has acted on.
+   *
+   * The half of this feature that used to be missing entirely: the direction of
+   * a first pairing was chosen in the plugin, and this document's own surface
+   * said nothing and asked nothing. Empty is the resting state.
+   */
+  readonly proposals: readonly CanvasSyncProposal[];
   readonly error: string | null;
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -71,6 +81,13 @@ export interface CanvasSyncState {
   pause(pairingId: string): void;
   resume(pairingId: string): Promise<void>;
   unpair(pairingId: string): void;
+  /**
+   * Answer one proposal: pair in this mode, or `null` to refuse and pair at all.
+   *
+   * Nothing was written when the proposal was made — no pairing, no record, no
+   * edit — so refusing is not an undo. Both files are exactly as they were.
+   */
+  decideAdoption(proposalId: string, mode: PageAdoption | null): Promise<void>;
   refresh(): void;
 }
 
@@ -88,6 +105,7 @@ export function useCanvasSync(): CanvasSyncState {
   const [port, setPort] = useState<number | null>(null);
   const [pairingCode, setPairingCode] = useState<CanvasSyncPairingCode | null>(null);
   const [pairings, setPairings] = useState<readonly CanvasSyncPairingStatus[]>([]);
+  const [proposals, setProposals] = useState<readonly CanvasSyncProposal[]>([]);
   const [error, setError] = useState<string | null>(null);
   const localBridge = getClientHost().localBridge;
 
@@ -116,6 +134,7 @@ export function useCanvasSync(): CanvasSyncState {
 
   const refresh = useCallback(() => {
     setPairings(bridgeRef.current?.pairings() ?? []);
+    setProposals(bridgeRef.current?.proposals() ?? []);
   }, []);
 
   const start = useCallback(async () => {
@@ -147,6 +166,12 @@ export function useCanvasSync(): CanvasSyncState {
       onPairingsChanged: (next) => {
         if (mine !== null && bridgeRef.current === mine) setPairings(next);
       },
+      // The one question this feature can ask a person, so it arrives the same
+      // way every other status does — pushed. Nothing on this machine prompts
+      // somebody to press Refresh while a client sits waiting on them.
+      onAdoptionProposed: (next) => {
+        if (mine !== null && bridgeRef.current === mine) setProposals(next);
+      },
     });
     mine = bridge;
     bridgeRef.current = bridge;
@@ -158,6 +183,7 @@ export function useCanvasSync(): CanvasSyncState {
       // and the designer is entitled to see it — including to unpair it with the
       // other tool closed.
       setPairings(bridge.pairings());
+      setProposals(bridge.proposals());
     } catch (cause) {
       bridgeRef.current = null;
       // The session is ALIVE by now even though `start` failed: building the
@@ -177,6 +203,7 @@ export function useCanvasSync(): CanvasSyncState {
     setPort(null);
     setPairingCode(null);
     setPairings([]);
+    setProposals([]);
     await bridge?.stop();
   }, []);
 
@@ -215,11 +242,20 @@ export function useCanvasSync(): CanvasSyncState {
     [refresh],
   );
 
+  const decideAdoption = useCallback(
+    async (proposalId: string, mode: PageAdoption | null) => {
+      await bridgeRef.current?.decideAdoption(proposalId, mode);
+      refresh();
+    },
+    [refresh],
+  );
+
   return {
     unavailable: localBridge === undefined ? SHELL_CANNOT_LISTEN : null,
     port,
     pairingCode,
     pairings,
+    proposals,
     error,
     start,
     stop,
@@ -227,6 +263,7 @@ export function useCanvasSync(): CanvasSyncState {
     pause,
     resume,
     unpair,
+    decideAdoption,
     refresh,
   };
 }

@@ -14,13 +14,18 @@
  */
 
 import {
+  describeAdoptionMode,
+  describeAdoptionOverlap,
+  describeAdoptionSide,
+  describeArrivingPages,
   describeCut,
   describeUnreadableGroup,
   describeWriteRefusal,
   groupUnreadableValues,
 } from '@repo/canvas-sync/protocol';
 import { describeTarget } from '@repo/canvas-sync/record';
-import type { CanvasSyncPairingStatus } from '@repo/canvas-sync/session';
+import type { AdoptionPlan } from '@repo/canvas-sync/reconcile';
+import type { CanvasSyncPairingStatus, CanvasSyncProposal } from '@repo/canvas-sync/session';
 import { devTrace } from '@repo/shared';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { openPairedFile } from './openPairedFile';
@@ -36,6 +41,85 @@ function pairingStatus(pairing: CanvasSyncPairingStatus): string {
   return pairing.synchronizedAt === null
     ? 'connected'
     : `in sync as of ${new Date(pairing.synchronizedAt).toLocaleTimeString()}`;
+}
+
+/**
+ * One mode, as a person here reads it: what it does to each side, and where
+ * arriving content lands.
+ *
+ * Both sides on every mode, because the asymmetry is the point — somebody
+ * pressing a button here decides what happens to a file they cannot see. Worded
+ * by `@repo/canvas-sync`, like every other sentence on this panel, so the plugin
+ * and this cannot come to describe one decision in two ways.
+ */
+function AdoptionSummary({ plan }: { plan: AdoptionPlan }) {
+  const lines = [
+    describeAdoptionSide(plan, 'document', 'document'),
+    describeAdoptionSide(plan, 'client', 'document'),
+    describeArrivingPages(plan, 'document'),
+    describeAdoptionOverlap(plan, 'document', 'document'),
+  ].filter((line): line is string => line !== null);
+  return (
+    <ul className='opacity-70'>
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * A first pairing that would take content away from THIS document, and has not.
+ *
+ * The whole of what this ticket was about. Until it existed the direction of a
+ * first pairing was chosen entirely in the other tool while this panel said
+ * nothing and asked nothing — so the person reading the pairing code out of
+ * Crystal had no way to know their document was about to be rebuilt.
+ *
+ * Every mode is offered, not only the one that was asked for, because a person
+ * told "this removes 214 elements" needs somewhere to go that is not "cancel".
+ * Merging is that somewhere, it is listed first, and it deletes nothing.
+ */
+function AdoptionProposal({
+  proposal,
+  decide,
+}: {
+  proposal: CanvasSyncProposal;
+  decide: (proposalId: string, mode: (typeof proposal.plans)[number]['mode'] | null) => void;
+}) {
+  const requested = proposal.plans.find((plan) => plan.mode === proposal.requested);
+  return (
+    <li>
+      <p>
+        <strong>{proposal.fileName}</strong> in {describeTarget(proposal.target)} wants to pair with{' '}
+        {proposal.documentName}, and what it asked for would remove content from this document.
+        Nothing has been changed yet.
+      </p>
+      {requested !== undefined && (
+        <>
+          <p>It asked for: {describeAdoptionMode(requested.mode, 'document')}.</p>
+          <AdoptionSummary plan={requested} />
+        </>
+      )}
+      <p className='opacity-70'>Choose how the two should meet:</p>
+      <ul>
+        {proposal.plans.map((plan) => (
+          <li key={plan.mode}>
+            <Button onClick={() => decide(proposal.proposalId, plan.mode)}>
+              {describeAdoptionMode(plan.mode, 'document')}
+            </Button>
+            <AdoptionSummary plan={plan} />
+          </li>
+        ))}
+      </ul>
+      {/*
+        Its own answer rather than the absence of one. Closing the panel would
+        leave the other tool waiting on a person who has gone, and a question
+        that can only be answered yes is not a question.
+      */}
+      <Button onClick={() => decide(proposal.proposalId, null)}>Do not pair</Button>
+    </li>
+  );
 }
 
 export function CanvasSyncPanel() {
@@ -71,6 +155,30 @@ export function CanvasSyncPanel() {
                 Valid for {Math.round(sync.pairingCode.expiresInMs / 1000)} seconds.
               </div>
             </div>
+          )}
+          {/*
+            FIRST, above the pairing list and above everything else, because
+            while one of these is standing there is a client waiting on somebody
+            here and a file that will be rebuilt if they say yes. It is also the
+            one thing on this panel that is not a status: everything else
+            reports, and this asks.
+          */}
+          {sync.proposals.length > 0 && (
+            <section aria-label='Pairing needs confirmation'>
+              <ul>
+                {sync.proposals.map((proposal) => (
+                  <AdoptionProposal
+                    key={proposal.proposalId}
+                    proposal={proposal}
+                    decide={(proposalId, mode) => {
+                      void sync.decideAdoption(proposalId, mode).catch((cause: unknown) => {
+                        devTrace('canvas-sync.decide-failed', () => ({ proposalId, cause: String(cause) }));
+                      });
+                    }}
+                  />
+                ))}
+              </ul>
+            </section>
           )}
           <div>
             <Button onClick={sync.refresh}>Refresh status</Button>
@@ -168,6 +276,15 @@ export function CanvasSyncPanel() {
                           ))}
                         </ul>
                       )}
+                      {/*
+                        What the first pass DID when the two files met — what
+                        arrived here, what arrived there, and whether any of it
+                        landed on top of what was already here. Kept after the
+                        pairing rather than shown once and lost, because it is
+                        the answer to "where did all this come from", which is
+                        asked minutes later rather than at the moment it happens.
+                      */}
+                      {pairing.adoption !== null && <AdoptionSummary plan={pairing.adoption} />}
                       {pairing.cutProperties.length > 0 && (
                         <p className='opacity-70'>
                           Not carried on any element:{' '}
