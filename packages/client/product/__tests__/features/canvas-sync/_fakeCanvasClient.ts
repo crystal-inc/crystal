@@ -26,6 +26,7 @@ import {
   type DroppedElement,
   type PageOperation,
   type RejectedNode,
+  type SyncWritePhase,
   type UnreadableValue,
 } from '@repo/canvas-sync/protocol';
 import { pageSeatAfter, splitPageOperations } from '@repo/canvas-sync/reconcile';
@@ -77,6 +78,10 @@ export interface FakeCanvasClient {
   lastRefusal(): string | null;
   /** A person dragging a node in the other tool. */
   drag(nodeKey: string, x: number, y: number): Promise<void>;
+  /** One frame of that drag with the pointer still DOWN — reported as a preview. */
+  dragLive(nodeKey: string, x: number, y: number): Promise<void>;
+  /** The pointer coming up: the gesture is closed, whether or not it moved. */
+  drop(): Promise<void>;
   /** A person changing any carried property in the other tool. */
   change(nodeKey: string, properties: SyncPropertyBag): Promise<void>;
   /** A person drawing a new node in the other tool. */
@@ -197,6 +202,8 @@ export function fakeCanvasClient(options: {
     ]),
   );
   const sentKinds: string[] = [];
+  /** Has a live tick gone out that no settle has closed? */
+  let livePending = false;
   const clock = { skew: 0 };
   /** Nodes this page still holds that this client's own read refuses. */
   const unreadable = new Map<string, DroppedElement>();
@@ -287,12 +294,13 @@ export function fakeCanvasClient(options: {
     await options.bridge.deliver(options.connectionId, frame);
   };
 
-  const sendState = async (observedAt: number): Promise<void> => {
+  const sendState = async (observedAt: number, phase: SyncWritePhase): Promise<void> => {
     await send(
       encodeFrame(clientMessage('file.state', `client-${++frameCounter}`, {
         fileKey: mirror.fileKey,
         pages: mirror.pages,
         observedAt,
+        phase,
         nodes: mirror.nodes,
         dropped: dropped(),
         unreadable: unreadableValues(),
@@ -320,11 +328,18 @@ export function fakeCanvasClient(options: {
    * function the Figma client calls. This file supplies the two reads and the
    * socket, which is all a client is.
    */
-  const reportIfChanged = async (changes: readonly ObservedChange[], observedAt: number): Promise<void> => {
+  const reportIfChanged = async (
+    changes: readonly ObservedChange[],
+    observedAt: number,
+    phase: SyncWritePhase = 'settle',
+  ): Promise<void> => {
     if (!paired) return;
     const update = await absorbChanges(mirror, changes, reader);
     mirror = update.mirror;
-    if (update.changed) await sendState(observedAt);
+    // A gesture that ended where its last tick left it still has to be CLOSED,
+    // exactly as the shipped client does it — see `livePending` there.
+    if (update.changed || (phase === 'settle' && livePending)) await sendState(observedAt, phase);
+    livePending = phase === 'live';
   };
 
   const applyWrite = async (
@@ -654,6 +669,19 @@ export function fakeCanvasClient(options: {
     },
     drag(nodeKey, x, y) {
       return this.change(nodeKey, { x, y });
+    },
+    async dragLive(nodeKey, x, y) {
+      const node = nodes.get(nodeKey);
+      if (node === undefined) return;
+      writeProperties(node, { x, y });
+      // One frame of a held pointer. The client's own quiet window is what
+      // decides the phase in the shipped plugin; here the test says which frame
+      // of the gesture this is, because a fake driving a soak at ten ticks a
+      // second cannot also be waiting out a real clock.
+      await reportIfChanged([{ kind: 'properties', nodeKey, properties: ['x', 'y'] }], observedNow(), 'live');
+    },
+    async drop() {
+      await reportIfChanged([], observedNow(), 'settle');
     },
     async change(nodeKey, properties) {
       const node = nodes.get(nodeKey);

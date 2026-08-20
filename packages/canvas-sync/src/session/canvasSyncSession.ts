@@ -1424,18 +1424,26 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // Pages count here exactly as nodes do: a page we have asked for and not
     // heard about is something still to tell the client, so the baseline waits.
     //
-    // A LIVE pass never advances it, for the same reason and one step further:
-    // a preview is not an agreement even when both sides currently show it. The
-    // gesture is still happening, so what the far side holds is a picture of a
-    // pointer that has already moved on — and banking it would leave the settle
-    // with only the last few pixels to say, when what the settle has to be is
-    // the whole gesture in one entry.
+    // A pass taken while the CLIENT is mid-gesture never advances it, and the
+    // asymmetry with this document's own gesture is the point rather than an
+    // oversight. What we have PREVIEWED OUT is something the far side was told
+    // and applied, so the two really do share it — banking it is what stops the
+    // far side reporting our own preview back as its news, which is how a
+    // cancelled drag in Crystal used to be adopted FROM figma. What the client
+    // is previewing IN is a picture of a pointer that has already moved on, and
+    // banking that would tell the settle the two sides had agreed on a value
+    // neither of them has finished choosing — leaving the one tracked write of
+    // the gesture with nothing to say.
+    //
+    // The port keeps its side of it: a node it is previewing on the client's
+    // behalf is READ as it was before the preview, so nothing in this pass ever
+    // sees the picture and mistakes it for the document.
     // A node the client already refused is not asked again until something new
     // happens. It stays pending, so the product can say the two pages are not
     // equal rather than showing a silence that looks like agreement.
     const askable = result.client.filter((operation) => !pairing.refusedByClient.has(operation.nodeKey));
     sendWrite(pairing, askable, result.clientPages, phase);
-    if (result.client.length === 0 && result.clientPages.length === 0 && !live) {
+    if (result.client.length === 0 && result.clientPages.length === 0 && pairing.clientPhase !== 'live') {
       pairing.baseline = result.baseline;
     }
     pairing.pendingClientOperations = result.client;
@@ -1567,6 +1575,13 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   const abandonGesture = (pairing: Pairing): void => {
     pairing.liveTicker.cancel();
     pairing.documentPhase = DEFAULT_WRITE_PHASE;
+    // The last thing a client mid-gesture told us was a PREVIEW, and a preview
+    // is not a state to reconcile against. Forgetting it is the same answer the
+    // session already gives a pairing whose client has not come back — "we have
+    // not heard" — and it is the honest one here: putting the preview back and
+    // then reading a half-finished drag out of the client's last report would
+    // apply the very gesture that was just abandoned.
+    if (pairing.clientPhase === 'live') pairing.clientState = null;
     pairing.clientPhase = DEFAULT_WRITE_PHASE;
     // Nothing outstanding to close: whatever this client was last told, it is
     // not talking to us now, and a client that comes back reports its whole file
