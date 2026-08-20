@@ -557,6 +557,99 @@ describe('coming back to a pairing is one press in Crystal', () => {
   });
 });
 
+describe('the second door: `file.pair` into a pairing that already exists', () => {
+  // `handlePair` resumes when the client names the file the pairing was made
+  // with — and for the Figma client that name is `figma.root.id`, `0:0` in every
+  // file ever made, so EVERY figma file matches. A press that locked one door of
+  // a room with two would be worth nothing.
+
+  it('refuses a stored token, and points it at the question instead', async () => {
+    const first = session();
+    await pair(first.sync, { nodes: [observed('n1')] });
+    await first.settle();
+
+    const second = restart(first);
+    second.document.commits.length = 0;
+    // The client comes back the way a returning plugin does: the shell says this
+    // connection presented a STORED TOKEN rather than a fresh code.
+    second.sync.open('c1', 'token-1', true);
+
+    const [reply] = await pair(second.sync);
+
+    expect(reply?.kind).toBe('session.error');
+    expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
+    expect(second.sync.pairings()[0]).toMatchObject({ connected: false, sessionToken: null });
+    expect(second.document.commits).toEqual([]);
+  });
+
+  it('lets a fresh CODE through, because somebody in Crystal read it out', async () => {
+    // Not a hole. The code was shown by Crystal and typed by a person, which is
+    // the same human decision the press is — taken earlier and at more cost.
+    // Asking again after six typed characters would be asking one question
+    // twice.
+    const first = session();
+    await pair(first.sync, { nodes: [observed('n1')] });
+    await first.settle();
+
+    const second = restart(first);
+    second.sync.open('c1', 'token-1', false);
+
+    const [reply] = await pair(second.sync);
+    await second.settle();
+
+    expect(reply?.kind).toBe('file.paired');
+    expect(second.sync.pairings()[0]).toMatchObject({ connected: true });
+  });
+
+  it('refuses a CONTRADICTING address rather than resuming it or replacing the pairing', async () => {
+    // The worst of the three, and reachable by the shipped development build: a
+    // client in file B, told the return is off because its address contradicts,
+    // presses Connect — and used to be merged into file A's correspondence,
+    // taking A's stored link with it. Refused rather than allowed to fall
+    // through to a first pairing, because falling through would replace the
+    // pairing and forget its record.
+    const { sync, document, settle } = session();
+    await pair(sync, { fileUrl: FIGMA_URL });
+    await settle();
+    const carried = sync.pairings()[0]?.mappedNodes;
+    document.commits.length = 0;
+
+    const [reply] = await pair(sync, {
+      fileUrl: OTHER_FIGMA_URL,
+      nodes: [observed('from-the-other-file')],
+      greet: false,
+    });
+    await settle();
+
+    expect(reply?.body).toMatchObject({ code: 'FileMismatch' });
+    // Nothing of the other file reached this document, the pairing is intact,
+    // and its way back still points at the file it was made with.
+    expect(document.commits).toEqual([]);
+    expect(sync.pairings()).toHaveLength(1);
+    expect(sync.pairings()[0]?.mappedNodes).toBe(carried);
+    expect(sync.pairings()[0]?.fileLink?.webUrl).toBe(FIGMA_URL);
+  });
+
+  it('makes a decline worth something', async () => {
+    // A person presses "Not now" and the client immediately takes the other
+    // door. Without the rule above, the refusal bought nothing at all.
+    const first = session();
+    await pair(first.sync, { nodes: [observed('n1')] });
+    await first.settle();
+
+    const second = restart(first);
+    second.sync.open('c1', 'token-1', true);
+    await hello(second.sync);
+    await ask(second.sync);
+    await second.sync.decideReturn(second.sync.returnRequests()[0]?.requestId ?? '', false);
+
+    const [reply] = await pair(second.sync, { greet: false });
+
+    expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
+    expect(second.sync.pairings()[0]).toMatchObject({ connected: false, sessionToken: null });
+  });
+});
+
 describe('the press that lets a file back in', () => {
   /**
    * A pairing that exists with its client gone, and a fresh connection saying
@@ -658,16 +751,70 @@ describe('the press that lets a file back in', () => {
   });
 
   it('says why a press did nothing when the document was closed under it', async () => {
-    const { sync, document } = await returning();
+    const { sync, document, pushed } = await returning();
     await ask(sync);
 
     document.setFile(null);
+    pushed.length = 0;
     await sync.decideReturn(sync.returnRequests()[0]?.requestId ?? '', true);
 
     // Still asking, and now saying why the last press had no effect.
     expect(sync.returnRequests()).toHaveLength(1);
     expect(sync.returnRequests()[0]?.refusal).toContain('no longer the one that is open');
     expect(sync.pairings()[0]).toMatchObject({ sessionToken: null });
+    // And the CLIENT was told, in Crystal's own words. Without this it sits on
+    // "waiting for somebody in Crystal" with no timeout and no other exit, while
+    // a person here reads a sentence it cannot see — the never-silent rule
+    // failing on the one screen where somebody is deciding.
+    expect(pushed.map((frame) => frame.kind)).toEqual(['session.error']);
+    expect(pushed[0]?.body).toMatchObject({
+      code: 'NotReconnectable',
+      message: sync.returnRequests()[0]?.refusal,
+    });
+  });
+
+  it('carries nothing to a client nobody has let back in', async () => {
+    // The press has to hold in the OTHER direction too, and the case that shows
+    // it is the WARM one: the plugin was closed and reopened while Crystal kept
+    // running, so the pairing still holds its token AND its memory of the
+    // client's file, and the transport rebinds the connection before the client
+    // has said a word. Nothing else in the early-out stops it — which is why
+    // this case is built by dropping the socket rather than by restarting, where
+    // `clientState === null` would refuse the carry for a different reason and
+    // this test would pass without the rule it is about.
+    const { sync, document, pushed, settle } = session();
+    await pair(sync, { nodes: [observed('n1')] });
+    await settle();
+    expect(sync.pairings()[0]).toMatchObject({ connected: true });
+
+    // The socket drops and comes back on the stored token.
+    sync.close('c1');
+    sync.open('c1', 'token-1', true);
+    await hello(sync);
+    await ask(sync);
+    expect(sync.returnRequests()).toHaveLength(1);
+    // The transport has it back — which is exactly the danger.
+    expect(sync.pairings()[0]).toMatchObject({ connected: true, sessionToken: 'token-1' });
+    pushed.length = 0;
+
+    // A person draws something in Crystal while the question stands. On the page
+    // the PAIRING built, not the one this document started with — adopting the
+    // client removed that one, and a node on a page nobody holds is dropped from
+    // the read, which would make this pass for the wrong reason.
+    const pageId = document.pages()[0]?.id ?? '';
+    document.add({
+      ...documentNode('doc-while-waiting', { properties: { name: 'Drawn', x: 5, y: 5 } }),
+      pageId,
+    });
+    await settle();
+
+    expect(pushed).toEqual([]);
+
+    // And the moment somebody presses, it catches up in one pass.
+    await sync.decideReturn(sync.returnRequests()[0]?.requestId ?? '', true);
+    await settle();
+
+    expect(pushed.map((frame) => frame.kind)).toContain('file.write');
   });
 
   it('forgets the question when the connection that asked goes', async () => {

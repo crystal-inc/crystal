@@ -283,9 +283,12 @@ describe('canvas sync on a shell that can listen', () => {
     await other.reconnect();
     await bridge.settle();
 
-    // Crystal names what it would bind, and has bound nothing.
+    // Crystal names what it would bind, and has bound nothing. The SOCKET is
+    // back — a client returning on a stored token is reconnected by the
+    // transport before it says a word — so the status has to say what is
+    // actually true of the pairing rather than reporting the socket.
     expect(await screen.findByText(/has been paired with .* before and wants to reconnect/)).toBeTruthy();
-    expect(screen.getByText(/disconnected — waiting for the other tool/)).toBeTruthy();
+    expect(screen.getByText(/waiting to be let back in — nothing is crossing in either direction/)).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Let Cover back in' }));
     await bridge.settle();
@@ -317,7 +320,12 @@ describe('canvas sync on a shell that can listen', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Not now' })).toBeNull());
     // Nothing was bound, and the client was told why rather than left waiting.
     expect(other.lastRefusal()).toBe('ReturnDeclined');
-    expect(screen.getByText(/disconnected — waiting for the other tool/)).toBeTruthy();
+    // And the client cannot take the other door instead: a `file.pair` on a
+    // connection that presented a stored token is refused, so a decline is
+    // worth something.
+    await other.pair();
+    await bridge.settle();
+    expect(other.lastRefusal()).toBe('NotReconnectable');
   });
 
   it('lets a designer pair, see status, pause, resume and unpair', async () => {

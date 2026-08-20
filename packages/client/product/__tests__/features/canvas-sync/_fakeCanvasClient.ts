@@ -230,6 +230,17 @@ export function fakeCanvasClient(options: {
   /** Crystal's last answer to `session.status`, and its last refusal. */
   let reconnectable = false;
   let lastError: string | null = null;
+  /**
+   * The session token this client has been given, as the real plugin stores it.
+   *
+   * Held rather than ignored because it decides something: a connection that
+   * presents a stored token is one the shell reports as `resumed`, and Crystal
+   * refuses to let a `file.pair` RESUME an existing pairing on one of those —
+   * the press is the way back. A fake that minted a fresh token on every
+   * connection would look to Crystal exactly like somebody typing a fresh code
+   * each time, which is the one thing a returning plugin never does.
+   */
+  let storedToken: string | null = null;
   let frameCounter = 0;
 
   const observed = (nodeKey: string): ObservedNode => {
@@ -556,10 +567,26 @@ export function fakeCanvasClient(options: {
     await reportIfChanged(announced, observedNow());
   };
 
+  /**
+   * Knock on the bridge the way this client's own history says it would.
+   *
+   * The FIRST connection redeems a pairing code, so it presents no token and the
+   * shell mints one. Every later one presents what it was given, which is what
+   * the shell reports as `resumed`.
+   */
+  const connect = (): void => {
+    options.bridge.connect({
+      connectionId: options.connectionId,
+      origin: 'null',
+      ...(storedToken === null ? {} : { sessionToken: storedToken, resumed: true }),
+    });
+  };
+
   options.bridge.onSent(({ connectionId, frame }) => {
     if (connectionId !== options.connectionId) return;
     const message = parseHostFrame(frame);
     if (message === null) return;
+    if (message.kind === 'session.welcome') storedToken = message.body.sessionToken;
     if (message.kind === 'file.paired') paired = true;
     if (message.kind === 'session.active') reconnectable = message.body.reconnectable;
     if (message.kind === 'session.error') lastError = message.body.code;
@@ -603,7 +630,7 @@ export function fakeCanvasClient(options: {
     has: (nodeKey) => nodes.has(nodeKey),
     keys: () => [...nodes.keys()],
     async pair(adopt = 'client') {
-      options.bridge.connect({ connectionId: options.connectionId, origin: 'null' });
+      connect();
       await send(
         encodeFrame(clientMessage('session.hello', `client-${++frameCounter}`, {
           client: { name: 'fake-canvas-client', version: '1.0.0', capabilityHost: 'figma' },
@@ -627,7 +654,7 @@ export function fakeCanvasClient(options: {
     },
     lastRefusal: () => lastError,
     async askIfReconnectable() {
-      options.bridge.connect({ connectionId: options.connectionId, origin: 'null' });
+      connect();
       reconnectable = false;
       // Say hello first: the answer is about a pairing to a named destination,
       // so a caller with no destination is told no. And carry the link, which is
@@ -648,7 +675,7 @@ export function fakeCanvasClient(options: {
       return reconnectable;
     },
     async reconnect() {
-      options.bridge.connect({ connectionId: options.connectionId, origin: 'null' });
+      connect();
       lastError = null;
       await send(
         encodeFrame(clientMessage('session.hello', `client-${++frameCounter}`, {
