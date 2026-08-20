@@ -16,6 +16,9 @@ import {
   FIGMA_FLEX_PRIMARY_ALIGNS,
   FIGMA_FLEX_SIZINGS,
   FIGMA_FLEX_WRAP,
+  type FigmaFlexModeReading,
+  type FigmaFlexPositioningReading,
+  type FigmaFlexWrapReading,
   readFigmaFlexCrossAlign,
   readFigmaFlexMode,
   readFigmaFlexPositioning,
@@ -50,32 +53,50 @@ import {
  * lossless; either alone is not.
  */
 
+/**
+ * Figma's own spellings, DERIVED from the shared tables rather than restated.
+ *
+ * The same idiom `convert/figma/stroke.ts` uses for `FigmaStrokeAlign`, and for
+ * the same reason: a hand-written union is a second list of the enum, free to
+ * drift from the table that decides what each value MEANS. It drifted here
+ * within one commit — the first version of this file omitted `GRID`, which made
+ * this module's own grid branch statically unreachable and forced its test to
+ * cast a real figma value through `as never`.
+ */
+export type FigmaFlexMode = (typeof FIGMA_FLEX_MODES)[FigmaFlexModeReading]['figma'];
+/** `NonNullable` because two neutral alignments have no figma spelling at all. */
+export type FigmaFlexPrimaryAlign = NonNullable<(typeof FIGMA_FLEX_PRIMARY_ALIGNS)[FlexPrimaryAxisAlign]['figma']>;
+export type FigmaFlexCrossAlign = (typeof FIGMA_FLEX_CROSS_ALIGNS)[FlexCrossAxisAlign]['figma'];
+export type FigmaFlexSizing = (typeof FIGMA_FLEX_SIZINGS)[FlexChildSizing]['figma'];
+export type FigmaFlexPositioning = (typeof FIGMA_FLEX_POSITIONING)[FigmaFlexPositioningReading]['figma'];
+export type FigmaFlexWrap = (typeof FIGMA_FLEX_WRAP)[FigmaFlexWrapReading]['figma'];
+
 /** The auto-layout CONTAINER fields, as figma shapes them. */
 export interface FigmaFlexContainerProps {
-  layoutMode: 'NONE' | 'HORIZONTAL' | 'VERTICAL';
-  primaryAxisAlignItems: 'MIN' | 'CENTER' | 'MAX' | 'SPACE_BETWEEN';
-  counterAxisAlignItems: 'MIN' | 'CENTER' | 'MAX' | 'BASELINE';
+  layoutMode: FigmaFlexMode;
+  primaryAxisAlignItems: FigmaFlexPrimaryAlign;
+  counterAxisAlignItems: FigmaFlexCrossAlign;
   paddingTop: number;
   paddingRight: number;
   paddingBottom: number;
   paddingLeft: number;
   itemSpacing: number;
   itemReverseZIndex: boolean;
-  layoutSizingHorizontal: 'FIXED' | 'HUG' | 'FILL';
-  layoutSizingVertical: 'FIXED' | 'HUG' | 'FILL';
+  layoutSizingHorizontal: FigmaFlexSizing;
+  layoutSizingVertical: FigmaFlexSizing;
   /**
    * OPTIONAL because a host older than figma's wrap model has no such field, and
    * absent is the same fact as `NO_WRAP`. Present and wrapping is refused — see
    * {@link figmaFlexLayoutToNeutral}.
    */
-  layoutWrap?: 'NO_WRAP' | 'WRAP';
+  layoutWrap?: FigmaFlexWrap;
 }
 
 /** The auto-layout CHILD fields, as figma shapes them. */
 export interface FigmaFlexChildProps {
-  layoutSizingHorizontal: 'FIXED' | 'HUG' | 'FILL';
-  layoutSizingVertical: 'FIXED' | 'HUG' | 'FILL';
-  layoutPositioning: 'AUTO' | 'ABSOLUTE';
+  layoutSizingHorizontal: FigmaFlexSizing;
+  layoutSizingVertical: FigmaFlexSizing;
+  layoutPositioning: FigmaFlexPositioning;
   minWidth: number | null;
   maxWidth: number | null;
   minHeight: number | null;
@@ -156,11 +177,9 @@ export function figmaFlexLayoutToNeutral(node: FigmaFlexContainerProps): FlexLay
   }
   if (mode === 'none') return null;
   if (mode === 'grid') {
-    throw new Unavailable(
-      'node.autoLayoutFlex',
-      'figma',
-      `${FIGMA_FLEX_MODES.grid.note ?? 'figma grid auto layout has no neutral reading'}`,
-    );
+    // The table's own sentence, not a restatement of it. `note` is a string
+    // literal under `as const`, so there is nothing to fall back to.
+    throw new Unavailable('node.autoLayoutFlex', 'figma', FIGMA_FLEX_MODES.grid.note);
   }
 
   // A wrapping container is refused rather than read as a single line. The
@@ -172,11 +191,7 @@ export function figmaFlexLayoutToNeutral(node: FigmaFlexContainerProps): FlexLay
     throw new Unavailable('node.autoLayoutFlex', 'figma', `unknown figma layout wrap: ${JSON.stringify(node.layoutWrap)}`);
   }
   if (wrap === 'wrap') {
-    throw new Unavailable(
-      'node.autoLayoutFlex',
-      'figma',
-      FIGMA_FLEX_WRAP.wrap.note ?? 'figma wrapping auto layout has no neutral reading',
-    );
+    throw new Unavailable('node.autoLayoutFlex', 'figma', FIGMA_FLEX_WRAP.wrap.note);
   }
 
   const primaryAxisAlign = readFigmaFlexPrimaryAlign(node.primaryAxisAlignItems);
@@ -236,7 +251,7 @@ export function figmaFlexChildToNeutral(
 ): FlexChildLayoutConfig | null {
   if (parentMode === null) return null;
 
-  const sizing = (spelling: string, axis: string): FlexChildSizing => {
+  const sizing = (spelling: string, axis: 'width' | 'height'): FlexChildSizing => {
     const value = readFigmaFlexSizing(spelling);
     if (value === undefined) {
       throw new Unavailable(

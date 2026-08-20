@@ -3,6 +3,7 @@ import { CAPABILITIES } from '@glaze/universal-plugin';
 import {
   createCapabilityBoundary,
   describeVerdict,
+  SYNC_BUILDABLE_KINDS,
   SYNC_KIND_CAPABILITY,
   SYNC_PROPERTY_CAPABILITY,
   type CapabilityRow,
@@ -139,17 +140,38 @@ describe('adding a registry entry changes behaviour, with no other edit', () => 
     expect(boundary().carriesKind('polygon')).toBe(false);
   });
 
-  it('carries polygons once the registry has a row for creating one', () => {
-    // The ONLY edit: one new registry row. No file in `@repo/canvas-sync`
-    // changes, no exception list is touched, and the kind starts crossing.
+  it('STILL cuts polygons when the registry grows a row, because nothing can build one', () => {
+    // A registry row is one half of the answer for a KIND, and this used to be
+    // read as the whole of it. The registry says what MAY cross; it says nothing
+    // about whether either end knows how to make one — and a spec review defeated
+    // the totality guard with exactly this row, because the boundary reported a
+    // polygon carried while the wire refused every create, per frame, for ever.
+    //
+    // So the cut stays until `SYNC_BUILDABLE_KINDS` says a builder exists. It is
+    // a cut at PAIRING time with a reason, which is the answer; a refusal per
+    // frame is a resting place.
     const grown: readonly CapabilityRow[] = [
       ...REGISTRY,
       { method: SYNC_KIND_CAPABILITY.polygon, hosts: { figma: 'map', glaze: 'map', penpot: 'unavailable' } },
     ];
 
-    expect(boundary(grown).carriesKind('polygon')).toBe(true);
-    // And the same row still refuses the pairing whose host it does not cover.
-    expect(boundary(grown, ['glaze', 'penpot']).carriesKind('polygon')).toBe(false);
+    expect(boundary(grown).carriesKind('polygon')).toBe(false);
+    expect(SYNC_BUILDABLE_KINDS.has('polygon')).toBe(false);
+    // …and the message names the registry method rather than inventing one, so a
+    // designer reading it can look the capability up.
+    expect(boundary(grown).kind('polygon')).toEqual({
+      carried: false,
+      method: SYNC_KIND_CAPABILITY.polygon,
+      host: null,
+    });
+  });
+
+  it('carries a BUILDABLE kind exactly as far as the registry allows', () => {
+    // The other half, on a kind that does have a builder: the registry still
+    // decides, and one cell is the whole edit.
+    expect(SYNC_BUILDABLE_KINDS.has('line')).toBe(true);
+    expect(boundary().carriesKind('line')).toBe(true);
+    expect(boundary(REGISTRY, ['glaze', 'penpot']).carriesKind('line')).toBe(false);
   });
 
   it('cuts a kind the moment the registry marks its creator unavailable', () => {

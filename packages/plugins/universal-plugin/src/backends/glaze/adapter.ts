@@ -420,7 +420,7 @@ export function glazeAdapter(
       applyImageProperties(handle, value);
       return [];
     },
-    setFlexLayout: (handle, value: FlexLayoutConfig | null) => {
+    setFlexLayout: (handle, value) => {
       if (handle.nodeKind !== 'frame') {
         throw new Unavailable('node.autoLayoutFlex', 'glaze', `flex layout requires a frame; got "${handle.nodeKind}"`);
       }
@@ -496,7 +496,7 @@ export function glazeAdapter(
     },
     assertText: (_characters) => {},
     assertImageProperties: (_value) => {},
-    assertFlexLayout: (_value: FlexLayoutConfig | null) => {},
+    assertFlexLayout: (_value) => {},
     assertFlexChild: (_value) => {},
     assertCorner: (_value) => {
       // corner is always mappable on glaze (uniform radius + per-corner) — no degrade.

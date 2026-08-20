@@ -15,6 +15,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pairFigma, propertyChange, type PairedFigma, type PairFigmaOptions } from './_pairedFigma';
+import { documentNode } from '../session/_fakeDocument';
 import type { SyncPropertyValue } from '../../src/properties';
 
 let paired: PairedFigma | undefined;
@@ -273,6 +274,49 @@ describe('Crystal → figma: the values land', () => {
       minWidth: 40,
     });
     expect(paired.pairing()?.writeRefusals).toEqual([]);
+  });
+});
+
+describe('a node CREATED inside an auto-layout frame', () => {
+  it('reaches figma, sizing and all — the write waits until the node is in its parent', async () => {
+    // A flex-child config is stated against a PARENT, and figma refuses it for a
+    // node that is not that parent's direct child yet. A create stages its
+    // properties before it is placed, so writing this inline refused every node
+    // drawn inside an auto-layout frame — permanently, because the
+    // frame-splitting retry re-ran the same order. CRY-157's third user story
+    // ("an element I create in Crystal appears in Figma") was dead for them.
+    paired = await pairFigma({
+      figmaSeed: (fake) => {
+        const frame = fake.makeNode('FRAME');
+        frame.name = 'Row';
+        frame.layoutMode = 'HORIZONTAL';
+        fake.page.appendChild(frame);
+      },
+    });
+    const row = crystalNode('Row');
+
+    paired.document.add(
+      documentNode('doc-fresh', {
+        parentId: row.id,
+        properties: {
+          name: 'Fresh',
+          x: 0,
+          y: 0,
+          width: 20,
+          height: 20,
+          flexChild: {
+            sizingAlongPrimary: 'fill',
+            sizingAlongCross: 'fixed',
+            isAbsolute: false,
+          } as unknown as SyncPropertyValue,
+        },
+      }),
+    );
+    await paired.settle();
+
+    expect(paired.pairing()?.writeRefusals).toEqual([]);
+    expect(paired.named('Fresh')).toBeDefined();
+    expect(paired.named('Fresh')?.layoutSizingHorizontal).toBe('FILL');
   });
 });
 

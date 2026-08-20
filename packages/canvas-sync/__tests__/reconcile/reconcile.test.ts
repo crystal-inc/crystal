@@ -110,16 +110,25 @@ describe('the boundary is the registry, and a cut node is named', () => {
   });
 
   it('changes what it cuts when the registry changes, and nothing else is edited', () => {
-    const grown = createCapabilityBoundary({
-      registry: [...REGISTRY, { method: 'node.create.polygon', hosts: { figma: 'map', glaze: 'map', penpot: 'map' } }],
+    // A PROPERTY is the registry's decision alone: withdraw the row and the
+    // value stops crossing, with no edit in this package. (A KIND takes a second
+    // half — something has to be able to build one — which is what
+    // `SYNC_BUILDABLE_KINDS` says and `capability/boundary.test.ts` pins.)
+    const withoutBlend = createCapabilityBoundary({
+      registry: REGISTRY.map((row) =>
+        row.method === 'node.blendMode' ? { ...row, hosts: { ...row.hosts, figma: 'unavailable' } } : row,
+      ),
       hosts: ['glaze', 'figma'],
     });
-    const client = page([node('b', { kind: 'polygon' })]);
+    const client = page([node('b', { properties: { blendMode: 'multiply' } })]);
 
-    expect(run({ adopt: 'client', client, document: page([]) }).rejected).toHaveLength(1);
+    expect(run({ adopt: 'client', client, document: page([]) }).document[0]).toMatchObject({
+      properties: { blendMode: 'multiply' },
+    });
     expect(
-      reconcile({ baseline: EMPTY_BASELINE, boundary: grown, adopt: 'client', client, document: page([]) }).rejected,
-    ).toEqual([]);
+      reconcile({ baseline: EMPTY_BASELINE, boundary: withoutBlend, adopt: 'client', client, document: page([]) })
+        .document[0],
+    ).not.toHaveProperty('properties.blendMode');
   });
 
   it('carries only the properties the registry allows, and drops the rest from the operations', () => {
@@ -1314,7 +1323,7 @@ describe('the five the registry declared and nothing carried', () => {
       client: page([node('a', { properties: { [property]: after } as SyncPropertyBag })], 9_000),
       document: page([node('a', { properties: { [property]: before } as SyncPropertyBag })], 1_000),
     });
-    return { toClient: inbound.document, toDocument: outbound.client, inbound, outbound };
+    return { inbound, outbound };
   };
 
   it.each([
@@ -1322,7 +1331,11 @@ describe('the five the registry declared and nothing carried', () => {
     ['constraints', { horizontal: 'min', vertical: 'min' }, { horizontal: 'stretch', vertical: 'scale' }],
     ['layoutGrids', [], [grid()]],
     ['flexLayout', null, layout({ gap: 8 })],
-    ['flexChild', null, { sizingAlongPrimary: 'fill', sizingAlongCross: 'fixed', isAbsolute: false }],
+    [
+      'flexChild',
+      { sizingAlongPrimary: 'fixed', sizingAlongCross: 'fixed', isAbsolute: false },
+      { sizingAlongPrimary: 'fill', sizingAlongCross: 'fixed', isAbsolute: false },
+    ],
   ])('carries %s in both directions', (property, before, after) => {
     const { inbound, outbound } = carriesBothWays(property, before, after);
 

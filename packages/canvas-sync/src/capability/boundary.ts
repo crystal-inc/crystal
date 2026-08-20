@@ -56,7 +56,13 @@ const UNAVAILABLE = 'unavailable';
  * registry — or unavailable on either side — is cut. Several entries below name
  * a method no row carries today (`node.create.polygon`, `node.create.group`, …):
  * that is the point. They are cut for exactly as long as the registry has no row
- * for them, and adding one is the whole edit.
+ * for them.
+ *
+ * A registry row is one HALF of the answer for a kind, and it used to be read as
+ * the whole of it. The registry says what may cross; it says nothing about
+ * whether either end can build one — see {@link SYNC_BUILDABLE_KINDS}, which is
+ * the other half and is what stops a new row turning into a create the wire
+ * refuses on every pass.
  *
  * Method names follow the registry's own convention, where `node.create` carries
  * the createable core (`rect` · `ellipse` · `frame` · `text`) and a kind outside
@@ -89,6 +95,40 @@ export const SYNC_KIND_CAPABILITY = {
 
 /** A node kind canvas sync has a translation for. Others are cut by name. */
 export type SyncNodeKind = keyof typeof SYNC_KIND_CAPABILITY;
+
+/**
+ * The kinds this pairing's two ends can actually BUILD.
+ *
+ * A statement about this code, not about what may cross — the registry still
+ * decides that, and a kind whose capability it withholds is cut whatever this
+ * says. What this adds is the other half of the question, which the registry
+ * cannot answer: whether anything on either side knows how to make one.
+ *
+ * The table above names a method for every kind the neutral read model has a
+ * word for, including eight the registry has no row for at all. That is
+ * deliberate — they are cut until it grows one — but it hid a hole: the moment
+ * the registry DID grow `node.create.polygon`, the boundary would report a
+ * polygon carried while the wire refused every create, per frame, for ever.
+ * A refusal per frame is exactly the resting place CRY-171 found and CRY-164
+ * exists to close, so a kind nothing can build is CUT here, at pairing time,
+ * with a reason.
+ *
+ * The set is what both ports implement today: the SDK's five createable
+ * primitives (`NodeKind`) plus its three component kinds. It is checkable — the
+ * figma client's `CREATORS` and the workspace port's `bornAs` are the two
+ * builders, and a kind in one and not the other would be a refusal at write
+ * time rather than a cut.
+ */
+export const SYNC_BUILDABLE_KINDS: ReadonlySet<SyncNodeKind> = new Set<SyncNodeKind>([
+  'rect',
+  'ellipse',
+  'frame',
+  'text',
+  'line',
+  'component',
+  'componentSet',
+  'instance',
+]);
 
 /**
  * Which registry capability each carried property rides on.
@@ -147,6 +187,26 @@ export const SYNC_PROPERTY_CAPABILITY = {
  * available would turn the cut off with no edit in this package.
  */
 export const SYNC_CONSTITUTIVE_PROPERTIES: ReadonlySet<SyncProperty> = new Set<SyncProperty>(['isMask']);
+
+/**
+ * Properties that exist so the pairing can SAY they do not cross — reported by
+ * no side and written by no side.
+ *
+ * Each has a registry row declaring it `unavailable`, and each is here because
+ * the two facts are independent: the registry says nothing about whether a PORT
+ * implements a property, so a cell flipped to `map` would make the boundary
+ * report it carried while nothing on either side had ever read or written it.
+ * That is the same third state this whole ticket is about, arriving from the
+ * other direction — and the totality guard uses this set to refuse it.
+ *
+ * A property leaves this set by being implemented, not by being flipped.
+ */
+export const SYNC_DECLARED_ONLY_PROPERTIES: ReadonlySet<SyncProperty> = new Set<SyncProperty>([
+  'instanceOverrides',
+  'componentPropertyDefs',
+  'paintVisibility',
+  'styleBinding',
+]);
 
 /*
  * A note on what is deliberately NOT in the set above.
@@ -225,7 +285,7 @@ export const SYNC_CAPABILITY_RIDES_ON: Readonly<Record<string, { readonly carrie
   'node.imageAdjust': {
     carrier: 'node.solidFill',
     reason:
-      "the neutral ImagePaint models the fit, the seven tone adjustments, the crop and the tile scale, and BOTH hosts project a node's image properties onto its image paint — figma has no image node at all — so `fills` carries the whole patch and a property of its own would put the same value on the wire twice",
+      "the neutral ImagePaint models the fit, the seven tone adjustments, the crop and the tile scale, so an image PAINT carries the whole patch inside `fills` and a property of its own would put the same value on the wire twice. The two hosts reach it differently and only one of them is a projection: figma has no image node at all and puts a node's image properties onto its image paint, while Crystal has a dedicated image NODE whose `image` component this never reads — that node is cut at the KIND level, because `node.create.image` has no registry row, so its adjustments are cut with it and named rather than silently missing",
   },
   'node.strokeDash': {
     carrier: 'node.solidStroke',
@@ -262,10 +322,12 @@ export const SYNC_CAPABILITY_RIDES_ON: Readonly<Record<string, { readonly carrie
  * ticket exists to close.
  */
 export const SYNC_CUT_CAPABILITIES: Readonly<Record<string, string>> = {
-  // TODO: Carry groups once a create can assemble a node FROM nodes it has just
-  // made, the way `create-component-set` already does.
+  // TODO: Carry groups once both sides can BUILD one. The wire's deferred
+  // assembly is not the blocker — `create-component-set` already does exactly
+  // that — so the work is a `node.create.group` registry row plus a builder in
+  // each port, and this entry goes away.
   'node.group':
-    'a group is made FROM nodes that already exist, and the create wire builds a node from a kind and a config alone. Until it can defer assembly the way component sets do, a group is cut and NAMED on every pass — the designer sees the element and the reason, and nothing crosses looking like a group and behaving like a frame',
+    "no port can build one. `node.group` makes a group FROM nodes that already exist, and neither the figma client's creators nor the workspace port's `bornAs` has a case for it — so `SYNC_BUILDABLE_KINDS` withholds the kind and a group is cut and NAMED at pairing time. Nothing crosses looking like a group and behaving like a frame, and its children cross under their own container",
   'node.ungroup': 'sync carries a node\'s parent and its rank, so ungrouping arrives as reparenting. There is no separate ungroup to carry, and one would be a second way to say the same thing',
   'node.renderedBounds': 'a measured page-space rectangle is DERIVED from placement and never authored. Sync carries x/y/width/height/rotation, which is what a person set; carrying the derived box beside them would give two sources for one fact',
   'selection.read': 'what a person has selected is not document content, and a pairing that moved selections would move the other designer\'s cursor',
@@ -371,7 +433,14 @@ export function createCapabilityBoundary(options: SyncCapabilityBoundaryOptions)
     // A kind with no translation is a kind the neutral read model has no word
     // for. It is cut under its own host word, which is what lets the message
     // name the element the designer is looking at.
-    return method === undefined ? { carried: false, method: `node.create.${name}`, host: null } : verdictFor(method);
+    if (method === undefined) return { carried: false, method: `node.create.${name}`, host: null };
+    // A kind the registry allows and neither end can BUILD. Cut here, once, at
+    // pairing time — because the alternative is a create the wire refuses on
+    // every pass for as long as the element is on the page, which is a resting
+    // place rather than an answer. `host: null` says the same thing the
+    // no-row case does: nothing about this build carries it.
+    if (!SYNC_BUILDABLE_KINDS.has(name as SyncNodeKind)) return { carried: false, method, host: null };
+    return verdictFor(method);
   };
 
   const property = (name: SyncProperty): CapabilityVerdict => verdictFor(SYNC_PROPERTY_CAPABILITY[name]);

@@ -100,7 +100,10 @@ describe('reading a figma container', () => {
   });
 
   it('refuses a GRID container rather than flattening it into a row', () => {
-    expect(() => figmaFlexLayoutToNeutral(container({ layoutMode: 'GRID' as never }))).toThrow(Unavailable);
+    // No cast: `GRID` is a member of the derived mode type, because the table
+    // declares it. It used to need `as never`, which is exactly what a
+    // hand-written union costs.
+    expect(() => figmaFlexLayoutToNeutral(container({ layoutMode: 'GRID' }))).toThrow(Unavailable);
   });
 
   it('refuses a baseline cross-axis alignment outside a horizontal row', () => {
@@ -224,6 +227,8 @@ describe('the two directions agree', () => {
     expect(
       figmaFlexChildToNeutral(child({ layoutSizingHorizontal: 'FILL' }), 'horizontal')?.sizingAlongPrimary,
     ).toBe('fill');
-    expect(neutralFlexSizingToFigma('fill')).toBe('FILL');
+    // …and writing that child config back reaches the same figma field the
+    // container read `fixed` from, which is what closes the loop.
+    expect(neutralFlexSizingToFigma('fill')).toBe(filled.layoutSizingHorizontal);
   });
 });

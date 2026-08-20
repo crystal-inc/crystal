@@ -745,6 +745,32 @@ describe('figma page snapshot: the declared-and-uncarried five', () => {
     expect(snapshot.nodes.find((node) => node.id === instance.id)).not.toHaveProperty('flexLayout');
   });
 
+  it("names a container's unreadable auto layout and still carries the frame AND its children", async () => {
+    // The mechanism the constraint case above pins, on the value most likely to
+    // meet it: figma's GRID auto layout has no neutral reading at all. Dropping
+    // the node for it would take the container and everything inside it away
+    // over a value nobody asked about — which is the granularity `PASS_THROUGH`
+    // forced and every refusal since inherits.
+    const { figma, page, makeNode } = createFakeFigma();
+    const frame = makeNode('FRAME');
+    frame.layoutMode = 'GRID' as never;
+    const inside = makeNode('RECTANGLE');
+    page.appendChild(frame);
+    frame.appendChild!(inside);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.dropped).toEqual([]);
+    expect(snapshot.nodes.map((node) => node.id)).toEqual([frame.id, inside.id]);
+    const read = snapshot.nodes.find((node) => node.id === frame.id);
+    expect(read).not.toHaveProperty('flexLayout');
+    expect(read?.unreadable).toEqual([
+      { property: 'flexLayout', detail: expect.stringContaining('one-dimensional') },
+    ]);
+    // The frame's other values crossed untouched.
+    expect(read?.clipContent).toBe(false);
+  });
+
   it("carries an image paint's adjustments, crop and tile scale, which is where imageAdjust rides", async () => {
     // `node.imageAdjust` needs no field of its own: figma projects it onto the
     // node's image PAINT, and the neutral ImagePaint already models all four.
