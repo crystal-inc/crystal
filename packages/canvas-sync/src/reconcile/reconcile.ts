@@ -596,7 +596,7 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
       name: nameOf(document),
       kind: document.kind,
       reason: 'KindDisagreement',
-      detail: `the paired page holds this as a ${client.kind} and this document holds it as a ${document.kind}; changing a node's kind does not cross, so the two are left as they are`,
+      detail: `the paired file holds this as a ${client.kind} and this document holds it as a ${document.kind}; changing a node's kind does not cross, so the two are left as they are`,
     });
   }
 

@@ -9,7 +9,7 @@
  *
  * The status line is deliberately three separate facts rather than one word.
  * "Connected" says a socket is open; "paused" says a person stopped the flow;
- * "N not sent yet" says the two pages differ. A single green light would be true
+ * "N not sent yet" says the two files differ. A single green light would be true
  * of a pairing that is connected, paused, and twelve edits behind.
  */
 
@@ -87,7 +87,7 @@ export function CanvasSyncPanel() {
                         {/*
                           Pausing is how a designer experiments in one tool without
                           polluting the other; unpairing is how they let the two
-                          pages diverge for good. Both are deliberate, so both are
+                          files diverge for good. Both are deliberate, so both are
                           a button rather than something that happens to them.
                         */}
                         {pairing.paused ? (
@@ -99,8 +99,8 @@ export function CanvasSyncPanel() {
                       </div>
                       {/*
                         What sync cannot carry is CUT, and the designer is told
-                        which element and why. Silence here would look exactly
-                        like a page that came across whole.
+                        which page or element and why. Silence here would look
+                        exactly like a file that came across whole.
                       */}
                       {pairing.rejected.length > 0 && (
                         <ul className='opacity-70'>
@@ -149,7 +149,7 @@ export function CanvasSyncPanel() {
                       {pairing.pendingClientOperations.length > 0 && (
                         <p className='opacity-70'>
                           {pairing.pendingClientOperations.length} change
-                          {pairing.pendingClientOperations.length === 1 ? '' : 's'} the paired page has
+                          {pairing.pendingClientOperations.length === 1 ? '' : 's'} the paired file has
                           not accepted yet.
                         </p>
                       )}

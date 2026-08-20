@@ -439,7 +439,7 @@ export const SYNC_CUT_CAPABILITIES: Readonly<Record<string, string>> = {
   'variables.createSet': 'CRY-157 excludes variables explicitly — the variable model is being reworked, and carrying half of it would bind two documents to a shape about to change',
   'variables.set': 'as variables.createSet: variables are out of scope for this spec',
   'runtime.events': 'a runtime port, not a document value. Sync subscribes to the host\'s own change events; there is nothing here for a page to carry',
-  'runtime.ui': 'a runtime port: the plugin\'s own panel, which is not content of the paired page',
+  'runtime.ui': 'a runtime port: the plugin\'s own panel, which is not content of the paired file',
   'runtime.notify': 'a runtime port: a toast on one host, not a value the other page holds',
   'runtime.viewport': 'a runtime port: where a person is looking. Moving the other designer\'s viewport is not sync, it is interference',
   // TODO: Carry image bytes once there is a transfer for them. Until then an
