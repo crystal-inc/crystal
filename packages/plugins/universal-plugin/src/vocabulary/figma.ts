@@ -33,6 +33,7 @@
 import type { BlendMode as NeutralBlendMode } from '../blendMode';
 import type { ConstraintValue } from '../constraints';
 import type { ImageFit, ImageScaleMode } from '../image';
+import type { LayoutGridAlignment, LayoutGridPattern } from '../layoutGrid';
 import type { GradientTransform } from '../paint';
 import type { Stroke, StrokeCap } from '../stroke';
 
@@ -233,6 +234,33 @@ export const FIGMA_IMAGE_SCALE_MODES = {
 } as const satisfies Readonly<Record<ImageScaleMode, FigmaScaleModeReading>>;
 
 // ---------------------------------------------------------------------------
+// Layout grid
+// ---------------------------------------------------------------------------
+
+/**
+ * Figma's layout-grid PATTERN. `COLUMNS` and `ROWS` carry an alignment, a count,
+ * a section and gutter size and an offset; `GRID` carries only a section size.
+ */
+export const FIGMA_LAYOUT_GRID_PATTERNS = {
+  columns: { figma: 'COLUMNS', neutral: true },
+  rows: { figma: 'ROWS', neutral: true },
+  grid: { figma: 'GRID', neutral: true },
+} as const satisfies FigmaTable<LayoutGridPattern>;
+
+/**
+ * Figma's layout-grid ALIGNMENT — a four-value model that REUSES the words the
+ * constraint table uses for a different concept, which is why it is its own table
+ * rather than a shared one. A grid aligned `MIN` and a node constrained `MIN` are
+ * not the same decision and must not become one by accident of spelling.
+ */
+export const FIGMA_LAYOUT_GRID_ALIGNMENTS = {
+  min: { figma: 'MIN', neutral: true },
+  max: { figma: 'MAX', neutral: true },
+  center: { figma: 'CENTER', neutral: true },
+  stretch: { figma: 'STRETCH', neutral: true },
+} as const satisfies FigmaTable<LayoutGridAlignment>;
+
+// ---------------------------------------------------------------------------
 // Paint kind
 // ---------------------------------------------------------------------------
 
@@ -389,6 +417,8 @@ const STROKE_ALIGN_READER = figmaReader(FIGMA_STROKE_ALIGNS);
 const STROKE_CAP_READER = figmaReader(FIGMA_STROKE_CAPS);
 const SCALE_MODE_READER = figmaReader(FIGMA_IMAGE_SCALE_MODES);
 const PAINT_KIND_READER = figmaReader(FIGMA_PAINT_KINDS);
+const GRID_PATTERN_READER = figmaReader(FIGMA_LAYOUT_GRID_PATTERNS);
+const GRID_ALIGNMENT_READER = figmaReader(FIGMA_LAYOUT_GRID_ALIGNMENTS);
 
 /** Read a Figma blend-mode spelling, or `undefined` when no row accounts for it. */
 export const readFigmaBlendMode = (spelling: string): FigmaBlendReading | undefined =>
@@ -413,3 +443,11 @@ export const readFigmaScaleMode = (spelling: string): ImageScaleMode | undefined
 /** Read a Figma paint `type`, or `undefined` when no row accounts for it. */
 export const readFigmaPaintKind = (spelling: string): FigmaPaintKindReadingName | undefined =>
   PAINT_KIND_READER.get(spelling);
+
+/** Read a Figma layout-grid `pattern`, or `undefined` when no row accounts for it. */
+export const readFigmaLayoutGridPattern = (spelling: string): LayoutGridPattern | undefined =>
+  GRID_PATTERN_READER.get(spelling);
+
+/** Read a Figma layout-grid `alignment`, or `undefined` when no row accounts for it. */
+export const readFigmaLayoutGridAlignment = (spelling: string): LayoutGridAlignment | undefined =>
+  GRID_ALIGNMENT_READER.get(spelling);
