@@ -31,6 +31,18 @@
  * the compiler — see `geometry/transform.types.test.ts`.
  */
 
+import { restrictedSyntaxUnder } from "./restricted-syntax.js";
+
+/**
+ * The rule id this guard restricts syntax under.
+ *
+ * Its own, rather than core's `no-restricted-syntax`, because flat config
+ * REPLACES a rule's options and a sibling guard writing the same id in the same
+ * package would switch this one off without saying so. `restricted-syntax.js`
+ * carries the whole argument.
+ */
+export const TRANSFORM_GUARD_NAMESPACE = "canonical-transform";
+
 /**
  * Any of these means a function is deriving a matrix from an angle by hand.
  * `PI` is included on purpose: `(deg * Math.PI) / 180` is the first line of
@@ -106,9 +118,27 @@ const NAMED_SHEAR_SELECTORS = [
  * @returns {import("eslint").Linter.Config}
  */
 export function canonicalTransformGuard(files) {
+  const syntax = restrictedSyntaxUnder(TRANSFORM_GUARD_NAMESPACE, [
+    {
+      selector: "VariableDeclarator[init.name='Math']",
+      message: MATH_ALIAS_MESSAGE,
+    },
+    ...NAMED_SHEAR_SELECTORS.map((selector) => ({
+      selector,
+      message: NAMED_SHEAR_MESSAGE,
+    })),
+  ]);
+
   return {
     files,
+    plugins: syntax.plugins,
     rules: {
+      // `no-restricted-properties` stays on the CORE id, and that is safe only
+      // while this guard is its one writer in the repo. A second guard needing
+      // it takes a namespace exactly as the syntax half did above — otherwise
+      // the two collapse into whichever config block ESLint reads last. The
+      // composition test in `__tests__/` is what would catch it: it lints one
+      // file under every guard at once and expects each shape to be reported.
       "no-restricted-properties": [
         "error",
         ...TRIGONOMETRY.map((property) => ({
@@ -117,17 +147,7 @@ export function canonicalTransformGuard(files) {
           message: CANONICAL_CONVERTER_MESSAGE,
         })),
       ],
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "VariableDeclarator[init.name='Math']",
-          message: MATH_ALIAS_MESSAGE,
-        },
-        ...NAMED_SHEAR_SELECTORS.map((selector) => ({
-          selector,
-          message: NAMED_SHEAR_MESSAGE,
-        })),
-      ],
+      ...syntax.rules,
     },
   };
 }

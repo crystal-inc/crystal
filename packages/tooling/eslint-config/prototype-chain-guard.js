@@ -34,7 +34,25 @@
  * `transform-guard` states beside it: the substance is repo-wide, the scope is
  * per-package, and an editor showing the error while the wrong line is being
  * typed is where this class of mistake is cheapest to stop.
+ *
+ * Its boundary — every shape it catches AND every shape it is known to miss — is
+ * a committed fixture corpus in `__tests__/prototypeChainGuard.test.ts`, so the
+ * miss list is an artifact somebody has to edit deliberately rather than a thing
+ * nobody has looked at. This docblock once claimed a selector nobody had
+ * written, for exactly as long as the rule had no tests.
  */
+
+import { restrictedSyntaxUnder } from "./restricted-syntax.js";
+
+/**
+ * The rule id this guard restricts syntax under.
+ *
+ * Its own, rather than core's `no-restricted-syntax`, because flat config
+ * REPLACES a rule's options: this guard and `transform-guard` both wrote that
+ * one id, so composing both into one package would have silently switched one
+ * of them off. `restricted-syntax.js` carries the whole argument.
+ */
+export const PROTOTYPE_CHAIN_GUARD_NAMESPACE = "prototype-chain";
 
 /**
  * The identifier shape of a const lookup table in this repo.
@@ -140,7 +158,9 @@ const IN_OPERATOR_SELECTOR = 'BinaryExpression[operator="in"][left.type!="Litera
 const HAS_OWN_PROPERTY_SELECTOR = 'CallExpression[callee.property.name="hasOwnProperty"]';
 
 /**
- * A plain object declared, or cast to, a dictionary whose keys are `string`.
+ * A plain object DECLARED as a dictionary whose keys are `string`, and
+ * initialized as an object literal. Not one minted by a cast — see the note
+ * below the selectors for the measurement that settled that.
  *
  * This one selector carries BOTH the read half and the computed-assignment half,
  * and stating it at the declaration rather than at each use is a deliberate
@@ -166,9 +186,6 @@ const HAS_OWN_PROPERTY_SELECTOR = 'CallExpression[callee.property.name="hasOwnPr
  * gained an inherited one, and a comparison two modules away then called two
  * genuinely different paint sets equal — is caught on its first line.
  *
- * Matched as a declared TYPE and as a CAST TARGET, because `handle as unknown as
- * Record<string, unknown>` mints one without declaring a variable at all.
- *
  * What it does NOT reach, stated rather than glossed: a value TYPED as a narrow
  * union that nothing validated at runtime. `PENPOT_PERMISSIONS[p]` with `p:
  * PermissionName`, read off a plugin manifest no parser checked, is total to the
@@ -187,6 +204,51 @@ const STRING_KEYED_DICTIONARY_SELECTORS = [
   'VariableDeclarator[init.type="ObjectExpression"] > Identifier > TSTypeAnnotation TSIndexSignature > Identifier > TSTypeAnnotation > TSStringKeyword',
 ];
 
+/*
+ * `const fields = value as Record<string, T>` — a dictionary minted by a CAST
+ * and then bound to a name — is deliberately NOT matched, and this is the one
+ * place the rule's boundary was previously described wrongly rather than
+ * narrowly. The docblock above used to claim the dictionary was matched "as a
+ * declared TYPE and as a CAST TARGET"; both selectors are rooted at
+ * `VariableDeclarator[init.type="ObjectExpression"]`, a cast init is a
+ * `TSAsExpression`, and no cast-target selector was ever written. This
+ * package's README repeated the claim as "declared or cast", and the agent rule
+ * generated from that README repeated it again — one sentence, three copies, no
+ * test anywhere able to disagree with any of them.
+ *
+ * The selector was then built and MEASURED across all three guarded trees
+ * before the claim was resolved either way. It found six live instances and
+ * every one of them was a false positive:
+ *
+ *   - `figma-client/source/main.ts` casts a LIVE FIGMA NODE to write named
+ *     properties onto it, under a key the frame parser has already checked
+ *     against the closed sync-property vocabulary;
+ *   - `properties/tolerance.ts` casts two parsed values (twice) and gates every
+ *     read through them with `Object.hasOwn`, with a comment saying why;
+ *   - `universal-plugin`'s `image.ts` and `variable.ts` cast `unknown` inside a
+ *     type guard and read literal keys, or keys off a hand-written const array;
+ *   - the product port's live-gesture path casts a node's transform and gates
+ *     every read with `LIVE_PROPERTIES.has(property)`, a `Set`.
+ *
+ * Precision matters more than reach for this rule, and that is a measured
+ * position rather than a preference: the same trade turned an unscoped
+ * assignment rule from 47 hits to 6 while keeping every real finding, on the
+ * argument that a rule wrong half the time collects disable comments and stops
+ * existing. A selector wrong SIX times out of six would arrive already eroded.
+ * Worse, the remedy it would have to print is impossible at five of the six —
+ * a live host node cannot be made a `Map`, and neither can a value that has
+ * already been parsed.
+ *
+ * The form the docblock's own example named — an INLINE cast, `(handle as
+ * unknown as Record<string, unknown>)[key]` — IS caught, in both directions,
+ * by {@link WIDENING_CAST_INDEX_SELECTOR}. It is caught at the USE rather than
+ * at a declaration, which is the better place for a cast, because the key is
+ * right there to be looked at. What escapes is only the two-statement spelling,
+ * and it is committed as an explicit `valid` case in the fixture corpus so the
+ * boundary is an artifact somebody has to edit rather than a sentence nobody
+ * checked.
+ */
+
 /**
  * A flat-config block guarding `files` — paths relative to the package root, in
  * the usual glob form — against the prototype chain.
@@ -196,23 +258,24 @@ const STRING_KEYED_DICTIONARY_SELECTORS = [
  * else chose. It may GROW as a file is migrated; it must never shrink, because a
  * file leaving it means the migration regressed.
  *
+ * Reported under this guard's OWN rule id, so a package composing it beside
+ * `transform-guard` gets both rather than whichever ESLint merged last. An
+ * `eslint-disable` comment must therefore name `prototype-chain/restricted-syntax`;
+ * one naming `no-restricted-syntax` disables nothing.
+ *
  * @param {string[]} files
  * @returns {import("eslint").Linter.Config}
  */
 export function canonicalPrototypeChainGuard(files) {
-  return {
-    files,
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        { selector: WIDENING_CAST_INDEX_SELECTOR, message: COMPUTED_READ_MESSAGE },
-        ...STRING_KEYED_DICTIONARY_SELECTORS.map((selector) => ({
-          selector,
-          message: STRING_KEYED_DICTIONARY_MESSAGE,
-        })),
-        { selector: IN_OPERATOR_SELECTOR, message: IN_OPERATOR_MESSAGE },
-        { selector: HAS_OWN_PROPERTY_SELECTOR, message: HAS_OWN_PROPERTY_MESSAGE },
-      ],
-    },
-  };
+  const syntax = restrictedSyntaxUnder(PROTOTYPE_CHAIN_GUARD_NAMESPACE, [
+    { selector: WIDENING_CAST_INDEX_SELECTOR, message: COMPUTED_READ_MESSAGE },
+    ...STRING_KEYED_DICTIONARY_SELECTORS.map((selector) => ({
+      selector,
+      message: STRING_KEYED_DICTIONARY_MESSAGE,
+    })),
+    { selector: IN_OPERATOR_SELECTOR, message: IN_OPERATOR_MESSAGE },
+    { selector: HAS_OWN_PROPERTY_SELECTOR, message: HAS_OWN_PROPERTY_MESSAGE },
+  ]);
+
+  return { files, plugins: syntax.plugins, rules: syntax.rules };
 }

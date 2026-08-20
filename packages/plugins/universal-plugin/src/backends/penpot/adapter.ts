@@ -357,7 +357,7 @@ const checkpointPenpotShape = (handle: Shape): ImmediateCheckpoint => {
     // live host shape whose properties live on its prototype, so `Object.hasOwn`
     // would answer `false` for all of them. The key comes from
     // `PENPOT_MUTABLE_KEYS`, a hand-written const array.
-    // eslint-disable-next-line no-restricted-syntax -- prototype lookup on a host shape is the intent; see above
+    // eslint-disable-next-line prototype-chain/restricted-syntax -- prototype lookup on a host shape is the intent; see above
     if (key in record) {
       const value = record[key];
       values.set(key, Array.isArray(value) ? [...value] : value && typeof value === 'object' ? { ...value } : value);
