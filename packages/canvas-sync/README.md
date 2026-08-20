@@ -15,7 +15,7 @@ which is what makes every decision in canvas sync a table test.
 
 | Path              | Role                                                                                          |
 | ----------------- | --------------------------------------------------------------------------------------------- |
-| `src/capability/` | The boundary, derived from the capability registry at runtime: which node kinds and which properties can cross. |
+| `src/capability/` | The boundary: which node kinds and which properties can cross, derived from the capability registry at runtime — plus the one answer the registry has no word for, which page changes the two PORTS can carry. |
 | `src/properties/` | What sync carries, what unit each property is measured in, and how close two readings must be to be the same reading. |
 | `src/protocol/`   | The wire contract: versioned envelope, closed vocabulary, and the bounded parser inbound frames come through. |
 | `src/observe/`    | The client half of echo suppression: a mirror of the file, patched from change events, compared per property type. |
