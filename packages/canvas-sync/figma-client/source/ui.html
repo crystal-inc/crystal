@@ -219,8 +219,9 @@
         codeInput.hidden = true;
         codeLabel.hidden = true;
         adoptFieldset.hidden = true;
-        howLine.textContent = 'You have paired this file with Crystal before. Press Reconnect — no code needed.';
-        say('Already paired with Crystal. Reconnecting needs no code.');
+        howLine.textContent =
+          'You have paired this file with Crystal before. Press Reconnect — no code needed, but somebody in Crystal has to allow it.';
+        say('Already paired with Crystal. Reconnecting needs no code, and Crystal will ask before it lets this file back in.');
       }
       return;
     }
