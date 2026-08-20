@@ -46,6 +46,18 @@ export interface FigmaProjectionOptions {
   readonly devAllowedDomains?: readonly string[];
   /** Why the plugin needs its allowed domains. Figma requires this for local and development servers. */
   readonly networkReasoning?: string;
+  /**
+   * Ask Figma for the private plugin API — `figma.fileKey` and its siblings.
+   *
+   * Figma grants these only to plugins private to an organization and to plugins
+   * running in development, and only when the manifest asks. Emitted VERBATIM
+   * when set and left out entirely when not, because a manifest that asks for a
+   * capability the distribution cannot have is a manifest Figma rejects — so
+   * WHICH distributions may ask is the caller's decision, stated where the
+   * caller states everything else about its artifact, rather than a rule this
+   * projection invents.
+   */
+  readonly enablePrivatePluginApi?: boolean;
 }
 
 export interface HostManifestProjectionOptions {
@@ -225,6 +237,9 @@ function figmaProjection(
     networkAccess,
   };
   if (manifest.ui) projected.ui = 'ui.html';
+  // Absent unless asked for: `false` and absent mean the same thing to Figma,
+  // and a key nobody needs in a manifest under review is a question to answer.
+  if (figma.enablePrivatePluginApi === true) projected.enablePrivatePluginApi = true;
 
   return {
     ok: true,

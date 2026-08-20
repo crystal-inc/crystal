@@ -308,3 +308,20 @@ describe('page structure is a claim about the two PORTS, and it is checkable', (
     }
   });
 });
+
+describe('a host profile named off the prototype chain', () => {
+  it('carries nothing, rather than everything', () => {
+    // `capabilityHost` is a string a CLIENT chose, validated only as a bounded
+    // string. Read with a plain `row.hosts[host]`, `constructor` resolves to
+    // `Object` — which is not `UNAVAILABLE` — so a client declaring itself
+    // `constructor` passed EVERY capability in the registry and the boundary
+    // carried things neither end can write.
+    for (const host of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__']) {
+      const boundary = createCapabilityBoundary({ registry: CAPABILITIES, hosts: ['glaze', host] });
+
+      expect(boundary.kind('rect').carried, host).toBe(false);
+      expect(boundary.property('x').carried, host).toBe(false);
+      expect(boundary.structure('delete').carried, host).toBe(false);
+    }
+  });
+});

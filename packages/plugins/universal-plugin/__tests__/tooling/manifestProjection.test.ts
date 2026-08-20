@@ -339,6 +339,24 @@ describe('projectHostManifest', () => {
     })).toMatchObject({ ok: true, manifest: { documentAccess: 'dynamic-page' } });
   });
 
+  it('asks for the private plugin API only when the caller says to', () => {
+    // `false` and absent mean the same thing to Figma, and a key nobody needs in
+    // a manifest under review is a question to answer. WHICH distributions may
+    // ask is the caller's decision — Figma refuses a public Community artifact
+    // that does — so this projects the answer and does not invent the rule.
+    const project = (enablePrivatePluginApi?: boolean) =>
+      projectHostManifest('figma', manifest(), {
+        description: 'Golden compatibility fixture',
+        figma: figma(enablePrivatePluginApi === undefined ? {} : { enablePrivatePluginApi }),
+      });
+
+    expect(project(true)).toMatchObject({ ok: true, manifest: { enablePrivatePluginApi: true } });
+    const off = project(false);
+    expect(off.ok && off.manifest).not.toHaveProperty('enablePrivatePluginApi');
+    const absent = project();
+    expect(absent.ok && absent.manifest).not.toHaveProperty('enablePrivatePluginApi');
+  });
+
   it('projects and de-duplicates Penpot permissions', () => {
     expect(projectHostManifest('penpot', manifest(), {
       description: 'Golden compatibility fixture',

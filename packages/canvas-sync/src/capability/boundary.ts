@@ -540,7 +540,16 @@ export function createCapabilityBoundary(options: SyncCapabilityBoundaryOptions)
       // is where a capability comes into existence.
       verdict = { carried: false, method, host: null };
     } else {
-      const refusing = options.hosts.find((host) => (row.hosts[host] ?? UNAVAILABLE) === UNAVAILABLE);
+      // `Object.hasOwn` rather than a plain read, because one of these hosts is
+      // a string a CLIENT chose: it arrives as `capabilityHost` on
+      // `session.hello`, validated only as a bounded string. `row.hosts.constructor`
+      // resolves to `Object` — not `UNAVAILABLE` — so a client declaring itself
+      // `constructor` would pass EVERY capability in the registry and the
+      // boundary would carry things neither end can write. A key the row does not
+      // own is unavailable, which is what an absent one already meant.
+      const refusing = options.hosts.find(
+        (host) => !Object.hasOwn(row.hosts, host) || row.hosts[host] === UNAVAILABLE,
+      );
       verdict = refusing === undefined ? CARRIED : { carried: false, method, host: refusing };
     }
     verdicts.set(method, verdict);

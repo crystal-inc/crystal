@@ -196,21 +196,63 @@ local process that squats it first can impersonate Crystal. So a rule that skips
 the code has to mean something a machine can check — not "the first caller that
 asks".
 
-Two conditions, both checked in `canReconnect`, and a refusal is the default:
+Every condition is checked in `canReconnect`, and a refusal is the default:
 
-1. **A stored record of a previous, human-approved pairing names this exact
-   file.** Every pairing the session holds got there one of two ways: a person
-   answered the adoption question in `file.pair`, or that answer was read back
-   out of the document. There is no third way to make one, so matching a caller
-   against a pairing is matching it against a human decision. A first-time pair
-   has no such record and uses the code.
+1. **A stored record of a previous, human-approved pairing exists.** Every
+   pairing the session holds got there one of two ways: a person answered the
+   adoption question in `file.pair`, or that answer was read back out of the
+   document. There is no third way to make one, so matching a caller against a
+   pairing is matching it against a human decision. A first-time pair has no such
+   record and uses the code.
 2. **Exactly one pairing is active.** With two, "which one did you mean" would be
-   answered by a file key the caller supplied.
+   answered by something the caller supplied.
+3. **The caller is the file that pairing is bound to** — see below, because this
+   is the condition with a trap in it.
+4. **The destination matches**, because the boundary was derived from it: a
+   client of another tool inheriting a Figma pairing would be handed a
+   correspondence built for somebody else's file. A caller that has not said
+   hello has no destination and is refused rather than skipped.
+5. **The document open right now is the one that pairing names.** A Crystal
+   document duplicated from another carries the original's record with it;
+   `file.pair` files that under a key it will not find and asks the person, and
+   this has to do the same.
+6. **Nobody else is on that pairing.** `file.pair` takes one over because a
+   person typed a code to get there; nothing here did, so a second caller
+   holding the same stored token would otherwise silently unpair the first.
+
+### "This exact file" has to mean an ADDRESS
+
+`fileKey` is what a client calls its file internally, and for the Figma client
+that is `figma.root.id` — which is `0:0` in **every Figma file ever made**. A
+gate that matched on it alone would be matching on a constant: the session token
+lives in the plugin's storage rather than in the file, so the next file the user
+opens the plugin in presents the same key, passes the count, passes the
+destination, and is merged into a document nobody paired it with — in both
+directions, with no code and no question.
+
+So the identity the gate turns on is the **link**: the pairing has to hold one,
+the caller has to present one, and the two have to name the same file key. The
+consequence is stated rather than softened — **a client whose host will not tell
+it where its own file lives cannot return without a code** — and it is the same
+fact that decides whether Crystal can offer to reopen the file at all. One
+capability, one answer, in both directions.
+
+For the Figma client that capability is `figma.fileKey`, which Figma grants only
+under `enablePrivatePluginApi`: the development artifact asks for it and the
+public Community artifact cannot, so on the Community build both answers are no
+and the code is typed exactly as it is today.
 
 `session.reconnect` is its own frame rather than a flag, and two properties come
 from that structurally rather than from a check: it has **no `adopt` field**, so
 no reconnect can rebuild one side's file from the other; and the host answers it
 only by rebinding a pairing that already exists, so it can never create one.
+
+The client half matters as much, because the panel stops asking which side wins
+the moment it has a token to return with — and whether the return is ON is
+Crystal's answer rather than the panel's guess. So the frame that reports Connect
+says whether the question was actually on SCREEN, and the client may send the
+frame that acts on an adoption only when it was. Told no with the question
+hidden, it puts the question back and sends nothing.
 
 `session.status` is the one frame an UNPAIRED caller may send, and its answer is
 one boolean about the file it named. Not the document's name, not the file's
@@ -249,9 +291,10 @@ specific plugin, with parameters, from a URL is not something Figma documents an
 the community has asked for it for years — so the link opens the FILE and the
 person presses Run, which is one step fewer rather than none.
 
-Most builds send no link at all: Figma hands a plugin `figma.fileKey` only under
-`enablePrivatePluginApi`. That is why the absence is a first-class case
-everywhere — a pairing with no link offers no button.
+Figma hands a plugin `figma.fileKey` only under `enablePrivatePluginApi`, which
+the development artifact asks for and a public Community artifact cannot. That is
+why the absence is a first-class case everywhere — a pairing with no link offers
+no button, and cannot be returned to without a code.
 
 ## Pausing stops; resuming reconciles
 
