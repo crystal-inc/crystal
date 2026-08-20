@@ -124,6 +124,16 @@ export interface PairedFigma {
   /** The KINDS the client put on the wire, in order. */
   readonly clientKinds: readonly string[];
   /**
+   * The client's frames themselves, decoded, in order.
+   *
+   * Beside `clientKinds` rather than replacing it, because most cases only ask
+   * WHETHER the client spoke. A case that asks what it SAID needs the body — and
+   * the one that does is the write report's correlation, whose absence the host
+   * covers with a fallback, so nothing else in the suite would notice it going
+   * missing.
+   */
+  readonly clientFrames: readonly { readonly kind: string; readonly body: Record<string, unknown> }[];
+  /**
    * The person closed the plugin and opened it again.
    *
    * The panel reports itself ready — which is when the stored token comes back —
@@ -145,8 +155,8 @@ export interface PairedFigma {
   /** Crystal lets the pairing go, as a person pressing Unpair does. */
   unpair(): void;
   /**
-   * Hold every client frame of one kind while something else happens, then let
-   * them through in the order the client sent them.
+   * Hold every client frame of these kinds while something else happens, then
+   * let them through in the order the client sent them.
    *
    * The honest way to open the window between Crystal asking for a write and
    * hearing the answer. The frame is genuinely produced by the real client and
@@ -159,7 +169,7 @@ export interface PairedFigma {
    * `during`, its observer fires, and its pass runs against a pairing that is
    * still waiting. That is the whole scenario.
    */
-  holding(kind: string, during: () => Promise<void>): Promise<void>;
+  holding(kinds: readonly string[], during: () => Promise<void>): Promise<void>;
   dispose(): void;
 }
 
@@ -268,6 +278,7 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
   const inFlightKinds = new Set<string>();
   /** Those frames, in the order the client sent them. */
   const heldFrames: string[] = [];
+  const clientFrames: { kind: string; body: Record<string, unknown> }[] = [];
   /** Did the main thread ask the panel to put the adoption question back? */
   let chosen = false;
 
@@ -281,8 +292,10 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
    * hole punched in the harness. It is replayed, in order, by `holding`.
    */
   const carry = (frame: string): boolean => {
-    const kind = String((JSON.parse(frame) as { kind: unknown }).kind);
+    const decoded = JSON.parse(frame) as { kind: unknown; body?: Record<string, unknown> };
+    const kind = String(decoded.kind);
     clientKinds.push(kind);
+    clientFrames.push({ kind, body: decoded.body ?? {} });
     if (!inFlightKinds.has(kind)) return true;
     heldFrames.push(frame);
     return false;
@@ -428,6 +441,7 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
     },
     sent,
     clientKinds,
+    clientFrames,
     reopen: async (adopt = 'client', chose = false) => {
       fake.ui.send({ type: 'ui.ready' });
       await settle();
@@ -439,12 +453,12 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
       for (const pairing of session.pairings()) session.unpair(pairing.pairingId);
       chosen = false;
     },
-    holding: async (kind, during) => {
-      inFlightKinds.add(kind);
+    holding: async (kinds, during) => {
+      for (const kind of kinds) inFlightKinds.add(kind);
       try {
         await during();
       } finally {
-        inFlightKinds.delete(kind);
+        for (const kind of kinds) inFlightKinds.delete(kind);
       }
       // In the order the client sent them, which is the order an ordered socket
       // would have delivered them in had nothing been holding.

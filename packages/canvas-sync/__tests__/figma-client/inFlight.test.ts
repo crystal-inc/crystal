@@ -33,6 +33,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pairFigma, type PairedFigma } from './_pairedFigma';
 import { documentNode } from '../session/_fakeDocument';
 
+/**
+ * A client that is busy, which is a client that says nothing.
+ *
+ * Both of the frames it would otherwise send, because that is what the situation
+ * this ticket is about actually looks like: during a first-pairing merge the
+ * client is inside `loadAllPagesAsync` plus hundreds of awaited creates, so it
+ * is neither answering the write nor reporting its file. Holding only the answer
+ * would leave the client chattering its own change events back — a second,
+ * different loop, and one that would drown the assertion this case is making.
+ */
+const SILENT = ['file.written', 'file.state'];
+
 /** Every element on every page of figma's file, by name, pages in order. */
 const everything = (paired: PairedFigma): readonly string[] =>
   paired.pages().flatMap((page) => page.children.map((child) => child.name));
@@ -55,7 +67,7 @@ describe('a document change while a write is outstanding', () => {
     const held = paired;
     held.draw(documentNode('doc-card', { kind: 'frame', index: 0, properties: { name: 'Card' } }));
 
-    await held.holding('file.written', async () => {
+    await held.holding(SILENT, async () => {
       // The write goes out and the real client really does build the card. Its
       // report is what Crystal has not received.
       await held.settle();
@@ -83,7 +95,7 @@ describe('a document change while a write is outstanding', () => {
     held.document.addPage('doc-explorations', 'Explorations');
     held.document.add(documentNode('doc-one', { pageId: 'doc-explorations', properties: { name: 'One' } }));
 
-    await held.holding('file.written', async () => {
+    await held.holding(SILENT, async () => {
       await held.settle();
       held.draw(documentNode('doc-elsewhere', { properties: { name: 'Elsewhere' } }));
       await held.settle();
@@ -104,7 +116,7 @@ describe('a document change while a write is outstanding', () => {
     const held = paired;
     held.draw(documentNode('doc-card', { kind: 'frame', index: 0, properties: { name: 'Card' } }));
 
-    await held.holding('file.written', async () => {
+    await held.holding(SILENT, async () => {
       await held.settle();
       held.draw(documentNode('doc-note', { index: 1, properties: { name: 'Note' } }));
       await held.settle();
@@ -122,7 +134,7 @@ describe('a document change while a write is outstanding', () => {
     const held = paired;
     held.draw(documentNode('doc-card', { kind: 'frame', index: 0, properties: { name: 'Card' } }));
 
-    await held.holding('file.written', async () => {
+    await held.holding(SILENT, async () => {
       await held.settle();
       held.draw(documentNode('doc-note', { index: 1, properties: { name: 'Note' } }));
       await held.settle();
@@ -137,6 +149,23 @@ describe('a document change while a write is outstanding', () => {
     expect(held.pairing()?.rejected).toEqual([]);
   });
 
+  it('is answered by a report that NAMES the write it answers', async () => {
+    // The correlation itself, asserted against the shipped client rather than
+    // assumed. The host has a fallback for a client too old to say — the oldest
+    // outstanding write — and that fallback is good enough that nothing else in
+    // this suite notices the field going missing. So this is the one case that
+    // would.
+    paired = await pairFigma();
+    const held = paired;
+    held.draw(documentNode('doc-card', { kind: 'frame', index: 0, properties: { name: 'Card' } }));
+    await held.settle();
+
+    const asked = held.sent.filter((message) => message.kind === 'file.write');
+    const answered = held.clientFrames.filter((frame) => frame.kind === 'file.written');
+    expect(asked.length).toBeGreaterThan(0);
+    expect(answered.map((frame) => frame.body.writeId)).toEqual(asked.map((message) => message.id));
+  });
+
   it('survives an unrelated document change with no write in flight at all', async () => {
     // The narrower claim underneath the ones above, stated on its own so that a
     // failure says which half broke: an edit that has nothing to do with the
@@ -146,7 +175,7 @@ describe('a document change while a write is outstanding', () => {
     const held = paired;
     held.draw(documentNode('doc-card', { kind: 'frame', index: 0, properties: { name: 'Card' } }));
 
-    await held.holding('file.written', async () => {
+    await held.holding(SILENT, async () => {
       await held.settle();
       held.document.edit('doc-card', { x: 40 });
       await held.settle();
