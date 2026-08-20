@@ -1096,6 +1096,15 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * cannot decide anything a restart did not already take longer than.
    */
   const persist = (pairing: Pairing): void => {
+    // A pairing that has been UNPAIRED writes nothing, ever again.
+    //
+    // Not defensive: `onDocumentChanged` captures the pairing and queues a pass,
+    // and a person who edits the canvas and then presses Unpair leaves that pass
+    // in flight. It ends here, and without this line it puts the whole record
+    // back — mapping, link and all — after `unpair` deleted it, so a restart
+    // finds a pairing the designer ended. Unpairing has to be final on a busy
+    // document as well as on a quiet one.
+    if (pairings.get(pairing.pairingId) !== pairing) return;
     const record: StoredPairing = {
       version: STORED_PAIRING_VERSION,
       documentId: pairing.documentId,
@@ -1594,6 +1603,67 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     }
   };
 
+  /**
+   * Bring a pairing that already exists back to a client that is here now.
+   *
+   * The resume half of a pairing, with a name, because two frames arrive at it:
+   * `file.pair` from a client that does not know it is resuming, and
+   * `session.reconnect` from one that has been told it is. Everything they need
+   * afterwards is identical — the same baseline decision, the same token
+   * rebinding, the same fresh start for refusals, the same reply — and the only
+   * thing that differs is how the caller EARNED its way here, which is decided
+   * before this runs. Two copies of this walk would be two places for a step to
+   * be added to one and missed by the other.
+   *
+   * ADOPTION is deliberately not a parameter. Re-adopting a pairing that already
+   * exists would delete everything done on the non-authoritative side while the
+   * client was away, which is right the first time and catastrophic the second.
+   */
+  const resumePairing = async (
+    pairing: Pairing,
+    sessionToken: string,
+    file: SyncDocumentFile,
+    correlationId: string,
+    body: {
+      readonly fileUrl?: string;
+      readonly pages: readonly ObservedPage[];
+      readonly nodes: readonly ObservedNode[];
+      readonly dropped: readonly DroppedElement[];
+      readonly unreadable?: readonly UnreadableValue[];
+    },
+  ): Promise<HostMessage[]> => {
+    const clientState = clientStateFor(pairing.mapping, body.pages, body.nodes, now());
+    // The FIRST meeting since a restart. There is no baseline in memory, and the
+    // record is what says who moved what while Crystal was closed — see
+    // `resumeBaseline`. A pairing that has been running all along keeps the
+    // baseline it earned.
+    if (pairing.clientState === null) pairing.baseline = resumeBaseline(pairing, clientState);
+    bindToken(pairing, sessionToken);
+    pairing.clientState = clientState;
+    // A returning client may know where its file lives when the one that paired
+    // did not — a plugin rebuilt with the private API enabled, a file that
+    // moved. Taken only when it says something readable; a client that names no
+    // link is not saying the old one is wrong.
+    const link = parseFileLink(pairing.target, body.fileUrl);
+    if (link !== null) pairing.fileUrl = link.webUrl;
+    noteClientLosses(pairing, body);
+    forgetRefusals(pairing);
+    const resumed = await pairingPass(pairing, clientState);
+
+    cutListIsNews(pairing);
+    return [
+      hostMessage('file.paired', correlationId, {
+        fileKey: pairing.fileKey,
+        document: { id: file.id, name: file.name },
+        mapped: carriedCount(pairing.mapping),
+        mappedPages: carriedPageCount(pairing.mapping),
+        rejected: resumed.rejected,
+        cutProperties: pairing.cutProperties,
+      }),
+      ...resumed.afterwards,
+    ];
+  };
+
   const handlePair = async (
     sessionToken: string,
     message: Extract<ClientMessage, { kind: 'file.pair' }>,
@@ -1626,36 +1696,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // from memory, and that is the whole point: without it, every page and
       // every node on both sides would look new to the other and the pairing
       // would duplicate the lot.
-      const clientState = clientStateFor(existing.mapping, message.body.pages, message.body.nodes, now());
-      // The FIRST meeting since a restart. There is no baseline in memory, and
-      // the record is what says who moved what while Crystal was closed — see
-      // `resumeBaseline`. A pairing that has been running all along keeps the
-      // baseline it earned.
-      if (existing.clientState === null) existing.baseline = resumeBaseline(existing, clientState);
-      bindToken(existing, sessionToken);
-      existing.clientState = clientState;
-      // A returning client may know where its file lives when the one that
-      // paired did not — a plugin rebuilt with the private API enabled, a file
-      // that moved. Taken only when it says something; a client that names no
-      // link is not saying the old one is wrong.
-      const link = parseFileLink(existing.target, message.body.fileUrl);
-      if (link !== null) existing.fileUrl = link.webUrl;
-      noteClientLosses(existing, message.body);
-      forgetRefusals(existing);
-      const resumed = await pairingPass(existing, clientState);
-
-      cutListIsNews(existing);
-      return [
-        hostMessage('file.paired', message.id, {
-          fileKey: existing.fileKey,
-          document: { id: file.id, name: file.name },
-          mapped: carriedCount(existing.mapping),
-          mappedPages: carriedPageCount(existing.mapping),
-          rejected: resumed.rejected,
-          cutProperties: existing.cutProperties,
-        }),
-        ...resumed.afterwards,
-      ];
+      return resumePairing(existing, sessionToken, file, message.id, message.body);
     }
 
     // A DIFFERENT client file wants this Crystal document and this destination.
@@ -1756,14 +1797,33 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    *    no such record and gets no shortcut, which is the criterion's own words.
    *
    * 2. **Exactly one pairing is active.** With two, "which one did you mean" is
-   *    answered by a file key the caller supplied, and a caller that can supply a
-   *    file key is a caller that could pick between them. One is the case where
-   *    there is nothing to pick and nothing to get wrong.
+   *    answered by something the caller supplied, and a caller that can supply it
+   *    is a caller that could pick between them. One is the case where there is
+   *    nothing to pick and nothing to get wrong.
+   *
+   * ## "This exact file" has to mean an ADDRESS, not the client's own word
+   *
+   * `fileKey` is what a client calls its file internally, and for the Figma
+   * client that is `figma.root.id` — which is `0:0` in EVERY Figma file ever
+   * made. A gate that matched on it alone would be matching on a constant: the
+   * session token lives in the plugin's storage rather than the file's, so the
+   * next file the user opens the plugin in would present the same key, pass the
+   * count, pass the destination, and be merged into a document nobody paired it
+   * with — in both directions.
+   *
+   * So the identity this gate turns on is the LINK: the pairing has to hold one,
+   * the caller has to present one, and the two have to name the same file key.
+   * The consequence is stated rather than softened — **a client whose host will
+   * not tell it where its own file lives cannot return without a code** — and it
+   * is the same fact that decides whether Crystal can offer to reopen the file at
+   * all. One capability, one answer, in both directions.
    *
    * The destination is checked too, because a pairing carries to a named host
    * profile and the boundary was derived from it: letting a client of a different
    * tool inherit a Figma pairing would hand it a correspondence built for
-   * somebody else's file.
+   * somebody else's file. A caller that has not said hello has no destination and
+   * is refused rather than skipped — the alternative gave the caller that
+   * identified itself LEAST the most permissive answer.
    *
    * And the DOCUMENT is checked, which only matters in one case and matters
    * there completely: a Crystal document duplicated from another carries the
@@ -1774,15 +1834,18 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    */
   const canReconnect = (
     fileKey: string,
+    fileUrl: string | undefined,
     capabilityHost: string | undefined,
   ): { readonly pairing: Pairing; readonly file: SyncDocumentFile } | null => {
-    if (pairings.size !== 1) return null;
+    if (pairings.size !== 1 || capabilityHost === undefined) return null;
     const [pairing] = pairings.values();
     if (pairing === undefined || pairing.fileKey !== fileKey) return null;
-    // `undefined` is a caller that has not said hello. It is allowed to ASK —
-    // the answer is one boolean — but it can never reconnect, because
-    // `handleReconnect` refuses before it gets here.
-    if (capabilityHost !== undefined && pairing.target !== capabilityHost) return null;
+    if (pairing.target !== capabilityHost) return null;
+    // The address, on both sides, read through the same door. A pairing with no
+    // link is one nobody can prove they are the far side of.
+    const held = storedFileLink(pairing.target, pairing.fileUrl);
+    const claimed = parseFileLink(pairing.target, fileUrl);
+    if (held === null || claimed === null || held.key !== claimed.key) return null;
     const file = options.document.file();
     if (file === null || pairing.documentId !== file.id) return null;
     // The file rides back rather than being read again by the caller, so there
@@ -1798,9 +1861,16 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    *
    * What the client needs is whether to show a code field and an adoption
    * question, which is one boolean. So one boolean is what it gets: not the
-   * document's name, not the file's name, not how many pairings exist, not
-   * whether Crystal has a document open at all. Every one of those is a fact a
-   * hostile local page would also learn, and none of them is needed.
+   * document's name, not the file's name, not how many pairings exist, not which
+   * destination they carry to. Every one of those is a fact a hostile local page
+   * would also learn, and none of them is needed.
+   *
+   * What a caller CAN infer is stated rather than glossed: since `canReconnect`
+   * also refuses when no document is open or the open one is a different one, a
+   * caller that already knows a file key can watch `reconnectable` flip when the
+   * paired document is closed or switched. That is the smallest answer that
+   * still makes the flow work — a smaller one could not be acted on — and it
+   * tells nobody anything about what is IN the document.
    *
    * It answers `false` rather than an error when there is nothing to return to,
    * because "no" is the answer to the question rather than a fault, and an error
@@ -1812,7 +1882,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   ): HostMessage[] => [
     hostMessage('session.active', message.id, {
       protocolVersion: message.protocolVersion,
-      reconnectable: canReconnect(message.body.fileKey, clientCapabilityHost.get(sessionToken)) !== null,
+      reconnectable:
+        canReconnect(message.body.fileKey, message.body.fileUrl, clientCapabilityHost.get(sessionToken)) !== null,
     }),
   ];
 
@@ -1828,6 +1899,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * them apart on the wire would be a distinction with nothing behind it.
    */
   const handleReconnect = async (
+    connectionId: string,
     sessionToken: string,
     message: Extract<ClientMessage, { kind: 'session.reconnect' }>,
   ): Promise<HostMessage[]> => {
@@ -1839,7 +1911,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // open". A separate `NoDocument` here would tell an unpaired caller
     // something about Crystal that it cannot otherwise learn, and it would tell
     // it nothing it could act on differently: either way the route in is a code.
-    const qualified = canReconnect(message.body.fileKey, capabilityHost);
+    const qualified = canReconnect(message.body.fileKey, message.body.fileUrl, capabilityHost);
     if (qualified === null) {
       return error(
         message.id,
@@ -1847,31 +1919,22 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         'This file has no pairing to return to, or Crystal has more than one. Pair with a code.',
       );
     }
+    // A pairing somebody is CURRENTLY on is not one to return to. `file.pair`
+    // takes it over because a person typed a code to get there; nothing here
+    // did, so a second caller holding the same stored token — which lives in the
+    // plugin rather than in the file — would silently unpair the first, with no
+    // notice to either. It also settles the race between two of them: the check
+    // and the bind below have no await between them, so the second is refused
+    // rather than served.
+    if (qualified.pairing.connectionId !== null && qualified.pairing.connectionId !== connectionId) {
+      return error(message.id, 'NotReconnectable', 'Another client is on that pairing. Pair with a code.');
+    }
     const { pairing, file } = qualified;
-
-    // From here on this is the resume path of `file.pair`, step for step, and
-    // deliberately not a second implementation of it: the same baseline
-    // decision, the same token rebinding, the same fresh start for refusals.
-    const clientState = clientStateFor(pairing.mapping, message.body.pages, message.body.nodes, now());
-    if (pairing.clientState === null) pairing.baseline = resumeBaseline(pairing, clientState);
-    bindToken(pairing, sessionToken);
-    pairing.clientState = clientState;
-    noteClientLosses(pairing, message.body);
-    forgetRefusals(pairing);
-    const resumed = await pairingPass(pairing, clientState);
-
-    cutListIsNews(pairing);
-    return [
-      hostMessage('file.paired', message.id, {
-        fileKey: pairing.fileKey,
-        document: { id: file.id, name: file.name },
-        mapped: carriedCount(pairing.mapping),
-        mappedPages: carriedPageCount(pairing.mapping),
-        rejected: resumed.rejected,
-        cutProperties: pairing.cutProperties,
-      }),
-      ...resumed.afterwards,
-    ];
+    // The one function both frames arrive at. What made THIS caller eligible is
+    // decided above and nowhere else; what happens afterwards is the same walk
+    // a resuming `file.pair` takes, because afterwards the two are the same
+    // thing.
+    return resumePairing(pairing, sessionToken, file, message.id, message.body);
   };
 
   const handleState = async (
@@ -2122,7 +2185,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
           case 'session.status':
             return handleStatus(sessionToken, message);
           case 'session.reconnect':
-            return handleReconnect(sessionToken, message);
+            return handleReconnect(connectionId, sessionToken, message);
           case 'file.pair':
             return handlePair(sessionToken, message);
           case 'file.state':

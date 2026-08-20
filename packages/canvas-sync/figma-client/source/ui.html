@@ -106,7 +106,13 @@
    */
   function askWhichSideWins() {
     adoptFieldset.hidden = false;
-    howLine.textContent = 'Open Crystal, start canvas sync, and type the code it shows.';
+    // The button goes back to saying what it will now do. It does NOT bring the
+    // code field back: the socket is open on a token that works, and a field
+    // asking for six characters nobody needs is its own kind of wrong. Only
+    // `forgetStoredToken` — the one thing that means the token is dead — does
+    // that, and it says so in the line above the field.
+    connectButton.textContent = 'Allow and connect';
+    howLine.textContent = 'Choose which side wins, then press Allow and connect.';
   }
 
   /** Fall back to asking for a code, so a dead token is never a dead end. */
@@ -119,6 +125,7 @@
     codeInput.placeholder = 'ABC123';
     codeInput.value = '';
     askWhichSideWins();
+    howLine.textContent = 'Open Crystal, start canvas sync, and type the code it shows.';
   }
 
   function connect(key, usedStoredToken) {
@@ -133,7 +140,10 @@
       opened = true;
       connectButton.disabled = false;
       say('Connected to Crystal.');
-      toMain({ type: 'ui.connected', adopt: chosenAdoption() });
+      // `chose` is whether the question was actually ON SCREEN, not what the
+      // radio happens to hold. The main thread may only send the frame that acts
+      // on `adopt` when the person was really asked — see `ui.connected` there.
+      toMain({ type: 'ui.connected', adopt: chosenAdoption(), chose: !adoptFieldset.hidden });
     };
 
     socket.onmessage = (event) => {

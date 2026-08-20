@@ -171,15 +171,10 @@ describe('canvas-sync Figma artifact', () => {
     // Crystal on some reports and not others — which is worse than never,
     // because the panel would clear itself between edits.
     //
-    // The two BINDING frames carry it through one bundle, so the bundle is
-    // checked once and each frame is checked to use it. That is the same claim
-    // as before rather than a weaker one: a frame that stopped spreading `seen`
-    // fails here exactly as a frame that stopped naming `unreadable` did.
-    expect(main.slice(main.indexOf('const seen = {'), main.indexOf('const seen = {') + 200)).toContain('unreadable');
-    for (const frame of ['file.pair', 'session.reconnect']) {
-      const body = main.slice(main.indexOf(`clientMessage('${frame}'`));
-      expect(body.slice(0, 500), `${frame} carries the seen bundle`).toContain('...seen');
-    }
+    // The two BINDING frames build their body from one bundle, so a source-text
+    // assertion here could only pin down a local name. What they actually send
+    // is asserted where it can be watched arriving — `returning.test.ts`, which
+    // drives the real client through the real session and the real parser.
     for (const frame of ['file.state', 'file.written']) {
       const body = main.slice(main.indexOf(`clientMessage('${frame}'`));
       expect(body.slice(0, 500), `${frame} carries unreadable`).toContain('unreadable');

@@ -115,7 +115,7 @@ describe('canvas sync on a shell that can listen', () => {
     await located.pair();
     await bridge.settle();
 
-    expect(await screen.findByRole('button', { name: 'Open Cover in figma' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Open Cover in Figma' })).toBeTruthy();
   });
 
   it('lets a designer pair, see status, pause, resume and unpair', async () => {

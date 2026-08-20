@@ -26,6 +26,15 @@ const HOST = { name: 'Crystal', version: '0.0.0' } as const;
 const CLIENT_PAGE = 'client-page-1';
 const ONE_PAGE: readonly ObservedPage[] = [{ pageKey: CLIENT_PAGE, name: 'Cover', index: 0 }];
 const FIGMA_URL = 'https://www.figma.com/design/aBcD1234efGH/Marketing-site';
+/**
+ * A DIFFERENT Figma file, reported by the same plugin.
+ *
+ * The Figma client's `fileKey` is `figma.root.id`, which is `0:0` in every file
+ * ever made, and the session token lives in the plugin's storage rather than in
+ * the file — so "the next file the user opens the plugin in" presents exactly
+ * the same internal key. Only the link tells the two apart.
+ */
+const OTHER_FIGMA_URL = 'https://www.figma.com/design/zZzZ9999zZzZ/Someone-elses-file';
 
 const observed = (nodeKey: string): ObservedNode => ({
   nodeKey,
@@ -83,12 +92,15 @@ const pair = async (
 ): Promise<readonly HostMessage[]> => {
   const connectionId = options.connectionId ?? 'c1';
   if (options.greet !== false) await hello(sync, connectionId, options.capabilityHost);
+  // A link by default, because a pairing without one cannot be returned to and
+  // almost every case below is about the return.
+  const fileUrl = 'fileUrl' in options ? options.fileUrl : FIGMA_URL;
   return sync.receive(
     connectionId,
     encodeFrame(clientMessage('file.pair', 'p', {
       fileKey: options.fileKey ?? 'client-file',
       fileName: 'Cover',
-      ...(options.fileUrl === undefined ? {} : { fileUrl: options.fileUrl }),
+      ...(fileUrl === undefined ? {} : { fileUrl }),
       adopt: options.adopt ?? 'client',
       pages: ONE_PAGE,
       nodes: options.nodes ?? [observed('n1')],
@@ -98,23 +110,42 @@ const pair = async (
   );
 };
 
-const askStatus = (sync: Sync, fileKey = 'client-file', connectionId = 'c1'): Promise<readonly HostMessage[]> =>
-  sync.receive(connectionId, encodeFrame(clientMessage('session.status', 'q', { fileKey })));
+const askStatus = (
+  sync: Sync,
+  options: { fileKey?: string; fileUrl?: string | undefined; connectionId?: string } = {},
+): Promise<readonly HostMessage[]> => {
+  const fileUrl = 'fileUrl' in options ? options.fileUrl : FIGMA_URL;
+  return sync.receive(
+    options.connectionId ?? 'c1',
+    encodeFrame(clientMessage('session.status', 'q', {
+      fileKey: options.fileKey ?? 'client-file',
+      ...(fileUrl === undefined ? {} : { fileUrl }),
+    })),
+  );
+};
 
 const reconnect = (
   sync: Sync,
-  options: { fileKey?: string; connectionId?: string; nodes?: readonly ObservedNode[] } = {},
-): Promise<readonly HostMessage[]> =>
-  sync.receive(
+  options: {
+    fileKey?: string;
+    fileUrl?: string | undefined;
+    connectionId?: string;
+    nodes?: readonly ObservedNode[];
+  } = {},
+): Promise<readonly HostMessage[]> => {
+  const fileUrl = 'fileUrl' in options ? options.fileUrl : FIGMA_URL;
+  return sync.receive(
     options.connectionId ?? 'c1',
     encodeFrame(clientMessage('session.reconnect', 'r', {
       fileKey: options.fileKey ?? 'client-file',
+      ...(fileUrl === undefined ? {} : { fileUrl }),
       pages: ONE_PAGE,
       nodes: options.nodes ?? [observed('n1')],
       dropped: [],
       unreadable: [],
     })),
   );
+};
 
 /** Everything a restart keeps: the same document, the same records, a new session. */
 const restart = (previous: ReturnType<typeof session>) => {
@@ -148,9 +179,28 @@ describe('asking what is active without being paired', () => {
     await settle();
 
     expect(await askStatus(sync)).toMatchObject([{ body: { reconnectable: true } }]);
-    // The file key is the whole of what is matched, so a caller that guessed
-    // wrong learns nothing it did not bring.
-    expect(await askStatus(sync, 'some-other-file')).toMatchObject([{ body: { reconnectable: false } }]);
+    // A caller that guessed wrong learns nothing it did not bring — on either
+    // half of the identity.
+    expect(await askStatus(sync, { fileKey: 'some-other-file' })).toMatchObject([
+      { body: { reconnectable: false } },
+    ]);
+    expect(await askStatus(sync, { fileUrl: OTHER_FIGMA_URL })).toMatchObject([
+      { body: { reconnectable: false } },
+    ]);
+  });
+
+  it('answers no to a caller that has not said who it is', async () => {
+    // The permissive answer used to go to the caller that identified itself
+    // LEAST: the destination check was skipped for a caller with no hello, so it
+    // was told yes and then refused by `session.reconnect`. Two answers to one
+    // question, and the wrong one first.
+    const { sync, settle } = session();
+    await pair(sync);
+    await settle();
+
+    sync.open('c2', 'token-2');
+
+    expect(await askStatus(sync, { connectionId: 'c2' })).toMatchObject([{ body: { reconnectable: false } }]);
   });
 
   it('reveals nothing about what is in the document, in either answer', async () => {
@@ -205,6 +255,74 @@ describe('returning to a pairing without a code', () => {
     // And it created nothing on the way to refusing.
     expect(sync.pairings()).toEqual([]);
     expect(document.commits).toEqual([]);
+  });
+
+  it('refuses ANOTHER file reported by the same plugin, which is the whole point', async () => {
+    // THE defect this condition exists for. `fileKey` is `figma.root.id`, which
+    // is `0:0` in every Figma file, and the session token lives in the plugin
+    // rather than in the file — so the next file the user opens the plugin in
+    // arrives with the same internal key, the same token and the same
+    // destination. Without an ADDRESS in the gate it would be merged into a
+    // document nobody paired it with, in both directions, with no code and no
+    // question.
+    const { sync, document, settle } = session();
+    await pair(sync, { fileUrl: FIGMA_URL });
+    await settle();
+    const carried = sync.pairings()[0]?.mappedNodes;
+    document.commits.length = 0;
+
+    expect(await askStatus(sync, { fileUrl: OTHER_FIGMA_URL })).toMatchObject([
+      { body: { reconnectable: false } },
+    ]);
+    const [reply] = await reconnect(sync, { fileUrl: OTHER_FIGMA_URL, nodes: [observed('from-the-other-file')] });
+    await settle();
+
+    expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
+    // Nothing of the other file reached this document, and the pairing did not
+    // move to it.
+    expect(document.commits).toEqual([]);
+    expect(sync.pairings()[0]?.mappedNodes).toBe(carried);
+    expect(sync.pairings()[0]?.fileLink?.webUrl).toBe(FIGMA_URL);
+  });
+
+  it('refuses a caller that cannot say which file it is', async () => {
+    const { sync, settle } = session();
+    await pair(sync);
+    await settle();
+
+    expect(await askStatus(sync, { fileUrl: undefined })).toMatchObject([{ body: { reconnectable: false } }]);
+    expect((await reconnect(sync, { fileUrl: undefined }))[0]?.body).toMatchObject({ code: 'NotReconnectable' });
+  });
+
+  it('refuses a pairing that never learned where its own file is', async () => {
+    // The consequence, stated rather than softened: the capability that lets
+    // Crystal offer to reopen a file is the same one that lets that file return
+    // without a code. A client whose host will not tell it either way types six
+    // characters, exactly as it does today.
+    const { sync, settle } = session();
+    await pair(sync, { fileUrl: undefined });
+    await settle();
+
+    expect(await askStatus(sync)).toMatchObject([{ body: { reconnectable: false } }]);
+    expect((await reconnect(sync))[0]?.body).toMatchObject({ code: 'NotReconnectable' });
+  });
+
+  it('refuses a caller while another client is on that pairing', async () => {
+    // A pairing somebody is currently on is not one to return to. `file.pair`
+    // takes it over because a person typed a code; nothing here did, so a second
+    // caller holding the same stored token — which lives in the plugin rather
+    // than in the file — would silently unpair the first.
+    const { sync, settle } = session();
+    await pair(sync);
+    await settle();
+    expect(sync.pairings()[0]?.connected).toBe(true);
+
+    sync.open('c2', 'token-2');
+    await hello(sync, 'c2');
+    const [reply] = await reconnect(sync, { connectionId: 'c2' });
+
+    expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
+    expect(sync.pairings()[0]?.sessionToken).toBe('token-1');
   });
 
   it('refuses a caller naming a file no pairing was ever made with', async () => {
@@ -308,6 +426,49 @@ describe('returning to a pairing without a code', () => {
   });
 });
 
+describe('a destination named off the prototype chain', () => {
+  // `capabilityHost` is a string a CLIENT chose, and `target` in a stored record
+  // is a string a COLLABORATOR could have written. Both reach the link table.
+  // This package's contract is that a bad value is refused as data — a throw out
+  // of `receive`, or out of `pairings()`, is the panel gone.
+  const HOSTILE = ['toString', 'constructor', 'valueOf', 'hasOwnProperty', '__proto__'];
+
+  it('pairs without throwing, and offers no link', async () => {
+    for (const capabilityHost of HOSTILE) {
+      const { sync, settle } = session();
+      const replies = await pair(sync, { capabilityHost, fileUrl: FIGMA_URL });
+      await settle();
+
+      expect(replies[0]?.kind, capabilityHost).toBe('file.paired');
+      expect(sync.pairings()[0]?.fileLink, capabilityHost).toBeNull();
+    }
+  });
+
+  it('restores a record naming one, and the panel can still be drawn', async () => {
+    const records = createMemorySyncRecordStore();
+    records.write('doc-file toString', {
+      version: 2,
+      documentId: 'doc-file',
+      target: 'toString',
+      fileKey: 'client-file',
+      fileName: 'Cover',
+      fileUrl: FIGMA_URL,
+      paused: false,
+      documentChangedAt: 1,
+      clientOfSync: {},
+      documentOfSync: {},
+      clientPageOfSync: {},
+      documentPageOfSync: {},
+      nodes: {},
+    });
+
+    const { sync } = session(hero(), records);
+
+    expect(() => sync.pairings()).not.toThrow();
+    expect(sync.pairings()[0]?.fileLink).toBeNull();
+  });
+});
+
 describe('the way back to the paired file', () => {
   it('remembers a link the client named, rebuilt rather than taken as sent', async () => {
     const { sync, settle } = session();
@@ -326,7 +487,7 @@ describe('the way back to the paired file', () => {
     // The ordinary case: Figma hands a plugin its file key only under
     // `enablePrivatePluginApi`. A pairing with no link must offer no button.
     const { sync, settle } = session();
-    await pair(sync);
+    await pair(sync, { fileUrl: undefined });
     await settle();
 
     expect(sync.pairings()[0]?.fileLink).toBeNull();
@@ -353,7 +514,7 @@ describe('the way back to the paired file', () => {
 
   it('takes a link the returning client knows and the first one did not', async () => {
     const first = session();
-    await pair(first.sync);
+    await pair(first.sync, { fileUrl: undefined });
     await first.settle();
     expect(first.sync.pairings()[0]?.fileLink).toBeNull();
 
@@ -379,6 +540,23 @@ describe('the way back to the paired file', () => {
     // And a caller asking about that file is told what it would have been told
     // before the pairing ever existed.
     expect(await askStatus(sync)).toMatchObject([{ body: { reconnectable: false } }]);
+  });
+
+  it('stays unpaired when a pass was already in flight', async () => {
+    // A person edits the canvas and then presses Unpair. The edit queued a
+    // reconcile that captured the pairing, and that pass ends in `persist` —
+    // which would put the whole record back, link and all, after `unpair` had
+    // deleted it. A restart would then find a pairing the designer ended.
+    const first = session();
+    await pair(first.sync, { fileUrl: FIGMA_URL });
+    await first.settle();
+
+    first.document.add(documentNode('doc-late', { properties: { name: 'Late', x: 1, y: 1 } }));
+    first.sync.unpair(first.sync.pairings()[0]?.pairingId ?? '');
+    await first.settle();
+
+    expect([...first.records.read().values()]).toEqual([]);
+    expect(restart(first).sync.pairings()).toEqual([]);
   });
 
   it('leaves nothing in the store for a restart to find after unpairing', async () => {

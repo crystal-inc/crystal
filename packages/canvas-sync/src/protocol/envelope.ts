@@ -340,6 +340,20 @@ export interface SessionHelloBody {
  */
 export interface SessionStatusBody {
   readonly fileKey: string;
+  /**
+   * A link back to this file — the only thing on this frame that IDENTIFIES one.
+   *
+   * `fileKey` is the client's internal name for its file, and for the Figma
+   * client that is `figma.root.id`, which is `0:0` in every Figma file ever
+   * made. It is a necessary condition and nowhere near a sufficient one: a
+   * pairing gate resting on it alone would let the next file the user opens the
+   * plugin in pass for the one a person approved.
+   *
+   * So a caller that wants to return without a code has to say WHICH file it is,
+   * in a form this side can recognise — and a client whose host will not tell it
+   * that cannot return without a code. See `canReconnect`.
+   */
+  readonly fileUrl?: string;
 }
 
 /**
@@ -363,6 +377,17 @@ export interface SessionStatusBody {
  */
 export interface SessionReconnectBody {
   readonly fileKey: string;
+  /**
+   * A link back to this file — and the identity the whole frame turns on.
+   *
+   * Not decoration here, unlike on {@link FilePairBody}. `fileKey` cannot tell
+   * two of a client's files apart (see {@link SessionStatusBody.fileUrl}), so
+   * this is what a caller uses to say WHICH file wants to return, and a caller
+   * that cannot say is refused. It doubles as the update that keeps a stored
+   * link current, which matters because a return is now the ordinary way a
+   * client comes back.
+   */
+  readonly fileUrl?: string;
   /** Every page of that file, in order. */
   readonly pages: readonly ObservedPage[];
   /** What the client sees on all of those pages right now, each naming its page. */

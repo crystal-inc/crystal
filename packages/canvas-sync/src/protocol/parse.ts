@@ -349,11 +349,18 @@ function parseUnreadableValues(value: unknown): readonly UnreadableValue[] | nul
  * its file key only under `enablePrivatePluginApi`. Present-but-malformed is
  * refused like everything else.
  *
- * Bounded at CONTENT length rather than at identifier length: a Figma file URL
- * carries the document's title as a slug, and a long title is an ordinary file
- * rather than an attack. Nothing here decides the URL is SAFE — that is
- * `parseFileLink` in `@repo/canvas-sync/record`, which rebuilds one of its own
- * from the parts it recognises. This only decides it is a bounded string.
+ * Bounded at CONTENT length rather than at identifier length, and the reason is
+ * about the FRAME rather than about the link: a file URL carries the document's
+ * title, a designer may have typed a paragraph into that title, and refusing the
+ * frame would fail the whole pairing over a long name. So the ceiling here is
+ * only high enough that no ordinary file trips it.
+ *
+ * It is not the ceiling that decides what is KEPT. `parseFileLink` in
+ * `@repo/canvas-sync/record` caps the tail at 120 characters and drops anything
+ * outside a slug's alphabet, so the value that reaches a document is around two
+ * hundred characters whatever arrives here — comfortably inside the record's own
+ * `MAX_RECORD_TEXT_LENGTH`. Three numbers, one decision, and this is the only
+ * one that could refuse a frame.
  */
 function parseFileUrl(value: unknown): { readonly fileUrl?: string } | null {
   if (value === undefined) return {};
@@ -547,23 +554,30 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
     }
     case 'session.status': {
       const fileKey = text(body.fileKey);
-      if (fileKey === null) return refuse('MalformedFrame', 'session.status needs a file key', id);
-      return { ok: true, message: { ...envelope, kind, body: { fileKey } } };
+      const fileUrl = parseFileUrl(body.fileUrl);
+      if (fileKey === null || fileUrl === null) {
+        return refuse('MalformedFrame', 'session.status needs a file key, and a readable link when it sends one', id);
+      }
+      return { ok: true, message: { ...envelope, kind, body: { fileKey, ...fileUrl } } };
     }
     case 'session.reconnect': {
       const fileKey = text(body.fileKey);
+      const fileUrl = parseFileUrl(body.fileUrl);
       const pages = parseObservedPages(body.pages);
       const nodes = parseObservedNodes(body.nodes);
       const dropped = parseDroppedElements(body.dropped);
       const unreadable = parseUnreadableValues(body.unreadable);
-      if (fileKey === null || pages === null || nodes === null || dropped === null || unreadable === null) {
-        return refuse('MalformedFrame', 'session.reconnect needs a file key, a page list, a node list and a dropped list', id);
+      if (fileKey === null || fileUrl === null) {
+        return refuse('MalformedFrame', 'session.reconnect needs a file key, and a readable link when it sends one', id);
+      }
+      if (pages === null || nodes === null || dropped === null || unreadable === null) {
+        return refuse('MalformedFrame', 'session.reconnect needs a page list, a node list and a dropped list', id);
       }
       // No `adopt` is read, because the body has none to read. A returning
       // client cannot ask for one side to be rebuilt from the other, whatever it
       // puts on the wire — which is what makes this frame safe to answer without
       // a person having chosen anything.
-      return { ok: true, message: { ...envelope, kind, body: { fileKey, pages, nodes, dropped, unreadable } } };
+      return { ok: true, message: { ...envelope, kind, body: { fileKey, ...fileUrl, pages, nodes, dropped, unreadable } } };
     }
     case 'file.pair': {
       const fileKey = text(body.fileKey);
@@ -574,7 +588,10 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
       const nodes = parseObservedNodes(body.nodes);
       const dropped = parseDroppedElements(body.dropped);
       const unreadable = parseUnreadableValues(body.unreadable);
-      if (fileKey === null || fileName === null || adopt === null || pages === null || fileUrl === null) {
+      if (fileUrl === null) {
+        return refuse('MalformedFrame', 'file.pair needs a readable link when it sends one', id);
+      }
+      if (fileKey === null || fileName === null || adopt === null || pages === null) {
         return refuse('MalformedFrame', 'file.pair needs a file key, a file name, an adoption side and a page list', id);
       }
       if (nodes === null || dropped === null || unreadable === null) {

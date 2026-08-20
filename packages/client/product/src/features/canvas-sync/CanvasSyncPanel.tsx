@@ -19,7 +19,9 @@ import {
   describeWriteRefusal,
   groupUnreadableValues,
 } from '@repo/canvas-sync/protocol';
+import { describeTarget } from '@repo/canvas-sync/record';
 import type { CanvasSyncPairingStatus } from '@repo/canvas-sync/session';
+import { devTrace } from '@repo/shared';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { openPairedFile } from './openPairedFile';
 import { useCanvasSync } from './useCanvasSync';
@@ -106,8 +108,27 @@ export function CanvasSyncPanel() {
                           also the only thing that ever decided what they are.
                         */}
                         {link !== null && (
-                          <Button onClick={() => void openPairedFile(link)}>
-                            Open {pairing.fileName} in {pairing.target}
+                          <Button
+                            onClick={() => {
+                              // Traced rather than left bare. `openPairedFile`
+                              // does not throw, but `window.open` can — and the
+                              // one press whose failure would be invisible is
+                              // the one that hands off to another application.
+                              void openPairedFile(link).catch((cause: unknown) => {
+                                devTrace('canvas-sync.open-failed', () => ({
+                                  target: link.target,
+                                  cause: String(cause),
+                                }));
+                              });
+                            }}
+                          >
+                            {/*
+                              A name a person reads, not the host-profile
+                              identifier the pairing is keyed by. The two are
+                              `figma` and `Figma`, and only one of them belongs
+                              in a sentence.
+                            */}
+                            Open {pairing.fileName} in {describeTarget(pairing.target)}
                           </Button>
                         )}
                         {/*

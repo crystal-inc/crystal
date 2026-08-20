@@ -50,7 +50,8 @@ type MainMessage =
   | { readonly type: 'main.resume'; readonly sessionToken: string | null }
   | { readonly type: 'main.frame'; readonly frame: string }
   | { readonly type: 'main.status'; readonly text: string }
-  | { readonly type: 'main.unpaired' };
+  | { readonly type: 'main.unpaired' }
+  | { readonly type: 'main.choose' };
 
 export interface PairedFigma {
   readonly figma: FakeFigma;
@@ -95,14 +96,32 @@ export interface PairedFigma {
    * `adopt` is what the person would have chosen if they had been asked. On a
    * return they are not asked, and passing one here is how a test proves that
    * choosing it changes nothing.
+   *
+   * `chose` is whether the adoption question was ON SCREEN. The panel hides it
+   * the moment there is a token to return with, so `false` is what the shipped
+   * plugin sends on a return — and a test that always sent `true` could never
+   * see the case where Crystal then says the return is off.
    */
-  reopen(adopt?: PageAdoption): Promise<void>;
+  reopen(adopt?: PageAdoption, chose?: boolean): Promise<void>;
+  /** Did the main thread ask the panel to put the adoption question back? */
+  askedToChoose(): boolean;
+  /** Crystal lets the pairing go, as a person pressing Unpair does. */
+  unpair(): void;
   dispose(): void;
 }
 
 export interface PairFigmaOptions {
   /** Which side's content survives the first pass. */
   readonly adopt?: PageAdoption;
+  /**
+   * What `figma.fileKey` answers, or `null` for a build that cannot ask.
+   *
+   * Figma hands a plugin this only under `enablePrivatePluginApi`, and it is the
+   * ONLY thing that tells two of a plugin's files apart — `figma.root.id` is
+   * `0:0` in all of them. So it decides whether a pairing can be returned to
+   * without a code, and both answers need a case.
+   */
+  readonly fileKey?: string | null;
   /** What figma's page already holds — each entry is materialized on it. */
   readonly figmaSeed?: (fake: FakeFigma) => void;
   /** What Crystal's page already holds. */
@@ -119,6 +138,12 @@ export interface PairFigmaOptions {
  */
 export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedFigma> {
   const fake = createFakeFigma();
+  // The fake has no `fileKey` of its own, because the SDK adapter never asks for
+  // one — the canvas-sync client does, and only under the private plugin API.
+  // Assigned here rather than added to the shared fake so that a case wanting a
+  // build WITHOUT it says so, which is the ordinary artifact today.
+  const fileKey = options.fileKey === undefined ? 'aBcD1234efGH' : options.fileKey;
+  (fake.figma as { fileKey?: string | undefined }).fileKey = fileKey ?? undefined;
   options.figmaSeed?.(fake);
 
   // The client reaches for `figma` and `__html__` as BARE identifiers, because a
@@ -171,6 +196,8 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
   const statuses: string[] = [];
   /** What the CLIENT said, by kind — the half `sent` cannot show. */
   const clientKinds: string[] = [];
+  /** Did the main thread ask the panel to put the adoption question back? */
+  let chosen = false;
 
   const deliver = (frame: string): void => fake.ui.send({ type: 'ui.frame', frame });
 
@@ -183,6 +210,7 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
     let moved = false;
     for (const message of drainPosted()) {
       if (message.type === 'main.status') statuses.push(message.text);
+      if (message.type === 'main.choose') chosen = true;
       if (message.type !== 'main.frame') continue;
       moved = true;
       clientKinds.push(String((JSON.parse(message.frame) as { kind: unknown }).kind));
@@ -212,7 +240,7 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
   // The consent screen reports itself ready, then the person presses Connect.
   fake.ui.send({ type: 'ui.ready' });
   await settle();
-  fake.ui.send({ type: 'ui.connected', adopt: options.adopt ?? 'client' });
+  fake.ui.send({ type: 'ui.connected', adopt: options.adopt ?? 'client', chose: true });
   await settle();
 
   return {
@@ -249,11 +277,16 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
     announce: (changes) => fake.announce(changes),
     sent,
     clientKinds,
-    reopen: async (adopt = 'client') => {
+    reopen: async (adopt = 'client', chose = false) => {
       fake.ui.send({ type: 'ui.ready' });
       await settle();
-      fake.ui.send({ type: 'ui.connected', adopt });
+      fake.ui.send({ type: 'ui.connected', adopt, chose });
       await settle();
+    },
+    askedToChoose: () => chosen,
+    unpair: () => {
+      for (const pairing of session.pairings()) session.unpair(pairing.pairingId);
+      chosen = false;
     },
     dispose: () => {
       session.dispose();
