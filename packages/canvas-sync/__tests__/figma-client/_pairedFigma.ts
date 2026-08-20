@@ -144,6 +144,22 @@ export interface PairedFigma {
   askedToChoose(): boolean;
   /** Crystal lets the pairing go, as a person pressing Unpair does. */
   unpair(): void;
+  /**
+   * Hold every client frame of one kind while something else happens, then let
+   * them through in the order the client sent them.
+   *
+   * The honest way to open the window between Crystal asking for a write and
+   * hearing the answer. The frame is genuinely produced by the real client and
+   * genuinely not yet delivered, which is exactly what "in flight" means —
+   * whereas reaching into the session to clear its state would prove that the
+   * internal does what its name says and nothing at all about whether the
+   * situation can arise.
+   *
+   * Nothing else is suspended: Crystal's own document can be edited inside
+   * `during`, its observer fires, and its pass runs against a pairing that is
+   * still waiting. That is the whole scenario.
+   */
+  holding(kind: string, during: () => Promise<void>): Promise<void>;
   dispose(): void;
 }
 
@@ -248,10 +264,29 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
   const statuses: string[] = [];
   /** What the CLIENT said, by kind — the half `sent` cannot show. */
   const clientKinds: string[] = [];
+  /** Client frame kinds currently in flight rather than delivered — see `holding`. */
+  const inFlightKinds = new Set<string>();
+  /** Those frames, in the order the client sent them. */
+  const heldFrames: string[] = [];
   /** Did the main thread ask the panel to put the adoption question back? */
   let chosen = false;
 
   const deliver = (frame: string): void => fake.ui.send({ type: 'ui.frame', frame });
+
+  /**
+   * Note what the client said, and answer whether it reaches Crystal now.
+   *
+   * `false` means the frame is IN FLIGHT — sent by the client, not yet received
+   * by the session — which is a real state of an ordered socket rather than a
+   * hole punched in the harness. It is replayed, in order, by `holding`.
+   */
+  const carry = (frame: string): boolean => {
+    const kind = String((JSON.parse(frame) as { kind: unknown }).kind);
+    clientKinds.push(kind);
+    if (!inFlightKinds.has(kind)) return true;
+    heldFrames.push(frame);
+    return false;
+  };
 
   /**
    * One turn of the crank: let both sides finish whatever they started, then
@@ -265,7 +300,7 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
       if (message.type === 'main.choose') chosen = true;
       if (message.type !== 'main.frame') continue;
       moved = true;
-      clientKinds.push(String((JSON.parse(message.frame) as { kind: unknown }).kind));
+      if (!carry(message.frame)) continue;
       const replies = await session.receive(CONNECTION, message.frame);
       for (const reply of replies) {
         sent.push(reply);
@@ -305,7 +340,7 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
         if (message.type === 'main.choose') chosen = true;
         if (message.type !== 'main.frame') continue;
         moved = true;
-        clientKinds.push(String((JSON.parse(message.frame) as { kind: unknown }).kind));
+        if (!carry(message.frame)) continue;
         const replies = await session.receive(CONNECTION, message.frame);
         for (const reply of replies) {
           sent.push(reply);
@@ -403,6 +438,25 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
     unpair: () => {
       for (const pairing of session.pairings()) session.unpair(pairing.pairingId);
       chosen = false;
+    },
+    holding: async (kind, during) => {
+      inFlightKinds.add(kind);
+      try {
+        await during();
+      } finally {
+        inFlightKinds.delete(kind);
+      }
+      // In the order the client sent them, which is the order an ordered socket
+      // would have delivered them in had nothing been holding.
+      while (heldFrames.length > 0) {
+        const frame = heldFrames.shift()!;
+        const replies = await session.receive(CONNECTION, frame);
+        for (const reply of replies) {
+          sent.push(reply);
+          deliver(encodeFrame(reply));
+        }
+      }
+      await settle();
     },
     dispose: () => {
       session.dispose();

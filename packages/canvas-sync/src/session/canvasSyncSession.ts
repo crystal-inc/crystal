@@ -1705,11 +1705,38 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // advance until the client answers — see `./outstandingWrites`. A node this
     // pairing has GIVEN UP on is not asked for at all, and unlike the other two
     // that is a cut rather than a wait, so it is named.
-    const askable = result.client.filter(
+    const allowed = result.client.filter(
       (operation) =>
         !pairing.refusedByClient.has(operation.nodeKey) &&
         !(operation.kind === 'create' && awaitingNode(pairing.outstanding, operation.nodeKey)) &&
         !(operation.kind === 'create' && pairing.abandoned.has(operation.nodeKey)),
+    );
+    // An operation whose NEIGHBOUR is a create still in flight waits for it.
+    //
+    // The anchor's own fallback rule is that an anchor which does not resolve
+    // means "first" — right when the neighbour was CUT, because there is
+    // genuinely nothing on that side to sit after, and wrong when it is a create
+    // the far side simply has not answered yet. The element would land at the
+    // front of the list and STAY there: each side then records its own order as
+    // what the two agreed on, and nothing ever notices they differ.
+    //
+    // This only became reachable when the wait started surviving a document
+    // change. Before that, an edit made while a create was outstanding re-derived
+    // that create into the same frame, where its `ref` resolved — so the order
+    // came out right and the far side got two of the element. The order was
+    // never being kept; it was being bought with a duplicate.
+    //
+    // Deferring costs one round trip and nothing else: the operation is derived
+    // again on the pass after the answer, with a neighbour it can name. It is
+    // the rule the PARENT already follows one layer down, where `translate`
+    // drops an operation whose parent it cannot resolve on that side.
+    const madeInThisFrame = new Set(
+      allowed.flatMap((operation) => (operation.kind === 'create' ? [operation.nodeKey] : [])),
+    );
+    const anchoredOnAWait = (after: string | null): boolean =>
+      after !== null && !madeInThisFrame.has(after) && awaitingNode(pairing.outstanding, after);
+    const askable = allowed.filter((operation) =>
+      operation.kind === 'create' || operation.kind === 'place' ? !anchoredOnAWait(operation.after) : true,
     );
     const askablePages = result.clientPages.filter(
       (operation) =>
