@@ -237,8 +237,8 @@ async function scrollControlIntoView(
   block: "nearest" | "center",
 ): Promise<void> {
   await browser.execute(
-    (node: HTMLElement, blockOption: "nearest" | "center") => {
-      node.scrollIntoView({
+    (target: HTMLElement, blockOption: "nearest" | "center") => {
+      target.scrollIntoView({
         block: blockOption,
         inline: "nearest",
         behavior: "instant",
