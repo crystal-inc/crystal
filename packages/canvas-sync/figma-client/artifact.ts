@@ -59,6 +59,19 @@ export function canvasSyncFigmaOptions(
     pluginIdStatus: assigned === undefined ? 'fixture-placeholder' : 'registered',
     distribution,
     allowedDomains: [CANVAS_SYNC_BRIDGE_ORIGIN],
+    // The private plugin API, and only where Figma grants it.
+    //
+    // `figma.fileKey` is the one thing that tells two of a plugin's files apart
+    // — `figma.root.id` is `0:0` in all of them — so it decides two things at
+    // once: whether Crystal can offer to reopen the paired file, and whether
+    // that file may return to its pairing without a pairing code. Without it
+    // both answers are no, which is correct but is also the whole feature.
+    //
+    // Development only. Figma grants these APIs to plugins running in
+    // development and to plugins private to an organization; a public Community
+    // artifact that asked would be refused, so it does not ask, and on that
+    // build the two answers stay no.
+    enablePrivatePluginApi: distribution === 'development',
     networkReasoning:
       'Canvas sync talks to the Crystal desktop application over a loopback WebSocket on this machine. '
       + 'No data leaves the computer, and the connection is refused without a pairing code the user reads '

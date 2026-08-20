@@ -66,6 +66,26 @@ describe('canvas-sync Figma artifact', () => {
     expect(CANVAS_SYNC_BRIDGE_ORIGIN).toBe(`ws://localhost:${LOCAL_BRIDGE_PORT}`);
   });
 
+  it('asks for the private plugin API in development, and never in the release build', () => {
+    // `figma.fileKey` is the one thing that tells two of a plugin's files apart,
+    // and it decides two answers at once: whether Crystal can offer to reopen
+    // the paired file, and whether that file may return to its pairing without a
+    // code. Figma grants it to a development plugin and refuses a public
+    // Community artifact that asks — so the release build does not ask, and on
+    // that build both answers stay no.
+    const development = projectHostManifest('figma', canvasSyncManifest, {
+      description: CANVAS_SYNC_DESCRIPTION,
+      figma: canvasSyncFigmaOptions('development'),
+    });
+    const release = projectHostManifest('figma', canvasSyncManifest, {
+      description: CANVAS_SYNC_DESCRIPTION,
+      figma: canvasSyncFigmaOptions('public-community'),
+    });
+
+    expect(development.ok && development.manifest.enablePrivatePluginApi).toBe(true);
+    expect(release.ok && release.manifest).not.toHaveProperty('enablePrivatePluginApi');
+  });
+
   it('keeps the release artifact identical in what it may reach', () => {
     const development = project('development');
     const release = project('public-community');
