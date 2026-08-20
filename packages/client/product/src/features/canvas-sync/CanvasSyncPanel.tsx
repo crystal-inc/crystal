@@ -37,7 +37,13 @@ import { openPairedFile } from './openPairedFile';
 import { useCanvasSync } from './useCanvasSync';
 
 /** What is happening to this pairing right now, in the order it matters. */
-function pairingStatus(pairing: CanvasSyncPairingStatus): string {
+function pairingStatus(pairing: CanvasSyncPairingStatus, awaitingReturn: boolean): string {
+  // FIRST, because while it holds nothing else here is the whole truth: the
+  // socket may well be open — a client that returns on a stored token is
+  // reconnected by the transport before it says a word — and yet nothing is
+  // crossing, because nobody has said this file may be back. Reporting
+  // "connected" there would contradict the question standing directly above it.
+  if (awaitingReturn) return 'waiting to be let back in — nothing is crossing in either direction';
   if (pairing.paused) return 'paused — nothing is crossing in either direction';
   if (!pairing.connected) return 'disconnected — waiting for the other tool';
   if (pairing.unsynchronizedNodes > 0) {
@@ -295,7 +301,11 @@ export function CanvasSyncPanel() {
                       <div>
                         {pairing.fileName} — {pairing.mappedNodes} element
                         {pairing.mappedNodes === 1 ? '' : 's'} across {pairing.mappedPages} page
-                        {pairing.mappedPages === 1 ? '' : 's'} in sync, {pairingStatus(pairing)}
+                        {pairing.mappedPages === 1 ? '' : 's'} in sync,{' '}
+                        {pairingStatus(
+                          pairing,
+                          sync.returnRequests.some((request) => request.pairingId === pairing.pairingId),
+                        )}
                       </div>
                       <div className='flex gap-2'>
                         {/*
