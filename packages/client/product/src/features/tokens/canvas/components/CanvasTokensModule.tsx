@@ -17,13 +17,34 @@ import { CanvasTokenSettings } from './CanvasTokenSettings';
 
 const HEADING_ID = 'canvas-tokens-heading';
 
+/** How the Set is referred to in prose when there is a name to use. */
+function nameOf(setName: string | null): string {
+  return setName === null ? 'This Set' : `“${setName}”`;
+}
+
+/**
+ * Why the Tokens below are readable but inert.
+ *
+ * It accompanies the list rather than replacing it. Muting the chips says THAT
+ * they cannot be taken; only this says why, and a control that looks unavailable
+ * without saying why is the same unexplained silence as one that looks available
+ * and does nothing.
+ *
+ * "Reference" is the word the Set's own status control uses, so the reader is
+ * being told the same thing twice in the same language rather than being taught
+ * a second vocabulary for it.
+ */
+function referenceNoteFor(setName: string | null): string {
+  return `${nameOf(setName)} is Reference only — its Tokens can be read here, not applied.`;
+}
+
 /**
  * What an empty list means, said plainly, in the vocabulary the Set's own
  * status control already teaches ("Reference", "Disabled").
  *
  * The two states the Tokens panel also has an opinion about take the panel's
  * exact words, so the surfaces cannot describe one document two ways. The other
- * three are states the panel never reaches, because the panel lists a Set's
+ * two are states the panel never reaches, because the panel lists a Set's
  * Tokens whatever its status while this surface may only offer what a layer can
  * take — so they are stated here for the first time rather than borrowed.
  *
@@ -35,19 +56,16 @@ function emptyLineFor(
   reason: ActiveSetEmptyReason,
   setName: string | null,
 ): string {
-  const named = setName === null ? 'This Set' : `“${setName}”`;
   switch (reason) {
     // The panel's own words, verbatim.
     case 'no-sets':
       return 'No Token Sets yet';
     case 'set-empty':
       return 'No Tokens in this Set';
-    case 'reference-only':
-      return `${named} is Reference only — its Tokens are there for other Sets to reference, not for layers`;
     case 'disabled':
-      return `${named} is disabled — its Tokens are ignored completely`;
+      return `${nameOf(setName)} is disabled — its Tokens are ignored completely`;
     case 'shadowed':
-      return `Every Token in ${named} is overridden by a Set below it`;
+      return `Every Token in ${nameOf(setName)} is overridden by a Set below it`;
   }
 }
 
@@ -74,10 +92,15 @@ interface CanvasTokensModuleProps {
  * changed nothing a reader could see — the settings card marked a row and the
  * Tokens under it stayed exactly as they were.
  *
- * Apply-only is unchanged and is what the scoping is measured against: the list
- * is still the intersection with what a property may take, so a Reference or
- * disabled Set contributes nothing to it. That leaves an empty card in states a
- * reader can reach deliberately, so the card SAYS which state it is in rather
+ * Apply-only still describes what may be APPLIED here, not what may be read. A
+ * Reference Set's Tokens are listed — they are what the enabled Sets are built
+ * out of, and looking one up is a thing a designer does — but they are listed
+ * INERT, with no path from a press to a write (see `TokenRow`'s `applicable`),
+ * and the card says why above them. A disabled Set is a different matter: it is
+ * ignored completely, so there is nothing to read there either and the card
+ * says only that.
+ *
+ * Where there is genuinely nothing to show, the card names WHICH nothing rather
  * than going blank — see `emptyLineFor`.
  */
 export function CanvasTokensModule({
@@ -85,7 +108,8 @@ export function CanvasTokensModule({
   minHeight,
   onDismiss,
 }: CanvasTokensModuleProps) {
-  const { setName, tokens, emptyReason } = useActiveSetApplicableTokens();
+  const { setName, tokens, applicable, emptyReason } =
+    useActiveSetApplicableTokens();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTrigger, setSettingsTrigger] = useState<HTMLDivElement | null>(
     null,
@@ -174,10 +198,22 @@ export function CanvasTokensModule({
           />
         </div>
 
+        {/* Why the chips below cannot be taken, standing where they cannot be
+         *  missed: ABOVE the scroll and outside it, so it is read before the
+         *  first chip is reached and does not scroll away from the Tokens it is
+         *  about. A muted caption rather than a warning — nothing is wrong
+         *  here, the Set is doing exactly what Reference means. */}
+        {!applicable && tokens.length > 0 && (
+          <p className='px-2 pb-2 text-caption text-[var(--foreground-muted)]'>
+            {referenceNoteFor(setName)}
+          </p>
+        )}
+
         <ScrollArea className='min-h-0 flex-1'>
           <div className='pb-2'>
             <CanvasTokenList
               tokens={tokens}
+              applicable={applicable}
               emptyLine={
                 emptyReason === null ? null : emptyLineFor(emptyReason, setName)
               }

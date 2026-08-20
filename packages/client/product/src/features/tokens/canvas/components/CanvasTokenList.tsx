@@ -21,6 +21,12 @@ import { useAppliedTokenPaths } from '../../shared/hooks';
 interface CanvasTokenListProps {
   tokens: readonly MaterializedToken[];
   /**
+   * Whether a layer may take these Tokens. Required, with no default: this
+   * surface exists to apply, so "may these be applied" is not a question it may
+   * answer by omission. `false` renders every chip inert (see `TokenRow`).
+   */
+  applicable: boolean;
+  /**
    * What to say when `tokens` is empty. The surface's to write, because only it
    * knows WHY it handed over nothing, and one sentence covering every reason is
    * the sentence that misleads on most of them.
@@ -45,7 +51,11 @@ interface CanvasTokenListProps {
  * — it is where a designer discovers what can be made — but nothing can be made
  * here, so a type with no Tokens is a row that answers nothing.
  */
-export function CanvasTokenList({ tokens, emptyLine }: CanvasTokenListProps) {
+export function CanvasTokenList({
+  tokens,
+  applicable,
+  emptyLine,
+}: CanvasTokenListProps) {
   const appliedPaths = useAppliedTokenPaths();
   const [collapsedTypes, setCollapsedTypes] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -184,6 +194,7 @@ export function CanvasTokenList({ tokens, emptyLine }: CanvasTokenListProps) {
                           path={node.path}
                           token={node.token}
                           variant='chip'
+                          applicable={applicable}
                           applied={appliedPaths.has(node.path)}
                         />
                       ))}

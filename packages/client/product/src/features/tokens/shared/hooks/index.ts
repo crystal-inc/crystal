@@ -5,7 +5,7 @@ export { useAppliedTokenPaths } from './useAppliedTokenPaths';
 export { useEnabledTokens } from './useEnabledTokens';
 export {
   useActiveSetApplicableTokens,
-  type ActiveSetApplicableTokens,
+  type ActiveSetTokens,
   type ActiveSetEmptyReason,
 } from './useActiveSetApplicableTokens';
 export { useTokenListActions, type UseTokenListActions } from './useTokenListActions';
