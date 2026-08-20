@@ -752,3 +752,217 @@ describe('a whole subtree arriving in one frame', () => {
     expect(childNames(card)).toEqual(['Title', 'Body', 'Footer']);
   });
 });
+
+/**
+ * A key or a type that a designer on the FAR SIDE chose, arriving at the one
+ * place this package's plain objects meet a real document.
+ *
+ * `parsePropertyBag` checks the NAMES of the properties in a bag against a
+ * closed vocabulary and deliberately leaves the interior of a value alone — a
+ * carried record's own keys are bounded by length and nothing else, because
+ * they are a designer's words rather than the protocol's. So `__proto__`,
+ * `toString` and `constructor` reach this file as ordinary keys, which is
+ * correct; what was not correct was what happened next.
+ *
+ * Every assertion here reads the DOCUMENT back, or reads what the port would
+ * report to the far side. None of them asserts that a validator ran: a guard
+ * that runs and lets the wrong value through is exactly the shape this whole
+ * class of defect has had, seven times.
+ */
+describe('a key off the prototype chain, from the far side', () => {
+  /**
+   * A carried value exactly as the wire delivers it.
+   *
+   * `JSON.parse` rather than an object literal, because the two disagree on the
+   * one key this whole suite is about: a literal's bare `__proto__:` is a
+   * grammar special case that sets the object's prototype, while `JSON.parse`
+   * hands it over as an ordinary own property. The parser this port sits behind
+   * preserves that with `Object.fromEntries`, so a literal fixture would test a
+   * value the port can never actually receive.
+   */
+  const fromWire = (json: string): SyncPropertyValue => JSON.parse(json) as SyncPropertyValue;
+
+  /** A set, one variant inside it, and one instance of that variant. */
+  const designSystem = async (): Promise<{ set: BaseNode; variant: BaseNode; instance: BaseNode }> => {
+    const set = frame('Button');
+    set.components.componentSet = { defaultVariantId: '', variantAxes: [] };
+    await draw(set);
+
+    const variant = frame('Size=Large');
+    variant.components.componentVariant = { coordinates: {} };
+    await draw(variant, set.id);
+
+    const instance = frame('Use');
+    instance.components.instance = { componentSetId: set.id, variantId: variant.id };
+    await draw(instance);
+
+    return { set, variant, instance };
+  };
+
+  it('carries a variant coordinate whose AXIS is named `__proto__` instead of losing it', async () => {
+    const { set, variant } = await designSystem();
+
+    await apply([
+      {
+        kind: 'update',
+        nodeId: variant.id,
+        // Built by `JSON.parse` rather than written as a literal, and the
+        // difference is the whole reason this key is dangerous. An object
+        // literal's bare `__proto__:` is a grammar special case that SETS the
+        // prototype; `JSON.parse` makes it a real own property, which is how it
+        // arrives on the wire and how `Object.entries` comes to yield it.
+        properties: { variantProperties: fromWire('{"__proto__": "Large", "Size": "Small"}') },
+      },
+    ]);
+
+    // The write half: both axes exist on the set, under the names that arrived.
+    const axes = graph().getNode(set.id)!.components.componentSet!.variantAxes;
+    expect([...axes.map((axis) => axis.name)].sort()).toEqual(['Size', '__proto__']);
+
+    // The read half, which is where the defect was: the port reports BOTH
+    // coordinates back. Accumulated into a plain `{}`, `named['__proto__'] = v`
+    // would have invoked `Object.prototype`'s setter — the value would have
+    // left the accumulator's own keys, `Object.entries` would not have yielded
+    // it, and the variant would have crossed one coordinate short with nothing
+    // said. `Object.hasOwn` is asked deliberately: `in` would answer `true`
+    // from the prototype and could not tell the two outcomes apart.
+    const reported = read(variant.id)?.properties.variantProperties as Record<string, string>;
+    expect(Object.keys(reported).sort()).toEqual(['Size', '__proto__']);
+    expect(Object.hasOwn(reported, '__proto__')).toBe(true);
+    expect(Object.getPrototypeOf(reported)).toBe(Object.prototype);
+  });
+
+  it("carries an instance's component property named `__proto__` instead of replacing the bag's prototype", async () => {
+    const { set, instance } = await designSystem();
+
+    await apply([
+      {
+        kind: 'update',
+        nodeId: instance.id,
+        properties: {
+          componentProperties: fromWire(
+            '{"__proto__": {"type": "text", "value": "hello"}, "Label": {"type": "text", "value": "ordinary"}}',
+          ),
+        },
+      },
+    ]);
+
+    const definitions = graph().getNode(set.id)!.components.componentPropertyDefs!.definitions;
+    expect([...definitions.map((definition) => definition.name)].sort()).toEqual(['Label', '__proto__']);
+
+    // Worse than the coordinate case, because the VALUE is an object: assigning
+    // it under `__proto__` genuinely replaces the accumulator's prototype, so
+    // the property never crosses at all and a reconciler that never hears about
+    // a property leaves it alone for ever.
+    const reported = read(instance.id)?.properties.componentProperties as Record<string, unknown>;
+    expect(Object.keys(reported).sort()).toEqual(['Label', '__proto__']);
+    expect(Object.hasOwn(reported, '__proto__')).toBe(true);
+    expect(Object.getPrototypeOf(reported)).toBe(Object.prototype);
+  });
+
+  /** Every component-property definition the set currently holds. */
+  const definitionsOn = (setId: string) =>
+    graph().getNode(setId)!.components.componentPropertyDefs?.definitions ?? [];
+
+  /**
+   * Apply a frame and hand back the refusal it produced, or `null` when it
+   * applied.
+   *
+   * `rejects.toThrow` would be shorter, and it would report "promise resolved"
+   * for a frame that landed — which says nothing about WHAT landed. What a
+   * reader of a failing run needs to see here is the definition that was
+   * committed, so the document is asserted first and the refusal second.
+   */
+  const refusalFrom = (operations: Parameters<typeof apply>[0]): Promise<string | null> =>
+    apply(operations).then(
+      () => null,
+      (cause: unknown) => (cause as Error).message,
+    );
+
+  it('does not commit a component-property definition whose TYPE came off `Object.prototype`', async () => {
+    const { set, instance } = await designSystem();
+
+    const refusal = await refusalFrom([
+      {
+        kind: 'update',
+        nodeId: instance.id,
+        properties: { componentProperties: fromWire('{"Label": {"type": "__proto__", "value": "hello"}}') },
+      },
+    ]);
+
+    // This is the assertion about the DOCUMENT, and `__proto__` is the type that
+    // makes it a document assertion rather than a claim about a refusal.
+    // `EMPTY_DEFAULT['__proto__']` answers with `Object.prototype` — an ordinary
+    // OBJECT, which Yjs stores without complaint — so before the guard this
+    // committed a definition of kind `"__proto__"` whose `defaultValue` was an
+    // object, into a field typed `string | boolean`, in a collaborative document
+    // that hands it to everyone who can open the file.
+    expect(definitionsOn(set.id)).toEqual([]);
+    expect(refusal).toContain('canvas sync cannot mint a component property definition of type "__proto__"');
+  });
+
+  it('refuses a `toString` type by name, rather than crashing the whole frame out of the CRDT', async () => {
+    const { set, instance } = await designSystem();
+
+    // The ticket's own example, and it behaves differently from `__proto__` in a
+    // way worth pinning: `EMPTY_DEFAULT['toString']` is a native FUNCTION, and
+    // Yjs refuses to serialize one — so this value never reached the document
+    // even unguarded. What it did instead was fail the whole atomic with
+    // `function toString() { [native code] } could not be …`, taking every other
+    // operation in the frame with it. Outstanding work is re-derived on every
+    // pass, so that frame came round again for as long as the pairing lived —
+    // the exact shape `@repo/canvas-sync`'s README records as the failure a
+    // poisoned value must not cause. The refusal is now Crystal's own sentence,
+    // naming the type, before anything is written.
+    const refusal = await refusalFrom([
+      {
+        kind: 'update',
+        nodeId: instance.id,
+        properties: { componentProperties: fromWire('{"Label": {"type": "toString", "value": "hello"}}') },
+      },
+    ]);
+
+    expect(refusal).toContain('canvas sync cannot mint a component property definition of type "toString"');
+    expect(refusal).not.toContain('[native code]');
+    expect(definitionsOn(set.id)).toEqual([]);
+  });
+
+  it('refuses an ordinary unknown type the same way, so the rule is about the vocabulary and not about prototypes', async () => {
+    // The contrast is the diagnostic, and it runs the opposite way from the
+    // usual one. An ordinary unknown word was NOT already refused: unguarded,
+    // `EMPTY_DEFAULT['slot']` is `undefined` and a definition landed in the
+    // document carrying a kind Crystal has no reading for and a `defaultValue`
+    // of `undefined`. Three inputs, three different wrong outcomes; one rule.
+    const { set, instance } = await designSystem();
+
+    const refusal = await refusalFrom([
+      {
+        kind: 'update',
+        nodeId: instance.id,
+        properties: { componentProperties: fromWire('{"Label": {"type": "slot", "value": "hello"}}') },
+      },
+    ]);
+
+    expect(definitionsOn(set.id)).toEqual([]);
+    expect(refusal).toContain('canvas sync cannot mint a component property definition of type "slot"');
+  });
+
+  it('still writes and reports an ordinary component property, so the guard did not close a door that was open', async () => {
+    const { set, instance } = await designSystem();
+
+    await apply([
+      {
+        kind: 'update',
+        nodeId: instance.id,
+        properties: {
+          componentProperties: { Label: { type: 'text', value: 'Save' } } as unknown as SyncPropertyValue,
+        },
+      },
+    ]);
+
+    const definitions = graph().getNode(set.id)!.components.componentPropertyDefs!.definitions;
+    expect(definitions).toHaveLength(1);
+    expect(definitions[0]).toMatchObject({ name: 'Label', type: 'text', defaultValue: '' });
+    expect(read(instance.id)?.properties.componentProperties).toEqual({ Label: { type: 'text', value: 'Save' } });
+  });
+});
