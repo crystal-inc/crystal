@@ -15,6 +15,9 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  describeAdoptionChoice,
+  describeAdoptionMode,
+  describeAdoptionNeedsConsent,
   describeCut,
   describePageRejection,
   describeUnreadableGroup,
@@ -23,7 +26,7 @@ import {
   type RejectedNode,
   type UnreadableValue,
 } from '../../src/protocol';
-import { SYNC_PAGE_KIND } from '../../src/reconcile';
+import { SYNC_PAGE_KIND, type AdoptionPlan } from '../../src/reconcile';
 
 const refusal = (nodeKey: string, name: string, over: Partial<UnreadableValue> = {}): UnreadableValue => ({
   nodeKey,
@@ -143,5 +146,76 @@ describe('a page that did not cross reads as one sentence', () => {
 
   it('falls back to the key when the page has no name to show', () => {
     expect(describePageRejection({ pageKey: 'sk-6', name: '', reason: 'WriteRefused', detail: 'no' })).toContain('sk-6');
+  });
+});
+
+/**
+ * A mode only the far side can agree to, in each side's own words.
+ *
+ * Two surfaces render this — Crystal's panel and the plugin's status line — so
+ * it is written once, here, for the same reason every other loss above is. And
+ * the two voices are checked TOGETHER in each case, because the way to get this
+ * wrong is to get it backwards: a sentence naming the wrong file as the one
+ * being emptied would be read by the person about to press the button.
+ */
+describe('describeAdoptionChoice / describeAdoptionNeedsConsent', () => {
+  const outcome = (over: Partial<AdoptionPlan['client']> = {}): AdoptionPlan['client'] => ({
+    holds: 3,
+    holdsPages: 1,
+    arriving: 0,
+    arrivingPages: 0,
+    arrivingPageNames: [],
+    removed: 0,
+    removedPages: 0,
+    overlapping: 0,
+    unmeasured: 0,
+    ...over,
+  });
+
+  /** `document` adoption: Crystal is authoritative, so the client's file goes. */
+  const rebuildTheClient: AdoptionPlan = {
+    mode: 'document',
+    document: outcome(),
+    client: outcome({ holds: 2, removed: 2, removedPages: 1, arriving: 3, arrivingPages: 1 }),
+  };
+
+  it('marks the button as an ASK when only the other side can agree', () => {
+    expect(describeAdoptionChoice('document', 'document', true)).toBe(
+      'Ask — Rebuild the paired file from this document',
+    );
+    // And leaves it exactly as it was otherwise, because the label a person
+    // reads for an ordinary choice must not move when an unrelated mode changes.
+    expect(describeAdoptionChoice('document', 'document', false)).toBe('Rebuild the paired file from this document');
+    expect(describeAdoptionChoice('merge', 'client', false)).toBe(describeAdoptionMode('merge', 'client'));
+  });
+
+  it('tells the side that pressed that nothing happened, and who was asked', () => {
+    const said = describeAdoptionNeedsConsent(rebuildTheClient, 'document');
+    expect(said).toContain('Not applied');
+    expect(said).toContain('REMOVE 2 elements and 1 page from the paired file');
+    expect(said).toContain('only somebody there can agree to it — they have been asked');
+    expect(said).toContain('Nothing has been changed in either file.');
+  });
+
+  it('tells the side being asked what it would cost THEM, and what to do', () => {
+    const said = describeAdoptionNeedsConsent(rebuildTheClient, 'client');
+    // Its own file, named as its own — the same fact as above, and a different
+    // sentence, because the two people are in different moments.
+    expect(said).toContain('Rebuild this file from the Crystal document');
+    expect(said).toContain('somebody in the Crystal document has asked for this');
+    expect(said).toContain('would REMOVE 2 elements and 1 page here');
+    expect(said).toContain('Choose it here if you agree.');
+    // Never the other file's numbers. Getting this backwards would show a person
+    // a loss that is not theirs on the screen where they agree to take it.
+    expect(said).not.toContain('3 elements');
+  });
+
+  it('counts one element and one page in the singular, on both surfaces', () => {
+    const one: AdoptionPlan = {
+      ...rebuildTheClient,
+      client: outcome({ holds: 1, removed: 1, removedPages: 1 }),
+    };
+    expect(describeAdoptionNeedsConsent(one, 'document')).toContain('1 element and 1 page');
+    expect(describeAdoptionNeedsConsent(one, 'client')).toContain('1 element and 1 page');
   });
 });

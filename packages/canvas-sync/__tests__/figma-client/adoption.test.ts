@@ -49,6 +49,33 @@ const bothHoldWork = {
   ],
 } as const;
 
+/**
+ * Each file holds work of its OWN, so a rebuild's damage is visible.
+ *
+ * {@link bothHoldWork} deliberately gives both sides one element called
+ * `Frame 1`, which is what criterion 5 is about — and it is exactly the wrong
+ * seed for asking whether a rebuild destroyed anything, because rebuilding
+ * either side from the other leaves one `Frame 1` standing and the count
+ * unchanged. Here the two elements are named apart, so "the Figma file still
+ * holds its own work" is a thing a test can actually see.
+ */
+const eachHoldsItsOwn = {
+  figmaSeed: (fake: Parameters<NonNullable<PairFigmaOptions['figmaSeed']>>[0]) => {
+    const own = fake.makeNode('RECTANGLE');
+    own.name = 'Only in Figma';
+    own.x = 0;
+    own.y = 0;
+    own.width = 100;
+    own.height = 100;
+    fake.page.appendChild(own);
+  },
+  documentSeed: [
+    documentNode('doc-a', {
+      properties: { name: 'Only in Crystal', x: 0, y: 0, width: 100, height: 100 },
+    }),
+  ],
+} as const;
+
 const figmaNames = (): readonly string[] =>
   (paired?.pages() ?? []).flatMap((page) => page.children.map((node) => node.name));
 
@@ -173,6 +200,83 @@ describe('a rebuild of a Crystal document that holds work waits for a person the
     // stored token is untouched, because it was not the problem.
     expect(paired.askedToChoose()).toBe(true);
     expect(paired.statuses().join('\n')).toContain('declined this pairing');
+  });
+});
+
+describe('a rebuild of the FIGMA file is not Crystal’s alone to confirm', () => {
+  /**
+   * The sequence the mirror gate exists for, driven exactly as it happens.
+   *
+   * The person in Figma asks for `client` — their file wins — which removes
+   * content from the Crystal document, so Crystal holds the pairing and asks.
+   * The person in Crystal then presses the OPPOSITE: rebuild the Figma file
+   * from this document. Nobody in Figma asked for that, and until this gate
+   * existed it went through: `Only in Figma` was deleted from a file whose
+   * owner had asked for the exact opposite direction, and the only frame they
+   * received said the pairing had succeeded.
+   */
+  it('leaves the Figma file holding its own work when only Crystal has agreed', async () => {
+    paired = await pairFigma({ ...eachHoldsItsOwn, adopt: 'client', confirm: 'document' });
+
+    // The whole criterion, in one line: the Figma file still holds what it held.
+    expect(figmaNames()).toEqual(['Only in Figma']);
+    // And nothing happened on the other side either — a refused decision is not
+    // a half-applied one.
+    expect(crystalNames()).toEqual(['Only in Crystal']);
+    expect(paired.pairing()).toBeUndefined();
+    expect(paired.document.commits).toEqual([]);
+  });
+
+  it('tells the person in Figma what was proposed, and puts their question back', async () => {
+    paired = await pairFigma({ ...eachHoldsItsOwn, adopt: 'client', confirm: 'document' });
+
+    const said = paired.statuses().join('\n');
+    // In the plugin's own voice, naming what it would cost THIS file — because
+    // the person being asked to agree is the one whose work goes.
+    expect(said).toContain('Rebuild this file from the Crystal document');
+    expect(said).toContain('1 element and 1 page');
+    expect(said).toContain('Nothing has been changed');
+    // The way forward is for them to choose it, so the question comes back.
+    expect(paired.askedToChoose()).toBe(true);
+  });
+
+  it('leaves the question standing in Crystal, with the refusal named', async () => {
+    paired = await pairFigma({ ...eachHoldsItsOwn, adopt: 'client', confirm: 'document' });
+
+    // The press was refused, so the question it answered is still being asked.
+    // A press that silently did nothing would be this feature's own never-silent
+    // rule failing on the one screen where somebody is deciding.
+    const standing = paired.session.proposals();
+    expect(standing).toHaveLength(1);
+    expect(standing[0]?.refusal).toContain('Not applied');
+    expect(standing[0]?.refusal).toContain('only somebody there can agree to it');
+    expect(standing[0]?.refusal).toContain('they have been asked');
+  });
+
+  it('goes through once the person in Figma chooses it themselves', async () => {
+    paired = await pairFigma({ ...eachHoldsItsOwn, adopt: 'client', confirm: 'document' });
+
+    // They read the proposal, agree with it, and connect again asking for it.
+    // That is the consent the gate was holding out for — and it arrives through
+    // the ordinary `file.pair` route, so no new frame a hostile local page could
+    // send had to be invented for it.
+    await paired.reopen('document', true);
+
+    expect(figmaNames()).toEqual(['Only in Crystal']);
+    expect(crystalNames()).toEqual(['Only in Crystal']);
+    expect(paired.pairing()).toBeDefined();
+    // And the question that was standing is gone, because it has been answered
+    // by the pairing actually happening.
+    expect(paired.session.proposals()).toEqual([]);
+  });
+
+  it('still merges when the person in Crystal chooses the mode that destroys nothing', async () => {
+    // The refusal above is not a dead end: every other answer on that panel
+    // still works, which is what makes refusing the destructive one bearable.
+    paired = await pairFigma({ ...eachHoldsItsOwn, adopt: 'client', confirm: 'merge' });
+
+    expect([...figmaNames()].sort()).toEqual(['Only in Crystal', 'Only in Figma']);
+    expect([...crystalNames()].sort()).toEqual(['Only in Crystal', 'Only in Figma']);
   });
 });
 

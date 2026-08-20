@@ -18,6 +18,7 @@ import { createCapabilityBoundary } from '../../src/capability';
 import {
   ADOPTION_ORDER,
   EMPTY_BASELINE,
+  needsClientConsent,
   planAdoption,
   planEveryAdoption,
   planFor,
@@ -300,6 +301,52 @@ describe('the gate turns on the consequence, never on the mode', () => {
     expect(plan.document.removed).toBe(0);
     expect(plan.document.removedPages).toBe(1);
     expect(removesFromDocument(plan)).toBe(false);
+  });
+
+  it('says a rebuild of the client’s file takes from IT, and not from the document', () => {
+    const plan = planAdoption(input(CLIENT, DOCUMENT), 'document');
+    expect(removesFromClient(plan)).toBe(true);
+    expect(removesFromDocument(plan)).toBe(false);
+  });
+});
+
+describe('who has to have agreed, per mode', () => {
+  /**
+   * The table `needsClientConsent` is, stated as the table it is.
+   *
+   * Two things decide it and neither is sufficient alone: whether the mode takes
+   * content away from the client's file, and whether the client is the one who
+   * asked for that mode. The second is the whole asymmetry — a person choosing a
+   * rebuild of their own file is in that tool looking at it, and their own panel
+   * says what it removes.
+   */
+  const CASES: readonly {
+    readonly mode: SyncAdoption;
+    readonly requested: SyncAdoption;
+    readonly consent: boolean;
+    readonly why: string;
+  }[] = [
+    { mode: 'document', requested: 'client', consent: true, why: 'the opposite of what was asked — the case this exists for' },
+    { mode: 'document', requested: 'merge', consent: true, why: 'still not what was asked, whatever else was' },
+    { mode: 'document', requested: 'document', consent: false, why: 'the client asked for its own file to be rebuilt' },
+    { mode: 'merge', requested: 'client', consent: false, why: 'a merge removes nothing anywhere' },
+    { mode: 'client', requested: 'merge', consent: false, why: 'this one rebuilds the DOCUMENT, which is the other gate' },
+  ];
+
+  for (const { mode, requested, consent, why } of CASES) {
+    it(`${mode} asked for as ${requested}: ${consent ? 'needs' : 'does not need'} the client — ${why}`, () => {
+      expect(needsClientConsent(planAdoption(input(CLIENT, DOCUMENT), mode), requested)).toBe(consent);
+    });
+  }
+
+  it('does not need the client when the client’s file is EMPTY, however the mode is named', () => {
+    // The same rule the document-side gate turns on, applied to the other file:
+    // it is the consequence that is asked about, so rebuilding a file that holds
+    // nothing costs nobody anything and asks nobody.
+    const empty = file([pageRef('c-page', 'Page 1')], []);
+    const plan = planAdoption(input(empty, DOCUMENT), 'document');
+    expect(plan.client.removed).toBe(0);
+    expect(needsClientConsent(plan, 'client')).toBe(false);
   });
 });
 
