@@ -18,6 +18,7 @@ import type { DialogHarness } from '../../../harness/editor/dialog.ts';
 import type { LayerPath } from '../../../harness/editor/layers.ts';
 import type { CanvasPixel } from '../../../harness/editor/visual/canvasPixels.ts';
 import { createHarness, type Harness } from '../../../harness/index.ts';
+import type { PrepareScenarioOptions } from '../../../harness/core/lifecycle/scenario.ts';
 
 /**
  * The Tokens domain, said in the acts a designer performs: open the panel,
@@ -785,15 +786,45 @@ export async function prepareTokensScenario(harness: Harness): Promise<void> {
  * about applying rather than about the authoring loop that used to precede it.
  * What the library holds is mirrored in {@link TOKENS_LIBRARY_ENTRIES}.
  */
-export async function prepareTokensLibrary(harness: Harness): Promise<void> {
-  await prepareTokensSurfaces(harness, 'tokens-library');
+export async function prepareTokensLibrary(
+  harness: Harness,
+  options?: PrepareScenarioOptions,
+): Promise<void> {
+  await prepareTokensSurfaces(harness, 'tokens-library', options);
 }
+
+/**
+ * A camera that shows the same document with NONE of its four subjects in
+ * frame, for the one case that has to draw a shape of its own.
+ *
+ * The fixture's canvas is fully subscribed. Measured at the 1200 x 608 viewport
+ * these specs run in: the free column between the Layers card and the inspector
+ * is 228 wide and 396 tall, and `Rectangle` + `Shadowed` + `Text` with the
+ * fixture's own 20-unit gaps occupy 370 of it. Underneath the card the band is
+ * 174 tall and the `Auto Frame` is 220. So there is no patch of canvas that is
+ * empty, big enough to drag in, and clear of the editor's floating surfaces —
+ * least of all "below `Text`", which the scene comment still offers: `Text`
+ * ends at screen y 437 and the AI composer's pointer-taking container begins at
+ * 438.
+ *
+ * Panning the document out of frame is the honest way to get room, and it costs
+ * this case nothing: a shape that has only just been drawn does not care what
+ * else the page holds. 620 is measured — every subject's top lands past the
+ * bottom edge — and the four are still addressable by name in the layer tree,
+ * which is how this case reaches them anyway.
+ */
+export const TOKENS_EMPTY_CANVAS_VIEWPORT = {
+  x: 0,
+  y: 620,
+  scale: 1,
+} as const;
 
 async function prepareTokensSurfaces(
   harness: Harness,
   scenario: 'tokens' | 'tokens-library',
+  options?: PrepareScenarioOptions,
 ): Promise<void> {
-  await harness.app.prepareScenario(scenario);
+  await harness.app.prepareScenario(scenario, options);
   await harness.editor.setPanels('open');
   await openTokensPanel(harness);
 }
