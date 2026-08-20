@@ -1,20 +1,32 @@
+import { splitPageOperations } from '../../src/reconcile/state';
 import type { SyncPropertyBag } from '../../src/properties';
 import type {
   SyncDocumentCreated,
+  SyncDocumentCreatedPage,
   SyncDocumentDrop,
+  SyncDocumentFile,
   SyncDocumentNode,
   SyncDocumentOperation,
   SyncDocumentPage,
+  SyncDocumentPageOperation,
   SyncDocumentPort,
 } from '../../src/session/documentPort';
+
+/** The page every one-page case sits on, so a test only names pages when it is about them. */
+export const DOC_PAGE = 'doc-page';
 
 export interface FakeDocument {
   readonly port: SyncDocumentPort;
   /** One entry per `applyOperations` call — the undo entries a real document grows. */
-  readonly commits: { label: string; operations: readonly SyncDocumentOperation[] }[];
+  readonly commits: {
+    label: string;
+    pageOperations: readonly SyncDocumentPageOperation[];
+    operations: readonly SyncDocumentOperation[];
+  }[];
   node(id: string): SyncDocumentNode | undefined;
   nodes(): readonly SyncDocumentNode[];
-  setPage(page: SyncDocumentPage | null): void;
+  pages(): readonly SyncDocumentPage[];
+  setFile(file: SyncDocumentFile | null): void;
   /** A person changing something in Crystal, with no client involved. */
   edit(id: string, properties: SyncPropertyBag): void;
   /** A person drawing something in Crystal, with no client involved. */
@@ -23,8 +35,14 @@ export interface FakeDocument {
   remove(id: string): void;
   /** A person dragging something into a different container in Crystal. */
   move(id: string, parentId: string | null): void;
+  /** A person making a page in Crystal, with no client involved. */
+  addPage(id: string, name: string): void;
+  /** A person removing a page in Crystal — its content goes with it. */
+  removePage(id: string): void;
+  /** A person renaming a page in Crystal. */
+  renamePage(id: string, name: string): void;
   /**
-   * This node is still on the page, but the reader can no longer describe it —
+   * This node is still on its page, but the reader can no longer describe it —
    * an angular gradient painted onto it, say. Pass `null` to make it readable
    * again.
    */
@@ -34,26 +52,41 @@ export interface FakeDocument {
 
 export function fakeDocument(
   seed: readonly SyncDocumentNode[],
-  page: SyncDocumentPage | null = { id: 'doc-page', name: 'Page 1' },
+  file: SyncDocumentFile | null = { id: 'doc-file', name: 'Crystal document' },
+  seedPages: readonly SyncDocumentPage[] = [{ id: DOC_PAGE, name: 'Page 1', index: 0 }],
 ): FakeDocument {
   const byId = new Map(seed.map((node) => [node.id, node]));
-  /** Nodes the page still holds that this reader refuses, by id. */
+  let pageList: SyncDocumentPage[] = seedPages.map((page) => ({ ...page }));
+  /** Nodes a page still holds that this reader refuses, by id. */
   const unreadable = new Map<string, SyncDocumentDrop>();
-  const commits: { label: string; operations: readonly SyncDocumentOperation[] }[] = [];
+  const commits: FakeDocument['commits'] = [];
   const observers = new Set<() => void>();
-  let activePage = page;
+  let openFile = file;
   let minted = 0;
+  let mintedPages = 0;
 
   const announce = (): void => {
     // A copy, because an observer is free to unsubscribe while being told.
     for (const observer of [...observers]) observer();
   };
 
-  /** Dense 0..n-1 per parent, so an insert or a removal leaves a real order. */
+  const renumberPages = (): void => {
+    const ordered = [...pageList].sort((left, right) => left.index - right.index);
+    pageList.length = 0;
+    pageList.push(...ordered.map((page, index) => ({ ...page, index })));
+  };
+
+  /**
+   * Dense 0..n-1 per parent, so an insert or a removal leaves a real order.
+   *
+   * Grouped by `parentId ?? pageId`, because a node with no parent is a direct
+   * child of its PAGE — grouping every parentless node together would rank the
+   * top level of every page as though it were one page's.
+   */
   const renumber = (): void => {
     const byParent = new Map<string, SyncDocumentNode[]>();
     for (const node of byId.values()) {
-      const parent = node.parentId ?? '';
+      const parent = node.parentId ?? node.pageId;
       const siblings = byParent.get(parent);
       if (siblings === undefined) byParent.set(parent, [node]);
       else siblings.push(node);
@@ -75,12 +108,30 @@ export function fakeDocument(
     return going;
   };
 
+  const dropPage = (pageId: string): void => {
+    const at = pageList.findIndex((page) => page.id === pageId);
+    if (at < 0) return;
+    pageList.splice(at, 1);
+    // A page takes its content with it, exactly as both real hosts do.
+    for (const node of [...byId.values()]) {
+      if (node.pageId === pageId) byId.delete(node.id);
+    }
+    renumberPages();
+  };
+
+  const insertPageAfter = (page: SyncDocumentPage, after: string | null): void => {
+    const at = after === null ? 0 : pageList.findIndex((candidate) => candidate.id === after) + 1;
+    pageList.splice(Math.max(at, 0), 0, page);
+    renumberPages();
+  };
+
   return {
     commits,
     node: (id) => byId.get(id),
     nodes: () => [...byId.values()],
-    setPage(next) {
-      activePage = next;
+    pages: () => pageList.map((page) => ({ ...page })),
+    setFile(next) {
+      openFile = next;
     },
     edit(id, properties) {
       const node = byId.get(id);
@@ -104,6 +155,19 @@ export function fakeDocument(
       renumber();
       announce();
     },
+    addPage(id, name) {
+      insertPageAfter({ id, name, index: pageList.length }, pageList[pageList.length - 1]?.id ?? null);
+      announce();
+    },
+    removePage(id) {
+      dropPage(id);
+      announce();
+    },
+    renamePage(id, name) {
+      const at = pageList.findIndex((candidate) => candidate.id === id);
+      if (at >= 0) pageList[at] = { ...pageList[at]!, name };
+      announce();
+    },
     refuseToRead(id, detail) {
       if (detail === null) unreadable.delete(id);
       else {
@@ -122,41 +186,87 @@ export function fakeDocument(
       return observers.size;
     },
     port: {
-      activePage: () => activePage,
-      readPage: (pageId) =>
-        pageId === activePage?.id
-          ? { nodes: [...byId.values()].filter((node) => !unreadable.has(node.id)), dropped: [...unreadable.values()] }
-          : { nodes: [], dropped: [] },
-      applyOperations: async (_pageId, label, operations) => {
-        commits.push({ label, operations });
+      file: () => openFile,
+      pages: () => pageList.map((page) => ({ ...page })),
+      read: () => ({
+        pages: pageList.map((page) => ({ ...page })),
+        nodes: [...byId.values()].filter((node) => !unreadable.has(node.id)),
+        dropped: [...unreadable.values()],
+      }),
+      applyOperations: async (label, pageOperations, operations) => {
+        commits.push({ label, pageOperations, operations });
         const created: SyncDocumentCreated[] = [];
-        // A `ref` may name a node created earlier in this same batch, so the
-        // resolution table is built as the batch is applied.
+        const createdPages: SyncDocumentCreatedPage[] = [];
+        // A `ref` may name a node — or a page — created earlier in this same
+        // batch, so the resolution tables are built as the batch is applied.
         const realOf = new Map<string, string>();
+        const realPageOf = new Map<string, string>();
         const resolve = (key: string | null): string | null =>
           key === null ? null : (realOf.get(key) ?? key);
+        const resolvePage = (key: string): string => realPageOf.get(key) ?? key;
 
-        /** An operation names a NEIGHBOUR; this page turns it into a position. */
-        const indexAfter = (parentId: string | null, after: string | null): number => {
+        /** An operation names a NEIGHBOUR; this document turns it into a position. */
+        const indexAfter = (pageId: string, parentId: string | null, after: string | null): number => {
           if (after === null) return 0;
           const siblings = [...byId.values()]
-            .filter((node) => node.parentId === parentId)
+            .filter((node) => node.pageId === pageId && node.parentId === parentId)
             .sort((left, right) => left.index - right.index);
           const at = siblings.findIndex((node) => node.id === after);
           return at < 0 ? 0 : at + 1;
         };
 
+        const applyPages = (phase: readonly SyncDocumentPageOperation[]): void => {
+          for (const operation of phase) {
+            switch (operation.kind) {
+              case 'create-page': {
+                const id = `doc-page-${++mintedPages}`;
+                realPageOf.set(operation.ref, id);
+                createdPages.push({ ref: operation.ref, pageId: id });
+                insertPageAfter(
+                  { id, name: operation.name, index: 0 },
+                  operation.after === null ? null : resolvePage(operation.after),
+                );
+                break;
+              }
+              case 'delete-page':
+                dropPage(operation.pageId);
+                break;
+              case 'rename-page': {
+                const at = pageList.findIndex((candidate) => candidate.id === operation.pageId);
+                if (at >= 0) pageList[at] = { ...pageList[at]!, name: operation.name };
+                break;
+              }
+              case 'move-page': {
+                const at = pageList.findIndex((candidate) => candidate.id === operation.pageId);
+                if (at < 0) break;
+                const [page] = pageList.splice(at, 1);
+                insertPageAfter(page!, operation.after === null ? null : resolvePage(operation.after));
+                break;
+              }
+            }
+          }
+        };
+
+        // The port's three phases, split by the one implementation of the rule.
+        const phased = splitPageOperations(pageOperations);
+        applyPages(phased.before);
+
         for (const operation of operations) {
           switch (operation.kind) {
             case 'create': {
+              const pageId = resolvePage(operation.pageId);
+              // A page this frame could not make: the content on it is already
+              // cut and named upstream, so there is nothing to do here.
+              if (!pageList.some((page) => page.id === pageId)) break;
               const id = `doc-${++minted}`;
               realOf.set(operation.ref, id);
               created.push({ ref: operation.ref, nodeId: id });
               const parentId = resolve(operation.parentId);
               // Half a place, so a later sibling still sorts behind it.
-              const at = indexAfter(parentId, resolve(operation.after));
+              const at = indexAfter(pageId, parentId, resolve(operation.after));
               byId.set(id, {
                 id,
+                pageId,
                 kind: operation.nodeKind,
                 parentId,
                 index: at - 0.5,
@@ -170,8 +280,14 @@ export function fakeDocument(
             case 'place': {
               const node = byId.get(operation.nodeId);
               if (node === undefined) break;
+              const pageId = resolvePage(operation.pageId);
               const parentId = resolve(operation.parentId);
-              byId.set(node.id, { ...node, parentId, index: indexAfter(parentId, resolve(operation.after)) - 0.5 });
+              byId.set(node.id, {
+                ...node,
+                pageId,
+                parentId,
+                index: indexAfter(pageId, parentId, resolve(operation.after)) - 0.5,
+              });
               break;
             }
             case 'update': {
@@ -181,13 +297,15 @@ export function fakeDocument(
             }
           }
         }
+
+        applyPages(phased.after);
         renumber();
         // A real document tells its observers about OUR writes too, and the
         // session depends on hearing them: they are what moves the baseline.
         announce();
-        return created;
+        return { nodes: created, pages: createdPages };
       },
-      observe: (_pageId, onChanged) => {
+      observe: (onChanged) => {
         observers.add(onChanged);
         return () => observers.delete(onChanged);
       },
@@ -200,6 +318,7 @@ export function documentNode(
   id: string,
   options: {
     kind?: string;
+    pageId?: string;
     parentId?: string | null;
     index?: number;
     properties?: SyncPropertyBag;
@@ -207,6 +326,7 @@ export function documentNode(
 ): SyncDocumentNode {
   return {
     id,
+    pageId: options.pageId ?? DOC_PAGE,
     kind: options.kind ?? 'rect',
     parentId: options.parentId ?? null,
     index: options.index ?? 0,
