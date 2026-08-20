@@ -12,22 +12,24 @@ import {
 function record(overrides: Partial<StoredPairing> = {}): StoredPairing {
   return {
     version: STORED_PAIRING_VERSION,
-    documentPageId: 'doc-page',
+    documentId: 'doc-file',
     target: 'figma',
-    pageKey: 'client-page',
-    pageName: 'Cover',
+    fileKey: 'client-file',
+    fileName: 'Cover',
     paused: false,
     documentChangedAt: 1_700_000_000_000,
-    clientOfSync: { 'sk-1': 'fig-1' },
-    documentOfSync: { 'sk-1': 'doc-a' },
+    clientOfSync: { 'sk-2': 'fig-1' },
+    documentOfSync: { 'sk-2': 'doc-a' },
+    clientPageOfSync: { 'sk-1': 'fig-page-1' },
+    documentPageOfSync: { 'sk-1': 'doc-page' },
     nodes: { 'doc-a': { isSynchronized: { figma: true }, syncedAt: 1_700_000_000_000 } },
     ...overrides,
   };
 }
 
 describe('pairing record key', () => {
-  it('files one pairing per document page AND destination', () => {
-    // Keying by the document page alone would make a second destination need a
+  it('files one pairing per document AND destination', () => {
+    // Keying by the document alone would make a second destination need a
     // migration, which is the exact thing `isSynchronized`'s object shape exists
     // to avoid.
     expect(pairingRecordKey('page-1', 'figma')).not.toBe(pairingRecordKey('page-1', 'other'));
@@ -79,7 +81,9 @@ describe('stored pairing, read back', () => {
     ['an array', []],
     ['null', null],
     ['a record from another schema version', { ...record(), version: 99 }],
-    ['a missing page binding', { ...record(), documentPageId: 42 }],
+    ['a missing document binding', { ...record(), documentId: 42 }],
+    ['a page mapping whose values are not ids', { ...record(), documentPageOfSync: { 'sk-1': 7 } }],
+    ['a missing page mapping', { ...record(), clientPageOfSync: undefined }],
     ['a paused flag that is not a flag', { ...record(), paused: 'yes' }],
     ['a change time that is not finite', { ...record(), documentChangedAt: Number.NaN }],
     ['a mapping whose values are not ids', { ...record(), clientOfSync: { 'sk-1': 7 } }],
@@ -90,7 +94,7 @@ describe('stored pairing, read back', () => {
     ],
     [
       'a name longer than the ceiling',
-      { ...record(), pageName: 'x'.repeat(513) },
+      { ...record(), fileName: 'x'.repeat(513) },
     ],
   ];
 
@@ -117,16 +121,16 @@ describe('reading a store', () => {
     const read = readStoredPairings(store);
 
     expect(read).toHaveLength(1);
-    expect(read[0]?.pageKey).toBe('client-page');
+    expect(read[0]?.fileKey).toBe('client-file');
   });
 
   it('forgets exactly the record it is asked about', () => {
     const store = createMemorySyncRecordStore();
-    store.write('a', record({ documentPageId: 'page-a' }));
-    store.write('b', record({ documentPageId: 'page-b' }));
+    store.write('a', record({ documentId: 'file-a' }));
+    store.write('b', record({ documentId: 'file-b' }));
 
     store.forget('a');
 
-    expect(readStoredPairings(store).map((entry) => entry.documentPageId)).toEqual(['page-b']);
+    expect(readStoredPairings(store).map((entry) => entry.documentId)).toEqual(['file-b']);
   });
 });

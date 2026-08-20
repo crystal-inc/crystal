@@ -1584,7 +1584,11 @@ describe('a pairing binds two FILES, and pages are carried content', () => {
     ]);
   });
 
-  it('carries a node moved from one page to another as an ordinary placement', () => {
+  it('CUTS an element the two sides hold on different pages, and names why', () => {
+    // No pairing carries a relocation today: Crystal's scene graphs are per
+    // page and nothing can move a node between them. So the element is cut and
+    // named, exactly as a kind disagreement is, rather than left in two places
+    // with nobody told.
     const pages = [pageRef('p1', 'One', 0), pageRef('p2', 'Two', 1)];
     const result = run({
       baseline: baselineOf([node('a', { pageKey: 'p1' })], pages),
@@ -1592,6 +1596,34 @@ describe('a pairing binds two FILES, and pages are carried content', () => {
       document: file(pages, [node('a', { pageKey: 'p1' })], 1_000),
     });
 
+    expect(result.rejected).toEqual([
+      {
+        nodeKey: 'a',
+        name: 'a',
+        kind: 'rect',
+        reason: 'PageDisagreement',
+        detail:
+          'the two sides hold this element on different pages, and move an element to another page is not a capability this build carries',
+      },
+    ]);
+    expect(result.document).toEqual([]);
+    expect(result.client).toEqual([]);
+  });
+
+  it('carries the move as an ordinary placement the moment a pairing CAN relocate', () => {
+    // The mechanism, pinned against a boundary whose two ends both have a port
+    // that can move an element between pages. Widening `SYNC_PAGE_RELOCATE_HOSTS`
+    // is the whole edit that turns this on for a real pairing.
+    const relocating = createCapabilityBoundary({ registry: REGISTRY, hosts: ['figma'] });
+    const pages = [pageRef('p1', 'One', 0), pageRef('p2', 'Two', 1)];
+    const result = reconcile({
+      baseline: baselineOf([node('a', { pageKey: 'p1' })], pages),
+      boundary: relocating,
+      client: file(pages, [node('a', { pageKey: 'p2' })], 9_000),
+      document: file(pages, [node('a', { pageKey: 'p1' })], 1_000),
+    });
+
+    expect(result.rejected).toEqual([]);
     expect(result.document).toEqual([{ kind: 'place', nodeKey: 'a', pageKey: 'p2', parentKey: null, after: null }]);
   });
 
@@ -1783,7 +1815,7 @@ describe('a page that cannot be made on the other side is cut, and named', () =>
 
 describe('page operations are applied in three phases, and the split says so', () => {
   it('puts every deletion after everything else', () => {
-    const { before, after } = splitPageOperations([
+    const { before, after } = splitPageOperations<SyncPageOperation>([
       { kind: 'create-page', pageKey: 'p2', name: 'New', after: null },
       { kind: 'delete-page', pageKey: 'p1' },
       { kind: 'rename-page', pageKey: 'p3', name: 'Renamed' },
@@ -1796,7 +1828,14 @@ describe('page operations are applied in three phases, and the split says so', (
   it('lets a node move OFF a page that is being deleted, because the move runs first', () => {
     // The case the phases exist for. Without them the page deletion destroys a
     // node that exists on both sides and was only being moved.
-    const result = run({
+    //
+    // Reachable only on a pairing that CAN relocate — see the relocation cut
+    // above — which is why the boundary here is a relocating one. The phases
+    // are kept regardless, because they cost one filter and the alternative is
+    // discovering this the day the relocate set is widened.
+    const relocating = createCapabilityBoundary({ registry: REGISTRY, hosts: ['figma'] });
+    const result = reconcile({
+      boundary: relocating,
       baseline: baselineOf(
         [node('a', { pageKey: 'p1' })],
         [pageRef('p1', 'Going', 0), pageRef('p2', 'Staying', 1)],
