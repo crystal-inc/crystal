@@ -284,7 +284,10 @@ export function createLocalSceneDraftProjection(
       };
       installed = next;
       next.unsubscribeScene = scene.subscribe((change) => {
-        if (change.kind !== 'rebind' || installed !== next) return;
+        const resetsOverlayGeneration =
+          change.kind === 'rebind' ||
+          (change.kind === 'release' && change.owner === null);
+        if (!resetsOverlayGeneration || installed !== next) return;
         retire(next, { notify: true, clear: true });
       });
       next.unsubscribeTarget = dependencies.subscribeTarget(() =>

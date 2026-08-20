@@ -491,6 +491,47 @@ describe('LocalScene draft projection', () => {
     }
   });
 
+  it('invalidates the installed lease when the overlay generation is globally reset', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `draft-projection-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const localScene = new LocalScene(page.sceneGraph);
+      const targetListeners = new Set<() => void>();
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget: (listener) => {
+          targetListeners.add(listener);
+          return () => targetListeners.delete(listener);
+        },
+        fonts,
+      });
+      const shown = await projection.show({
+        revision: revision(1, [insertNode('draft:root', null, 10)]),
+        placement,
+      });
+      const invalidated = vi.fn();
+      shown.lease.subscribeInvalidated(invalidated);
+
+      localScene.clearAll();
+
+      expect(shown.lease.isValid()).toBe(false);
+      expect(invalidated).toHaveBeenCalledOnce();
+      expect(localScene.size().ghosts).toBe(0);
+      expect(targetListeners.size).toBe(0);
+
+      // Cleanup after the root release must neither re-acquire an owner nor re-enter invalidation.
+      projection.clear();
+      localScene.clearAll();
+      expect(invalidated).toHaveBeenCalledOnce();
+      expect(localScene.size().ghosts).toBe(0);
+      expect(targetListeners.size).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('retires replacement and cleared leases without spurious invalidation', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `draft-projection-${crypto.randomUUID()}`,
