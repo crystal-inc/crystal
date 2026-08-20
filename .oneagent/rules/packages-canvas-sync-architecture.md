@@ -25,7 +25,7 @@ which is what makes every decision in canvas sync a table test.
 | `src/capability/` | The boundary: which node kinds and which properties can cross, derived from the capability registry at runtime — plus the one answer the registry has no word for, which page changes the two PORTS can carry. |
 | `src/properties/` | What sync carries, what unit each property is measured in, and how close two readings must be to be the same reading. |
 | `src/protocol/`   | The wire contract: versioned envelope, closed vocabulary, and the bounded parser inbound frames come through. |
-| `src/observe/`    | The client half of echo suppression: a mirror of the file, patched from change events, compared per property type. |
+| `src/observe/`    | The client half of echo suppression: a mirror of the file, patched from change events, compared per property type — and when to speak while a hand is still moving. |
 | `src/reconcile/`  | The pure reconciler — three states in, operations for each side plus a new baseline out.       |
 | `src/record/`     | What a pairing REMEMBERS: the durable record kept in the Crystal document, the bounded parser it is read back through, and the way back to the other side's file. |
 | `src/session/`    | Pairings, the identity mapping, and the walk from a validated frame to one labeled document action. |
@@ -342,6 +342,103 @@ The socket is symmetric, so a client validates too. `parseHostFrame` checks shap
 and kind for everything and the whole body of `page.write` — the one host frame a
 client acts on by writing into the user's document.
 
+## A gesture is carried while it happens, not once it is over
+
+A drag lasts a second or more. A channel that only spoke when the pointer came
+up would make the other tool JUMP, and every frame carries the phase that turns
+that into a follow:
+
+- **`live`** is a tick inside a gesture that is still happening. It is a
+  PREVIEW: applied so it can be seen, and deliberately not committed to the
+  receiving document's history.
+- **`settle`** is the hand stopping, so the frame is the state that stands. It
+  is applied AND committed, as exactly one entry, however many ticks came
+  before it.
+
+Undo is what makes the split worth having in both directions, and neither host
+charges for the preview. Figma's own words — *"By default, plugin actions are
+not committed to undo history"* — mean a stream into a Figma file costs
+nothing and one `figma.commitUndo()` at the end is one entry for one movement.
+Crystal's `ephemeralLive` is the same idea from the other side: a write the
+UndoManager does not track.
+
+### The two directions know it with different confidence
+
+**Crystal knows its own gesture boundaries exactly**, because the gesture and
+the commit both belong to it. But it knows them OUTSIDE the document: a drag in
+Crystal previews in presence and writes once on release, so a port that watched
+only the document would have nothing to say for the length of the drag. The
+workspace port is therefore handed the renderer's authored-edit projection —
+the one channel that speaks while a hand is moving — and reads the element
+where it is being DRAWN.
+
+**A client watching a foreign document cannot.** No design tool this feature
+speaks to announces that a pointer came up, so the end has to be inferred from
+a quiet window. That is a heuristic, it is named as one where it is measured
+(`FOREIGN_GESTURE_QUIET_MS` in `src/observe/gestureWindow.ts`), and both ways
+of being wrong are written down beside it: too short cuts one movement into two
+undo entries, too long leaves the change a preview for longer. Neither loses or
+misplaces anything.
+
+The rate is not a heuristic. `LIVE_TICK_INTERVAL_MS` bounds how often a moving
+hand is reported, and the shape matters: a **debounce** — the reflex for
+coalescing a flood of events — restarts on every one of them and therefore
+never fires at all while something is continuously moving, which is exactly
+what a gesture is. The ticker is armed by the first announcement of a burst and
+re-armed only by the first one after it has fired.
+
+### What a preview is NOT
+
+Four rules follow from a preview not being an agreement, and each is somewhere
+a gesture used to break something:
+
+- **The reconciler never sees an inbound one.** The workspace port reports a
+  node it is previewing on the client's behalf as it was BEFORE the preview.
+  Reporting the preview instead told the reconciler that Crystal had made the
+  change it was being shown, so it found the two sides agreed, had nothing to
+  apply, and putting the preview back left the element where the gesture
+  started.
+- **The baseline does not move while the CLIENT is mid-gesture**, and does move
+  for what we have previewed OUT. The asymmetry is the point: what the far side
+  was told and applied really is shared, and banking it is what stops it coming
+  back as news — which is how a cancelled drag in Crystal used to be adopted
+  FROM Figma. What the client is previewing in is a picture of a pointer that
+  has already moved on.
+- **Nothing is written into the record.** The record says what the two sides
+  have settled, and a preview has settled nothing — so a drag does not put the
+  whole record into a document that keeps its history, twice a second, for as
+  long as somebody is dragging.
+- **A preview this document counts as the CLIENT's hand, not its own.** A live
+  report is stamped when the far side changed and our preview of it lands
+  milliseconds afterwards, so a document counting its own preview as a move
+  would win every tie against the gesture it was previewing.
+
+### A gesture nobody will finish is put back
+
+A connection that drops, a pairing paused, a pairing ended: the far side's hand
+may still be moving and this side will never hear where it stopped. So the
+preview is rolled back rather than left in the document, where it would be a
+change with no author, no undo entry, and nothing on its way to supersede it —
+and the client's last report is forgotten too, because the last thing it said
+was that preview. The Figma client does the mirror image: a disconnection
+commits whatever arrived, since the change is in the file either way and the
+only question is whether the person can take it back.
+
+### What a live tick may write, and why so little
+
+Only the geometry, and only on an `update`. That is a drag and a resize, which
+is what a gesture is — and the restriction is what makes a preview REVERSIBLE,
+which is what makes the settle's single undo entry span the whole movement
+rather than its last half-second. A transform can be put back because the value
+that was there is a value; a created node cannot be un-created faithfully and a
+deleted one cannot be brought back at all, and neither is something a pointer
+does while it is still down. Holding them costs nothing: outstanding work is
+derived from state on every pass, so the settle applies the rest in full.
+
+The one visible consequence is a preview artifact rather than a loss. An
+element dragged INTO a frame follows in its current parent's coordinates until
+the settle reparents it a quarter of a second later.
+
 ## The canvas has to go quiet
 
 Both directions together can feed each other: Crystal writes, the host announces
@@ -424,6 +521,14 @@ product package, including a soak test that drives edits from both sides and
 ends by asserting **quiet** — zero operations and zero frames after the last
 input, rather than a state that happens to agree. Convergence is not quiet: an
 oscillation converges over and over.
+
+`canvasSyncGestures.test.ts` is that soak run at a gesture's rate: both hands
+moving at once, ten ticks a second, ending on zero frames, zero undo entries
+and a document revision that did not move. It is the load that turns a small
+echo leak into an oscillation, and it found three defects nothing else could
+see — a preview read back as the document's own state, a re-derivation loop
+that exact comparison could not stop because the document normalizes geometry,
+and a gesture nobody would finish being applied anyway.
 
 End-to-end coverage against the real **Figma adapter** lives in
 `__tests__/figma-client/`, and it is a different question from either of those.
