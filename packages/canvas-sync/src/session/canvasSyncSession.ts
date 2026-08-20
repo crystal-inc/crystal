@@ -225,6 +225,16 @@ export interface CanvasSyncSessionOptions {
    * polled for would be the same silence with a different shape.
    */
   readonly onAdoptionProposed?: (proposals: readonly CanvasSyncProposal[]) => void;
+  /**
+   * A client holding a stored token wants to come back to its pairing, and
+   * nothing will bind until somebody HERE presses.
+   *
+   * Pushed for the same reason the two above are, and with the sharpest version
+   * of the reason: the person who has to answer is sitting in Crystal looking at
+   * a canvas, and the client that asked is in another application. Nothing on
+   * this machine would prompt them to press Refresh.
+   */
+  readonly onReturnRequested?: (requests: readonly CanvasSyncReturnRequest[]) => void;
 }
 
 /**
@@ -282,6 +292,58 @@ export interface CanvasSyncProposal {
    * The question is deliberately still standing when this is set. Nothing was
    * written, so every other answer on the panel — including the one that deletes
    * nothing — is still available and still means what it did.
+   */
+  readonly refusal: string | null;
+}
+
+/**
+ * A client asking to come back to a pairing it has been in before, waiting on a
+ * person here.
+ *
+ * ## Why there is a press at all
+ *
+ * The pairing code is the only gate on the bridge, and a WebSocket is not
+ * subject to same-origin policy — so a rule that lets a caller in without one
+ * has to turn on something a caller cannot supply. Every field the old automatic
+ * gate turned on was supplied by the caller: the file key it named, the link it
+ * presented, the destination it declared. A person pressing a button is not, and
+ * that makes this a TIGHTENING rather than a loosening, even though it removes
+ * conditions.
+ *
+ * It also makes the return work on every distribution. The condition it replaces
+ * — the caller proving WHICH file it is — needs `figma.fileKey`, which Figma
+ * grants only under `enablePrivatePluginApi`, which a public Community artifact
+ * cannot ask for. So the old rule was unconditionally off everywhere the plugin
+ * will actually be installed.
+ *
+ * Nothing has been bound when this exists. The pairing is exactly as it was, no
+ * token has moved onto it, and the client has been told it is waiting rather
+ * than that it is paired.
+ */
+export interface CanvasSyncReturnRequest {
+  /** The handle the product answers by. */
+  readonly requestId: string;
+  /** The pairing this would bind back to. */
+  readonly pairingId: string;
+  /** The destination it carries to — the client's host profile. */
+  readonly target: string;
+  /**
+   * What the pairing calls the file it is bound to.
+   *
+   * The criterion's own words: Crystal names what it is about to bind BEFORE the
+   * press. A question that said only "a client wants to reconnect" would be a
+   * yes/no about nothing, which is not a decision a person can take.
+   */
+  readonly fileName: string;
+  /** The document it would be bound back to, so the press names both sides. */
+  readonly documentName: string;
+  /**
+   * Why the last answer to this question did nothing, or `null` if none has.
+   *
+   * The same rule `CanvasSyncProposal.refusal` states: a press that could not be
+   * acted on — the client dropped, the document was closed, somebody else took
+   * the pairing while the question was on screen — says so rather than doing
+   * nothing in silence. The question STAYS, because nothing was written.
    */
   readonly refusal: string | null;
 }
@@ -414,6 +476,20 @@ export interface CanvasSyncSession {
    * is not an error a person should see.
    */
   decideAdoption(proposalId: string, mode: PageAdoption | null): Promise<void>;
+  /** Clients waiting to come back to a pairing. Empty is the resting state. */
+  returnRequests(): readonly CanvasSyncReturnRequest[];
+  /**
+   * Answer one: let this client back onto its pairing, or turn it away.
+   *
+   * The press the whole feature turns on. Nothing was bound when the request was
+   * made, so `false` is not an undo — the pairing is exactly as it was, and the
+   * client is told to take the ordinary route.
+   *
+   * Answering an id nobody asked about does nothing at all, rather than
+   * throwing: a surface can be a frame behind a connection that dropped, and a
+   * stale press is not an error a person should see.
+   */
+  decideReturn(requestId: string, allow: boolean): Promise<void>;
   /**
    * Stop carrying anything, in either direction, until `resume`.
    *
@@ -708,6 +784,44 @@ interface PendingProposal {
 }
 
 /**
+ * A return held back until somebody here presses, with everything it will need.
+ *
+ * The client's whole file is kept for the reason {@link PendingProposal} keeps
+ * one: it is what the resume will reconcile against and the client will not send
+ * it again, because it believes it has asked. Everything else is a handle —
+ * WHICH pairing, WHICH connection, and under which correlation id to answer.
+ *
+ * The pairing is named by its durable id rather than held by reference, so a
+ * press arriving after somebody unpaired finds nothing instead of reviving a
+ * correspondence a person ended.
+ */
+interface PendingReturn {
+  readonly requestId: string;
+  readonly pairingId: string;
+  readonly target: string;
+  readonly fileName: string;
+  readonly documentName: string;
+  /** The link the returning client presented, already rebuilt by this side. */
+  readonly fileUrl: string | null;
+  readonly body: ReconnectReport;
+  /** Where to answer, and under which correlation id, when this is decided. */
+  readonly sessionToken: string;
+  readonly connectionId: string;
+  readonly correlationId: string;
+  /** Why the last press did nothing, or `null`. The one mutable field. */
+  refusal: string | null;
+}
+
+/** The half of a returning client's frame that a resume actually reads. */
+interface ReconnectReport {
+  readonly fileUrl?: string;
+  readonly pages: readonly ObservedPage[];
+  readonly nodes: readonly ObservedNode[];
+  readonly dropped: readonly DroppedElement[];
+  readonly unreadable?: readonly UnreadableValue[];
+}
+
+/**
  * Crystal's document in sync-key space: what it could describe, and what it
  * could not.
  *
@@ -767,6 +881,16 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    */
   const proposals = new Map<string, PendingProposal>();
   let proposalCounter = 0;
+  /**
+   * Returns waiting on a person here, at most one per pairing.
+   *
+   * Bounded that way deliberately. This map is fed from the wire — anything on
+   * the machine that got through the bridge can send `session.reconnect` — so a
+   * second frame about the same pairing REPLACES the question rather than adding
+   * one, and a caller cannot fill a designer's panel by asking repeatedly.
+   */
+  const returns = new Map<string, PendingReturn>();
+  let returnCounter = 0;
   const connections = new Map<string, string>();
   /** The host profile each session's client declared in `session.hello`. */
   const clientCapabilityHost = new Map<string, string>();
@@ -2127,6 +2251,59 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
 
   const announceProposals = (): void => options.onAdoptionProposed?.(proposalSnapshot());
 
+  /** Every client waiting to come back, as the product surfaces it. */
+  const returnSnapshot = (): readonly CanvasSyncReturnRequest[] =>
+    [...returns.values()].map((request) => ({
+      requestId: request.requestId,
+      pairingId: request.pairingId,
+      target: request.target,
+      fileName: request.fileName,
+      documentName: request.documentName,
+      refusal: request.refusal,
+    }));
+
+  const announceReturns = (): void => options.onReturnRequested?.(returnSnapshot());
+
+  /**
+   * This press did nothing, and here is why — said to the person who gave it.
+   *
+   * The question STAYS, exactly as `refuseDecision` keeps an adoption standing:
+   * nothing was bound when it was asked and nothing was bound now, so the other
+   * answer is still available and still means what it did.
+   */
+  const refuseReturn = (request: PendingReturn, refusal: string): void => {
+    request.refusal = refusal;
+    announceReturns();
+  };
+
+  /**
+   * Drop every return question about ONE pairing, and say whether any went.
+   *
+   * Reports rather than announces, for the reason `dropProposalsFor` gives: one
+   * caller replaces what it removed in the same breath, and announcing in
+   * between would push out a state that never existed.
+   */
+  const dropReturnsFor = (pairingId: string): boolean => {
+    let dropped = false;
+    for (const [requestId, request] of returns) {
+      if (request.pairingId !== pairingId) continue;
+      returns.delete(requestId);
+      dropped = true;
+    }
+    return dropped;
+  };
+
+  /** Drop every return asked on behalf of a connection that has gone. */
+  const forgetReturnsOf = (sessionToken: string): void => {
+    let dropped = false;
+    for (const [requestId, request] of returns) {
+      if (request.sessionToken !== sessionToken) continue;
+      returns.delete(requestId);
+      dropped = true;
+    }
+    if (dropped) announceReturns();
+  };
+
   /**
    * This answer did nothing, and here is why — said to the person who gave it.
    *
@@ -2255,13 +2432,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     sessionToken: string,
     file: SyncDocumentFile,
     correlationId: string,
-    body: {
-      readonly fileUrl?: string;
-      readonly pages: readonly ObservedPage[];
-      readonly nodes: readonly ObservedNode[];
-      readonly dropped: readonly DroppedElement[];
-      readonly unreadable?: readonly UnreadableValue[];
-    },
+    body: ReconnectReport,
   ): Promise<HostMessage[]> => {
     const clientState = clientStateFor(pairing.mapping, body.pages, body.nodes, now());
     // The FIRST meeting since a restart. There is no baseline in memory, and the
@@ -2330,6 +2501,14 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // cases are deliberately indistinguishable from this point on.
     const pairingId = pairingRecordKey(file.id, capabilityHost);
     const existing = pairings.get(pairingId);
+
+    // A standing return question about this pairing is answered by the client
+    // taking the ordinary route instead. Leaving it up would offer a person a
+    // press about a connection that has moved on — and the frame that arrives
+    // here carries a fresher reading of the client's file than the question
+    // holds, so acting on the question afterwards would reconcile against a
+    // state nobody is in.
+    if (dropReturnsFor(pairingId)) announceReturns();
 
     if (existing !== undefined && existing.fileKey === message.body.fileKey) {
       // A RESUME, not a first meeting. Adoption rebuilds one file from the
@@ -2585,81 +2764,88 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   };
 
   /**
-   * May this caller return to a pairing WITHOUT a code, and which one?
+   * Is there a pairing Crystal could OFFER this caller a return to, and which?
    *
-   * The single place both conditions are written down, because they are one
+   * The single place the conditions are written down, because they are one
    * decision and two copies of it would be two places for one of them to be
    * dropped. `null` is a refusal, and a refusal is the default — every path out
    * of here that is not the last line asks for the code.
    *
-   * ## Why the conditions are these two
+   * ## What this decides, and what it deliberately does not
    *
-   * The pairing code is the ONLY gate on this bridge. A WebSocket is not subject
-   * to same-origin policy, so any page the user visits can knock on the port, and
-   * a local process that squats it first can impersonate Crystal. "Skip the code
-   * when we are sure" is therefore only safe if SURE means something a machine
-   * can check, and "the first caller that asks" is not it.
+   * It decides whether a QUESTION is worth putting to a person, not whether a
+   * caller may bind. The bind is `decideReturn`, and the only thing that reaches
+   * it is a press. That split is the whole of CRY-174 and it is what makes the
+   * conditions below the shape they are: each one exists to keep a pointless or
+   * misleading question off a designer's screen, and none of them is load-bearing
+   * for security, because none of them is a fact this side can verify. The
+   * security is the press.
    *
-   * 1. **A stored record of a previous, human-approved pairing names this exact
-   *    file.** Every pairing in `pairings` got there one of two ways: a person
-   *    answered the adoption question in `file.pair`, or it was read back out of
-   *    the document where that answer was written down. There is no third way to
-   *    make one — `session.reconnect` deliberately cannot — so matching a caller
-   *    against one is matching it against a human decision. A FIRST-time pair has
-   *    no such record and gets no shortcut, which is the criterion's own words.
+   * It matters that this is a TIGHTENING rather than a loosening, since it drops
+   * conditions. Every field the old automatic gate turned on — the file key, the
+   * link, the destination — was supplied by the CALLER, and a loopback socket can
+   * be answered by any page the user is visiting. A person pressing a button is
+   * the one condition a caller cannot supply.
    *
-   * 2. **Exactly one pairing is active.** With two, "which one did you mean" is
-   *    answered by something the caller supplied, and a caller that can supply it
-   *    is a caller that could pick between them. One is the case where there is
-   *    nothing to pick and nothing to get wrong.
+   * ## The conditions
    *
-   * ## "This exact file" has to mean an ADDRESS, not the client's own word
+   * 1. **The caller has said hello.** A pairing carries to a named host profile
+   *    and its boundary was derived from that profile, so a caller that has not
+   *    said which tool it speaks for cannot be matched against one at all.
    *
-   * `fileKey` is what a client calls its file internally, and for the Figma
-   * client that is `figma.root.id` — which is `0:0` in EVERY Figma file ever
-   * made. A gate that matched on it alone would be matching on a constant: the
-   * session token lives in the plugin's storage rather than the file's, so the
-   * next file the user opens the plugin in would present the same key, pass the
-   * count, pass the destination, and be merged into a document nobody paired it
-   * with — in both directions.
+   * 2. **A document is open, and a stored pairing exists for THIS document and
+   *    THAT destination.** One exact lookup rather than a scan: a pairing's id is
+   *    its document plus its destination, so this is total — there is exactly one
+   *    candidate or none, and "which one did you mean" cannot arise. That is why
+   *    the old `pairings.size !== 1` refusal is gone. It was right for an
+   *    automatic bind, where a second pairing meant a choice nobody could make
+   *    safely; it is wrong for a question, where a person can be shown which
+   *    pairing is being offered and answer about that one.
    *
-   * So the identity this gate turns on is the LINK: the pairing has to hold one,
-   * the caller has to present one, and the two have to name the same file key.
-   * The consequence is stated rather than softened — **a client whose host will
-   * not tell it where its own file lives cannot return without a code** — and it
-   * is the same fact that decides whether Crystal can offer to reopen the file at
-   * all. One capability, one answer, in both directions.
+   *    Every pairing in `pairings` got there one of two ways: a person answered
+   *    the adoption question in `file.pair`, or it was read back out of the
+   *    document where that answer was written down. There is no third way to make
+   *    one — `session.reconnect` deliberately cannot — so finding one is finding
+   *    a human decision. A FIRST-time pair has no record and gets no offer.
    *
-   * The destination is checked too, because a pairing carries to a named host
-   * profile and the boundary was derived from it: letting a client of a different
-   * tool inherit a Figma pairing would hand it a correspondence built for
-   * somebody else's file. A caller that has not said hello has no destination and
-   * is refused rather than skipped — the alternative gave the caller that
-   * identified itself LEAST the most permissive answer.
+   *    Checking the DOCUMENT matters in one case and matters there completely: a
+   *    Crystal document duplicated from another carries the original's record
+   *    with it, naming a document nobody paired here.
    *
-   * And the DOCUMENT is checked, which only matters in one case and matters
-   * there completely: a Crystal document duplicated from another carries the
-   * original's record with it, naming a document nobody paired. `file.pair`
-   * files that under a key it will not find and asks the person; without this
-   * line `session.reconnect` would find it and bind without asking. "Every other
-   * case asks for the code" is meant literally.
+   * 3. **The caller names the file the pairing was made with.** `fileKey` is what
+   *    a client calls its file internally, and for the Figma client that is
+   *    `figma.root.id` — `0:0` in every Figma file ever made — so this is close
+   *    to free for that client and is a real filter for one whose host mints a
+   *    per-file identity.
+   *
+   * 4. **No CONTRADICTION between the two addresses.** If the pairing holds a
+   *    readable link and the caller presents a readable link and they name
+   *    different files, this is a different file and the question would be a
+   *    misleading one. An ABSENT link on either side refuses nothing.
+   *
+   *    That asymmetry is the point of the ticket. Requiring a link is requiring
+   *    `figma.fileKey`, which Figma grants only under `enablePrivatePluginApi`,
+   *    which a public Community artifact cannot ask for — so the old rule was
+   *    unconditionally off everywhere the plugin will actually be installed.
+   *    Silence is not evidence of anything; a link that says something else is.
    */
-  const canReconnect = (
+  const offerableReturn = (
     fileKey: string,
     fileUrl: string | undefined,
     capabilityHost: string | undefined,
   ): { readonly pairing: Pairing; readonly file: SyncDocumentFile } | null => {
-    if (pairings.size !== 1 || capabilityHost === undefined) return null;
-    const [pairing] = pairings.values();
+    if (capabilityHost === undefined) return null;
+    const file = options.document.file();
+    if (file === null) return null;
+    // The pairing THIS document has with THAT destination, by its durable id.
+    // Exact rather than searched: a pairing is keyed by exactly those two facts,
+    // so a hit is the only candidate there can be.
+    const pairing = pairings.get(pairingRecordKey(file.id, capabilityHost));
     if (pairing === undefined || pairing.fileKey !== fileKey) return null;
-    if (pairing.target !== capabilityHost) return null;
-    // The address, on both sides, read through the same door. A pairing with no
-    // link is one nobody can prove they are the far side of.
+    // Both addresses read through the same door, and only a disagreement counts.
     const held = storedFileLink(pairing.target, pairing.fileUrl);
     const claimed = parseFileLink(pairing.target, fileUrl);
-    if (held === null || claimed === null || held.key !== claimed.key) return null;
-    const file = options.document.file();
-    if (file === null || pairing.documentId !== file.id) return null;
+    if (held !== null && claimed !== null && held.key !== claimed.key) return null;
     // The file rides back rather than being read again by the caller, so there
     // is one reading of "which document is open" per decision. Two would be two
     // chances for the pairing that was checked and the document it is bound to
@@ -2677,12 +2863,21 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * destination they carry to. Every one of those is a fact a hostile local page
    * would also learn, and none of them is needed.
    *
-   * What a caller CAN infer is stated rather than glossed: since `canReconnect`
-   * also refuses when no document is open or the open one is a different one, a
-   * caller that already knows a file key can watch `reconnectable` flip when the
-   * paired document is closed or switched. That is the smallest answer that
-   * still makes the flow work — a smaller one could not be acted on — and it
-   * tells nobody anything about what is IN the document.
+   * What a caller CAN infer is stated rather than glossed: since
+   * `offerableReturn` also refuses when no document is open or the open one is a
+   * different one, a caller that already knows a file key can watch
+   * `reconnectable` flip when the paired document is closed or switched. That is
+   * the smallest answer that still makes the flow work — a smaller one could not
+   * be acted on — and it tells nobody anything about what is IN the document.
+   *
+   * The press did NOT widen it. Crystal now names the file, the document and the
+   * destination to the person who has to decide, and none of those three is
+   * added here: the person is at the keyboard, and this frame goes to whatever
+   * answered a loopback socket. One boolean about the file the caller named is
+   * still the whole answer.
+   *
+   * ASKING never creates the question, either. Only `session.reconnect` does, so
+   * a caller cannot put anything on a designer's screen by polling this.
    *
    * It answers `false` rather than an error when there is nothing to return to,
    * because "no" is the answer to the question rather than a fault, and an error
@@ -2695,26 +2890,32 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     hostMessage('session.active', message.id, {
       protocolVersion: message.protocolVersion,
       reconnectable:
-        canReconnect(message.body.fileKey, message.body.fileUrl, clientCapabilityHost.get(sessionToken)) !== null,
+        offerableReturn(message.body.fileKey, message.body.fileUrl, clientCapabilityHost.get(sessionToken)) !== null,
     }),
   ];
 
   /**
-   * Return to a pairing this file has been in before, without a code.
+   * ASK to return to a pairing this file has been in before, without a code.
    *
-   * It rebinds an existing pairing and does nothing else. It cannot create one,
-   * it cannot adopt — the body has no field for it — and it cannot reach a
-   * pairing that does not meet both of {@link canReconnect}'s conditions. What
-   * is left after those three is exactly the resume half of `file.pair`, which
-   * is why the reply is the same `file.paired` frame: a client that reconnected
-   * and a client that re-paired are in the same state afterwards, and telling
-   * them apart on the wire would be a distinction with nothing behind it.
+   * It binds nothing. What it does is put a question to somebody in Crystal,
+   * naming the file the pairing is bound to and the document it would be bound
+   * back to, and the answer to that question is the only thing that reaches
+   * `resumePairing`. A client is told it is waiting — `session.returning` — and
+   * hears `file.paired` when, and only when, a person has pressed.
+   *
+   * Two properties survive from the frame's own shape rather than from a check
+   * here: it cannot adopt, because the body has no field for it, and it cannot
+   * create a pairing, because the only success path rebinds one that already
+   * exists.
    */
-  const handleReconnect = async (
+  // Synchronous, and that is worth one line: nothing is read, decided or written
+  // here, so there is no await for a second caller to interleave across. The
+  // work happens in `decideReturn`, after a person.
+  const handleReconnect = (
     connectionId: string,
     sessionToken: string,
     message: Extract<ClientMessage, { kind: 'session.reconnect' }>,
-  ): Promise<HostMessage[]> => {
+  ): HostMessage[] => {
     const capabilityHost = clientCapabilityHost.get(sessionToken);
     if (capabilityHost === undefined) {
       return error(message.id, 'NoClientIdentity', 'Say hello before reconnecting — the boundary needs your host profile.');
@@ -2723,30 +2924,46 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // open". A separate `NoDocument` here would tell an unpaired caller
     // something about Crystal that it cannot otherwise learn, and it would tell
     // it nothing it could act on differently: either way the route in is a code.
-    const qualified = canReconnect(message.body.fileKey, message.body.fileUrl, capabilityHost);
+    const qualified = offerableReturn(message.body.fileKey, message.body.fileUrl, capabilityHost);
     if (qualified === null) {
       return error(
         message.id,
         'NotReconnectable',
-        'This file has no pairing to return to, or Crystal has more than one. Pair with a code.',
+        'Crystal has no pairing for this document and this file to return to. Pair with a code.',
       );
     }
-    // A pairing somebody is CURRENTLY on is not one to return to. `file.pair`
-    // takes it over because a person typed a code to get there; nothing here
-    // did, so a second caller holding the same stored token — which lives in the
-    // plugin rather than in the file — would silently unpair the first, with no
-    // notice to either. It also settles the race between two of them: the check
-    // and the bind below have no await between them, so the second is refused
-    // rather than served.
+    // A pairing somebody is CURRENTLY on is not one to offer. Asking about it
+    // would put a question on screen whose yes takes a live pairing away from
+    // the client that holds it — and that client would learn about it only by
+    // its next frame being refused. Checked again when the press arrives, because
+    // a connection can arrive while the question is on screen.
     if (qualified.pairing.connectionId !== null && qualified.pairing.connectionId !== connectionId) {
       return error(message.id, 'NotReconnectable', 'Another client is on that pairing. Pair with a code.');
     }
     const { pairing, file } = qualified;
-    // The one function both frames arrive at. What made THIS caller eligible is
-    // decided above and nowhere else; what happens afterwards is the same walk
-    // a resuming `file.pair` takes, because afterwards the two are the same
-    // thing.
-    return resumePairing(pairing, sessionToken, file, message.id, message.body);
+    const requestId = `return-${++returnCounter}`;
+    // One question per pairing. A second frame about the same pairing carries a
+    // fresher reading of the client's file, so it REPLACES the standing question
+    // rather than standing beside it offering a decision about a state nobody
+    // holds — the same rule `dropProposalsFor` states for adoption.
+    dropReturnsFor(pairing.pairingId);
+    returns.set(requestId, {
+      requestId,
+      pairingId: pairing.pairingId,
+      target: pairing.target,
+      // The pairing's own words for the file, not the caller's. A question that
+      // named what the CALLER said it was would be a question about a claim.
+      fileName: pairing.fileName,
+      documentName: file.name,
+      fileUrl: parseFileLink(pairing.target, message.body.fileUrl)?.webUrl ?? null,
+      body: message.body,
+      sessionToken,
+      connectionId,
+      correlationId: message.id,
+      refusal: null,
+    });
+    announceReturns();
+    return [hostMessage('session.returning', message.id, { fileKey: message.body.fileKey })];
   };
 
   const handleState = async (
@@ -3088,6 +3305,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // connection rather than lingering as a button that would pair a document
       // with a file nobody is holding open.
       if (sessionToken !== undefined) forgetProposalsOf(sessionToken);
+      // The same rule for a return question, and the same reason: it is a
+      // question about a client on the other end of THIS connection. Once the
+      // connection is gone there is nobody to bind, and the file state the
+      // resume would reconcile against is a snapshot of a file nobody is
+      // watching any more.
+      if (sessionToken !== undefined) forgetReturnsOf(sessionToken);
       announcePairings();
     },
 
@@ -3236,6 +3459,95 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       for (const reply of replies) options.send(connectionId, reply);
     },
 
+    returnRequests: returnSnapshot,
+
+    async decideReturn(requestId, allow) {
+      const request = returns.get(requestId);
+      // A stale press. A surface can be a frame behind a connection that
+      // dropped, and answering a question nobody is asking any more is not an
+      // error a person should be shown.
+      if (request === undefined) return;
+
+      const connectionId = connectionFor(request.sessionToken);
+      if (!allow) {
+        // Turned away. NOTHING was bound when the question was asked, so there
+        // is nothing to undo: the pairing is exactly as it was and both files
+        // are untouched. This is the answer that consumes the question, because
+        // it is the one that settles it.
+        returns.delete(requestId);
+        announceReturns();
+        // The client is told in its own frame's reply so its panel can put the
+        // ordinary route back rather than sitting on "waiting".
+        if (connectionId !== null) {
+          options.send(
+            connectionId,
+            hostMessage('session.error', request.correlationId, {
+              code: 'ReturnDeclined',
+              message:
+                'Somebody in Crystal declined this return. Nothing was changed in either file, and the two are not connected. Choose how the two should meet and connect again.',
+            }),
+          );
+        }
+        return;
+      }
+
+      // Everything the question was asked ON is checked again, because the
+      // question stood while a person read it and the world moves during that.
+      // Each refusal keeps the question up with its reason — the press did
+      // nothing, and a press that does nothing in silence is the defect this
+      // feature's own never-silent rule exists to prevent.
+      const pairing = pairings.get(request.pairingId);
+      if (pairing === undefined) {
+        refuseReturn(
+          request,
+          'Not applied. That pairing no longer exists — somebody unpaired it — so there is nothing to return to.',
+        );
+        return;
+      }
+      if (connectionId === null || connectionId !== request.connectionId) {
+        refuseReturn(
+          request,
+          'Not applied. The file that asked is no longer connected, so there is nothing to bind and nothing has been changed.',
+        );
+        return;
+      }
+      // Somebody took the pairing while the question was on screen. Saying yes
+      // now would take it off them with no notice to either side.
+      if (pairing.connectionId !== null && pairing.connectionId !== connectionId) {
+        refuseReturn(
+          request,
+          'Not applied. Another client is on that pairing now, so nothing has been changed.',
+        );
+        return;
+      }
+      const file = options.document.file();
+      if (file === null || file.id !== pairing.documentId) {
+        refuseReturn(
+          request,
+          'Not applied. The document this pairing belongs to is no longer the one that is open, so nothing has been changed.',
+        );
+        return;
+      }
+
+      // Past every refusal, so the press is finally being acted on — and the
+      // question is consumed NOW, synchronously, before the first await. That is
+      // what makes a second press find nothing: two answers in flight would both
+      // reach `resumePairing` for one pairing.
+      returns.delete(requestId);
+      announceReturns();
+      const replies = await serialize(request.sessionToken, () =>
+        // The one function both routes into a resume arrive at. What made this
+        // caller eligible was decided above; what happens afterwards is the same
+        // walk a resuming `file.pair` takes, because afterwards the two are the
+        // same thing.
+        resumePairing(pairing, request.sessionToken, file, request.correlationId, request.body),
+      );
+      // Pushed rather than returned, under the ORIGINAL correlation id: the
+      // frame this answers was replied to with `session.returning`, and the
+      // client has been waiting on a person since.
+      for (const reply of replies) options.send(connectionId, reply);
+    },
+
     pause(pairingId) {
       const pairing = pairings.get(pairingId);
       if (pairing === undefined || pairing.paused) return;
@@ -3276,6 +3588,9 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       pairing.unobserve();
       pairings.delete(pairingId);
       options.records.forget(pairingId);
+      // A question about a pairing a person has just ended. Leaving it standing
+      // would offer them a press that rebinds what they deliberately let go.
+      if (dropReturnsFor(pairingId)) announceReturns();
       announcePairings();
     },
 
@@ -3291,6 +3606,13 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       if (proposals.size > 0) {
         proposals.clear();
         announceProposals();
+      }
+      // And the same for a return waiting on a press. The bridge is going, so
+      // the client that asked is unreachable and the person who would answer has
+      // left the editor.
+      if (returns.size > 0) {
+        returns.clear();
+        announceReturns();
       }
     },
   };
