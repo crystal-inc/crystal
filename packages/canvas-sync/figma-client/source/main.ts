@@ -59,6 +59,8 @@ import type { SyncPropertyBag, SyncPropertyValue } from '../../src/properties';
 import {
   nodeId,
   type DroppedNode,
+  type FlexChildLayoutConfig,
+  type FlexLayoutConfig,
   type NodeId,
   type NodeKind,
   type PageNodeSnapshot,
@@ -156,6 +158,21 @@ const propertiesOf = (node: PageNodeSnapshot): SyncPropertyBag => ({
   ...(node.strokes === undefined ? {} : { strokes: asJson(node.strokes) }),
   ...(node.effects === undefined ? {} : { effects: asJson(node.effects) }),
   ...(node.characters === undefined ? {} : { characters: node.characters }),
+  // The five the registry has always declared available and no read carried.
+  // Each is absent on a node that has no such notion — a rectangle neither
+  // clips nor fails to clip — which is a different fact from a value, and the
+  // one the reconciler needs.
+  ...(node.clipContent === undefined ? {} : { clipContent: node.clipContent }),
+  ...(node.constraints === undefined ? {} : { constraints: { ...node.constraints } }),
+  ...(node.layoutGrids === undefined ? {} : { layoutGrids: asJson(node.layoutGrids) }),
+  // `null` is a VALUE here: "this container can hold a layout and has none". It
+  // is what lets a frame that stopped being an auto-layout container say so,
+  // where an absence would be left alone and the far side would keep the layout
+  // for ever.
+  ...(node.flexLayout === undefined
+    ? {}
+    : { flexLayout: node.flexLayout === null ? null : { ...node.flexLayout } }),
+  ...(node.flexChild === undefined ? {} : { flexChild: { ...node.flexChild } }),
   // Reported precisely so it can be REFUSED. The registry says no host honours
   // a mask, so Crystal cuts the whole node and names it — and a reader that
   // stayed quiet here would have handed over a plain shape instead.
@@ -475,9 +492,11 @@ export async function run(universal: Universal): Promise<void> {
    * REPORTED, and a rectangle does not report characters.
    */
   const applyProperties = (
+    tx: Tx,
     handle: Staged,
     properties: SyncPropertyBag,
     componentPropertyKeys: ReadonlyMap<string, string>,
+    parentHandle: () => Staged | null,
   ): void => {
     const staged = handle as unknown as Record<string, unknown>;
     for (const [property, value] of Object.entries(properties)) {
@@ -499,6 +518,33 @@ export async function run(universal: Universal): Promise<void> {
           // into a refusal Crystal can show.
           handle.setComponentProperty(key ?? name, entry.value);
         }
+        continue;
+      }
+      // Auto layout has no create-config field either — the SDK models it as
+      // two dedicated operations, because a container's layout and a child's
+      // place in it are different nodes' facts. `null` on a container is the
+      // operation "take the layout away", which is why it is not skipped above
+      // with the undefined values.
+      if (property === 'flexLayout') {
+        // The same crossing `asJson` states in the other direction, read the
+        // other way round: the wire carries the SDK's own neutral shape, and
+        // TypeScript will not accept an index signature where an interface is
+        // expected. Canvas sync deliberately does not model these shapes — a
+        // second definition of a flex layout would be a copy of the SDK's, free
+        // to drift — so the crossing is stated here rather than modelled.
+        tx.setFlexLayout(handle, value as unknown as FlexLayoutConfig | null);
+        continue;
+      }
+      if (property === 'flexChild') {
+        const parent = parentHandle();
+        // A flex-child config is stated against a PARENT, so a node whose parent
+        // this frame cannot name has nothing to state it against. Refusing
+        // loudly is the honest answer: the surrounding catch turns it into a
+        // refusal Crystal shows, where a silent skip would look like success.
+        if (parent === null) {
+          throw new Error('canvas sync cannot set auto-layout child sizing on a node with no parent');
+        }
+        tx.setFlexChild(handle, parent, value as unknown as FlexChildLayoutConfig);
         continue;
       }
       staged[property] = value;
@@ -793,6 +839,12 @@ export async function run(universal: Universal): Promise<void> {
           const parent = resolve(operation.parentKey);
           if (parent !== null && !refs.has(parent)) hydrateFor.push(nodeId(parent));
         }
+        // A flex-child write is stated against the node's PARENT, so the parent
+        // has to be in this edit even though nothing is written to it.
+        if (operation.kind === 'update' && operation.properties.flexChild !== undefined) {
+          const parent = resolve(heldBy.get(operation.nodeKey)?.parentKey ?? null);
+          if (parent !== null && !refs.has(parent)) hydrateFor.push(nodeId(parent));
+        }
       }
 
       try {
@@ -822,7 +874,9 @@ export async function run(universal: Universal): Promise<void> {
                   if (handle === null) break;
                   handles.set(operation.ref, handle);
                   refOfTemp.set(String(handle.ref), operation.ref);
-                  applyProperties(handle, operation.properties, new Map());
+                  applyProperties(tx, handle, operation.properties, new Map(), () =>
+                    parentOf(operation.parentKey),
+                  );
                   if (operation.nodeKind === 'componentSet') {
                     // `combineAsVariants` already parented it AND moved every
                     // variant inside; placing them again would take them out.
@@ -849,13 +903,21 @@ export async function run(universal: Universal): Promise<void> {
                 case 'place':
                   tx.placeNode(handleOf(operation.nodeKey) as never, parentOf(operation.parentKey) as never, indexes.get(operation.nodeKey) ?? 0);
                   break;
-                case 'update':
+                case 'update': {
+                  // The node's parent as this page holds it, resolved only when
+                  // a flex-child write asks for it — every other property is
+                  // about the node alone, and hydrating a parent that nothing
+                  // needs would widen every ordinary frame.
+                  const held = heldBy.get(operation.nodeKey)?.parentKey ?? null;
                   applyProperties(
+                    tx,
                     handleOf(operation.nodeKey),
                     operation.properties,
                     componentPropertyKeys.get(operation.nodeKey) ?? new Map(),
+                    () => (held === null ? null : handleOf(held)),
                   );
                   break;
+                }
               }
             }
           },
