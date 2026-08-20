@@ -399,6 +399,20 @@ interface Pairing {
   /** When this page last moved. Not when it was last read — those differ. */
   documentChangedAt: number;
   /**
+   * Is this pairing in the middle of writing the CLIENT's changes into the
+   * document right now?
+   *
+   * A write made here on the client's behalf was made by the client's hand, so
+   * it must not make this document the later one in a tie. That was always true
+   * and never mattered, because a client acknowledging a settled write reports a
+   * clock later than ours anyway. Under a stream it matters completely: a
+   * client's live report is stamped when FIGMA changed, our preview of it lands
+   * a few milliseconds afterwards, and a document that counted its own preview
+   * as a move would win every tie against the gesture it was previewing — and
+   * hand the drag back to where it was one tick ago, over and over.
+   */
+  applyingForClient: boolean;
+  /**
    * Is a person on THIS machine in the middle of a gesture right now?
    *
    * Crystal knows this exactly — the gesture and the commit are both ours —
@@ -437,6 +451,16 @@ interface Pairing {
    * and the rate is the one the ticket asks for.
    */
   readonly liveTicker: LiveTicker;
+  /**
+   * The phase of the last `file.write` this client was actually SENT.
+   *
+   * What makes the end of a gesture reachable when the far side has nothing
+   * left to be told. A drag whose last tick already put the element where it
+   * ended up produces no operation at the settle — and the client would then
+   * never hear that the gesture was over, so what it applied would stay
+   * uncommitted in its own history and a person could not take it back.
+   */
+  lastSentPhase: SyncWritePhase;
   pendingClientOperations: readonly SyncOperation[];
   rejected: readonly RejectedNode[];
   /** What the client's OWN read could not carry, in the client's own words. */
@@ -1117,7 +1141,16 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     if (pairing.connectionId === null) return;
     const nodes = toClientOperations(pairing.mapping, operations, pageOperations);
     const pages = toClientPageOperations(pairing.mapping, pageOperations);
-    if (nodes.length === 0 && pages.length === 0) return;
+    // An EMPTY settle is worth sending when the last thing this client heard was
+    // a live tick, and only then. It carries no change — the tick already put
+    // the element where it ended up — and it carries the one fact the client
+    // cannot work out for itself: that the hand has stopped, so what it has been
+    // shown since the gesture began is now something a person should be able to
+    // undo. Without it a drag that ended exactly where its last tick left it
+    // would stay uncommitted in the far side's history for ever.
+    const closingAGesture = phase === 'settle' && pairing.lastSentPhase === 'live';
+    if (nodes.length === 0 && pages.length === 0 && !closingAGesture) return;
+    pairing.lastSentPhase = phase;
     // Every page create in this frame is a key we are now waiting to hear
     // about, and nothing else may be reported back against it.
     for (const operation of pages) {
@@ -1358,12 +1391,18 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // no operations, and a document that must not keep the last tick.
     const settlingAPreview = phase === 'settle' && pairing.appliedPhase === 'live';
     if (documentPageOperations.length > 0 || documentOperations.length > 0 || settlingAPreview) {
-      const created = await options.document.applyOperations(
-        SYNC_UNDO_LABEL,
-        documentPageOperations,
-        documentOperations,
-        phase,
-      );
+      pairing.applyingForClient = true;
+      let created;
+      try {
+        created = await options.document.applyOperations(
+          SYNC_UNDO_LABEL,
+          documentPageOperations,
+          documentOperations,
+          phase,
+        );
+      } finally {
+        pairing.applyingForClient = false;
+      }
       pairing.appliedPhase = phase;
       // The correspondence exists from this moment, and it exists because we
       // built it — never because two nodes, or two pages, looked alike.
@@ -1391,15 +1430,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // pointer that has already moved on — and banking it would leave the settle
     // with only the last few pixels to say, when what the settle has to be is
     // the whole gesture in one entry.
-    if (result.client.length > 0 || result.clientPages.length > 0) {
-      // A node the client already refused is not asked again until something
-      // new happens. It stays pending, so the product can say the two pages are
-      // not equal rather than showing a silence that looks like agreement.
-      const askable = result.client.filter((operation) => !pairing.refusedByClient.has(operation.nodeKey));
-      if (askable.length > 0 || result.clientPages.length > 0) {
-        sendWrite(pairing, askable, result.clientPages, phase);
-      }
-    } else if (!live) {
+    // A node the client already refused is not asked again until something new
+    // happens. It stays pending, so the product can say the two pages are not
+    // equal rather than showing a silence that looks like agreement.
+    const askable = result.client.filter((operation) => !pairing.refusedByClient.has(operation.nodeKey));
+    sendWrite(pairing, askable, result.clientPages, phase);
+    if (result.client.length === 0 && result.clientPages.length === 0 && !live) {
       pairing.baseline = result.baseline;
     }
     pairing.pendingClientOperations = result.client;
@@ -1532,6 +1568,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     pairing.liveTicker.cancel();
     pairing.documentPhase = DEFAULT_WRITE_PHASE;
     pairing.clientPhase = DEFAULT_WRITE_PHASE;
+    // Nothing outstanding to close: whatever this client was last told, it is
+    // not talking to us now, and a client that comes back reports its whole file
+    // rather than picking a gesture up where it left off.
+    pairing.lastSentPhase = DEFAULT_WRITE_PHASE;
     if (pairing.appliedPhase === 'live') {
       options.document.abandonLive();
       pairing.appliedPhase = DEFAULT_WRITE_PHASE;
@@ -1551,7 +1591,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   const onDocumentChanged = (pairingId: string, phase: SyncWritePhase): void => {
     const pairing = pairings.get(pairingId);
     if (pairing === undefined) return;
-    pairing.documentChangedAt = now();
+    // See `applyingForClient`: a change this pairing is making on the client's
+    // behalf is the CLIENT's hand, not this document's, and counting it would
+    // let a preview beat the gesture it is a preview of.
+    if (!pairing.applyingForClient) pairing.documentChangedAt = now();
     const wasLive = pairing.documentPhase === 'live';
     pairing.documentPhase = phase;
     // A settle supersedes a tick that has not fired: the pass is about to run
@@ -1924,6 +1967,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       documentPhase: DEFAULT_WRITE_PHASE,
       clientPhase: DEFAULT_WRITE_PHASE,
       appliedPhase: DEFAULT_WRITE_PHASE,
+      lastSentPhase: DEFAULT_WRITE_PHASE,
+      applyingForClient: false,
       liveTicker: liveTickerFor(pairingId),
       pendingClientOperations: [],
       rejected: [],
@@ -2337,6 +2382,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       documentPhase: DEFAULT_WRITE_PHASE,
       clientPhase: DEFAULT_WRITE_PHASE,
       appliedPhase: DEFAULT_WRITE_PHASE,
+      lastSentPhase: DEFAULT_WRITE_PHASE,
+      applyingForClient: false,
       liveTicker: liveTickerFor(pairingRecordKey(stored.documentId, stored.target)),
       pendingClientOperations: [],
       rejected: [],

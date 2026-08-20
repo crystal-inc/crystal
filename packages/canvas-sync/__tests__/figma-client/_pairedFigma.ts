@@ -44,6 +44,14 @@ const CONNECTION = 'connection-1';
 const SESSION_TOKEN = 'token-1';
 /** Long enough to clear the client's change debounce, whatever it is set to. */
 const QUIET_MS = 500;
+/**
+ * One frame of a held pointer, in milliseconds.
+ *
+ * Comfortably inside `FOREIGN_GESTURE_QUIET_MS`, so a run of these reads as one
+ * continuous gesture rather than as a series of separate edits — which is the
+ * distinction every case about a drag turns on.
+ */
+const DRAG_FRAME_MS = 60;
 
 /** What the main thread posts down to its iframe. */
 type MainMessage =
@@ -82,6 +90,26 @@ export interface PairedFigma {
   settle(): Promise<void>;
   /** Tell figma its page changed, exactly as figma would. */
   announce(changes: readonly DocumentChange[]): void;
+  /**
+   * A person in figma moving a node with the pointer still DOWN.
+   *
+   * Each call is one frame of a drag: the node moves and figma announces it,
+   * and the clock advances by less than the quiet window — so the gesture is
+   * still, correctly, a gesture. `dropInFigma` is the pointer coming up.
+   */
+  dragInFigma(node: FakeNode, x: number, y: number): Promise<void>;
+  /** The pointer comes up: wait out the quiet window and let both sides settle. */
+  dropInFigma(): Promise<void>;
+  /**
+   * Advance the shared clock and carry whatever either side says, WITHOUT
+   * waiting out the quiet window.
+   *
+   * What `settle` cannot do: it advances far enough to end every gesture, so a
+   * test about what happens DURING one has to step the clock itself.
+   */
+  pump(ms: number): Promise<void>;
+  /** How many times the client has committed to figma's undo history. */
+  undoCommits(): number;
   /** Frames Crystal sent the client, decoded. */
   readonly sent: readonly HostMessage[];
   /** The KINDS the client put on the wire, in order. */
@@ -236,6 +264,45 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
     throw new Error('canvas sync never went quiet');
   };
 
+  /**
+   * Carry everything either side has to say, advancing the clock only enough to
+   * flush microtasks.
+   *
+   * The difference from `turn` is the whole reason it exists: `turn` advances
+   * half a second, which is longer than the quiet window and therefore ENDS any
+   * gesture in progress. A test about what crosses while a pointer is still down
+   * needs the messages carried without the clock being pushed past the gesture.
+   */
+  const relay = async (): Promise<void> => {
+    for (let pass = 0; pass < 40; pass += 1) {
+      let moved = false;
+      for (const message of drainPosted()) {
+        if (message.type === 'main.status') statuses.push(message.text);
+        if (message.type === 'main.choose') chosen = true;
+        if (message.type !== 'main.frame') continue;
+        moved = true;
+        clientKinds.push(String((JSON.parse(message.frame) as { kind: unknown }).kind));
+        const replies = await session.receive(CONNECTION, message.frame);
+        for (const reply of replies) {
+          sent.push(reply);
+          deliver(encodeFrame(reply));
+        }
+      }
+      while (pushed.length > 0) {
+        moved = true;
+        deliver(pushed.shift()!);
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      if (!moved) return;
+    }
+    throw new Error('canvas sync never stopped relaying');
+  };
+
+  const pump = async (ms: number): Promise<void> => {
+    await vi.advanceTimersByTimeAsync(ms);
+    await relay();
+  };
+
   await running;
   // The consent screen reports itself ready, then the person presses Connect.
   fake.ui.send({ type: 'ui.ready' });
@@ -275,6 +342,20 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
     statuses: () => statuses,
     settle,
     announce: (changes) => fake.announce(changes),
+    pump,
+    undoCommits: () => fake.undoCommits.count,
+    dragInFigma: async (node, x, y) => {
+      node.x = x;
+      node.y = y;
+      fake.announce([propertyChange(node, ['x', 'y'])]);
+      // One frame of a drag. Short of the quiet window on purpose: a step that
+      // waited it out would be a test writing a series of separate edits and
+      // calling them a gesture.
+      await pump(DRAG_FRAME_MS);
+    },
+    dropInFigma: async () => {
+      await settle();
+    },
     sent,
     clientKinds,
     reopen: async (adopt = 'client', chose = false) => {
