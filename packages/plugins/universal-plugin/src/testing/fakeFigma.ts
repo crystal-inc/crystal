@@ -253,13 +253,17 @@ export interface FakeVariable {
   remove(): void;
 }
 
-const NAME_BY_TYPE: Record<string, string> = {
+// A `Map`: the `?? type` fallback at the read site never fires on a function,
+// so `makeNode('constructor')` would name the node with the `Object`
+// constructor. A fake that diverges from the host it models is a test proving
+// the wrong thing.
+const NAME_BY_TYPE: ReadonlyMap<string, string> = new Map(Object.entries({
   RECTANGLE: 'Rectangle',
   ELLIPSE: 'Ellipse',
   FRAME: 'Frame',
   TEXT: 'Text',
   LINE: 'Line',
-};
+}));
 
 export function createFakeFigma(): FakeFigma {
   const byId = new Map<string, FakeNode>();
@@ -587,12 +591,15 @@ export function createFakeFigma(): FakeFigma {
       place(parent, set, index);
       for (const node of nodes) {
         place(set, node);
-        const coordinates: Record<string, string> = {};
+        // The axis names come out of the node's NAME, so they are whatever a
+        // test typed — `__proto__=Large` included. Built in one call so such a
+        // name stays an axis rather than becoming this object's prototype.
+        const coordinates: [string, string][] = [];
         for (const segment of node.name.split(',')) {
           const at = segment.indexOf('=');
-          if (at > 0) coordinates[segment.slice(0, at).trim()] = segment.slice(at + 1).trim();
+          if (at > 0) coordinates.push([segment.slice(0, at).trim(), segment.slice(at + 1).trim()]);
         }
-        node.variantProperties = Object.keys(coordinates).length === 0 ? null : coordinates;
+        node.variantProperties = coordinates.length === 0 ? null : Object.fromEntries(coordinates);
       }
       return set;
     },
@@ -667,7 +674,7 @@ export function createFakeFigma(): FakeFigma {
     page,
     root,
     makePage,
-    makeNode: (type) => make(type, NAME_BY_TYPE[type] ?? type, 100, 100),
+    makeNode: (type) => make(type, NAME_BY_TYPE.get(type) ?? type, 100, 100),
     variableCollections,
     variables,
     ui: {

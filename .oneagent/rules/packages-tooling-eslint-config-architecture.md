@@ -86,6 +86,68 @@ The one thing the rule cannot express is ARITY: it can ban a default value on a
 `skew` parameter but cannot assert the parameter still exists. That half is a
 two-line `*.types.test.ts` per entry point, checked by the compiler.
 
+## `prototype-chain-guard` — the same shape, for a different silent defect
+
+`./prototype-chain-guard` is the second rule of that kind, and it exists because
+the same defect had been fixed five times and recurred seven — twice inside one
+run, once in the same hand three commits apart.
+
+The defect: a table keyed by an untrusted string is a plain object, so it answers
+to `toString`, `constructor`, `hasOwnProperty` and `__proto__` whatever it was
+declared to hold. Every guard the author wrote is a falsy check, and what comes
+back off `Object.prototype` is a truthy `Function`, so the guard passes. What
+flowed on was, in real cases: a function called as a setter that silently dropped
+the write; a value handed to `.map` that crashed a build tool shipped for other
+people's plugins; a stringified native function rendered to a designer as "…is
+not a capability this build carries"; and a node handle that was really the
+transaction.
+
+Type-checking cannot close it. `noUncheckedIndexedAccess` is on for every tree
+this guards and is load-bearing in the WRONG direction — it demands exactly the
+`undefined` guard a prototype member walks through, manufacturing the appearance
+of safety where there is none. A shared helper cannot close it either: the
+correct helper has been written twice here, and both times a sibling call site in
+the same file read the table directly.
+
+```js
+import { canonicalPrototypeChainGuard } from "@repo/eslint-config/prototype-chain-guard";
+
+export default [...base, canonicalPrototypeChainGuard(["src/**/*.ts"])];
+```
+
+Four shapes, and the third and fourth are where the design differs from the
+obvious one:
+
+1. a widening **cast** at a computed read — `(TABLE as Record<string, X>)[key]`.
+   A cast is what an author reaches for when the key is wider than the table's
+   own keys, which is to say exactly when it is untrusted;
+2. `k in TABLE` with a non-literal `k`. The literal form is excluded, because
+   `'node' in change` is TypeScript's supported narrowing idiom;
+3. `.hasOwnProperty(` on any receiver — `Object.prototype.hasOwnProperty.call`
+   is deliberately still allowed, and `Object.hasOwn` preferred to both;
+4. a plain object **declared or cast** as `Record<string, …>` (or with a `string`
+   index signature) and initialized as an object literal.
+
+The fourth carries both the read half and the computed-**assignment** half, and
+it is stated at the DECLARATION rather than at each use because that is the only
+place the distinction is visible. `SYNC_PROPERTY_CAPABILITY[name]` where `name`
+is one of twenty-seven literal property names is total — the compiler proves it —
+while `SCALAR_SETTERS[prop]` where the table is `Record<string, ScalarSetter>` is
+the defect, and the two lines look identical. The same is true of `acc[k] = v`:
+unscoped, it flags a write into `{ [K in SyncProperty]?: T }` that cannot be
+wrong, and a rule that is wrong half the time acquires disable comments and stops
+existing. Its declaration says which it is.
+
+The message prefers `Map`/`Set` over `Object.hasOwn`, and that ordering is what
+the evidence says: every table in these trees that has never had this bug is
+already a `Map` or a `Set`, and every one that has had it was a plain object with
+a correct-looking guard in front. `Object.hasOwn` fixes the line; a `Map` fixes
+the table, and all seven recurrences happened at the next line.
+
+What it deliberately does not reach: a value TYPED as a narrow union that nothing
+validated at runtime. That is a validation gap and it wants a parser, not a
+lookup rule.
+
 ## Conventions baked into `base`
 
 - **`@typescript-eslint/no-unused-vars`** ignores `^_`-prefixed args / vars /

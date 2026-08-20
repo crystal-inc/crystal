@@ -377,50 +377,52 @@ export type SyncPageChange = keyof typeof SYNC_PAGE_STRUCTURE;
  * says which carrier does the work, so the claim is checkable — a test asserts
  * the carrier is itself a capability this package carries.
  */
-export const SYNC_CAPABILITY_RIDES_ON: Readonly<Record<string, { readonly carrier: string; readonly reason: string }>> = {
-  'node.innerShadow': {
-    carrier: 'node.dropShadow',
-    reason: 'one neutral effect array carries every effect kind, and `effects` carries that array',
-  },
-  'node.layerBlur': {
-    carrier: 'node.dropShadow',
-    reason: 'one neutral effect array carries every effect kind, and `effects` carries that array',
-  },
-  'node.gradientFill': {
-    carrier: 'node.solidFill',
-    reason: 'a gradient is a member of the neutral Paint union, and `fills` carries the whole paint set',
-  },
-  'node.imageFill': {
-    carrier: 'node.solidFill',
-    reason:
-      'an image paint is a member of the neutral Paint union, and `fills` carries the whole paint set. What it carries is the paint, INCLUDING its `imageHash` — and a hash is meaningful only inside the host that minted it, so the image itself arrives unresolved on the far side until `runtime.image` is carried too. That is the cut entry beside this one, and this ride is about the paint and not about the picture',
-  },
-  'node.imageAdjust': {
-    carrier: 'node.solidFill',
-    reason:
-      "the neutral ImagePaint models the fit, the seven tone adjustments, the crop and the tile scale, so an image PAINT carries the whole patch inside `fills` and a property of its own would put the same value on the wire twice. The two hosts reach it differently and only one of them is a projection: figma has no image node at all and puts a node's image properties onto its image paint, while Crystal has a dedicated image NODE whose `image` component this never reads — that node is cut at the KIND level, because `node.create.image` has no registry row, so its adjustments are cut with it and named rather than silently missing",
-  },
-  'node.strokeDash': {
-    carrier: 'node.solidStroke',
-    reason: 'a dash pattern is a field of the neutral Stroke, and `strokes` carries the whole stroke set',
-  },
-  'node.perSideStroke': {
-    carrier: 'node.solidStroke',
-    reason: 'a per-side weight is a field of the neutral Stroke, and `strokes` carries the whole stroke set',
-  },
-  'text.characters': {
-    carrier: 'text.setCharacters',
-    reason: 'the READ half of the same text content the write half carries under `characters`',
-  },
-  'node.children': {
-    carrier: 'node.reparent',
-    reason: "a node's children are the other end of its parent link, and placement carries that link",
-  },
-  'node.parent': {
-    carrier: 'node.reparent',
-    reason: 'the parent link IS what a place operation moves',
-  },
-};
+export const SYNC_CAPABILITY_RIDES_ON: ReadonlyMap<string, { readonly carrier: string; readonly reason: string }> = new Map(
+  Object.entries({
+    'node.innerShadow': {
+      carrier: 'node.dropShadow',
+      reason: 'one neutral effect array carries every effect kind, and `effects` carries that array',
+    },
+    'node.layerBlur': {
+      carrier: 'node.dropShadow',
+      reason: 'one neutral effect array carries every effect kind, and `effects` carries that array',
+    },
+    'node.gradientFill': {
+      carrier: 'node.solidFill',
+      reason: 'a gradient is a member of the neutral Paint union, and `fills` carries the whole paint set',
+    },
+    'node.imageFill': {
+      carrier: 'node.solidFill',
+      reason:
+        'an image paint is a member of the neutral Paint union, and `fills` carries the whole paint set. What it carries is the paint, INCLUDING its `imageHash` — and a hash is meaningful only inside the host that minted it, so the image itself arrives unresolved on the far side until `runtime.image` is carried too. That is the cut entry beside this one, and this ride is about the paint and not about the picture',
+    },
+    'node.imageAdjust': {
+      carrier: 'node.solidFill',
+      reason:
+        "the neutral ImagePaint models the fit, the seven tone adjustments, the crop and the tile scale, so an image PAINT carries the whole patch inside `fills` and a property of its own would put the same value on the wire twice. The two hosts reach it differently and only one of them is a projection: figma has no image node at all and puts a node's image properties onto its image paint, while Crystal has a dedicated image NODE whose `image` component this never reads — that node is cut at the KIND level, because `node.create.image` has no registry row, so its adjustments are cut with it and named rather than silently missing",
+    },
+    'node.strokeDash': {
+      carrier: 'node.solidStroke',
+      reason: 'a dash pattern is a field of the neutral Stroke, and `strokes` carries the whole stroke set',
+    },
+    'node.perSideStroke': {
+      carrier: 'node.solidStroke',
+      reason: 'a per-side weight is a field of the neutral Stroke, and `strokes` carries the whole stroke set',
+    },
+    'text.characters': {
+      carrier: 'text.setCharacters',
+      reason: 'the READ half of the same text content the write half carries under `characters`',
+    },
+    'node.children': {
+      carrier: 'node.reparent',
+      reason: "a node's children are the other end of its parent link, and placement carries that link",
+    },
+    'node.parent': {
+      carrier: 'node.reparent',
+      reason: 'the parent link IS what a place operation moves',
+    },
+  }),
+);
 
 /**
  * Capabilities the registry reports available on both hosts that canvas sync
@@ -434,34 +436,36 @@ export const SYNC_CAPABILITY_RIDES_ON: Readonly<Record<string, { readonly carrie
  * nor named here, so a new available row cannot slip into the third state this
  * ticket exists to close.
  */
-export const SYNC_CUT_CAPABILITIES: Readonly<Record<string, string>> = {
-  // TODO: Carry the group OPERATION once a group KIND crosses — a
-  // `node.create.group` registry row, and a creator in the figma client, which
-  // is the one port that has none (Crystal's `bornAs` already makes one).
-  'node.group':
-    "sync never asks a host to group existing nodes, because there would be nothing to group INTO: a group's identity is a KIND, and `node.create.group` has no registry row, so every group is already cut and named at the kind level. What sync carries instead is each node's parent and its rank among its siblings, so a group's children cross under whichever container does. This entry is about the OPERATION; the kind is the registry's own answer",
-  'node.ungroup': 'sync carries a node\'s parent and its rank, so ungrouping arrives as reparenting. There is no separate ungroup to carry, and one would be a second way to say the same thing',
-  'node.renderedBounds': 'a measured page-space rectangle is DERIVED from placement and never authored. Sync carries x/y/width/height/rotation, which is what a person set; carrying the derived box beside them would give two sources for one fact',
-  'selection.read': 'what a person has selected is not document content, and a pairing that moved selections would move the other designer\'s cursor',
-  'pluginData.set': 'CRY-157 holds the identity mapping entirely on Crystal\'s side and writes nothing into the user\'s Figma file — plugin-data writes raise their own change events, so the guard would feed the loop it exists to prevent',
-  'pluginData.shared.set': 'as pluginData.set: sync writes no plugin data into the paired file at all',
-  'variables.createSet': 'CRY-157 excludes variables explicitly — the variable model is being reworked, and carrying half of it would bind two documents to a shape about to change',
-  'variables.set': 'as variables.createSet: variables are out of scope for this spec',
-  'runtime.events': 'a runtime port, not a document value. Sync subscribes to the host\'s own change events; there is nothing here for a page to carry',
-  'runtime.ui': 'a runtime port: the plugin\'s own panel, which is not content of the paired file',
-  'runtime.notify': 'a runtime port: a toast on one host, not a value the other page holds',
-  'runtime.viewport': 'a runtime port: where a person is looking. Moving the other designer\'s viewport is not sync, it is interference',
-  // TODO: Carry image bytes once there is a transfer for them. Until then an
-  // image fill crosses with a hash the far side has never seen.
-  'runtime.image':
-    "a runtime port for putting BYTES into a host's image registry, and the honest half of `node.imageFill` riding on `fills`: a hash means something only inside the host that minted it, so an image PAINT crosses and the picture behind it does not. CRY-157 builds no byte transfer, and inventing one here would be a feature rather than a boundary",
-  'runtime.clientStorage': 'a runtime port: per-plugin key/value storage, not document content',
-  'runtime.fonts': 'a runtime port: which fonts the host can load, not a value the page holds',
-  'node.export.png': 'CRY-157 puts exports out of scope with the other non-canvas document data',
-  'node.export.jpg': 'CRY-157 puts exports out of scope with the other non-canvas document data',
-  'node.export.svg': 'CRY-157 puts exports out of scope with the other non-canvas document data',
-  'node.export.pdf': 'CRY-157 puts exports out of scope with the other non-canvas document data',
-};
+export const SYNC_CUT_CAPABILITIES: ReadonlyMap<string, string> = new Map(
+  Object.entries({
+    // TODO: Carry the group OPERATION once a group KIND crosses — a
+    // `node.create.group` registry row, and a creator in the figma client, which
+    // is the one port that has none (Crystal's `bornAs` already makes one).
+    'node.group':
+      "sync never asks a host to group existing nodes, because there would be nothing to group INTO: a group's identity is a KIND, and `node.create.group` has no registry row, so every group is already cut and named at the kind level. What sync carries instead is each node's parent and its rank among its siblings, so a group's children cross under whichever container does. This entry is about the OPERATION; the kind is the registry's own answer",
+    'node.ungroup': 'sync carries a node\'s parent and its rank, so ungrouping arrives as reparenting. There is no separate ungroup to carry, and one would be a second way to say the same thing',
+    'node.renderedBounds': 'a measured page-space rectangle is DERIVED from placement and never authored. Sync carries x/y/width/height/rotation, which is what a person set; carrying the derived box beside them would give two sources for one fact',
+    'selection.read': 'what a person has selected is not document content, and a pairing that moved selections would move the other designer\'s cursor',
+    'pluginData.set': 'CRY-157 holds the identity mapping entirely on Crystal\'s side and writes nothing into the user\'s Figma file — plugin-data writes raise their own change events, so the guard would feed the loop it exists to prevent',
+    'pluginData.shared.set': 'as pluginData.set: sync writes no plugin data into the paired file at all',
+    'variables.createSet': 'CRY-157 excludes variables explicitly — the variable model is being reworked, and carrying half of it would bind two documents to a shape about to change',
+    'variables.set': 'as variables.createSet: variables are out of scope for this spec',
+    'runtime.events': 'a runtime port, not a document value. Sync subscribes to the host\'s own change events; there is nothing here for a page to carry',
+    'runtime.ui': 'a runtime port: the plugin\'s own panel, which is not content of the paired file',
+    'runtime.notify': 'a runtime port: a toast on one host, not a value the other page holds',
+    'runtime.viewport': 'a runtime port: where a person is looking. Moving the other designer\'s viewport is not sync, it is interference',
+    // TODO: Carry image bytes once there is a transfer for them. Until then an
+    // image fill crosses with a hash the far side has never seen.
+    'runtime.image':
+      "a runtime port for putting BYTES into a host's image registry, and the honest half of `node.imageFill` riding on `fills`: a hash means something only inside the host that minted it, so an image PAINT crosses and the picture behind it does not. CRY-157 builds no byte transfer, and inventing one here would be a feature rather than a boundary",
+    'runtime.clientStorage': 'a runtime port: per-plugin key/value storage, not document content',
+    'runtime.fonts': 'a runtime port: which fonts the host can load, not a value the page holds',
+    'node.export.png': 'CRY-157 puts exports out of scope with the other non-canvas document data',
+    'node.export.jpg': 'CRY-157 puts exports out of scope with the other non-canvas document data',
+    'node.export.svg': 'CRY-157 puts exports out of scope with the other non-canvas document data',
+    'node.export.pdf': 'CRY-157 puts exports out of scope with the other non-canvas document data',
+  }),
+);
 
 /**
  * Why the boundary cut something, in the registry's own terms.
@@ -557,7 +561,18 @@ export function createCapabilityBoundary(options: SyncCapabilityBoundaryOptions)
   };
 
   const kind = (name: string): CapabilityVerdict => {
-    const method = (SYNC_KIND_CAPABILITY as Record<string, string | undefined>)[name];
+    // `Object.hasOwn` rather than the bare cast this used to be, and the cast is
+    // the tell: `name` is a node's `kind` off the wire, so it is WIDER than this
+    // table's own keys, and widening it walked `Object.prototype`. A kind of
+    // `constructor` resolved to `Object` — not `undefined` — so the "no
+    // translation" branch below was skipped, `SYNC_BUILDABLE_KINDS.has` then
+    // (correctly) refused it, and the verdict travelled with a `Function` in its
+    // `method` field. `describeVerdict` renders that onto the wire and onto the
+    // designer's panel as "function Object() { [native code] } is not a
+    // capability this build carries".
+    const method = Object.hasOwn(SYNC_KIND_CAPABILITY, name)
+      ? (SYNC_KIND_CAPABILITY[name as SyncNodeKind] as string)
+      : undefined;
     // A kind with no translation is a kind the neutral read model has no word
     // for. It is cut under its own host word, which is what lets the message
     // name the element the designer is looking at.

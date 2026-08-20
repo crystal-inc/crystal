@@ -210,10 +210,10 @@ export const FIGMA_STROKE_CAPS = {
  * which is a different and checkable statement — and it is the entry a reader
  * should extend, rather than inventing a table with no readings in it.
  */
-export const FIGMA_UNMODELLED_VOCABULARY: Readonly<Record<string, string>> = {
+export const FIGMA_UNMODELLED_VOCABULARY: ReadonlyMap<string, string> = new Map(Object.entries({
   strokeJoin:
     'figma `strokeJoin` (MITER | BEVEL | ROUND) — neither the neutral Stroke nor Crystal\'s engine stroke carries a join, so there is no reading to record and no table to share. A joined corner arrives mitred on both sides because that is the only join either renderer draws',
-};
+}));
 
 // ---------------------------------------------------------------------------
 // Image scale mode

@@ -325,3 +325,35 @@ describe('a host profile named off the prototype chain', () => {
     }
   });
 });
+
+describe('a node KIND named off the prototype chain', () => {
+  it('is cut under its own word, not under a stringified native function', () => {
+    // The sibling of the case above, and the one it did not cover: that suite
+    // asks about a hostile HOST, this one about a hostile KIND. `kind` is a
+    // node's own `kind` off the wire, checked against nothing by the parser
+    // because a host-specific kind has to be able to travel under its own word.
+    //
+    // Read with a widening cast, `constructor` resolved to `Object` rather than
+    // to `undefined`, so the "no translation" branch was skipped and the verdict
+    // travelled carrying a `Function` where its method name belongs. Both halves
+    // matter: it is refused either way, but WHAT THE DESIGNER READS is the
+    // difference between the element's own word and
+    // "function Object() { [native code] } is not a capability this build carries".
+    const boundary = createCapabilityBoundary({ registry: CAPABILITIES, hosts: ['figma', 'glaze'] });
+
+    for (const kind of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__']) {
+      const verdict = boundary.kind(kind);
+      expect(verdict.carried, kind).toBe(false);
+      if (verdict.carried) continue;
+      expect(verdict.method, kind).toBe(`node.create.${kind}`);
+      expect(describeVerdict(verdict), kind).toBe(
+        `node.create.${kind} is not a capability this build carries`,
+      );
+    }
+  });
+
+  it('still carries a kind that is genuinely a kind', () => {
+    const boundary = createCapabilityBoundary({ registry: CAPABILITIES, hosts: ['figma', 'glaze'] });
+    expect(boundary.kind('rect').carried).toBe(true);
+  });
+});

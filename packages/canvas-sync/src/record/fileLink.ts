@@ -83,7 +83,17 @@ interface FileAddressing {
   readonly canonicalHost: string;
 }
 
-const FILE_ADDRESSING: Readonly<Record<string, FileAddressing>> = {
+/**
+ * A `Map`, because `target` is a string a CLIENT chose and a collaborator's
+ * stored record can carry — so it is wider than this table's own keys, and a
+ * plain object indexed by it answers to `toString`, `constructor`, `valueOf` and
+ * `hasOwnProperty` with an inherited function rather than with `undefined`.
+ * `.hosts` on one of those is `undefined` and `.includes` then throws, which
+ * this package's contract forbids: a bad value must arrive as DATA, not escape
+ * as an exception through `session.receive` or through `pairings()`, which is
+ * what a panel renders from.
+ */
+const FILE_ADDRESSING: ReadonlyMap<string, FileAddressing> = new Map(Object.entries({
   // Figma's desktop deep link is the web URL with the origin replaced by the
   // scheme — `https://www.figma.com/design/KEY/Name` becomes
   // `figma://design/KEY/Name` — which is what "Open in desktop app" produces.
@@ -97,7 +107,7 @@ const FILE_ADDRESSING: Readonly<Record<string, FileAddressing>> = {
     scheme: 'figma:',
     canonicalHost: 'www.figma.com',
   },
-};
+}));
 
 /**
  * The path root a link is BUILT on when nobody is reading one back.
@@ -107,7 +117,7 @@ const FILE_ADDRESSING: Readonly<Record<string, FileAddressing>> = {
  * space this package does not own. {@link buildFileLink} has no such input, so
  * it has to choose, and it chooses the one the tool itself now produces.
  */
-const BUILT_ROOT: Readonly<Record<string, string>> = { figma: 'design' };
+const BUILT_ROOT: ReadonlyMap<string, string> = new Map(Object.entries({ figma: 'design' }));
 
 /**
  * A file key, as every tool in the table above shapes one: an opaque, generous
@@ -143,11 +153,11 @@ const FILE_SLUG = /^[A-Za-z0-9._-]{1,120}$/;
  * must not escape as an exception through `session.receive`, or through
  * `pairings()`, which is what a panel renders from.
  *
- * `Object.hasOwn` is the check rather than a `Map`, because the table is also a
- * literal somebody reads.
+ * A `Map` is the answer rather than an `Object.hasOwn` gate, because a gate
+ * fixes the line it is written on and this table is read from two of them.
  */
 function addressingFor(target: string): FileAddressing | null {
-  return Object.hasOwn(FILE_ADDRESSING, target) ? (FILE_ADDRESSING[target] ?? null) : null;
+  return FILE_ADDRESSING.get(target) ?? null;
 }
 
 /**
@@ -209,7 +219,7 @@ export function describeTarget(target: string): string {
  */
 export function buildFileLink(target: string, key: string, name: string): FileLink | null {
   const addressing = addressingFor(target);
-  const root = BUILT_ROOT[target];
+  const root = BUILT_ROOT.get(target);
   if (addressing === null || root === undefined || !FILE_KEY.test(key)) return null;
   const slug = name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120);
   const tail = FILE_SLUG.test(slug) ? `/${slug}` : '';

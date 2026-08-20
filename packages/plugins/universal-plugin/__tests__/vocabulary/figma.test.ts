@@ -235,15 +235,15 @@ describe('vocabulary neither side models', () => {
   it('names it rather than leaving it out', () => {
     // A concept absent from every table reads as "nobody thought about it"; a
     // concept named here reads as "both sides looked and neither has a word".
-    expect(Object.keys(FIGMA_UNMODELLED_VOCABULARY)).toContain('strokeJoin');
-    for (const [concept, reason] of Object.entries(FIGMA_UNMODELLED_VOCABULARY)) {
+    expect([...FIGMA_UNMODELLED_VOCABULARY.keys()]).toContain('strokeJoin');
+    for (const [concept, reason] of FIGMA_UNMODELLED_VOCABULARY) {
       expect(reason.length, concept).toBeGreaterThan(20);
     }
   });
 
   it('does not claim a concept a table already reads', () => {
     const claimed = new Set(TABLES.flatMap(([, table]) => figmaSpellings(table)));
-    for (const concept of Object.keys(FIGMA_UNMODELLED_VOCABULARY)) {
+    for (const concept of FIGMA_UNMODELLED_VOCABULARY.keys()) {
       expect(claimed.has(concept), concept).toBe(false);
     }
   });

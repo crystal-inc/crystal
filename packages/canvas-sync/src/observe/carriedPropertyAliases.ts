@@ -50,103 +50,105 @@ import type { SyncProperty } from '../properties';
  * source (see its typo) that it should decide a deletion on its own. The test
  * pins the partition, so the set cannot grow unnoticed.
  */
-export const CARRIED_PROPERTY_ALIASES: Readonly<Record<string, SyncProperty>> = {
-  x: 'x',
-  y: 'y',
-  relativeTransform: 'x',
-  absoluteTransform: 'x',
-  width: 'width',
-  height: 'height',
-  size: 'width',
-  rotation: 'rotation',
-  name: 'name',
-  opacity: 'opacity',
-  visible: 'visible',
-  locked: 'locked',
-  blendMode: 'blendMode',
-  cornerRadius: 'cornerRadius',
-  topLeftRadius: 'cornerRadius',
-  topRightRadius: 'cornerRadius',
-  bottomLeftRadius: 'cornerRadius',
-  bottomRightRadius: 'cornerRadius',
-  fills: 'fills',
-  strokes: 'strokes',
-  strokeWeight: 'strokes',
-  strokeAlign: 'strokes',
-  dashPattern: 'strokes',
-  // The neutral stroke carries a dash cap and a per-side width, and figma
-  // announces both under their own words. All five were missing, so restyling a
-  // dashed end or a single border side never crossed. `stokeTopWeight` is
-  // spelled exactly as figma spells it in its own type — the typo is the wire.
-  strokeCap: 'strokes',
-  stokeTopWeight: 'strokes',
-  strokeBottomWeight: 'strokes',
-  strokeLeftWeight: 'strokes',
-  strokeRightWeight: 'strokes',
-  effects: 'effects',
-  // The five the registry declared available and nothing carried until CRY-164.
-  // Figma spells the clip toggle `clipsContent`; the rest it spells as we do.
-  clipsContent: 'clipContent',
-  constraints: 'constraints',
-  layoutGrids: 'layoutGrids',
-  // Auto layout is EIGHT figma words for one carried property, which is why this
-  // table maps a word to a property rather than the other way round. What the
-  // mapping decides is only whether an announcement is worth a READ; the re-read
-  // then reports every carried property of the node, so a word landing on
-  // `flexLayout` still gets `flexChild` compared as well.
-  //
-  // `layoutSizingHorizontal` / `layoutSizingVertical` are exactly why that
-  // matters: figma announces a container's own sizing and its children's sizing
-  // under the same two words, and the two are different carried properties. A
-  // table that had to choose would lose one of them; this one only has to
-  // trigger the read.
-  layoutMode: 'flexLayout',
-  // A container that WRAPS has no neutral reading at all — the neutral flex
-  // model is one-dimensional — so a change to it changes whether this node's
-  // layout can be carried, which is exactly a change worth reading.
-  layoutWrap: 'flexLayout',
-  primaryAxisAlignItems: 'flexLayout',
-  counterAxisAlignItems: 'flexLayout',
-  paddingTop: 'flexLayout',
-  paddingRight: 'flexLayout',
-  paddingBottom: 'flexLayout',
-  paddingLeft: 'flexLayout',
-  itemSpacing: 'flexLayout',
-  itemReverseZIndex: 'flexLayout',
-  // Figma's change vocabulary announces a CONTAINER's sizing under the older
-  // `*AxisSizingMode` words rather than under `layoutSizing*`, which is not a
-  // member of its union at all. Both are here: the first two are what figma
-  // actually emits, and the second two are kept for a client whose host names
-  // them, on the same asymmetric-cost argument as the header's other never-
-  // firing words.
-  primaryAxisSizingMode: 'flexLayout',
-  counterAxisSizingMode: 'flexLayout',
-  layoutSizingHorizontal: 'flexLayout',
-  layoutSizingVertical: 'flexLayout',
-  layoutGrow: 'flexChild',
-  layoutAlign: 'flexChild',
-  layoutPositioning: 'flexChild',
-  minWidth: 'flexChild',
-  maxWidth: 'flexChild',
-  minHeight: 'flexChild',
-  maxHeight: 'flexChild',
-  characters: 'characters',
-  textData: 'characters',
-  // A sticky's text sublayer changes under `text`. Mapped because a re-read
-  // that compares equal costs nothing, while a missed one loses the edit.
-  text: 'characters',
-  // The component system. `isMask` is here for the same reason the others are:
-  // the mirror has to notice the change to READ it, and what happens next — a
-  // cut, a carry, a refusal — is the reconciler's decision and not this table's.
-  isMask: 'isMask',
-  variantProperties: 'variantProperties',
-  componentProperties: 'componentProperties',
-  // A typed-property change on an instance arrives as `componentProperties`,
-  // which figma does emit. The other two are kept for a client whose host names
-  // them; see the header for why a never-firing word is not worth deleting.
-  mainComponent: 'componentProperties',
-  overrides: 'componentProperties',
-};
+export const CARRIED_PROPERTY_ALIASES: ReadonlyMap<string, SyncProperty> = new Map(
+  Object.entries({
+    x: 'x',
+    y: 'y',
+    relativeTransform: 'x',
+    absoluteTransform: 'x',
+    width: 'width',
+    height: 'height',
+    size: 'width',
+    rotation: 'rotation',
+    name: 'name',
+    opacity: 'opacity',
+    visible: 'visible',
+    locked: 'locked',
+    blendMode: 'blendMode',
+    cornerRadius: 'cornerRadius',
+    topLeftRadius: 'cornerRadius',
+    topRightRadius: 'cornerRadius',
+    bottomLeftRadius: 'cornerRadius',
+    bottomRightRadius: 'cornerRadius',
+    fills: 'fills',
+    strokes: 'strokes',
+    strokeWeight: 'strokes',
+    strokeAlign: 'strokes',
+    dashPattern: 'strokes',
+    // The neutral stroke carries a dash cap and a per-side width, and figma
+    // announces both under their own words. All five were missing, so restyling a
+    // dashed end or a single border side never crossed. `stokeTopWeight` is
+    // spelled exactly as figma spells it in its own type — the typo is the wire.
+    strokeCap: 'strokes',
+    stokeTopWeight: 'strokes',
+    strokeBottomWeight: 'strokes',
+    strokeLeftWeight: 'strokes',
+    strokeRightWeight: 'strokes',
+    effects: 'effects',
+    // The five the registry declared available and nothing carried until CRY-164.
+    // Figma spells the clip toggle `clipsContent`; the rest it spells as we do.
+    clipsContent: 'clipContent',
+    constraints: 'constraints',
+    layoutGrids: 'layoutGrids',
+    // Auto layout is EIGHT figma words for one carried property, which is why this
+    // table maps a word to a property rather than the other way round. What the
+    // mapping decides is only whether an announcement is worth a READ; the re-read
+    // then reports every carried property of the node, so a word landing on
+    // `flexLayout` still gets `flexChild` compared as well.
+    //
+    // `layoutSizingHorizontal` / `layoutSizingVertical` are exactly why that
+    // matters: figma announces a container's own sizing and its children's sizing
+    // under the same two words, and the two are different carried properties. A
+    // table that had to choose would lose one of them; this one only has to
+    // trigger the read.
+    layoutMode: 'flexLayout',
+    // A container that WRAPS has no neutral reading at all — the neutral flex
+    // model is one-dimensional — so a change to it changes whether this node's
+    // layout can be carried, which is exactly a change worth reading.
+    layoutWrap: 'flexLayout',
+    primaryAxisAlignItems: 'flexLayout',
+    counterAxisAlignItems: 'flexLayout',
+    paddingTop: 'flexLayout',
+    paddingRight: 'flexLayout',
+    paddingBottom: 'flexLayout',
+    paddingLeft: 'flexLayout',
+    itemSpacing: 'flexLayout',
+    itemReverseZIndex: 'flexLayout',
+    // Figma's change vocabulary announces a CONTAINER's sizing under the older
+    // `*AxisSizingMode` words rather than under `layoutSizing*`, which is not a
+    // member of its union at all. Both are here: the first two are what figma
+    // actually emits, and the second two are kept for a client whose host names
+    // them, on the same asymmetric-cost argument as the header's other never-
+    // firing words.
+    primaryAxisSizingMode: 'flexLayout',
+    counterAxisSizingMode: 'flexLayout',
+    layoutSizingHorizontal: 'flexLayout',
+    layoutSizingVertical: 'flexLayout',
+    layoutGrow: 'flexChild',
+    layoutAlign: 'flexChild',
+    layoutPositioning: 'flexChild',
+    minWidth: 'flexChild',
+    maxWidth: 'flexChild',
+    minHeight: 'flexChild',
+    maxHeight: 'flexChild',
+    characters: 'characters',
+    textData: 'characters',
+    // A sticky's text sublayer changes under `text`. Mapped because a re-read
+    // that compares equal costs nothing, while a missed one loses the edit.
+    text: 'characters',
+    // The component system. `isMask` is here for the same reason the others are:
+    // the mirror has to notice the change to READ it, and what happens next — a
+    // cut, a carry, a refusal — is the reconciler's decision and not this table's.
+    isMask: 'isMask',
+    variantProperties: 'variantProperties',
+    componentProperties: 'componentProperties',
+    // A typed-property change on an instance arrives as `componentProperties`,
+    // which figma does emit. The other two are kept for a client whose host names
+    // them; see the header for why a never-firing word is not worth deleting.
+    mainComponent: 'componentProperties',
+    overrides: 'componentProperties',
+  } satisfies Record<string, SyncProperty>),
+);
 
 /**
  * Host words that mean a node moved in the tree rather than changed.

@@ -64,12 +64,16 @@ export function resolveCreateConfig<K extends NodeKind>(
   kind: K,
   cfg: CreateConfigFor<K>,
 ): Record<string, unknown> {
-  const resolved: Record<string, unknown> = {};
-  for (const [field, value] of Object.entries(DEFAULTS[kind])) resolved[field] = value;
+  // Pairs, then one `Object.fromEntries`: the second loop's keys are the
+  // CALLER's, and this runs BEFORE `configToOps` checks them against the
+  // allowlist, so a config carrying `__proto__` would set this accumulator's
+  // prototype before anything had a chance to refuse it. Later pairs win, which
+  // is the same precedence the two assignments had.
+  const resolved: [string, unknown][] = Object.entries(DEFAULTS[kind]);
   for (const [field, value] of Object.entries(cfg as Record<string, unknown>)) {
-    if (value !== undefined) resolved[field] = value;
+    if (value !== undefined) resolved.push([field, value]);
   }
-  return resolved;
+  return Object.fromEntries(resolved);
 }
 
 /**

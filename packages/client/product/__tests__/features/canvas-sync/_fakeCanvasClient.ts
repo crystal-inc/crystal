@@ -703,7 +703,7 @@ export function fakeCanvasClient(options: {
         [...nodes.keys()].map((nodeKey) => ({
           kind: 'properties' as const,
           nodeKey,
-          properties: Object.keys(CARRIED_PROPERTY_ALIASES),
+          properties: [...CARRIED_PROPERTY_ALIASES.keys()],
         })),
         observedNow(),
       );

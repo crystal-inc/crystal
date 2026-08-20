@@ -33,12 +33,16 @@ const PENPOT_EVENT_KIND: Partial<Record<PenpotEventType, NeutralEventKind>> = {
 };
 
 /** penpot `findShapes` `type` string → the neutral kind it filters (only our 5 kinds; others never match). */
-const PENPOT_FIND_TYPE: Record<string, NodeKind> = {
+// A `Map`: `c.type` is a filter string the HOSTED plugin chose, so a plain
+// object would answer `constructor` with the `Object` function. It compares
+// unequal to every `NodeKind` string today, which makes the outcome right by
+// coincidence rather than by construction.
+const PENPOT_FIND_TYPE: ReadonlyMap<string, NodeKind> = new Map(Object.entries({
   rectangle: 'rect',
   ellipse: 'ellipse',
   board: 'frame',
   text: 'text',
-};
+}));
 
 /** The criteria object penpot's `currentPage.findShapes` accepts (name / nameLike / type subset). */
 export interface FindShapesCriteria {
@@ -149,7 +153,7 @@ export function penpotFacade(ctx: FacadeContext): PenpotLike {
   const matchesCriteria = (snap: RichNodeSnapshot, c: FindShapesCriteria): boolean => {
     if (c.name !== undefined && snap.name !== c.name) return false;
     if (c.nameLike !== undefined && !snap.name.includes(c.nameLike)) return false;
-    if (c.type !== undefined && PENPOT_FIND_TYPE[c.type] !== snap.kind) return false;
+    if (c.type !== undefined && PENPOT_FIND_TYPE.get(c.type) !== snap.kind) return false;
     return true;
   };
 

@@ -382,7 +382,7 @@ export function planFileRead(changes: readonly ObservedChange[], mirror: FileMir
     }
     if (!known.has(change.nodeKey)) return { kind: 'file' };
     const carries = change.properties.some(
-      (property) => CARRIED_PROPERTY_ALIASES[property] !== undefined || STRUCTURAL_ALIASES.has(property),
+      (property) => CARRIED_PROPERTY_ALIASES.has(property) || STRUCTURAL_ALIASES.has(property),
     );
     if (carries) wanted(change.nodeKey);
   }
