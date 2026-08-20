@@ -42,6 +42,7 @@ export {
 } from './envelope';
 export {
   describeUnreadableGroup,
+  describeWriteRefusal,
   groupUnreadableValues,
   UNREADABLE_NAMES_SHOWN,
   type UnreadableGroup,

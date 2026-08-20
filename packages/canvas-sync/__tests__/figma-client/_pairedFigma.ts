@@ -33,9 +33,12 @@ import { createFakeFigma, type FakeFigma, type FakeNode } from '@glaze/universal
 import { run } from '../../figma-client/source/main';
 import { encodeFrame, type HostMessage, type PageAdoption } from '../../src/protocol';
 import { createMemorySyncRecordStore } from '../../src/record';
-import { createCanvasSyncSession, type CanvasSyncPairingStatus } from '../../src/session';
+import {
+  createCanvasSyncSession,
+  type CanvasSyncPairingStatus,
+  type SyncDocumentNode,
+} from '../../src/session';
 import { fakeDocument, type FakeDocument } from '../session/_fakeDocument';
-import type { SyncDocumentNode } from '../../src/session/documentPort';
 
 const CONNECTION = 'connection-1';
 const SESSION_TOKEN = 'token-1';
@@ -123,6 +126,15 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
   const running = run(createUniversal(createFigmaBackend(fake.figma)));
 
   let read = 0;
+  /**
+   * Everything the main thread has posted since this was last asked.
+   *
+   * The cast is safe by construction rather than by check: `MainMessage` is the
+   * client's OWN closed union of what it posts, and the only thing posting into
+   * this array is the client under test. A shape outside the union would be the
+   * client breaking its own contract, which is a thing to find out about through
+   * a failing assertion rather than to defend against here.
+   */
   const drainPosted = (): MainMessage[] => {
     const taken = fake.ui.posted.slice(read) as MainMessage[];
     read = fake.ui.posted.length;

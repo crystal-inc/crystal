@@ -13,9 +13,14 @@
  * consuming package would be a second idea of what figma does, free to drift
  * from this one in exactly the ways a fake is supposed to pin down.
  *
- * Fakes are allowed the single localized `as unknown as PluginAPI` on the factory
- * return (structural, not behavioural) — the object below only implements the
- * handful of methods the backend actually calls.
+ * NEVER import this module from production code. It is a fake host for tests,
+ * published only so a tool built on the SDK can be tested against the same one
+ * the adapter is — the same rule `@repo/engine/testing` and
+ * `@repo/workspace/testing` state at the top of their own entry points.
+ *
+ * The localized `as unknown as` casts here are structural, not behavioural: each
+ * hands a plain object to a figma-shaped slot the backend only ever calls a
+ * handful of methods on. They are commented individually where they appear.
  */
 
 /** The mutable node record the fake materializes — figma-shaped, backend-writable. */
@@ -147,8 +152,6 @@ export interface FakeUi {
   readonly posted: readonly unknown[];
   /** Hand one message up, as the iframe's `parent.postMessage` does. */
   send(message: unknown): void;
-  /** The html `figma.showUI` was given, or `null` while it has not been called. */
-  html(): string | null;
 }
 
 export interface FakeFigma {
@@ -415,8 +418,6 @@ export function createFakeFigma(): FakeFigma {
 
   /** The main thread's half of the iframe split — see {@link FakeUi}. */
   const posted: unknown[] = [];
-  let shownHtml: string | null = null;
-  let fromUi: ((message: unknown) => void) | undefined;
   const clientStorage = new Map<string, unknown>();
   const documentChangeListeners: ((event: DocumentChangeEvent) => void)[] = [];
   const ui = {
@@ -430,21 +431,13 @@ export function createFakeFigma(): FakeFigma {
      */
     onmessage: undefined as ((message: unknown) => void) | undefined,
   };
-  Object.defineProperty(ui, 'onmessage', {
-    enumerable: true,
-    configurable: true,
-    get: () => fromUi,
-    set: (handler: ((message: unknown) => void) | undefined) => {
-      fromUi = handler;
-    },
-  });
 
   const figma = {
     pluginId: 'plugin.test',
     ui,
-    showUI: (html: string) => {
-      shownHtml = html;
-    },
+    // Recorded as a no-op: what matters to a caller is that showing UI does not
+    // throw, because everything the plugin says afterwards leaves through `ui`.
+    showUI: () => undefined,
     clientStorage: {
       getAsync: async (key: string) => clientStorage.get(key),
       setAsync: async (key: string, value: unknown) => {
@@ -460,9 +453,14 @@ export function createFakeFigma(): FakeFigma {
      */
     loadAllPagesAsync: async () => {},
     on: (event: string, handler: (payload: never) => void) => {
-      if (event === 'documentchange') {
-        documentChangeListeners.push(handler as unknown as (event: DocumentChangeEvent) => void);
+      // An event this fake does not model is a REFUSAL, not a shrug. A silent
+      // no-op here would let a plugin subscribe to `selectionchange`, receive
+      // nothing for ever, and pass — which is the exact shape of hole this file
+      // exists to close.
+      if (event !== 'documentchange') {
+        throw new Error(`the figma fake does not model the "${event}" event yet`);
       }
+      documentChangeListeners.push(handler as unknown as (event: DocumentChangeEvent) => void);
     },
     createRectangle: () => make('RECTANGLE', 'Rectangle', 100, 100),
     createEllipse: () => make('ELLIPSE', 'Ellipse', 100, 100),
@@ -554,8 +552,7 @@ export function createFakeFigma(): FakeFigma {
     variables,
     ui: {
       posted,
-      send: (message) => fromUi?.(message),
-      html: () => shownHtml,
+      send: (message) => ui.onmessage?.(message),
     },
     clientStorage,
     announce: (changes) => {

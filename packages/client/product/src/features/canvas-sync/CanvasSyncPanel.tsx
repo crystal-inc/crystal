@@ -13,7 +13,7 @@
  * of a pairing that is connected, paused, and twelve edits behind.
  */
 
-import { describeUnreadableGroup, groupUnreadableValues } from '@repo/canvas-sync/protocol';
+import { describeUnreadableGroup, describeWriteRefusal, groupUnreadableValues } from '@repo/canvas-sync/protocol';
 import type { CanvasSyncPairingStatus } from '@repo/canvas-sync/session';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useCanvasSync } from './useCanvasSync';
@@ -151,14 +151,16 @@ export function CanvasSyncPanel() {
                         Without it the count above is all a designer gets, and
                         "one change not accepted yet" reads as a delay rather
                         than as a refusal that will never clear on its own.
+
+                        Worded by `@repo/canvas-sync`, shared with the plugin's
+                        own status line, for the same reason the unreadable list
+                        above is: one refusal described two ways on two surfaces
+                        is its own kind of silence.
                       */}
                       {pairing.writeRefusals.length > 0 && (
                         <ul className='opacity-70'>
                           {pairing.writeRefusals.map((refusal) => (
-                            <li key={refusal.nodeKey}>
-                              Could not be applied in the paired page:{' '}
-                              {refusal.name === '' ? refusal.nodeKey : refusal.name} — {refusal.detail}
-                            </li>
+                            <li key={refusal.nodeKey}>{describeWriteRefusal(refusal)}</li>
                           ))}
                         </ul>
                       )}

@@ -33,6 +33,7 @@
 import {
   clientMessage,
   describeUnreadableGroup,
+  describeWriteRefusal,
   encodeFrame,
   groupUnreadableValues,
   isHostMessage,
@@ -619,6 +620,25 @@ export async function run(universal: Universal): Promise<void> {
     const refs = new Set(operations.flatMap((operation) => (operation.kind === 'create' ? [operation.ref] : [])));
     const rejected: RejectedNode[] = [];
 
+    /**
+     * What to CALL the element one operation is about.
+     *
+     * A create carries its own name, because the node does not exist yet and its
+     * `ref` names it nowhere a designer could look. Anything else is a node this
+     * page already holds, so the mirror knows it. Empty only when neither does,
+     * and then the key is all there is to say.
+     */
+    const heldBy = new Map(mirror.nodes.map((node) => [node.nodeKey, node]));
+    const nameOf = (operation: PageOperation): string => {
+      if (operation.kind === 'create') {
+        const named = operation.properties.name;
+        return typeof named === 'string' ? named : '';
+      }
+      const held = heldBy.get(operation.nodeKey)?.properties.name;
+      return typeof held === 'string' ? held : '';
+    };
+    const kindOf = (nodeKey: string): string | undefined => heldBy.get(nodeKey)?.kind;
+
     // A named node has to be one this page holds, or one this very frame is
     // about to create. Anything else is refused by name rather than skipped.
     const reachable = (key: string | null): boolean => key === null || known.has(key) || refs.has(key);
@@ -628,7 +648,13 @@ export async function run(universal: Universal): Promise<void> {
         (operation.kind !== 'create' && !known.has(operation.nodeKey)) ||
         ((operation.kind === 'create' || operation.kind === 'place') && !reachable(operation.parentKey));
       if (!missing) return true;
-      rejected.push({ nodeKey: target, name: '', kind: '', reason: 'UnmappedNode', detail: 'this page has no such node' });
+      rejected.push({
+        nodeKey: target,
+        name: nameOf(operation),
+        kind: operation.kind === 'create' ? operation.nodeKind : (kindOf(operation.nodeKey) ?? ''),
+        reason: 'UnmappedNode',
+        detail: 'this page has no such node',
+      });
       return false;
     });
 
@@ -731,9 +757,15 @@ export async function run(universal: Universal): Promise<void> {
      * which value could not be written, and losing it is what made this failure
      * unfindable — see the caller.
      *
-     * The host's pre-flight runs over the whole stream before it mutates
-     * anything, so a refused list changes nothing at all. That is what makes
-     * retrying a smaller list below safe rather than half-applied.
+     * The host's pre-flight runs over the whole STAGED STREAM before it applies
+     * any of it, so a refused list leaves no operation half-applied — which is
+     * what makes retrying a smaller list below safe.
+     *
+     * With one exception, and it is stated here rather than left to be
+     * discovered: `detachInstance` below is a DIRECT host call made while
+     * staging, so it happens before anything can refuse and the rollback cannot
+     * take it back. A refused attempt therefore leaves an already-detached
+     * instance behind. The retry copes with that; nothing puts it back.
      */
     const commit = async (batch: readonly PageOperation[]): Promise<string | null> => {
       if (batch.length === 0) return null;
@@ -916,17 +948,35 @@ export async function run(universal: Universal): Promise<void> {
         //
         // So a frame that refuses as a whole is applied piece by piece instead,
         // and only the pieces that genuinely cannot land are refused — each
-        // named, with the host's own reason. The cost is one undo entry per
-        // element instead of one for the frame, and it is paid ONLY by a frame
-        // that would otherwise have landed nothing at all.
+        // named, with the host's own reason.
+        //
+        // The cost is one undo entry per element rather than one for the frame,
+        // and it is NOT a one-off. An element the far side cannot write is
+        // outstanding for ever: Crystal re-derives it on every pass, so every
+        // later frame contains it, refuses as a whole, and comes down this path
+        // again. On such a pairing the split IS the steady state, and one
+        // Crystal action becomes one undo entry per element over there for as
+        // long as the offending element is on the page.
+        //
+        // That is a poor resting place and it is deliberately not the last word.
+        // The right fix is upstream: the capability registry knows figma cannot
+        // write a radial gradient, so the boundary should cut the element and
+        // NAME it at pairing time and no frame should ever carry it. Doing that
+        // needs a registry row that does not exist yet — see the ticket report.
+        // This path stays regardless, because a locked node or a closed page can
+        // refuse for reasons no boundary can predict.
         for (const piece of piecesOf(applicable)) {
           const refused = await commit(piece);
           if (refused === null) continue;
           for (const operation of piece) {
             rejected.push({
               nodeKey: operation.kind === 'create' ? operation.ref : operation.nodeKey,
-              name: '',
-              kind: '',
+              // NAMED, not just keyed. A refusal that says only why is half a
+              // report: a create's key is a temporary ref that exists nowhere a
+              // designer can look, so without the name the one question they
+              // actually have — WHICH element — has no answer.
+              name: nameOf(operation),
+              kind: operation.kind === 'create' ? operation.nodeKind : (kindOf(operation.nodeKey) ?? ''),
               reason: 'WriteRefused',
               detail: refused,
             });
@@ -1016,10 +1066,13 @@ export async function run(universal: Universal): Promise<void> {
         // this line a write that could not land was invisible everywhere: the
         // cause was discarded here, and Crystal was told only "this document
         // refused the change".
+        //
+        // Worded by the SAME function Crystal's panel uses, for the reason the
+        // comment below already gives about the unreadable list: two surfaces
+        // describing one refusal in two ways is its own kind of silence.
         writeRefusals.length === 0
           ? ''
-          : `${writeRefusals.length} change${writeRefusals.length === 1 ? '' : 's'} could not be applied here:\n` +
-            writeRefusals.map((entry) => `• ${entry.name || entry.nodeKey} — ${entry.detail}`).join('\n'),
+          : writeRefusals.map((entry) => `• ${describeWriteRefusal(entry)}`).join('\n'),
         // Said HERE as well as in Crystal, and from this side's own memory
         // rather than from a reply, because this side is the one that refused.
         // An element carried without one of its values is not in `rejected` —
@@ -1054,6 +1107,10 @@ export async function run(universal: Universal): Promise<void> {
       cutProperties = message.body.cutProperties.map((entry) => entry.property).join(', ');
       cutByCrystal = message.body.rejected;
       pausedInCrystal = false;
+      // A pairing starts with nothing refused. Keeping the last one's refusals
+      // would put a previous page's failures on this page's panel — the same
+      // staleness the three lines above already avoid by being reassigned.
+      writeRefusals = [];
       sayStatus();
       return;
     }

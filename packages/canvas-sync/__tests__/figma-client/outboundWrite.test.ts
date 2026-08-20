@@ -31,7 +31,14 @@ let paired: PairedFigma | undefined;
  * gradient transform has no mapping yet — so an ordinary figma page with one
  * radial gradient on it puts a value into Crystal that Crystal cannot hand back.
  */
-const RADIAL_FILL = [radialGradient({ stops: [{ position: 0, color: '#ff0000' }, { position: 1, color: '#0000ff' }] })] as unknown as SyncPropertyValue;
+const RADIAL_FILL = [
+  radialGradient({
+    stops: [
+      { position: 0, color: '#ff0000' },
+      { position: 1, color: '#0000ff' },
+    ],
+  }),
+] as unknown as SyncPropertyValue;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -160,8 +167,13 @@ describe('an edit made in Crystal reaches figma', () => {
     const refusals = paired.pairing()?.writeRefusals ?? [];
     expect(refusals.map((entry) => entry.reason)).toContain('WriteRefused');
     expect(refusals[0]?.detail).toMatch(/radialGradientFill/);
+    // WHICH element, not only why. A create's key is a temporary ref that exists
+    // nowhere a designer can look, so a refusal that carried only the key would
+    // answer the one question they do not have and none of the one they do.
+    expect(refusals[0]?.name).toBe('Sunset');
     // ...and the plugin's panel, which is what is in front of them in figma.
     expect(paired.statuses().join('\n')).toMatch(/radialGradientFill/);
+    expect(paired.statuses().join('\n')).toContain('Sunset');
   });
 
   /**
