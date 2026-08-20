@@ -1190,3 +1190,254 @@ describe('a node a side could not READ is cut and named, not lost', () => {
     expect(result.baseline.nodes.map((entry) => entry.nodeKey)).toEqual(['a']);
   });
 });
+
+describe('a node the two sides hold as different kinds', () => {
+  it('cuts it and names both kinds, rather than letting the two documents part company in silence', () => {
+    // The shape nothing used to notice: every comparison the reconciler makes is
+    // about properties or placement, and a node's KIND was read off whichever
+    // side answered first. So a rectangle that became a frame here and stayed a
+    // rectangle there simply diverged, and went on diverging.
+    const result = run({
+      baseline: baselineOf([node('a')]),
+      client: page([node('a', { kind: 'rect' })]),
+      document: page([node('a', { kind: 'frame' })]),
+    });
+
+    expect(result.rejected).toEqual([
+      {
+        nodeKey: 'a',
+        name: 'a',
+        kind: 'frame',
+        reason: 'KindDisagreement',
+        detail:
+          "the paired page holds this as a rect and this document holds it as a frame; changing a node's kind does not cross, so the two are left as they are",
+      },
+    ]);
+    // Cut means cut: neither side is asked to do anything about it, which is
+    // what leaves both documents as their owners made them.
+    expect(result.document).toEqual([]);
+    expect(result.client).toEqual([]);
+  });
+
+  it('does not resolve it by last-write-wins, even when one side is plainly newer', () => {
+    // Last-write-wins on a KIND means deleting the node on one side and building
+    // a different one in its place — losing whatever it contains, on a guess
+    // between two clocks. A property difference is resolvable; this is not.
+    const result = run({
+      baseline: baselineOf([node('a')]),
+      client: page([node('a', { kind: 'ellipse', properties: { x: 50 } })], 9_000),
+      document: page([node('a', { kind: 'rect' })], 1_000),
+    });
+
+    expect(result.rejected.map((entry) => entry.reason)).toEqual(['KindDisagreement']);
+    // …and the property difference on the same node is NOT carried either,
+    // because the node it is about is cut.
+    expect(result.document).toEqual([]);
+  });
+
+  it('takes the subtree with it, like any other cut container', () => {
+    const result = run({
+      baseline: baselineOf([node('frame'), node('kid', { parentKey: 'frame' })]),
+      client: page([node('frame', { kind: 'frame' }), node('kid', { parentKey: 'frame' })]),
+      document: page([node('frame', { kind: 'group' }), node('kid', { parentKey: 'frame' })]),
+    });
+
+    expect(result.rejected.map((entry) => [entry.nodeKey, entry.reason])).toEqual([
+      ['frame', 'KindDisagreement'],
+      ['kid', 'UnsupportedAncestor'],
+    ]);
+  });
+
+  it('says nothing about a node only ONE side holds, which is a creation or a deletion', () => {
+    // Two sides that both hold it can disagree. One side alone cannot, and
+    // reading a creation as a disagreement would refuse every new node.
+    const result = run({
+      adopt: 'client',
+      client: page([node('a', { kind: 'ellipse' })]),
+      document: page([]),
+    });
+
+    expect(result.rejected).toEqual([]);
+    expect(kinds(result.document)).toEqual(['create']);
+  });
+
+  it('leaves an agreeing node entirely alone', () => {
+    const result = run({
+      baseline: baselineOf([node('a')]),
+      client: page([node('a', { kind: 'rect', properties: { x: 7 } })], 9_000),
+      document: page([node('a', { kind: 'rect' })], 1_000),
+    });
+
+    expect(result.rejected).toEqual([]);
+    expect(kinds(result.document)).toEqual(['update']);
+  });
+});
+
+describe('the five the registry declared and nothing carried', () => {
+  /** A flex layout, in the neutral shape both hosts speak. */
+  const layout = (overrides: Record<string, unknown> = {}) => ({
+    mode: 'horizontal',
+    primaryAxisAlign: 'min',
+    crossAxisAlign: 'min',
+    paddingTop: 0,
+    paddingRight: 0,
+    paddingBottom: 0,
+    paddingLeft: 0,
+    gap: 0,
+    itemReverseZIndex: false,
+    widthSizing: 'fixed',
+    heightSizing: 'fixed',
+    ...overrides,
+  });
+
+  const grid = (overrides: Record<string, unknown> = {}) => ({
+    pattern: 'columns',
+    visible: true,
+    color: '#ff00001a',
+    count: 12,
+    size: 60,
+    gutter: 20,
+    margin: 16,
+    alignment: 'stretch',
+    ...overrides,
+  });
+
+  /** One property, one difference, in both directions. */
+  const carriesBothWays = (property: string, before: unknown, after: unknown) => {
+    const outbound = run({
+      baseline: baselineOf([node('a', { properties: { [property]: before } as SyncPropertyBag })]),
+      client: page([node('a', { properties: { [property]: before } as SyncPropertyBag })], 1_000),
+      document: page([node('a', { properties: { [property]: after } as SyncPropertyBag })], 9_000),
+    });
+    const inbound = run({
+      baseline: baselineOf([node('a', { properties: { [property]: before } as SyncPropertyBag })]),
+      client: page([node('a', { properties: { [property]: after } as SyncPropertyBag })], 9_000),
+      document: page([node('a', { properties: { [property]: before } as SyncPropertyBag })], 1_000),
+    });
+    return { toClient: inbound.document, toDocument: outbound.client, inbound, outbound };
+  };
+
+  it.each([
+    ['clipContent', false, true],
+    ['constraints', { horizontal: 'min', vertical: 'min' }, { horizontal: 'stretch', vertical: 'scale' }],
+    ['layoutGrids', [], [grid()]],
+    ['flexLayout', null, layout({ gap: 8 })],
+    ['flexChild', null, { sizingAlongPrimary: 'fill', sizingAlongCross: 'fixed', isAbsolute: false }],
+  ])('carries %s in both directions', (property, before, after) => {
+    const { inbound, outbound } = carriesBothWays(property, before, after);
+
+    // Crystal edited it: the change goes OUT to the client.
+    expect(outbound.client).toEqual([{ kind: 'update', nodeKey: 'a', properties: { [property]: after } }]);
+    expect(outbound.document).toEqual([]);
+    // The client edited it: the change comes IN to the document.
+    expect(inbound.document).toEqual([{ kind: 'update', nodeKey: 'a', properties: { [property]: after } }]);
+    expect(inbound.client).toEqual([]);
+    // …and nothing is cut on the way, in either direction.
+    expect(outbound.rejected).toEqual([]);
+    expect(inbound.rejected).toEqual([]);
+  });
+
+  it.each([
+    ['clipContent', true],
+    ['constraints', { horizontal: 'max', vertical: 'center' }],
+    ['layoutGrids', [grid()]],
+    ['flexLayout', layout({ paddingLeft: 4 })],
+    ['flexChild', { sizingAlongPrimary: 'hug', sizingAlongCross: 'fill', isAbsolute: true }],
+  ])('says nothing about %s when the two sides agree, however deeply nested the value', (property, value) => {
+    // A composite compared STRUCTURALLY, not by reference: two readings built
+    // independently must compare equal, or every pass would push the same
+    // layout at the other side for ever.
+    const result = run({
+      baseline: baselineOf([node('a')]),
+      client: page([node('a', { properties: { [property]: JSON.parse(JSON.stringify(value)) } as SyncPropertyBag })]),
+      document: page([node('a', { properties: { [property]: value } as SyncPropertyBag })]),
+    });
+
+    expect(result.document).toEqual([]);
+    expect(result.client).toEqual([]);
+  });
+
+  it('carries a layout being TAKEN AWAY, which is what null is for', () => {
+    // `null` is the value "this container can hold a layout and has none".
+    // Reporting absence instead would mean the reconciler left the property
+    // alone — a property only one side reports is not carried — and the far side
+    // would keep the layout for ever.
+    const result = run({
+      baseline: baselineOf([node('a', { kind: 'frame', properties: { flexLayout: layout() } })]),
+      client: page([node('a', { kind: 'frame', properties: { flexLayout: layout() } })], 1_000),
+      document: page([node('a', { kind: 'frame', properties: { flexLayout: null } })], 9_000),
+    });
+
+    expect(result.client).toEqual([{ kind: 'update', nodeKey: 'a', properties: { flexLayout: null } }]);
+  });
+
+  it('leaves a property alone when only one side has the notion at all', () => {
+    // A rectangle neither clips nor fails to clip. Carrying `clipContent` onto
+    // it would ask the far side to turn off a switch that is not there.
+    const result = run({
+      baseline: baselineOf([node('a')]),
+      client: page([node('a', { kind: 'frame', properties: { clipContent: true } })], 9_000),
+      document: page([node('a', { kind: 'frame' })], 1_000),
+    });
+
+    expect(result.document).toEqual([]);
+    expect(result.client).toEqual([]);
+  });
+
+  it('resolves two sides editing two different new properties without either losing', () => {
+    // The same per-property resolution the older properties get, which is what
+    // makes "both people keep their edit" true of the new ones too.
+    const result = run({
+      baseline: baselineOf([node('a', { properties: { clipContent: false, flexLayout: null } })]),
+      client: page([node('a', { properties: { clipContent: true, flexLayout: null } })], 9_000),
+      document: page([node('a', { properties: { clipContent: false, flexLayout: layout() } })], 1_000),
+    });
+
+    expect(result.document).toEqual([{ kind: 'update', nodeKey: 'a', properties: { clipContent: true } }]);
+    expect(result.client).toEqual([{ kind: 'update', nodeKey: 'a', properties: { flexLayout: layout() } }]);
+  });
+
+  it('carries every one of them on a CREATE, not only on an update', () => {
+    const born = node('a', {
+      kind: 'frame',
+      properties: {
+        clipContent: true,
+        constraints: { horizontal: 'stretch', vertical: 'min' },
+        layoutGrids: [grid()],
+        flexLayout: layout({ gap: 12 }),
+        flexChild: { sizingAlongPrimary: 'fill', sizingAlongCross: 'fixed', isAbsolute: false },
+      },
+    });
+    const result = run({ adopt: 'client', client: page([born]), document: page([]) });
+
+    expect(result.document[0]).toMatchObject({
+      kind: 'create',
+      properties: {
+        clipContent: true,
+        constraints: { horizontal: 'stretch', vertical: 'min' },
+        layoutGrids: [grid()],
+        flexLayout: layout({ gap: 12 }),
+        flexChild: { sizingAlongPrimary: 'fill', sizingAlongCross: 'fixed', isAbsolute: false },
+      },
+    });
+  });
+
+  it("stops carrying one the moment the registry withdraws its row, with no edit here", () => {
+    // The rule the whole boundary rests on, checked on a new property: the
+    // registry decides, and this package holds only the translation.
+    const withoutClip = createCapabilityBoundary({
+      registry: REGISTRY.map((row) =>
+        row.method === 'node.clipContent' ? { ...row, hosts: { ...row.hosts, figma: 'unavailable' } } : row,
+      ),
+      hosts: ['glaze', 'figma'],
+    });
+    const result = reconcile({
+      baseline: baselineOf([node('a', { properties: { clipContent: false } })]),
+      boundary: withoutClip,
+      client: page([node('a', { properties: { clipContent: false } })], 1_000),
+      document: page([node('a', { properties: { clipContent: true } })], 9_000),
+    });
+
+    expect(result.client).toEqual([]);
+  });
+});

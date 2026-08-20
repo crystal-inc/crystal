@@ -167,7 +167,23 @@ export type SyncRejectionReason =
    * missing is the thing it is an instance OF, and a designer reading the
    * message has to be told that rather than sent looking at its parent.
    */
-  | 'UnboundInstance';
+  | 'UnboundInstance'
+  /**
+   * The two sides hold this node as DIFFERENT kinds.
+   *
+   * The one disagreement nothing used to notice. Every comparison below is
+   * about a node's properties or its placement; its KIND was read off whichever
+   * side happened to be asked and never compared, so a node that became a frame
+   * here and stayed a rectangle there simply diverged, in silence, for as long
+   * as the pairing lived.
+   *
+   * It cannot be resolved the way a property difference is. Last-write-wins on a
+   * kind would mean deleting a node on one side and building a different one in
+   * its place — losing whatever it contains, and doing so on a guess between two
+   * clocks. So it is cut and NAMED, which leaves both documents as their owners
+   * made them and tells somebody the two have parted company.
+   */
+  | 'KindDisagreement';
 
 /** A cut node, named together with its reason so the product can say both. */
 export interface SyncRejection {

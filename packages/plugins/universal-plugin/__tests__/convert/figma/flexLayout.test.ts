@@ -111,6 +111,17 @@ describe('reading a figma container', () => {
     ).toThrow(Unavailable);
   });
 
+  it('refuses a WRAPPING container rather than reading it as a single line', () => {
+    // The registry's own note on `node.autoLayoutFlex` is the rule: host-only
+    // values fail explicitly instead of being approximated. A silently unwrapped
+    // row is the approximation it forbids, and Crystal's engine DOES wrap — so
+    // reading it flat would put a visibly different document on the other canvas.
+    expect(() => figmaFlexLayoutToNeutral(container({ layoutWrap: 'WRAP' }))).toThrow(Unavailable);
+    // Absent is the same fact as NO_WRAP, and neither refuses.
+    expect(figmaFlexLayoutToNeutral(container({ layoutWrap: 'NO_WRAP' }))).not.toBeNull();
+    expect(figmaFlexLayoutToNeutral(container())).not.toBeNull();
+  });
+
   it('refuses a layout mode no row accounts for', () => {
     expect(() => figmaFlexLayoutToNeutral(container({ layoutMode: 'SPIRAL' as never }))).toThrow(Unavailable);
   });

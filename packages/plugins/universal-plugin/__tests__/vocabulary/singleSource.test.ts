@@ -28,6 +28,7 @@ import {
   FIGMA_FLEX_POSITIONING,
   FIGMA_FLEX_PRIMARY_ALIGNS,
   FIGMA_FLEX_SIZINGS,
+  FIGMA_FLEX_WRAP,
   FIGMA_IMAGE_SCALE_MODES,
   FIGMA_LAYOUT_GRID_ALIGNMENTS,
   FIGMA_LAYOUT_GRID_PATTERNS,
@@ -55,6 +56,7 @@ const TABLES: ReadonlyArray<Readonly<Record<string, FigmaReading>>> = [
     FIGMA_FLEX_CROSS_ALIGNS,
     FIGMA_FLEX_SIZINGS,
     FIGMA_FLEX_POSITIONING,
+    FIGMA_FLEX_WRAP,
 ];
 
 const OWNED: ReadonlySet<string> = new Set(TABLES.flatMap((table) => figmaSpellings(table)));
@@ -105,7 +107,7 @@ const WAIVERS: readonly Waiver[] = [
   },
   {
     file: 'src/convert/figma/flexLayout.ts',
-    spellings: ['NONE', 'HORIZONTAL', 'VERTICAL', 'MIN', 'CENTER', 'MAX', 'SPACE_BETWEEN', 'BASELINE', 'FIXED', 'HUG', 'FILL', 'AUTO', 'ABSOLUTE'],
+    spellings: ['NONE', 'HORIZONTAL', 'VERTICAL', 'MIN', 'CENTER', 'MAX', 'SPACE_BETWEEN', 'BASELINE', 'FIXED', 'HUG', 'FILL', 'AUTO', 'ABSOLUTE', 'NO_WRAP', 'WRAP'],
     reason:
       "the two exported interfaces mirror figma's OWN auto-layout property unions verbatim (layoutMode, primaryAxisAlignItems, counterAxisAlignItems, layoutSizing*, layoutPositioning) so the backend can narrow a live node to them. They are TYPE declarations, never a map: every value-to-meaning decision in this file goes through FIGMA_FLEX_* in the shared vocabulary, in both directions",
   },

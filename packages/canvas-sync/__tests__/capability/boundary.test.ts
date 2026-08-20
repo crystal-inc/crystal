@@ -90,11 +90,27 @@ describe('the boundary is the capability registry', () => {
     // …and whether an individual fill is HIDDEN, which the neutral paint has no
     // room for, so a hidden fill reads as a visible one on both sides.
     expect(b.carriesProperty('paintVisibility')).toBe(false);
+    // …and a node's binding to a SHARED style, which carries the style's
+    // identity rather than a copy of its values. The values still cross as
+    // ordinary fills; the link does not, so editing the style afterwards moves
+    // one document and not the other, and the pairing says so once.
+    expect(b.carriesProperty('styleBinding')).toBe(false);
+    // The five the registry has always declared available. Each one used to sit
+    // in the third state the fidelity rule has no name for — not cut, because
+    // the registry says the hosts can do it, and not carried, because nothing
+    // read or wrote it. From a designer's seat that is the silent simplification
+    // the whole rule exists to prevent.
+    expect(b.carriesProperty('clipContent')).toBe(true);
+    expect(b.carriesProperty('constraints')).toBe(true);
+    expect(b.carriesProperty('layoutGrids')).toBe(true);
+    expect(b.carriesProperty('flexLayout')).toBe(true);
+    expect(b.carriesProperty('flexChild')).toBe(true);
     const declaredUnavailable = new Set([
       'isMask',
       'instanceOverrides',
       'componentPropertyDefs',
       'paintVisibility',
+      'styleBinding',
     ]);
     expect(b.properties).toEqual(SYNC_PROPERTIES.filter((property) => !declaredUnavailable.has(property)));
   });
@@ -164,6 +180,11 @@ describe('adding a registry entry changes behaviour, with no other edit', () => 
       'strokes',
       'effects',
       'characters',
+      'clipContent',
+      'constraints',
+      'layoutGrids',
+      'flexLayout',
+      'flexChild',
       'variantProperties',
       'componentProperties',
     ]);

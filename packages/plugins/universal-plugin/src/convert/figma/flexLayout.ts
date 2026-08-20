@@ -15,11 +15,13 @@ import {
   FIGMA_FLEX_POSITIONING,
   FIGMA_FLEX_PRIMARY_ALIGNS,
   FIGMA_FLEX_SIZINGS,
+  FIGMA_FLEX_WRAP,
   readFigmaFlexCrossAlign,
   readFigmaFlexMode,
   readFigmaFlexPositioning,
   readFigmaFlexPrimaryAlign,
   readFigmaFlexSizing,
+  readFigmaFlexWrap,
 } from '../../vocabulary/figma';
 
 /**
@@ -61,6 +63,12 @@ export interface FigmaFlexContainerProps {
   itemReverseZIndex: boolean;
   layoutSizingHorizontal: 'FIXED' | 'HUG' | 'FILL';
   layoutSizingVertical: 'FIXED' | 'HUG' | 'FILL';
+  /**
+   * OPTIONAL because a host older than figma's wrap model has no such field, and
+   * absent is the same fact as `NO_WRAP`. Present and wrapping is refused — see
+   * {@link figmaFlexLayoutToNeutral}.
+   */
+  layoutWrap?: 'NO_WRAP' | 'WRAP';
 }
 
 /** The auto-layout CHILD fields, as figma shapes them. */
@@ -152,6 +160,22 @@ export function figmaFlexLayoutToNeutral(node: FigmaFlexContainerProps): FlexLay
       'node.autoLayoutFlex',
       'figma',
       `${FIGMA_FLEX_MODES.grid.note ?? 'figma grid auto layout has no neutral reading'}`,
+    );
+  }
+
+  // A wrapping container is refused rather than read as a single line. The
+  // registry's own note on `node.autoLayoutFlex` is the rule — host-only values
+  // fail explicitly instead of being approximated — and a silently unwrapped row
+  // is exactly the approximation it forbids.
+  const wrap = node.layoutWrap === undefined ? 'noWrap' : readFigmaFlexWrap(node.layoutWrap);
+  if (wrap === undefined) {
+    throw new Unavailable('node.autoLayoutFlex', 'figma', `unknown figma layout wrap: ${JSON.stringify(node.layoutWrap)}`);
+  }
+  if (wrap === 'wrap') {
+    throw new Unavailable(
+      'node.autoLayoutFlex',
+      'figma',
+      FIGMA_FLEX_WRAP.wrap.note ?? 'figma wrapping auto layout has no neutral reading',
     );
   }
 

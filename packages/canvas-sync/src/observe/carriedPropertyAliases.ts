@@ -41,7 +41,9 @@ import type { SyncProperty } from '../properties';
  *
  * `absoluteTransform`, `size`, `textData` and `variantProperties` are not
  * members of Figma's union, and neither are `mainComponent` and `overrides` —
- * whose comment used to claim a Figma behaviour Figma's own typings deny. They
+ * whose comment used to claim a Figma behaviour Figma's own typings deny — nor
+ * `layoutSizingHorizontal` / `layoutSizingVertical`, which figma's PROPERTY
+ * surface has and its CHANGE vocabulary spells `*AxisSizingMode`. They
  * are kept rather than deleted because the cost is asymmetric: a word no host
  * emits never fires and costs one map lookup, while removing a word a host DOES
  * emit loses that edit silently, and this typings file is not so trustworthy a
@@ -82,6 +84,52 @@ export const CARRIED_PROPERTY_ALIASES: Readonly<Record<string, SyncProperty>> = 
   strokeLeftWeight: 'strokes',
   strokeRightWeight: 'strokes',
   effects: 'effects',
+  // The five the registry declared available and nothing carried until CRY-164.
+  // Figma spells the clip toggle `clipsContent`; the rest it spells as we do.
+  clipsContent: 'clipContent',
+  constraints: 'constraints',
+  layoutGrids: 'layoutGrids',
+  // Auto layout is EIGHT figma words for one carried property, which is why this
+  // table maps a word to a property rather than the other way round. What the
+  // mapping decides is only whether an announcement is worth a READ; the re-read
+  // then reports every carried property of the node, so a word landing on
+  // `flexLayout` still gets `flexChild` compared as well.
+  //
+  // `layoutSizingHorizontal` / `layoutSizingVertical` are exactly why that
+  // matters: figma announces a container's own sizing and its children's sizing
+  // under the same two words, and the two are different carried properties. A
+  // table that had to choose would lose one of them; this one only has to
+  // trigger the read.
+  layoutMode: 'flexLayout',
+  // A container that WRAPS has no neutral reading at all — the neutral flex
+  // model is one-dimensional — so a change to it changes whether this node's
+  // layout can be carried, which is exactly a change worth reading.
+  layoutWrap: 'flexLayout',
+  primaryAxisAlignItems: 'flexLayout',
+  counterAxisAlignItems: 'flexLayout',
+  paddingTop: 'flexLayout',
+  paddingRight: 'flexLayout',
+  paddingBottom: 'flexLayout',
+  paddingLeft: 'flexLayout',
+  itemSpacing: 'flexLayout',
+  itemReverseZIndex: 'flexLayout',
+  // Figma's change vocabulary announces a CONTAINER's sizing under the older
+  // `*AxisSizingMode` words rather than under `layoutSizing*`, which is not a
+  // member of its union at all. Both are here: the first two are what figma
+  // actually emits, and the second two are kept for a client whose host names
+  // them, on the same asymmetric-cost argument as the header's other never-
+  // firing words.
+  primaryAxisSizingMode: 'flexLayout',
+  counterAxisSizingMode: 'flexLayout',
+  layoutSizingHorizontal: 'flexLayout',
+  layoutSizingVertical: 'flexLayout',
+  layoutGrow: 'flexChild',
+  layoutAlign: 'flexChild',
+  layoutPositioning: 'flexChild',
+  minWidth: 'flexChild',
+  maxWidth: 'flexChild',
+  minHeight: 'flexChild',
+  maxHeight: 'flexChild',
   characters: 'characters',
   textData: 'characters',
   // A sticky's text sublayer changes under `text`. Mapped because a re-read

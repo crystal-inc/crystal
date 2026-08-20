@@ -421,6 +421,16 @@ export type RejectionReason =
   | 'UnsupportedAncestor'
   /** It is an instance of a component that does not cross, or of none. */
   | 'UnboundInstance'
+  /**
+   * The two sides hold it as different KINDS.
+   *
+   * Its own reason because a designer acts on it differently from every other:
+   * nothing is unsupported and nothing failed to read — both documents are
+   * exactly as their owners made them, and they have simply parted company at
+   * this node. The answer is a person deciding which one is right, not a
+   * capability being added.
+   */
+  | 'KindDisagreement'
   /** The operation named a node this side does not have. */
   | 'UnmappedNode'
   /** The side asked to make the change tried, and its document refused. */
@@ -433,6 +443,7 @@ export const REJECTION_REASONS = {
   UnreadableProperty: true,
   UnsupportedAncestor: true,
   UnboundInstance: true,
+  KindDisagreement: true,
   UnmappedNode: true,
   WriteRefused: true,
 } as const satisfies Record<RejectionReason, true>;
