@@ -173,6 +173,25 @@ describe('reading the five the registry has always declared', () => {
       isAbsolute: false,
     });
   });
+
+  it("reports the default on a laid-out child that has never been given a config", async () => {
+    // The far side reports one on EVERY child of an auto-layout parent. A side
+    // that answered "absent" would have the reconciler leave the property alone
+    // — a property only one side reports is not carried — so a designer setting
+    // a child to FILL in figma would watch it never cross.
+    const row = await draw(frame('Row'));
+    const slot = await draw(rectangle('Slot'), row.id);
+    await doc.atomic('Lay out', () => {
+      graph().updateComponent(row.id, 'children', { layout: { ...FLEX } });
+    });
+
+    expect(graph().getNode(slot.id)?.components.layoutChild).toBeUndefined();
+    expect(read(slot.id)?.properties.flexChild).toEqual({
+      sizingAlongPrimary: 'fixed',
+      sizingAlongCross: 'fixed',
+      isAbsolute: false,
+    });
+  });
 });
 
 describe('writing them back', () => {
