@@ -1,5 +1,9 @@
 import { LOCAL_BRIDGE_PORT } from '@repo/canvas-sync/protocol';
-import type { LocalBridgeConnectionV1, LocalBridgeHostV1 } from '@/platform';
+import type {
+  LocalBridgeConnectionV1,
+  LocalBridgeHostV1,
+  LocalBridgePairingBurnV1,
+} from '@/platform';
 
 /**
  * A local bridge with the socket taken out.
@@ -18,6 +22,16 @@ export interface FakeLocalBridge {
   connect(connection: Partial<LocalBridgeConnectionV1> & { connectionId: string }): string;
   /** Stand in for a frame arriving off the wire. */
   deliver(connectionId: string, frame: string): Promise<void>;
+  /**
+   * Stand in for the gate spending a pairing window's guesses and cancelling
+   * every live code.
+   *
+   * No connection, deliberately — this is what the shell reports about callers
+   * that never got THROUGH the gate, so there is nothing on the other end of it
+   * to have opened, framed or closed. A test that had to `connect` first would
+   * be describing an attack that had already succeeded.
+   */
+  burnPairing(burn: LocalBridgePairingBurnV1): void;
   /** Watch what Crystal pushes out, the way a connected client would. */
   onSent(listener: (message: { connectionId: string; frame: string }) => void): () => void;
   /**
@@ -38,6 +52,7 @@ export function fakeLocalBridge(port = LOCAL_BRIDGE_PORT): FakeLocalBridge {
   const openListeners: ((connection: LocalBridgeConnectionV1) => void)[] = [];
   const frameListeners: ((message: { connectionId: string; frame: string }) => void)[] = [];
   const closeListeners: ((message: { connectionId: string }) => void)[] = [];
+  const burnListeners: ((burn: LocalBridgePairingBurnV1) => void)[] = [];
   const sentListeners: ((message: { connectionId: string; frame: string }) => void)[] = [];
   const sent: { connectionId: string; frame: string }[] = [];
   const issuedCodes: string[] = [];
@@ -94,6 +109,7 @@ export function fakeLocalBridge(port = LOCAL_BRIDGE_PORT): FakeLocalBridge {
       onOpen: (listener) => subscribe(openListeners, listener),
       onFrame: (listener) => subscribe(frameListeners, listener),
       onClose: (listener) => subscribe(closeListeners, listener),
+      onPairingBurned: (listener) => subscribe(burnListeners, listener),
     },
     onSent: (listener) => subscribe(sentListeners, listener),
     connect(connection) {
@@ -113,6 +129,9 @@ export function fakeLocalBridge(port = LOCAL_BRIDGE_PORT): FakeLocalBridge {
       // The shell's relay is fire-and-forget, and applying a frame goes through
       // the document's action queue, so there is no promise to await here.
       await settle();
+    },
+    burnPairing(burn) {
+      for (const listener of burnListeners) listener(burn);
     },
     disconnect(connectionId) {
       for (const listener of closeListeners) listener({ connectionId });

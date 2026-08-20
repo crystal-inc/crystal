@@ -457,6 +457,79 @@ describe('canvas sync on a shell that can listen', () => {
     );
   });
 
+  it('says the pairing window was attacked, instead of leaving a dead code on screen', async () => {
+    // The gate caps how many times the pairing code may be guessed and cancels
+    // it at the cap. The shell has announced every one of those cancellations
+    // since the cap was built — and nothing listened, all the way to here.
+    //
+    // What that cost is exactly what this test walks: a designer holding a code
+    // that had silently stopped working, with the panel still promising it was
+    // good for two minutes.
+    shell.localBridge = bridge.host;
+    const { user } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePage });
+    await user.click(screen.getByRole('button', { name: 'Start canvas sync' }));
+
+    await user.click(screen.getByRole('button', { name: 'Show pairing code' }));
+    expect(await screen.findByText('CODE1')).toBeTruthy();
+    expect(screen.getByText(/Valid for 120 seconds/)).toBeTruthy();
+
+    // Something on this machine spends the window's guesses. Nobody paired,
+    // nothing connected, and the designer did nothing — which is precisely why
+    // the panel is the only place this can be said.
+    bridge.burnPairing({ codesBurned: 1, guesses: 5 });
+
+    // TOLD. Named as an attack rather than as a failure, and unprompted.
+    const alarm = await screen.findByRole('alert');
+    expect(alarm.textContent).toContain('Pairing code cancelled');
+    expect(alarm.textContent).toContain('something on this machine was guessing at it');
+    // The counts, so "cancelled" is a thing that happened rather than an
+    // abstraction.
+    expect(alarm.textContent).toContain('5 wrong guesses');
+    // The sentence the ticket turns on: a code that quietly expires and a code
+    // cancelled under attack both end as a code that does not work, and only one
+    // of them is worth being alarmed by.
+    expect(alarm.textContent).toContain('not your code running out of time');
+    // And somewhere to go, which is what stops an alarm being one more thing
+    // that cannot be acted on.
+    expect(alarm.textContent).toContain('Show a new pairing code');
+
+    // The dead code is GONE, with the promise that went under it. Leaving it up
+    // would have the panel still making the claim this whole ticket is about.
+    expect(screen.queryByText('CODE1')).toBeNull();
+    expect(screen.queryByText(/Valid for 120 seconds/)).toBeNull();
+
+    // Pairing still works: a new code replaces the alarm, so the person is not
+    // left in a state they have to restart the bridge to escape.
+    await user.click(screen.getByRole('button', { name: 'Show pairing code' }));
+    expect(await screen.findByText('CODE2')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+
+    // And a second burn says so again. The recurrence is the signal the notice
+    // itself tells them to watch for, so it must not be a one-shot.
+    bridge.burnPairing({ codesBurned: 1, guesses: 5 });
+    expect((await screen.findByRole('alert')).textContent).toContain('Pairing code cancelled');
+    expect(screen.queryByText('CODE2')).toBeNull();
+  });
+
+  it('tells nobody once the bridge has been stopped', async () => {
+    // Stopping is how a person under this attack ends it — the notice's own last
+    // sentence says so. An alarm that arrived after the bridge was stopped would
+    // be reporting on a gate that no longer exists, and would tell them the one
+    // action they were offered had not worked.
+    shell.localBridge = bridge.host;
+    const { user } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePage });
+    await user.click(screen.getByRole('button', { name: 'Start canvas sync' }));
+    await user.click(screen.getByRole('button', { name: 'Show pairing code' }));
+    await screen.findByText('CODE1');
+
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    await screen.findByRole('button', { name: 'Start canvas sync' });
+
+    bridge.burnPairing({ codesBurned: 1, guesses: 5 });
+
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
   it('leaves no writer behind when start fails, however many times it is retried', async () => {
     shell.localBridge = {
       start: async () => {
@@ -468,6 +541,7 @@ describe('canvas sync on a shell that can listen', () => {
       onOpen: () => () => undefined,
       onFrame: () => () => undefined,
       onClose: () => () => undefined,
+      onPairingBurned: () => () => undefined,
     };
 
     let pageId = '';
