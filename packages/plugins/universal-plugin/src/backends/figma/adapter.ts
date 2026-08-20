@@ -16,13 +16,17 @@ import { Unavailable, Unimplemented } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { figmaConverter, neutralScaleModeToFigma } from '../../convert/figma';
 import {
+  FIGMA_FLEX_MODES,
   FIGMA_STROKE_ALIGNS,
   FIGMA_STROKE_CAPS,
   figmaScaleModeForFit,
+  readFigmaFlexMode,
 } from '../../vocabulary/figma';
 import type { FigmaStroke, FigmaStrokeAlign } from '../../convert/figma';
 import {
   figmaBlendModeToNeutral,
+  figmaConstraintToNeutral,
+  figmaLayoutGridsToNeutral,
   neutralBlendModeToFigma,
   neutralConstraintToFigma,
   neutralLayoutGridsToFigma,
@@ -31,12 +35,18 @@ import { assertScalarValue } from '../scalarValue';
 import type { HostAdapter } from '../HostAdapter';
 import type { ImageFit, ImageNodePropertiesPatch } from '../../image';
 import { cropToFigmaTransform, neutralAdjustmentsToFigma } from '../../convert/figma/image';
-import type {
-  FlexChildLayoutConfig,
-  FlexChildSizing,
-  FlexLayoutConfig,
-  FlexPrimaryAxisAlign,
-} from '../../flexLayout';
+import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../../flexLayout';
+import {
+  figmaFlexChildToNeutral,
+  figmaFlexLayoutToNeutral,
+  neutralFlexCrossAlignToFigma,
+  neutralFlexModeToFigma,
+  neutralFlexPositioningToFigma,
+  neutralFlexPrimaryAlignToFigma,
+  neutralFlexSizingToFigma,
+  type FigmaFlexChildProps,
+  type FigmaFlexContainerProps,
+} from '../../convert/figma/flexLayout';
 import { hexToFigmaRGB } from '../../convert/figma/color';
 import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@glaze/plugin-runtime';
 import { assertValidPluginData } from '../../pluginData';
@@ -95,29 +105,15 @@ interface WritableTextNode extends WritableNode {
   getRangeAllFontNames(start: number, end: number): FontName[];
 }
 
-interface FigmaFlexContainer extends WritableNode {
-  layoutMode: 'NONE' | 'HORIZONTAL' | 'VERTICAL';
-  primaryAxisAlignItems: 'MIN' | 'CENTER' | 'MAX' | 'SPACE_BETWEEN';
-  counterAxisAlignItems: 'MIN' | 'CENTER' | 'MAX' | 'BASELINE';
-  paddingTop: number;
-  paddingRight: number;
-  paddingBottom: number;
-  paddingLeft: number;
-  itemSpacing: number;
-  itemReverseZIndex: boolean;
-  layoutSizingHorizontal: 'FIXED' | 'HUG' | 'FILL';
-  layoutSizingVertical: 'FIXED' | 'HUG' | 'FILL';
-}
+/**
+ * The auto-layout surfaces, taken from the converter that owns both directions
+ * of the mapping rather than restated here. Two copies of figma's own field list
+ * would be free to disagree about which fields an auto layout even HAS, and the
+ * read direction lives next to the write one for exactly that reason.
+ */
+interface FigmaFlexContainer extends WritableNode, FigmaFlexContainerProps {}
 
-interface FigmaFlexChild extends WritableNode {
-  layoutSizingHorizontal: 'FIXED' | 'HUG' | 'FILL';
-  layoutSizingVertical: 'FIXED' | 'HUG' | 'FILL';
-  layoutPositioning: 'AUTO' | 'ABSOLUTE';
-  minWidth: number | null;
-  maxWidth: number | null;
-  minHeight: number | null;
-  maxHeight: number | null;
-}
+interface FigmaFlexChild extends WritableNode, FigmaFlexChildProps {}
 
 /** The figma `Constraints` shape the adapter writes (its own 5-value enum per axis). */
 interface Constraints2D {
@@ -277,20 +273,6 @@ const setFigmaImageProperties = (handle: SceneNode, value: ImageNodePropertiesPa
   node.fills = node.fills.map((paint, paintIndex) => (paintIndex === index ? next : paint));
 };
 
-const figmaPrimaryAlign = (
-  value: FlexPrimaryAxisAlign,
-): FigmaFlexContainer['primaryAxisAlignItems'] => {
-  switch (value) {
-    case 'min': return 'MIN';
-    case 'center': return 'CENTER';
-    case 'max': return 'MAX';
-    case 'space-between': return 'SPACE_BETWEEN';
-    case 'space-around':
-    case 'space-evenly':
-      throw new Unavailable('node.autoLayoutFlex', 'figma', `Figma cannot represent primary-axis alignment "${value}" exactly`);
-  }
-};
-
 const figmaFlexContainer = (handle: SceneNode): FigmaFlexContainer => {
   if (!('layoutMode' in handle) || handle.type === 'INSTANCE') {
     throw new Unavailable('node.autoLayoutFlex', 'figma', `flex layout requires an editable frame-like node; got "${handle.type}"`);
@@ -300,33 +282,19 @@ const figmaFlexContainer = (handle: SceneNode): FigmaFlexContainer => {
 
 const figmaFlexChild = (handle: SceneNode): FigmaFlexChild => handle as SceneNode & FigmaFlexChild;
 
-const figmaChildSizing = (value: FlexChildSizing): 'FIXED' | 'HUG' | 'FILL' => {
-  switch (value) {
-    case 'fixed': return 'FIXED';
-    case 'hug': return 'HUG';
-    case 'fill': return 'FILL';
-  }
-};
-
 const setFigmaFlexLayout = (handle: SceneNode, value: FlexLayoutConfig): void => {
   const node = figmaFlexContainer(handle);
-  node.layoutMode = value.mode === 'horizontal' ? 'HORIZONTAL' : 'VERTICAL';
-  node.primaryAxisAlignItems = figmaPrimaryAlign(value.primaryAxisAlign);
-  node.counterAxisAlignItems = value.crossAxisAlign === 'min'
-    ? 'MIN'
-    : value.crossAxisAlign === 'center'
-      ? 'CENTER'
-      : value.crossAxisAlign === 'max'
-        ? 'MAX'
-        : 'BASELINE';
+  node.layoutMode = neutralFlexModeToFigma(value.mode);
+  node.primaryAxisAlignItems = neutralFlexPrimaryAlignToFigma(value.primaryAxisAlign);
+  node.counterAxisAlignItems = neutralFlexCrossAlignToFigma(value.crossAxisAlign);
   node.paddingTop = value.paddingTop;
   node.paddingRight = value.paddingRight;
   node.paddingBottom = value.paddingBottom;
   node.paddingLeft = value.paddingLeft;
   node.itemSpacing = value.gap;
   node.itemReverseZIndex = value.itemReverseZIndex;
-  node.layoutSizingHorizontal = value.widthSizing === 'fixed' ? 'FIXED' : 'HUG';
-  node.layoutSizingVertical = value.heightSizing === 'fixed' ? 'FIXED' : 'HUG';
+  node.layoutSizingHorizontal = neutralFlexSizingToFigma(value.widthSizing);
+  node.layoutSizingVertical = neutralFlexSizingToFigma(value.heightSizing);
 };
 
 const assertFigmaFlexChild = (value: FlexChildLayoutConfig): void => {
@@ -341,11 +309,13 @@ const setFigmaFlexChild = (handle: SceneNode, parent: SceneNode, value: FlexChil
   if (handle.parent !== parent) {
     throw new Unavailable('node.autoLayoutFlexChild', 'figma', `node "${handle.id}" is not a direct child of "${parent.id}"`);
   }
-  if (container.layoutMode === 'NONE') {
+  if (container.layoutMode === FIGMA_FLEX_MODES.none.figma) {
     throw new Unavailable('node.autoLayoutFlexChild', 'figma', `parent "${parent.id}" has no flex layout`);
   }
   const requestsHug = value.sizingAlongPrimary === 'hug' || value.sizingAlongCross === 'hug';
-  const canHug = handle.type === 'TEXT' || ('layoutMode' in handle && handle.layoutMode !== 'NONE');
+  const canHug =
+    handle.type === 'TEXT' ||
+    ('layoutMode' in handle && handle.layoutMode !== FIGMA_FLEX_MODES.none.figma);
   if (requestsHug && !canHug) {
     throw new Unavailable(
       'node.autoLayoutFlexChild',
@@ -354,16 +324,16 @@ const setFigmaFlexChild = (handle: SceneNode, parent: SceneNode, value: FlexChil
     );
   }
   const child = figmaFlexChild(handle);
-  const primary = figmaChildSizing(value.sizingAlongPrimary);
-  const cross = figmaChildSizing(value.sizingAlongCross);
-  if (container.layoutMode === 'HORIZONTAL') {
+  const primary = neutralFlexSizingToFigma(value.sizingAlongPrimary);
+  const cross = neutralFlexSizingToFigma(value.sizingAlongCross);
+  if (container.layoutMode === FIGMA_FLEX_MODES.horizontal.figma) {
     child.layoutSizingHorizontal = primary;
     child.layoutSizingVertical = cross;
   } else {
     child.layoutSizingHorizontal = cross;
     child.layoutSizingVertical = primary;
   }
-  child.layoutPositioning = value.isAbsolute ? 'ABSOLUTE' : 'AUTO';
+  child.layoutPositioning = neutralFlexPositioningToFigma(value.isAbsolute);
   child.minWidth = value.minWidth ?? null;
   child.maxWidth = value.maxWidth ?? null;
   child.minHeight = value.minHeight ?? null;
@@ -603,6 +573,10 @@ interface StyledNode {
   characters?: string;
   isMask?: boolean;
   children?: readonly SceneNode[];
+  /** Figma's own spelling of the clip toggle — a container-only property. */
+  clipsContent?: boolean;
+  constraints?: Constraints2D;
+  layoutGrids?: readonly LayoutGrid[];
 }
 
 const asStyled = (node: BaseNode): StyledNode => node as BaseNode & StyledNode;
@@ -739,6 +713,21 @@ const definitionsOf = (component: ComponentNode | null): ComponentPropertyDefini
 };
 
 /**
+ * The neutral flex mode a node's own layout is in, or `null` when it has none.
+ *
+ * Used to read a CHILD's auto-layout config, which is stated along the primary
+ * and cross axes and is therefore unreadable without knowing which physical axis
+ * each of those is. A parent that cannot hold a layout at all answers `null`, so
+ * a child of an ordinary frame reports no flex-child config rather than a wrong
+ * one.
+ */
+const flexModeOf = (node: BaseNode | null): 'horizontal' | 'vertical' | null => {
+  if (node === null || !('layoutMode' in node)) return null;
+  const mode = readFigmaFlexMode(String(node.layoutMode));
+  return mode === 'horizontal' || mode === 'vertical' ? mode : null;
+};
+
+/**
  * Is this the SDK saying a value has no neutral reading, or did the read fail?
  *
  * The distinction decides whether a refusal costs one property or one element,
@@ -761,6 +750,7 @@ const toPageNode = async (
   parentId: NodeId | null,
   index: number,
   mixed: typeof figma.mixed,
+  parentFlexMode: 'horizontal' | 'vertical' | null,
 ): Promise<{ readonly node: PageNodeSnapshot } | { readonly dropped: DroppedNode }> => {
   const id = nodeId(node.id);
   if (FIGMA_TYPE_TO_KIND[node.type] === undefined) {
@@ -813,6 +803,36 @@ const toPageNode = async (
       styled.blendMode === undefined ? undefined : figmaBlendModeToNeutral(styled.blendMode),
     );
 
+    // The five the registry has always declared available and no read carried.
+    // Each goes through `readable`, so a value with no neutral reading costs
+    // that one value and is NAMED — never the element it is on.
+    const clipContent = styled.clipsContent;
+    const constraints = readable('constraints', () =>
+      styled.constraints === undefined
+        ? undefined
+        : {
+            horizontal: figmaConstraintToNeutral(styled.constraints.horizontal),
+            vertical: figmaConstraintToNeutral(styled.constraints.vertical),
+          },
+    );
+    const layoutGrids = readable('layoutGrids', () =>
+      styled.layoutGrids === undefined ? undefined : figmaLayoutGridsToNeutral(styled.layoutGrids),
+    );
+    // An INSTANCE reports no layout of its own: its auto layout is its main
+    // component's, restated here by figma, and the write side refuses an
+    // instance outright. Reporting it would carry the component's fact under the
+    // instance's name and then fail to write it back on every pass.
+    const flexLayout = readable('flexLayout', () =>
+      !('layoutMode' in node) || node.type === 'INSTANCE'
+        ? undefined
+        : figmaFlexLayoutToNeutral(node as SceneNode & FigmaFlexContainerProps),
+    );
+    const flexChild = readable('flexChild', () =>
+      parentFlexMode === null
+        ? undefined
+        : figmaFlexChildToNeutral(node as SceneNode & FigmaFlexChildProps, parentFlexMode),
+    );
+
     // The component system, read only where it exists. `variantProperties` is
     // figma's own name→value map, which is already the neutral keying; the
     // typed properties need their `#id` suffix taken off (see above).
@@ -840,6 +860,15 @@ const toPageNode = async (
         ...(effects === undefined ? {} : { effects }),
         ...(blendMode === undefined ? {} : { blendMode }),
         ...(styled.characters === undefined ? {} : { characters: styled.characters }),
+        ...(clipContent === undefined ? {} : { clipContent }),
+        ...(constraints === undefined ? {} : { constraints }),
+        ...(layoutGrids === undefined ? {} : { layoutGrids }),
+        // `flexLayout` and `flexChild` are `T | null` — `null` is the answer
+        // "this node CAN hold one and has none", which is a fact the far side
+        // needs in order to take a layout away again. Only `undefined` (the node
+        // has no such notion, or the read refused) leaves the field out.
+        ...(flexLayout === undefined ? {} : { flexLayout }),
+        ...(flexChild === undefined ? {} : { flexChild }),
         // Reported ALWAYS when the host has the notion, not only when true: a
         // caller has to be able to tell "not a mask" from "this reader does not
         // know about masks".
@@ -898,9 +927,10 @@ const walkPage = async (
   nodes: PageNodeSnapshot[],
   dropped: DroppedNode[],
   mixed: typeof figma.mixed,
+  parentFlexMode: 'horizontal' | 'vertical' | null,
 ): Promise<void> => {
   for (const [index, child] of children.entries()) {
-    const read = await toPageNode(child, parentId, index, mixed);
+    const read = await toPageNode(child, parentId, index, mixed, parentFlexMode);
     const grandchildren = childrenToRead(child);
     if ('dropped' in read) {
       dropped.push(read.dropped);
@@ -910,7 +940,9 @@ const walkPage = async (
       continue;
     }
     nodes.push(read.node);
-    if (grandchildren !== undefined) await walkPage(grandchildren, nodeId(child.id), nodes, dropped, mixed);
+    if (grandchildren !== undefined) {
+      await walkPage(grandchildren, nodeId(child.id), nodes, dropped, mixed, flexModeOf(child));
+    }
   }
 };
 
@@ -1213,7 +1245,7 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       if (value.fit !== undefined) imageFitToFigma(value.fit);
     },
     assertFlexLayout: (value) => {
-      figmaPrimaryAlign(value.primaryAxisAlign);
+      neutralFlexPrimaryAlignToFigma(value.primaryAxisAlign);
     },
     assertFlexChild: assertFigmaFlexChild,
     assertCorner: (_value) => {
@@ -1295,7 +1327,10 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       // A real page is full of node types the neutral model has no kind for, so
       // an unmappable child is NAMED rather than throwing the whole page read
       // away — the caller decides what to say about it.
-      await walkPage(page.children, null, nodes, dropped, figma.mixed);
+      // A PAGE holds no auto layout, so its direct children have no flex-child
+      // config to read. `flexModeOf` says the same thing about any node without
+      // a `layoutMode`; naming the page explicitly saves a cast.
+      await walkPage(page.children, null, nodes, dropped, figma.mixed, null);
       return { pageId: page.id, name: page.name, nodes, dropped };
     },
     getPageNodes: async (ids) => {
@@ -1314,6 +1349,7 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
           parent === null || parent.type === 'PAGE' ? null : nodeId(parent.id),
           siblings.indexOf(scene),
           figma.mixed,
+          flexModeOf(parent),
         );
         if ('dropped' in read) dropped.push(read.dropped);
         else nodes.push(read.node);

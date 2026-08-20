@@ -2,6 +2,9 @@ import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
 import type { Effect, EffectType } from '../effect';
 import type { BlendMode } from '../blendMode';
+import type { Constraints } from '../constraints';
+import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../flexLayout';
+import type { LayoutGrid } from '../layoutGrid';
 import type { CornerRadius, NodeId, NodeSnapshot } from './operation';
 
 /**
@@ -168,6 +171,40 @@ export interface PageNodeSnapshot extends NodeSnapshot {
   readonly blendMode?: BlendMode;
   /** Present ONLY on text nodes — the flattened plain-text content. */
   readonly characters?: string;
+  /**
+   * Present ONLY on a container — whether it clips what overflows it.
+   *
+   * The registry has declared `node.clipContent` available on every host since
+   * the SDK was written, and no read carried it, so a clipping frame crossed a
+   * pairing as an unclipped one with nothing said. That is the third state the
+   * fidelity rule has no name for: not carried and not cut.
+   */
+  readonly clipContent?: boolean;
+  /**
+   * How this node moves and stretches when its parent frame resizes.
+   *
+   * Reported on every node that has the notion rather than only when it is not
+   * the default, for the same reason {@link isMask} is: a caller has to be able
+   * to tell "pinned to the left" from "this reader does not know about
+   * constraints", and the second reads as the first if the field is simply
+   * absent.
+   */
+  readonly constraints?: Constraints;
+  /**
+   * Present ONLY on a container that CAN hold an auto layout. `null` means it
+   * can and has none — figma's default frame — which is a different fact from
+   * absent, and the difference is what lets a frame that STOPS being an
+   * auto-layout container say so instead of freezing at its last layout.
+   */
+  readonly flexLayout?: FlexLayoutConfig | null;
+  /**
+   * Present ONLY on a node whose PARENT has an auto layout; `null` when the
+   * parent has none. Stated along the primary and cross axes, which is why the
+   * parent's mode has to be known to read it at all.
+   */
+  readonly flexChild?: FlexChildLayoutConfig | null;
+  /** Present ONLY on a frame-like node — its layout-grid overlay, possibly empty. */
+  readonly layoutGrids?: readonly LayoutGrid[];
   /**
    * Whether this node masks its siblings.
    *

@@ -23,6 +23,11 @@ import { fileURLToPath } from 'node:url';
 import {
   FIGMA_BLEND_MODES,
   FIGMA_CONSTRAINTS,
+  FIGMA_FLEX_CROSS_ALIGNS,
+  FIGMA_FLEX_MODES,
+  FIGMA_FLEX_POSITIONING,
+  FIGMA_FLEX_PRIMARY_ALIGNS,
+  FIGMA_FLEX_SIZINGS,
   FIGMA_IMAGE_SCALE_MODES,
   FIGMA_LAYOUT_GRID_ALIGNMENTS,
   FIGMA_LAYOUT_GRID_PATTERNS,
@@ -45,6 +50,11 @@ const TABLES: ReadonlyArray<Readonly<Record<string, FigmaReading>>> = [
     FIGMA_PAINT_KINDS,
     FIGMA_LAYOUT_GRID_PATTERNS,
     FIGMA_LAYOUT_GRID_ALIGNMENTS,
+    FIGMA_FLEX_MODES,
+    FIGMA_FLEX_PRIMARY_ALIGNS,
+    FIGMA_FLEX_CROSS_ALIGNS,
+    FIGMA_FLEX_SIZINGS,
+    FIGMA_FLEX_POSITIONING,
 ];
 
 const OWNED: ReadonlySet<string> = new Set(TABLES.flatMap((table) => figmaSpellings(table)));
@@ -89,15 +99,24 @@ const WAIVERS: readonly Waiver[] = [
   },
   {
     file: 'src/backends/figma/adapter.ts',
-    spellings: ['MIN', 'MAX', 'CENTER', 'STRETCH', 'SCALE', 'FILL', 'NONE', 'IMAGE', 'COLOR'],
+    spellings: ['MIN', 'MAX', 'CENTER', 'STRETCH', 'SCALE', 'IMAGE', 'COLOR'],
     reason:
-      "four different concepts reusing these words, none of them a mapping this vocabulary owns: figma's AUTO-LAYOUT alignment, child sizing and layout mode (MIN/CENTER/MAX/FILL/NONE), the local TYPE declarations mirroring figma's own node property unions (which restate the constraint enum as a TYPE, never as a map), a `paint.type === 'IMAGE'` filter that picks WHICH paint to patch rather than reading what a paint means, and the figma VARIABLE type enum (FLOAT|COLOR). The image scale-mode MAPPING that used to live here — the second copy this guard was widened to catch — now reads figmaScaleModeForFit",
+      "three different concepts reusing these words, none of them a mapping this vocabulary owns: the local TYPE declarations mirroring figma's own node property unions (which restate the constraint enum as a TYPE, never as a map), a `paint.type === 'IMAGE'` filter that picks WHICH paint to patch rather than reading what a paint means, and the figma VARIABLE type enum (FLOAT|COLOR). Two MAPPINGS that used to live here are gone: the image scale mode (CRY-168) reads figmaScaleModeForFit, and the AUTO-LAYOUT alignment / sizing / mode switches (CRY-164) read convert/figma/flexLayout, which reads the shared tables",
+  },
+  {
+    file: 'src/convert/figma/flexLayout.ts',
+    spellings: ['NONE', 'HORIZONTAL', 'VERTICAL', 'MIN', 'CENTER', 'MAX', 'SPACE_BETWEEN', 'BASELINE', 'FIXED', 'HUG', 'FILL', 'AUTO', 'ABSOLUTE'],
+    reason:
+      "the two exported interfaces mirror figma's OWN auto-layout property unions verbatim (layoutMode, primaryAxisAlignItems, counterAxisAlignItems, layoutSizing*, layoutPositioning) so the backend can narrow a live node to them. They are TYPE declarations, never a map: every value-to-meaning decision in this file goes through FIGMA_FLEX_* in the shared vocabulary, in both directions",
   },
   {
     file: 'src/testing/fakeFigma.ts',
-    spellings: ['MIN', 'MAX', 'CENTER', 'INSIDE', 'OUTSIDE', 'STRETCH', 'NONE', 'FILL', 'COLOR'],
+    spellings: [
+      'MIN', 'MAX', 'CENTER', 'INSIDE', 'OUTSIDE', 'STRETCH', 'NONE', 'FILL', 'COLOR',
+      'HORIZONTAL', 'VERTICAL', 'SPACE_BETWEEN', 'BASELINE', 'FIXED', 'HUG', 'AUTO', 'ABSOLUTE',
+    ],
     reason:
-      "the fake mirrors figma's own property TYPE unions verbatim (strokeAlign, layoutMode, layoutSizing, layoutAlign, variable resolvedType) and sets auto-layout defaults; none of it maps a value to a meaning. The two DEFAULTS that ARE this vocabulary — a fresh node's blendMode and strokeAlign — read FIGMA_BLEND_MODES.normal.figma and FIGMA_STROKE_ALIGNS.center.figma",
+      "the fake mirrors figma's own property TYPE unions verbatim (strokeAlign, layoutMode, primaryAxisAlignItems, counterAxisAlignItems, layoutSizing, layoutPositioning, layoutAlign, variable resolvedType); none of it maps a value to a meaning. Every DEFAULT that IS this vocabulary reads the table — a fresh node's blendMode and strokeAlign (CRY-168), and its layoutMode, layoutSizing and layoutPositioning (CRY-164)",
   },
   {
     file: 'src/frontends/facade/figma/node.ts',

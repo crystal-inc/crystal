@@ -32,6 +32,12 @@
 
 import type { BlendMode as NeutralBlendMode } from '../blendMode';
 import type { ConstraintValue } from '../constraints';
+import type {
+  FlexChildSizing,
+  FlexCrossAxisAlign,
+  FlexLayoutMode,
+  FlexPrimaryAxisAlign,
+} from '../flexLayout';
 import type { ImageFit, ImageScaleMode } from '../image';
 import type { LayoutGridAlignment, LayoutGridPattern } from '../layoutGrid';
 import type { GradientTransform } from '../paint';
@@ -52,8 +58,16 @@ export interface FigmaReading {
   /**
    * The spelling Figma uses, and the one we write BACK for this value. Exactly
    * one per canonical value, by construction — the key IS the value.
+   *
+   * `null` is the MIRROR of {@link neutral} `false`: the canonical vocabulary
+   * has this value and Figma has no spelling for it, so it can never be written
+   * and never be read. `space-around` is the case that made the field — the
+   * neutral flex model carries it, Figma's `primaryAxisAlignItems` has no such
+   * member, and the refusal used to live only inside a `switch` in the figma
+   * backend where nothing could look it up. A `null` here is a declaration; the
+   * absent row it replaces was silence.
    */
-  readonly figma: string;
+  readonly figma: string | null;
   /**
    * Further Figma spellings that READ as this value but are never written for it.
    * A many-to-one read: `PASS_THROUGH` reads as `normal`, Figma's connector arrow
@@ -261,6 +275,116 @@ export const FIGMA_LAYOUT_GRID_ALIGNMENTS = {
 } as const satisfies FigmaTable<LayoutGridAlignment>;
 
 // ---------------------------------------------------------------------------
+// Auto layout (flex)
+// ---------------------------------------------------------------------------
+
+/**
+ * How a Figma frame lays its children out, read into the neutral flex mode.
+ *
+ * Two readings are NOT flex modes and are here rather than left out, because
+ * both are things a real page contains and both used to be answered by a `switch`
+ * nobody could look up:
+ *
+ * - `none` is Figma's DEFAULT. A frame with `layoutMode: 'NONE'` is not an
+ *   auto-layout container at all, and the neutral model says that by having no
+ *   flex layout rather than by a mode word — so this row exists to be read and
+ *   turned into an absence, never into a horizontal row.
+ * - `grid` is Figma's two-dimensional auto layout. The neutral
+ *   {@link FlexLayoutConfig} is one-dimensional and has no grid member, so a
+ *   `GRID` frame's layout is refused. Flattening it into a row would put a
+ *   different document on the other canvas and say nothing.
+ */
+export type FigmaFlexModeReading = FlexLayoutMode | 'none' | 'grid';
+
+export const FIGMA_FLEX_MODES = {
+  horizontal: { figma: 'HORIZONTAL', neutral: true },
+  vertical: { figma: 'VERTICAL', neutral: true },
+  none: {
+    figma: 'NONE',
+    neutral: true,
+    note: "figma's default — the frame is not an auto-layout container. The neutral model expresses that as the ABSENCE of a flex layout, so this reads to no layout rather than to a mode",
+  },
+  grid: {
+    figma: 'GRID',
+    neutral: false,
+    note: "figma's two-dimensional auto layout. The neutral FlexLayoutConfig is one-dimensional, so a GRID container's layout is refused rather than flattened into a row",
+  },
+} as const satisfies FigmaTable<FigmaFlexModeReading>;
+
+/**
+ * Figma's `primaryAxisAlignItems`, keyed by the neutral alignment.
+ *
+ * Two neutral values have `figma: null`. Figma's own enum is four-valued and has
+ * no `SPACE_AROUND` or `SPACE_EVENLY`; the neutral model (and Crystal's engine,
+ * and CSS) carry both. The refusal used to be a `throw` inside the figma backend
+ * naming `node.autoLayoutFlex`, which is right — and it is still thrown there —
+ * but the FACT that figma has no spelling now lives beside the value it is about.
+ */
+export const FIGMA_FLEX_PRIMARY_ALIGNS = {
+  min: { figma: 'MIN', neutral: true },
+  center: { figma: 'CENTER', neutral: true },
+  max: { figma: 'MAX', neutral: true },
+  'space-between': { figma: 'SPACE_BETWEEN', neutral: true },
+  'space-around': {
+    figma: null,
+    neutral: true,
+    note: "figma's primaryAxisAlignItems has no SPACE_AROUND; approximating it with SPACE_BETWEEN would move every child, so the value is refused under node.autoLayoutFlex",
+  },
+  'space-evenly': {
+    figma: null,
+    neutral: true,
+    note: "figma's primaryAxisAlignItems has no SPACE_EVENLY; approximating it with SPACE_BETWEEN would move every child, so the value is refused under node.autoLayoutFlex",
+  },
+} as const satisfies FigmaTable<FlexPrimaryAxisAlign>;
+
+/**
+ * Figma's `counterAxisAlignItems`, keyed by the neutral cross-axis alignment — a
+ * total 1:1 rename in both directions.
+ */
+export const FIGMA_FLEX_CROSS_ALIGNS = {
+  min: { figma: 'MIN', neutral: true },
+  center: { figma: 'CENTER', neutral: true },
+  max: { figma: 'MAX', neutral: true },
+  baseline: { figma: 'BASELINE', neutral: true },
+} as const satisfies FigmaTable<FlexCrossAxisAlign>;
+
+/**
+ * Figma's `layoutSizingHorizontal` / `layoutSizingVertical`, keyed by the neutral
+ * CHILD sizing — the wider of the two neutral sizing unions.
+ *
+ * ONE table for both questions on purpose. Figma spells a container's own sizing
+ * and its children's sizing with the same three words on the same two fields; the
+ * neutral model narrows the CONTAINER to `fixed | hug` because a container that
+ * FILLS is filling its own parent, which is a fact about it AS A CHILD and is
+ * carried by {@link FlexChildLayoutConfig}. A second table over the narrower union
+ * would restate two of these three rows, and two spellings of one decision is
+ * exactly what this module exists to prevent.
+ */
+export const FIGMA_FLEX_SIZINGS = {
+  fixed: { figma: 'FIXED', neutral: true },
+  hug: { figma: 'HUG', neutral: true },
+  fill: {
+    figma: 'FILL',
+    neutral: true,
+    note: "a CHILD sizing. Read as a CONTAINER's own widthSizing/heightSizing it has no neutral value — the neutral FlexContainerSizing is fixed|hug — and the container's fill is carried by its flex-child config instead",
+  },
+} as const satisfies FigmaTable<FlexChildSizing>;
+
+/**
+ * Figma's `layoutPositioning`, keyed by whether the child is out of the flow.
+ *
+ * Keyed on the boolean's two readings rather than on `boolean` itself, because a
+ * table keyed on `true` / `false` reads as nonsense at the call site and the two
+ * words are what figma actually says.
+ */
+export type FigmaFlexPositioningReading = 'inFlow' | 'absolute';
+
+export const FIGMA_FLEX_POSITIONING = {
+  inFlow: { figma: 'AUTO', neutral: true },
+  absolute: { figma: 'ABSOLUTE', neutral: true },
+} as const satisfies FigmaTable<FigmaFlexPositioningReading>;
+
+// ---------------------------------------------------------------------------
 // Paint kind
 // ---------------------------------------------------------------------------
 
@@ -386,6 +510,10 @@ export function flat6ToFigmaAffine(flat: GradientTransform): FigmaAffineRows {
  * claimed by two rows is a contradiction in the table itself and throws here, at
  * the first import, rather than resolving silently to whichever row was declared
  * last.
+ *
+ * A row whose {@link FigmaReading.figma} is `null` contributes NO spelling, which
+ * is the whole content of that `null`: figma has no word for the value, so there
+ * is nothing to read it back from.
  */
 export function figmaReader<C extends string>(
   table: Readonly<Record<C, FigmaReading>>,
@@ -400,7 +528,7 @@ export function figmaReader<C extends string>(
   };
   for (const canonical of Object.keys(table) as C[]) {
     const row = table[canonical];
-    claim(row.figma, canonical);
+    if (row.figma !== null) claim(row.figma, canonical);
     for (const spelling of row.alsoRead ?? []) claim(spelling, canonical);
   }
   return index;
@@ -425,6 +553,11 @@ const FIT_READER: ReadonlyMap<ImageFit, ImageScaleMode> = new Map(
 const PAINT_KIND_READER = figmaReader(FIGMA_PAINT_KINDS);
 const GRID_PATTERN_READER = figmaReader(FIGMA_LAYOUT_GRID_PATTERNS);
 const GRID_ALIGNMENT_READER = figmaReader(FIGMA_LAYOUT_GRID_ALIGNMENTS);
+const FLEX_MODE_READER = figmaReader(FIGMA_FLEX_MODES);
+const FLEX_PRIMARY_ALIGN_READER = figmaReader(FIGMA_FLEX_PRIMARY_ALIGNS);
+const FLEX_CROSS_ALIGN_READER = figmaReader(FIGMA_FLEX_CROSS_ALIGNS);
+const FLEX_SIZING_READER = figmaReader(FIGMA_FLEX_SIZINGS);
+const FLEX_POSITIONING_READER = figmaReader(FIGMA_FLEX_POSITIONING);
 
 /** Read a Figma blend-mode spelling, or `undefined` when no row accounts for it. */
 export const readFigmaBlendMode = (spelling: string): FigmaBlendReading | undefined =>
@@ -469,3 +602,23 @@ export const readFigmaLayoutGridPattern = (spelling: string): LayoutGridPattern 
 /** Read a Figma layout-grid `alignment`, or `undefined` when no row accounts for it. */
 export const readFigmaLayoutGridAlignment = (spelling: string): LayoutGridAlignment | undefined =>
   GRID_ALIGNMENT_READER.get(spelling);
+
+/** Read a Figma `layoutMode`, or `undefined` when no row accounts for it. */
+export const readFigmaFlexMode = (spelling: string): FigmaFlexModeReading | undefined =>
+  FLEX_MODE_READER.get(spelling);
+
+/** Read a Figma `primaryAxisAlignItems`, or `undefined` when no row accounts for it. */
+export const readFigmaFlexPrimaryAlign = (spelling: string): FlexPrimaryAxisAlign | undefined =>
+  FLEX_PRIMARY_ALIGN_READER.get(spelling);
+
+/** Read a Figma `counterAxisAlignItems`, or `undefined` when no row accounts for it. */
+export const readFigmaFlexCrossAlign = (spelling: string): FlexCrossAxisAlign | undefined =>
+  FLEX_CROSS_ALIGN_READER.get(spelling);
+
+/** Read a Figma `layoutSizing*`, or `undefined` when no row accounts for it. */
+export const readFigmaFlexSizing = (spelling: string): FlexChildSizing | undefined =>
+  FLEX_SIZING_READER.get(spelling);
+
+/** Read a Figma `layoutPositioning`, or `undefined` when no row accounts for it. */
+export const readFigmaFlexPositioning = (spelling: string): FigmaFlexPositioningReading | undefined =>
+  FLEX_POSITIONING_READER.get(spelling);
