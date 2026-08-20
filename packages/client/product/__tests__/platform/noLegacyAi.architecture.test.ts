@@ -38,7 +38,9 @@ describe('legacy AI architecture boundary', () => {
   });
 
   it('has no active glaze-ai automation or contributor instruction', () => {
-    expect(exists('../../../../../.github/workflows/notify-ai.yml')).toBe(false);
+    expect(exists('../../../../../.github/workflows/notify-ai.yml')).toBe(
+      false,
+    );
     expect(
       exists('../../../../../.github/workflows/bump-ai-submodule.yml'),
     ).toBe(false);
@@ -55,6 +57,18 @@ describe('legacy AI architecture boundary', () => {
     ]) {
       expect(read(path), path).not.toMatch(
         /glaze-ai|@repo\/ai(?:-mcp)?|AI preview bridge|apps\/web preview consumer/,
+      );
+    }
+  });
+
+  it('has no legacy AI or dev-panel marker in active root configuration', () => {
+    for (const path of [
+      '../../../../../package.json',
+      '../../../../../turbo.json',
+      '../../../../../pnpm-workspace.yaml',
+    ]) {
+      expect(read(path), path).not.toMatch(
+        /glaze-ai|@repo\/ai(?:-mcp)?|VITE_AI_DEV_PANEL/,
       );
     }
   });
