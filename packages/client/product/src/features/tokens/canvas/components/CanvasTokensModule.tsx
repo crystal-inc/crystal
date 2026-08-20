@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Settings2, X } from '@repo/ui-kit/icons';
+import { Bookshelf, X } from '@repo/ui-kit/icons';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
@@ -8,11 +8,48 @@ import {
   CONTROL_ROW_INSET,
   RIGHT_PANEL_MODULE_RADIUS,
 } from '@/shared/app-shell';
-import { useEnabledTokens } from '../../shared/hooks';
+import {
+  useActiveSetApplicableTokens,
+  type ActiveSetEmptyReason,
+} from '../../shared/hooks';
 import { CanvasTokenList } from './CanvasTokenList';
 import { CanvasTokenSettings } from './CanvasTokenSettings';
 
 const HEADING_ID = 'canvas-tokens-heading';
+
+/**
+ * What an empty list means, said plainly, in the vocabulary the Set's own
+ * status control already teaches ("Reference", "Disabled").
+ *
+ * The two states the Tokens panel also has an opinion about take the panel's
+ * exact words, so the surfaces cannot describe one document two ways. The other
+ * three are states the panel never reaches, because the panel lists a Set's
+ * Tokens whatever its status while this surface may only offer what a layer can
+ * take — so they are stated here for the first time rather than borrowed.
+ *
+ * The Set is named wherever there is a name to use: the settings card that
+ * chose it is usually closed again by the time this is read, and "this Set"
+ * with no Set on screen is the sentence that makes a working module look broken.
+ */
+function emptyLineFor(
+  reason: ActiveSetEmptyReason,
+  setName: string | null,
+): string {
+  const named = setName === null ? 'This Set' : `“${setName}”`;
+  switch (reason) {
+    // The panel's own words, verbatim.
+    case 'no-sets':
+      return 'No Token Sets yet';
+    case 'set-empty':
+      return 'No Tokens in this Set';
+    case 'reference-only':
+      return `${named} is Reference only — its Tokens are there for other Sets to reference, not for layers`;
+    case 'disabled':
+      return `${named} is disabled — its Tokens are ignored completely`;
+    case 'shadowed':
+      return `Every Token in ${named} is overridden by a Set below it`;
+  }
+}
 
 interface CanvasTokensModuleProps {
   /** Ceiling the module grows to before it scrolls instead. */
@@ -30,13 +67,25 @@ interface CanvasTokensModuleProps {
  * sidebar that places it does not have to — the sidebar is mounted for every
  * editor session and this module for the sessions that ask for it, and a hook
  * cannot be called conditionally. Mounting can.
+ *
+ * What it shows is the ACTIVE Set's applicable Tokens, so the Set chosen in the
+ * settings card beside it is the Set on offer here. It used to merge every
+ * participating Set into one list, which made choosing a Set a click that
+ * changed nothing a reader could see — the settings card marked a row and the
+ * Tokens under it stayed exactly as they were.
+ *
+ * Apply-only is unchanged and is what the scoping is measured against: the list
+ * is still the intersection with what a property may take, so a Reference or
+ * disabled Set contributes nothing to it. That leaves an empty card in states a
+ * reader can reach deliberately, so the card SAYS which state it is in rather
+ * than going blank — see `emptyLineFor`.
  */
 export function CanvasTokensModule({
   maxHeight,
   minHeight,
   onDismiss,
 }: CanvasTokensModuleProps) {
-  const tokens = useEnabledTokens();
+  const { setName, tokens, emptyReason } = useActiveSetApplicableTokens();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTrigger, setSettingsTrigger] = useState<HTMLDivElement | null>(
     null,
@@ -95,9 +144,17 @@ export function CanvasTokensModule({
           </div>
           {/* What is active decides what this list even contains, so the way to
            *  change it opens FROM here — to the side, leaving the Tokens in
-           *  view while the choice is made. */}
+           *  view while the choice is made.
+           *
+           *  A shelf of ordered compartments rather than a gear: what this
+           *  opens is the Token Sets in cascade order and the Theme choosing
+           *  between them, which is the token system's own structure. A gear is
+           *  the product's word for preferences, and it was being read as
+           *  application settings by people looking for exactly this. The
+           *  accessible name is unchanged and is what actually names the
+           *  control — the glyph only has to stop misdirecting. */}
           <IconButton
-            icon={Settings2}
+            icon={Bookshelf}
             size={12}
             variant='compact'
             active={settingsOpen}
@@ -119,7 +176,12 @@ export function CanvasTokensModule({
 
         <ScrollArea className='min-h-0 flex-1'>
           <div className='pb-2'>
-            <CanvasTokenList tokens={tokens} />
+            <CanvasTokenList
+              tokens={tokens}
+              emptyLine={
+                emptyReason === null ? null : emptyLineFor(emptyReason, setName)
+              }
+            />
           </div>
         </ScrollArea>
       </FloatingContainer>

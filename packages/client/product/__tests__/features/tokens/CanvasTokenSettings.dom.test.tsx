@@ -130,4 +130,114 @@ describe('Token Sets beside the canvas', () => {
       screen.getByRole('button', { name: 'core', pressed: true }),
     ).toBeTruthy();
   });
+
+  it('puts the chosen Set’s Tokens on offer, and only those', async () => {
+    const { user } = await renderModule();
+
+    // Arrived-on: the first Set in cascade order, so its Token is the offer and
+    // the other Set's is not — even though both Sets are enabled.
+    expect(screen.getByRole('button', { name: /^primary/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^accent/ })).toBeNull();
+
+    await openSettings(user);
+    await user.click(screen.getByRole('button', { name: 'brand' }));
+
+    // The whole point of choosing: the Tokens beside the canvas follow.
+    expect(await screen.findByRole('button', { name: /^accent/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^primary/ })).toBeNull();
+  });
+});
+
+/**
+ * A Set that does not participate has nothing a layer can take, and this
+ * surface may only offer what a layer can take — so choosing one leaves the
+ * card with no Tokens in it. That is a state a designer reaches deliberately
+ * (`Primitives` marked `Reference` is the ordinary way to keep a scale out of
+ * the picker), so the card has to SAY which state it is in. A blank card is
+ * indistinguishable from a broken one.
+ *
+ * The Tokens panel makes the opposite choice for the same Set, and the two do
+ * not disagree: the panel answers "what is IN this Set", which is where you go
+ * to edit a Reference Set's Tokens, and this module answers "what can I apply
+ * right now". Different questions, so different answers — the failure would be
+ * answering the second one silently.
+ */
+describe('Token Sets beside the canvas — a Set with nothing to offer', () => {
+  afterEach(() => {
+    cleanup();
+    useActiveTokenSetStore.setState({ pickedSetId: null });
+  });
+
+  function seedNonParticipating(doc: WorkspaceDoc): void {
+    addTestSet(doc.tokenStore, { id: 'core', name: 'core', tokens: {} });
+    addTestSet(doc.tokenStore, {
+      id: 'primitives',
+      name: 'Primitives',
+      tokens: {},
+    });
+    addTestSet(doc.tokenStore, { id: 'legacy', name: 'Legacy', tokens: {} });
+
+    setTestToken(doc.tokenStore, 'core', 'color.primary', {
+      name: 'color.primary',
+      type: 'color',
+      value: { type: 'color', source: '#ff0000ff' },
+    });
+    setTestToken(doc.tokenStore, 'primitives', 'scale.base', {
+      name: 'scale.base',
+      type: 'number',
+      value: { type: 'number', source: '4' },
+    });
+    setTestToken(doc.tokenStore, 'legacy', 'gap.old', {
+      name: 'gap.old',
+      type: 'spacing',
+      value: { type: 'spacing', source: '8' },
+    });
+
+    doc.tokenStore.setTokenSetStatus('primitives', 'reference-only');
+    doc.tokenStore.setTokenSetStatus('legacy', 'disabled');
+  }
+
+  // One contract, two ways in: name the Set and name the reason. Reported
+  // against `reference-only`; `disabled` is the same silence from the same
+  // cause and would regress together.
+  const cases = [
+    {
+      label: 'reference-only',
+      setName: 'Primitives',
+      tokenName: /^base/,
+      says: /“Primitives” is Reference only/,
+    },
+    {
+      label: 'disabled',
+      setName: 'Legacy',
+      tokenName: /^old/,
+      says: /“Legacy” is disabled/,
+    },
+  ] as const;
+
+  for (const { label, setName, tokenName, says } of cases) {
+    it(`says why a ${label} Set is offering nothing`, async () => {
+      const { user } = await renderWithDoc(
+        <CanvasTokensModule
+          maxHeight={280}
+          minHeight={160}
+          onDismiss={() => {}}
+        />,
+        { setup: seedNonParticipating },
+      );
+
+      await user.click(
+        screen.getByRole('button', { name: 'Themes and Token Sets' }),
+      );
+      await screen.findByRole('button', { name: 'Token sets' });
+      await user.click(screen.getByRole('button', { name: setName }));
+
+      // Named, and reasoned — not a blank card.
+      expect(await screen.findByText(says)).toBeTruthy();
+      // Still apply-only: its own Tokens are not smuggled in by choosing it,
+      // and the previously-active Set's are no longer on offer either.
+      expect(screen.queryByRole('button', { name: tokenName })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^primary/ })).toBeNull();
+    });
+  }
 });
