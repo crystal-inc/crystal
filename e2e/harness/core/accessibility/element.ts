@@ -442,12 +442,15 @@ export function readElementSelected(
 
 /**
  * Merge the results of the selectors that together mean "named X", keeping the
- * first occurrence of each element.
+ * first occurrence of each element AS THE DRIVER IDENTIFIES IT.
  *
- * WebDriver hands back the SAME element id for the same node throughout a
- * session, so an element two selectors both reach is recognised and kept once.
+ * WebDriver says a driver hands back the same element id for the same node
+ * throughout a session, and where that holds this is the whole answer.
  * Anything without an id — a test double — is passed through untouched rather
  * than being collapsed with its neighbours.
+ *
+ * It is not the whole answer everywhere: see
+ * {@link dedupeElementsByNodeIdentity} for the driver that breaks the rule.
  */
 export function dedupeElements<Element>(
   elements: readonly Element[],
@@ -507,7 +510,54 @@ export async function findAllByAccessibleNameOrWrappingLabel(
       ? Promise.resolve<readonly WebdriverIO.Element[]>([])
       : findAllElements<WebdriverIO.Element>(root, labelled),
   ]);
-  return dedupeElements([...named, ...wrapped]);
+  return dedupeElementsByNodeIdentity([...named, ...wrapped]);
+}
+
+/**
+ * Collapse references that point at the SAME NODE, by asking the document.
+ *
+ * The element id is the cheap answer and it is tried first. It is also, on one
+ * driver here, the wrong one: the packaged macOS app's WebView mints a FRESH
+ * reference for every query, so the single `<input>` that both "named X" and
+ * "labelled X" reach comes back as two ids and reads as an ambiguity. Measured:
+ * 37 of the 38 remaining failures in one macOS run were a control reported
+ * twice — `<input> at 960,157 16x17 showing "48" AND <input> at 960,157 16x17
+ * showing "48"`, the same element to the pixel and to the digit.
+ *
+ * So the document is asked instead: `===` between two references is the only
+ * test of node identity that no driver can get wrong. It costs one round trip
+ * and is paid ONLY when the id pass leaves more than one candidate — which on a
+ * conformant driver is exactly when there is a real ambiguity to describe, and
+ * never on the common path.
+ *
+ * If the page cannot answer, the id-based result stands: a duplicate reported
+ * as an ambiguity is a bad message, but a lookup that throws where it used to
+ * work is worse.
+ */
+async function dedupeElementsByNodeIdentity(
+  elements: readonly WebdriverIO.Element[],
+): Promise<readonly WebdriverIO.Element[]> {
+  const byId = dedupeElements(elements);
+  if (byId.length <= 1) return byId;
+  try {
+    const firstOccurrences = await browser.execute((...nodes: unknown[]) => {
+      const seen: unknown[] = [];
+      const indexes: number[] = [];
+      nodes.forEach((node, index) => {
+        if (seen.some((other) => other === node)) return;
+        seen.push(node);
+        indexes.push(index);
+      });
+      return indexes;
+    }, ...(byId as unknown as unknown[]));
+    if (!Array.isArray(firstOccurrences)) return byId;
+    const distinct = firstOccurrences
+      .map((index) => byId[index])
+      .filter((element): element is WebdriverIO.Element => element !== undefined);
+    return distinct.length === 0 ? byId : distinct;
+  } catch {
+    return byId;
+  }
 }
 
 /**

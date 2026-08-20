@@ -14,7 +14,10 @@ import {
   waitUntil,
   waitUntilValue,
 } from '../../../harness/core/wait.ts';
-import type { DialogHarness } from '../../../harness/editor/dialog.ts';
+import {
+  dismissOpenOverlays,
+  type DialogHarness,
+} from '../../../harness/editor/dialog.ts';
 import type { LayerPath } from '../../../harness/editor/layers.ts';
 import type { CanvasPixel } from '../../../harness/editor/visual/canvasPixels.ts';
 import { createHarness, type Harness } from '../../../harness/index.ts';
@@ -830,12 +833,19 @@ async function prepareTokensSurfaces(
 }
 
 /**
- * Run one case against a fresh harness, releasing any held input afterwards.
+ * Run one case against a fresh harness, releasing any held input afterwards and
+ * leaving no overlay standing.
  *
  * It deliberately does NOT prepare the scenario: most Tokens specs prepare once
  * per FILE, in `before()`, so a file's cases share one prepared scene and one
  * Token vocabulary. A case that needs its own starting condition calls
  * {@link prepareTokensLibrary} (or {@link prepareTokensScenario}) itself.
+ *
+ * Which is exactly why the modal has to be put away HERE. A shared scene means
+ * a shared editor, and a scenario reset rebuilds the document without touching
+ * the dialog a failing case left open — so one dead case hands the next one a
+ * modal over its layer rows and a second control for every field name it
+ * shares with the inspector. See {@link dismissOpenOverlays}.
  */
 export async function runTokensCase(
   body: (harness: Harness) => Promise<void>,
@@ -846,8 +856,12 @@ export async function runTokensCase(
   } finally {
     try {
       await harness.input.releaseAll();
+      await dismissOpenOverlays(harness.target, harness.automationProfile, () =>
+        harness.input.keyboard.press('Escape'),
+      );
     } catch {
-      // Preserve the primary test failure if the driver is already unavailable.
+      // Preserve the primary test failure if the driver is already unavailable
+      // or a surface refuses to close — the next case reports what it hits.
     }
   }
 }
