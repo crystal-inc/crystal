@@ -33,8 +33,13 @@ import type { SyncPropertyBag } from '../properties';
  * now names the file and carries its pages; every node says which page it is on;
  * and a second, smaller vocabulary — {@link FilePageOperation} — carries the
  * pages themselves, which are content like anything else.
+ *
+ * `4` let a client ASK before it commits to anything ({@link SessionStatusBody})
+ * and RETURN to a pairing it has made before ({@link SessionReconnectBody}), and
+ * let a pairing remember a link back to the client's file
+ * ({@link FilePairBody.fileUrl}).
  */
-export const LOCAL_API_PROTOCOL_VERSION = 3;
+export const LOCAL_API_PROTOCOL_VERSION = 4;
 
 /**
  * The envelope discriminator. A frame that does not carry it is not addressed to
@@ -319,6 +324,56 @@ export interface SessionHelloBody {
 }
 
 /**
+ * "Is there anything here for me?", asked before this client commits to anything.
+ *
+ * The one frame a client may send while UNPAIRED, and the only one whose answer
+ * is not about a pairing this session holds. It exists so that returning to a
+ * pairing can be a click: a client that learns the answer is yes hides the
+ * pairing code AND the adoption question, and a client that learns it is no asks
+ * for both.
+ *
+ * It names the client's own file and NOTHING else, deliberately. The answer is
+ * one boolean about THAT file (see {@link SessionActiveBody}), so a caller
+ * learns only what it already had to know to ask — and the loopback socket can
+ * be answered by anything on the machine, so "the least that makes the flow
+ * work" is the whole design rule for this exchange.
+ */
+export interface SessionStatusBody {
+  readonly fileKey: string;
+}
+
+/**
+ * Return to a pairing this file has been in before, without a fresh code.
+ *
+ * Deliberately NOT a `file.pair` with a flag. Two properties come from it being
+ * its own frame with its own body, and both are structural rather than checked:
+ *
+ * 1. **It cannot adopt.** There is no `adopt` field to set, so no reconnect —
+ *    forged, replayed or mistaken — can rebuild one side's file from the other.
+ *    The one destructive thing a pairing can do is reachable only from the frame
+ *    a person answered a question to send.
+ * 2. **It cannot create a pairing.** The host answers it only by rebinding one
+ *    that already exists, so a caller with no stored prior pairing is refused
+ *    rather than quietly paired. See {@link LocalApiErrorCode}'s
+ *    `NotReconnectable`.
+ *
+ * It carries the client's whole file for the same reason `file.pair` does: the
+ * baseline is not stored, and a reconnecting client re-establishes it by
+ * reporting where it is.
+ */
+export interface SessionReconnectBody {
+  readonly fileKey: string;
+  /** Every page of that file, in order. */
+  readonly pages: readonly ObservedPage[];
+  /** What the client sees on all of those pages right now, each naming its page. */
+  readonly nodes: readonly ObservedNode[];
+  /** Elements anywhere in the file the client's own read could not carry. */
+  readonly dropped: readonly DroppedElement[];
+  /** Values of elements that DID cross which the client could not read. */
+  readonly unreadable?: readonly UnreadableValue[];
+}
+
+/**
  * Which side's content stands when the two FILES first meet.
  *
  * There is no third option and no default. The first pairing is the one moment
@@ -390,6 +445,21 @@ export interface UnreadableValue {
 export interface FilePairBody {
   readonly fileKey: string;
   readonly fileName: string;
+  /**
+   * A link back to this file, so Crystal can offer to REOPEN it later.
+   *
+   * Optional, and honestly so: a client only sends one when its host will tell
+   * it where its own file lives, and several will not — Figma hands a plugin the
+   * file key only under `enablePrivatePluginApi`. A client that cannot name a
+   * link sends none, and Crystal offers no button rather than one that opens
+   * nothing.
+   *
+   * NEVER navigated to as sent. It arrives on a loopback socket anything on the
+   * machine can answer, and it ends up in a COLLABORATIVE document, so Crystal
+   * re-derives its own URL from the parts it recognises — see `parseFileLink` in
+   * `@repo/canvas-sync/record`. A URL this side did not build is not opened.
+   */
+  readonly fileUrl?: string;
   /** Which side's content survives the first pass. */
   readonly adopt: PageAdoption;
   /** Every page of that file, in order — the pairing's page baseline. */
@@ -471,6 +541,8 @@ export interface FileWrittenBody {
 
 export type ClientMessage =
   | LocalApiEnvelope<'session.hello', SessionHelloBody>
+  | LocalApiEnvelope<'session.status', SessionStatusBody>
+  | LocalApiEnvelope<'session.reconnect', SessionReconnectBody>
   | LocalApiEnvelope<'file.pair', FilePairBody>
   | LocalApiEnvelope<'file.state', FileStateBody>
   | LocalApiEnvelope<'file.written', FileWrittenBody>;
@@ -480,6 +552,8 @@ export type ClientMessageKind = ClientMessage['kind'];
 /** The closed inbound vocabulary. A kind absent from here is refused. */
 export const CLIENT_MESSAGE_KINDS = {
   'session.hello': true,
+  'session.status': true,
+  'session.reconnect': true,
   'file.pair': true,
   'file.state': true,
   'file.written': true,
@@ -497,6 +571,27 @@ export interface SessionWelcomeBody {
    */
   readonly sessionToken: string;
   readonly host: { readonly name: string; readonly version: string };
+}
+
+/**
+ * The answer to {@link SessionStatusBody}, and the whole of it.
+ *
+ * ONE boolean about the file the caller named, and the version it is speaking
+ * to. That is not minimalism for its own sake — it is the criterion. An unpaired
+ * caller is anything on this machine that reached the socket, so every field
+ * here is a field a hostile local page can read: the document's name, the file's
+ * name, how many pairings exist and what they carry are all withheld because
+ * none of them is needed to decide whether to show a code field.
+ *
+ * `reconnectable` is deliberately not "Crystal is running with a pairing". It is
+ * "you, this file, may return to a pairing without a code", which is false
+ * unless BOTH of the two conditions hold — see `canReconnect` in the session.
+ * A caller learns nothing from a `false` that it did not already know, and a
+ * caller learns from a `true` only a fact about a file key it had to present.
+ */
+export interface SessionActiveBody {
+  readonly protocolVersion: number;
+  readonly reconnectable: boolean;
 }
 
 export interface FilePairedBody {
@@ -700,7 +795,20 @@ export type LocalApiErrorCode =
   | 'NotPaired'
   | 'FileMismatch'
   | 'NoDocument'
-  | 'NoClientIdentity';
+  | 'NoClientIdentity'
+  /**
+   * A `session.reconnect` that does not meet BOTH conditions for returning
+   * without a code — no stored prior pairing names this file, or more than one
+   * pairing is active.
+   *
+   * Its own code rather than `NotPaired`, because the client does something
+   * different with it: `NotPaired` means Crystal has let this pairing go and the
+   * stored token should be forgotten, while this means the pairing may well be
+   * there and the ordinary route — a code, and the adoption question — is the
+   * way in. One sentence for both would send a returning client to the wrong
+   * screen.
+   */
+  | 'NotReconnectable';
 
 export interface SessionErrorBody {
   readonly code: LocalApiErrorCode;
@@ -709,6 +817,7 @@ export interface SessionErrorBody {
 
 export type HostMessage =
   | LocalApiEnvelope<'session.welcome', SessionWelcomeBody>
+  | LocalApiEnvelope<'session.active', SessionActiveBody>
   | LocalApiEnvelope<'file.paired', FilePairedBody>
   | LocalApiEnvelope<'file.applied', FileAppliedBody>
   | LocalApiEnvelope<'file.write', FileWriteBody>
@@ -719,6 +828,7 @@ export type HostMessageKind = HostMessage['kind'];
 /** The closed outbound vocabulary, kept beside its inbound twin. */
 export const HOST_MESSAGE_KINDS = {
   'session.welcome': true,
+  'session.active': true,
   'file.paired': true,
   'file.applied': true,
   'file.write': true,

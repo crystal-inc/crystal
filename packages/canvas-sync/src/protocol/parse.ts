@@ -341,6 +341,27 @@ function parseUnreadableValues(value: unknown): readonly UnreadableValue[] | nul
   return unreadable;
 }
 
+/**
+ * A link back to the client's file, as the client sent it.
+ *
+ * ABSENT is accepted and means "this client cannot name one", which is a true
+ * statement about several hosts rather than a relaxation — Figma hands a plugin
+ * its file key only under `enablePrivatePluginApi`. Present-but-malformed is
+ * refused like everything else.
+ *
+ * Bounded at CONTENT length rather than at identifier length: a Figma file URL
+ * carries the document's title as a slug, and a long title is an ordinary file
+ * rather than an attack. Nothing here decides the URL is SAFE — that is
+ * `parseFileLink` in `@repo/canvas-sync/record`, which rebuilds one of its own
+ * from the parts it recognises. This only decides it is a bounded string.
+ */
+function parseFileUrl(value: unknown): { readonly fileUrl?: string } | null {
+  if (value === undefined) return {};
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_CONTENT_LENGTH
+    ? { fileUrl: value }
+    : null;
+}
+
 /** The part `file.state` and `file.written` share: which file, when, and what is in it. */
 function parseObservedFile(body: Record<string, unknown>): FileStateBody | null {
   const fileKey = text(body.fileKey);
@@ -524,15 +545,36 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
       }
       return { ok: true, message: { ...envelope, kind, body: { client: { name, version, capabilityHost } } } };
     }
+    case 'session.status': {
+      const fileKey = text(body.fileKey);
+      if (fileKey === null) return refuse('MalformedFrame', 'session.status needs a file key', id);
+      return { ok: true, message: { ...envelope, kind, body: { fileKey } } };
+    }
+    case 'session.reconnect': {
+      const fileKey = text(body.fileKey);
+      const pages = parseObservedPages(body.pages);
+      const nodes = parseObservedNodes(body.nodes);
+      const dropped = parseDroppedElements(body.dropped);
+      const unreadable = parseUnreadableValues(body.unreadable);
+      if (fileKey === null || pages === null || nodes === null || dropped === null || unreadable === null) {
+        return refuse('MalformedFrame', 'session.reconnect needs a file key, a page list, a node list and a dropped list', id);
+      }
+      // No `adopt` is read, because the body has none to read. A returning
+      // client cannot ask for one side to be rebuilt from the other, whatever it
+      // puts on the wire — which is what makes this frame safe to answer without
+      // a person having chosen anything.
+      return { ok: true, message: { ...envelope, kind, body: { fileKey, pages, nodes, dropped, unreadable } } };
+    }
     case 'file.pair': {
       const fileKey = text(body.fileKey);
       const fileName = label(body.fileName);
+      const fileUrl = parseFileUrl(body.fileUrl);
       const adopt = typeof body.adopt === 'string' && body.adopt in PAGE_ADOPTIONS ? (body.adopt as PageAdoption) : null;
       const pages = parseObservedPages(body.pages);
       const nodes = parseObservedNodes(body.nodes);
       const dropped = parseDroppedElements(body.dropped);
       const unreadable = parseUnreadableValues(body.unreadable);
-      if (fileKey === null || fileName === null || adopt === null || pages === null) {
+      if (fileKey === null || fileName === null || adopt === null || pages === null || fileUrl === null) {
         return refuse('MalformedFrame', 'file.pair needs a file key, a file name, an adoption side and a page list', id);
       }
       if (nodes === null || dropped === null || unreadable === null) {
@@ -540,7 +582,7 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
       }
       return {
         ok: true,
-        message: { ...envelope, kind, body: { fileKey, fileName, adopt, pages, nodes, dropped, unreadable } },
+        message: { ...envelope, kind, body: { fileKey, fileName, ...fileUrl, adopt, pages, nodes, dropped, unreadable } },
       };
     }
     case 'file.state': {

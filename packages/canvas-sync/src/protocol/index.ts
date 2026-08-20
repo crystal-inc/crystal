@@ -44,8 +44,11 @@ export {
   type RejectedNode,
   type RejectedPage,
   type RejectionReason,
+  type SessionActiveBody,
   type SessionErrorBody,
   type SessionHelloBody,
+  type SessionReconnectBody,
+  type SessionStatusBody,
   type SessionWelcomeBody,
   type UnreadableValue,
 } from './envelope';
