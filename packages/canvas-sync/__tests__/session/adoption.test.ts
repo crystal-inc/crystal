@@ -272,6 +272,40 @@ describe('a rebuild of a document that holds work is put to a person here', () =
     expect(harness.proposed.at(-1)).toEqual([]);
   });
 
+  it('refuses a press with nobody on the other end, and does not claim they were asked', async () => {
+    // The one refusal in `decideAdoption` that had no test, and it sat BELOW
+    // the consent gate — whose sentence ends "they have been asked" while the
+    // frame that asks them is sent on this very connection. So a press against
+    // a connection that had gone printed an assertion the same branch had just
+    // declined to act on. `decideReturn` has always had the two the other way
+    // round; this is that ordering, and this is the case that pins it.
+    //
+    // The connection is rebound to a different session rather than closed,
+    // because closing takes the question with it — which is correct, and is why
+    // this branch is reached by a client re-authenticating rather than by one
+    // going away.
+    const harness = session(withWork());
+    await pair(harness, 'client');
+    const proposal = harness.sync.proposals()[0]!;
+    harness.sync.open('c1', 'token-2');
+
+    // The destructive press: the opposite of what the client asked for, which
+    // is exactly what the consent gate below would otherwise answer.
+    await harness.sync.decideAdoption(proposal.proposalId, 'document');
+    await harness.settle();
+
+    const standing = harness.sync.proposals();
+    expect(standing).toHaveLength(1);
+    expect(standing[0]?.refusal).toContain('no longer connected');
+    // The claim that is not made. Nothing was sent, so nothing may say it was.
+    expect(standing[0]?.refusal).not.toContain('they have been asked');
+    expect(harness.pushed.filter((message) => message.kind === 'session.error')).toEqual([]);
+    // And nothing was written, on either side.
+    expect(harness.sync.pairings()).toEqual([]);
+    expect(harness.document.commits).toEqual([]);
+    expect(names(harness).sort()).toEqual(['Badge', 'Hero']);
+  });
+
   it('leaves an EXISTING pairing untouched while the question stands, and if it is declined', async () => {
     // A different client file wants this document. That replaces the pairing —
     // but only once it actually happens, so a proposal that is refused must

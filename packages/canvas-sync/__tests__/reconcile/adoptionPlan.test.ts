@@ -339,14 +339,85 @@ describe('who has to have agreed, per mode', () => {
     });
   }
 
-  it('does not need the client when the client’s file is EMPTY, however the mode is named', () => {
-    // The same rule the document-side gate turns on, applied to the other file:
-    // it is the consequence that is asked about, so rebuilding a file that holds
-    // nothing costs nobody anything and asks nobody.
-    const empty = file([pageRef('c-page', 'Page 1')], []);
-    const plan = planAdoption(input(empty, DOCUMENT), 'document');
+  it('needs the client when its file holds only PAGES, because a page is not nothing', () => {
+    // This case used to assert the opposite, and asserting it is what licensed
+    // the loss. A client file of named-but-empty pages reports `removed === 0`,
+    // so an element-only gate let Crystal delete and replace every one of them
+    // unasked — somebody's structure, named by somebody, gone on a press taken
+    // in the other tool.
+    //
+    // It is also the same clause that closes the case this whole ticket is
+    // about, from the other direction: a page whose content the client could
+    // not describe reports `removed === 0` for exactly the same reason.
+    const pagesOnly = file([pageRef('c-page', 'Explorations')], []);
+    const plan = planAdoption(input(pagesOnly, DOCUMENT), 'document');
     expect(plan.client.removed).toBe(0);
+    expect(plan.client.removedPages).toBe(1);
+    expect(needsClientConsent(plan, 'client')).toBe(true);
+  });
+
+  it('still asks nobody when the client’s file has nothing to lose at all', () => {
+    // The gate is the CONSEQUENCE, not the mode, and this is the case that
+    // proves the widened clause did not turn it into "always". A file holding
+    // neither an element nor a page loses neither, so nobody is asked.
+    const nothing = file([], []);
+    const plan = planAdoption(input(nothing, DOCUMENT), 'document');
+    expect(plan.client.removed).toBe(0);
+    expect(plan.client.removedPages).toBe(0);
     expect(needsClientConsent(plan, 'client')).toBe(false);
+  });
+
+  it('asks nobody extra for the modes an ordinary pairing actually uses', () => {
+    // The cost of the widened clause, measured rather than asserted. It can only
+    // fire once `mode !== requested` has already established that Crystal is
+    // pressing the opposite of what the client asked, so the ordinary routes —
+    // the client's own choice, and the merge that destroys nothing — are
+    // untouched however many pages either file holds.
+    for (const mode of ['client', 'document', 'merge'] as const) {
+      expect(needsClientConsent(planAdoption(input(CLIENT, DOCUMENT), mode), mode)).toBe(false);
+    }
+    expect(needsClientConsent(planAdoption(input(CLIENT, DOCUMENT), 'merge'), 'client')).toBe(false);
+  });
+});
+
+describe('what a side could not describe is counted, and counted once', () => {
+  /**
+   * The number whose absence let a file full of work report itself empty.
+   *
+   * A figma `GROUP` has no neutral kind, so the client's read reports it — and
+   * its whole subtree behind it — as dropped rather than as a node. A real page
+   * is mostly groups, so `nodes` comes back empty and every count derived from
+   * it agrees the file holds nothing. It does not, and both surfaces now say so
+   * from this one number rather than each counting a list for itself.
+   */
+  it('reports each side’s own blind spot, and neither side’s as the other’s', () => {
+    const plan = planAdoption(
+      { ...input(CLIENT, DOCUMENT), unreported: { client: 41, document: 2 } },
+      'document',
+    );
+    expect(plan.client.unreported).toBe(41);
+    expect(plan.document.unreported).toBe(2);
+  });
+
+  it('is zero when a caller declares nothing, because a clean read has nothing to declare', () => {
+    const plan = planAdoption(input(CLIENT, DOCUMENT), 'document');
+    expect(plan.client.unreported).toBe(0);
+    expect(plan.document.unreported).toBe(0);
+  });
+
+  it('does not leak into the counts the reconciler produced', () => {
+    // Its own number, like `unmeasured` beside it. Folding it into `holds` would
+    // claim the pairing can talk about these elements, and folding it into
+    // `removed` would need the page each one sits on — which is exactly what
+    // nobody could read.
+    const bare = planAdoption(input(CLIENT, DOCUMENT), 'document');
+    const declared = planAdoption(
+      { ...input(CLIENT, DOCUMENT), unreported: { client: 41 } },
+      'document',
+    );
+    expect(declared.client.holds).toBe(bare.client.holds);
+    expect(declared.client.removed).toBe(bare.client.removed);
+    expect(declared.client.removedPages).toBe(bare.client.removedPages);
   });
 });
 

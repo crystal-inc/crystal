@@ -592,6 +592,29 @@ export interface AdoptionSideOutcome {
    * promise one is absent. Neither is known, so it is its own number.
    */
   readonly unmeasured: number;
+  /**
+   * Elements this side holds that its OWN read could not describe, so they are
+   * in NONE of the numbers above — not in {@link holds}, and not in
+   * {@link removed}.
+   *
+   * The number whose absence let a file full of work report itself empty. A
+   * `GROUP` has no neutral kind, so figma's read reports it, and everything
+   * under it, as dropped rather than as a node — and a real page is mostly
+   * groups. Every count derived from the reported nodes therefore agreed that
+   * an ordinary figma page held nothing, and a surface said so out loud to a
+   * person deciding whether to destroy it.
+   *
+   * Its own number rather than folded into {@link holds} or {@link removed},
+   * following {@link unmeasured} beside it and for the same reason. Folding it
+   * into `holds` would claim the pairing can talk about these elements, which
+   * is the one thing it cannot do. Folding it into `removed` would need to know
+   * which page each one sits on, and a dropped element does not carry one — its
+   * reader could not describe it, which is exactly why it is here. What IS
+   * known, exactly, is {@link removedPages}: a page going takes everything on
+   * it, described or not, which is why the consent gate turns on that rather
+   * than on a guess at these.
+   */
+  readonly unreported: number;
 }
 
 /**

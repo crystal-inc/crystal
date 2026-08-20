@@ -169,6 +169,7 @@ describe('describeAdoptionChoice / describeAdoptionNeedsConsent', () => {
     removedPages: 0,
     overlapping: 0,
     unmeasured: 0,
+    unreported: 0,
     ...over,
   });
 

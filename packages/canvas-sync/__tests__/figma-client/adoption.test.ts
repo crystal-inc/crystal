@@ -17,6 +17,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pairFigma, type PairedFigma, type PairFigmaOptions } from './_pairedFigma';
+import { describeAdoptionSide } from '../../src/protocol';
 import { documentNode } from '../session/_fakeDocument';
 
 let paired: PairedFigma | undefined;
@@ -76,8 +77,55 @@ const eachHoldsItsOwn = {
   ],
 } as const;
 
+/**
+ * A figma page holding one GROUP, which is content the client cannot describe.
+ *
+ * The shape of an ORDINARY figma page rather than an exotic one, and that is
+ * the whole point. `GROUP` has no neutral kind — nor do `VECTOR`,
+ * `BOOLEAN_OPERATION`, `SECTION` and `SLICE` — so the client's read reports it
+ * in `dropped` and reports its whole subtree there behind it, leaving `nodes`
+ * empty. A file full of work therefore reports zero elements, and every count
+ * derived from `nodes` alone agrees that there is nothing here to lose.
+ *
+ * Four elements, so that "the group survived" is a number rather than a
+ * boolean: a rebuild that took the page would take the mark with it.
+ */
+const figmaHoldsAGroup = {
+  figmaSeed: (fake: Parameters<NonNullable<PairFigmaOptions['figmaSeed']>>[0]) => {
+    const logo = fake.makeNode('GROUP');
+    logo.name = 'Logo';
+    fake.page.appendChild(logo);
+    for (const part of ['Mark', 'Wordmark', 'Tagline']) {
+      const piece = fake.makeNode('RECTANGLE');
+      piece.name = part;
+      logo.appendChild?.(piece);
+    }
+  },
+  documentSeed: [
+    documentNode('doc-a', {
+      properties: { name: 'Only in Crystal', x: 0, y: 0, width: 100, height: 100 },
+    }),
+  ],
+} as const;
+
 const figmaNames = (): readonly string[] =>
   (paired?.pages() ?? []).flatMap((page) => page.children.map((node) => node.name));
+
+/**
+ * EVERY element in the figma file, however deeply nested, in no particular order.
+ *
+ * {@link figmaNames} reads only what sits directly on a page, so a group's
+ * contents are invisible to it — and the content this ticket is about is
+ * precisely the content inside a container the client could not describe.
+ */
+const figmaEveryName = (): readonly string[] => {
+  const walk = (nodes: readonly { name: string; children?: readonly unknown[] }[]): string[] =>
+    nodes.flatMap((node) => [
+      node.name,
+      ...walk((node.children ?? []) as readonly { name: string; children?: readonly unknown[] }[]),
+    ]);
+  return (paired?.pages() ?? []).flatMap((page) => walk(page.children));
+};
 
 const crystalNames = (): readonly string[] =>
   (paired?.document.nodes() ?? []).map((node) => String(node.properties.name));
@@ -281,6 +329,68 @@ describe('a rebuild of the FIGMA file is not Crystal’s alone to confirm', () =
 
     expect([...figmaNames()].sort()).toEqual(['Only in Crystal', 'Only in Figma']);
     expect([...crystalNames()].sort()).toEqual(['Only in Crystal', 'Only in Figma']);
+  });
+});
+
+describe('content the client could not describe is still content, and still protected', () => {
+  /**
+   * The gate has to see what it protects, and it could not.
+   *
+   * Everything the consent gate knew came from `message.body.nodes`. A `GROUP`
+   * never appears there — it has no neutral kind, so the client reports it, and
+   * its whole subtree, in `dropped` — so a figma page full of work reported
+   * zero elements and the gate agreed there was nothing to lose. The person in
+   * Crystal was shown "0 elements", pressed a button with no `Ask —` on it, and
+   * destroyed a file they could not see, belonging to somebody who had asked
+   * for the exact opposite direction.
+   *
+   * The fix is the PAGE rather than a better guess at the elements. A page
+   * going takes everything on it, described or not, and how many pages a mode
+   * removes is a number the plan already knows exactly.
+   */
+  it('leaves a Figma group standing when only Crystal has agreed to rebuild the file', async () => {
+    paired = await pairFigma({ ...figmaHoldsAGroup, adopt: 'client', confirm: 'document' });
+
+    // The criterion, as a COUNT: four elements went in and four are standing.
+    // A rebuild would have taken the page and every one of them with it.
+    expect(figmaEveryName()).toEqual(['Logo', 'Mark', 'Wordmark', 'Tagline']);
+    expect(figmaEveryName()).toHaveLength(4);
+    // The client's read genuinely could not describe any of them — which is what
+    // made the file look empty to every count derived from what it DID describe.
+    expect(figmaNames()).toEqual(['Logo']);
+    // And nothing happened on the other side either: a refused decision is not a
+    // half-applied one.
+    expect(crystalNames()).toEqual(['Only in Crystal']);
+    expect(paired.pairing()).toBeUndefined();
+    expect(paired.document.commits).toEqual([]);
+  });
+
+  it('does not tell the person in Crystal that the file holds nothing', async () => {
+    paired = await pairFigma({ ...figmaHoldsAGroup, adopt: 'client', confirm: 'hold' });
+
+    const rebuild = paired.session.proposals()[0]?.plans.find((plan) => plan.mode === 'document');
+    expect(rebuild).toBeDefined();
+    // What the panel renders about the file that would be rebuilt. It used to
+    // read "the paired file holds 0 elements on 1 page; … 0 elements and 1 page
+    // are REMOVED", both halves false of a file holding four elements.
+    const said = describeAdoptionSide(rebuild!, 'client', 'document');
+    expect(said).not.toContain('holds 0 elements');
+    expect(said).toBe(
+      'the paired file holds 4 elements on 1 page, 4 of them beyond what this pairing can describe; ' +
+        '1 element and 1 page arrive; 0 elements and 1 page are REMOVED.',
+    );
+  });
+
+  it('says the same thing to the person in Figma, from the same number', async () => {
+    paired = await pairFigma({ ...figmaHoldsAGroup, adopt: 'client', confirm: 'document' });
+
+    // The plugin reads its own voice off the SAME plan Crystal's panel reads,
+    // so the two surfaces cannot come to describe one file two ways.
+    const said = paired.statuses().join('\n');
+    expect(said).toContain('this file holds 4 elements on 1 page, 4 of them beyond what this pairing can describe');
+    // And the refusal it is handed names the same four rather than the zero the
+    // reconciler could count.
+    expect(said).toContain('This file also holds 4 elements this pairing cannot describe');
   });
 });
 
