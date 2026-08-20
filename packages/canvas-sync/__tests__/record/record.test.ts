@@ -16,6 +16,7 @@ function record(overrides: Partial<StoredPairing> = {}): StoredPairing {
     target: 'figma',
     fileKey: 'client-file',
     fileName: 'Cover',
+    fileUrl: null,
     paused: false,
     documentChangedAt: 1_700_000_000_000,
     clientOfSync: { 'sk-2': 'fig-1' },
