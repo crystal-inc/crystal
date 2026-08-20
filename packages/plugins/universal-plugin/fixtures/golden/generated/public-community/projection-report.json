@@ -6,10 +6,10 @@
   },
   "targets": [
     {
-      "host": "glaze",
+      "host": "crystal",
       "status": "built",
-      "manifest": "glaze/manifest.json",
-      "bundle": "glaze/main.js"
+      "manifest": "crystal/manifest.json",
+      "bundle": "crystal/main.js"
     },
     {
       "host": "figma",
@@ -104,7 +104,7 @@
       "unavailable": []
     },
     {
-      "host": "glaze",
+      "host": "crystal",
       "entries": [
         {
           "method": "node.cornerRadius",
