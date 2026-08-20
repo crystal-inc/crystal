@@ -1253,7 +1253,7 @@ describe('a node the two sides hold as different kinds', () => {
         kind: 'frame',
         reason: 'KindDisagreement',
         detail:
-          "the paired page holds this as a rect and this document holds it as a frame; changing a node's kind does not cross, so the two are left as they are",
+          "the paired file holds this as a rect and this document holds it as a frame; changing a node's kind does not cross, so the two are left as they are",
       },
     ]);
     // Cut means cut: neither side is asked to do anything about it, which is

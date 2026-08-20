@@ -1418,8 +1418,8 @@ export async function run(universal: Universal): Promise<void> {
     if (reading) return;
     reading = true;
     // `documentchange` is unavailable under dynamic-page access until every page
-    // is loaded, and an edit a collaborator makes on the paired page while this
-    // user is looking at another one is still an edit we have to hear.
+    // is loaded — and a pairing binds the FILE, so an edit a collaborator makes
+    // on a page nobody here is looking at is an edit we have to hear.
     await figma.loadAllPagesAsync();
     figma.on('documentchange', onDocumentChange);
   };
