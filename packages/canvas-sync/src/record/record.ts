@@ -196,6 +196,16 @@ export function createMemorySyncRecordStore(): SyncRecordStore {
 // Parsing. A stored record is untrusted input; everything below refuses rather
 // than repairs, and a refusal is `null` rather than a throw so one unreadable
 // record cannot take the whole restore down with it.
+//
+// Every dictionary below is therefore built with `Object.fromEntries` rather
+// than accumulated into `{}` with a computed assignment. The key comes off a
+// document a teammate can write, `__proto__` is an ordinary key there, and
+// assigning it invokes `Object.prototype`'s setter instead of adding a member —
+// so the entry disappears from `Object.keys` and, where the value is an object,
+// takes the accumulator's prototype with it. Silently: a node's sync state read
+// back as absent is re-sent for ever, and a lost identity mapping means the node
+// is rebuilt as a duplicate on the far side. `fromEntries` DEFINES each member,
+// so a key named `__proto__` stays a key.
 // ---------------------------------------------------------------------------
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -211,26 +221,26 @@ function stringMap(value: unknown, limit: number): Readonly<Record<string, strin
   if (!isObject(value)) return null;
   const entries = Object.entries(value);
   if (entries.length > limit) return null;
-  const result: Record<string, string> = {};
+  const result: [string, string][] = [];
   for (const [key, entry] of entries) {
     if (text(key) === null) return null;
     const mapped = text(entry);
     if (mapped === null) return null;
-    result[key] = mapped;
+    result.push([key, mapped]);
   }
-  return result;
+  return Object.fromEntries(result);
 }
 
 function nodeSyncState(value: unknown): NodeSyncState | null {
   if (!isObject(value)) return null;
   const syncedAt = finite(value.syncedAt);
   if (syncedAt === null || !isObject(value.isSynchronized)) return null;
-  const isSynchronized: Record<string, boolean> = {};
+  const isSynchronized: [string, boolean][] = [];
   for (const [target, held] of Object.entries(value.isSynchronized)) {
     if (text(target) === null || typeof held !== 'boolean') return null;
-    isSynchronized[target] = held;
+    isSynchronized.push([target, held]);
   }
-  return { isSynchronized, syncedAt };
+  return { isSynchronized: Object.fromEntries(isSynchronized), syncedAt };
 }
 
 /** One stored value as a record, or `null` when it cannot be read as one. */
@@ -281,13 +291,14 @@ export function parseStoredPairing(value: unknown): StoredPairing | null {
   if (!isObject(value.nodes)) return null;
   const nodeEntries = Object.entries(value.nodes);
   if (nodeEntries.length > MAX_RECORD_NODES) return null;
-  const nodes: Record<string, NodeSyncState> = {};
+  const nodeStates: [string, NodeSyncState][] = [];
   for (const [nodeId, entry] of nodeEntries) {
     if (text(nodeId) === null) return null;
     const state = nodeSyncState(entry);
     if (state === null) return null;
-    nodes[nodeId] = state;
+    nodeStates.push([nodeId, state]);
   }
+  const nodes = Object.fromEntries(nodeStates);
 
   return {
     version: STORED_PAIRING_VERSION,

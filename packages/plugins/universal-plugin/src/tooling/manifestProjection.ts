@@ -227,7 +227,7 @@ function figmaProjection(
       : {}),
   };
 
-  const projected: Record<string, unknown> = {
+  const projected = {
     name: manifest.name,
     id: figma.pluginId,
     api: '1.0.0',
@@ -235,11 +235,11 @@ function figmaProjection(
     documentAccess: figma.documentAccess ?? 'dynamic-page',
     main: 'code.js',
     networkAccess,
+    ...(manifest.ui ? { ui: 'ui.html' } : {}),
+    // Absent unless asked for: `false` and absent mean the same thing to Figma,
+    // and a key nobody needs in a manifest under review is a question to answer.
+    ...(figma.enablePrivatePluginApi === true ? { enablePrivatePluginApi: true } : {}),
   };
-  if (manifest.ui) projected.ui = 'ui.html';
-  // Absent unless asked for: `false` and absent mean the same thing to Figma,
-  // and a key nobody needs in a manifest under review is a question to answer.
-  if (figma.enablePrivatePluginApi === true) projected.enablePrivatePluginApi = true;
 
   return {
     ok: true,

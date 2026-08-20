@@ -98,8 +98,8 @@ const unaccountedIn = (registry: readonly CapabilityRow[]): readonly string[] =>
   availableOnBothEnds(registry).filter(
     (method) =>
       !CARRIED.has(method) &&
-      SYNC_CAPABILITY_RIDES_ON[method] === undefined &&
-      SYNC_CUT_CAPABILITIES[method] === undefined,
+      !SYNC_CAPABILITY_RIDES_ON.has(method) &&
+      !SYNC_CUT_CAPABILITIES.has(method),
   );
 
 describe('no capability the registry reports available is silently uncarried', () => {
@@ -186,7 +186,7 @@ describe('no capability the registry reports available is silently uncarried', (
     // above: it has no carried property, because figma has no image NODE at all
     // and projects a node's image properties onto its image PAINT, which the
     // neutral `ImagePaint` already models in full. So it rides on `fills`.
-    expect(SYNC_CAPABILITY_RIDES_ON['node.imageAdjust']?.carrier).toBe('node.solidFill');
+    expect(SYNC_CAPABILITY_RIDES_ON.get('node.imageAdjust')?.carrier).toBe('node.solidFill');
   });
 });
 
@@ -214,7 +214,7 @@ describe('the two declaration tables say something checkable', () => {
   });
 
   it('every capability said to RIDE on another rides on one this package carries', () => {
-    for (const [method, entry] of Object.entries(SYNC_CAPABILITY_RIDES_ON)) {
+    for (const [method, entry] of SYNC_CAPABILITY_RIDES_ON) {
       // A carrier that is not itself carried would make the claim circular —
       // "it crosses inside something that does not cross".
       expect(CARRIED.has(entry.carrier), `${method} rides on ${entry.carrier}`).toBe(true);
@@ -227,7 +227,7 @@ describe('the two declaration tables say something checkable', () => {
     // purpose — several of its methods have no row yet, which is exactly how it
     // says "cut until the registry grows one".)
     const rows = new Set(REGISTRY.map((row) => row.method));
-    const ghosts = [...Object.keys(SYNC_CAPABILITY_RIDES_ON), ...Object.keys(SYNC_CUT_CAPABILITIES)].filter(
+    const ghosts = [...SYNC_CAPABILITY_RIDES_ON.keys(), ...SYNC_CUT_CAPABILITIES.keys()].filter(
       (method) => !rows.has(method),
     );
 
@@ -240,19 +240,19 @@ describe('the two declaration tables say something checkable', () => {
     // which is the silence with a flag on it this whole ticket is about, so the
     // bar is deliberately low and non-zero rather than a quality judgement.
     const A_SENTENCE = 40;
-    for (const [method, reason] of Object.entries(SYNC_CUT_CAPABILITIES)) {
+    for (const [method, reason] of SYNC_CUT_CAPABILITIES) {
       expect(reason.length, method).toBeGreaterThan(A_SENTENCE);
     }
-    for (const [method, entry] of Object.entries(SYNC_CAPABILITY_RIDES_ON)) {
+    for (const [method, entry] of SYNC_CAPABILITY_RIDES_ON) {
       expect(entry.reason.length, method).toBeGreaterThan(A_SENTENCE);
     }
   });
 
   it('claims nothing twice', () => {
-    const twice = Object.keys(SYNC_CUT_CAPABILITIES).filter(
-      (method) => CARRIED.has(method) || SYNC_CAPABILITY_RIDES_ON[method] !== undefined,
+    const twice = [...SYNC_CUT_CAPABILITIES.keys()].filter(
+      (method) => CARRIED.has(method) || SYNC_CAPABILITY_RIDES_ON.has(method),
     );
-    const alsoCarried = Object.keys(SYNC_CAPABILITY_RIDES_ON).filter((method) => CARRIED.has(method));
+    const alsoCarried = [...SYNC_CAPABILITY_RIDES_ON.keys()].filter((method) => CARRIED.has(method));
 
     expect(twice).toEqual([]);
     expect(alsoCarried).toEqual([]);
@@ -264,7 +264,7 @@ describe('the two declaration tables say something checkable', () => {
     // whose cell was flipped to `unavailable` is now cut BY THE REGISTRY, and
     // leaving our own cut beside it means two answers to one question.
     const available = new Set(availableOnBothEnds(REGISTRY));
-    const stale = [...Object.keys(SYNC_CUT_CAPABILITIES), ...Object.keys(SYNC_CAPABILITY_RIDES_ON)].filter(
+    const stale = [...SYNC_CUT_CAPABILITIES.keys(), ...SYNC_CAPABILITY_RIDES_ON.keys()].filter(
       (method) => !available.has(method),
     );
 

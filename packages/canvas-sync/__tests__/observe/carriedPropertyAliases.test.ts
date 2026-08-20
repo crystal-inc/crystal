@@ -28,13 +28,13 @@ const carriedWords = Object.entries(FIGMA_CHANGE_WORDS).flatMap(([word, property
 
 describe("the alias table against figma's own vocabulary", () => {
   it('carries every announced word that names a property the neutral model holds', () => {
-    expect(carriedWords.filter(([word]) => CARRIED_PROPERTY_ALIASES[word] === undefined)).toEqual([]);
+    expect(carriedWords.filter(([word]) => !CARRIED_PROPERTY_ALIASES.has(word))).toEqual([]);
   });
 
   it('names each of them as the SAME property this side reports it under', () => {
     // A word mapped to the wrong property reads the node and compares the wrong
     // value, which is a silence that looks exactly like agreement.
-    const wrong = carriedWords.filter(([word, property]) => CARRIED_PROPERTY_ALIASES[word] !== property);
+    const wrong = carriedWords.filter(([word, property]) => CARRIED_PROPERTY_ALIASES.get(word) !== property);
 
     expect(wrong).toEqual([]);
   });
@@ -43,13 +43,13 @@ describe("the alias table against figma's own vocabulary", () => {
     for (const [word, property] of Object.entries(FIGMA_CHANGE_WORDS)) {
       if (property !== 'structural') continue;
       expect(STRUCTURAL_ALIASES.has(word)).toBe(true);
-      expect(CARRIED_PROPERTY_ALIASES[word]).toBeUndefined();
+      expect(CARRIED_PROPERTY_ALIASES.get(word)).toBeUndefined();
     }
   });
 
   it('does not claim a word figma announces about something sync does not carry', () => {
     const spurious = Object.entries(FIGMA_CHANGE_WORDS)
-      .filter(([word, property]) => property === null && CARRIED_PROPERTY_ALIASES[word] !== undefined)
+      .filter(([word, property]) => property === null && CARRIED_PROPERTY_ALIASES.has(word))
       .map(([word]) => word);
 
     expect(spurious).toEqual([]);
@@ -57,7 +57,7 @@ describe("the alias table against figma's own vocabulary", () => {
 
   it('declares every table entry that is not a figma word at all', () => {
     const figma = new Set(Object.keys(FIGMA_CHANGE_WORDS));
-    const undeclared = Object.keys(CARRIED_PROPERTY_ALIASES).filter(
+    const undeclared = [...CARRIED_PROPERTY_ALIASES.keys()].filter(
       (word) => !figma.has(word) && !NOT_FIGMA_WORDS.includes(word),
     );
     const undeclaredStructural = [...STRUCTURAL_ALIASES].filter(
@@ -69,7 +69,7 @@ describe("the alias table against figma's own vocabulary", () => {
   });
 
   it('maps every alias to a property the neutral model actually has', () => {
-    for (const property of Object.values(CARRIED_PROPERTY_ALIASES)) {
+    for (const property of CARRIED_PROPERTY_ALIASES.values()) {
       expect(SYNC_PROPERTIES).toContain(property);
     }
   });
