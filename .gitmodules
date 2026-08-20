@@ -1,7 +1,3 @@
-[submodule ".private/glaze-ai"]
-	path = .private/glaze-ai
-	url = git@github.com:glaze-design/glaze-ai.git
-	ignore = dirty
 [submodule ".private/glaze-server"]
 	path = .private/glaze-server
 	url = git@github.com:glaze-design/glaze-server.git

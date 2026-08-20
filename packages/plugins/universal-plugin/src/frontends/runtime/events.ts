@@ -5,7 +5,7 @@ import type {
 } from './ports';
 
 /**
- * The neutral runtime events hub — the INVERSE of `@repo/ai`'s
+ * The neutral runtime events hub — the inverse of a plugin-specific
  * `bridge/asyncStream.ts` `makeAsyncStream` (which turns a callback into an
  * `AsyncIterable`). Here we pump each of the workspace's `AsyncIterable` event
  * streams back into a classic `on(kind, cb)` / `off(kind, cb)` fan-out — exactly

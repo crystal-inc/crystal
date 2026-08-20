@@ -6,7 +6,7 @@
  * the protocol shape: typed `*Input` per kind, `Operation` discriminated
  * union for dispatch, and `OperationResult<T>` envelope for return values.
  *
- * Engine has no dependency on these types — `@repo/product` and `@repo/ai` are the
+ * Engine has no dependency on these types — product integrations are the
  * consumers. The interpreter that walks an `Operation` and applies it to a
  * `LocalScene` overlay lives here too (see `./applyOpToLocalScene`).
  */

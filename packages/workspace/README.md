@@ -27,7 +27,7 @@ src/
 │   ├── ValueSourceIndex.ts   — referenced source path → BoundNodeRef[]
 │   └── ComponentRegistry.ts  — componentSet ids per page
 │
-├── surface/                  — @repo/workspace/surface subpath export — types-only surface contract consumed by @repo/ai (WorkspaceSurface, events, reads, awareness, actions, plus event/snapshot/view shapes)
+├── surface/                  — @repo/workspace/surface subpath export — types-only surface contract for product integrations (WorkspaceSurface, events, reads, awareness, actions, plus event/snapshot/view shapes)
 │   ├── index.ts              — barrel of surface types
 │   └── types.ts              — WorkspaceSurface, WorkspaceEvents/Reads/Awareness/Actions, all *Event / *View / SceneSnapshot / PageMeta / WorkspaceMeta
 │
