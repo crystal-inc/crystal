@@ -163,8 +163,9 @@ export function attachAtomic(doc: WorkspaceDoc): void {
   attachedAtomics.set(doc, atomic);
   doc.atomic = (label, fn) => atomic(label, fn);
   doc.registerAtomicRollback = (callback) => {
-    if (activeAtomic === null || activeRollbackCallbacks === null) return;
+    if (activeAtomic === null || activeRollbackCallbacks === null) return false;
     activeRollbackCallbacks.add(callback);
+    return true;
   };
 
   // --- ephemeral (async, untracked) -----------------------------------------

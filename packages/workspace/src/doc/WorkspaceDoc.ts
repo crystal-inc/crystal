@@ -207,8 +207,9 @@ export class WorkspaceDoc {
   };
 
   /** @internal Registers compensation for metadata outside the undo scope.
-   * The callback runs only when the current atomic action rolls back. */
-  registerAtomicRollback: (callback: () => void) => void = () => undefined;
+   * The callback runs only when the current atomic action rolls back. Returns
+   * false when no atomic action is active, before the callback can be lost. */
+  registerAtomicRollback: (callback: () => void) => boolean = () => false;
 
   /** Run an async write that should NOT appear in the undo stack — the async,
    *  untracked counterpart of `ephemeralLive` (which is sync-only). All
@@ -915,60 +916,63 @@ export class WorkspaceDoc {
   // --- Image registry (content-hash → bytes) ---
 
   /**
-   * Stage binary cache entries and run `fn` inside the same outer atomic action.
+   * @internal Stage binary cache entries for the atomic mechanism.
    *
    * Font/image maps are outside `UndoManager`, so the normal scene rollback cannot restore them.
-   * This boundary snapshots every touched key before the first write and registers compensation
-   * on the active atomic. If `fn`, an inner reentrant workspace action, or commit throws, newly
-   * introduced ids are deleted and overwritten entries are restored including defensive byte
-   * copies and all font tuple metadata. On success resources remain cached independently of the
-   * action's single undo entry.
+   * This storage-owned operation snapshots every touched key before the first write and registers
+   * compensation on the already-active atomic. Newly introduced ids are deleted and overwritten
+   * entries are restored with defensive byte copies and complete font tuple metadata.
    *
-   * Callers should perform parsing and other resource-independent preparation before entering
-   * this method. Work that must validate the staged resources may run in `fn`; an attached inner
-   * atomic reenters the one opened here and therefore cannot create a second undo step.
+   * Labeled-action ownership stays in `src/atomic/atomicWithBinaryResources.ts`; calling this
+   * without an active atomic fails before any registry write.
    */
-  atomicWithBinaryResources<T>(
-    label: string,
+  stageBinaryResourcesForAtomic(
     resources: WorkspaceBinaryResourceBundle,
-    fn: () => T | Promise<T>,
-  ): Promise<T> {
+  ): void {
     const stagedFonts = resources.fonts.map(copyFontResource);
     const stagedImages = resources.images.map(({ id, bytes }) => ({
       id,
       bytes: bytes.slice(),
     }));
 
-    return this.atomic(label, () => {
-      const priorFonts = new Map<string, WorkspaceFontResource | null>();
-      const priorImages = new Map<string, Uint8Array | null>();
-      for (const font of stagedFonts) {
-        if (!priorFonts.has(font.id)) {
-          priorFonts.set(font.id, this.getFont(font.id));
+    const priorFonts = new Map<string, WorkspaceFontResource | null>();
+    const priorImages = new Map<string, Uint8Array | null>();
+    for (const font of stagedFonts) {
+      if (!priorFonts.has(font.id)) {
+        priorFonts.set(font.id, this.getFont(font.id));
+      }
+    }
+    for (const image of stagedImages) {
+      if (!priorImages.has(image.id)) {
+        priorImages.set(image.id, this.getImage(image.id));
+      }
+    }
+
+    const registered = this.registerAtomicRollback(() => {
+      transact(this.ydoc, this, () => {
+        for (const [id, resource] of priorFonts) {
+          if (resource === null) this.yFonts.delete(id);
+          else this.yFonts.set(id, copyFontResource(resource));
         }
+        for (const [id, bytes] of priorImages) {
+          if (bytes === null) this.yImages.delete(id);
+          else this.yImages.set(id, bytes.slice());
+        }
+      });
+    });
+    if (!registered) {
+      throw new Error(
+        'Binary resources can only be staged inside an active atomic action',
+      );
+    }
+
+    transact(this.ydoc, this, () => {
+      for (const font of stagedFonts) {
+        this.yFonts.set(font.id, copyFontResource(font));
       }
       for (const image of stagedImages) {
-        if (!priorImages.has(image.id)) {
-          priorImages.set(image.id, this.getImage(image.id));
-        }
+        this.yImages.set(image.id, image.bytes.slice());
       }
-
-      this.registerAtomicRollback(() => {
-        transact(this.ydoc, this, () => {
-          for (const [id, resource] of priorFonts) {
-            if (resource === null) this.yFonts.delete(id);
-            else this.yFonts.set(id, copyFontResource(resource));
-          }
-          for (const [id, bytes] of priorImages) {
-            if (bytes === null) this.yImages.delete(id);
-            else this.yImages.set(id, bytes.slice());
-          }
-        });
-      });
-
-      for (const font of stagedFonts) this.addFont(font);
-      for (const image of stagedImages) this.addImage(image.id, image.bytes);
-      return fn();
     });
   }
 
