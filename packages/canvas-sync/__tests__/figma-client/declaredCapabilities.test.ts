@@ -131,6 +131,38 @@ describe('figma → Crystal: the values arrive', () => {
 
     expect(crystalNode('Plain').properties.flexLayout).toBeNull();
   });
+
+  it('goes quiet once the values have crossed, rather than pushing them back and forth', async () => {
+    // The failure a new carried property makes easy: the two sides read one
+    // value into two shapes that never compare equal, so every pass produces
+    // the same operation and the pairing never settles. The harness fails a
+    // test that is still talking after forty cranks, so `settle()` returning is
+    // most of the assertion — this states the rest of it, per property, so a
+    // regression names the value rather than timing out.
+    paired = await pairFigma({
+      figmaSeed: (fake) => {
+        const frame = fake.makeNode('FRAME');
+        frame.name = 'Row';
+        frame.clipsContent = true;
+        frame.constraints = { horizontal: 'STRETCH', vertical: 'MAX' };
+        frame.layoutMode = 'HORIZONTAL';
+        frame.layoutGrids = [
+          { pattern: 'GRID', sectionSize: 8, visible: true, color: { r: 1, g: 0, b: 0, a: 0.1 } },
+        ] as never;
+        fake.page.appendChild(frame);
+        const inside = fake.makeNode('RECTANGLE');
+        inside.name = 'Slot';
+        frame.appendChild!(inside);
+      },
+    });
+
+    await paired.settle();
+
+    expect(paired.pairing()?.pendingClientOperations).toEqual([]);
+    expect(paired.pairing()?.rejected).toEqual([]);
+    expect(paired.pairing()?.writeRefusals).toEqual([]);
+    expect(paired.pairing()?.unreadableValues).toEqual([]);
+  });
 });
 
 describe('Crystal → figma: the values land', () => {
