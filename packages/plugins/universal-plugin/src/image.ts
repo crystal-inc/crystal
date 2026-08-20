@@ -5,7 +5,7 @@
  * each tool's image model and REPORT anything a host can't represent.
  */
 
-/** How an image paint maps to the four native Figma/Glaze paint modes. */
+/** How an image paint maps to the four native Figma/Crystal paint modes. */
 export type ImageScaleMode = 'fill' | 'fit' | 'crop' | 'tile';
 
 /** How a dedicated image node fits its raster into its box. */

@@ -168,7 +168,7 @@ describe('penpot façade — rich reads over a stubbed rich backend', () => {
   it('an unmappable read degrades to a typed Unavailable (never a silent drop)', async () => {
     const { backend } = richBackend();
     backend.findAll = async () => {
-      throw new Unavailable('stroke.toNeutral', 'glaze', 'gradient stroke has no neutral representation');
+      throw new Unavailable('stroke.toNeutral', 'crystal', 'gradient stroke has no neutral representation');
     };
 
     await expect(runPenpotPluginRich(backend, () => undefined)).rejects.toBeInstanceOf(Unavailable);

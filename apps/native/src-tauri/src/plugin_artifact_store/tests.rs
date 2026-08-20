@@ -14,7 +14,7 @@ fn test_root(name: &str) -> PathBuf {
         .expect("clock")
         .as_nanos();
     std::env::temp_dir().join(format!(
-        "glaze-plugin-artifact-store-{name}-{}-{nonce}",
+        "crystal-plugin-artifact-store-{name}-{}-{nonce}",
         std::process::id()
     ))
 }
@@ -28,7 +28,7 @@ fn snapshot(version: &str, bytes: &[u8]) -> Installation {
         .write_all(
             serde_json::json!({
                 "manifestVersion": 1,
-                "id": "dev.glaze.example",
+                "id": "dev.crystal.example",
                 "name": "Example",
                 "version": version,
                 "dialect": "universal",
@@ -46,11 +46,11 @@ fn snapshot(version: &str, bytes: &[u8]) -> Installation {
     archive.write_all(bytes).expect("main bytes");
     let package_bytes = archive.finish().expect("package").into_inner();
     let artifact = Snapshot::new(
-        "dev.glaze.example".to_owned(),
+        "dev.crystal.example".to_owned(),
         version.to_owned(),
         package_bytes,
         Provenance::LocalFile {
-            file_name: "example.glaze-plugin".to_owned(),
+            file_name: "example.crystal-plugin".to_owned(),
         },
     );
     Installation {
@@ -79,7 +79,7 @@ fn persists_and_atomically_replaces_content_addressed_snapshots() {
     let store = FileSystemPluginArtifactStore::open_or_create(&root).expect("reopen");
     assert_eq!(store.list_active().expect("list").len(), 1);
     let active = store
-        .read_active("dev.glaze.example")
+        .read_active("dev.crystal.example")
         .expect("read")
         .expect("active");
     assert_eq!(active.artifact.version, "2.0.0");
@@ -87,11 +87,11 @@ fn persists_and_atomically_replaces_content_addressed_snapshots() {
     assert_eq!(active.grants.network_origins, ["https://api.example.com"]);
     assert!(!root
         .join("artifacts")
-        .join(format!("{}.glaze-plugin", first.artifact.digest))
+        .join(format!("{}.crystal-plugin", first.artifact.digest))
         .exists());
     let mut store = store;
     store
-        .remove("dev.glaze.example", &second.artifact.digest)
+        .remove("dev.crystal.example", &second.artifact.digest)
         .expect("remove");
     assert!(store.list_active().expect("empty list").is_empty());
     fs::remove_dir_all(root).expect("cleanup");
@@ -124,7 +124,7 @@ fn persists_digest_bound_revocations_without_rewriting_the_artifact() {
 
     let active = FileSystemPluginArtifactStore::open_or_create(&root)
         .expect("reopen")
-        .read_active("dev.glaze.example")
+        .read_active("dev.crystal.example")
         .expect("read")
         .expect("active");
     assert_eq!(
@@ -178,7 +178,7 @@ fn failed_candidate_and_corrupt_persisted_bytes_never_replace_the_current_snapsh
     ));
     assert_eq!(
         store
-            .read_active("dev.glaze.example")
+            .read_active("dev.crystal.example")
             .expect("read")
             .expect("active")
             .artifact
@@ -188,12 +188,12 @@ fn failed_candidate_and_corrupt_persisted_bytes_never_replace_the_current_snapsh
 
     fs::write(
         root.join("artifacts")
-            .join(format!("{}.glaze-plugin", first.artifact.digest)),
+            .join(format!("{}.crystal-plugin", first.artifact.digest)),
         b"tampered",
     )
     .expect("corrupt");
     assert!(matches!(
-        store.read_active("dev.glaze.example"),
+        store.read_active("dev.crystal.example"),
         Err(PluginArtifactStoreError::ArtifactCorrupt { .. })
     ));
     fs::remove_dir_all(root).expect("cleanup");
@@ -261,7 +261,7 @@ fn arbitrary_update_restart_remove_and_failed_candidate_sequences_match_the_mode
                 2 => {
                     if let Some(active) = expected.take() {
                         store
-                            .remove("dev.glaze.example", &active.artifact.digest)
+                            .remove("dev.crystal.example", &active.artifact.digest)
                             .expect("remove");
                     }
                 }
@@ -279,7 +279,7 @@ fn arbitrary_update_restart_remove_and_failed_candidate_sequences_match_the_mode
                     ));
                 }
             }
-            let actual = store.read_active("dev.glaze.example").expect("read model");
+            let actual = store.read_active("dev.crystal.example").expect("read model");
             assert_eq!(
                 actual.as_ref().map(|item| (
                     &item.artifact.version,
@@ -310,12 +310,12 @@ fn refuses_to_follow_a_symlink_at_an_artifact_path() {
     fs::write(&outside, &active.artifact.package_bytes).expect("outside file");
     let artifact_path = root
         .join("artifacts")
-        .join(format!("{}.glaze-plugin", active.artifact.digest));
+        .join(format!("{}.crystal-plugin", active.artifact.digest));
     fs::remove_file(&artifact_path).expect("remove artifact");
     symlink(&outside, &artifact_path).expect("replace with symlink");
 
     assert!(matches!(
-        store.read_active("dev.glaze.example"),
+        store.read_active("dev.crystal.example"),
         Err(PluginArtifactStoreError::ArtifactCorrupt { .. })
     ));
     assert_eq!(

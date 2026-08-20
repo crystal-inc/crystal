@@ -77,7 +77,7 @@ function expectedRunner(
       "run",
       `config/targets/${config}`,
       ...selectionArgs,
-      "--glaze-profile-scope",
+      "--crystal-profile-scope",
       scope,
     ],
     cwd: e2eRoot,

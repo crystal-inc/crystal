@@ -44,7 +44,7 @@ export function EditorDevtools() {
     <div
       role="dialog"
       aria-label="Editor devtools"
-      data-editor-devtools-marker="GLAZE_EDITOR_DEVTOOLS"
+      data-editor-devtools-marker="CRYSTAL_EDITOR_DEVTOOLS"
       style={panelStyle}
       className="absolute z-50 rounded-md border border-border bg-bg/95 font-mono text-section-label text-foreground shadow-lg backdrop-blur"
     >

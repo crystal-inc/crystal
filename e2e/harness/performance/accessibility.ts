@@ -20,7 +20,7 @@ import { observedValue, waitUntilValue } from "../core/wait.ts";
 declare global {
   interface Window {
     /** Page-side `longtask` durations captured by `installLongTaskObserver`. */
-    __glazeAccessibilityLongTasks?: number[];
+    __crystalAccessibilityLongTasks?: number[];
   }
 }
 
@@ -108,13 +108,13 @@ export async function countMirrorNodes(): Promise<number> {
  */
 export async function installLongTaskObserver(): Promise<void> {
   await browser.execute(() => {
-    const existing = window.__glazeAccessibilityLongTasks;
+    const existing = window.__crystalAccessibilityLongTasks;
     if (existing) {
       existing.length = 0;
       return;
     }
     const durations: number[] = [];
-    window.__glazeAccessibilityLongTasks = durations;
+    window.__crystalAccessibilityLongTasks = durations;
     const observer = new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) durations.push(entry.duration);
     });
@@ -125,7 +125,7 @@ export async function installLongTaskObserver(): Promise<void> {
 /** The longest main-thread task (ms) observed since `installLongTaskObserver`. */
 export async function longestTaskMs(): Promise<number> {
   return browser.execute(() => {
-    const durations = window.__glazeAccessibilityLongTasks ?? [];
+    const durations = window.__crystalAccessibilityLongTasks ?? [];
     return durations.length === 0 ? 0 : Math.max(...durations);
   });
 }

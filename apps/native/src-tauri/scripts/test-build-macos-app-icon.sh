@@ -5,7 +5,7 @@ set -eu
 app_icon_test_script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 app_icon_source=${1:-"$app_icon_test_script_dir/../icons/CrystalIcon.icon"}
 app_icon_generator="$app_icon_test_script_dir/build-macos-app-icon.sh"
-app_icon_test_tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/glaze-app-icon-test.XXXXXX")
+app_icon_test_tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/crystal-app-icon-test.XXXXXX")
 app_icon_test_output="$app_icon_test_tmp_dir/output"
 
 cleanup() {

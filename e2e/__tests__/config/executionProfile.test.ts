@@ -82,10 +82,10 @@ test("two run identities of one profile produce different artifact roots", () =>
     execution: "local",
   });
   const first = createExecutionContext(profile, {
-    GLAZE_E2E_RUN_ID: "run-a",
+    CRYSTAL_E2E_RUN_ID: "run-a",
   });
   const second = createExecutionContext(profile, {
-    GLAZE_E2E_RUN_ID: "run-b",
+    CRYSTAL_E2E_RUN_ID: "run-b",
   });
 
   assert.notEqual(
@@ -144,10 +144,10 @@ test("execution profile construction rejects a backend for another product targe
 });
 
 test("automated and parallel runs require an explicit id", () => {
-  assert.throws(() => resolveRunId({ CI: "true" }), /GLAZE_E2E_RUN_ID/);
+  assert.throws(() => resolveRunId({ CI: "true" }), /CRYSTAL_E2E_RUN_ID/);
   assert.throws(
-    () => resolveRunId({ GLAZE_E2E_PARALLEL: "true" }),
-    /GLAZE_E2E_RUN_ID/,
+    () => resolveRunId({ CRYSTAL_E2E_PARALLEL: "true" }),
+    /CRYSTAL_E2E_RUN_ID/,
   );
 });
 
@@ -165,11 +165,11 @@ test("local run ids are collision-resistant and injectable for deterministic tes
   assert.equal(createLocal(), "local-20260718t120000000z-random-1");
   assert.equal(createLocal(), "local-20260718t120000000z-random-2");
   assert.equal(
-    resolveRunId({ GLAZE_E2E_RUN_ID: "farm-42-worker-3" }),
+    resolveRunId({ CRYSTAL_E2E_RUN_ID: "farm-42-worker-3" }),
     "farm-42-worker-3",
   );
   assert.throws(
-    () => resolveRunId({ GLAZE_E2E_RUN_ID: "../escape" }),
+    () => resolveRunId({ CRYSTAL_E2E_RUN_ID: "../escape" }),
     /filesystem-safe/,
   );
 });

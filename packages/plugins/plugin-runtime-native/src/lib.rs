@@ -19,20 +19,20 @@ pub const ENGINE_VERSION: &str = "QuickJS-NG 0.15.1";
 
 #[cfg(target_arch = "wasm32")]
 #[unsafe(no_mangle)]
-pub extern "C" fn glaze_guest_alloc(len: u32) -> u32 {
+pub extern "C" fn crystal_guest_alloc(len: u32) -> u32 {
     let bytes = vec![0_u8; len as usize].into_boxed_slice();
     Box::into_raw(bytes) as *mut u8 as u32
 }
 
 #[cfg(target_arch = "wasm32")]
 #[unsafe(no_mangle)]
-/// Release guest linear-memory allocated by [`glaze_guest_alloc`].
+/// Release guest linear-memory allocated by [`crystal_guest_alloc`].
 ///
 /// # Safety
 ///
 /// `ptr` and `len` must describe one live allocation returned by
-/// [`glaze_guest_alloc`], and the allocation must be released exactly once.
-pub unsafe extern "C" fn glaze_guest_dealloc(ptr: u32, len: u32) {
+/// [`crystal_guest_alloc`], and the allocation must be released exactly once.
+pub unsafe extern "C" fn crystal_guest_dealloc(ptr: u32, len: u32) {
     if len == 0 {
         return;
     }
@@ -42,7 +42,7 @@ pub unsafe extern "C" fn glaze_guest_dealloc(ptr: u32, len: u32) {
 
 #[cfg(target_arch = "wasm32")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn glaze_guest_session(ptr: u32, len: u32) -> u64 {
+pub unsafe extern "C" fn crystal_guest_session(ptr: u32, len: u32) -> u64 {
     let request = unsafe { std::slice::from_raw_parts(ptr as *const u8, len as usize) };
     let response = execute_session_wire(request).into_boxed_slice();
     let response_len = response.len() as u32;

@@ -243,7 +243,7 @@ export interface PenpotSessionUI {
 
 /**
  * Notify options a penpot plugin may pass — the NON-button subset of figma's
- * options. Penpot has no notify concept, so its notify is a glaze-hosted DEGRADE
+ * options. Penpot has no notify concept, so its notify is a crystal-hosted DEGRADE
  * (a buttonless toast); omitting `button` from the type makes the degrade
  * structural — a penpot plugin can never request an action button.
  */
@@ -256,12 +256,12 @@ export interface PenpotNotifyOptions {
  * The result of penpot's `uploadMediaData` (a DEGRADED view of penpot's real
  * `ImageData`). Penpot's upload is async + name/mimeType-carrying and returns a
  * rich `ImageData { id, width, height, mtype, keepAspectRatio, data() }`; the
- * glaze content-addressed registry supplies only the content hash (as `id`) + the
- * bytes back via `data()`. `width`/`height`/`keepAspectRatio` are DROPPED (glaze
+ * crystal content-addressed registry supplies only the content hash (as `id`) + the
+ * bytes back via `data()`. `width`/`height`/`keepAspectRatio` are DROPPED (crystal
  * doesn't decode dimensions here) — the recorded shape divergence.
  */
 export interface PenpotUploadedMedia {
-  /** Penpot uses `id`; glaze's content hash stands in here (divergence). */
+  /** Penpot uses `id`; crystal's content hash stands in here (divergence). */
   id: string;
   name: string;
   mtype: string;
@@ -283,8 +283,8 @@ export interface PenpotSessionFonts {
  * The long-lived penpot global a SESSION plugin's `main` receives. Scene ops
  * mirror {@link PenpotLike} (delegating to the live action); the long-lived surface
  * adds `ui` (URL-mounted), `viewport`, `closePlugin`, and the session `on` / `off`,
- * plus the R5 side-channels penpot can serve: `notify` (DEGRADE — buttonless glaze
- * toast; penpot has no native notify), `uploadMediaData` (DEGRADE — glaze image
+ * plus the R5 side-channels penpot can serve: `notify` (DEGRADE — buttonless crystal
+ * toast; penpot has no native notify), `uploadMediaData` (DEGRADE — crystal image
  * registry, see {@link PenpotUploadedMedia}), and `fonts` (DEGRADE — see
  * {@link PenpotSessionFonts}). Penpot has NO `clientStorage` — reaching for it falls
  * through the strict proxy and throws `Unimplemented('penpot.clientStorage')`
@@ -323,7 +323,7 @@ export interface PenpotSessionLike {
  * doesn't fit the neutral load/list seam):
  *  - `notify` → `runtime.notify.show` with NO button (buttonless degrade).
  *  - `uploadMediaData` → `runtime.image.create`, reshaped to {@link PenpotUploadedMedia}
- *    (glaze content hash as `id`; width/height dropped).
+ *    (crystal content hash as `id`; width/height dropped).
  *  - `fonts.all()` → `runtime.fonts.list()` (family listing only; no apply methods).
  * There is deliberately NO `clientStorage` — penpot has none, so it's never
  * constructed and falls through the strict proxy to `Unimplemented`.
@@ -387,7 +387,7 @@ export function penpotSessionFacade(
     },
     // DEGRADE: buttonless toast — the non-button opts subset only reaches the port.
     notify: (message: string, opts?: PenpotNotifyOptions): NotifyHandle => runtime.notify.show(message, opts),
-    // DEGRADE: glaze image registry; width/height/keepAspectRatio dropped, hash → id.
+    // DEGRADE: crystal image registry; width/height/keepAspectRatio dropped, hash → id.
     uploadMediaData: async (name: string, data: Uint8Array, mimeType: string): Promise<PenpotUploadedMedia> => {
       const handle = await runtime.image.create(data);
       return { id: handle.hash, name, mtype: mimeType, data: () => handle.getBytesAsync() };

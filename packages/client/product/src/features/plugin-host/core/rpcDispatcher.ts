@@ -1,11 +1,11 @@
-import { validateOps, type Operation } from '@glaze/universal-plugin';
-import type { SessionBackend } from '@glaze/universal-plugin/session';
+import { validateOps, type Operation } from '@crystal/universal-plugin';
+import type { SessionBackend } from '@crystal/universal-plugin/session';
 import {
   parseOpaqueDocumentHandle,
   type InstalledPluginArtifact,
   type JsonValue,
   type RpcError,
-} from '@glaze/plugin-runtime';
+} from '@crystal/plugin-runtime';
 import {
   prepareInstalledPluginUi,
   type PreparedPluginUi,

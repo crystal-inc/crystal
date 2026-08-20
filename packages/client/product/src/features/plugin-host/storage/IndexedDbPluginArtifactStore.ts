@@ -9,9 +9,9 @@ import {
   type PluginArtifactStoreResult,
   type PluginGrantState,
   type PluginInstallation,
-} from '@glaze/plugin-runtime';
+} from '@crystal/plugin-runtime';
 
-export const PLUGIN_ARTIFACT_DB_NAME = 'glaze-plugin-installations';
+export const PLUGIN_ARTIFACT_DB_NAME = 'crystal-plugin-installations';
 export const PLUGIN_ARTIFACT_STORES = Object.freeze({
   meta: 'meta',
   artifacts: 'artifacts',

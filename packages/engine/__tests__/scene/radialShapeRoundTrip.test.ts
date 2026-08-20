@@ -8,12 +8,12 @@ import { createNode, cloneNode } from '@repo/engine/nodes';
  * the params ARE the shape's identity — every native serializer must preserve
  * them exactly.
  *
- * This pins the two canonical Glaze round-trips that a designer relies on:
+ * This pins the two canonical Crystal round-trips that a designer relies on:
  *   - native document persistence — the CRDT `SceneGraph` write → read cycle;
  *   - clipboard copy/paste + duplicate — the `cloneNode` deep copy.
  *
  * Neither path may lose or mutate a single radial param (that is what makes a
- * polygon/star round-trip losslessly inside Glaze, before any interchange
+ * polygon/star round-trip losslessly inside Crystal, before any interchange
  * format enters the picture).
  */
 describe('radial shape — native doc + clipboard round-trip', () => {

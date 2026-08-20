@@ -1,5 +1,5 @@
 [package]
-name = "glaze-plugin-runtime-native"
+name = "crystal-plugin-runtime-native"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.96"
@@ -11,14 +11,14 @@ publish = false
 crate-type = ["rlib", "cdylib"]
 
 [[bin]]
-name = "glaze-plugin-host"
-path = "src/bin/glaze-plugin-host.rs"
+name = "crystal-plugin-host"
+path = "src/bin/crystal-plugin-host.rs"
 
-# The macOS XPC service executable, bundled as GlazePluginHost.xpc. Only builds
+# The macOS XPC service executable, bundled as CrystalPluginHost.xpc. Only builds
 # with the macos-host feature (and only on macOS — see the feature note).
 [[bin]]
-name = "glaze-plugin-host-macos"
-path = "src/bin/glaze-plugin-host-macos.rs"
+name = "crystal-plugin-host-macos"
+path = "src/bin/crystal-plugin-host-macos.rs"
 required-features = ["macos-host"]
 
 [features]

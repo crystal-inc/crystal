@@ -53,7 +53,7 @@ const PENPOT_TYPE: Record<ReadableNodeKind, string | null> = {
 function penpotType(kind: ReadableNodeKind): string {
   const type = PENPOT_TYPE[kind];
   if (type !== null) return type;
-  throw new Unavailable('node.type', 'penpot', `glaze node kind "${kind}" has no faithful Penpot Shape type`);
+  throw new Unavailable('node.type', 'penpot', `crystal node kind "${kind}" has no faithful Penpot Shape type`);
 }
 
 /**

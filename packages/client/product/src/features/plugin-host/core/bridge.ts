@@ -28,7 +28,7 @@ import {
   type RequestLedgerError,
   type RpcCodecError,
   type RpcTerminal,
-} from '@glaze/plugin-runtime';
+} from '@crystal/plugin-runtime';
 import { PluginRpcDispatchError } from './rpcDispatcher';
 
 export interface CreatePluginRpcBridgeOptions {
@@ -215,7 +215,7 @@ export function createPluginBridge(options: CreatePluginBridgeOptions = {}): Plu
       if (
         typeof data === 'object' &&
         data !== null &&
-        (data as { kind?: unknown }).kind === 'glaze-plugin-ui-ready' &&
+        (data as { kind?: unknown }).kind === 'crystal-plugin-ui-ready' &&
         (data as { nonce?: unknown }).nonce === activeNonce
       ) {
         ready = true;
@@ -272,7 +272,7 @@ export function createPluginBridge(options: CreatePluginBridgeOptions = {}): Plu
       channel.port1.onmessage = (event) => receive(event.data);
       channel.port1.onmessageerror = () => closePort();
       channel.port1.start();
-      win.postMessage({ kind: 'glaze-plugin-ui-handshake', nonce }, '*', [channel.port2]);
+      win.postMessage({ kind: 'crystal-plugin-ui-handshake', nonce }, '*', [channel.port2]);
     },
     postToUI(payload) {
       if (!ready || !activePort) return;

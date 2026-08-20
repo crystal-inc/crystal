@@ -19,7 +19,7 @@ import {
   EMBEDDED_SESSION_MARKER_ENV,
 } from "../fixtures/live/sessionMarker.ts";
 
-const liveEnabled = process.env.GLAZE_LIVE_MACOS_E2E === "1";
+const liveEnabled = process.env.CRYSTAL_LIVE_MACOS_E2E === "1";
 const wdioCli = resolve(e2eRoot, "node_modules/@wdio/cli/bin/wdio.js");
 
 function liveRunner(
@@ -40,10 +40,10 @@ function liveRunner(
 
 test(
   "a real Embedded failure does not suppress a passing Mac2 session",
-  { skip: liveEnabled ? false : "set GLAZE_LIVE_MACOS_E2E=1 to opt in" },
+  { skip: liveEnabled ? false : "set CRYSTAL_LIVE_MACOS_E2E=1 to opt in" },
   async () => {
     const markerRoot = mkdtempSync(
-      resolve(tmpdir(), "glaze-live-macos-orchestration-"),
+      resolve(tmpdir(), "crystal-live-macos-orchestration-"),
     );
     const markerPath = resolve(markerRoot, "embedded-session-started");
     const previousMarkerPath = process.env[EMBEDDED_SESSION_MARKER_ENV];

@@ -1,4 +1,4 @@
-import { GlazeMark } from '@/features/editor/ui/ai/GlazeMark';
+import { CrystalMark } from '@/features/editor/ui/ai/CrystalMark';
 
 /** Decorative first-use mark layered over a newly-created empty page. */
 export function EmptyCanvasIntro() {
@@ -8,7 +8,7 @@ export function EmptyCanvasIntro() {
       data-empty-canvas-intro=''
       className='pointer-events-none absolute inset-0 z-10 flex items-center justify-center'
     >
-      <GlazeMark
+      <CrystalMark
         solid
         className='h-auto w-[clamp(160px,31vw,250px)] text-[#F2F3F5]'
         style={{

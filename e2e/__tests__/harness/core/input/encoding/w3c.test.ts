@@ -59,14 +59,14 @@ test("emits stable key, pointer, and wheel sources in W3C order", () => {
   assert.deepEqual(
     sources.map(({ type, id }) => ({ type, id })),
     [
-      { type: "key", id: "glaze-keyboard" },
-      { type: "pointer", id: "glaze-mouse" },
-      { type: "wheel", id: "glaze-wheel" },
+      { type: "key", id: "crystal-keyboard" },
+      { type: "pointer", id: "crystal-mouse" },
+      { type: "wheel", id: "crystal-wheel" },
     ],
   );
   assert.deepEqual(sources[1], {
     type: "pointer",
-    id: "glaze-mouse",
+    id: "crystal-mouse",
     parameters: { pointerType: "mouse" },
     actions: [
       {
@@ -177,7 +177,7 @@ test("preserves typed Unicode and rejects WebDriver-reserved private-use keys", 
   assert.deepEqual(sources, [
     {
       type: "key",
-      id: "glaze-keyboard",
+      id: "crystal-keyboard",
       actions: [
         { type: "keyDown", value: "A" },
         { type: "keyUp", value: "A" },
@@ -242,7 +242,7 @@ test("transposes canonical ticks with one action per participating source", () =
   assert.deepEqual(sources, [
     {
       type: "key",
-      id: "glaze-keyboard",
+      id: "crystal-keyboard",
       actions: [
         { type: "keyDown", value: W3C_KEY.Shift },
         { type: "pause", duration: 0 },
@@ -253,7 +253,7 @@ test("transposes canonical ticks with one action per participating source", () =
     },
     {
       type: "pointer",
-      id: "glaze-mouse",
+      id: "crystal-mouse",
       parameters: { pointerType: "mouse" },
       actions: [
         {
@@ -308,7 +308,7 @@ test("expands a positive-duration immediate-only tick into action then exact wai
   assert.deepEqual(sources, [
     {
       type: "key",
-      id: "glaze-keyboard",
+      id: "crystal-keyboard",
       actions: [
         { type: "keyDown", value: W3C_KEY.Shift },
         { type: "pause", duration: 53 },
@@ -317,7 +317,7 @@ test("expands a positive-duration immediate-only tick into action then exact wai
     },
     {
       type: "pointer",
-      id: "glaze-mouse",
+      id: "crystal-mouse",
       parameters: { pointerType: "mouse" },
       actions: [
         { type: "pointerDown", button: 2 },

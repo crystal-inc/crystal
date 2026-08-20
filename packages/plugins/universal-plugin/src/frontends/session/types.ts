@@ -83,7 +83,7 @@ export interface PluginImageHandle {
 export interface PluginImage {
   /**
    * Register bytes → a content-addressed handle. ASYNC (unlike figma's sync
-   * `createImage`) because the glaze doc image registry hashes + writes
+   * `createImage`) because the crystal doc image registry hashes + writes
    * asynchronously — a figma plugin must `await figma.createImage(bytes)`.
    */
   create(bytes: Uint8Array): Promise<PluginImageHandle>;
