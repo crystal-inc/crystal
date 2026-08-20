@@ -221,6 +221,25 @@ describe('a rebuild of a document that holds work is put to a person here', () =
     expect(refusal?.id).toBe('p');
   });
 
+  it('takes the question on the FIRST press, so a second one finds nothing', async () => {
+    // The question is consumed synchronously, before anything is awaited. Two
+    // answers in flight would both build a pairing, and the second would replace
+    // the one the first had just made — dropping its record on the way through.
+    const harness = session(withWork());
+    await pair(harness, 'client');
+    const proposal = harness.sync.proposals()[0]!;
+
+    await Promise.all([
+      harness.sync.decideAdoption(proposal.proposalId, 'merge'),
+      harness.sync.decideAdoption(proposal.proposalId, 'merge'),
+    ]);
+    await harness.settle();
+
+    expect(harness.sync.pairings()).toHaveLength(1);
+    // One merge, not two: the client's element arrived once.
+    expect(names(harness).sort()).toEqual(['Badge', 'Hero', 'fig-1']);
+  });
+
   it('does nothing at all when an id nobody proposed is answered', async () => {
     const harness = session(withWork());
     await pair(harness, 'client');
@@ -271,6 +290,127 @@ describe('a rebuild of a document that holds work is put to a person here', () =
 
     await harness.sync.decideAdoption(harness.sync.proposals()[0]!.proposalId, null);
     expect(harness.sync.pairings()[0]?.fileKey).toBe('client-file');
+  });
+});
+
+describe('a rebuild of the CLIENT’s file is not this side’s to confirm', () => {
+  /**
+   * The mirror of the gate above, and the reason this suite grew.
+   *
+   * The gate holds a mode that removes content from the open document until
+   * somebody HERE agrees. Every mode is then offered, which is right — a person
+   * told "this removes two elements" needs somewhere to go. But one of those
+   * modes removes content from the CLIENT's file, and pressing it here would
+   * rebuild a file this person cannot see, belonging to somebody who asked for
+   * the opposite direction and was never asked about this one.
+   */
+  const refuseTheOpposite = async (harness: Harness) => {
+    await pair(harness, 'client');
+    const proposal = harness.sync.proposals()[0]!;
+    await harness.sync.decideAdoption(proposal.proposalId, 'document');
+    await harness.settle();
+    return proposal;
+  };
+
+  it('changes nothing on either side when only this side has agreed', async () => {
+    const harness = session(withWork());
+    await refuseTheOpposite(harness);
+
+    expect(harness.sync.pairings()).toEqual([]);
+    expect(harness.document.commits).toEqual([]);
+    expect(names(harness).sort()).toEqual(['Badge', 'Hero']);
+  });
+
+  it('leaves the question standing, and says why the press did nothing', async () => {
+    const harness = session(withWork());
+    await refuseTheOpposite(harness);
+
+    // Standing, because nothing was written and every other answer on that
+    // panel still means what it did — including the one that deletes nothing.
+    const standing = harness.sync.proposals();
+    expect(standing).toHaveLength(1);
+    expect(standing[0]?.refusal).toContain('Not applied');
+    expect(standing[0]?.refusal).toContain('only somebody there can agree to it');
+    // And it was PUSHED, rather than waiting to be polled for: the panel has no
+    // reason to ask again after a press it believes worked.
+    expect(harness.proposed.at(-1)?.[0]?.refusal).toBe(standing[0]?.refusal);
+  });
+
+  it('asks the client instead, in the client’s own voice and under the original id', async () => {
+    const harness = session(withWork());
+    await refuseTheOpposite(harness);
+
+    const asked = harness.pushed.find((message) => message.kind === 'session.error');
+    expect(asked?.kind === 'session.error' && asked.body.code).toBe('AdoptionNeedsClientConsent');
+    // Its own code, because the client does something different with it from a
+    // decline: this one comes with a mode somebody is asking for.
+    expect(asked?.kind === 'session.error' && asked.body.message).toContain('has asked for this');
+    expect(asked?.kind === 'session.error' && asked.body.message).toContain('would REMOVE 1 element');
+    expect(asked?.id).toBe('p');
+  });
+
+  it('goes through when the CLIENT then asks for that mode itself', async () => {
+    const harness = session(withWork());
+    await refuseTheOpposite(harness);
+
+    // The consent arrives as an ordinary `file.pair`, which is already how a
+    // client says how it wants the two files to meet — so agreeing costs no new
+    // frame, and nothing was added to what a hostile local page can send.
+    const replies = await pair(harness, 'document');
+    await harness.settle();
+
+    expect(replies[0]?.kind).toBe('file.paired');
+    expect(harness.sync.pairings()).toHaveLength(1);
+    // The question it was answering goes with it, rather than standing beside
+    // the pairing offering to rebuild from a snapshot taken before any of this.
+    expect(harness.sync.proposals()).toEqual([]);
+  });
+
+  it('replaces the question when the client asks again, rather than stacking a second one', async () => {
+    const harness = session(withWork());
+    const first = await refuseTheOpposite(harness);
+
+    await pair(harness, 'client');
+
+    const standing = harness.sync.proposals();
+    expect(standing).toHaveLength(1);
+    expect(standing[0]?.proposalId).not.toBe(first.proposalId);
+    // A fresh question about a fresh reading of the client's file. Carrying the
+    // old refusal onto it would explain a press nobody has made yet.
+    expect(standing[0]?.refusal).toBeNull();
+  });
+});
+
+describe('an answer that cannot be acted on says so', () => {
+  it('names a mode these two files were never offered', async () => {
+    const harness = session(withWork());
+    await pair(harness, 'client');
+    const proposal = harness.sync.proposals()[0]!;
+
+    // Only a caller can produce this — the panel offers what `plans` holds — so
+    // it is a bug rather than a choice. It is still said out loud, because a
+    // press with no effect and no message is how this defect was written.
+    await harness.sync.decideAdoption(proposal.proposalId, 'sideways' as PageAdoption);
+
+    expect(harness.sync.proposals()[0]?.refusal).toContain('not one of the ways');
+    expect(harness.sync.pairings()).toEqual([]);
+  });
+
+  it('names a document that has been closed since the question was asked', async () => {
+    const harness = session(withWork());
+    await pair(harness, 'client');
+    const proposal = harness.sync.proposals()[0]!;
+
+    harness.document.setFile(null);
+    await harness.sync.decideAdoption(proposal.proposalId, 'merge');
+    await harness.settle();
+
+    // Both people hear it: the person who pressed, on the panel, and the client
+    // that has been waiting on them since its frame was answered.
+    expect(harness.sync.proposals()[0]?.refusal).toContain('no longer has a document open');
+    const told = harness.pushed.find((message) => message.kind === 'session.error');
+    expect(told?.kind === 'session.error' && told.body.code).toBe('NoDocument');
+    expect(harness.sync.pairings()).toEqual([]);
   });
 });
 
