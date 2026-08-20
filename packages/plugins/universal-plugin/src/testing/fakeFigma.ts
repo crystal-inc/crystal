@@ -70,6 +70,15 @@ export interface FakeNode {
   /** `ComponentNode.createInstance` — present on a component and nowhere else. */
   createInstance?(): FakeNode;
   /**
+   * `InstanceNode.detachInstance` — present on an instance and nowhere else.
+   *
+   * Modelled the way figma documents it: the instance is REPLACED by an ordinary
+   * frame in the same place, and the node it was is gone. A fake that turned the
+   * flag off in place would let a caller detach the same node twice and never
+   * find out.
+   */
+  detachInstance?(): FakeNode;
+  /**
    * `InstanceNode.getMainComponentAsync` — the ASYNC accessor, which is the only
    * one a dynamic-page plugin has. A fake that offered the synchronous getter
    * would let a reader pass here and fail in a real document.
@@ -273,6 +282,21 @@ export function createFakeFigma(): FakeFigma {
         ? {
             mainComponent: null,
             getMainComponentAsync: async (): Promise<FakeNode | null> => node.mainComponent ?? null,
+            detachInstance: (): FakeNode => {
+              // figma throws on any access to a node that is gone, and this is
+              // the access that matters: detaching twice is what a caller that
+              // retries a frame does by accident, and a fake that shrugged would
+              // let it through.
+              if (node.removed) throw new Error(`The node with id "${node.id}" does not exist`);
+              const parent = node.parent;
+              const at = parent?.children?.indexOf(node) ?? -1;
+              const frame = make('FRAME', node.name, node.width, node.height);
+              frame.x = node.x;
+              frame.y = node.y;
+              if (parent !== null && parent !== undefined) place(parent, frame, at < 0 ? undefined : at);
+              node.remove();
+              return frame;
+            },
             componentProperties: { Label: { type: 'TEXT', value: 'Old' } },
             setProperties: (values: Record<string, string | boolean>) => {
               for (const [key, value] of Object.entries(values)) {
