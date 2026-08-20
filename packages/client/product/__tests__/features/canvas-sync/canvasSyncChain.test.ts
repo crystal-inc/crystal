@@ -424,7 +424,15 @@ describe('canvas sync — a page carried into the document', () => {
     expect(error?.body).toMatchObject({ code: 'UnknownMessageKind' });
   });
 
-  it('survives the client closing and reopening on its stored session token', async () => {
+  it('survives the client closing and reopening on its stored session token, after a press', async () => {
+    // The pairing survives the socket; the CARRY does not resume with it. A
+    // returning client is rebound by the transport before it has said a word —
+    // the pairing keeps its token and its memory of the client's file — so
+    // without a press this whole chain would write a caller's content into the
+    // open document with nobody having agreed to it. This is that rule end to
+    // end, through the real bridge and a real workspace document rather than
+    // against a fake, which is the only place the transport's own rebinding is
+    // in the picture at all.
     await pair('c1', [observed('fig-1', { properties: { name: 'Hero' } })]);
     const welcome = replies().find((message) => message?.kind === 'session.welcome');
     const sessionToken = (welcome?.body as { sessionToken: string }).sessionToken;
@@ -435,13 +443,32 @@ describe('canvas sync — a page carried into the document', () => {
 
     // The plugin reopened, presented the token it stored, and did not re-pair.
     bridge.connect({ connectionId: 'c2', sessionToken, resumed: true });
-    await send('c2', clientMessage('file.state', 's', {
+    const reporting = () => clientMessage('file.state', 's', {
       fileKey: 'figma-file-1',
       pages: CLIENT_PAGES,
       observedAt: Date.now(),
       nodes: [observed('fig-1', { properties: { name: 'Hero', x: 77, y: 88 } })],
       dropped: [],
+    });
+    await send('c2', reporting());
+
+    // Nothing yet. The pairing is right there and the token is good; what is
+    // missing is a person.
+    expect(built('Hero').components.transform).toMatchObject({ x: 0, y: 0 });
+    expect(replies().at(-1)).toMatchObject({ kind: 'session.error', body: { code: 'NotReconnectable' } });
+
+    // So it asks, and somebody presses.
+    await send('c2', clientMessage('session.reconnect', 'r', {
+      fileKey: 'figma-file-1',
+      pages: CLIENT_PAGES,
+      nodes: [observed('fig-1', { properties: { name: 'Hero', x: 77, y: 88 } })],
+      dropped: [],
     }));
+    expect(sync.returnRequests()).toHaveLength(1);
+    await sync.decideReturn(sync.returnRequests()[0]!.requestId, true);
+
+    // And now it carries, in one pass, exactly as it did before.
+    await send('c2', reporting());
 
     expect(built('Hero').components.transform).toMatchObject({ x: 77, y: 88 });
     expect(replies().at(-1)?.kind).toBe('file.applied');
