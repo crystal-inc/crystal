@@ -76,6 +76,7 @@ export {
   MENU_ITEM_GLYPH_PX,
   type MenuItemEmphasis,
 } from './menu/item/menuItemClassName';
+export { MENU_INDENT_PX } from './menu/MenuIndent';
 export { AppShellContext, useAppShellContext } from './context/AppShellContext';
 export type { AppShellContextValue } from './context/AppShellContext';
 export { appShellStorage } from './storage/appShellStorage';
