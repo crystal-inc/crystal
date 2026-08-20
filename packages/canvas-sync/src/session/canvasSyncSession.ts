@@ -3183,9 +3183,25 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // Binding is gated on WAITING for the ref rather than on the frame this
     // report answers, and the two are different questions on purpose: a `ref`
     // this pairing never sent is not a correspondence, it is a claim, and
-    // binding it would repoint a page's key — and everything on that page — at
-    // whatever the client named. A ref from an EARLIER frame whose report was
-    // lost is a correspondence we asked for and are still owed, so it binds.
+    // binding it would repoint a key — a page's, and everything on that page,
+    // or a node's — at whatever the client named. A ref from an EARLIER frame
+    // whose report was lost is a correspondence we asked for and are still
+    // owed, so it binds.
+    //
+    // BOTH loops, and the node half is the one that was missing. A claim naming
+    // a key this pairing already carries repoints `clientOfSync` at the node the
+    // client chose, and strands the real node's `syncOfClient` entry where
+    // `prune` cannot reach it — `prune` walks back through `clientOfSync`, which
+    // no longer names it. Every outbound operation is translated through that
+    // map, so the next edit made in Crystal is delivered to a node nobody
+    // touched while the one that moved stops hearing about it at all. And the
+    // whole mapping is written into the stored record, so it outlives a restart.
+    //
+    // `noteCreated` is gated with it, which is narrower than it looks: an
+    // element the pairing has GIVEN UP on is latched in `pairing.abandoned`
+    // independently of the attempt count, so resetting the count does not
+    // revive it. What the gate stops is the count being discharged for a key
+    // nothing was ever asked about.
     for (const created of message.body.createdPages) {
       if (!awaitingPage(pairing.outstanding, created.ref)) continue;
       bindClientPageTo(pairing.mapping, created.ref, created.pageKey);
@@ -3194,6 +3210,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       noteCreated(pairing.outstanding, created.ref);
     }
     for (const created of message.body.created) {
+      if (!awaitingNode(pairing.outstanding, created.ref)) continue;
       bindClientTo(pairing.mapping, created.ref, created.nodeKey);
       noteCreated(pairing.outstanding, created.ref);
     }
