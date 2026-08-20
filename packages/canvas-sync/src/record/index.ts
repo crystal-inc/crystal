@@ -11,4 +11,4 @@ export {
   type StoredPairing,
   type SyncRecordStore,
 } from './record';
-export { FILE_LINK_TARGETS, parseFileLink, storedFileLink, type FileLink } from './fileLink';
+export { buildFileLink, describeTarget, parseFileLink, storedFileLink, type FileLink } from './fileLink';

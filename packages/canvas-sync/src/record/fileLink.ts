@@ -71,6 +71,8 @@ export interface FileLink {
  * honest reading of "we do not know how to address that tool's files".
  */
 interface FileAddressing {
+  /** What a person calls this tool, for a surface that has to name it. */
+  readonly label: string;
   /** Web hosts whose URLs name this tool's files. Matched exactly, never by suffix. */
   readonly hosts: readonly string[];
   /** Path roots that introduce a file key. Matched exactly. */
@@ -89,12 +91,23 @@ const FILE_ADDRESSING: Readonly<Record<string, FileAddressing>> = {
   // `design` both address a design file, and rewriting one into the other would
   // be this package guessing about a URL space it does not own.
   figma: {
+    label: 'Figma',
     hosts: ['figma.com', 'www.figma.com'],
     roots: ['file', 'design'],
     scheme: 'figma:',
     canonicalHost: 'www.figma.com',
   },
 };
+
+/**
+ * The path root a link is BUILT on when nobody is reading one back.
+ *
+ * `parseFileLink` keeps whichever root it was given, because both address a
+ * design file and rewriting one into the other would be guessing about a URL
+ * space this package does not own. {@link buildFileLink} has no such input, so
+ * it has to choose, and it chooses the one the tool itself now produces.
+ */
+const BUILT_ROOT: Readonly<Record<string, string>> = { figma: 'design' };
 
 /**
  * A file key, as every tool in the table above shapes one: an opaque, generous
@@ -110,22 +123,46 @@ const FILE_KEY = /^[A-Za-z0-9]{8,64}$/;
  * table serves the file from the key alone — so a tail with anything surprising
  * in it is DROPPED rather than escaped: a shorter correct URL beats a longer one
  * that needed cleverness to be safe.
+ *
+ * `%` is deliberately NOT in the set, even though it is legal in a path. A tail
+ * containing an escape is a tail whose meaning depends on who decodes it and
+ * when — `%2F` is a slash to one reader and two characters to another — and the
+ * cost of refusing it is a URL without a title in it, which opens the same file.
  */
-const FILE_SLUG = /^[A-Za-z0-9._~%-]{1,120}$/;
+const FILE_SLUG = /^[A-Za-z0-9._-]{1,120}$/;
 
-/** Which destinations this package knows how to build a link for. */
-export const FILE_LINK_TARGETS: readonly string[] = Object.keys(FILE_ADDRESSING);
+/**
+ * The row for one destination, or `null` — and never a value off a prototype.
+ *
+ * `target` is a string a CLIENT chose and a collaborator's stored record can
+ * carry, so `FILE_ADDRESSING[target]` is reachable with `toString`,
+ * `constructor`, `valueOf` or `hasOwnProperty` — every one of which resolves to
+ * an inherited function rather than to `undefined`, and then `.hosts` is
+ * `undefined` and `.includes` throws. This package's contract, stated in
+ * `protocol/parse.ts` and in the README, is that failure is DATA: a bad value
+ * must not escape as an exception through `session.receive`, or through
+ * `pairings()`, which is what a panel renders from.
+ *
+ * `Object.hasOwn` is the check rather than a `Map`, because the table is also a
+ * literal somebody reads.
+ */
+function addressingFor(target: string): FileAddressing | null {
+  return Object.hasOwn(FILE_ADDRESSING, target) ? (FILE_ADDRESSING[target] ?? null) : null;
+}
 
 /**
  * Read one client-supplied address as a link, or refuse it.
  *
- * REFUSES rather than repairs, like every other parser in this package. The
- * returned URLs are built here from the parts that were recognised, so the value
- * that reaches a document — and later a button — is one this side wrote.
+ * A refusal is `null` rather than a throw, like every other parser in this
+ * package. What it does NOT do is preserve the input: a link that is recognised
+ * is rebuilt here from the parts that were recognised — canonical host, path
+ * root, key, and a tail only when it is plainly a slug — so the value that
+ * reaches a document, and later a button, is one this side wrote. Everything
+ * else about the input, the query and the fragment included, is dropped.
  */
 export function parseFileLink(target: string, value: unknown): FileLink | null {
-  const addressing = FILE_ADDRESSING[target];
-  if (addressing === undefined || typeof value !== 'string') return null;
+  const addressing = addressingFor(target);
+  if (addressing === null || typeof value !== 'string') return null;
 
   // Parsed by hand rather than through `URL`. This package has no runtime
   // dependencies and runs in a plugin sandbox as well as in a browser, and a
@@ -141,6 +178,41 @@ export function parseFileLink(target: string, value: unknown): FileLink | null {
   if (!FILE_KEY.test(key)) return null;
 
   const tail = slug !== undefined && FILE_SLUG.test(slug) ? `/${slug}` : '';
+  return {
+    target,
+    key,
+    desktopUrl: `${addressing.scheme}//${root}/${key}${tail}`,
+    webUrl: `https://${addressing.canonicalHost}/${root}/${key}${tail}`,
+  };
+}
+
+/**
+ * What a person calls this destination, or the destination's own word for
+ * itself when this package has never heard of it.
+ */
+export function describeTarget(target: string): string {
+  return addressingFor(target)?.label ?? target;
+}
+
+/**
+ * Build a link from the parts a CLIENT has, rather than reading one it sent.
+ *
+ * The mirror of {@link parseFileLink}, and here for the reason the README gives
+ * about second lists: the key shape, the tail's alphabet and length, the
+ * canonical host and the path root are decided once, in this file, so a client
+ * cannot come to disagree with the parser that is going to read what it sends.
+ * The client supplies only what its host told it — a key, and the file's name.
+ *
+ * The name is turned into a tail rather than escaped into one: everything
+ * outside the tail's alphabet becomes a separator, and a name that survives as
+ * nothing at all yields a link with no tail, which opens the same file.
+ */
+export function buildFileLink(target: string, key: string, name: string): FileLink | null {
+  const addressing = addressingFor(target);
+  const root = BUILT_ROOT[target];
+  if (addressing === null || root === undefined || !FILE_KEY.test(key)) return null;
+  const slug = name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120);
+  const tail = FILE_SLUG.test(slug) ? `/${slug}` : '';
   return {
     target,
     key,

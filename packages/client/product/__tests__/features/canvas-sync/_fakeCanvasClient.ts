@@ -610,8 +610,20 @@ export function fakeCanvasClient(options: {
     async askIfReconnectable() {
       options.bridge.connect({ connectionId: options.connectionId, origin: 'null' });
       reconnectable = false;
+      // Say hello first: the answer is about a pairing to a named destination,
+      // so a caller with no destination is told no. And carry the link, which is
+      // the only thing on the frame that identifies a FILE.
       await send(
-        encodeFrame(clientMessage('session.status', `client-${++frameCounter}`, { fileKey: options.fileKey })),
+        encodeFrame(clientMessage('session.hello', `client-${++frameCounter}`, {
+          client: { name: 'fake-canvas-client', version: '1.0.0', capabilityHost: 'figma' },
+        })),
+        'session.hello',
+      );
+      await send(
+        encodeFrame(clientMessage('session.status', `client-${++frameCounter}`, {
+          fileKey: options.fileKey,
+          ...(options.fileUrl === undefined ? {} : { fileUrl: options.fileUrl }),
+        })),
         'session.status',
       );
       return reconnectable;
@@ -629,6 +641,9 @@ export function fakeCanvasClient(options: {
       await send(
         encodeFrame(clientMessage('session.reconnect', `client-${++frameCounter}`, {
           fileKey: options.fileKey,
+          // The identity the gate turns on. A client that cannot name its file
+          // is refused, which is the case the ordinary Figma build is in.
+          ...(options.fileUrl === undefined ? {} : { fileUrl: options.fileUrl }),
           pages: mirror.pages,
           nodes: mirror.nodes,
           dropped: dropped(),

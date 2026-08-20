@@ -266,6 +266,54 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
         expect([...graph().getAllNodes().values()].map((node) => node.name).sort()).toEqual(namesBefore);
       });
 
+      it('refuses a client that cannot say which file it is', async () => {
+        // The ordinary Figma build. `figma.root.id` is `0:0` in every file and
+        // the plugin's stored token travels with the plugin, so without an
+        // ADDRESS the next file the user opens the plugin in would present the
+        // same key, the same token and the same destination — and be merged into
+        // a document nobody paired it with.
+        const next = await reopen();
+        const anonymous = fakeCanvasClient({
+          bridge: next.bridge,
+          connectionId: 'c3',
+          fileKey: 'client-file-1',
+          fileName: 'Cover',
+          pageKey: 'client-page-1',
+          pageName: 'Cover',
+          nodes: PAGE,
+        });
+
+        expect(await anonymous.askIfReconnectable()).toBe(false);
+        await anonymous.reconnect();
+        await next.bridge.settle();
+
+        expect(anonymous.lastRefusal()).toBe('NotReconnectable');
+        expect(next.sync.pairings()[0]?.connected).toBe(false);
+      });
+
+      it('refuses a DIFFERENT file the same plugin reports, with the same internal key', async () => {
+        const next = await reopen();
+        const otherFile = fakeCanvasClient({
+          bridge: next.bridge,
+          connectionId: 'c4',
+          // The same internal key, because that is what `figma.root.id` is.
+          fileKey: 'client-file-1',
+          fileName: 'Someone else’s file',
+          fileUrl: 'https://www.figma.com/design/zZzZ9999zZzZ/Someone-elses-file',
+          pageKey: 'other-page',
+          pageName: 'Other',
+          nodes: { 'fig-9': { kind: 'rect', index: 0, properties: { name: 'From the other file' } } },
+        });
+
+        expect(await otherFile.askIfReconnectable()).toBe(false);
+        await otherFile.reconnect();
+        await next.bridge.settle();
+
+        expect(otherFile.lastRefusal()).toBe('NotReconnectable');
+        // Nothing of the other file reached the document.
+        expect([...graph().getAllNodes().values()].map((node) => node.name)).not.toContain('From the other file');
+      });
+
       it('refuses a caller with no stored prior pairing, and pairs nothing', async () => {
         // The criterion, against a real document. Without this condition,
         // "connect without a code when we are sure" means any local caller

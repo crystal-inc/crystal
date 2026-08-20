@@ -65,6 +65,7 @@ import {
   type ObservedChange,
 } from '../../src/observe';
 import { pageSeatAfter, splitPageOperations } from '../../src/reconcile/state';
+import { buildFileLink } from '../../src/record/fileLink';
 import type { SyncPropertyBag, SyncPropertyValue } from '../../src/properties';
 import {
   nodeId,
@@ -98,7 +99,21 @@ const WRITE_LABEL = 'Sync from Crystal';
 /** What the iframe sends up. Closed, like the wire protocol it feeds. */
 type UiMessage =
   | { readonly type: 'ui.ready' }
-  | { readonly type: 'ui.connected'; readonly adopt: PageAdoption }
+  | {
+      readonly type: 'ui.connected';
+      readonly adopt: PageAdoption;
+      /**
+       * Was the adoption question actually ON SCREEN when Connect was pressed?
+       *
+       * The panel hides it the moment there is a token to return with, because a
+       * return cannot rebuild anything and the question does not apply. But
+       * whether the return is on is Crystal's answer, not the panel's guess — so
+       * if Crystal says no, `adopt` above is a radio default nobody was shown,
+       * and pairing on it is how a designer loses a file. This is what lets this
+       * thread tell the two apart.
+       */
+      readonly chose: boolean;
+    }
   | { readonly type: 'ui.disconnected'; readonly reason: 'closed' | 'refused' }
   | { readonly type: 'ui.frame'; readonly frame: string };
 
@@ -230,6 +245,8 @@ export async function run(universal: Universal): Promise<void> {
   let paired = false;
   let reading = false;
   let adopt: PageAdoption = 'client';
+  /** Was the adoption question on screen when Connect was pressed? */
+  let chose = false;
   let pending: ReturnType<typeof setTimeout> | undefined;
   /** The file as we last knew it. The echo filter's whole memory. */
   let mirror: FileMirror = materializeFile('', [], []);
@@ -335,17 +352,13 @@ export async function run(universal: Universal): Promise<void> {
    * have it at all; the development build could, and that is a manifest
    * projection change in `@glaze/universal-plugin`.
    *
-   * The slug is decoration — Figma serves the file from the key alone — so it is
-   * built out of the characters that need no escaping and dropped entirely when
-   * nothing survives. Crystal re-derives its own URL from these parts anyway and
-   * never navigates to this string as sent.
+   * The URL is BUILT by `@repo/canvas-sync/record`, not here: the key's shape,
+   * the tail's alphabet and length, the canonical host and the path root are
+   * decided in the same file that is going to read this back, so a client cannot
+   * come to disagree with its own parser. This supplies only what figma told it.
    */
-  const fileUrl = (): string | undefined => {
-    const key = figma.fileKey;
-    if (typeof key !== 'string' || !/^[A-Za-z0-9]{8,64}$/.test(key)) return undefined;
-    const slug = figma.root.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 120);
-    return `https://www.figma.com/design/${key}${slug === '' ? '' : `/${slug}`}`;
-  };
+  const fileUrl = (): string | undefined =>
+    buildFileLink(CAPABILITY_HOST, typeof figma.fileKey === 'string' ? figma.fileKey : '', figma.root.name)?.webUrl;
 
   /**
    * The whole FILE, read page by page.
@@ -443,7 +456,13 @@ export async function run(universal: Universal): Promise<void> {
     toUi({
       type: 'main.frame',
       frame: returning
-        ? encodeFrame(clientMessage('session.reconnect', nextFrameId(), { fileKey: file.fileKey, ...seen }))
+        ? encodeFrame(clientMessage('session.reconnect', nextFrameId(), {
+            fileKey: file.fileKey,
+            // Not decoration on this frame: it is the identity Crystal's gate
+            // turns on, and a return without it is refused.
+            ...(file.fileUrl === undefined ? {} : { fileUrl: file.fileUrl }),
+            ...seen,
+          }))
         : encodeFrame(clientMessage('file.pair', nextFrameId(), {
             fileKey: file.fileKey,
             fileName: file.fileName,
@@ -1590,27 +1609,52 @@ export async function run(universal: Universal): Promise<void> {
       // and the difference matters: one of them can rebuild this file from
       // Crystal's and the other cannot. Asking costs one round trip and takes
       // the decision away from what this side happens to remember.
+      // The LINK goes with the ask, because it is the only thing on the frame
+      // that identifies a file: `figma.root.id` is `0:0` in every Figma file,
+      // and this plugin's stored token moves with the plugin rather than with
+      // the file. A build that cannot name its file gets `false` and types the
+      // code, which is the honest answer rather than a shortcut taken on a
+      // constant.
+      const link = fileUrl();
       toUi({
         type: 'main.frame',
-        frame: encodeFrame(clientMessage('session.status', nextFrameId(), { fileKey: figma.root.id })),
+        frame: encodeFrame(clientMessage('session.status', nextFrameId(), {
+          fileKey: figma.root.id,
+          ...(link === undefined ? {} : { fileUrl: link }),
+        })),
       });
       return;
     }
     if (isHostMessage(message, 'session.active')) {
-      // `true` means Crystal has a stored record of a pairing this exact file
-      // has been in, and exactly one pairing is active — its conditions, checked
-      // on its side. This thread does not re-derive them; it does what it is
-      // told, because the fact that decides them lives over there.
-      // Crystal's answer, used rather than re-derived: the two conditions behind
-      // it are facts about Crystal's own state, and a second opinion formed here
-      // would be the guess the whole exchange exists to replace. It is not
-      // remembered, because nothing later may act on a stale copy of it — the
-      // next connection asks again.
-      const returning = message.body.reconnectable;
-      if (returning) {
+      // Crystal's answer, used rather than re-derived. Every condition behind it
+      // is a fact about Crystal's own state — a stored record of a pairing this
+      // exact file has been in, one active pairing, the destination, the open
+      // document — and a second opinion formed here would be the guess the whole
+      // exchange exists to replace.
+      //
+      // Compared against `true` rather than trusted as a boolean, because this
+      // is the one host-supplied value the client BRANCHES its protocol on, and
+      // `parseHostFrame` checks the shape of every frame but the BODY of only
+      // the one a client writes into the document from.
+      if (message.body.reconnectable === true) {
         toUi({ type: 'main.status', text: 'Returning to the pairing this file already has. Nothing is rebuilt.' });
+        await sendBinding(true);
+        return;
       }
-      await sendBinding(returning);
+      // Crystal says this is not a return, and the panel had stopped asking
+      // which side wins because it expected one. `adopt` is therefore a default
+      // nobody was shown, and `file.pair` acts on it — so the question goes back
+      // up and NOTHING is sent until it has been answered. One extra press
+      // against a file rebuilt from the wrong side is not a trade.
+      if (!chose) {
+        toUi({ type: 'main.choose' });
+        toUi({
+          type: 'main.status',
+          text: 'This file is not in a pairing Crystal can return to. Choose which side wins and connect again.',
+        });
+        return;
+      }
+      await sendBinding(false);
       return;
     }
     if (isHostMessage(message, 'file.paired')) {
@@ -1696,6 +1740,7 @@ export async function run(universal: Universal): Promise<void> {
         // default here on purpose: the two pages have no shared history yet, and
         // every automatic way of matching them up mis-pairs on a real page.
         adopt = message.adopt === 'document' ? 'document' : 'client';
+        chose = message.chose === true;
         toUi({
           type: 'main.frame',
           frame: encodeFrame(clientMessage('session.hello', nextFrameId(), { client: CLIENT })),

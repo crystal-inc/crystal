@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FILE_LINK_TARGETS, parseFileLink, storedFileLink } from '../../src/record';
+import { buildFileLink, describeTarget, parseFileLink, storedFileLink } from '../../src/record';
 
 const FIGMA = 'https://www.figma.com/design/aBcD1234efGH/Marketing-site';
 
@@ -47,6 +47,17 @@ describe('parseFileLink', () => {
     expect(link?.desktopUrl).toBe('figma://design/aBcD1234efGH');
   });
 
+  it('drops a tail carrying an escape, whatever it would have decoded to', () => {
+    // `%2F` is a slash to one reader and two characters to another, and the tail
+    // is handed to an operating system. The cost of refusing it is a URL with no
+    // title in it, which opens the same file.
+    for (const tail of ['a%2Fb', '%2e%2e', 'Caf%C3%A9']) {
+      expect(parseFileLink('figma', `https://www.figma.com/design/aBcD1234efGH/${tail}`)?.webUrl, tail).toBe(
+        'https://www.figma.com/design/aBcD1234efGH',
+      );
+    }
+  });
+
   it('refuses every scheme that is not https, including the ones that execute', () => {
     // This is the whole reason the parse exists. The value arrives on a loopback
     // socket anything on the machine can answer, and it is then written into a
@@ -85,7 +96,59 @@ describe('parseFileLink', () => {
     expect(parseFileLink('penpot', FIGMA)).toBeNull();
     expect(parseFileLink('figma', undefined)).toBeNull();
     expect(parseFileLink('figma', 42)).toBeNull();
-    expect(FILE_LINK_TARGETS).toEqual(['figma']);
+  });
+
+  it('refuses a destination named off the prototype chain, rather than throwing', () => {
+    // `target` is a string a CLIENT chose and a collaborator's stored record can
+    // carry. Read with a plain `[target]`, every one of these resolves to an
+    // inherited FUNCTION rather than to `undefined`, and the next line reads
+    // `.hosts` off it and throws — out through `session.receive`, and out
+    // through `pairings()`, which is what a panel renders from. This package's
+    // contract is that failure is DATA.
+    for (const target of ['toString', 'constructor', 'valueOf', 'hasOwnProperty', '__proto__']) {
+      expect(() => parseFileLink(target, FIGMA), target).not.toThrow();
+      expect(parseFileLink(target, FIGMA), target).toBeNull();
+      expect(() => buildFileLink(target, 'aBcD1234efGH', 'Site'), target).not.toThrow();
+      expect(buildFileLink(target, 'aBcD1234efGH', 'Site'), target).toBeNull();
+      expect(describeTarget(target), target).toBe(target);
+    }
+  });
+});
+
+describe('buildFileLink', () => {
+  it('builds what parseFileLink would read back, from the parts a client has', () => {
+    // The two are one decision. A client that built its own URL from its own
+    // copy of the key shape and the slug alphabet would be free to disagree with
+    // the parser that is going to read it — and the disagreement would show up
+    // as a link that silently stopped being offered.
+    const built = buildFileLink('figma', 'aBcD1234efGH', 'Marketing site');
+
+    expect(built?.webUrl).toBe('https://www.figma.com/design/aBcD1234efGH/Marketing-site');
+    expect(parseFileLink('figma', built?.webUrl)).toEqual(built);
+  });
+
+  it('round-trips a name full of things a URL has opinions about', () => {
+    for (const name of ['Café / Ünicode ✱', '  spaces  ', '---', 'a'.repeat(400), '', '100% done']) {
+      const built = buildFileLink('figma', 'aBcD1234efGH', name);
+      expect(built, name).not.toBeNull();
+      // Whatever it built, its own parser reads it back as the same link. That
+      // is the property, not the exact slug.
+      expect(parseFileLink('figma', built?.webUrl), name).toEqual(built);
+    }
+  });
+
+  it('refuses a key its parser would refuse', () => {
+    expect(buildFileLink('figma', '', 'Site')).toBeNull();
+    expect(buildFileLink('figma', 'short', 'Site')).toBeNull();
+    expect(buildFileLink('figma', 'has-a-dash', 'Site')).toBeNull();
+    expect(buildFileLink('penpot', 'aBcD1234efGH', 'Site')).toBeNull();
+  });
+});
+
+describe('describeTarget', () => {
+  it('answers with a name a person reads, and with the identifier when it has none', () => {
+    expect(describeTarget('figma')).toBe('Figma');
+    expect(describeTarget('penpot')).toBe('penpot');
   });
 });
 
