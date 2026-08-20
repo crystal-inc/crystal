@@ -585,6 +585,12 @@ describe('the port answers about the whole DOCUMENT, pages and all', () => {
     await applyPages([{ kind: 'move-page', pageId: made, after: null }]);
     expect(doc.getPages().map((page) => page.name)).toEqual(['Explorations', 'Page 1']);
 
+    // FORWARD, which is the case an index read before the move gets wrong: the
+    // page is currently before its anchor, so counting it lands one seat too far
+    // right. `pageSeatAfter` excludes the moving page, and every applier uses it.
+    await applyPages([{ kind: 'move-page', pageId: made, after: doc.getPages()[1]!.id }]);
+    expect(doc.getPages().map((page) => page.name)).toEqual(['Page 1', 'Explorations']);
+
     await applyPages([{ kind: 'delete-page', pageId: made }]);
     expect(doc.getPages().map((page) => page.name)).toEqual(['Page 1']);
 

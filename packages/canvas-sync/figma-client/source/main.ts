@@ -64,7 +64,7 @@ import {
   type FileReader,
   type ObservedChange,
 } from '../../src/observe';
-import { splitPageOperations } from '../../src/reconcile/state';
+import { pageSeatAfter, splitPageOperations } from '../../src/reconcile/state';
 import type { SyncPropertyBag, SyncPropertyValue } from '../../src/properties';
 import {
   nodeId,
@@ -779,15 +779,19 @@ export async function run(universal: Universal): Promise<void> {
     applied: AppliedPageOperation[],
     rejected: RejectedPage[],
   ): Promise<void> => {
-    /** Where a page anchored to a neighbour actually lands, read live each time. */
-    const anchorIndex = (after: string | null): number => {
-      if (after === null) return 0;
-      const id = realPageOf.get(after) ?? after;
-      const at = figma.root.children.findIndex((page) => page.id === id);
-      // An anchor that does not resolve means "first": the neighbour we meant is
-      // not in this file, so there is nothing to sit after.
-      return at < 0 ? 0 : at + 1;
-    };
+    /**
+     * Where a page anchored to a neighbour actually lands, read live each time.
+     *
+     * `moving` is the page being placed, and it is excluded from the count by
+     * `pageSeatAfter`: `insertChild` takes the page out before putting it back,
+     * so an index read while it is still in the list is one seat too far right.
+     */
+    const anchorIndex = (moving: string | null, after: string | null): number =>
+      pageSeatAfter(
+        figma.root.children.map((page) => page.id),
+        moving,
+        after === null ? null : (realPageOf.get(after) ?? after),
+      );
     const pageById = (pageKey: string): PageNode | undefined =>
       figma.root.children.find((page) => page.id === pageKey);
 
@@ -796,12 +800,12 @@ export async function run(universal: Universal): Promise<void> {
       try {
         switch (operation.kind) {
           case 'create-page': {
-            const at = anchorIndex(operation.after);
             const page = figma.createPage();
             page.name = operation.name;
             // `createPage` appends, so the array already holds it; `insertChild`
-            // MOVES it to where the anchor says it belongs.
-            figma.root.insertChild(Math.min(at, figma.root.children.length - 1), page);
+            // MOVES it to where the anchor says it belongs — and the seat is
+            // computed with the new page excluded, exactly as a move's is.
+            figma.root.insertChild(anchorIndex(page.id, operation.after), page);
             realPageOf.set(operation.ref, page.id);
             created.push({ ref: operation.ref, pageKey: page.id });
             applied.push({
@@ -843,8 +847,7 @@ export async function run(universal: Universal): Promise<void> {
           case 'move-page': {
             const page = pageById(operation.pageKey);
             if (page === undefined) break;
-            const at = anchorIndex(operation.after);
-            figma.root.insertChild(Math.min(at, figma.root.children.length - 1), page);
+            figma.root.insertChild(anchorIndex(page.id, operation.after), page);
             applied.push({
               kind: 'move-page',
               pageKey: operation.pageKey,

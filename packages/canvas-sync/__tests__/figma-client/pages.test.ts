@@ -198,7 +198,64 @@ describe('a pairing binds the FILE, so every page carries', () => {
     expect(cut[0]?.detail).toContain('Starter plan');
     // And the plugin's own panel says it, from its own memory — a loss stated
     // only in Crystal is a loss the designer in figma never hears about.
-    expect(paired.statuses().join('\n')).toContain('Page not carried: Explorations');
-    expect(paired.statuses().join('\n')).toContain('cannot hold another page');
+    const status = paired.statuses().join('\n');
+    expect(status).toContain('Page not carried: Explorations');
+    expect(status).toContain('cannot hold another page');
+    // Including the ELEMENT that was on it, which the client cannot work out
+    // for itself: cutting a page's content is Crystal's derivation, and a write
+    // report gets no reply unless the cut list actually moved. Without that
+    // reply the plugin named the page and never what was on it.
+    expect(status).toContain('Sketch');
+  });
+
+  it('says nothing back to a write report that changed no cut', async () => {
+    // The exception above is bounded, or it becomes the acknowledgement-of-an-
+    // acknowledgement this protocol refuses. An ordinary write, applied cleanly,
+    // still ends the exchange.
+    paired = await pairFigma();
+    paired.document.add(
+      documentNode('doc-plain', { pageId: paired.document.pages()[0]!.id, properties: { name: 'Plain' } }),
+    );
+    await paired.settle();
+
+    const applied = paired.sent.filter((message) => message.kind === 'file.applied');
+    const before = applied.length;
+    paired.document.edit(
+      paired.document.nodes().find((node) => node.properties.name === 'Plain')!.id,
+      { x: 40 },
+    );
+    await paired.settle();
+
+    // The edit crossed and cut nothing, so Crystal answered its write report
+    // with silence — the reply above fires on news, never on every frame.
+    expect(paired.named('Plain')?.x).toBe(40);
+    expect(paired.sent.filter((message) => message.kind === 'file.applied').length).toBe(before);
+  });
+});
+
+describe('a page reordered in Crystal lands where Crystal put it', () => {
+  it('moves a page FORWARD, which is the case an anchor read before the move gets wrong', async () => {
+    paired = await pairFigma({
+      figmaSeed: (fake) => {
+        fake.makePage('figma-b', 'B');
+        fake.makePage('figma-c', 'C');
+      },
+    });
+    expect(paired.pages().map((page) => page.name)).toEqual(['Page 1', 'B', 'C']);
+
+    // A → after B. The moving page is BEFORE its anchor, so an index computed
+    // while it is still in the list is one seat too far right.
+    const order = paired.document.pages();
+    const moved = [order[1]!.id, order[0]!.id, order[2]!.id];
+    await new Promise<void>((resolve) => {
+      void paired!.document.port
+        .applyOperations('Reorder', [{ kind: 'move-page', pageId: order[0]!.id, after: order[1]!.id }], [])
+        .then(() => resolve());
+    });
+    void moved;
+    await paired.settle();
+
+    expect(paired.document.pages().map((page) => page.name)).toEqual(['B', 'Page 1', 'C']);
+    expect(paired.pages().map((page) => page.name)).toEqual(['B', 'Page 1', 'C']);
   });
 });

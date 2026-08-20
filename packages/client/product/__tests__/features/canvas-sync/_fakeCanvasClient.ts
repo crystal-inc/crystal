@@ -28,7 +28,7 @@ import {
   type RejectedNode,
   type UnreadableValue,
 } from '@repo/canvas-sync/protocol';
-import { splitPageOperations } from '@repo/canvas-sync/reconcile';
+import { pageSeatAfter, splitPageOperations } from '@repo/canvas-sync/reconcile';
 import {
   absorbChanges,
   CARRIED_PROPERTY_ALIASES,
@@ -325,17 +325,19 @@ export function fakeCanvasClient(options: {
     /** The client's three phases, split by the one implementation of the rule. */
     const applyPages = (phase: readonly FilePageOperation[]): void => {
       for (const operation of phase) {
-        const anchor = (after: string | null): number => {
-          if (after === null) return 0;
-          const at = pages.findIndex((page) => page.pageKey === resolvePage(after));
-          return at < 0 ? 0 : at + 1;
-        };
+        // The shipped seat rule, not a restatement of it.
+        const anchor = (moving: string | null, after: string | null): number =>
+          pageSeatAfter(
+            pages.map((page) => page.pageKey),
+            moving,
+            after === null ? null : resolvePage(after),
+          );
         switch (operation.kind) {
           case 'create-page': {
             const pageKey = `client-page-${++mintedPages}`;
             realPageOf.set(operation.ref, pageKey);
             createdPages.push({ ref: operation.ref, pageKey });
-            pages.splice(anchor(operation.after), 0, { pageKey, name: operation.name, index: 0 });
+            pages.splice(anchor(pageKey, operation.after), 0, { pageKey, name: operation.name, index: 0 });
             renumberPages();
             appliedPages.push({
               kind: 'create-page',
@@ -369,8 +371,9 @@ export function fakeCanvasClient(options: {
           case 'move-page': {
             const at = pages.findIndex((page) => page.pageKey === operation.pageKey);
             if (at < 0) break;
+            const seat = anchor(operation.pageKey, operation.after);
             const [page] = pages.splice(at, 1);
-            pages.splice(anchor(operation.after), 0, page!);
+            pages.splice(seat, 0, page!);
             renumberPages();
             appliedPages.push({
               kind: 'move-page',

@@ -4,6 +4,7 @@ export {
   SYNC_OPERATION_KINDS,
   SYNC_PAGE_KIND,
   SYNC_PAGE_OPERATION_KINDS,
+  pageSeatAfter,
   splitPageOperations,
   type SyncAdoption,
   type SyncBaseline,
