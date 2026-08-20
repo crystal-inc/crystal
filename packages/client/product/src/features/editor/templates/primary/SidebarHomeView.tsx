@@ -89,6 +89,14 @@ import {
  * against the layout the same gesture is producing, and one that chases its own
  * drag walks the card down to its floor with the reader still holding it.
  *
+ * Frozen for its own gesture, and RE-CHECKED whenever the layout moves under
+ * it. A pinned height refuses to shrink, so it stands over space the column no
+ * longer has the moment something above it grows — a chat arriving in Tasks,
+ * the rule above being dragged, Tokens appearing. Each module watches its OWN
+ * box for that, which is the same event seen from the other end and needs no
+ * sibling measured. The trigger, and the argument that a correction settles,
+ * are in `useSidebarModuleHeight` under `onRegionResize`.
+ *
  * A module with nothing to scale offers no rule at all, and is not the one at
  * the bottom for the purpose of drawing one. An empty Tokens card is a single
  * sentence; there is nothing in it to be taller or shorter, so there is nothing
