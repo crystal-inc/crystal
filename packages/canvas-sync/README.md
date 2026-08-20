@@ -192,6 +192,45 @@ fact about which of canvas sync's own ports can do it, checked by a test — so
 that "pages do not cross" is a sentence somebody wrote rather than a silence
 nobody noticed.
 
+## Order is a NEIGHBOUR, and turning one back into a number has two traps
+
+Nothing on the wire carries a position. An operation names the sibling it should
+sit immediately after, because the two files do not hold the same content — a
+number counted on one lands somewhere else on the other, and shoves along
+everything the boundary cut. Every applier turns that neighbour back into an
+index at the last moment, and `seatAfter` is the arithmetic so that no applier
+writes it out a second time. Pages and nodes are the same question asked of
+different lists; the two drifted while there were two spellings of it.
+
+Two things go wrong when it is written out again, and neither shows on the cases
+a test is likely to pick:
+
+- **The moving element must not be counted.** A host that takes it out of its
+  position before putting it back is reading an index against the shorter list.
+  Counting it is right for `after: null` and for a backward move, and one seat
+  too far right for a forward one. That is what `seatAfter`'s `moving` argument
+  is for. There is a second convention and it is named at the function rather
+  than left to be discovered: Crystal's `SceneGraph.moveNode` resolves its
+  fractional index against the list WITH the moving node still in it, so
+  excluding the node there would move it one seat too far left.
+- **A subtree's anchors name siblings that do not exist yet.** A container and
+  its children cross in ONE frame, so each child's anchor names a node the same
+  frame is about to create. Every applier but one resolves an anchor at the
+  moment it applies the operation, against a document that already holds
+  whatever the frame did before it, so this costs them nothing. The figma client
+  cannot: `edit` takes a synchronous closure and reading a parent's children is
+  asynchronous, so every seat has to be settled before any of the frame happens.
+  It therefore SIMULATES the frame — a container's child list is seeded once and
+  each seat it hands out is spliced into it — rather than reading the document
+  once per operation, which resolved every child's anchor to nothing, seated
+  them all first, and delivered a container's children reversed.
+
+Both are covered against the real figma client and the real figma adapter in
+`__tests__/figma-client/subtree.test.ts`, which is also where the QUIET is
+asserted: a frame that carries a subtree must leave nothing to say afterwards,
+in either direction. Convergence alone is not that — an oscillation converges
+over and over.
+
 ## A pairing outlives the application
 
 The correspondence a pairing builds is expensive to make and impossible to
