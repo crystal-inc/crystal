@@ -14,6 +14,7 @@
 //!   event `local-bridge://open`    `{ connectionId, sessionToken, resumed, origin }`
 //!   event `local-bridge://message` `{ connectionId, frame }`
 //!   event `local-bridge://close`   `{ connectionId }`
+//!   event `local-bridge://pairing-burned` `{ codesBurned, guesses }`
 
 use std::sync::{Arc, Mutex};
 
@@ -26,7 +27,7 @@ use tauri::{
 mod auth;
 mod server;
 
-use auth::{PairingAuthority, PAIRING_CODE_TTL};
+use auth::{BurnedPairing, PairingAuthority, PAIRING_CODE_TTL};
 use server::{BridgeEvents, BridgeServer, OpenedConnection};
 
 #[derive(Clone, Serialize)]
@@ -50,6 +51,20 @@ struct MessageEvent {
 #[serde(rename_all = "camelCase")]
 struct CloseEvent {
     connection_id: String,
+}
+
+/// A pairing window was cancelled because it ran out of guesses.
+///
+/// Crystal is the only place this can be said. The guesser gets a 401 that names
+/// the burn, but a browser hands a failed WebSocket handshake to script as a
+/// bare close with no body, so no client can be relied on to pass it back — and
+/// the person who needs to hear it is the one watching Crystal, not the one
+/// doing the guessing.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PairingBurnedEvent {
+    codes_burned: usize,
+    guesses: u32,
 }
 
 #[derive(Serialize)]
@@ -97,6 +112,16 @@ impl<R: Runtime> BridgeEvents for TauriEventSink<R> {
             "local-bridge://close",
             CloseEvent {
                 connection_id: connection_id.to_owned(),
+            },
+        );
+    }
+
+    fn pairing_burned(&self, burned: BurnedPairing) {
+        let _ = self.app.emit(
+            "local-bridge://pairing-burned",
+            PairingBurnedEvent {
+                codes_burned: burned.codes_burned,
+                guesses: burned.guesses,
             },
         );
     }
@@ -239,6 +264,25 @@ mod tests {
                 "sessionToken": "token",
                 "resumed": false,
                 "origin": "null",
+            })
+        );
+    }
+
+    /// The burn has to arrive at the frontend in the shape the frontend reads,
+    /// because this event is the only channel that can tell a user their code
+    /// was cancelled rather than merely broken.
+    #[test]
+    fn the_burn_event_names_what_the_window_cost() {
+        let event = PairingBurnedEvent {
+            codes_burned: 1,
+            guesses: auth::MAX_CODE_GUESSES_PER_WINDOW,
+        };
+
+        assert_eq!(
+            serde_json::to_value(event).expect("the burn event serializes"),
+            serde_json::json!({
+                "codesBurned": 1,
+                "guesses": auth::MAX_CODE_GUESSES_PER_WINDOW,
             })
         );
     }
