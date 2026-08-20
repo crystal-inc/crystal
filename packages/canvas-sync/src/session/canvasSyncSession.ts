@@ -82,6 +82,7 @@ import {
 } from '../observe';
 import {
   DEFAULT_WRITE_PHASE,
+  describeAdoptionNeedsConsent,
   hostMessage,
   parseClientFrame,
   type ClientMessage,
@@ -101,6 +102,7 @@ import {
 } from '../protocol';
 import {
   EMPTY_BASELINE,
+  needsClientConsent,
   planEveryAdoption,
   planFor,
   reconcile,
@@ -253,6 +255,23 @@ export interface CanvasSyncProposal {
    * behaves correctly and only the numbers a person read were a moment old.
    */
   readonly plans: readonly AdoptionPlan[];
+  /**
+   * Why the last answer to this question did nothing, or `null` if none has.
+   *
+   * A proposal outlives an answer that could not be acted on, and this is what
+   * makes that bearable rather than baffling. Every path out of `decideAdoption`
+   * that does not pair now names itself here: a mode only the other side can
+   * agree to, a client that is no longer connected, a document that has been
+   * closed since, a mode this session cannot plan. Before this existed two of
+   * those returned in silence, so a person's press had no effect and no
+   * message — this feature's own never-silent rule failing on the one screen
+   * where somebody is deciding whether their work survives.
+   *
+   * The question is deliberately still standing when this is set. Nothing was
+   * written, so every other answer on the panel — including the one that deletes
+   * nothing — is still available and still means what it did.
+   */
+  readonly refusal: string | null;
 }
 
 /** One paired client FILE, as the product surfaces it. */
@@ -679,6 +698,14 @@ interface PendingProposal {
   /** Where to answer, and under which correlation id, when this is decided. */
   readonly sessionToken: string;
   readonly correlationId: string;
+  /**
+   * Why the last answer did nothing, or `null`. The one mutable field here.
+   *
+   * Everything else describes the question, which cannot change while it is
+   * being asked. This describes the last ATTEMPT to answer it, which is a
+   * different fact and the only one a proposal accumulates.
+   */
+  refusal: string | null;
 }
 
 /**
@@ -1960,9 +1987,48 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       documentName: proposal.documentName,
       requested: proposal.requested,
       plans: proposal.plans,
+      refusal: proposal.refusal,
     }));
 
   const announceProposals = (): void => options.onAdoptionProposed?.(proposalSnapshot());
+
+  /**
+   * This answer did nothing, and here is why — said to the person who gave it.
+   *
+   * The question STAYS. Nothing was written when it was asked and nothing was
+   * written now, so every other answer on that panel is still available and
+   * still means what it did; taking the question away would leave a person who
+   * pressed one button unable to press any of the others.
+   */
+  const refuseDecision = (proposal: PendingProposal, refusal: string): void => {
+    proposal.refusal = refusal;
+    announceProposals();
+  };
+
+  /**
+   * Drop every question about ONE pairing, and say whether any went.
+   *
+   * There is at most one question per pairing at a time, and both things that
+   * end one land here. A pairing that has now HAPPENED answers its own question,
+   * which is exactly what the consent round trip produces: Crystal asks the
+   * client to choose a mode, the client sends an ordinary `file.pair` naming it,
+   * and that pairs. And a client that asks AGAIN — because its person chose
+   * differently — replaces the question rather than adding a second one built on
+   * a snapshot of a file that has since moved.
+   *
+   * It reports rather than announces, because one caller replaces what it
+   * removed in the same breath and announcing in between would push out a state
+   * that never existed.
+   */
+  const dropProposalsFor = (pairingId: string): boolean => {
+    let dropped = false;
+    for (const [proposalId, proposal] of proposals) {
+      if (proposal.pairingId !== pairingId) continue;
+      proposals.delete(proposalId);
+      dropped = true;
+    }
+    return dropped;
+  };
 
   /** Drop every question asked on behalf of a connection that has gone. */
   const forgetProposalsOf = (sessionToken: string): void => {
@@ -2187,6 +2253,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // a deletion from a Map rather than an undo of something half-made.
     if (removesFromDocument(requestedPlan)) {
       const proposalId = `proposal-${++proposalCounter}`;
+      // One question per pairing. This frame supersedes any earlier one — it
+      // carries the client's file as it is NOW, and its person may have chosen a
+      // different mode since — so the old question goes rather than standing
+      // beside it offering a decision about a state nobody holds.
+      dropProposalsFor(pairingId);
       proposals.set(proposalId, {
         proposalId,
         pairingId,
@@ -2205,6 +2276,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         unreadable: message.body.unreadable ?? [],
         sessionToken,
         correlationId: message.id,
+        // Nothing has been answered yet, so there is nothing to explain.
+        refusal: null,
       });
       announceProposals();
       return [
@@ -2340,6 +2413,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       unobserve: () => undefined,
     };
     pairings.set(pairingId, pairing);
+    // Whatever was still being ASKED about this pairing is now answered by the
+    // pairing existing — including the question this call may itself be the
+    // answer to, and the one the consent round trip leaves standing while the
+    // client's person decides. Both routes into a first pairing land here, which
+    // is why the sweep does too.
+    if (dropProposalsFor(pairingId)) announceProposals();
     bindToken(pairing, birth.sessionToken);
     pairing.unobserve = options.document.observe((phase) => onDocumentChanged(pairingId, phase));
 
@@ -2859,13 +2938,15 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // dropped, and answering a question that is no longer being asked is not
       // an error a person should be shown.
       if (proposal === undefined) return;
-      proposals.delete(proposalId);
-      announceProposals();
 
       const connectionId = connectionFor(proposal.sessionToken);
       if (mode === null) {
         // Refused. NOTHING was created when the proposal was made, so there is
         // nothing to undo — the two files are exactly as they were, unpaired.
+        // This is the one answer that consumes the question, because it is the
+        // one that settles it: there is nothing further to decide here.
+        proposals.delete(proposalId);
+        announceProposals();
         // The client is told in its own frame's reply so its panel can offer a
         // different mode rather than sitting on "connecting".
         if (connectionId !== null) {
@@ -2881,11 +2962,62 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         return;
       }
 
+      // A mode this session never planned. Only a caller can produce it — the
+      // panel offers what `plans` holds — so it is a bug rather than a choice,
+      // and it is still said out loud: returning here in silence is how a press
+      // came to have no effect and no message.
+      const plan = planFor(proposal.plans, mode);
+      if (plan === undefined) {
+        refuseDecision(
+          proposal,
+          'Not applied. That is not one of the ways these two files were offered to meet, so nothing has been changed.',
+        );
+        return;
+      }
+
+      // THE MIRROR GATE, and the whole of this ticket.
+      //
+      // The gate above — in `handlePair` — asks whether a mode takes content
+      // away from the open document, and holds it for somebody HERE. This asks
+      // the same question about the client's file, and the answer cannot be
+      // given here: a person in Crystal answering "rebuild this document from
+      // the other file" with its opposite would rebuild a file they cannot see,
+      // belonging to somebody who asked for the other direction and was never
+      // asked about this one. Confirmed only by the side NOT being rebuilt is
+      // not confirmed.
+      //
+      // The client asking for the mode itself is the exemption, and it is why
+      // this is a round trip rather than a wall: Crystal proposes, the client's
+      // own person reads what it costs their file, and if they agree they send
+      // an ordinary `file.pair` naming that mode. That frame already exists and
+      // already means "this is how I want the two files to meet", so the consent
+      // costs no new frame — nothing was added to the surface a hostile local
+      // page can reach.
+      if (needsClientConsent(plan, proposal.requested)) {
+        refuseDecision(proposal, describeAdoptionNeedsConsent(plan, 'document'));
+        if (connectionId !== null) {
+          options.send(
+            connectionId,
+            hostMessage('session.error', proposal.correlationId, {
+              code: 'AdoptionNeedsClientConsent',
+              message: describeAdoptionNeedsConsent(plan, 'client'),
+            }),
+          );
+        }
+        return;
+      }
+
       // The connection died while the question was on screen. The client is not
       // listening, its file has not been watched since, and the state this would
       // pair from is a snapshot of a moment that has passed — so this pairs
       // nothing rather than binding a document to a file nobody is holding open.
-      if (connectionId === null) return;
+      if (connectionId === null) {
+        refuseDecision(
+          proposal,
+          'Not applied. The paired file is no longer connected, so there is nothing to pair with and nothing has been changed.',
+        );
+        return;
+      }
 
       // A confirmed mode is applied against the document as it is NOW. The plans
       // were a snapshot for a person to read; the work is the ordinary reconcile
@@ -2893,6 +3025,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // correctly rather than against a stale reading of itself.
       const file = options.document.file();
       if (file === null) {
+        refuseDecision(
+          proposal,
+          'Not applied. Crystal no longer has a document open to pair with, so nothing has been changed.',
+        );
         options.send(
           connectionId,
           hostMessage('session.error', proposal.correlationId, {
@@ -2903,8 +3039,14 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         return;
       }
 
-      const plan = planFor(proposal.plans, mode);
-      if (plan === undefined) return;
+      // Past every refusal, so the question is finally being answered rather
+      // than merely pressed — and it is taken NOW, synchronously, before the
+      // first await. That is what makes a second press of the same button find
+      // nothing: two answers in flight would both reach `makePairing`, and the
+      // second would replace the pairing the first had just built, dropping its
+      // record on the way through.
+      proposals.delete(proposalId);
+      announceProposals();
       const replies = await serialize(proposal.sessionToken, () =>
         makePairing({
           pairingId: proposal.pairingId,

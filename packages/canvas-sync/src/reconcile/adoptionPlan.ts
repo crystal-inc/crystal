@@ -228,6 +228,34 @@ export function removesFromClient(plan: AdoptionPlan): boolean {
 }
 
 /**
+ * May this mode be applied on Crystal's word alone, or does the client's own
+ * person have to have asked for it?
+ *
+ * The mirror of {@link removesFromDocument}'s gate, and it exists because the
+ * mirror was written and never wired. Crystal's panel offers every mode, so a
+ * person here answering "rebuild this document from the other file" with its
+ * OPPOSITE would rebuild a file they cannot see, whose owner had asked for the
+ * other direction and was never asked about this one. Confirmed only by the side
+ * NOT being rebuilt is not confirmed.
+ *
+ * `requested` is the exemption, and it is the whole of the asymmetry. A client
+ * that asked for a mode has already consented to whatever that mode costs its
+ * own file — the person choosing it is in that tool, looking at it, and the
+ * plugin's own panel says what it removes. So the rule is not "a mode that
+ * removes from the client is never applied"; it is "a mode that removes from the
+ * client is applied only when the client is the one who asked for it".
+ *
+ * Stated as ONE predicate rather than as two conditions at the call site,
+ * because it has two callers that must not drift: the session, which refuses,
+ * and Crystal's panel, which labels the button so that pressing it is not a
+ * surprise. A surface deciding this for itself would eventually decide it
+ * differently from the gate.
+ */
+export function needsClientConsent(plan: AdoptionPlan, requested: SyncAdoption): boolean {
+  return plan.mode !== requested && removesFromClient(plan);
+}
+
+/**
  * The plan for `mode` out of a list that already holds one for every mode.
  *
  * By own-property comparison rather than by index, so a caller cannot read a

@@ -1,6 +1,7 @@
 export { reconcile, type ReconcileInput, type ReconcileResult } from './reconcile';
 export {
   ADOPTION_ORDER,
+  needsClientConsent,
   planAdoption,
   planEveryAdoption,
   planFor,

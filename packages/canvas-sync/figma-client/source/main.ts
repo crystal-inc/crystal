@@ -1933,6 +1933,24 @@ export async function run(universal: Universal): Promise<void> {
         toUi({ type: 'main.status', text: message.body.message });
         return;
       }
+      if (message.body.code === 'AdoptionNeedsClientConsent') {
+        // Somebody in Crystal would rather meet the other way round, and the
+        // mode they chose would rebuild THIS file. Crystal refused to do it on
+        // their word alone — the person whose work goes is here — so what
+        // arrives is a proposal rather than a result.
+        //
+        // The question therefore goes back on screen with the sentence beside
+        // it: agreeing means choosing that mode here and connecting again, which
+        // is the ordinary pairing route rather than anything new. Declining
+        // means choosing something else, which works exactly as it always did.
+        // Nothing was written on either side, and the stored token is untouched
+        // because it was never the problem.
+        paired = false;
+        proposed = null;
+        toUi({ type: 'main.choose' });
+        toUi({ type: 'main.status', text: message.body.message });
+        return;
+      }
       if (message.body.code === 'NotReconnectable') {
         toUi({ type: 'main.choose' });
         toUi({

@@ -1018,7 +1018,25 @@ export type LocalApiErrorCode =
    * same one, and not to forget the stored token, which is what `NotPaired`
    * means.
    */
-  | 'AdoptionDeclined';
+  | 'AdoptionDeclined'
+  /**
+   * Somebody in Crystal answered a first pairing with a mode that would rebuild
+   * the CLIENT's file, and only the client's own person can agree to that.
+   *
+   * Its own code rather than `AdoptionDeclined`, because the two mean
+   * opposite things to the person reading them: declined says nobody in Crystal
+   * wants this pairing and the way forward is a different mode; this says
+   * somebody in Crystal wants a specific mode and is asking for it. Both put the
+   * adoption question back, and only one of them arrives with a proposal
+   * attached to the sentence.
+   *
+   * Deliberately NOT a new frame kind, and that is the load-bearing part. A
+   * client answers this by sending an ordinary `file.pair` naming that mode —
+   * which is already how a client says what it wants — so nothing new is added
+   * to the surface a hostile local page can reach. The consent is the pairing
+   * frame the client sends of its own accord, not a flag a caller could set.
+   */
+  | 'AdoptionNeedsClientConsent';
 
 export interface SessionErrorBody {
   readonly code: LocalApiErrorCode;
