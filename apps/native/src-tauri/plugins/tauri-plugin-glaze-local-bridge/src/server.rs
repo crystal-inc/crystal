@@ -36,7 +36,7 @@ use tokio_tungstenite::tungstenite::{
     Message,
 };
 
-use crate::auth::{Authenticated, PairingAuthority};
+use crate::auth::{Authenticated, BurnedPairing, PairingAuthority, Refusal};
 
 /// The IPv4 address the bridge binds. Loopback, always — asserted by a test.
 pub const BRIDGE_ADDRESS_V4: Ipv4Addr = Ipv4Addr::LOCALHOST;
@@ -78,6 +78,14 @@ pub trait BridgeEvents: Send + Sync + 'static {
     fn opened(&self, connection: OpenedConnection);
     fn message(&self, connection_id: &str, frame: &str);
     fn closed(&self, connection_id: &str);
+    /// A pairing window ran out of guesses and its codes were cancelled.
+    ///
+    /// This is the only route by which Crystal can learn it happened. The 401
+    /// the guesser receives names the burn too, but a browser hands a failed
+    /// WebSocket handshake to script as a bare close — the body is unreadable
+    /// there — so a client cannot relay this even when it wants to. Refusals
+    /// are never silent, and for this one the frontend is where it is said.
+    fn pairing_burned(&self, burned: BurnedPairing);
 }
 
 pub struct BridgeServer {
@@ -228,12 +236,22 @@ fn query_value(query: Option<&str>, name: &str) -> Option<String> {
     })
 }
 
-fn unauthorized() -> ErrorResponse {
+/// The 401 a refused caller receives, saying which refusal it was.
+///
+/// A browser cannot read this — a failed WebSocket handshake reaches script as a
+/// close with no body — so it is not the channel that tells the user anything.
+/// It is here because a refusal that does not name itself is one somebody has to
+/// guess at later, and `curl` and a non-browser client both read it.
+fn unauthorized(refusal: &Refusal) -> ErrorResponse {
+    let reason = match refusal {
+        Refusal::Unknown => "the local bridge needs a pairing code or a session token",
+        Refusal::CodesBurned(_) => {
+            "too many wrong pairing codes; this one has been cancelled — ask Crystal for a new one"
+        }
+    };
     HttpResponse::builder()
         .status(StatusCode::UNAUTHORIZED)
-        .body(Some(
-            "the local bridge needs a pairing code or a session token".to_owned(),
-        ))
+        .body(Some(reason.to_owned()))
         .expect("a static unauthorized response is always well-formed")
 }
 
@@ -249,6 +267,7 @@ async fn serve<E: BridgeEvents>(
 ) {
     let observed: HandshakeOutcome = Arc::new(Mutex::new(None));
     let observed_in_handshake = Arc::clone(&observed);
+    let events_in_handshake = Arc::clone(&events);
 
     // The gate sits in the HANDSHAKE, so a caller without a valid key never
     // reaches a WebSocket at all — it gets 401 and the socket closes.
@@ -259,11 +278,22 @@ async fn serve<E: BridgeEvents>(
             .get("origin")
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
-        let authenticated = authority
-            .lock()
-            .expect("bridge authority poisoned")
-            .authenticate(&key, Instant::now())
-            .ok_or_else(unauthorized)?;
+        // The lock is scoped to the check alone. Reporting a burn reaches the
+        // frontend, and holding the gate's mutex across that would let one
+        // caller's event delivery stall every other caller's handshake.
+        let checked = {
+            let mut authority = authority.lock().expect("bridge authority poisoned");
+            authority.authenticate(&key, Instant::now())
+        };
+        let authenticated = match checked {
+            Ok(authenticated) => authenticated,
+            Err(refusal) => {
+                if let Refusal::CodesBurned(burned) = &refusal {
+                    events_in_handshake.pairing_burned(burned.clone());
+                }
+                return Err(unauthorized(&refusal));
+            }
+        };
         *observed_in_handshake
             .lock()
             .expect("bridge handshake state poisoned") = Some((authenticated, origin));
@@ -325,6 +355,7 @@ async fn serve<E: BridgeEvents>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::MAX_CODE_GUESSES_PER_WINDOW;
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
     #[derive(Debug, PartialEq, Eq)]
@@ -336,6 +367,7 @@ mod tests {
         },
         Message(String),
         Closed,
+        PairingBurned(BurnedPairing),
     }
 
     /// A tokio channel, not `std::sync::mpsc`: these tests await on the recorder
@@ -356,6 +388,9 @@ mod tests {
         }
         fn closed(&self, _connection_id: &str) {
             let _ = self.0.send(Observed::Closed);
+        }
+        fn pairing_burned(&self, burned: BurnedPairing) {
+            let _ = self.0.send(Observed::PairingBurned(burned));
         }
     }
 
@@ -545,6 +580,95 @@ mod tests {
             observed.try_recv().is_err(),
             "a refused caller must not be reported as an open connection"
         );
+    }
+
+    /// Guessing in parallel must not buy more guesses than guessing in turn.
+    ///
+    /// This is the shape the obvious wrong answer cannot see. A counter kept per
+    /// CONNECTION would give every socket below its own budget — and since the
+    /// gate lives in the handshake, one socket is one attempt, so such a counter
+    /// could never reach a second attempt to count. A page dialling a loopback
+    /// port is not limited to one socket, which is why the budget belongs to the
+    /// pairing window and is reached through the one lock every caller shares.
+    ///
+    /// Driven, not asserted: the real code is presented at the end, and the test
+    /// only passes because it is refused.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn concurrent_guesses_across_many_sockets_cannot_outrun_the_limit() {
+        let (events, mut observed, authority) = harness();
+        let code = authority
+            .lock()
+            .expect("authority")
+            .issue_code(Instant::now());
+        let server = start(events, Arc::clone(&authority), 0)
+            .await
+            .expect("the bridge binds");
+        let port = server.port();
+
+        // Held at a barrier and released together, so the guesses genuinely race
+        // rather than merely being written next to each other.
+        let guesses = crate::auth::wrong_codes(MAX_CODE_GUESSES_PER_WINDOW as usize, &code);
+        let released = Arc::new(tokio::sync::Barrier::new(guesses.len()));
+        let dials: Vec<_> = guesses
+            .into_iter()
+            .map(|guess| {
+                let released = Arc::clone(&released);
+                tokio::spawn(async move {
+                    released.wait().await;
+                    connect(port, &guess, None).await.is_err()
+                })
+            })
+            .collect();
+
+        for dial in dials {
+            assert!(
+                dial.await.expect("the guessing dial finishes"),
+                "a wrong code must never reach a WebSocket"
+            );
+        }
+
+        // What the brute force ACHIEVED comes first deliberately: give every
+        // socket its own budget and this is the line that stops the test, with
+        // the guessing run holding a live pairing.
+        assert!(
+            connect(port, &code, None).await.is_err(),
+            "the real code must be worthless once concurrent guessing has burned the window"
+        );
+        // And Crystal is told, so a user whose window was attacked is not left
+        // with a code that stopped working for no reason they can see.
+        assert_eq!(
+            next_event(&mut observed).await,
+            Observed::PairingBurned(BurnedPairing {
+                codes_burned: 1,
+                guesses: MAX_CODE_GUESSES_PER_WINDOW,
+            })
+        );
+    }
+
+    /// The other half of the same rule: a person who gets it wrong on the way to
+    /// getting it right keeps their pairing.
+    #[tokio::test]
+    async fn a_client_that_mistypes_short_of_the_cap_still_pairs() {
+        let (events, mut observed, authority) = harness();
+        let code = authority
+            .lock()
+            .expect("authority")
+            .issue_code(Instant::now());
+        let server = start(events, Arc::clone(&authority), 0)
+            .await
+            .expect("the bridge binds");
+
+        for guess in crate::auth::wrong_codes(MAX_CODE_GUESSES_PER_WINDOW as usize - 1, &code) {
+            assert!(connect(server.port(), &guess, None).await.is_err());
+        }
+
+        assert!(
+            connect(server.port(), &code, None).await.is_ok(),
+            "a code must survive every mistype short of the cap"
+        );
+        let Observed::Opened { .. } = next_event(&mut observed).await else {
+            panic!("expected the pairing to open");
+        };
     }
 
     #[tokio::test]
