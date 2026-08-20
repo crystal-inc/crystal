@@ -28,8 +28,13 @@ import type { SyncPropertyBag } from '../properties';
  * property, and a create / delete / place / update vocabulary in place of a
  * single move — and made a client declare the host profile its abilities are
  * registered under.
+ *
+ * `3` widened a pairing from a PAGE to a FILE. Every frame that named one page
+ * now names the file and carries its pages; every node says which page it is on;
+ * and a second, smaller vocabulary — {@link FilePageOperation} — carries the
+ * pages themselves, which are content like anything else.
  */
-export const LOCAL_API_PROTOCOL_VERSION = 2;
+export const LOCAL_API_PROTOCOL_VERSION = 3;
 
 /**
  * The envelope discriminator. A frame that does not carry it is not addressed to
@@ -58,8 +63,16 @@ export const MAX_FRAME_LENGTH = 4 * 1024 * 1024;
 export const MAX_TEXT_LENGTH = 512;
 /** Longest accepted text CONTENT — a paragraph is not an identifier. */
 export const MAX_CONTENT_LENGTH = 64 * 1024;
-/** Most nodes one page-state frame may report. */
+/** Most nodes one file-state frame may report. */
 export const MAX_OBSERVED_NODES = 10_000;
+/**
+ * Most pages one file may report.
+ *
+ * Its own bound rather than a share of the node one, because the two are limited
+ * by different things: a page costs a name and an ordinal, and a file with more
+ * pages than this is not a document anyone is designing.
+ */
+export const MAX_OBSERVED_PAGES = 1_000;
 /**
  * Most refused values one page report may name.
  *
@@ -78,11 +91,32 @@ export const MAX_PROPERTY_DEPTH = 8;
 export const MAX_PROPERTY_MEMBERS = 1_024;
 
 // ---------------------------------------------------------------------------
-// Nodes as a client observes them.
+// Pages and nodes as a client observes them.
 // ---------------------------------------------------------------------------
 
 /**
- * One node on the client's page, as the client sees it right now.
+ * One page of the client's file, as the client sees it right now.
+ *
+ * A page is CONTENT here. It is created, deleted, renamed and reordered like
+ * anything else the two documents hold, which is why it has a key of its own
+ * rather than being a setting the pairing was configured with — a page that
+ * exists on one side only still has to be nameable.
+ *
+ * Its identity is `pageKey`, the client's own stable id, and NOTHING infers a
+ * correspondence from `name`. Two files both holding a `Page 1` is the ordinary
+ * case; treating the name as the identity would lay one document over the other,
+ * and a mis-paired page moves everything on it.
+ */
+export interface ObservedPage {
+  /** Stable, client-owned page identity. Crystal keys its mapping by this. */
+  readonly pageKey: string;
+  readonly name: string;
+  /** Position among ALL the file's pages, first to last. */
+  readonly index: number;
+}
+
+/**
+ * One node on one of the client's pages, as the client sees it right now.
  *
  * `kind` is the client's own neutral vocabulary reported VERBATIM, and a kind
  * with no neutral word travels under the HOST's word. The protocol does not
@@ -97,8 +131,16 @@ export const MAX_PROPERTY_MEMBERS = 1_024;
 export interface ObservedNode {
   /** Stable, client-owned node identity. Crystal keys its mapping by this. */
   readonly nodeKey: string;
+  /**
+   * The client page id this node is on.
+   *
+   * Required on every node, because `parentKey: null` no longer says where a
+   * node is: a pairing binds two FILES, so a direct child of "the page" has to
+   * name WHICH page or every page's top level would read as one.
+   */
+  readonly pageKey: string;
   readonly kind: string;
-  /** The client node id of this node's parent, or `null` for a page child. */
+  /** The client node id of this node's parent, or `null` for a direct child of its page. */
   readonly parentKey: string | null;
   /** Position among ALL its siblings on the client, back-to-front. */
   readonly index: number;
@@ -139,6 +181,15 @@ export type PageOperation =
       /** Host-chosen correlation id for the node about to exist. */
       readonly ref: string;
       readonly nodeKind: string;
+      /**
+       * The page to create it on — an existing page key, or a page `ref` this
+       * same frame created in its page phase.
+       *
+       * Named rather than inferred from the parent, because a node with no
+       * parent has nothing to infer it from and a file has more than one page it
+       * could land on.
+       */
+      readonly pageKey: string;
       /** An existing node key, a `ref` created earlier in this frame, or `null`. */
       readonly parentKey: string | null;
       /**
@@ -167,6 +218,8 @@ export type PageOperation =
   | {
       readonly kind: 'place';
       readonly nodeKey: string;
+      /** The page it ends up on — moving between pages is an ordinary placement. */
+      readonly pageKey: string;
       readonly parentKey: string | null;
       /** The sibling to sit immediately after, or `null` for first. */
       readonly after: string | null;
@@ -182,10 +235,64 @@ export const PAGE_OPERATION_KINDS = {
   update: true,
 } as const satisfies Record<PageOperationKind, true>;
 
+/**
+ * One change the host asks a client to make to its file's PAGES.
+ *
+ * A second closed vocabulary beside {@link PageOperation}, rather than four more
+ * members of it, because the two are applied against different things and in a
+ * fixed order — see {@link FileWriteBody}, which states the three phases the
+ * host and every client apply them in.
+ *
+ * A `create-page` names itself by `ref` for exactly the reason a node create
+ * does: the page does not exist yet and only the client can say what its id will
+ * be. Node operations later in the same frame may name that `ref` as their
+ * `pageKey`, and the client reports the real id back in
+ * {@link FileWrittenBody.createdPages} — which is the moment that page's
+ * correspondence exists, inferred from nothing.
+ */
+export type FilePageOperation =
+  | {
+      readonly kind: 'create-page';
+      /** Host-chosen correlation id for the page about to exist. */
+      readonly ref: string;
+      readonly name: string;
+      /**
+       * The page to sit immediately after, or `null` for first.
+       *
+       * A NEIGHBOUR rather than an index, for the reason a node's placement is:
+       * the two files do not have the same pages, so a number counted on one
+       * lands somewhere else on the other.
+       */
+      readonly after: string | null;
+    }
+  | { readonly kind: 'delete-page'; readonly pageKey: string }
+  | { readonly kind: 'rename-page'; readonly pageKey: string; readonly name: string }
+  | {
+      readonly kind: 'move-page';
+      readonly pageKey: string;
+      /** The page to sit immediately after, or `null` for first. */
+      readonly after: string | null;
+    };
+
+export type FilePageOperationKind = FilePageOperation['kind'];
+
+export const FILE_PAGE_OPERATION_KINDS = {
+  'create-page': true,
+  'delete-page': true,
+  'rename-page': true,
+  'move-page': true,
+} as const satisfies Record<FilePageOperationKind, true>;
+
 /** One node a client brought into existence for a host `ref`. */
 export interface CreatedNode {
   readonly ref: string;
   readonly nodeKey: string;
+}
+
+/** One page a client brought into existence for a host `ref`. */
+export interface CreatedPage {
+  readonly ref: string;
+  readonly pageKey: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -212,12 +319,18 @@ export interface SessionHelloBody {
 }
 
 /**
- * Which side's content stands when the two pages first meet.
+ * Which side's content stands when the two FILES first meet.
  *
  * There is no third option and no default. The first pairing is the one moment
  * with no shared history, and every automatic way of guessing a correspondence —
- * matching names, positions, tree paths — mis-pairs on a real page. So the
+ * matching names, positions, tree paths — mis-pairs on a real document. So the
  * person chooses, once, and the correspondence is CREATED rather than inferred.
+ *
+ * It settles PAGE identity as well as node identity, and that is the harder half:
+ * `Page 1` exists in every file, so a first pairing that matched pages by name
+ * would move a whole page's work into the wrong place. Under adoption the losing
+ * side's pages are removed and the winning side's are rebuilt, so every page key
+ * is one this pairing minted while it built the page.
  */
 export type PageAdoption = 'client' | 'document';
 
@@ -273,35 +386,36 @@ export interface UnreadableValue {
   readonly detail: string;
 }
 
-/** Bind one client page to the document page Crystal currently has open. */
-export interface PagePairBody {
-  readonly pageKey: string;
-  readonly pageName: string;
+/** Bind the client's file to the Crystal document. */
+export interface FilePairBody {
+  readonly fileKey: string;
+  readonly fileName: string;
   /** Which side's content survives the first pass. */
   readonly adopt: PageAdoption;
-  /** What the client sees on that page right now — the pairing baseline. */
+  /** Every page of that file, in order — the pairing's page baseline. */
+  readonly pages: readonly ObservedPage[];
+  /** What the client sees on ALL of those pages right now, each naming its page. */
   readonly nodes: readonly ObservedNode[];
-  /** Elements on that page the client's own read could not carry. */
+  /** Elements anywhere in the file the client's own read could not carry. */
   readonly dropped: readonly DroppedElement[];
   /**
    * Values of elements that DID cross which the client could not read.
    *
-   * OPTIONAL on the wire, and only here: a client built before this field
-   * existed reports nothing, which is exactly what it knew — it dropped those
-   * elements instead, and said so in {@link dropped}. Treating absence as an
-   * empty list is therefore true of that client rather than lenient, and it is
-   * what lets an already-installed plugin keep working without a protocol bump.
+   * Optional on the wire because a loss is a list that can honestly be empty and
+   * a client with nothing to say should not have to say it. Present-but-malformed
+   * is refused like everything else.
    */
   readonly unreadable?: readonly UnreadableValue[];
 }
 
-/** The client's current view of a paired page. */
-export interface PageStateBody {
-  readonly pageKey: string;
+/** The client's current view of the paired file. */
+export interface FileStateBody {
+  readonly fileKey: string;
   /** Client clock, used only to break a simultaneous-edit tie. */
   readonly observedAt: number;
+  readonly pages: readonly ObservedPage[];
   readonly nodes: readonly ObservedNode[];
-  /** Elements on that page the client's own read could not carry. */
+  /** Elements the client's own read could not carry. */
   readonly dropped: readonly DroppedElement[];
   /** Values of elements that DID cross which the client could not read. */
   readonly unreadable?: readonly UnreadableValue[];
@@ -318,18 +432,38 @@ export interface PageStateBody {
  * wrote describes a page that no longer exists, and this frame is the one that
  * describes the page that does.
  */
-export interface PageWrittenBody {
-  readonly pageKey: string;
+export interface FileWrittenBody {
+  readonly fileKey: string;
   /** Client clock, used only to break a simultaneous-edit tie. */
   readonly observedAt: number;
   /** How many of the operations the client could carry out. */
   readonly applied: number;
   /** Every node the client brought into existence, against the host's `ref`. */
   readonly created: readonly CreatedNode[];
+  /**
+   * Every PAGE the client brought into existence, against the host's `ref`.
+   *
+   * The moment a page's correspondence exists. It is reported rather than
+   * assumed for the same reason a node's is: only the client can say what it
+   * called the page it made, and matching it up afterwards by name or position
+   * would be the guess this whole design refuses.
+   */
+  readonly createdPages: readonly CreatedPage[];
   readonly rejected: readonly RejectedNode[];
-  /** The client's whole page, after applying. */
+  /**
+   * Pages the client was asked for and could not make.
+   *
+   * Its own list, because the reason is its own: Figma's Starter plan caps a
+   * file in a team project at three pages and Crystal has no cap, so a page can
+   * be perfectly ordinary here and impossible there. Only the side that tried
+   * can know, so it says so — and Crystal cuts that page's content and names it
+   * rather than asking again for ever or dropping it in silence.
+   */
+  readonly rejectedPages: readonly RejectedPage[];
+  /** The client's whole file, after applying. */
+  readonly pages: readonly ObservedPage[];
   readonly nodes: readonly ObservedNode[];
-  /** Elements on that page the client's own read could not carry. */
+  /** Elements the client's own read could not carry. */
   readonly dropped: readonly DroppedElement[];
   /** Values of elements that DID cross which the client could not read. */
   readonly unreadable?: readonly UnreadableValue[];
@@ -337,18 +471,18 @@ export interface PageWrittenBody {
 
 export type ClientMessage =
   | LocalApiEnvelope<'session.hello', SessionHelloBody>
-  | LocalApiEnvelope<'page.pair', PagePairBody>
-  | LocalApiEnvelope<'page.state', PageStateBody>
-  | LocalApiEnvelope<'page.written', PageWrittenBody>;
+  | LocalApiEnvelope<'file.pair', FilePairBody>
+  | LocalApiEnvelope<'file.state', FileStateBody>
+  | LocalApiEnvelope<'file.written', FileWrittenBody>;
 
 export type ClientMessageKind = ClientMessage['kind'];
 
 /** The closed inbound vocabulary. A kind absent from here is refused. */
 export const CLIENT_MESSAGE_KINDS = {
   'session.hello': true,
-  'page.pair': true,
-  'page.state': true,
-  'page.written': true,
+  'file.pair': true,
+  'file.state': true,
+  'file.written': true,
 } as const satisfies Record<ClientMessageKind, true>;
 
 // ---------------------------------------------------------------------------
@@ -365,11 +499,14 @@ export interface SessionWelcomeBody {
   readonly host: { readonly name: string; readonly version: string };
 }
 
-export interface PagePairedBody {
-  readonly pageKey: string;
-  readonly documentPage: { readonly id: string; readonly name: string };
-  /** How many client nodes Crystal carries. */
+export interface FilePairedBody {
+  readonly fileKey: string;
+  /** The Crystal document this file is now bound to. */
+  readonly document: { readonly id: string; readonly name: string };
+  /** How many client nodes Crystal carries, across every page. */
   readonly mapped: number;
+  /** How many of the client's pages Crystal carries. */
+  readonly mappedPages: number;
   readonly rejected: readonly RejectedNode[];
   /**
    * Properties this pairing does not carry, named ONCE rather than per node.
@@ -396,6 +533,45 @@ export interface RejectedNode {
   /** The registry capability that refused, in its own words. */
   readonly detail: string;
 }
+
+/**
+ * One page a side was asked for and could not make, named with the reason.
+ *
+ * Its own shape rather than a {@link RejectedNode} carrying a page-shaped kind,
+ * because the two are told apart by a PARSER on an untrusted socket and a
+ * distinction that rests on a string being `"page"` is not one a parser can
+ * enforce. A page rejection carries a page key and a page's reasons.
+ */
+export interface RejectedPage {
+  readonly pageKey: string;
+  readonly name: string;
+  readonly reason: PageRejectionReason;
+  /** What refused, in the refusing side's own words. */
+  readonly detail: string;
+}
+
+/**
+ * Why a page could not be made. Closed, because the product turns each value
+ * into a sentence a designer reads.
+ */
+export type PageRejectionReason =
+  /**
+   * That file cannot hold another page.
+   *
+   * The asymmetry this whole channel exists for: Figma's Starter plan caps a
+   * file in a team project at three pages, Drafts are unlimited, and Crystal has
+   * no cap. It is a fact about one file's plan rather than about a host, so no
+   * capability could have predicted it and only the attempt can find it.
+   */
+  | 'PageLimitReached'
+  /** The side asked to make the page tried, and its document refused otherwise. */
+  | 'WriteRefused';
+
+/** The same closed set as data, so an inbound reason can be checked against it. */
+export const PAGE_REJECTION_REASONS = {
+  PageLimitReached: true,
+  WriteRefused: true,
+} as const satisfies Record<PageRejectionReason, true>;
 
 /**
  * Why a node was cut. Closed, because the product turns each value into a
@@ -434,7 +610,16 @@ export type RejectionReason =
   /** The operation named a node this side does not have. */
   | 'UnmappedNode'
   /** The side asked to make the change tried, and its document refused. */
-  | 'WriteRefused';
+  | 'WriteRefused'
+  /**
+   * The PAGE this element is on does not exist on the other side and cannot be
+   * made there.
+   *
+   * Its own reason because a designer acts on it completely differently: nothing
+   * about the element is unsupported and nothing failed to read. The answer is a
+   * plan, or one fewer page — never a capability.
+   */
+  | 'UnavailablePage';
 
 /** The same closed set as data, so an inbound reason can be checked against it. */
 export const REJECTION_REASONS = {
@@ -446,10 +631,11 @@ export const REJECTION_REASONS = {
   KindDisagreement: true,
   UnmappedNode: true,
   WriteRefused: true,
+  UnavailablePage: true,
 } as const satisfies Record<RejectionReason, true>;
 
-export interface PageAppliedBody {
-  readonly pageKey: string;
+export interface FileAppliedBody {
+  readonly fileKey: string;
   /** Operations Crystal applied to its own document from this frame. */
   readonly applied: number;
   readonly rejected: readonly RejectedNode[];
@@ -473,8 +659,25 @@ export interface PageAppliedBody {
  * every operation and says so in {@link PageWrittenBody}; nothing about the
  * handshake assumes it can.
  */
-export interface PageWriteBody {
-  readonly pageKey: string;
+export interface FileWriteBody {
+  readonly fileKey: string;
+  /**
+   * Changes to the file's PAGES, applied in three phases around the node
+   * operations below.
+   *
+   * The order is not a convention a client may improve on, it is a correctness
+   * rule with a case behind each half:
+   *
+   * 1. every page operation that is NOT a `delete-page`, because a node cannot
+   *    be created on a page that does not exist yet;
+   * 2. every {@link operations} entry;
+   * 3. every `delete-page`, because a node moved OFF a page that is going exists
+   *    on both sides, and a deletion that ran first would destroy it.
+   *
+   * `splitPageOperations` in `@repo/canvas-sync/reconcile` performs the split,
+   * and is used by every applier so the rule has one implementation.
+   */
+  readonly pages: readonly FilePageOperation[];
   readonly operations: readonly PageOperation[];
 }
 
@@ -485,8 +688,8 @@ export type LocalApiErrorCode =
   | 'UnsupportedProtocolVersion'
   | 'FrameTooLarge'
   | 'NotPaired'
-  | 'PageMismatch'
-  | 'NoDocumentPage'
+  | 'FileMismatch'
+  | 'NoDocument'
   | 'NoClientIdentity';
 
 export interface SessionErrorBody {
@@ -496,9 +699,9 @@ export interface SessionErrorBody {
 
 export type HostMessage =
   | LocalApiEnvelope<'session.welcome', SessionWelcomeBody>
-  | LocalApiEnvelope<'page.paired', PagePairedBody>
-  | LocalApiEnvelope<'page.applied', PageAppliedBody>
-  | LocalApiEnvelope<'page.write', PageWriteBody>
+  | LocalApiEnvelope<'file.paired', FilePairedBody>
+  | LocalApiEnvelope<'file.applied', FileAppliedBody>
+  | LocalApiEnvelope<'file.write', FileWriteBody>
   | LocalApiEnvelope<'session.error', SessionErrorBody>;
 
 export type HostMessageKind = HostMessage['kind'];
@@ -506,8 +709,8 @@ export type HostMessageKind = HostMessage['kind'];
 /** The closed outbound vocabulary, kept beside its inbound twin. */
 export const HOST_MESSAGE_KINDS = {
   'session.welcome': true,
-  'page.paired': true,
-  'page.applied': true,
-  'page.write': true,
+  'file.paired': true,
+  'file.applied': true,
+  'file.write': true,
   'session.error': true,
 } as const satisfies Record<HostMessageKind, true>;

@@ -20,7 +20,7 @@
  * the volume without changing the argument.
  */
 
-import type { RejectedNode, UnreadableValue } from './envelope';
+import type { PageRejectionReason, RejectedNode, RejectedPage, UnreadableValue } from './envelope';
 
 /** Every element that lost the SAME value for the SAME reason. */
 export interface UnreadableGroup {
@@ -85,5 +85,33 @@ export function describeUnreadableGroup(group: UnreadableGroup, shown = UNREADAB
  */
 export function describeWriteRefusal(refusal: RejectedNode): string {
   const element = refusal.name === '' ? refusal.nodeKey : refusal.name;
-  return `Could not be applied in the paired page: ${element} — ${refusal.detail}`;
+  return `Could not be applied in the paired file: ${element} — ${refusal.detail}`;
+}
+
+/**
+ * Why a page could not be made, in words rather than in a code.
+ *
+ * Its own sentence per reason, because the two are acted on completely
+ * differently and a shared phrasing would blur them: a page limit is answered by
+ * a plan or by one fewer page, and a refusal is answered by looking at what the
+ * other document did. Neither is answered by waiting.
+ */
+const PAGE_REJECTION_SENTENCE: Record<PageRejectionReason, string> = {
+  PageLimitReached: 'the paired file cannot hold another page',
+  WriteRefused: 'the paired file refused to make it',
+};
+
+/**
+ * One page that did not cross, as a sentence.
+ *
+ * Said on BOTH surfaces, like every other loss, and for the same reason: two
+ * renderings of one refusal drift into two accounts of what a pairing lost.
+ *
+ * A page is the largest thing this feature can drop — everything on it goes
+ * with it — so the sentence says so plainly rather than leaving a designer to
+ * infer it from a page missing on one side.
+ */
+export function describePageRejection(refusal: RejectedPage): string {
+  const page = refusal.name === '' ? refusal.pageKey : refusal.name;
+  return `Page not carried: ${page} — ${PAGE_REJECTION_SENTENCE[refusal.reason]}. ${refusal.detail}`;
 }
