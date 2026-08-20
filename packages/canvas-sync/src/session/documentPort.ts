@@ -12,6 +12,14 @@ import type { SyncPropertyBag } from '../properties';
 export interface SyncDocumentPage {
   readonly id: string;
   readonly name: string;
+  /** Position among ALL the document's pages, first to last. */
+  readonly index: number;
+}
+
+/** The Crystal document a pairing binds — the whole file, not one page of it. */
+export interface SyncDocumentFile {
+  readonly id: string;
+  readonly name: string;
 }
 
 /**
@@ -24,8 +32,10 @@ export interface SyncDocumentPage {
  */
 export interface SyncDocumentNode {
   readonly id: string;
+  /** The document page this node is on. */
+  readonly pageId: string;
   readonly kind: string;
-  /** The document id of this node's parent, or `null` for a page child. */
+  /** The document id of this node's parent, or `null` for a direct child of its page. */
   readonly parentId: string | null;
   /** Position among ALL its siblings, back-to-front. */
   readonly index: number;
@@ -67,6 +77,11 @@ export type SyncDocumentOperation =
       readonly kind: 'create';
       readonly ref: string;
       readonly nodeKind: string;
+      /**
+       * The page to create it on — an existing page id, or a page `ref` this
+       * same action created in its page phase.
+       */
+      readonly pageId: string;
       /** An existing node id, a `ref` created earlier in this batch, or `null`. */
       readonly parentId: string | null;
       /**
@@ -91,16 +106,48 @@ export type SyncDocumentOperation =
   | {
       readonly kind: 'place';
       readonly nodeId: string;
+      /** The page it ends up on — moving between pages is an ordinary placement. */
+      readonly pageId: string;
       readonly parentId: string | null;
       /** The sibling to sit immediately after, or `null` for first. */
       readonly after: string | null;
     }
   | { readonly kind: 'update'; readonly nodeId: string; readonly properties: SyncPropertyBag };
 
+/**
+ * One change to make to the document's PAGES.
+ *
+ * Its own vocabulary beside {@link SyncDocumentOperation}, applied in three
+ * phases around it — see {@link SyncDocumentPort.applyOperations}.
+ */
+export type SyncDocumentPageOperation =
+  | {
+      readonly kind: 'create-page';
+      /** Correlation id for the page about to exist; only the document can name it. */
+      readonly ref: string;
+      readonly name: string;
+      /** The page to sit immediately after, or `null` for first. */
+      readonly after: string | null;
+    }
+  | { readonly kind: 'delete-page'; readonly pageId: string }
+  | { readonly kind: 'rename-page'; readonly pageId: string; readonly name: string }
+  | {
+      readonly kind: 'move-page';
+      readonly pageId: string;
+      /** The page to sit immediately after, or `null` for first. */
+      readonly after: string | null;
+    };
+
 /** One node the document brought into existence for a `ref`. */
 export interface SyncDocumentCreated {
   readonly ref: string;
   readonly nodeId: string;
+}
+
+/** One page the document brought into existence for a `ref`. */
+export interface SyncDocumentCreatedPage {
+  readonly ref: string;
+  readonly pageId: string;
 }
 
 /**
@@ -154,33 +201,48 @@ export interface SyncDocumentUnreadableValue {
   readonly detail: string;
 }
 
-/** What a page read returns: what it could carry, and what it could not. */
+/** What a document read returns: what it could carry, and what it could not. */
 export interface SyncDocumentRead {
-  /** Parents before children. */
+  /** Every page, in order. */
+  readonly pages: readonly SyncDocumentPage[];
+  /** Every node on every page, parents before children. */
   readonly nodes: readonly SyncDocumentNode[];
   /** Nodes this read could not carry — never silently absent. */
   readonly dropped: readonly SyncDocumentDrop[];
 }
 
 export interface SyncDocumentPort {
-  /** The page a pairing binds to, or `null` when no document is open. */
-  activePage(): SyncDocumentPage | null;
+  /** The document a pairing binds to, or `null` when none is open. */
+  file(): SyncDocumentFile | null;
+  /** Every page of that document, in order. */
+  pages(): readonly SyncDocumentPage[];
   /**
-   * The page's whole tree right now, parents before children — together with
-   * everything on it this port could not read.
+   * The whole document's tree right now, parents before children within each
+   * page — together with everything this port could not read.
+   *
+   * Every page, because a pairing binds a FILE: a read scoped to one page would
+   * report every other page as empty, and a reconciler told a page is empty
+   * deletes what is on it.
    *
    * It must not throw. A read is performed on every pass in both directions, so
    * one node it cannot describe would take the whole pairing down silently; the
    * node belongs in {@link SyncDocumentRead.dropped} instead, where it becomes
    * an element and a reason a designer can see.
    */
-  readPage(pageId: string): SyncDocumentRead;
+  read(): SyncDocumentRead;
   /**
    * Apply every operation as EXACTLY ONE labeled undo entry.
    *
    * One incoming frame is one user action on the other side, so it has to be one
    * step back on this one. An implementation that loops and writes per node is
    * wrong even though it produces the same document.
+   *
+   * The three phases are the port's obligation and are not negotiable: every
+   * page operation that is not a `delete-page`, then every node operation, then
+   * every `delete-page`. A page must exist before a node is created on it, and
+   * must not be removed until a node leaving it has been moved off — otherwise a
+   * node that exists on both sides ends up on neither. `splitPageOperations` in
+   * `../reconcile` performs the split so no port implements the rule twice.
    *
    * A node the port cannot build — a kind it has no constructor for, a property
    * it cannot set — is a THROW, not a quiet skip. The boundary above has already
@@ -189,15 +251,19 @@ export interface SyncDocumentPort {
    * registry, and a sync that looked correct while dropping it would hide that.
    */
   applyOperations(
-    pageId: string,
     label: string,
+    pageOperations: readonly SyncDocumentPageOperation[],
     operations: readonly SyncDocumentOperation[],
-  ): Promise<readonly SyncDocumentCreated[]>;
+  ): Promise<{
+    readonly nodes: readonly SyncDocumentCreated[];
+    readonly pages: readonly SyncDocumentCreatedPage[];
+  }>;
   /**
-   * Call `onChanged` whenever anything on this page changes — including the
-   * changes this port itself just applied.
+   * Call `onChanged` whenever anything in this document changes — any page's
+   * content, and the page list itself — including the changes this port just
+   * applied.
    *
-   * It deliberately carries no payload. The session re-reads the page and
+   * It deliberately carries no payload. The session re-reads the document and
    * compares it against the baseline, which is the same decision it makes for
    * the other side; a listener that described WHAT changed would be a second
    * description of the document, able to disagree with the first.
@@ -205,6 +271,10 @@ export interface SyncDocumentPort {
    * Telling the truth about our own writes matters: they are what moves the
    * baseline, and a listener that filtered them out would make the session's own
    * edits invisible to it.
+   *
+   * A page ADDED after the pairing started has to be watched too. A port that
+   * subscribed once per page at pairing time would go deaf to every page made
+   * afterwards, which is precisely the case this ticket exists to carry.
    */
-  observe(pageId: string, onChanged: () => void): () => void;
+  observe(onChanged: () => void): () => void;
 }

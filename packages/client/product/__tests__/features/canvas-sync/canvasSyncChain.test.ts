@@ -413,7 +413,7 @@ describe('canvas sync — a page carried into the document', () => {
   });
 
   it('reports the undo entry under the label a designer will read', async () => {
-    expect(SYNC_UNDO_LABEL).toBe('Sync from paired page');
+    expect(SYNC_UNDO_LABEL).toBe('Sync from paired file');
   });
 });
 

@@ -9,9 +9,17 @@
  *
  * ## What is stored, and what deliberately is not
  *
- * STORED: which page is bound to which, whether the pairing is paused, when this
- * document's page last moved, the identity mapping, and — per node — whether each
- * destination holds its current state.
+ * STORED: which FILE is bound to which, whether the pairing is paused, when this
+ * document last moved, the identity mapping for pages AND nodes, and — per node —
+ * whether each destination holds its current state.
+ *
+ * The PAGE mapping is the half that cannot be re-derived by any other means, and
+ * it is the reason this record earns its keep twice over. A node's counterpart
+ * could in principle be guessed at badly; a page's could not be guessed at all
+ * without matching names, and `Page 1` exists in every file. Reopening Crystal
+ * without the page mapping would leave two files whose pages were built from each
+ * other with no way back except adopting one side — which rebuilds every page
+ * that did not need rebuilding.
  *
  * NOT STORED: the baseline. It is re-established by a full page read when a
  * client reconnects, exactly as a first connection already does, and it would
@@ -35,13 +43,25 @@
  * refuses rather than repairs.
  */
 
-/** Most nodes one stored record may name — the same ceiling a page report has. */
+/** Most nodes one stored record may name — the same ceiling a file report has. */
 export const MAX_RECORD_NODES = 10_000;
+/** Most pages one stored record may name — the same ceiling a file report has. */
+export const MAX_RECORD_PAGES = 1_000;
 /** Longest accepted identifier inside a record. */
 export const MAX_RECORD_TEXT_LENGTH = 512;
 
-/** The schema of a stored record. Bumped when an older one can no longer be read. */
-export const STORED_PAIRING_VERSION = 1;
+/**
+ * The schema of a stored record. Bumped when an older one can no longer be read.
+ *
+ * `2` is the file-level shape: a pairing binds two FILES, so the record binds a
+ * Crystal document to a client file and carries a page mapping beside the node
+ * one. A version-1 record is refused rather than migrated — it names ONE page on
+ * each side, and there is no honest way to turn that into a file pairing without
+ * deciding what the file's other pages correspond to, which is exactly the guess
+ * page identity exists to avoid. The cost of refusing is one fresh pairing; the
+ * cost of guessing would be a page's worth of work in the wrong place.
+ */
+export const STORED_PAIRING_VERSION = 2;
 
 /**
  * What each destination holds of one Crystal node.
@@ -73,17 +93,17 @@ export interface NodeSyncState {
 /** One pairing, as the document remembers it. */
 export interface StoredPairing {
   readonly version: number;
-  /** The Crystal page this pairing binds. */
-  readonly documentPageId: string;
+  /** The Crystal document this pairing binds. */
+  readonly documentId: string;
   /** The destination — the client's declared host profile. */
   readonly target: string;
-  /** The client's own page identity. */
-  readonly pageKey: string;
-  readonly pageName: string;
+  /** The client's own file identity. */
+  readonly fileKey: string;
+  readonly fileName: string;
   /** A paused pairing reads and writes nothing until it is resumed. */
   readonly paused: boolean;
   /**
-   * When this document's page last MOVED.
+   * When this document last MOVED.
    *
    * Carried across a restart on purpose. Resetting it to "now" on reopening
    * would make Crystal the later hand in every simultaneous-edit tie, so a
@@ -94,6 +114,16 @@ export interface StoredPairing {
   readonly clientOfSync: Readonly<Record<string, string>>;
   /** Sync key → this document's node id. */
   readonly documentOfSync: Readonly<Record<string, string>>;
+  /**
+   * Page sync key → the client's page id, and the same for this document.
+   *
+   * The half nothing else can rebuild. Node correspondence could at least be
+   * re-established by adopting one side; page correspondence could not be
+   * re-established at all without matching pages by NAME, and that is the one
+   * rule this feature does not have.
+   */
+  readonly clientPageOfSync: Readonly<Record<string, string>>;
+  readonly documentPageOfSync: Readonly<Record<string, string>>;
   /** Document node id → what each destination holds of it. */
   readonly nodes: Readonly<Record<string, NodeSyncState>>;
 }
@@ -101,17 +131,17 @@ export interface StoredPairing {
 /**
  * Where one pairing is filed.
  *
- * A Crystal page holds one pairing per destination, so the key is both. Keying
- * by the client's page instead would let two Crystal pages claim the same one,
- * and keying by the document page alone would make a second destination
+ * A Crystal document holds one pairing per destination, so the key is both.
+ * Keying by the client's file instead would let two Crystal documents claim the
+ * same one, and keying by the document alone would make a second destination
  * impossible without a migration — the exact thing `isSynchronized`'s shape is
  * chosen to avoid.
  */
-export function pairingRecordKey(documentPageId: string, target: string): string {
+export function pairingRecordKey(documentId: string, target: string): string {
   // Both halves are escaped before they are joined. The destination is a name a
   // CLIENT chose, so a key built by plain concatenation could be made to collide
   // with another pairing's simply by putting the separator in it.
-  return `${encodeURIComponent(documentPageId)} ${encodeURIComponent(target)}`;
+  return `${encodeURIComponent(documentId)} ${encodeURIComponent(target)}`;
 }
 
 /**
@@ -193,26 +223,29 @@ export function parseStoredPairing(value: unknown): StoredPairing | null {
   if (!isObject(value)) return null;
   if (value.version !== STORED_PAIRING_VERSION) return null;
 
-  const documentPageId = text(value.documentPageId);
+  const documentId = text(value.documentId);
   const target = text(value.target);
-  const pageKey = text(value.pageKey);
-  const pageName = text(value.pageName);
+  const fileKey = text(value.fileKey);
+  const fileName = text(value.fileName);
   const documentChangedAt = finite(value.documentChangedAt);
   if (
-    documentPageId === null ||
+    documentId === null ||
     target === null ||
-    pageKey === null ||
-    pageName === null ||
+    fileKey === null ||
+    fileName === null ||
     documentChangedAt === null ||
     typeof value.paused !== 'boolean'
   ) {
     return null;
   }
 
-  // Two dictionaries of the same mapping, each bounded by the page ceiling.
+  // Two dictionaries of the same mapping, each bounded by its own ceiling.
   const clientOfSync = stringMap(value.clientOfSync, MAX_RECORD_NODES);
   const documentOfSync = stringMap(value.documentOfSync, MAX_RECORD_NODES);
   if (clientOfSync === null || documentOfSync === null) return null;
+  const clientPageOfSync = stringMap(value.clientPageOfSync, MAX_RECORD_PAGES);
+  const documentPageOfSync = stringMap(value.documentPageOfSync, MAX_RECORD_PAGES);
+  if (clientPageOfSync === null || documentPageOfSync === null) return null;
 
   if (!isObject(value.nodes)) return null;
   const nodeEntries = Object.entries(value.nodes);
@@ -227,14 +260,16 @@ export function parseStoredPairing(value: unknown): StoredPairing | null {
 
   return {
     version: STORED_PAIRING_VERSION,
-    documentPageId,
+    documentId,
     target,
-    pageKey,
-    pageName,
+    fileKey,
+    fileName,
     paused: value.paused,
     documentChangedAt,
     clientOfSync,
     documentOfSync,
+    clientPageOfSync,
+    documentPageOfSync,
     nodes,
   };
 }

@@ -15,13 +15,24 @@
  * only one side be talked about at all — the case a shared id space cannot
  * express, and the reason creation could not round-trip before.
  *
- * The bootstrap is the hard part, and it is deliberately not a guess. A real page
+ * **Every PAGE is named the same way, from the same counter**, so a page key and
+ * a node key can never collide and the reconciler can group a parentless node by
+ * its page without a prefix. A pairing binds two FILES, and a page inside one is
+ * carried content: created, deleted, renamed and reordered like anything else.
+ *
+ * The bootstrap is the hard part, and it is deliberately not a guess. A real file
  * has repeated names, names change freely, and two documents are not the same
  * shape, so matching on names or on tree positions MIS-PAIRS — and mis-pairing is
  * worse than not pairing, because it silently moves the wrong thing. Instead the
  * first pairing names one side as authoritative and rebuilds the other from it.
- * Every correspondence is then one this pairing CREATED, node by node, as it
- * built the counterpart. There is nothing to infer and nothing to get wrong.
+ * Every correspondence is then one this pairing CREATED, node by node and page by
+ * page, as it built the counterpart. There is nothing to infer and nothing to get
+ * wrong.
+ *
+ * Page identity is where that rule earns its keep. `Page 1` exists in every file
+ * ever made, so a first pairing that matched pages by name would lay two
+ * unrelated documents over each other — and where a mis-paired node moves one
+ * element, a mis-paired page moves everything on it.
  *
  * Nothing is written into the user's FILE to support any of this: the client is
  * asked only for ordinary document changes. The mapping is written into
@@ -58,6 +69,7 @@ import {
   describeVerdict,
   type CapabilityRow,
   type SyncCapabilityBoundary,
+  type SyncPageChange,
   type SyncStructuralChange,
 } from '../capability';
 import { SYNC_PROPERTIES } from '../properties';
@@ -67,20 +79,27 @@ import {
   type ClientMessage,
   type CutProperty,
   type DroppedElement,
+  type FilePageOperation,
   type HostMessage,
   type LocalApiErrorCode,
   type ObservedNode,
+  type ObservedPage,
   type PageAdoption,
   type PageOperation,
   type RejectedNode,
+  type RejectedPage,
   type UnreadableValue,
 } from '../protocol';
 import {
   EMPTY_BASELINE,
   reconcile,
+  splitPageOperations,
+  SYNC_PAGE_KIND,
   type SyncBaseline,
+  type SyncFileState,
   type SyncNodeState,
   type SyncOperation,
+  type SyncPageOperation,
   type SyncPageState,
   type SyncRejection,
 } from '../reconcile';
@@ -92,10 +111,14 @@ import {
   type StoredPairing,
   type SyncRecordStore,
 } from '../record';
-import type { SyncDocumentOperation, SyncDocumentPort } from './documentPort';
+import type {
+  SyncDocumentOperation,
+  SyncDocumentPageOperation,
+  SyncDocumentPort,
+} from './documentPort';
 
 /** The undo entry one incoming frame produces on the Crystal side. */
-export const SYNC_UNDO_LABEL = 'Sync from paired page';
+export const SYNC_UNDO_LABEL = 'Sync from paired file';
 
 /**
  * How coarsely the "when this page last moved" clock is written down.
@@ -155,10 +178,10 @@ export interface CanvasSyncSessionOptions {
   readonly onPairingsChanged?: (pairings: readonly CanvasSyncPairingStatus[]) => void;
 }
 
-/** One paired client page, as the product surfaces it. */
+/** One paired client FILE, as the product surfaces it. */
 export interface CanvasSyncPairingStatus {
   /**
-   * This pairing's durable identity — the document page and the destination.
+   * This pairing's durable identity — the document and the destination.
    *
    * The handle the product pauses, resumes and unpairs by. NOT the session
    * token: a pairing restored from the document after a restart has no token
@@ -170,10 +193,12 @@ export interface CanvasSyncPairingStatus {
   readonly target: string;
   /** The credential the live connection authenticated with, or `null`. */
   readonly sessionToken: string | null;
-  readonly pageKey: string;
-  readonly pageName: string;
-  readonly documentPageId: string;
+  readonly fileKey: string;
+  readonly fileName: string;
+  readonly documentId: string;
   readonly mappedNodes: number;
+  /** How many pages this pairing carries — one counterpart on each side. */
+  readonly mappedPages: number;
   readonly connected: boolean;
   /** Paused pairings read and write nothing until they are resumed. */
   readonly paused: boolean;
@@ -191,7 +216,15 @@ export interface CanvasSyncPairingStatus {
    * Survives a restart, because the per-node records it is derived from do.
    */
   readonly synchronizedAt: number | null;
-  /** Nodes this pairing will not carry, each with the registry's reason. */
+  /**
+   * Pages and nodes this pairing will not carry, each with its reason.
+   *
+   * ONE list for both, because a designer asking what did not cross should have
+   * one place to look. A page is told apart from an element by its `kind` being
+   * {@link SYNC_PAGE_KIND}, and a page cut is listed BEFORE the elements that
+   * were on it — learning that a whole page did not cross is what makes the
+   * elements under it make sense.
+   */
   readonly rejected: readonly RejectedNode[];
   /** Properties this pairing will not carry, named once for the whole pairing. */
   readonly cutProperties: readonly CutProperty[];
@@ -277,16 +310,30 @@ interface Mapping {
   readonly clientOfSync: Map<string, string>;
   readonly syncOfDocument: Map<string, string>;
   readonly documentOfSync: Map<string, string>;
+  /**
+   * The same four dictionaries again, for PAGES.
+   *
+   * A separate space rather than four more entries in the node one, because the
+   * two sides' page ids and node ids are separate spaces too: figma's page id
+   * and its node ids are both strings, and one dictionary would let a page id
+   * that happened to equal a node id resolve to the wrong thing. The SYNC keys
+   * come from one counter, so no page key is ever also a node key.
+   */
+  readonly syncOfClientPage: Map<string, string>;
+  readonly clientPageOfSync: Map<string, string>;
+  readonly syncOfDocumentPage: Map<string, string>;
+  readonly documentPageOfSync: Map<string, string>;
 }
 
 interface Pairing {
-  /** `documentPageId` + destination. Stable across restarts; the durable key. */
+  /** `documentId` + destination. Stable across restarts; the durable key. */
   readonly pairingId: string;
   /** The destination — the host profile the client declared. */
   readonly target: string;
-  readonly pageKey: string;
-  readonly pageName: string;
-  readonly documentPageId: string;
+  /** The client's own file identity, and what it calls it. */
+  readonly fileKey: string;
+  readonly fileName: string;
+  readonly documentId: string;
   readonly mapping: Mapping;
   readonly boundary: SyncCapabilityBoundary;
   /** The credential the client authenticated with, or `null` before it returns. */
@@ -304,7 +351,7 @@ interface Pairing {
    * decides behaviour: an empty page would reconcile as "the client deleted
    * everything", while "we have not heard from it" reconciles as nothing at all.
    */
-  clientState: SyncPageState | null;
+  clientState: SyncFileState | null;
   /** Document node id → what each destination holds of it. */
   nodeSync: Map<string, NodeSyncState>;
   /** The record as last written, minus the clock, so an unchanged pairing writes nothing. */
@@ -343,20 +390,35 @@ interface Pairing {
   /** Those same refusals with the client's REASON kept, so a person can read it. */
   writeRefusals: readonly RejectedNode[];
   /** @see forgetRefusals — the two above are cleared together, never apart. */
+  /**
+   * PAGES the client said it could not make, in sync-key space with its words.
+   *
+   * The same shape as a node refusal and for the same reason — without it the
+   * reconciler would derive the same `create-page` on every pass, the client
+   * would refuse it again, and the pairing would never go quiet. What is
+   * different is the consequence: a refused page cuts everything on it, so this
+   * is fed straight to the reconciler's `unavailablePages` door rather than
+   * merely suppressing an operation.
+   *
+   * Forgotten together with the node refusals, because a fresh hand on either
+   * document is a fresh reason to try — somebody may have deleted a page.
+   */
+  pageRefusals: readonly SyncRejection[];
   /** The connection this pairing is reachable on, or `null` while it is away. */
   connectionId: string | null;
   unobserve: () => void;
 }
 
 /**
- * Crystal's page in sync-key space: what it could describe, and what it could
- * not.
+ * Crystal's document in sync-key space: what it could describe, and what it
+ * could not.
  *
  * The same two-part answer the client's own read gives, in the session's own
  * vocabulary — see `SyncDocumentRead` for why a read that could only report the
  * first half would be a read that deletes people's work.
  */
 interface DocumentRead {
+  readonly pages: SyncPageState[];
   readonly nodes: SyncNodeState[];
   readonly unreadable: SyncRejection[];
   /**
@@ -376,6 +438,10 @@ function emptyMapping(): Mapping {
     clientOfSync: new Map(),
     syncOfDocument: new Map(),
     documentOfSync: new Map(),
+    syncOfClientPage: new Map(),
+    clientPageOfSync: new Map(),
+    syncOfDocumentPage: new Map(),
+    documentPageOfSync: new Map(),
   };
 }
 
@@ -500,26 +566,91 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     mapping.clientOfSync.set(syncKey, clientKey);
   };
 
-  /** The client's page in sync-key space. Every node it names gets a key here. */
-  const clientStateFor = (mapping: Mapping, nodes: readonly ObservedNode[], observedAt: number): SyncPageState => {
-    // Two passes: every node earns a key before any parent is resolved, so a
-    // child that arrives before its parent still finds one.
+  // The same four, for pages. Separate dictionaries rather than shared ones,
+  // because the two sides' page ids and node ids are separate spaces on both
+  // hosts — one dictionary would let a page id that happened to equal a node id
+  // resolve to the wrong thing. The sync keys come from ONE counter, so a page
+  // key can never also be a node key.
+
+  const bindClientPage = (mapping: Mapping, clientPageKey: string): string => {
+    const existing = mapping.syncOfClientPage.get(clientPageKey);
+    if (existing !== undefined) return existing;
+    const syncKey = mintSyncKey();
+    mapping.syncOfClientPage.set(clientPageKey, syncKey);
+    mapping.clientPageOfSync.set(syncKey, clientPageKey);
+    return syncKey;
+  };
+
+  const bindDocumentPage = (mapping: Mapping, pageId: string): string => {
+    const existing = mapping.syncOfDocumentPage.get(pageId);
+    if (existing !== undefined) return existing;
+    const syncKey = mintSyncKey();
+    mapping.syncOfDocumentPage.set(pageId, syncKey);
+    mapping.documentPageOfSync.set(syncKey, pageId);
+    return syncKey;
+  };
+
+  const bindDocumentPageTo = (mapping: Mapping, syncKey: string, pageId: string): void => {
+    mapping.syncOfDocumentPage.set(pageId, syncKey);
+    mapping.documentPageOfSync.set(syncKey, pageId);
+  };
+
+  const bindClientPageTo = (mapping: Mapping, syncKey: string, clientPageKey: string): void => {
+    mapping.syncOfClientPage.set(clientPageKey, syncKey);
+    mapping.clientPageOfSync.set(syncKey, clientPageKey);
+  };
+
+  /**
+   * The client's FILE in sync-key space. Every page and node it names gets a key.
+   *
+   * A node whose page the client did not report is DROPPED rather than given a
+   * made-up page: the reconciler groups a parentless node by its page, and a
+   * node pointing at a page nobody holds would be ranked against nothing. It
+   * cannot happen through a well-formed client — a node is on a page by
+   * construction — and dropping it is the reading that costs one node rather
+   * than corrupting an order.
+   */
+  const clientStateFor = (
+    mapping: Mapping,
+    pages: readonly ObservedPage[],
+    nodes: readonly ObservedNode[],
+    observedAt: number,
+  ): SyncFileState => {
+    // Pages first, then two node passes: every node earns a key before any
+    // parent is resolved, so a child that arrives before its parent finds one.
+    for (const page of pages) bindClientPage(mapping, page.pageKey);
     for (const node of nodes) bindClient(mapping, node.nodeKey);
     return {
       observedAt,
-      nodes: nodes.map((node) => ({
-        nodeKey: mapping.syncOfClient.get(node.nodeKey)!,
-        kind: node.kind,
-        parentKey: node.parentKey === null ? null : (mapping.syncOfClient.get(node.parentKey) ?? null),
-        index: node.index,
-        properties: node.properties,
-        // A component the client names but this page does not hold resolves to
-        // `null`, which the reconciler reads as "an instance of nothing" and
-        // cuts. That is the honest reading: we cannot carry what we cannot name.
-        ...(node.componentKey === undefined
-          ? {}
-          : { componentKey: node.componentKey === null ? null : (mapping.syncOfClient.get(node.componentKey) ?? null) }),
+      pages: pages.map((page) => ({
+        pageKey: mapping.syncOfClientPage.get(page.pageKey)!,
+        name: page.name,
+        index: page.index,
       })),
+      nodes: nodes.flatMap((node) => {
+        const pageKey = mapping.syncOfClientPage.get(node.pageKey);
+        if (pageKey === undefined) return [];
+        return [
+          {
+            nodeKey: mapping.syncOfClient.get(node.nodeKey)!,
+            pageKey,
+            kind: node.kind,
+            parentKey: node.parentKey === null ? null : (mapping.syncOfClient.get(node.parentKey) ?? null),
+            index: node.index,
+            properties: node.properties,
+            // A component the client names but this file does not hold resolves
+            // to `null`, which the reconciler reads as "an instance of nothing"
+            // and cuts. That is the honest reading: we cannot carry what we
+            // cannot name.
+            ...(node.componentKey === undefined
+              ? {}
+              : {
+                  componentKey:
+                    node.componentKey === null ? null : (mapping.syncOfClient.get(node.componentKey) ?? null),
+                }),
+          },
+        ];
+      }),
     };
   };
 
@@ -531,23 +662,36 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * has a counterpart over there that must not be deleted for it.
    */
   const documentStateFor = (pairing: Pairing): DocumentRead => {
-    const read = options.document.readPage(pairing.documentPageId);
+    const read = options.document.read();
+    for (const page of read.pages) bindDocumentPage(pairing.mapping, page.id);
     for (const node of read.nodes) bindDocument(pairing.mapping, node.id);
     for (const drop of read.dropped) bindDocument(pairing.mapping, drop.nodeId);
     return {
-      nodes: read.nodes.map((node) => ({
-        nodeKey: pairing.mapping.syncOfDocument.get(node.id)!,
-        kind: node.kind,
-        parentKey: node.parentId === null ? null : (pairing.mapping.syncOfDocument.get(node.parentId) ?? null),
-        index: node.index,
-        properties: node.properties,
-        ...(node.componentId === undefined
-          ? {}
-          : {
-              componentKey:
-                node.componentId === null ? null : (pairing.mapping.syncOfDocument.get(node.componentId) ?? null),
-            }),
+      pages: read.pages.map((page) => ({
+        pageKey: pairing.mapping.syncOfDocumentPage.get(page.id)!,
+        name: page.name,
+        index: page.index,
       })),
+      nodes: read.nodes.flatMap((node) => {
+        const pageKey = pairing.mapping.syncOfDocumentPage.get(node.pageId);
+        if (pageKey === undefined) return [];
+        return [
+          {
+            nodeKey: pairing.mapping.syncOfDocument.get(node.id)!,
+            pageKey,
+            kind: node.kind,
+            parentKey: node.parentId === null ? null : (pairing.mapping.syncOfDocument.get(node.parentId) ?? null),
+            index: node.index,
+            properties: node.properties,
+            ...(node.componentId === undefined
+              ? {}
+              : {
+                  componentKey:
+                    node.componentId === null ? null : (pairing.mapping.syncOfDocument.get(node.componentId) ?? null),
+                }),
+          },
+        ];
+      }),
       unreadable: read.dropped.map((drop) => ({
         nodeKey: pairing.mapping.syncOfDocument.get(drop.nodeId)!,
         name: drop.name,
@@ -597,17 +741,33 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * Only nodes BOTH sides currently hold get an entry, so existence is untouched
    * — nothing is deleted on the strength of a record, and nothing is dropped.
    */
-  const resumeBaseline = (pairing: Pairing, client: SyncPageState): SyncBaseline => {
+  const resumeBaseline = (pairing: Pairing, client: SyncFileState): SyncBaseline => {
+    const document = documentStateFor(pairing);
     const clientByKey = new Map(client.nodes.map((node) => [node.nodeKey, node]));
     const nodes: SyncNodeState[] = [];
-    for (const node of documentStateFor(pairing).nodes) {
+    for (const node of document.nodes) {
       const counterpart = clientByKey.get(node.nodeKey);
       if (counterpart === undefined) continue;
       const nodeId = pairing.mapping.documentOfSync.get(node.nodeKey);
       const held = nodeId === undefined ? undefined : pairing.nodeSync.get(nodeId);
       nodes.push(held?.isSynchronized[pairing.target] === true ? node : counterpart);
     }
-    return { nodes };
+
+    // PAGES take the document's reading, always, and the difference from the
+    // rule above is deliberate. The per-node record answers "did this node's
+    // change reach the destination", and there is no per-page equivalent — a
+    // page's two facts are its name and its order, and the record has never
+    // carried either. So the honest baseline entry is the one thing both sides
+    // are known to have had in common: that the page EXISTS on both. A name or
+    // an order that differs after a restart is then a genuine simultaneous edit
+    // and is settled by the clock, which is the same answer sync gives for a
+    // property nobody recorded.
+    //
+    // Only pages BOTH sides hold get an entry, so existence is untouched:
+    // nothing is deleted on the strength of a record.
+    const clientPages = new Set(client.pages.map((page) => page.pageKey));
+    const pages = document.pages.filter((page) => clientPages.has(page.pageKey));
+    return { pages, nodes };
   };
 
   /**
@@ -624,16 +784,21 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * this batch's creates falls through: anything else missing from the
    * dictionary would be a sync key silently entering an id space.
    */
+  /** Everything one side needs resolved for one node operation. */
+  interface Translated {
+    readonly target: string;
+    readonly page: string;
+    readonly parent: string | null;
+    readonly after: string | null;
+    readonly component: string | null;
+  }
+
   const translate = <TOperation>(
     operations: readonly SyncOperation[],
+    pageOperations: readonly SyncPageOperation[],
     idOf: ReadonlyMap<string, string>,
-    build: (
-      operation: SyncOperation,
-      target: string,
-      parent: string | null,
-      after: string | null,
-      component: string | null,
-    ) => TOperation,
+    pageIdOf: ReadonlyMap<string, string>,
+    build: (operation: SyncOperation, resolved: Translated) => TOperation,
   ): TOperation[] => {
     const created = new Set(operations.flatMap((operation) => (operation.kind === 'create' ? [operation.nodeKey] : [])));
     const parentOf = (parentKey: string | null): { readonly parent: string | null } | null => {
@@ -642,6 +807,14 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       if (known !== undefined) return { parent: known };
       return created.has(parentKey) ? { parent: parentKey } : null;
     };
+    // A page this same frame is about to CREATE has no id on that side yet, so
+    // its `ref` — which is its sync key — travels instead, exactly as a parent's
+    // does. Only a key that IS one of this frame's page creates falls through.
+    const createdPages = new Set(
+      pageOperations.flatMap((operation) => (operation.kind === 'create-page' ? [operation.pageKey] : [])),
+    );
+    const pageOf = (pageKey: string): string | undefined =>
+      pageIdOf.get(pageKey) ?? (createdPages.has(pageKey) ? pageKey : undefined);
 
     return operations.flatMap((operation): TOperation[] => {
       // A key with no id on this side names a node that has gone between the
@@ -650,65 +823,160 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // so the next report derives whatever is still outstanding again.
       const target = operation.kind === 'create' ? operation.nodeKey : idOf.get(operation.nodeKey);
       if (target === undefined) return [];
-      if (operation.kind === 'delete' || operation.kind === 'update') return [build(operation, target, null, null, null)];
+      if (operation.kind === 'delete' || operation.kind === 'update') {
+        return [build(operation, { target, page: '', parent: null, after: null, component: null })];
+      }
+      // A page we cannot name on this side is the same class of miss as a
+      // parent we cannot name: dropped and re-derived next pass, never guessed.
+      const page = pageOf(operation.pageKey);
+      if (page === undefined) return [];
       const parent = parentOf(operation.parentKey);
       if (parent === null) return [];
       // An anchor that does not resolve means "first": the neighbour we meant
       // is not on that side, so there is nothing to sit after.
       const after = operation.after === null ? null : (parentOf(operation.after)?.parent ?? null);
-      if (operation.kind !== 'create') return [build(operation, target, parent.parent, after, null)];
+      const resolved = { target, page, parent: parent.parent, after };
+      if (operation.kind !== 'create') return [build(operation, { ...resolved, component: null })];
       // The component, on the other hand, is NOT optional. A create that names
       // one we cannot resolve on this side would ask for an instance of nothing,
       // so it is dropped and re-derived next pass — the same rule the target and
       // the parent already follow, for the same reason.
-      if (operation.componentKey === null) return [build(operation, target, parent.parent, after, null)];
+      if (operation.componentKey === null) return [build(operation, { ...resolved, component: null })];
       const component = parentOf(operation.componentKey);
       if (component === null || component.parent === null) return [];
-      return [build(operation, target, parent.parent, after, component.parent)];
+      return [build(operation, { ...resolved, component: component.parent })];
     });
   };
 
-  const toDocumentOperations = (mapping: Mapping, operations: readonly SyncOperation[]): SyncDocumentOperation[] =>
-    translate(operations, mapping.documentOfSync, (operation, nodeId, parentId, after, componentId): SyncDocumentOperation => {
+  /**
+   * One page operation, in one side's own id space.
+   *
+   * ONE translator for both sides, like the node one beside it and for the same
+   * reason: the two differ only in which dictionary they look in.
+   *
+   * A `create-page` is named by its sync key, which becomes the `ref` the side
+   * reports back against. A `delete-page` / `rename-page` / `move-page` naming a
+   * page this side does not hold is dropped and re-derived next pass.
+   */
+  const translatePages = <TOperation>(
+    operations: readonly SyncPageOperation[],
+    pageIdOf: ReadonlyMap<string, string>,
+    build: (operation: SyncPageOperation, target: string, after: string | null) => TOperation,
+  ): TOperation[] => {
+    const created = new Set(
+      operations.flatMap((operation) => (operation.kind === 'create-page' ? [operation.pageKey] : [])),
+    );
+    const anchorOf = (pageKey: string | null): string | null => {
+      if (pageKey === null) return null;
+      // An anchor that does not resolve means "first", exactly as a node's does.
+      return pageIdOf.get(pageKey) ?? (created.has(pageKey) ? pageKey : null);
+    };
+
+    return operations.flatMap((operation): TOperation[] => {
+      const target = operation.kind === 'create-page' ? operation.pageKey : pageIdOf.get(operation.pageKey);
+      if (target === undefined) return [];
+      const after = operation.kind === 'create-page' || operation.kind === 'move-page' ? anchorOf(operation.after) : null;
+      return [build(operation, target, after)];
+    });
+  };
+
+  const toDocumentOperations = (
+    mapping: Mapping,
+    operations: readonly SyncOperation[],
+    pageOperations: readonly SyncPageOperation[],
+  ): SyncDocumentOperation[] =>
+    translate(
+      operations,
+      pageOperations,
+      mapping.documentOfSync,
+      mapping.documentPageOfSync,
+      (operation, resolved): SyncDocumentOperation => {
+        switch (operation.kind) {
+          case 'create':
+            return {
+              kind: 'create',
+              ref: resolved.target,
+              nodeKind: operation.nodeKind,
+              pageId: resolved.page,
+              parentId: resolved.parent,
+              after: resolved.after,
+              componentId: resolved.component,
+              properties: operation.properties,
+            };
+          case 'delete':
+            return { kind: 'delete', nodeId: resolved.target };
+          case 'place':
+            return { kind: 'place', nodeId: resolved.target, pageId: resolved.page, parentId: resolved.parent, after: resolved.after };
+          case 'update':
+            return { kind: 'update', nodeId: resolved.target, properties: operation.properties };
+        }
+      },
+    );
+
+  const toDocumentPageOperations = (
+    mapping: Mapping,
+    operations: readonly SyncPageOperation[],
+  ): SyncDocumentPageOperation[] =>
+    translatePages(operations, mapping.documentPageOfSync, (operation, target, after): SyncDocumentPageOperation => {
       switch (operation.kind) {
-        case 'create':
-          return {
-            kind: 'create',
-            ref: nodeId,
-            nodeKind: operation.nodeKind,
-            parentId,
-            after,
-            componentId,
-            properties: operation.properties,
-          };
-        case 'delete':
-          return { kind: 'delete', nodeId };
-        case 'place':
-          return { kind: 'place', nodeId, parentId, after };
-        case 'update':
-          return { kind: 'update', nodeId, properties: operation.properties };
+        case 'create-page':
+          return { kind: 'create-page', ref: target, name: operation.name, after };
+        case 'delete-page':
+          return { kind: 'delete-page', pageId: target };
+        case 'rename-page':
+          return { kind: 'rename-page', pageId: target, name: operation.name };
+        case 'move-page':
+          return { kind: 'move-page', pageId: target, after };
       }
     });
 
-  const toPageOperations = (mapping: Mapping, operations: readonly SyncOperation[]): PageOperation[] =>
-    translate(operations, mapping.clientOfSync, (operation, nodeKey, parentKey, after, componentKey): PageOperation => {
+  const toClientOperations = (
+    mapping: Mapping,
+    operations: readonly SyncOperation[],
+    pageOperations: readonly SyncPageOperation[],
+  ): PageOperation[] =>
+    translate(
+      operations,
+      pageOperations,
+      mapping.clientOfSync,
+      mapping.clientPageOfSync,
+      (operation, resolved): PageOperation => {
+        switch (operation.kind) {
+          case 'create':
+            return {
+              kind: 'create',
+              ref: resolved.target,
+              nodeKind: operation.nodeKind,
+              pageKey: resolved.page,
+              parentKey: resolved.parent,
+              after: resolved.after,
+              componentKey: resolved.component,
+              properties: operation.properties,
+            };
+          case 'delete':
+            return { kind: 'delete', nodeKey: resolved.target };
+          case 'place':
+            return { kind: 'place', nodeKey: resolved.target, pageKey: resolved.page, parentKey: resolved.parent, after: resolved.after };
+          case 'update':
+            return { kind: 'update', nodeKey: resolved.target, properties: operation.properties };
+        }
+      },
+    );
+
+  const toClientPageOperations = (
+    mapping: Mapping,
+    operations: readonly SyncPageOperation[],
+  ): FilePageOperation[] =>
+    translatePages(operations, mapping.clientPageOfSync, (operation, target, after): FilePageOperation => {
       switch (operation.kind) {
-        case 'create':
-          return {
-            kind: 'create',
-            ref: nodeKey,
-            nodeKind: operation.nodeKind,
-            parentKey,
-            after,
-            componentKey,
-            properties: operation.properties,
-          };
-        case 'delete':
-          return { kind: 'delete', nodeKey };
-        case 'place':
-          return { kind: 'place', nodeKey, parentKey, after };
-        case 'update':
-          return { kind: 'update', nodeKey, properties: operation.properties };
+        case 'create-page':
+          return { kind: 'create-page', ref: target, name: operation.name, after };
+        case 'delete-page':
+          return { kind: 'delete-page', pageKey: target };
+        case 'rename-page':
+          return { kind: 'rename-page', pageKey: target, name: operation.name };
+        case 'move-page':
+          return { kind: 'move-page', pageKey: target, after };
       }
     });
 
@@ -719,11 +987,20 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * moved, so the next reconcile — after the client comes back and says where it
    * is — produces the same operations again.
    */
-  const sendWrite = (pairing: Pairing, operations: readonly SyncOperation[]): void => {
+  const sendWrite = (
+    pairing: Pairing,
+    operations: readonly SyncOperation[],
+    pageOperations: readonly SyncPageOperation[],
+  ): void => {
     if (pairing.connectionId === null) return;
-    const page = toPageOperations(pairing.mapping, operations);
-    if (page.length === 0) return;
-    const message = hostMessage('page.write', nextHostFrameId(), { pageKey: pairing.pageKey, operations: page });
+    const nodes = toClientOperations(pairing.mapping, operations, pageOperations);
+    const pages = toClientPageOperations(pairing.mapping, pageOperations);
+    if (nodes.length === 0 && pages.length === 0) return;
+    const message = hostMessage('file.write', nextHostFrameId(), {
+      fileKey: pairing.fileKey,
+      pages,
+      operations: nodes,
+    });
     // A write produced while ANSWERING a pair request must not overtake the
     // answer. The client only knows it is paired when `page.paired` arrives, so
     // a write that lands first describes a pairing it has never heard of and is
@@ -755,14 +1032,16 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   const persist = (pairing: Pairing): void => {
     const record: StoredPairing = {
       version: STORED_PAIRING_VERSION,
-      documentPageId: pairing.documentPageId,
+      documentId: pairing.documentId,
       target: pairing.target,
-      pageKey: pairing.pageKey,
-      pageName: pairing.pageName,
+      fileKey: pairing.fileKey,
+      fileName: pairing.fileName,
       paused: pairing.paused,
       documentChangedAt: pairing.documentChangedAt,
       clientOfSync: Object.fromEntries(pairing.mapping.clientOfSync),
       documentOfSync: Object.fromEntries(pairing.mapping.documentOfSync),
+      clientPageOfSync: Object.fromEntries(pairing.mapping.clientPageOfSync),
+      documentPageOfSync: Object.fromEntries(pairing.mapping.documentPageOfSync),
       nodes: Object.fromEntries(pairing.nodeSync),
     };
     const { documentChangedAt, ...rest } = record;
@@ -821,11 +1100,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    */
   const prune = (
     pairing: Pairing,
-    client: SyncPageState,
-    document: readonly SyncNodeState[],
-    unreadable: readonly SyncRejection[],
+    client: SyncFileState,
+    document: DocumentRead,
   ): void => {
-    const alive = new Set([...client.nodes, ...document, ...unreadable].map((node) => node.nodeKey));
+    const alive = new Set(
+      [...client.nodes, ...document.nodes, ...document.unreadable].map((node) => node.nodeKey),
+    );
     for (const syncKey of [...pairing.mapping.clientOfSync.keys(), ...pairing.mapping.documentOfSync.keys()]) {
       if (alive.has(syncKey)) continue;
       const clientKey = pairing.mapping.clientOfSync.get(syncKey);
@@ -834,6 +1114,27 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       if (nodeId !== undefined) pairing.mapping.syncOfDocument.delete(nodeId);
       pairing.mapping.clientOfSync.delete(syncKey);
       pairing.mapping.documentOfSync.delete(syncKey);
+    }
+
+    // Pages, the same way. A page key neither side holds any more names nothing,
+    // and keeping it would make the record grow for the life of the pairing —
+    // but a page a REFUSAL still names is kept, because the pairing goes on
+    // saying that page did not cross and a forgotten key would leave the sentence
+    // pointing at nothing.
+    const refused = new Set(pairing.pageRefusals.map((refusal) => refusal.nodeKey));
+    const alivePages = new Set([
+      ...client.pages.map((page) => page.pageKey),
+      ...document.pages.map((page) => page.pageKey),
+      ...refused,
+    ]);
+    for (const syncKey of [...pairing.mapping.clientPageOfSync.keys(), ...pairing.mapping.documentPageOfSync.keys()]) {
+      if (alivePages.has(syncKey)) continue;
+      const clientPageKey = pairing.mapping.clientPageOfSync.get(syncKey);
+      const pageId = pairing.mapping.documentPageOfSync.get(syncKey);
+      if (clientPageKey !== undefined) pairing.mapping.syncOfClientPage.delete(clientPageKey);
+      if (pageId !== undefined) pairing.mapping.syncOfDocumentPage.delete(pageId);
+      pairing.mapping.clientPageOfSync.delete(syncKey);
+      pairing.mapping.documentPageOfSync.delete(syncKey);
     }
   };
 
@@ -848,7 +1149,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    */
   const syncPairing = async (
     pairing: Pairing,
-    clientState: SyncPageState | null,
+    clientState: SyncFileState | null,
     adopt?: PageAdoption,
   ): Promise<{ applied: number; rejected: RejectedNode[] }> => {
     // Two reasons to do nothing at all, and neither is a filter applied later.
@@ -877,7 +1178,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // could carry, and what it could not. The second goes to the reconciler as a
     // cut rather than being left out, so an angular gradient here loses one node
     // by name instead of stopping the pairing or deleting its counterpart.
-    const { nodes: documentNodes, unreadable, unreadableValues } = documentStateFor(pairing);
+    const document = documentStateFor(pairing);
+    const { nodes: documentNodes, unreadable, unreadableValues } = document;
     // Replaced on every pass, never accumulated: a value stops being refused
     // because it changed, not because time passed. The client's half is fed the
     // same way, from its own reports.
@@ -885,25 +1187,31 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     const result = reconcile({
       baseline: pairing.baseline,
       client: clientState,
-      // When this page last MOVED, not when it was last read. A read time is
+      // When this document last MOVED, not when it was last read. A read time is
       // always "now", which would win every simultaneous-edit tie for Crystal
       // whether or not Crystal was the later hand.
-      document: { observedAt: pairing.documentChangedAt, nodes: documentNodes },
+      document: { observedAt: pairing.documentChangedAt, pages: document.pages, nodes: documentNodes },
       boundary: pairing.boundary,
       unreadable,
+      // A page the client has already refused is not asked for again until
+      // something new happens — and, unlike a node refusal, it CUTS: everything
+      // on that page is named as not crossing rather than derived and dropped.
+      unavailablePages: pairing.pageRefusals,
       ...(adopt === undefined ? {} : { adopt }),
     });
 
-    const documentOperations = toDocumentOperations(pairing.mapping, result.document);
-    if (documentOperations.length > 0) {
+    const documentPageOperations = toDocumentPageOperations(pairing.mapping, result.documentPages);
+    const documentOperations = toDocumentOperations(pairing.mapping, result.document, result.documentPages);
+    if (documentPageOperations.length > 0 || documentOperations.length > 0) {
       const created = await options.document.applyOperations(
-        pairing.documentPageId,
         SYNC_UNDO_LABEL,
+        documentPageOperations,
         documentOperations,
       );
       // The correspondence exists from this moment, and it exists because we
-      // built it — never because two nodes looked alike.
-      for (const entry of created) bindDocumentTo(pairing.mapping, entry.ref, entry.nodeId);
+      // built it — never because two nodes, or two pages, looked alike.
+      for (const entry of created.pages) bindDocumentPageTo(pairing.mapping, entry.ref, entry.pageId);
+      for (const entry of created.nodes) bindDocumentTo(pairing.mapping, entry.ref, entry.nodeId);
     }
 
     // The baseline is what the two sides have AGREED on, so it moves only when
@@ -916,14 +1224,19 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // Leaving it where it is instead means that report is compared against the
     // state both sides last shared, so it is judged as what it is: a
     // simultaneous edit, settled by whichever hand was later.
-    if (result.client.length === 0) {
+    //
+    // Pages count here exactly as nodes do: a page we have asked for and not
+    // heard about is something still to tell the client, so the baseline waits.
+    if (result.client.length === 0 && result.clientPages.length === 0) {
       pairing.baseline = result.baseline;
     } else {
       // A node the client already refused is not asked again until something
       // new happens. It stays pending, so the product can say the two pages are
       // not equal rather than showing a silence that looks like agreement.
       const askable = result.client.filter((operation) => !pairing.refusedByClient.has(operation.nodeKey));
-      if (askable.length > 0) sendWrite(pairing, askable);
+      if (askable.length > 0 || result.clientPages.length > 0) {
+        sendWrite(pairing, askable, result.clientPages);
+      }
     }
     pairing.pendingClientOperations = result.client;
 
@@ -931,8 +1244,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       ...droppedByClient,
       ...result.rejected.map((rejection): RejectedNode => ({
         // Named in the CLIENT's own id space when it has one, so a designer
-        // looking at the plugin can find the element being talked about.
-        nodeKey: pairing.mapping.clientOfSync.get(rejection.nodeKey) ?? rejection.nodeKey,
+        // looking at the plugin can find the element being talked about. A PAGE
+        // cut is looked up in the page space for the same reason.
+        nodeKey:
+          rejection.kind === SYNC_PAGE_KIND
+            ? (pairing.mapping.clientPageOfSync.get(rejection.nodeKey) ?? rejection.nodeKey)
+            : (pairing.mapping.clientOfSync.get(rejection.nodeKey) ?? rejection.nodeKey),
         name: rejection.name,
         kind: rejection.kind,
         reason: rejection.reason,
@@ -940,10 +1257,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       })),
     ];
     pairing.rejected = rejected;
-    prune(pairing, clientState, documentNodes, unreadable);
-    // Against the page as this pass FOUND it. Anything this pass just built or
-    // removed lands in the record on the very next one, because applying to the
-    // document is itself a document change and the observer answers it.
+    prune(pairing, clientState, document);
+    // Against the document as this pass FOUND it. Anything this pass just built
+    // or removed lands in the record on the very next one, because applying to
+    // the document is itself a document change and the observer answers it.
     recordNodeSync(
       pairing,
       documentNodes,
@@ -955,7 +1272,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // computed mid-session can reach a surface without anyone asking for it.
     announcePairings();
 
-    return { applied: documentOperations.length, rejected };
+    return { applied: documentOperations.length + documentPageOperations.length, rejected };
   };
 
   /**
@@ -970,6 +1287,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   const forgetRefusals = (pairing: Pairing): void => {
     pairing.refusedByClient.clear();
     pairing.writeRefusals = [];
+    // Page refusals go quiet with the rest, and it matters more here: a page
+    // refusal cuts a whole page's content, so leaving one standing after
+    // somebody has plainly changed something would go on naming a loss the
+    // pairing has already decided to retry. A designer who deletes a page to
+    // make room gets that room on the next pass.
+    pairing.pageRefusals = [];
   };
 
   /** Crystal's own page moved. Nothing asked us; we noticed. */
@@ -1020,6 +1343,28 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   };
 
   /**
+   * Pages the client could not make, in the pairing's own key space.
+   *
+   * A refused page is one the client was asked to CREATE, so it exists on this
+   * side only and its `pageKey` on the wire is the `ref` we sent — which IS the
+   * sync key. Looked up through the mapping anyway, and falling back to the key
+   * verbatim, so a client that answered about a page it already held is handled
+   * by the same line rather than by a second one.
+   *
+   * The client's own words are kept: it is the only side that knows whether the
+   * file is out of pages or its document refused for some other reason, and
+   * re-deriving a reason here would put the wrong sentence on the screen.
+   */
+  const notePageRefusals = (pairing: Pairing, refused: readonly RejectedPage[]): SyncRejection[] =>
+    refused.map((refusal) => ({
+      nodeKey: pairing.mapping.syncOfClientPage.get(refusal.pageKey) ?? refusal.pageKey,
+      name: refusal.name,
+      kind: SYNC_PAGE_KIND,
+      reason: 'UnavailablePage',
+      detail: refusal.detail,
+    }));
+
+  /**
    * How many nodes this pairing actually CARRIES — one counterpart on each side.
    *
    * Not how many keys have been minted: a node that was cut still earns a key so
@@ -1028,6 +1373,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    */
   const carriedCount = (mapping: Mapping): number =>
     [...mapping.clientOfSync.keys()].filter((syncKey) => mapping.documentOfSync.has(syncKey)).length;
+
+  /** The same count for PAGES: one counterpart on each side, not one key minted. */
+  const carriedPageCount = (mapping: Mapping): number =>
+    [...mapping.clientPageOfSync.keys()].filter((syncKey) => mapping.documentPageOfSync.has(syncKey)).length;
 
   /** Every pairing as the product surfaces it. One place, so a push and a poll agree. */
   const snapshot = (): readonly CanvasSyncPairingStatus[] =>
@@ -1038,10 +1387,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         pairingId: pairing.pairingId,
         target: pairing.target,
         sessionToken: pairing.sessionToken,
-        pageKey: pairing.pageKey,
-        pageName: pairing.pageName,
-        documentPageId: pairing.documentPageId,
+        fileKey: pairing.fileKey,
+        fileName: pairing.fileName,
+        documentId: pairing.documentId,
         mappedNodes: carriedCount(pairing.mapping),
+        mappedPages: carriedPageCount(pairing.mapping),
         // The same field the reverse direction sends on, so what the product
         // shows and where a frame goes cannot disagree.
         connected: pairing.connectionId !== null,
@@ -1083,10 +1433,29 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     bind: 'changing which component an instance points at',
   };
 
+  /**
+   * The same, for a change to the file's pages.
+   *
+   * Said in the same breath as the properties because a designer does not sort
+   * losses by which layer of the code refused them: a pairing that cannot carry
+   * a page is one where making a page will not travel, and the never-silent rule
+   * does not care whether the answer came from the registry or from the ports.
+   */
+  const PAGE_NAMES: Record<SyncPageChange, string> = {
+    create: 'making a page',
+    delete: 'deleting a page',
+    rename: 'renaming a page',
+    move: 'reordering pages',
+  };
+
   const cutPropertiesFor = (boundary: SyncCapabilityBoundary): CutProperty[] => [
     ...SYNC_PROPERTIES.flatMap((property) => {
       const verdict = boundary.property(property);
       return verdict.carried ? [] : [{ property, detail: describeVerdict(verdict) }];
+    }),
+    ...(Object.keys(PAGE_NAMES) as SyncPageChange[]).flatMap((change) => {
+      const verdict = boundary.pages(change);
+      return verdict.carried ? [] : [{ property: PAGE_NAMES[change], detail: describeVerdict(verdict) }];
     }),
     ...(Object.keys(STRUCTURE_NAMES) as SyncStructuralChange[]).flatMap((change) => {
       const verdict = boundary.structure(change);
@@ -1103,7 +1472,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    */
   const pairingPass = async (
     pairing: Pairing,
-    clientState: SyncPageState,
+    clientState: SyncFileState,
     adopt?: PageAdoption,
   ): Promise<{ rejected: RejectedNode[]; afterwards: readonly HostMessage[] }> => {
     const frames: HostMessage[] = [];
@@ -1118,37 +1487,37 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
 
   const handlePair = async (
     sessionToken: string,
-    message: Extract<ClientMessage, { kind: 'page.pair' }>,
+    message: Extract<ClientMessage, { kind: 'file.pair' }>,
   ): Promise<HostMessage[]> => {
     const capabilityHost = clientCapabilityHost.get(sessionToken);
     if (capabilityHost === undefined) {
       return error(message.id, 'NoClientIdentity', 'Say hello before pairing — the boundary needs your host profile.');
     }
-    const page = options.document.activePage();
-    if (page === null) {
-      return error(message.id, 'NoDocumentPage', 'Crystal has no page open to pair with.');
+    const file = options.document.file();
+    if (file === null) {
+      return error(message.id, 'NoDocument', 'Crystal has no document open to pair with.');
     }
 
-    // The DURABLE identity of a pairing: this page, and the destination the
+    // The DURABLE identity of a pairing: this document, and the destination the
     // client speaks for. A pairing found here has either been alive all along or
     // been read back out of the document since Crystal last started, and the two
     // cases are deliberately indistinguishable from this point on.
-    const pairingId = pairingRecordKey(page.id, capabilityHost);
+    const pairingId = pairingRecordKey(file.id, capabilityHost);
     const existing = pairings.get(pairingId);
 
-    if (existing !== undefined && existing.pageKey === message.body.pageKey) {
-      // A RESUME, not a first meeting. Adoption rebuilds one page from the
+    if (existing !== undefined && existing.fileKey === message.body.fileKey) {
+      // A RESUME, not a first meeting. Adoption rebuilds one file from the
       // other, which is exactly right the first time and catastrophic the
       // second: the correspondence already exists, and re-adopting would
       // delete everything done on the non-authoritative side while the client
       // was away. The client cannot know it is resuming — it has a stored token
-      // and a page, nothing more — so the session decides.
+      // and a file, nothing more — so the session decides.
       //
       // After a restart the correspondence came from the document rather than
-      // from memory, and that is the whole point: without it, every node on both
-      // pages would look new to the other and the pairing would duplicate the
-      // lot.
-      const clientState = clientStateFor(existing.mapping, message.body.nodes, now());
+      // from memory, and that is the whole point: without it, every page and
+      // every node on both sides would look new to the other and the pairing
+      // would duplicate the lot.
+      const clientState = clientStateFor(existing.mapping, message.body.pages, message.body.nodes, now());
       // The FIRST meeting since a restart. There is no baseline in memory, and
       // the record is what says who moved what while Crystal was closed — see
       // `resumeBaseline`. A pairing that has been running all along keeps the
@@ -1161,10 +1530,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       const resumed = await pairingPass(existing, clientState);
 
       return [
-        hostMessage('page.paired', message.id, {
-          pageKey: existing.pageKey,
-          documentPage: { id: page.id, name: page.name },
+        hostMessage('file.paired', message.id, {
+          fileKey: existing.fileKey,
+          document: { id: file.id, name: file.name },
           mapped: carriedCount(existing.mapping),
+          mappedPages: carriedPageCount(existing.mapping),
           rejected: resumed.rejected,
           cutProperties: existing.cutProperties,
         }),
@@ -1172,10 +1542,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       ];
     }
 
-    // A DIFFERENT client page wants this Crystal page and this destination. The
-    // old binding is replaced rather than kept beside it — a page is paired with
-    // one page — and its record goes with it, so nothing outlives the pairing it
-    // described.
+    // A DIFFERENT client file wants this Crystal document and this destination.
+    // The old binding is replaced rather than kept beside it — a document is
+    // paired with one file — and its record goes with it, so nothing outlives
+    // the pairing it described.
     if (existing !== undefined) {
       existing.unobserve();
       options.records.forget(existing.pairingId);
@@ -1186,7 +1556,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       hosts: [options.capabilityHost, capabilityHost],
     });
     const mapping = emptyMapping();
-    const clientState = clientStateFor(mapping, message.body.nodes, now());
+    const clientState = clientStateFor(mapping, message.body.pages, message.body.nodes, now());
     const pairing: Pairing = {
       pairingId,
       target: capabilityHost,
@@ -1195,14 +1565,15 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       sessionToken: null,
       connectionId: null,
       paused: false,
-      pageKey: message.body.pageKey,
-      pageName: message.body.pageName,
-      documentPageId: page.id,
+      fileKey: message.body.fileKey,
+      fileName: message.body.fileName,
+      documentId: file.id,
       mapping,
       boundary,
       // Both sides start from nothing agreed. The adoption pass below is what
       // turns that into a full correspondence, by building one side from the
-      // other rather than by matching them up.
+      // other rather than by matching them up — which is the whole of page
+      // identity as well as node identity.
       baseline: EMPTY_BASELINE,
       clientState,
       nodeSync: new Map(),
@@ -1217,19 +1588,21 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       cutProperties: cutPropertiesFor(boundary),
       refusedByClient: new Set(),
       writeRefusals: [],
+      pageRefusals: [],
       unobserve: () => undefined,
     };
     pairings.set(pairingId, pairing);
     bindToken(pairing, sessionToken);
-    pairing.unobserve = options.document.observe(page.id, () => onDocumentChanged(pairingId));
+    pairing.unobserve = options.document.observe(() => onDocumentChanged(pairingId));
 
     const paired = await pairingPass(pairing, clientState, message.body.adopt);
 
     return [
-      hostMessage('page.paired', message.id, {
-        pageKey: pairing.pageKey,
-        documentPage: { id: page.id, name: page.name },
+      hostMessage('file.paired', message.id, {
+        fileKey: pairing.fileKey,
+        document: { id: file.id, name: file.name },
         mapped: carriedCount(pairing.mapping),
+        mappedPages: carriedPageCount(pairing.mapping),
         rejected: paired.rejected,
         cutProperties: pairing.cutProperties,
       }),
@@ -1239,20 +1612,25 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
 
   const handleState = async (
     sessionToken: string,
-    message: Extract<ClientMessage, { kind: 'page.state' }>,
+    message: Extract<ClientMessage, { kind: 'file.state' }>,
   ): Promise<HostMessage[]> => {
     const pairing = pairingOf(sessionToken);
     if (pairing === undefined) {
-      return error(message.id, 'NotPaired', 'Pair a page before reporting its state.');
+      return error(message.id, 'NotPaired', 'Pair a file before reporting its state.');
     }
-    if (pairing.pageKey !== message.body.pageKey) {
-      return error(message.id, 'PageMismatch', 'That page is not the one this session paired.');
+    if (pairing.fileKey !== message.body.fileKey) {
+      return error(message.id, 'FileMismatch', 'That file is not the one this session paired.');
     }
 
     // Recorded even while paused. A mirror of the far side is STATE, not a
-    // queue: keeping it current is what lets resuming reconcile the two pages
+    // queue: keeping it current is what lets resuming reconcile the two files
     // as they are then, in one pass, instead of replaying a pause.
-    const clientState = clientStateFor(pairing.mapping, message.body.nodes, message.body.observedAt);
+    const clientState = clientStateFor(
+      pairing.mapping,
+      message.body.pages,
+      message.body.nodes,
+      message.body.observedAt,
+    );
     pairing.clientState = clientState;
     noteClientLosses(pairing, message.body);
     // The client is reporting of its own accord, so whatever it refused before
@@ -1261,8 +1639,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     const { applied, rejected } = await syncPairing(pairing, clientState);
 
     return [
-      hostMessage('page.applied', message.id, {
-        pageKey: pairing.pageKey,
+      hostMessage('file.applied', message.id, {
+        fileKey: pairing.fileKey,
         applied,
         rejected,
         // Said on every reply rather than announced once. A client that heard a
@@ -1285,19 +1663,23 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    */
   const handleWritten = async (
     sessionToken: string,
-    message: Extract<ClientMessage, { kind: 'page.written' }>,
+    message: Extract<ClientMessage, { kind: 'file.written' }>,
   ): Promise<HostMessage[]> => {
     const pairing = pairingOf(sessionToken);
     if (pairing === undefined) {
-      return error(message.id, 'NotPaired', 'Pair a page before reporting a write.');
+      return error(message.id, 'NotPaired', 'Pair a file before reporting a write.');
     }
-    if (pairing.pageKey !== message.body.pageKey) {
-      return error(message.id, 'PageMismatch', 'That page is not the one this session paired.');
+    if (pairing.fileKey !== message.body.fileKey) {
+      return error(message.id, 'FileMismatch', 'That file is not the one this session paired.');
     }
 
     pairing.pendingClientOperations = [];
-    // Bind BEFORE reading the reported page, so the nodes the client just built
-    // arrive under the key we asked for rather than under a fresh one.
+    // Bind BEFORE reading the reported file, so the pages and nodes the client
+    // just built arrive under the keys we asked for rather than under fresh
+    // ones. Pages first, because a node names the page it is on.
+    for (const created of message.body.createdPages) {
+      bindClientPageTo(pairing.mapping, created.ref, created.pageKey);
+    }
     for (const created of message.body.created) bindClientTo(pairing.mapping, created.ref, created.nodeKey);
     // Kept whole, not reduced to a set of keys. The set is what stops the same
     // refusal being asked for again; the REASON is what lets a person find out
@@ -1308,8 +1690,18 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       const syncKey = pairing.mapping.syncOfClient.get(refusal.nodeKey) ?? refusal.nodeKey;
       pairing.refusedByClient.add(syncKey);
     }
+    // A refused PAGE is remembered the same way and used for more: it cuts
+    // everything on that page, named, rather than merely suppressing an
+    // operation. A page the client refused is one it was asked to CREATE, so it
+    // has no client id and the ref we asked under is the sync key itself.
+    pairing.pageRefusals = notePageRefusals(pairing, message.body.rejectedPages);
 
-    const clientState = clientStateFor(pairing.mapping, message.body.nodes, message.body.observedAt);
+    const clientState = clientStateFor(
+      pairing.mapping,
+      message.body.pages,
+      message.body.nodes,
+      message.body.observedAt,
+    );
     pairing.clientState = clientState;
     noteClientLosses(pairing, message.body);
     await syncPairing(pairing, clientState);
@@ -1341,9 +1733,20 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     for (const [syncKey, nodeId] of Object.entries(stored.documentOfSync)) {
       bindDocumentTo(mapping, syncKey, nodeId);
     }
+    // The PAGE correspondence, which is the half nothing could re-derive. Every
+    // other restored fact could in principle be rebuilt by adopting one side;
+    // this one could only be rebuilt by matching pages on their names, and that
+    // is the rule this feature does not have.
+    for (const [syncKey, clientPageKey] of Object.entries(stored.clientPageOfSync)) {
+      bindClientPageTo(mapping, syncKey, clientPageKey);
+    }
+    for (const [syncKey, pageId] of Object.entries(stored.documentPageOfSync)) {
+      bindDocumentPageTo(mapping, syncKey, pageId);
+    }
     // A minted key must never collide with a restored one, so the counter starts
-    // above every number already in use.
-    for (const syncKey of mapping.clientOfSync.keys()) {
+    // above every number already in use — pages included, since both spaces are
+    // minted from the one counter.
+    for (const syncKey of [...mapping.clientOfSync.keys(), ...mapping.clientPageOfSync.keys()]) {
       const minted = /^sk-(\d+)$/.exec(syncKey);
       if (minted !== null) syncKeyCounter = Math.max(syncKeyCounter, Number(minted[1]));
     }
@@ -1353,13 +1756,13 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       hosts: [options.capabilityHost, stored.target],
     });
     const pairing: Pairing = {
-      pairingId: pairingRecordKey(stored.documentPageId, stored.target),
+      pairingId: pairingRecordKey(stored.documentId, stored.target),
       target: stored.target,
       sessionToken: null,
       paused: stored.paused,
-      pageKey: stored.pageKey,
-      pageName: stored.pageName,
-      documentPageId: stored.documentPageId,
+      fileKey: stored.fileKey,
+      fileName: stored.fileName,
+      documentId: stored.documentId,
       mapping,
       boundary,
       baseline: EMPTY_BASELINE,
@@ -1376,13 +1779,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       cutProperties: cutPropertiesFor(boundary),
       refusedByClient: new Set(),
       writeRefusals: [],
+      pageRefusals: [],
       connectionId: null,
       unobserve: () => undefined,
     };
     pairings.set(pairing.pairingId, pairing);
-    pairing.unobserve = options.document.observe(stored.documentPageId, () =>
-      onDocumentChanged(pairing.pairingId),
-    );
+    pairing.unobserve = options.document.observe(() => onDocumentChanged(pairing.pairingId));
   };
 
   for (const stored of readStoredPairings(options.records)) restore(stored);
@@ -1420,11 +1822,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
                 host: options.host,
               }),
             ];
-          case 'page.pair':
+          case 'file.pair':
             return handlePair(sessionToken, message);
-          case 'page.state':
+          case 'file.state':
             return handleState(sessionToken, message);
-          case 'page.written':
+          case 'file.written':
             return handleWritten(sessionToken, message);
         }
       });
