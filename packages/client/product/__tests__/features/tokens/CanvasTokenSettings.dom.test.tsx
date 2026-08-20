@@ -48,7 +48,12 @@ function seedTwoSets(doc: WorkspaceDoc): void {
 
 function renderModule() {
   return renderWithDoc(
-    <CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />,
+    <CanvasTokensModule
+      maxHeight={280}
+      minHeight={160}
+      onOpenPanel={() => {}}
+      onDismiss={() => {}}
+    />,
     { setup: seedTwoSets },
   );
 }
@@ -213,6 +218,7 @@ describe('Token Sets beside the canvas — a Set that cannot be applied', () => 
       <CanvasTokensModule
         maxHeight={280}
         minHeight={160}
+        onOpenPanel={() => {}}
         onDismiss={() => {}}
       />,
       { setup: seedNonParticipating },

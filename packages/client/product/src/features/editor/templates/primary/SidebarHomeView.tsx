@@ -175,6 +175,34 @@ export function SidebarHomeView() {
   const canvasTokensShown =
     canvasTokensRequested &&
     !(workSpace.open && workSpace.view.kind === 'tokens');
+
+  /**
+   * Which module the column ENDS on.
+   *
+   * The bottom rule belongs to whichever module is last, not to Tokens — Tokens
+   * is just usually the one. With Tokens dismissed the column ends on Layers,
+   * and a reader who could drag the bottom edge a moment ago finds nothing to
+   * grab; with no layers either it ends on Tasks. A rule between two cards
+   * divides them, and the last card's rule rides its own edge because there is
+   * nothing under it to divide from — that is a fact about POSITION, so it is
+   * derived here rather than written into one module.
+   */
+  const lastModule: 'tokens' | 'layers' | 'tasks' | null = canvasTokensShown
+    ? 'tokens'
+    : hasLayers
+      ? 'layers'
+      : workSpace.tasks.length > 0
+        ? 'tasks'
+        : null;
+
+  /** The rule a module carries, given whether it is the one at the bottom. */
+  const ruleFor = (
+    module: 'tokens' | 'layers' | 'tasks',
+    label: string,
+  ): { placement: 'gap' | 'edge'; label: string } => ({
+    placement: lastModule === module ? 'edge' : 'gap',
+    label,
+  });
   const hasTasks = workSpace.tasks.length > 0;
 
   // Every module's height, whether or not the module is on screen: a hook
@@ -241,11 +269,11 @@ export function SidebarHomeView() {
 
         {hasTasks ? (
           // Never shrinks, so the column's give-way order is unchanged; the
-          // rule under it divides Tasks from whatever comes next, so it is
-          // there whenever Tasks is.
+          // rule under it divides Tasks from whatever comes next — or rides
+          // its own edge on the rare column where Tasks is all there is.
           <SidebarModuleRegion
             module={tasksHeight}
-            handle={{ placement: 'gap', label: 'Resize Tasks' }}
+            handle={ruleFor('tasks', 'Resize Tasks')}
             shrink={0}
           >
             <FloatingContainer
@@ -323,17 +351,11 @@ export function SidebarHomeView() {
         ) : null}
 
         {hasLayers ? (
-          // The one module the column may squeeze past its own content, and the
-          // last to be asked. Its rule divides it from Tokens, so it appears
-          // only when Tokens is under it — a rule with nothing on its far side
-          // divides nothing.
+          // The one module the column may squeeze past its own content, and
+          // the last to be asked for height it is not using.
           <SidebarModuleRegion
             module={layersHeight}
-            handle={
-              canvasTokensShown
-                ? { placement: 'gap', label: 'Resize Layers' }
-                : null
-            }
+            handle={ruleFor('layers', 'Resize Layers')}
             shrink={1}
             shrinkPastContent
           >
@@ -345,7 +367,16 @@ export function SidebarHomeView() {
               // fills what the capped ones leave when the tree is long, and takes
               // only what the tree needs when it is short. Until the reader says
               // otherwise, and then it is exactly as tall as they said.
-              className='pointer-events-auto flex min-h-0 flex-col px-1 py-2'
+              //
+              // `shrink-0` once pinned, for the reason the Tokens box refuses:
+              // the region above it may be squeezed to nothing, and a card that
+              // shrank with it would give back the height the reader had just
+              // dragged. Refusing makes the card overflow its region and PAINT
+              // past the column's bottom instead — which is what "drag the
+              // bottom edge down" has to mean for the module at the bottom.
+              className={`pointer-events-auto flex min-h-0 flex-col px-1 py-2${
+                layersHeight.height === null ? '' : ' shrink-0'
+              }`}
               style={{ height: layersHeight.height ?? undefined }}
             >
               <div
@@ -382,7 +413,7 @@ export function SidebarHomeView() {
           // way is what holds the top edge still.
           <SidebarModuleRegion
             module={tokensHeight}
-            handle={{ placement: 'edge', label: 'Resize Tokens' }}
+            handle={ruleFor('tokens', 'Resize Tokens')}
             shrink={100}
             pinnedClaim={TOKENS_MIN_HEIGHT}
           >
@@ -400,6 +431,10 @@ export function SidebarHomeView() {
               maxHeight={tokensHeight.height ?? TOKENS_MAX_HEIGHT}
               minHeight={tokensHeight.height ?? TOKENS_MIN_HEIGHT}
               pinned={tokensHeight.height !== null}
+              // The same act as the workspace-actions Tokens button above, and
+              // deliberately the same call: the module standing in for the
+              // panel must not have a second way of opening it.
+              onOpenPanel={workSpace.showTokens}
               onDismiss={dismissCanvasTokens}
             />
           </SidebarModuleRegion>
