@@ -1272,7 +1272,7 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
         throw new Unavailable('node.clipContent', 'figma', `clipsContent requires a frame; got "${handle.type}"`);
       }
       if (op.kind === 'set-layout-grids' && !('layoutGrids' in handle)) {
-        throw new Unavailable('node.layoutGrids', 'figma', `layout grids require a frame; got "${handle.type}"`);
+        throw new Unavailable('node.autoLayoutGrid', 'figma', `layout grids require a frame; got "${handle.type}"`);
       }
       if (op.kind === 'set-component-property' && !('setProperties' in handle)) {
         throw new Unavailable('node.componentProperties', 'figma', `setProperties requires an instance node; got "${handle.type}"`);

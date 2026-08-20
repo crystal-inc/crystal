@@ -247,6 +247,23 @@ const DESCRIPTORS = [
   // `writes: ['visible']` would collide with `node.visible` and refuse every
   // node-level hide. A declaration with nothing to analyze says so.
   { method: 'node.paintVisible', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: {}, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'the neutral Paint has no visibility flag, so a per-paint hide has no faithful neutral target on any host' },
+  // TODO: Add shared styles once there is a neutral model for one. A node bound
+  // to a shared fill / text / effect style carries the STYLE's identity, not a
+  // copy of its values, and the neutral SDK models no style at all — so the
+  // binding has nowhere to go and a node arrives on the other side with the
+  // right colour and no link back to the thing that decides it. Editing the
+  // style then changes one document and not the other, which is the silent
+  // divergence this registry exists to make impossible.
+  // DECLARED rather than merely absent, like `node.isMask` and
+  // `node.paintVisible` beside it: an audited refusal is a sentence a pairing
+  // can show, and an absence is not. It is also the honest place for it —
+  // CRY-157 puts styles out of scope with variables, so this row records the
+  // decision instead of leaving the next reader to rediscover it.
+  // NO analyzer syntax, for the same reason `node.paintVisible` has none: the
+  // lost value is a `fillStyleId` / `textStyleId` handle that the neutral
+  // surface has no spelling for at all, and claiming `writes: ['fills']` would
+  // refuse every plugin that sets a fill perfectly well.
+  { method: 'node.styleBinding', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: {}, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'the neutral SDK models no shared style, so a node\'s binding to one has no faithful target on any host; its VALUES still cross as ordinary fills, strokes and effects' },
 ] satisfies readonly CapabilityDescriptor[];
 
 export const CAPABILITIES: readonly CapabilityDescriptor[] = DESCRIPTORS;
