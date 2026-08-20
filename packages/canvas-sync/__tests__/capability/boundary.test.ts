@@ -63,12 +63,20 @@ describe('the boundary is the capability registry', () => {
     expect(boundary(REGISTRY, ['glaze', 'penpot']).carriesKind('line')).toBe(false);
   });
 
-  it('names the method and the refusing host, so the message can say both', () => {
+  it('keeps the method and the refusing host on the VERDICT, and out of the sentence', () => {
+    // Two audiences, one verdict. Anything reading the verdict — a diagnostic, a
+    // test, a developer surface — still has the identifier and the refusing
+    // host. What a designer is SHOWN has neither, because a registry method and
+    // a capability-host id are written for whoever maintains the registry, and
+    // this sentence reaches somebody who installed a plugin from a public
+    // listing and has never heard of any of it.
     const verdict = boundary(REGISTRY, ['glaze', 'penpot']).kind('line');
     expect(verdict).toEqual({ carried: false, method: 'node.create.line', host: 'penpot' });
-    expect(describeVerdict(verdict as Extract<typeof verdict, { carried: false }>)).toBe(
-      'node.create.line is unavailable on penpot',
-    );
+
+    const sentence = describeVerdict(verdict as Extract<typeof verdict, { carried: false }>);
+    expect(sentence).toBe('one of the two tools has no way to carry it');
+    expect(sentence).not.toContain('node.create.line');
+    expect(sentence).not.toContain('penpot');
   });
 
   it('carries every property the registry marks available on both ends', () => {
@@ -288,7 +296,11 @@ describe('page structure is a claim about the two PORTS, and it is checkable', (
       // nothing about this BUILD carries it. There is no registry cell to blame,
       // and inventing one would be a lie a reader could check and find false.
       expect(verdict.host).toBeNull();
-      expect(describeVerdict(verdict)).toBe(`${SYNC_PAGE_STRUCTURE[change].label} is not a capability this build carries`);
+      // The LABEL is what a designer reads, and every caller carries it beside
+      // this sentence rather than inside it — which is what lets the sentence
+      // stay free of identifiers without the loss becoming anonymous.
+      expect(verdict.method, change).toBe(SYNC_PAGE_STRUCTURE[change].label);
+      expect(describeVerdict(verdict)).toBe('this pairing has no way to carry it');
     }
   });
 
@@ -335,10 +347,13 @@ describe('a node KIND named off the prototype chain', () => {
     //
     // Read with a widening cast, `constructor` resolved to `Object` rather than
     // to `undefined`, so the "no translation" branch was skipped and the verdict
-    // travelled carrying a `Function` where its method name belongs. Both halves
-    // matter: it is refused either way, but WHAT THE DESIGNER READS is the
-    // difference between the element's own word and
-    // "function Object() { [native code] } is not a capability this build carries".
+    // travelled carrying a `Function` where its method name belongs.
+    //
+    // The claim is pinned on `verdict.method`, which is where it belongs and
+    // always did: it is a fact about the DATA the boundary produces. It used to
+    // be pinned on the rendered sentence as well, back when that sentence
+    // interpolated the method — but the sentence no longer names a method at
+    // all, so asserting on it would prove only that a constant is a constant.
     const boundary = createCapabilityBoundary({ registry: CAPABILITIES, hosts: ['figma', 'glaze'] });
 
     for (const kind of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__']) {
@@ -346,9 +361,9 @@ describe('a node KIND named off the prototype chain', () => {
       expect(verdict.carried, kind).toBe(false);
       if (verdict.carried) continue;
       expect(verdict.method, kind).toBe(`node.create.${kind}`);
-      expect(describeVerdict(verdict), kind).toBe(
-        `node.create.${kind} is not a capability this build carries`,
-      );
+      // And nothing stringified from the prototype chain reaches the sentence,
+      // which is the half a designer would have read.
+      expect(describeVerdict(verdict), kind).not.toContain('native code');
     }
   });
 

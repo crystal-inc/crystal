@@ -112,7 +112,11 @@ describe('the boundary is the registry, and a cut node is named', () => {
         name: 'b',
         kind: 'polygon',
         reason: 'UnsupportedNodeKind',
-        detail: 'node.create.polygon is not a capability this build carries',
+        // The KIND is named, and the reason is the closed enum beside it. The
+        // sentence deliberately does not name the registry capability that
+        // refused: that identifier is on the verdict, where a developer reads
+        // it, rather than on the panel a designer reads.
+        detail: 'this pairing has no way to carry it',
       },
     ]);
     // Cut means CUT: it is in no operation on either side.
@@ -609,8 +613,10 @@ describe('a mask is cut and named, not carried as a plain shape', () => {
         name: 'Mask',
         kind: 'rect',
         reason: 'UnsupportedProperty',
-        // The registry HAS the row now, and the row is what refuses.
-        detail: 'isMask: node.isMask is unavailable on glaze',
+        // The registry HAS the row now, and the row is what refuses. Which row
+        // that is stays on the verdict; what a designer reads is the property
+        // they can see on their own element, and then the plain fact.
+        detail: 'isMask: one of the two tools has no way to carry it',
       },
     ]);
     expect(result.document.map((operation) => operation.nodeKey)).toEqual(['a']);
@@ -987,7 +993,12 @@ describe('an instance with nothing to be an instance of', () => {
     const rejected = result.rejected.find((entry) => entry.nodeKey === 'use');
     expect(rejected?.reason).toBe('UnboundInstance');
     expect(rejected?.detail).toContain('disagree about which component');
-    expect(rejected?.detail).toContain('node.instanceSwap');
+    // What a designer needs is that nothing here can rebind it, which the second
+    // half of the sentence says. WHICH registry capability withholds it stays on
+    // the verdict — this text reaches a panel, and `node.instanceSwap` means
+    // nothing to anybody reading one.
+    expect(rejected?.detail).toContain('no way to carry it');
+    expect(rejected?.detail).not.toContain('node.instanceSwap');
     // Cut means cut: neither side is asked to do anything about it.
     expect(result.document.map((operation) => operation.nodeKey)).not.toContain('use');
     expect(result.client.map((operation) => operation.nodeKey)).not.toContain('use');
@@ -1603,8 +1614,7 @@ describe('a pairing binds two FILES, and pages are carried content', () => {
         name: 'a',
         kind: 'rect',
         reason: 'PageDisagreement',
-        detail:
-          'the two sides hold this element on different pages, and move an element to another page is not a capability this build carries',
+        detail: 'the two sides hold this element on different pages, and this pairing has no way to carry it',
       },
     ]);
     expect(result.document).toEqual([]);
@@ -1807,7 +1817,7 @@ describe('a page that cannot be made on the other side is cut, and named', () =>
       nodeKey: 'p2',
       kind: 'page',
       reason: 'UnavailablePage',
-      detail: 'create a page is not a capability this build carries',
+      detail: 'this pairing has no way to carry it',
     });
     expect(result.documentPages).toEqual([]);
     expect(result.document).toEqual([]);

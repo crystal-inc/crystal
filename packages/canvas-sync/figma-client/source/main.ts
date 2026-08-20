@@ -102,6 +102,87 @@ const SESSION_TOKEN_KEY = 'crystal.canvas-sync.sessionToken';
 /** The undo entry a frame from Crystal produces on this side. */
 const WRITE_LABEL = 'Sync from Crystal';
 
+/**
+ * Where a host's own words go, now that they no longer go on a designer's screen.
+ *
+ * An error message thrown by an editor is written for whoever wrote the editor:
+ * it names capabilities, internal identifiers and the host itself. Community
+ * review rejects a plugin that talks to end users through developer error
+ * messages, and the person reading this panel installed it without ever having
+ * heard of Crystal — so none of that belongs in front of them.
+ *
+ * Those words are still the only precise account of what happened, and a
+ * generic sentence is not findable where they are. So the two audiences are
+ * SPLIT rather than chosen between: the raw words come here, where somebody
+ * debugging this plugin is already looking, and the sentence recorded beside
+ * each call is what travels on the wire and onto both panels. Nothing is
+ * discarded — the two audiences simply stop sharing one string.
+ *
+ * Reached through a guard rather than called directly: a plugin main thread is
+ * a minimal JavaScript environment rather than a browser, and a diagnostic that
+ * threw would take down the write path it exists to describe.
+ */
+const reportToDeveloper = (context: string, cause: unknown): void => {
+  const words = cause instanceof Error ? cause.message : String(cause);
+  if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+    console.warn(`[canvas sync] ${context}: ${words}`);
+  }
+};
+
+/**
+ * What a designer is told when a change could not be written into this file.
+ *
+ * ONE sentence for every cause the surrounding catch covers — a locked node, a
+ * page that closed, a value with no way to write it — because those causes are
+ * not distinguishable at that point, and a sentence choosing between them would
+ * simply be wrong some of the time. WHICH element it was is the part a designer
+ * can act on, and that is named beside this by whoever renders it.
+ */
+const WRITE_REFUSED_DETAIL = 'this file would not accept the change';
+
+/**
+ * What a designer is told when this file would not make a page.
+ *
+ * The reason a designer acts on is the closed `PageRejectionReason` beside it —
+ * a page limit is answered by a plan or by one fewer page, a refusal by looking
+ * at what the other document did — and that reason is classified from the
+ * host's own words before they are set aside, so nothing about the decision
+ * changes.
+ */
+const PAGE_REFUSED_DETAIL = 'this file would not make the page';
+
+/**
+ * What a designer is told about a value that had no neutral reading.
+ *
+ * The PROPERTY is what makes this actionable and it is named beside this
+ * sentence, so a designer reads "carried without fills" and knows exactly which
+ * of their own values did not cross. Which internal capability refused is not
+ * something they can do anything with.
+ *
+ * One constant rather than one sentence per cause has a second effect worth
+ * knowing: losses are grouped by property AND detail, so a constant detail
+ * collapses every unreadable value of one property into a single line instead
+ * of one line per underlying reason. The reasons stay apart in the developer
+ * channel, where telling them apart is the whole point.
+ */
+const UNREADABLE_DETAIL = 'it has no equivalent the two tools share';
+
+/**
+ * What a designer is told for each reason an element could not be carried.
+ *
+ * A `Map` rather than an object literal because the key arrives from a read
+ * rather than as a literal here, and indexing a plain object with a value off a
+ * document is how a prototype key becomes a lookup hit.
+ */
+const DROPPED_DETAIL = new Map<DroppedNode['reason'], string>([
+  ['UnsupportedNodeKind', 'this pairing has no way to carry an element of this sort'],
+  ['UnsupportedAncestor', 'the container it sits in does not cross, so there is nothing to hold it'],
+  ['UnreadableProperty', 'it could not be read from this file'],
+]);
+
+/** For a reason this build has no sentence for — true whatever the reason is. */
+const DROPPED_DETAIL_FALLBACK = 'this pairing has no way to carry it';
+
 /** What the iframe sends up. Closed, like the wire protocol it feeds. */
 type UiMessage =
   | { readonly type: 'ui.ready' }
@@ -120,7 +201,16 @@ type UiMessage =
        */
       readonly chose: boolean;
     }
-  | { readonly type: 'ui.disconnected'; readonly reason: 'closed' | 'refused' }
+  /**
+   * The socket went away, and which of the two ways matters.
+   *
+   * `closed` is a connection that was open and ended. `never-opened` is a
+   * handshake that never completed — and it is named for what was OBSERVED
+   * rather than for a cause, because the cause is not observable: a browser
+   * reports a refused upgrade and a port nobody is listening on identically.
+   * It was called `refused` while the panel said so too, and both were a guess.
+   */
+  | { readonly type: 'ui.disconnected'; readonly reason: 'closed' | 'never-opened' }
   | { readonly type: 'ui.frame'; readonly frame: string };
 
 /** What this thread sends down. */
@@ -308,17 +398,25 @@ export async function run(universal: Universal): Promise<void> {
    * The element and the reason travel together, from the place that knows both.
    */
   const asDropped = (dropped: readonly DroppedNode[]): DroppedElement[] =>
-    dropped.map((element) => ({
-      nodeKey: String(element.id),
-      kind: element.hostKind,
-      name: element.name,
-      // The SDK's three drop reasons are the protocol's three, word for word.
-      // Folding `UnreadableProperty` into `UnsupportedNodeKind` — as this did —
-      // told a designer their rectangle was an unsupported KIND when what
-      // actually refused was the gradient painted on it.
-      reason: element.reason,
-      detail: element.detail,
-    }));
+    dropped.map((element) => {
+      // The read's own words describe an internal capability, so they go to the
+      // developer channel and the wire carries a sentence instead. The REASON is
+      // what survives, and it is the part that was always meant to be shown:
+      // `RejectionReason` is a closed set precisely so that each value becomes a
+      // sentence a designer reads.
+      reportToDeveloper(`element "${element.name}" (${element.hostKind}) was not carried`, element.detail);
+      return {
+        nodeKey: String(element.id),
+        kind: element.hostKind,
+        name: element.name,
+        // The read's three drop reasons are the protocol's three, word for word.
+        // Folding `UnreadableProperty` into `UnsupportedNodeKind` — as this did —
+        // told a designer their rectangle was an unsupported KIND when what
+        // actually refused was the gradient painted on it.
+        reason: element.reason,
+        detail: DROPPED_DETAIL.get(element.reason) ?? DROPPED_DETAIL_FALLBACK,
+      };
+    });
 
   /**
    * The same elements as bare node keys, which is what the echo filter speaks.
@@ -347,13 +445,21 @@ export async function run(universal: Universal): Promise<void> {
    */
   const asUnreadable = (nodes: readonly PageNodeSnapshot[]): UnreadableValue[] =>
     nodes.flatMap((node) =>
-      (node.unreadable ?? []).map((entry) => ({
-        nodeKey: String(node.id),
-        kind: node.kind,
-        name: node.name,
-        property: entry.property,
-        detail: entry.detail,
-      })),
+      (node.unreadable ?? []).map((entry) => {
+        // The read's own words for a refused value name the capability that
+        // refused and the host it refused on. That is the sentence Community
+        // review means when it says not to show a developer error message to an
+        // end user, so it goes to the developer channel and the PROPERTY — which
+        // is what a designer can act on — carries the loss instead.
+        reportToDeveloper(`"${node.name}" carried without ${String(entry.property)}`, entry.detail);
+        return {
+          nodeKey: String(node.id),
+          kind: node.kind,
+          name: node.name,
+          property: entry.property,
+          detail: UNREADABLE_DETAIL,
+        };
+      }),
     );
 
   /**
@@ -1001,16 +1107,24 @@ export async function run(universal: Universal): Promise<void> {
           }
         }
       } catch (cause) {
-        // The host's own words are carried out rather than replaced by a
-        // sentence of ours: only figma knows whether this file is out of pages
-        // or refused for some other reason, and Crystal turns what arrives into
-        // a cut that names the page AND everything that was on it.
-        const detail = cause instanceof Error ? cause.message : String(cause);
+        // Only this file knows whether it is out of pages or refused for some
+        // other reason, so its own words are what CLASSIFIES the refusal — and
+        // that happens here, before they are set aside. What crosses is the
+        // closed `reason`, which is the half Crystal acts on: it turns what
+        // arrives into a cut naming the page AND everything that was on it.
+        //
+        // The words themselves go to the developer channel rather than onto the
+        // wire, because from there they reach a designer's screen as prose, and
+        // a page refusal is exactly the kind of message an editor writes for
+        // whoever wrote the editor.
+        const words = cause instanceof Error ? cause.message : String(cause);
+        const named = operation.kind === 'create-page' || operation.kind === 'rename-page' ? operation.name : '';
+        reportToDeveloper(`page "${named || key}" was refused`, cause);
         rejected.push({
           pageKey: key,
-          name: operation.kind === 'create-page' || operation.kind === 'rename-page' ? operation.name : '',
-          reason: pageRejectionReason(detail),
-          detail,
+          name: named,
+          reason: pageRejectionReason(words),
+          detail: PAGE_REFUSED_DETAIL,
         });
       }
     }
@@ -1463,12 +1577,18 @@ export async function run(universal: Universal): Promise<void> {
           },
         );
       } catch (cause) {
-        // A locked node, a page that closed, a value this host has no way to
-        // write. The host's own words are carried out rather than replaced by a
-        // sentence of ours: "node.radialGradientFill is unavailable on figma"
-        // is findable, and "this document refused the change" — which is what
-        // this used to say — is not.
-        return cause instanceof Error ? cause.message : String(cause);
+        // A locked node, a page that closed, a value this file has no way to
+        // write. Which of those it was is not distinguishable here, so the
+        // sentence does not guess between them.
+        //
+        // The host's own words ARE more findable than a sentence of ours — that
+        // is why they are kept — but they read like
+        // `Capability "node.radialGradientFill" is unavailable on host "figma"`,
+        // which is an internal identifier and a host name on a designer's
+        // screen. So they go to the developer channel, where being findable is
+        // worth something, and the wire carries the sentence.
+        reportToDeveloper('a change from Crystal was refused by this file', cause);
+        return WRITE_REFUSED_DETAIL;
       }
 
       for (const entry of landed) {
@@ -2088,10 +2208,13 @@ export async function run(universal: Universal): Promise<void> {
         // same reason — a report nobody can hear is not a report.
         gestureWindow.cancel();
         commitWrites();
-        // A refused handshake means the stored token is dead — Crystal forgets
-        // every pairing when its bridge stops. Dropping it here is what stops
-        // the plugin re-dialling a token that will never be accepted again.
-        if (message.reason === 'refused') void figma.clientStorage.deleteAsync(SESSION_TOKEN_KEY);
+        // A handshake that never opened means the stored token is dead, and it
+        // means that whichever of the two indistinguishable causes it was:
+        // Crystal forgets every pairing when its bridge stops, so a token that
+        // goes unanswered has nothing left to answer it. Dropping it here is
+        // what stops the plugin re-dialling a token that cannot be accepted
+        // again.
+        if (message.reason === 'never-opened') void figma.clientStorage.deleteAsync(SESSION_TOKEN_KEY);
         return;
       case 'ui.frame':
         // A frame this thread cannot handle says so in the panel rather than
@@ -2100,7 +2223,17 @@ export async function run(universal: Universal): Promise<void> {
         // pages unequal with nothing on screen to explain it.
         if (connected) {
           void onHostFrame(message.frame).catch((cause: unknown) => {
-            toUi({ type: 'main.status', text: `Canvas sync could not handle a message: ${String(cause)}` });
+            // The exception itself is a stack-shaped string written for whoever
+            // wrote this code, so it goes to the developer channel. What the
+            // panel says instead is the part a designer needs: the two files may
+            // have stopped matching, and reconnecting is what settles them.
+            reportToDeveloper('a message from Crystal could not be handled', cause);
+            toUi({
+              type: 'main.status',
+              text:
+                'Canvas sync could not handle a message from Crystal. This file and the Crystal document may '
+                + 'no longer match — reconnect to bring them back together.',
+            });
           });
         }
         return;

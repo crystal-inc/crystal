@@ -151,29 +151,75 @@ describe('an edit made in Crystal reaches figma', () => {
    * Both surfaces, because they are read by different people at different
    * moments: Crystal's pairing list is what a designer looks at, and the
    * plugin's own panel is what is in front of them while they are in figma.
+   *
+   * And now a THIRD reader, who is none of those people. The host's refusal
+   * arrives as `Capability "node.radialGradientFill" is unavailable on host
+   * "figma": …` — a sentence written for whoever maintains the capability
+   * registry. It used to be concatenated straight onto both panels, which is
+   * precisely what Community review means by using a developer error message to
+   * communicate with an end user, and the person reading it had installed a
+   * plugin without ever having heard of any of those words.
+   *
+   * So the audiences are split rather than one being chosen over the other:
+   * this asserts what a designer is shown, that it carries none of the
+   * developer's vocabulary, AND that the developer's vocabulary survives
+   * somewhere they can still reach it. Dropping the detail would have passed
+   * the first two on its own, which is why the third assertion is here.
    */
-  it('names the element and the host’s own reason when a value cannot be written', async () => {
-    paired = await pairFigma({
-      adopt: 'document',
-      documentSeed: [
-        documentNode('doc-gradient', {
-          kind: 'rect',
-          properties: { name: 'Sunset', x: 0, y: 0, fills: RADIAL_FILL },
-        }),
-      ],
+  it('names the element in a designer’s words, and keeps the host’s own words for a developer', async () => {
+    const warnings: string[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((...parts: unknown[]) => {
+      warnings.push(parts.map((part) => String(part)).join(' '));
     });
 
-    // Crystal's own pairing list — the surface a designer paired from.
-    const refusals = paired.pairing()?.writeRefusals ?? [];
-    expect(refusals.map((entry) => entry.reason)).toContain('WriteRefused');
-    expect(refusals[0]?.detail).toMatch(/radialGradientFill/);
-    // WHICH element, not only why. A create's key is a temporary ref that exists
-    // nowhere a designer can look, so a refusal that carried only the key would
-    // answer the one question they do not have and none of the one they do.
-    expect(refusals[0]?.name).toBe('Sunset');
-    // ...and the plugin's panel, which is what is in front of them in figma.
-    expect(paired.statuses().join('\n')).toMatch(/radialGradientFill/);
-    expect(paired.statuses().join('\n')).toContain('Sunset');
+    try {
+      paired = await pairFigma({
+        adopt: 'document',
+        documentSeed: [
+          documentNode('doc-gradient', {
+            kind: 'rect',
+            properties: { name: 'Sunset', x: 0, y: 0, fills: RADIAL_FILL },
+          }),
+        ],
+      });
+
+      // Crystal's own pairing list — the surface a designer paired from.
+      const refusals = paired.pairing()?.writeRefusals ?? [];
+      expect(refusals.map((entry) => entry.reason)).toContain('WriteRefused');
+      // WHICH element, not only why. A create's key is a temporary ref that
+      // exists nowhere a designer can look, so a refusal that carried only the
+      // key would answer the one question they do not have and none of the one
+      // they do.
+      expect(refusals[0]?.name).toBe('Sunset');
+
+      // ...and the plugin's panel, which is what is in front of them in figma.
+      const panel = paired.statuses().join('\n');
+      expect(panel).toContain('Sunset');
+
+      // Neither surface carries the registry's vocabulary. Asserted FIRST,
+      // because this is the criterion — an exact-value check below would also
+      // catch today's leak, but it would report it as a string mismatch rather
+      // than as "a capability id is on a designer's screen", and the panel is
+      // the surface that actually reaches a stranger. Asserted as the SHAPES
+      // that leak rather than as one example string, so a different capability
+      // refusing tomorrow is caught by the same test.
+      for (const [surface, where] of [
+        [panel, 'the plugin panel'],
+        [refusals[0]?.detail ?? '', "Crystal's pairing list"],
+      ] as const) {
+        expect(surface, where).not.toMatch(/radialGradientFill/);
+        expect(surface, where).not.toMatch(/Capability "/);
+        expect(surface, where).not.toMatch(/unavailable on host/);
+        expect(surface, where).not.toMatch(/\bnode\.[a-zA-Z]/);
+      }
+      expect(refusals[0]?.detail).toBe('this file would not accept the change');
+
+      // Dropped nowhere: the host's own words are in the developer channel,
+      // where somebody debugging this plugin is already looking.
+      expect(warnings.join('\n')).toMatch(/radialGradientFill/);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   /**

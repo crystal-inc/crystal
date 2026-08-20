@@ -381,8 +381,18 @@ describe('canvas sync on a shell that can listen', () => {
 
     // Named with the ELEMENT and the REASON, which is what the fidelity rule
     // asks for; a count would say nothing a designer could act on.
+    //
+    // The reason is a sentence rather than a registry capability id. This used
+    // to assert `node.create.polygon`, which is what the panel really did put on
+    // screen — and that was the leak CRY-184 is about: the same wording reaches
+    // the Figma plugin's panel, which ships to a public listing where the reader
+    // has never heard of this project and review is explicit that a plugin must
+    // not talk to end users through developer error messages. `describeVerdict`
+    // now says the fact without the identifier; the identifier stays on the
+    // verdict, which is where a developer reads it.
     const cut = await screen.findByText(/Not carried: Star/);
-    expect(cut.textContent).toContain('node.create.polygon');
+    expect(cut.textContent).toContain('this pairing has no way to carry it');
+    expect(cut.textContent).not.toContain('node.create.polygon');
   });
 
   it('carries a frame whose blend mode it cannot read, its child with it, and says what it left out', async () => {

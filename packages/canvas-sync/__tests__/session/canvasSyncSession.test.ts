@@ -346,7 +346,7 @@ describe('the pairing bootstrap', () => {
 });
 
 describe('what is cut is named', () => {
-  it('names every client node it will not carry, and the registry capability that refused', async () => {
+  it('names every client node it will not carry, and says so without a registry identifier', async () => {
     const { sync } = session();
     const [reply] = await pair(sync, [
       observed('n1'),
@@ -360,7 +360,12 @@ describe('what is cut is named', () => {
         { nodeKey: 'n3', name: 'Cutout', kind: 'BOOLEAN_OPERATION', reason: 'UnsupportedNodeKind' },
       ],
     });
-    expect(pairedBody(reply).rejected[0]?.detail).toContain('node.create.polygon');
+    // The ELEMENT and the REASON are what a cut is named by, and both are above.
+    // The registry capability that refused is not in the sentence: it is an
+    // internal identifier, and this text reaches a designer's panel on both
+    // sides. It stays on the verdict, which is where a developer reads it.
+    expect(pairedBody(reply).rejected[0]?.detail).toBe('this pairing has no way to carry it');
+    expect(pairedBody(reply).rejected[0]?.detail).not.toContain('node.create.polygon');
     // Named in the CLIENT's id space, so a designer can find the element.
     expect(sync.pairings()[0]?.rejected.map((entry) => entry.nodeKey)).toEqual(['n2', 'n3']);
   });
@@ -391,14 +396,14 @@ describe('what is cut is named', () => {
     const [reply] = await pair(sync, [observed('n1')]);
     expect(pairedBody(reply).cutProperties).toContainEqual({
       property: 'blendMode',
-      detail: 'node.blendMode is unavailable on figma',
+      detail: 'one of the two tools has no way to carry it',
     });
     // `isMask` is on that list for every pairing, because the registry refuses
     // it on every host — and saying so once is how a designer learns that a
     // mask will not travel BEFORE they wonder where it went.
     expect(pairedBody(reply).cutProperties).toContainEqual({
       property: 'isMask',
-      detail: 'node.isMask is unavailable on glaze',
+      detail: 'one of the two tools has no way to carry it',
     });
   });
 
@@ -422,15 +427,15 @@ describe('what is cut is named', () => {
     const [reply] = await pair(sync, [observed('n1')]);
     expect(pairedBody(reply).cutProperties).toContainEqual({
       property: 'instanceOverrides',
-      detail: 'node.instanceOverrides is unavailable on glaze',
+      detail: 'one of the two tools has no way to carry it',
     });
     expect(pairedBody(reply).cutProperties).toContainEqual({
       property: 'changing which component an instance points at',
-      detail: 'node.instanceSwap is unavailable on glaze',
+      detail: 'one of the two tools has no way to carry it',
     });
     expect(pairedBody(reply).cutProperties).toContainEqual({
       property: 'componentPropertyDefs',
-      detail: 'node.componentPropertyDefs is unavailable on glaze',
+      detail: 'one of the two tools has no way to carry it',
     });
     // …and the two that DO cross are not on the list.
     const named = pairedBody(reply).cutProperties.map((entry) => entry.property);
@@ -460,7 +465,7 @@ describe('what is cut is named', () => {
     const [reply] = await pair(sync, [observed('n1')]);
     expect(pairedBody(reply).cutProperties).toContainEqual({
       property: 'reparenting and reordering',
-      detail: 'node.reparent is unavailable on figma',
+      detail: 'one of the two tools has no way to carry it',
     });
   });
 
