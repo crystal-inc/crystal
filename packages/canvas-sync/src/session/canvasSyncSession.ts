@@ -319,6 +319,16 @@ interface Pairing {
   droppedByClient: readonly DroppedElement[];
   /** Values of CARRIED client elements its own read refused, in its own words. */
   unreadableByClient: readonly UnreadableValue[];
+  /**
+   * The same, for elements CRYSTAL carries and Crystal's own read refused.
+   *
+   * Derived from the last document read rather than accumulated, exactly like
+   * the client's half: a value stops being refused because it changed, not
+   * because time passed. Kept as its own field so the two halves cannot
+   * overwrite each other — a client that refuses nothing must not erase what
+   * this side refused.
+   */
+  unreadableByDocument: readonly UnreadableValue[];
   readonly cutProperties: readonly CutProperty[];
   /**
    * Nodes the client said it could not write.
@@ -349,6 +359,15 @@ interface Pairing {
 interface DocumentRead {
   readonly nodes: SyncNodeState[];
   readonly unreadable: SyncRejection[];
+  /**
+   * Values of nodes that DID cross which this side's read refused.
+   *
+   * Beside {@link unreadable} and not folded into it, because they are the two
+   * halves of the distinction the read exists to draw: that list is elements
+   * that did not cross, and this one is elements that did, with one value
+   * missing and named.
+   */
+  readonly unreadableValues: UnreadableValue[];
 }
 
 function emptyMapping(): Mapping {
@@ -536,6 +555,18 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         reason: drop.reason,
         detail: drop.detail,
       })),
+      // A value refused on an element that DID cross. Named against the element
+      // in the pairing's own key space, so the panel can show the two halves —
+      // "these did not cross" and "these crossed without that" — apart.
+      unreadableValues: read.nodes.flatMap((node) =>
+        (node.unreadable ?? []).map((entry) => ({
+          nodeKey: pairing.mapping.syncOfDocument.get(node.id)!,
+          kind: node.kind,
+          name: typeof node.properties.name === 'string' ? node.properties.name : '',
+          property: entry.property,
+          detail: entry.detail,
+        })),
+      ),
     };
   };
 
@@ -846,7 +877,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // could carry, and what it could not. The second goes to the reconciler as a
     // cut rather than being left out, so an angular gradient here loses one node
     // by name instead of stopping the pairing or deleting its counterpart.
-    const { nodes: documentNodes, unreadable } = documentStateFor(pairing);
+    const { nodes: documentNodes, unreadable, unreadableValues } = documentStateFor(pairing);
+    // Replaced on every pass, never accumulated: a value stops being refused
+    // because it changed, not because time passed. The client's half is fed the
+    // same way, from its own reports.
+    pairing.unreadableByDocument = unreadableValues;
     const result = reconcile({
       baseline: pairing.baseline,
       client: clientState,
@@ -1021,7 +1056,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
             : held.reduce((latest, state) => Math.max(latest, state.syncedAt), 0),
         rejected: pairing.rejected,
         cutProperties: pairing.cutProperties,
-        unreadableValues: pairing.unreadableByClient,
+        // Both sides' refusals, in one list. A designer asking "why is that
+        // frame missing its layout" does not care which end could not describe
+        // it, and two lists side by side would make them read both to find out.
+        unreadableValues: [...pairing.unreadableByClient, ...pairing.unreadableByDocument],
         pendingClientOperations: pairing.pendingClientOperations,
         writeRefusals: pairing.writeRefusals,
       };
@@ -1175,6 +1213,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       rejected: [],
       droppedByClient: message.body.dropped,
       unreadableByClient: message.body.unreadable ?? [],
+      unreadableByDocument: [],
       cutProperties: cutPropertiesFor(boundary),
       refusedByClient: new Set(),
       writeRefusals: [],
@@ -1333,6 +1372,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       rejected: [],
       droppedByClient: [],
       unreadableByClient: [],
+      unreadableByDocument: [],
       cutProperties: cutPropertiesFor(boundary),
       refusedByClient: new Set(),
       writeRefusals: [],

@@ -264,35 +264,6 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     });
   }
 
-  // The two sides holding one node as two different kinds.
-  //
-  // Nothing noticed this before: sections 3 and 4 compare properties and
-  // placement, and a node's KIND was simply read off whichever side answered
-  // first. So a node that became a frame here and stayed a rectangle there
-  // diverged quietly, and went on diverging — every later pass compared the same
-  // properties on two nodes that were no longer the same kind of thing.
-  //
-  // It is cut rather than resolved, and that is deliberate. Last-write-wins on a
-  // kind means deleting the node on one side and building a different one in its
-  // place, which loses whatever it contains — on a guess between two clocks. The
-  // fidelity rule's answer to "we cannot carry this faithfully" is to cut it and
-  // say so, and this is that case exactly.
-  for (const key of keys) {
-    if (cutReason.has(key)) continue;
-    const client = clientNodes.get(key);
-    const document = documentNodes.get(key);
-    // Only two sides that BOTH hold it can disagree. One side alone is a
-    // creation or a deletion, which section 2 answers.
-    if (client === undefined || document === undefined || client.kind === document.kind) continue;
-    cutReason.set(key, {
-      nodeKey: key,
-      name: nameOf(document),
-      kind: document.kind,
-      reason: 'KindDisagreement',
-      detail: `the paired page holds this as a ${client.kind} and this document holds it as a ${document.kind}; changing a node's kind does not cross, so the two are left as they are`,
-    });
-  }
-
   // A component that is not inside a component SET has nowhere to exist.
   //
   // This is a structural fact about the model, not a preference: glaze has no
@@ -316,21 +287,34 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     });
   }
 
-  for (const key of keys) {
-    if (cutReason.has(key)) continue;
-    // A node whose container cannot cross cannot cross either — there would be
-    // nothing on the other side to put it in.
-    const cutAncestor = ancestorsOf(key, parentOf).find((ancestor) => cutReason.get(ancestor)?.reason !== undefined);
-    if (cutAncestor === undefined) continue;
-    const node = stateOf(key);
-    cutReason.set(key, {
-      nodeKey: key,
-      name: nameOf(node),
-      kind: node?.kind ?? '',
-      reason: 'UnsupportedAncestor',
-      detail: `its container ${cutReason.get(cutAncestor)?.kind ?? ''} does not cross`,
-    });
-  }
+  /**
+   * Carry every cut down to the subtree beneath it.
+   *
+   * A function rather than a loop because it is run TWICE: once here, so the
+   * instance pass below sees an instance whose component sits inside a cut
+   * container, and once at the end, so a cut the later passes make takes its
+   * own subtree with it. It is idempotent — a node already cut is skipped — so
+   * the second run costs a walk and decides nothing new about anything the
+   * first one settled.
+   */
+  const sweepCutAncestors = (): void => {
+    for (const key of keys) {
+      if (cutReason.has(key)) continue;
+      // A node whose container cannot cross cannot cross either — there would be
+      // nothing on the other side to put it in.
+      const cutAncestor = ancestorsOf(key, parentOf).find((ancestor) => cutReason.get(ancestor)?.reason !== undefined);
+      if (cutAncestor === undefined) continue;
+      const node = stateOf(key);
+      cutReason.set(key, {
+        nodeKey: key,
+        name: nameOf(node),
+        kind: node?.kind ?? '',
+        reason: 'UnsupportedAncestor',
+        detail: `its container ${cutReason.get(cutAncestor)?.kind ?? ''} does not cross`,
+      });
+    }
+  };
+  sweepCutAncestors();
 
   // An instance is an instance OF something. If that something does not cross —
   // it was cut, or it is gone, or the two sides no longer name the same one —
@@ -401,6 +385,44 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
       detail,
     });
   }
+
+  // The two sides holding one node as two different kinds.
+  //
+  // LAST of the cut passes, deliberately. Every reason above says something more
+  // specific about the same node — an instance whose component was removed
+  // becomes a plain frame on the side that removed it, and "the component it is
+  // of is being removed" is the CAUSE where a kind disagreement is only the
+  // symptom. So this answers the disagreements nothing else explains.
+  //
+  // Nothing noticed this before: sections 3 and 4 compare properties and
+  // placement, and a node's KIND was simply read off whichever side answered
+  // first. So a node that became a frame here and stayed a rectangle there
+  // diverged quietly, and went on diverging — every later pass compared the same
+  // properties on two nodes that were no longer the same kind of thing.
+  //
+  // It is cut rather than resolved, and that is deliberate. Last-write-wins on a
+  // kind means deleting the node on one side and building a different one in its
+  // place, which loses whatever it contains — on a guess between two clocks. The
+  // fidelity rule's answer to "we cannot carry this faithfully" is to cut it and
+  // say so, and this is that case exactly.
+  for (const key of keys) {
+    if (cutReason.has(key)) continue;
+    const client = clientNodes.get(key);
+    const document = documentNodes.get(key);
+    // Only two sides that BOTH hold it can disagree. One side alone is a
+    // creation or a deletion, which section 2 answers.
+    if (client === undefined || document === undefined || client.kind === document.kind) continue;
+    cutReason.set(key, {
+      nodeKey: key,
+      name: nameOf(document),
+      kind: document.kind,
+      reason: 'KindDisagreement',
+      detail: `the paired page holds this as a ${client.kind} and this document holds it as a ${document.kind}; changing a node's kind does not cross, so the two are left as they are`,
+    });
+  }
+
+  // A cut this pass made takes its subtree with it, like every other.
+  sweepCutAncestors();
 
   for (const key of keys) {
     const rejection = cutReason.get(key);

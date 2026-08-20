@@ -31,6 +31,20 @@ export interface SyncDocumentNode {
   readonly index: number;
   readonly properties: SyncPropertyBag;
   /**
+   * Values of THIS node the read could not carry, each with the reason.
+   *
+   * ABSENT when nothing was refused. Every entry names a property that is
+   * therefore missing from {@link properties}, which is what makes an absence
+   * unambiguous: absent with no entry here means "this node does not have that
+   * property", absent WITH one means "it has one and this reader could not
+   * describe it". Without the second the stripped value would say the first,
+   * which is false and silent at the same time.
+   *
+   * The mirror of the client's own per-value channel, and here for the same
+   * reason it is there: a refusal must cost the VALUE and not the element.
+   */
+  readonly unreadable?: readonly SyncDocumentUnreadableValue[];
+  /**
    * The document id of the component this node is an INSTANCE of.
    *
    * Absent on every other kind; `null` when it is an instance of nothing. The
@@ -120,6 +134,22 @@ export interface SyncDocumentDrop {
   readonly kind: string;
   readonly name: string;
   readonly reason: SyncDocumentDropReason;
+  /** What refused, in the reader's own words. */
+  readonly detail: string;
+}
+
+/**
+ * One value of one node the document's own read could not carry.
+ *
+ * Kept apart from {@link SyncDocumentDrop} because the two are different facts
+ * and a designer acts on them differently: a drop is an element that did not
+ * cross, and this is an element that DID cross with one detail missing. Saying
+ * the second as the first would send somebody looking for a missing frame that
+ * is right there.
+ */
+export interface SyncDocumentUnreadableValue {
+  /** The carried property that is therefore absent, in the neutral vocabulary. */
+  readonly property: string;
   /** What refused, in the reader's own words. */
   readonly detail: string;
 }

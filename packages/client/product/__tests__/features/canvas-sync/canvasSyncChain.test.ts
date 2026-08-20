@@ -752,11 +752,18 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     expect(sync.pairings()[0]?.cutProperties.map((cut) => cut.property)).toContain('paintVisibility');
   });
 
-  it('costs one node, not the pairing, when Crystal holds a fill it cannot read', async () => {
+  it('costs one VALUE, not the node and not the pairing, when Crystal holds a fill it cannot read', async () => {
     // An angular gradient has no neutral paint — `convertPaintToNeutral` says
     // so with a typed `Unavailable` rather than inventing one. That refusal
     // used to escape `readPage`, get swallowed by the bridge's frame catch, and
     // stop sync in BOTH directions with nothing on screen to explain it.
+    //
+    // It then cost the whole NODE, which was better and still wrong: a frame
+    // carrying one swirl is still that frame, and dropping it takes everything
+    // inside it away over a value nobody asked about. CRY-164 drew the same
+    // distinction here that the figma side already had — a typed capability
+    // refusal costs the value and is named, anything else still drops the
+    // node.
     const heroId = built('Hero').id;
     await doc.atomic('Paint a swirl', () => {
       graph().replaceCollectionItems(heroId, 'fills', [
@@ -777,10 +784,13 @@ describe('canvas sync — both directions, with a client that cannot tell our wr
     });
     await bridge.settle();
 
-    // The node is CUT and NAMED, with the reason the reader gave.
-    const rejected = sync.pairings()[0]?.rejected ?? [];
-    expect(rejected.map((entry) => [entry.name, entry.reason])).toEqual([['Hero', 'UnreadableProperty']]);
-    expect(rejected[0]?.detail).toContain('angular-gradient');
+    // The NODE crosses. The one value does not, and it is named against the
+    // element it happened to — which is what keeps "this frame has no fill"
+    // apart from "this frame has one we could not describe".
+    expect(sync.pairings()[0]?.rejected ?? []).toEqual([]);
+    const unreadable = sync.pairings()[0]?.unreadableValues ?? [];
+    expect(unreadable.map((entry) => [entry.name, entry.property])).toEqual([['Hero', 'fills']]);
+    expect(unreadable[0]?.detail).toContain('angular-gradient');
 
     // Its counterpart is NOT deleted for being undescribable.
     expect(client.has('fig-1')).toBe(true);

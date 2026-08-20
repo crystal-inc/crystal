@@ -33,18 +33,28 @@ import {
   readPlainText,
   setPlainTextOnYFragment,
   type BaseNode,
+  type ChildrenComponent,
   type ComponentPropertyDef,
   type ComponentPropertyType,
+  type ConstraintsComponent,
   type CornerRadius,
+  type LayoutGrid as EngineLayoutGrid,
   type NodeType,
 } from '@repo/engine/nodes';
+import type { LayoutChildConfig } from '@repo/engine/layout';
 import {
   findEnclosingComponentSet,
   generateVariantAxisId,
   type VariantAxis,
   type VariantAxisId,
 } from '@repo/engine/scene';
-import { glazeConverter, glazeRichNodeToNeutral } from '@glaze/universal-plugin/glaze';
+import { Unavailable, Unimplemented, type Constraints, type LayoutGrid } from '@glaze/universal-plugin';
+import {
+  glazeConverter,
+  glazeRGBAToHex,
+  glazeRichNodeToNeutral,
+  hexToGlazeRGBA,
+} from '@glaze/universal-plugin/glaze';
 import { equalPaint, type Effect, type Fill, type Paint, type Stroke } from '@repo/paint';
 import {
   baseNodeToGlazeRich,
@@ -62,6 +72,7 @@ import type {
   SyncDocumentPage,
   SyncDocumentPort,
   SyncDocumentRead,
+  SyncDocumentUnreadableValue,
 } from '@repo/canvas-sync/session';
 
 /**
@@ -207,6 +218,125 @@ const componentPropertiesOf = (
   return named;
 };
 
+/**
+ * The frame-like kinds that carry a clip toggle, a layout-grid overlay and an
+ * auto layout.
+ *
+ * Crystal models a component, a variant and an instance as FRAMES carrying a
+ * marker, so the engine type is the whole question here. It matches what the
+ * far side reports: figma puts all three on `BaseFrameMixin`, which its
+ * component kinds extend and its shapes do not.
+ */
+const isContainerType = (node: BaseNode): boolean => node.type === 'frame';
+
+/**
+ * A node's per-axis constraints, defaulting to the neutral default.
+ *
+ * Reported on every node rather than only where the component exists, because
+ * the far side reports them on every node: figma's `ConstraintMixin` is on every
+ * scene node and its default IS `MIN`/`MIN`. A side that answered "absent" would
+ * have the reconciler leave the property alone — a property only one side
+ * reports is not carried — and a designer pinning an element in figma would
+ * watch it never cross.
+ */
+const constraintsOf = (node: BaseNode): Constraints => {
+  const held = node.components.constraints;
+  return held === undefined ? { horizontal: 'min', vertical: 'min' } : { ...held };
+};
+
+/**
+ * Crystal's own layout config, in the neutral one.
+ *
+ * Crystal's `LayoutConfig` is a strict SUPERSET: it carries a `wrap`, and the
+ * neutral {@link FlexLayoutConfig} is a canonical no-wrap container. A wrapping
+ * layout therefore has no neutral reading, and reading it flat would put a
+ * visibly different document on the other canvas — so it is REFUSED, by name,
+ * and the node crosses without its layout.
+ */
+const neutralFlexLayout = (layout: NonNullable<ChildrenComponent['layout']>): SyncPropertyValue => {
+  if (layout.wrap === true) {
+    throw new Unavailable(
+      'node.autoLayoutFlex',
+      CRYSTAL_CAPABILITY_HOST,
+      'the neutral flex model is a canonical no-wrap container, so a wrapping auto layout has no neutral reading',
+    );
+  }
+  return {
+    mode: layout.mode,
+    primaryAxisAlign: layout.primaryAxisAlign,
+    crossAxisAlign: layout.crossAxisAlign,
+    paddingTop: layout.paddingTop,
+    paddingRight: layout.paddingRight,
+    paddingBottom: layout.paddingBottom,
+    paddingLeft: layout.paddingLeft,
+    gap: layout.gap,
+    itemReverseZIndex: layout.itemReverseZIndex,
+    widthSizing: layout.widthSizing,
+    heightSizing: layout.heightSizing,
+  };
+};
+
+/**
+ * Crystal's own per-child layout, in the neutral one.
+ *
+ * Superset again, and for the same reason: Crystal carries an `alignSelf`
+ * override the neutral child config has no field for. Opting one child out of
+ * its row's alignment is a visible design decision, so it is refused by name
+ * rather than dropped on the way past.
+ */
+const neutralFlexChild = (child: LayoutChildConfig): SyncPropertyValue => {
+  if (child.alignSelf !== undefined) {
+    throw new Unavailable(
+      'node.autoLayoutFlexChild',
+      CRYSTAL_CAPABILITY_HOST,
+      'the neutral flex-child model has no per-child cross-axis override, so an alignSelf has no neutral reading',
+    );
+  }
+  return {
+    sizingAlongPrimary: child.sizingAlongPrimary,
+    sizingAlongCross: child.sizingAlongCross,
+    isAbsolute: child.isAbsolute,
+    ...(child.primaryGrow === undefined ? {} : { primaryGrow: child.primaryGrow }),
+    ...(child.minWidth === undefined ? {} : { minWidth: child.minWidth }),
+    ...(child.maxWidth === undefined ? {} : { maxWidth: child.maxWidth }),
+    ...(child.minHeight === undefined ? {} : { minHeight: child.minHeight }),
+    ...(child.maxHeight === undefined ? {} : { maxHeight: child.maxHeight }),
+  };
+};
+
+/**
+ * Crystal's layout grids in the neutral ones, and back.
+ *
+ * The two models agree field for field except the colour: the neutral grid
+ * carries a CSS hex and Crystal carries an `RGBA`. The conversion comes from the
+ * SDK rather than being written here, for the reason this file's header gives
+ * about fills — two answers to "what colour is this band" would make every
+ * comparison across the boundary fail.
+ */
+const neutralGrids = (grids: readonly EngineLayoutGrid[]): SyncPropertyValue =>
+  grids.map((grid) => ({
+    pattern: grid.pattern,
+    visible: grid.visible,
+    color: glazeRGBAToHex(grid.color),
+    count: grid.count,
+    size: grid.size,
+    gutter: grid.gutter,
+    margin: grid.margin,
+    alignment: grid.alignment,
+  })) as SyncPropertyValue;
+
+const engineGrids = (value: SyncPropertyValue): EngineLayoutGrid[] =>
+  (value as unknown as readonly LayoutGrid[]).map((grid) => ({
+    pattern: grid.pattern,
+    visible: grid.visible,
+    color: hexToGlazeRGBA(grid.color),
+    count: grid.count,
+    size: grid.size,
+    gutter: grid.gutter,
+    margin: grid.margin,
+    alignment: grid.alignment,
+  }));
+
 export interface WorkspaceDocumentPortOptions {
   readonly doc: WorkspaceDoc;
   /** Which page a pairing binds to. `null` when the editor has none open. */
@@ -324,15 +454,111 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
    * be identical to the ones the far side produces or nothing will ever compare
    * equal.
    */
-  const propertiesOf = (node: BaseNode, set: BaseNode | undefined): SyncPropertyBag => {
+  const propertiesOf = (
+    node: BaseNode,
+    set: BaseNode | undefined,
+    parent: BaseNode | null,
+    refuse: (property: string, cause: unknown) => void,
+  ): SyncPropertyBag => {
     const components = node.components;
     // `baseNodeToGlazeRich` is the host binding the plugin host already uses;
     // `glazeRichNodeToNeutral` is the SDK's own read. Between them the values
     // are byte-for-byte what the far side of a pairing produces from its host,
     // which is what makes a comparison across the boundary mean anything.
-    const neutral = glazeRichNodeToNeutral(baseNodeToGlazeRich(node, []));
+    const rich = baseNodeToGlazeRich(node, []);
     const variantProperties = variantPropertiesOf(set, node);
     const componentProperties = componentPropertiesOf(set, node);
+
+    /**
+     * Read one value, or record why this side has no neutral reading of it.
+     *
+     * ONE mechanism for every value that can refuse, rather than a special case
+     * at whichever call happens to refuse today — the same shape the SDK's figma
+     * adapter uses, and for the same reason. A value that starts refusing
+     * tomorrow gets this behaviour by being read through here.
+     */
+    const readable = <T>(property: string, read: () => T): T | undefined => {
+      try {
+        return read();
+      } catch (cause) {
+        // Anything that is NOT a typed capability refusal says nothing about
+        // which part of this read is trustworthy, so it must still reach the
+        // node-level catch and drop the node.
+        if (!(cause instanceof Unavailable || cause instanceof Unimplemented)) throw cause;
+        refuse(property, cause);
+        return undefined;
+      }
+    };
+
+    /**
+     * The node in the neutral model, read the SAME way every time and asked one
+     * value at a time only when it has to be.
+     *
+     * The ordinary path is ONE read of the whole node: nothing refuses on almost
+     * every node, and three extra conversions per node per pass would be paid by
+     * every page for the sake of the rare one. When something DOES refuse — an
+     * angular gradient has no neutral paint, and `convertPaintToNeutral` says so
+     * with a typed `Unavailable` — the read is narrowed: the scalars are taken
+     * from a node with all three collections emptied, and each collection is
+     * then asked on its own, so the refusal costs the ONE value that produced it.
+     *
+     * It is still one mapping. Each of these calls is the same SDK function on a
+     * different slice of the same node, not a second reading of any of them.
+     */
+    const without = (keep: 'none' | 'fills' | 'strokes' | 'effects') =>
+      glazeRichNodeToNeutral({
+        ...rich,
+        fills: keep === 'fills' ? rich.fills : [],
+        strokes: keep === 'strokes' ? rich.strokes : [],
+        effects: keep === 'effects' ? rich.effects : [],
+      });
+
+    let neutral: ReturnType<typeof glazeRichNodeToNeutral>;
+    /**
+     * The three collections, each `undefined` when this read refused it.
+     *
+     * `undefined` and not `[]`, because the difference is the whole point: an
+     * empty list says "this node has no fills", which is FALSE about a node
+     * whose one fill is an angular gradient. Absent, with the loss named beside
+     * it, is the only honest answer.
+     */
+    let styled: {
+      fills: readonly unknown[] | undefined;
+      strokes: readonly unknown[] | undefined;
+      effects: readonly unknown[] | undefined;
+    };
+    try {
+      neutral = glazeRichNodeToNeutral(rich);
+      styled = { fills: neutral.fills, strokes: neutral.strokes, effects: neutral.effects };
+    } catch (cause) {
+      // Not a typed capability refusal: nothing here can say which part of the
+      // answer is trustworthy, so the NODE fails and the caller drops it.
+      if (!(cause instanceof Unavailable || cause instanceof Unimplemented)) throw cause;
+      neutral = without('none');
+      styled = {
+        fills: readable('fills', () => without('fills').fills),
+        strokes: readable('strokes', () => without('strokes').strokes),
+        effects: readable('effects', () => without('effects').effects),
+      };
+    }
+
+    const container = isContainerType(node);
+    const layout = components.children?.layout ?? null;
+    // A child's config is stated along its PARENT's axes, so it is meaningless —
+    // and unreadable — without a parent that has a layout. Absent is the honest
+    // answer there, not `null`: nothing has been lost, the parent simply has no
+    // flow for this node to sit in.
+    const parentLayout = parent === null ? null : (parent.components.children?.layout ?? null);
+    const flexLayout = !container
+      ? undefined
+      : readable('flexLayout', () => (layout === null ? null : neutralFlexLayout(layout)));
+    const flexChild =
+      parentLayout === null || components.layoutChild === undefined
+        ? undefined
+        : readable('flexChild', () => neutralFlexChild(components.layoutChild!));
+    const layoutGrids = !container
+      ? undefined
+      : readable('layoutGrids', () => neutralGrids(components.layoutGrids?.grids ?? []));
 
     return {
       x: neutral.x,
@@ -347,11 +573,33 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       blendMode: neutral.blendMode,
       // Absent means "this node does not have it", which is a different fact
       // from "it is empty" and the one the reconciler needs.
-      ...(components.fills === undefined ? {} : { fills: asJson(neutral.fills) }),
-      ...(components.strokes === undefined ? {} : { strokes: asJson(neutral.strokes) }),
-      ...(components.effects === undefined ? {} : { effects: asJson(neutral.effects) }),
+      // Absent when this node HAS none, and absent again when it has some this
+      // read could not describe — the second named in `unreadable`, which is
+      // what keeps the two apart.
+      ...(components.fills === undefined || styled.fills === undefined ? {} : { fills: asJson(styled.fills) }),
+      ...(components.strokes === undefined || styled.strokes === undefined
+        ? {}
+        : { strokes: asJson(styled.strokes) }),
+      ...(components.effects === undefined || styled.effects === undefined
+        ? {}
+        : { effects: asJson(styled.effects) }),
       ...(components.cornerRadius === undefined ? {} : { cornerRadius: asJson(neutral.cornerRadius) }),
       ...(components.text === undefined ? {} : { characters: readPlainText(components.text.doc) }),
+      // Only a container has a clip toggle or a grid overlay — a rectangle
+      // neither clips nor fails to clip, and reporting `false` would ask the far
+      // side to turn off a switch it does not have.
+      ...(container ? { clipContent: components.children?.clipContent ?? false } : {}),
+      // Constraints are reported on EVERY node, defaulting to the neutral
+      // default when this node carries no component. Figma reports them on every
+      // scene node, so a side that stayed quiet here would leave the property
+      // compared on nothing — and a designer pinning an element in figma would
+      // watch it never cross.
+      ...{ constraints: asJson(constraintsOf(node)) },
+      ...(layoutGrids === undefined ? {} : { layoutGrids }),
+      // `null` is a VALUE: this container can hold a layout and has none. It is
+      // what lets a frame that stopped being an auto-layout container say so.
+      ...(flexLayout === undefined ? {} : { flexLayout }),
+      ...(flexChild === undefined ? {} : { flexChild }),
       // Absent on a node that is not a variant / not an instance — which is a
       // different fact from an empty map, and the one the reconciler needs.
       ...(variantProperties === undefined ? {} : { variantProperties: asJson(variantProperties) }),
@@ -487,6 +735,29 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       case 'cornerRadius':
         graph.updateComponent(node.id, 'cornerRadius', { cornerRadius: neutralCorner(value) });
         return;
+      case 'clipContent':
+        graph.updateComponent(node.id, 'children', { clipContent: Boolean(value) });
+        return;
+      case 'constraints':
+        graph.updateComponent(node.id, 'constraints', value as unknown as ConstraintsComponent);
+        return;
+      case 'layoutGrids':
+        // The whole overlay, replaced. `updateComponent` merges at the COMPONENT
+        // level and replaces the array it is handed, which is what a carried
+        // `layoutGrids` value means: the set of grids, entire.
+        graph.updateComponent(node.id, 'layoutGrids', { grids: engineGrids(value) });
+        return;
+      case 'flexLayout':
+        // `null` is the value "this container has no auto layout", and Crystal's
+        // own `ChildrenComponent.layout` is `LayoutConfig | null` — so taking a
+        // layout away is a write rather than a component that has to be removed.
+        graph.updateComponent(node.id, 'children', {
+          layout: value === null ? null : (value as unknown as NonNullable<ChildrenComponent['layout']>),
+        });
+        return;
+      case 'flexChild':
+        graph.updateComponent(node.id, 'layoutChild', value as unknown as LayoutChildConfig);
+        return;
       // A paint set is a COLLECTION, and `updateComponent` is a documented
       // no-op on one. Replacing the whole ordered set in a single CRDT
       // transaction is the operation the scene graph offers for exactly this,
@@ -594,14 +865,21 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       // Parents before children, and each node's position among ALL its
       // siblings — the two facts a page read is for.
       const walk = (parentId: string | null): void => {
+        const parent = parentId === null ? null : (graph.getNode(parentId) ?? null);
         graph.getChildIds(parentId).forEach((id, index) => {
           const node = graph.getNode(id);
           if (node === undefined) return;
           const set = componentSetOf(graph, node);
           const instance = node.components.instance;
           let properties: SyncPropertyBag;
+          // Values this node has that the neutral model cannot express. A typed
+          // capability refusal costs the VALUE and is named here; anything else
+          // still drops the node, below.
+          const unreadable: SyncDocumentUnreadableValue[] = [];
           try {
-            properties = propertiesOf(node, set);
+            properties = propertiesOf(node, set, parent, (property, cause) => {
+              unreadable.push({ property, detail: cause instanceof Error ? cause.message : String(cause) });
+            });
           } catch (cause) {
             const kind = neutralKind(node);
             dropped.push({
@@ -622,6 +900,9 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
             parentId,
             index,
             properties,
+            // Absent when nothing was refused, so the ordinary node carries no
+            // extra shape — and present, always, the moment one was.
+            ...(unreadable.length === 0 ? {} : { unreadable }),
             // Which component this is an instance OF: the specific variant, not
             // the set, because that is what "an instance of THIS" means on both
             // sides — and it is what the far side has to be handed to make one.
