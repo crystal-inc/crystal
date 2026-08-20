@@ -44,6 +44,7 @@ import {
 } from '../fonts/bootstrapWebFonts';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 import { seedManyNodes } from './devSeed';
+import { seedTokenLibrary } from './devTokenLibrary';
 import { installDevDebug } from './devDebug';
 
 type BootState =
@@ -268,6 +269,9 @@ async function bootstrapWorkspace(
     // product feature — tree-shaken out of production builds.
     if (import.meta.env.DEV) {
       installDevSeed(doc);
+      // Dev-only Token vocabulary: `window.__seedTokens()` writes a realistic
+      // library so the panel can be worked on without authoring one by hand.
+      installDevTokenLibrary(doc);
       // Dev-only document-read hook for the headless gesture gate (Playwright).
       installDevDebug(doc);
     }
@@ -331,6 +335,12 @@ declare global {
   interface Window {
     /** Dev-only: seed `n` rect nodes into the active page (perf testing). */
     __seed?: (n: number) => void;
+    /**
+     * Dev-only: seed a realistic Token library into this workspace, plus a
+     * scene of layers to apply it to. `{ scene: false }` keeps the page as it
+     * is and writes only the Tokens.
+     */
+    __seedTokens?: (options?: { scene?: boolean }) => Promise<void>;
   }
 }
 
@@ -348,6 +358,37 @@ function installDevSeed(doc: WorkspaceDoc): void {
       return;
     }
     seedManyNodes(page.sceneGraph, n);
+  };
+}
+
+/**
+ * Dev-only: expose `window.__seedTokens()`, which writes a realistic Token
+ * library into this workspace as ONE undo step. Guarded by
+ * `import.meta.env.DEV` at the call site, like its neighbour above.
+ *
+ * It reports what it wrote rather than resolving silently, because the whole
+ * point of calling it is to go and look at the panel, and a count is the
+ * cheapest confirmation that there is now something there to look at.
+ */
+function installDevTokenLibrary(doc: WorkspaceDoc): void {
+  window.__seedTokens = async (options = {}) => {
+    const withScene = options.scene ?? true;
+    const activePageId = useActivePageStore.getState().activePageId;
+    const page = activePageId ? doc.getPage(activePageId) : doc.getPages()[0];
+    if (withScene && !page) {
+      console.warn('[devTokens] no active page to seed a scene into');
+    }
+    try {
+      const report = await seedTokenLibrary(doc, {
+        scene: withScene ? (page?.sceneGraph ?? null) : null,
+      });
+      console.info(
+        `[devTokens] seeded ${report.tokens} Tokens across ${report.sets} Sets and ${report.themes} Themes` +
+          (report.nodes > 0 ? `, plus ${report.nodes} layers to apply them to` : ''),
+      );
+    } catch (error: unknown) {
+      console.error('[devTokens] could not seed the Token playground', error);
+    }
   };
 }
 
