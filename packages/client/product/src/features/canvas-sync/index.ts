@@ -10,3 +10,10 @@ export {
   createWorkspaceDocumentPort,
   type WorkspaceDocumentPortOptions,
 } from './workspaceDocumentPort';
+export {
+  browserEnvironment,
+  DESKTOP_HANDOFF_MS,
+  openPairedFile,
+  type PairedFileEnvironment,
+  type PairedFileOpening,
+} from './openPairedFile';
