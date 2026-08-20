@@ -230,14 +230,6 @@ export async function run(universal: Universal): Promise<void> {
   let paired = false;
   let reading = false;
   let adopt: PageAdoption = 'client';
-  /**
-   * Crystal said this file may return to a pairing without a code.
-   *
-   * Its answer, remembered rather than re-derived: the two conditions behind it
-   * are facts about Crystal's own state, and a second opinion formed here would
-   * be the guess the whole exchange exists to replace.
-   */
-  let returning = false;
   let pending: ReturnType<typeof setTimeout> | undefined;
   /** The file as we last knew it. The echo filter's whole memory. */
   let mirror: FileMirror = materializeFile('', [], []);
@@ -1609,7 +1601,12 @@ export async function run(universal: Universal): Promise<void> {
       // has been in, and exactly one pairing is active — its conditions, checked
       // on its side. This thread does not re-derive them; it does what it is
       // told, because the fact that decides them lives over there.
-      returning = message.body.reconnectable;
+      // Crystal's answer, used rather than re-derived: the two conditions behind
+      // it are facts about Crystal's own state, and a second opinion formed here
+      // would be the guess the whole exchange exists to replace. It is not
+      // remembered, because nothing later may act on a stale copy of it — the
+      // next connection asks again.
+      const returning = message.body.reconnectable;
       if (returning) {
         toUi({ type: 'main.status', text: 'Returning to the pairing this file already has. Nothing is rebuilt.' });
       }
@@ -1672,7 +1669,6 @@ export async function run(universal: Universal): Promise<void> {
       // return does not need it, and pairing on a stale default is how a
       // designer loses a file to a race. So the question comes back instead.
       if (message.body.code === 'NotReconnectable') {
-        returning = false;
         toUi({ type: 'main.choose' });
         toUi({
           type: 'main.status',
