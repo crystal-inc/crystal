@@ -23,6 +23,13 @@
  * handful of methods on. They are commented individually where they appear.
  */
 
+// A fake that restates a spelling teaches the next reader it is theirs to
+// restate, so the two DEFAULTS this fake sets on a fresh node come from the
+// shared figma vocabulary. Everything else uppercase here is either a mirrored
+// figma type union or a different concept (auto-layout, variable types), which
+// the CRY-168 duplicate guard waives with a reason.
+import { FIGMA_BLEND_MODES, FIGMA_STROKE_ALIGNS } from '../vocabulary/figma';
+
 /** The mutable node record the fake materializes — figma-shaped, backend-writable. */
 export interface FakeNode {
   id: string;
@@ -243,11 +250,11 @@ export function createFakeFigma(): FakeFigma {
       opacity: 1,
       visible: true,
       locked: false,
-      blendMode: 'NORMAL',
+      blendMode: FIGMA_BLEND_MODES.normal.figma,
       fills: [],
       strokes: [],
       strokeWeight: 1,
-      strokeAlign: 'CENTER',
+      strokeAlign: FIGMA_STROKE_ALIGNS.center.figma,
       strokeTopWeight: 1,
       strokeRightWeight: 1,
       strokeBottomWeight: 1,

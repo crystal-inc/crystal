@@ -10,6 +10,7 @@ import { Unavailable } from '../../../src/errors';
 import { createFakeFigma, type FakeNode } from '../../../src/testing/fakeFigma';
 import { flexChildLayout, flexLayout } from '../../../src/flexLayout';
 import { colorVariable, numberVariable, variableRef, variableSetRef } from '../../../src/variable';
+import type { ImageFit } from '../../../src/image';
 
 const rectsOf = (page: { children: FakeNode[] }) => page.children.filter((c) => c.type === 'RECTANGLE');
 
@@ -252,6 +253,39 @@ describe('createFigmaBackend — op stream → figma.*', () => {
       scaleMode: 'FILL',
       filters: { exposure: 0.4 },
     });
+  });
+
+  it('lands every image fit figma has, and refuses the one it does not', async () => {
+    // `imageFitToFigma` reads the CSS `object-fit` column of the shared figma
+    // vocabulary rather than carrying its own `contain → FIT` list, which is what
+    // it did until CRY-168. A lexical duplicate guard cannot tell a re-added
+    // mapping apart from the auto-layout uses of the same words in this file, so
+    // the behaviour is pinned here where it can be.
+    const CASES: ReadonlyArray<readonly [ImageFit, string]> = [
+      ['cover', 'FILL'],
+      ['contain', 'FIT'],
+      ['crop', 'CROP'],
+      ['tile', 'TILE'],
+    ];
+    for (const [fit, landed] of CASES) {
+      const { figma, page } = createFakeFigma();
+      const backend = createFigmaBackend(figma);
+      await backend.commit('image fit', [
+        { kind: 'create', ref: nodeId('image'), nodeKind: 'rect', config: { fills: [imageFill({ imageHash: 'hash', scaleMode: 'fit' })] } },
+        { kind: 'set-image-properties', ref: nodeId('image'), value: { fit } },
+      ]);
+      expect(rectsOf(page)[0]!.fills[0], fit).toMatchObject({ type: 'IMAGE', scaleMode: landed });
+    }
+
+    // CSS `fill` is a STRETCH and figma's four modes cannot express one, so it is
+    // refused rather than approximated to the nearest.
+    const { figma } = createFakeFigma();
+    await expect(
+      createFigmaBackend(figma).commit('image fit', [
+        { kind: 'create', ref: nodeId('image'), nodeKind: 'rect', config: { fills: [imageFill({ imageHash: 'hash', scaleMode: 'fit' })] } },
+        { kind: 'set-image-properties', ref: nodeId('image'), value: { fit: 'fill' } },
+      ]),
+    ).rejects.toThrow(/no stretch image mode/);
   });
 
   it('rejects an ambiguous image-node patch when a Figma node has multiple image paints', async () => {

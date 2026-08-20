@@ -49,6 +49,7 @@ import type { FigmaNodeChange, FigmaPaint } from '@/features/figma-import/parseF
 
 const RED = { r: 1, g: 0, b: 0, a: 1 };
 const STOPS = [{ color: RED, position: 0 }, { color: RED, position: 1 }];
+const paint = (over: Partial<FigmaPaint>): FigmaPaint => ({ type: 'SOLID', color: RED, ...over });
 
 /** What a converter did: the value it produced, or the refusal it raised. */
 type Outcome = { read: string } | { refused: string };
@@ -172,8 +173,73 @@ describe('image scale mode — two spellings of one decision, landing on one row
   }
 });
 
+describe('gradient transform — one flattening order, two input shapes', () => {
+  it('both paths flatten the same matrix to the same six numbers', () => {
+    // The `.fig` file format spells the matrix as six named fields and the Plugin
+    // API spells it as two rows of three, so each side adapts its own input shape.
+    // The ORDER those six flatten into is one decision, and drift in it would be
+    // invisible — a gradient would simply come out sheared. Same matrix, both
+    // routes, same answer.
+    const importer = convertFills([
+      paint({
+        type: 'GRADIENT_LINEAR',
+        stops: STOPS,
+        transform: { m00: 0.8, m01: 0.1, m02: 0.2, m10: -0.1, m11: 0.9, m12: 0.3 },
+      }),
+    ])[0]?.paint;
+
+    const sdk = figmaConverter.paintToNeutral({
+      type: 'GRADIENT_LINEAR',
+      gradientTransform: [
+        [0.8, 0.1, 0.2],
+        [-0.1, 0.9, 0.3],
+      ],
+      gradientStops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }],
+    });
+
+    const flat = [0.8, 0.1, 0.2, -0.1, 0.9, 0.3];
+    expect(importer?.type === 'linear-gradient' ? importer.transform : undefined).toEqual(flat);
+    expect(sdk.type === 'linear-gradient' ? sdk.transform : undefined).toEqual(flat);
+  });
+
+  it('the two ANGLE projections are deliberately different, and neither is the shared decision', () => {
+    // Recorded so nobody merges them on the strength of the case above. This SDK
+    // wants the CSS bearing (0° up, 90° right) read off row 0; Crystal's renderer
+    // wants a screen-space angle (0° left→right) recovered by inverting the matrix
+    // and walking the gradient line. For the identity matrix that is 90° against
+    // 0° — two answers to two questions, not one written twice.
+    const identity = { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 };
+    const importer = convertFills([paint({ type: 'GRADIENT_LINEAR', stops: STOPS, transform: identity })])[0]?.paint;
+    const sdk = figmaConverter.paintToNeutral({
+      type: 'GRADIENT_LINEAR',
+      gradientTransform: [
+        [1, 0, 0],
+        [0, 1, 0],
+      ],
+      gradientStops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }],
+    });
+
+    expect(importer?.type === 'linear-gradient' ? importer.angle : undefined).toBe(0);
+    expect(sdk.type === 'linear-gradient' ? sdk.angle : undefined).toBe(90);
+  });
+});
+
 describe('paint kind — both paths, and every one-sided reading named', () => {
-  const paint = (over: Partial<FigmaPaint>): FigmaPaint => ({ type: 'SOLID', color: RED, ...over });
+  it('every paint kind the table declares is exercised by a case in this file', () => {
+    // The cases below are written one by one, because each side's route into them
+    // differs. This asserts none was forgotten when a row was added.
+    const asked = new Set([
+      'solid',
+      'linear-gradient',
+      'radial-gradient',
+      'angular-gradient',
+      'diamond-gradient',
+      'image',
+      'emoji',
+    ]);
+    expect([...asked].sort()).toEqual(Object.keys(FIGMA_PAINT_KINDS).sort());
+  });
+
   const importerKind = (p: FigmaPaint) => convertFills([p])[0]?.paint.type;
 
   it('SOLID reads as a solid paint on both paths', () => {

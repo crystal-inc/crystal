@@ -72,10 +72,15 @@ const OWNED: ReadonlySet<string> = new Set(TABLES.flatMap((table) => figmaSpelli
  * to be told it grew a duplicate. The duplicated part is the directory walk; the
  * DECISION — which spellings are owned — comes from the one shared table.
  */
-const IMPORTER = fileURLToPath(new URL('../../../src/features/figma-import', import.meta.url));
+const PACKAGE_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const IMPORTER = `${PACKAGE_ROOT}src/features/figma-import`;
 
 interface Waiver {
-  /** Path relative to {@link IMPORTER} — not a bare basename, so a future file of the same name inherits nothing. */
+  /**
+   * Path relative to the PACKAGE root, not a bare basename — the importer has a
+   * `mutations/` subdirectory, so a basename key would let a file of the same name
+   * one level down inherit an allowance written for its neighbour.
+   */
   readonly file: string;
   /** The owned spellings this file may carry, and only these. */
   readonly spellings: readonly string[];
@@ -85,39 +90,39 @@ interface Waiver {
 
 const WAIVERS: readonly Waiver[] = [
   {
-    file: 'buildTree.ts',
+    file: 'src/features/figma-import/buildTree.ts',
     spellings: ['NONE'],
     reason: "a `.fig` NODE TYPE default for a node change that carries none — not the stroke cap of the same name",
   },
   {
-    file: 'convertNode.ts',
+    file: 'src/features/figma-import/convertNode.ts',
     spellings: ['NONE'],
     reason: 'the same node-type sentinel, in the set of node types the importer skips',
   },
   {
-    file: 'convertArrowheads.ts',
+    file: 'src/features/figma-import/convertArrowheads.ts',
     spellings: ['ARROW_LINES', 'ARROW_EQUILATERAL', 'TRIANGLE_FILLED', 'DIAMOND_FILLED', 'NONE'],
     reason:
       "figma's endpoint decorations read as an ARROWHEAD here and as a dash CAP in the shared cap table — two concepts sharing one figma enum, and the cap row says so. Merging them would claim a line's arrowhead and its dash ends are one decision",
   },
   {
-    file: 'convertExportSettings.ts',
+    file: 'src/features/figma-import/convertExportSettings.ts',
     spellings: ['SCALE'],
     reason: "an export CONSTRAINT type (`SCALE`/`WIDTH`/`HEIGHT`), unrelated to the constraint pin of the same name",
   },
   {
-    file: 'convertLayout.ts',
+    file: 'src/features/figma-import/convertLayout.ts',
     spellings: ['CENTER', 'MAX', 'STRETCH', 'NONE'],
     reason: 'auto-layout alignment and stack mode, which reuse the constraint words for a different concept. Auto-layout is not a table CRY-168 merged',
   },
   {
-    file: 'convertText.ts',
+    file: 'src/features/figma-import/convertText.ts',
     spellings: ['CENTER', 'SOLID'],
     reason:
       'text alignment, and a text-decoration STYLE that happens to spell `SOLID`. The one paint-kind check here picks WHICH paint supplies a text colour rather than reading what the paint means',
   },
   {
-    file: 'parseFigFile.ts',
+    file: 'src/features/figma-import/parseFigFile.ts',
     spellings: ['COLOR'],
     reason:
       'the kiwi FILE-FORMAT schema — a component-property TYPE. This module decodes the format and does not map any value to a Crystal meaning, which is the whole reason the mapping lives elsewhere',
@@ -172,9 +177,9 @@ function ownedSpellingsIn(path: string): Set<string> {
   return found;
 }
 
-/** Every scanned file, as `[importer-relative path, absolute path]`. */
+/** Every scanned file, as `[package-relative path, absolute path]`. */
 const scanned = (): ReadonlyArray<readonly [string, string]> =>
-  sourceFiles(IMPORTER).map((path) => [path.slice(IMPORTER.length + 1), path] as const);
+  sourceFiles(IMPORTER).map((path) => [path.slice(PACKAGE_ROOT.length), path] as const);
 
 describe('one source of truth for what a Figma value means', () => {
   it('finds the importer where it expects it', () => {
