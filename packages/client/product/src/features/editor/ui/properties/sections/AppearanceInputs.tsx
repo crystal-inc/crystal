@@ -157,7 +157,7 @@ function CornerRadiusRows({
     // control might be reads as a control that failed to render.
     return (
       <Properties.Field>
-        <Properties.Grid>
+        <Properties.Grid className='gap-1.5'>
           <div className='col-span-2'>{opacityInput}</div>
         </Properties.Grid>
       </Properties.Field>
@@ -297,9 +297,16 @@ function CornerRadiusRowsWithRadius({
        *  them stays a single column with the expand control at its top and
        *  smoothing at its foot. Splitting this into a row each would put a
        *  gutter beside every one of them and lose that column. */}
+      {/* One gap in this block, in every direction. `PropertyGrid` defaults to
+       *  2px between columns while a row stack and a field's gutter both use
+       *  6px, so opacity sat almost touching the radius beside it while the
+       *  same pair sat six pixels from the button and from the row beneath.
+       *  Three different distances between four things that read as one block.
+       *  The rest of the panel still uses the 2px default — worth unifying,
+       *  but that is every section at once and belongs in its own change. */}
       <Properties.Field className='!items-stretch' gutter={cornerActions}>
         <div className='flex flex-col gap-1.5'>
-          <Properties.Grid>
+          <Properties.Grid className='gap-1.5'>
             {opacityInput}
             {/* Kept in per-corner mode too. Expanding to four corners reveals
              *  what each one is; it does not take away the ability to say "all
@@ -319,7 +326,7 @@ function CornerRadiusRowsWithRadius({
           </Properties.Grid>
 
           {showPerCorner && (
-            <Properties.Grid>
+            <Properties.Grid className='gap-1.5'>
               {[
                 {
                   iconCorner: 'tl' as const,
