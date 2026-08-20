@@ -41,6 +41,7 @@
 import { pickProperties, sameValue, type SyncProperty, type SyncPropertyBag, type SyncToleranceOverrides } from '../properties';
 import { describeVerdict, type SyncCapabilityBoundary } from '../capability';
 import {
+  splitPageOperations,
   SYNC_PAGE_KIND,
   type SyncAdoption,
   type SyncBaseline,
@@ -126,30 +127,6 @@ export interface ReconcileResult {
   readonly baseline: SyncBaseline;
   /** Pages and nodes deliberately not carried, each with the reason. */
   readonly rejected: readonly SyncRejection[];
-}
-
-/**
- * Page operations split around the node operations they bracket.
- *
- * A page has to EXIST before a node can be created on it, and it must not be
- * REMOVED until every node that is leaving it has been moved off — a node that
- * moved from a deleted page to a surviving one exists on both sides and would
- * otherwise end up on neither, destroyed by a page deletion that ran before the
- * move. So the order is: make and rename and reorder pages, then apply every
- * node operation, then remove the pages that are going.
- *
- * Written once, here, and used by BOTH appliers. Two implementations of an
- * ordering rule is two chances to get it wrong in a way no test on either side
- * would notice.
- */
-export function splitPageOperations(operations: readonly SyncPageOperation[]): {
-  readonly before: readonly SyncPageOperation[];
-  readonly after: readonly SyncPageOperation[];
-} {
-  return {
-    before: operations.filter((operation) => operation.kind !== 'delete-page'),
-    after: operations.filter((operation) => operation.kind === 'delete-page'),
-  };
 }
 
 /** A node's placement: which page, which parent, and where among the CARRIED siblings. */

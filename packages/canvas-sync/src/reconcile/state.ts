@@ -224,6 +224,40 @@ export const SYNC_PAGE_OPERATION_KINDS = {
 } as const satisfies Record<SyncPageOperationKind, true>;
 
 /**
+ * Page operations split around the node operations they bracket.
+ *
+ * A page has to EXIST before a node can be created on it, and it must not be
+ * REMOVED until every node that is leaving it has been moved off — a node that
+ * moved from a deleted page to a surviving one exists on both sides and would
+ * otherwise end up on neither, destroyed by a page deletion that ran before the
+ * move. So the order is: make and rename and reorder pages, then apply every
+ * node operation, then remove the pages that are going.
+ *
+ * Written once, here, and used by EVERY applier: the Crystal document port, the
+ * figma client, and any local client that arrives later. Two implementations of
+ * an ordering rule is two chances to get it wrong in a way no test on either
+ * side would notice.
+ *
+ * Generic over the operation shape because the two spaces spell the same
+ * vocabulary with different keys — the wire's `create-page` names a `ref`, the
+ * reconciler's names a sync key — and the ORDER is the only thing that is the
+ * same fact in both. Narrowing it to one of them would mean the other side
+ * writing the rule out again.
+ *
+ * It lives in the reconciler's vocabulary rather than in the protocol so that a
+ * client can import it without pulling in the capability boundary it has no use
+ * for.
+ */
+export function splitPageOperations<TOperation extends { readonly kind: string }>(
+  operations: readonly TOperation[],
+): { readonly before: readonly TOperation[]; readonly after: readonly TOperation[] } {
+  return {
+    before: operations.filter((operation) => operation.kind !== 'delete-page'),
+    after: operations.filter((operation) => operation.kind === 'delete-page'),
+  };
+}
+
+/**
  * Why a node was cut.
  *
  * Four of the five are derived, never listed: the registry refusing the node's
