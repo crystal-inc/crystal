@@ -256,36 +256,6 @@ async function resolveBundleFonts(
 }
 
 /**
- * Register the bundle's binary resources, which the candidate's nodes reference by id. This runs
- * BEFORE the apply because the applier's frozen-resource check reads them off the document and
- * refuses a reference it cannot resolve.
- *
- * Only fonts and images. A bundle's variable sets, modes and collections name definitions the
- * candidate treats as ALREADY present — the applier verifies them against the store, and the
- * `createVariableSet` / `setVariable` operations are what introduce new ones. So there is nothing
- * for this function to install, and equally nothing to refuse: a bundle carrying variables is a
- * legitimate candidate, and the dev harness's outright rejection of one is a limitation of that
- * harness, not a rule of the product.
- */
-function installBinaryResources(
-  doc: WorkspaceDoc,
-  context: CandidateImmutableResourceContext,
-): void {
-  for (const font of context.resources.fonts) {
-    doc.addFont({
-      id: font.id,
-      family: font.family,
-      weight: font.weight,
-      italic: font.style === 'italic',
-      bytes: Uint8Array.from(font.bytes),
-    });
-  }
-  for (const image of context.resources.images) {
-    doc.addImage(image.id, Uint8Array.from(image.bytes));
-  }
-}
-
-/**
  * Validate and place a candidate without writing to the user's document.
  *
  * Preview and final acceptance both pass through this boundary. Font authority handles are
@@ -341,24 +311,41 @@ export async function applyDraftCandidate(input: {
   readonly placement: DraftSlotPlacementV1;
   readonly fonts: DraftFontSourceV1;
 }): Promise<readonly string[]> {
-  // EVERY refusal happens before the first write, and the substitution with them. The registries
-  // are content-addressed and outside undo scope, so a resource registered ahead of a throw is one
-  // the user can neither see nor take back.
+  // Parsing, bundle repair and placement all refuse before the first write. Resource-dependent
+  // candidate validation has to see the binary entries on the document, so resource staging and
+  // execution share one outer atomic below; its workspace-owned compensation restores the caches
+  // if any later validation or target write fails.
   const prepared = await prepareDraftCandidate(input);
-  installBinaryResources(input.doc, prepared.resources);
-  // ONE call, so the whole batch lands inside the executor's single labeled action and the user
-  // takes the draft back with one Cmd+Z. Splitting it would give them a design that comes back in
-  // pieces.
-  const applied = await applyCandidateOperations({
-    workspace: input.doc,
-    page: input.page,
-    operations: prepared.operations,
-    resources: prepared.resources,
-  });
-  if (!applied.ok) {
-    throw new Error(
-      applied.diagnostics[0]?.message ?? 'The draft could not be applied',
-    );
-  }
-  return applied.rootIds;
+  return input.doc.atomicWithBinaryResources(
+    'Apply draft candidate',
+    {
+      fonts: prepared.resources.resources.fonts.map((font) => ({
+        id: font.id,
+        family: font.family,
+        weight: font.weight,
+        italic: font.style === 'italic',
+        bytes: Uint8Array.from(font.bytes),
+      })),
+      images: prepared.resources.resources.images.map((image) => ({
+        id: image.id,
+        bytes: Uint8Array.from(image.bytes),
+      })),
+    },
+    async () => {
+      // The executor's WorkspaceActionRunner reenters the outer atomic. It therefore contributes
+      // its entire batch to this one action rather than opening a second undo entry.
+      const applied = await applyCandidateOperations({
+        workspace: input.doc,
+        page: input.page,
+        operations: prepared.operations,
+        resources: prepared.resources,
+      });
+      if (!applied.ok) {
+        throw new Error(
+          applied.diagnostics[0]?.message ?? 'The draft could not be applied',
+        );
+      }
+      return applied.rootIds;
+    },
+  );
 }

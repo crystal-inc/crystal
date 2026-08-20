@@ -67,9 +67,11 @@ export type {
 
 export {
   WorkspaceDoc,
+  type WorkspaceBinaryResourceBundle,
   type WorkspaceDocOptions,
   type WorkspaceDocumentSnapshot,
   type WorkspaceFontResource,
+  type WorkspaceImageResource,
 } from './doc/WorkspaceDoc';
 export {
   workspaceDbName,
