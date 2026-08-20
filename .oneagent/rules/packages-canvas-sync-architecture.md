@@ -321,60 +321,65 @@ one recorded as agreed still holds the agreed value, so any difference is the
 client's; one recorded as behind holds a change the destination never took, so
 what this document holds stands.
 
-## Coming back is a press, and the code is what makes a NEW pair
+## Coming back is a press IN CRYSTAL, and the code is what makes a NEW pair
 
 The pairing code is the **only** gate on the bridge. A WebSocket is not subject
 to same-origin policy, so any page the user visits can knock on the port, and a
 local process that squats it first can impersonate Crystal. So a rule that skips
-the code has to mean something a machine can check — not "the first caller that
-asks".
+the code has to turn on something a caller cannot supply.
 
-Every condition is checked in `canReconnect`, and a refusal is the default:
+**A person pressing a button is exactly that**, and it is the whole design. A
+`session.reconnect` binds nothing: Crystal answers `session.returning`, names the
+pairing — the file it is bound to, and the document it would be bound back to —
+to somebody here, and rebinds only when they press. Every field the client sent
+is a claim; the press is not.
 
-1. **A stored record of a previous, human-approved pairing exists.** Every
-   pairing the session holds got there one of two ways: a person answered the
-   question of how the two files should meet — in `file.pair`, or in Crystal's
-   own panel when the answer would have removed content here — or that answer was
-   read back out of the document. There is no third way to make one, so matching
-   a caller against a pairing is matching it against a human decision. A
-   first-time pair has no such record and uses the code.
-2. **Exactly one pairing is active.** With two, "which one did you mean" would be
-   answered by something the caller supplied.
-3. **The caller is the file that pairing is bound to** — see below, because this
-   is the condition with a trap in it.
-4. **The destination matches**, because the boundary was derived from it: a
-   client of another tool inheriting a Figma pairing would be handed a
-   correspondence built for somebody else's file. A caller that has not said
-   hello has no destination and is refused rather than skipped.
-5. **The document open right now is the one that pairing names.** A Crystal
-   document duplicated from another carries the original's record with it;
-   `file.pair` files that under a key it will not find and asks the person, and
-   this has to do the same.
-6. **Nobody else is on that pairing.** `file.pair` takes one over because a
-   person typed a code to get there; nothing here did, so a second caller
-   holding the same stored token would otherwise silently unpair the first.
+Two things follow, and they point the same way.
 
-### "This exact file" has to mean an ADDRESS
+**It is a tightening, even though it removed conditions.** The gate this replaced
+turned on the caller proving WHICH file it was, and every one of its inputs — the
+file key, the link, the destination — came from the caller.
 
-`fileKey` is what a client calls its file internally, and for the Figma client
-that is `figma.root.id` — which is `0:0` in **every Figma file ever made**. A
-gate that matched on it alone would be matching on a constant: the session token
-lives in the plugin's storage rather than in the file, so the next file the user
-opens the plugin in presents the same key, passes the count, passes the
-destination, and is merged into a document nobody paired it with — in both
-directions, with no code and no question.
+**It works on every distribution, which the old rule did not.** Proving which
+file a Figma plugin is in needs `figma.fileKey`, and Figma grants that only under
+`enablePrivatePluginApi`, which a public Community artifact cannot ask for. The
+target distribution is the Community one, so the shortcut was unconditionally off
+everywhere it would actually be installed.
 
-So the identity the gate turns on is the **link**: the pairing has to hold one,
-the caller has to present one, and the two have to name the same file key. The
-consequence is stated rather than softened — **a client whose host will not tell
-it where its own file lives cannot return without a code** — and it is the same
-fact that decides whether Crystal can offer to reopen the file at all. One
-capability, one answer, in both directions.
+### What Crystal is still willing to ASK about
 
-For the Figma client that capability is `figma.fileKey`, which Figma grants only
-under `enablePrivatePluginApi`: the development artifact asks for it and the
-public Community artifact cannot, so on the Community build both answers are no
-and the code is typed exactly as it is today.
+`offerableReturn` decides whether a question is worth putting, never whether a
+caller may bind. Each condition keeps a pointless or misleading question off a
+designer's screen; none of them is load-bearing for security, because none of
+them is a fact this side can verify.
+
+1. **The caller has said hello.** A pairing carries to a named host profile and
+   its boundary was derived from that profile.
+2. **A document is open, and a stored pairing exists for THIS document and THAT
+   destination.** One exact lookup, because a pairing's id is its document plus
+   its destination — so there is exactly one candidate or none. Every pairing the
+   session holds got there one of two ways: a person answered the question of how
+   the two files should meet, or that answer was read back out of the document.
+   There is no third way to make one, so finding one is finding a human decision.
+   A first-time pair has no record and gets no offer.
+3. **The caller names the file the pairing was made with.**
+4. **The two addresses do not CONTRADICT each other.** If the pairing holds a
+   readable link and the caller presents one and they name different files, this
+   is a different file and the question would be misleading. An absent link on
+   either side refuses nothing — silence is not evidence, and it is the ordinary
+   state of a Community build.
+5. **Nobody else is on that pairing.** Checked when the question is put and again
+   when it is answered, because a connection can arrive while it is on screen.
+
+**"More than one pairing is active" is deliberately no longer a refusal.** That
+was right for an automatic bind, where a second pairing meant a choice nothing
+could make safely. It is wrong for a question: the pairing being offered is named
+to the person, and condition 2 makes it exact rather than chosen.
+
+Every press is re-checked against all of it, because the question stood while
+somebody read it. A press that cannot be acted on says why and leaves the
+question standing — nothing was bound, so the other answer still means what it
+did.
 
 `session.reconnect` is its own frame rather than a flag, and two properties come
 from that structurally rather than from a check: it has **no `adopt` field**, so
@@ -392,6 +397,10 @@ hidden, it puts the question back and sends nothing.
 one boolean about the file it named. Not the document's name, not the file's
 name, not how many pairings exist — every one of those is a fact a hostile local
 page would also learn, and none is needed to decide whether to show a code field.
+The press did not widen it: Crystal names the pairing to the PERSON, who is at
+the keyboard, and not to whatever answered a loopback socket. Asking never
+creates the question either, so a caller cannot put anything on a designer's
+screen by polling.
 
 **Where this stops, and why it stops there.** The gate above is the PROTOCOL's.
 The bridge's own gate — a live pairing code or a session token on the handshake
@@ -426,9 +435,17 @@ the community has asked for it for years — so the link opens the FILE and the
 person presses Run, which is one step fewer rather than none.
 
 Figma hands a plugin `figma.fileKey` only under `enablePrivatePluginApi`, which
-the development artifact asks for and a public Community artifact cannot. That is
-why the absence is a first-class case everywhere — a pairing with no link offers
-no button, and cannot be returned to without a code.
+the development artifact asks for and a public Community artifact cannot. So on
+the build this will ship as, a pairing has no link — and the absence is SPOKEN
+rather than shown as a missing button: `describeMissingFileLink` is the sentence,
+worded here because the reason is a fact about the destination, and a designer
+who is not told cannot tell "this build cannot say" from "Crystal lost it".
+
+Coming BACK does not depend on it. That used to be the same question — the return
+gate turned on this address, which made the whole feature off on the only
+distribution that matters — and it is now a press in Crystal. The link is
+corroboration: one that contradicts the pairing's refuses the return, and an
+absent one refuses nothing.
 
 ## Pausing stops; resuming reconciles
 
