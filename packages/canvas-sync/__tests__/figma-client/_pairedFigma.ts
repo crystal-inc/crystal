@@ -29,7 +29,7 @@
 import { vi } from 'vitest';
 import { CAPABILITIES, createUniversal } from '@glaze/universal-plugin';
 import { createFigmaBackend } from '@glaze/universal-plugin/figma';
-import { createFakeFigma, type FakeFigma, type FakeNode } from '@glaze/universal-plugin/testing/figma';
+import { createFakeFigma, type FakeFigma, type FakeNode, type FakePage } from '@glaze/universal-plugin/testing/figma';
 import { run } from '../../figma-client/source/main';
 import { encodeFrame, type HostMessage, type PageAdoption } from '../../src/protocol';
 import { createMemorySyncRecordStore } from '../../src/record';
@@ -55,12 +55,26 @@ type MainMessage =
 export interface PairedFigma {
   readonly figma: FakeFigma;
   readonly document: FakeDocument;
-  /** Every node on figma's paired page, top-level first. */
+  /** Every node on figma's FIRST page, top-level first. */
   nodes(): readonly FakeNode[];
+  /** Every page of figma's file, in order. */
+  pages(): readonly FakePage[];
   /** One figma node by name, or `undefined`. Names are what a designer reads. */
   named(name: string): FakeNode | undefined;
   /** The pairing as the panel shows it. */
   pairing(): CanvasSyncPairingStatus | undefined;
+  /**
+   * A person drawing something in Crystal, on the page the pairing built.
+   *
+   * The page matters and is easy to get wrong: adoption REMOVES the document's
+   * own page and builds figma's in its place, so a node seeded against the page
+   * a fresh document started with would land on a page nobody holds and be
+   * dropped from the read — a silent pass on a test that meant to draw
+   * something. So the page is taken from the document as it is NOW, and the
+   * one the node arrived carrying is deliberately overridden. A test that
+   * genuinely means a particular page says so through `document.add`.
+   */
+  draw(node: SyncDocumentNode): void;
   /** Status lines the client put in its own panel, oldest first. */
   statuses(): readonly string[];
   /** Run both sides until neither has anything left to say. */
@@ -188,6 +202,7 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
     figma: fake,
     document,
     nodes: () => fake.page.children,
+    pages: () => fake.root.children,
     named: (name) => {
       const walk = (nodes: readonly FakeNode[]): FakeNode | undefined => {
         for (const node of nodes) {
@@ -197,9 +212,21 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
         }
         return undefined;
       };
-      return walk(fake.page.children);
+      // Every page, because a pairing binds the FILE: a search that stopped at
+      // the first page would silently pass a test whose element landed on the
+      // wrong one.
+      for (const candidate of fake.root.children) {
+        const found = walk(candidate.children);
+        if (found !== undefined) return found;
+      }
+      return undefined;
     },
     pairing: () => session.pairings()[0],
+    draw: (node) => {
+      const pageId = document.pages()[0]?.id;
+      if (pageId === undefined) throw new Error('the Crystal document has no page to draw on');
+      document.add({ ...node, pageId });
+    },
     statuses: () => statuses,
     settle,
     announce: (changes) => fake.announce(changes),

@@ -295,7 +295,7 @@ describe('a node CREATED inside an auto-layout frame', () => {
     });
     const row = crystalNode('Row');
 
-    paired.document.add(
+    paired.draw(
       documentNode('doc-fresh', {
         parentId: row.id,
         properties: {
