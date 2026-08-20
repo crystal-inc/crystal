@@ -54,6 +54,19 @@ export function parseLiteral(
   if (type === 'color') {
     const rgba = cssToRgba(source);
     if (!rgba) return null;
+    // TODO(token-color-opacity): a standalone colour Token has no opacity
+    // CONCEPT — the authoring field takes six hex digits, so alpha cannot be
+    // typed into one. It is not refused HERE, though, and that distinction is
+    // load-bearing: this grammar also serves a shadow's `color` part, whose
+    // whole point is alpha (the registry's own default shadow is `#00000040`).
+    // Rejecting alpha at the grammar would make the default shadow
+    // unrepresentable.
+    //
+    // Alpha therefore arrives only from an import or a composite part, and is
+    // read alpha-LAST, per CSS. Worth knowing before opacity is modelled:
+    // Tokens Studio DOCUMENTS `#RRGGBBAA` as alpha-first, so a file authored
+    // against that reading imports with its colour channels rotated. Settle
+    // that with a test against a real exported file, not against the docs.
     return { type: 'color', rgba };
   }
 

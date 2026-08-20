@@ -36,9 +36,16 @@ export function applyColorModifier(
   const amountLiteral = amountResult.value;
   if (amountLiteral.type !== 'dimension') return undefined;
   const amount = narrowDimension(amountLiteral);
+  // Every modifier reads its amount as a RATIO: alpha sets a channel, mix
+  // weighs two colours, lighten/darken shift lightness by a fraction of its
+  // range. An amount outside 0–1 is therefore not a strong version of the
+  // effect, it is a value the modifier has no reading for — and clamping it
+  // would answer with a colour the user did not ask for and cannot tell apart
+  // from one they did. Tokens Studio's version of this returns BLACK.
+  if (amount < 0 || amount > 1) return undefined;
 
   if (mod.type === 'alpha') {
-    return { ...base, a: clamp01(amount) };
+    return { ...base, a: amount };
   }
 
   if (mod.type === 'mix') {
@@ -59,6 +66,14 @@ export function applyColorModifier(
 /**
  * Direct apply — used when the amount and mixWith are already pre-resolved
  * to concrete values rather than source strings.
+ *
+ * TODO(modifier-range-asymmetry): `applyColorModifier` REFUSES an amount
+ * outside 0–1; this one still clamps, because it returns a colour rather than
+ * an optional and so has no way to say no. The same authored modifier can
+ * therefore answer differently depending on which path evaluated it. Closing
+ * the gap means widening this return to `RGBA | undefined` and giving every
+ * caller something to do with the refusal — deliberately not done here, where
+ * the change under way is the source-string path.
  */
 export function applyColorModifierDirect(
   base: RGBA,

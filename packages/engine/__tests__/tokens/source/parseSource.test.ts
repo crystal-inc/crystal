@@ -43,13 +43,19 @@ describe('reference-free arithmetic', () => {
   it('leaves reference-bearing expressions unchanged', () => {
     expect(parseSource('{spacing.base} * 2', 'sizing')).toEqual({ kind: 'expression', expr: '{spacing.base} * 2' });
   });
-  it('rejects unit-bearing arithmetic instead of mis-evaluating it', () => {
-    // `100% - 10`: `%` is the modulo operator to expr-eval, so the old arithmetic
-    // fallback silently evaluated `100 % 10 = 0` (width → 0). A unit token glued
-    // to a digit can't be valid reference-free arithmetic, so reject it cleanly.
-    expect(parseSource('100% - 10', 'sizing')).toMatchObject({ kind: 'invalid' });
-    expect(parseSource('100%-10', 'sizing')).toMatchObject({ kind: 'invalid' });
-    expect(parseSource('5px + 2', 'sizing')).toMatchObject({ kind: 'invalid' });
+  it('classifies unit-bearing arithmetic as an expression', () => {
+    // These were REJECTED while the evaluator could not read units: `%` is
+    // modulo to expr-eval, so `100% - 10` silently evaluated as `100 % 10 = 0`
+    // and a width collapsed. Refusing them kept the wrong answer off screen at
+    // the cost of the right one.
+    //
+    // `normalizeExpressionUnits` now rewrites each glued unit as its px value
+    // before the evaluator runs, so the ambiguity is gone at the source and
+    // these classify normally. The VALUES they produce are pinned in the
+    // value-parsing catalogue, which is where the old `= 0` bug would resurface.
+    expect(parseSource('100% - 10', 'sizing')).toMatchObject({ kind: 'expression' });
+    expect(parseSource('100%-10', 'sizing')).toMatchObject({ kind: 'expression' });
+    expect(parseSource('5px + 2', 'sizing')).toMatchObject({ kind: 'expression' });
   });
   it('keeps unitless modulo working as an expression', () => {
     expect(parseSource('10 % 3', 'number')).toEqual({ kind: 'expression', expr: '10 % 3' });

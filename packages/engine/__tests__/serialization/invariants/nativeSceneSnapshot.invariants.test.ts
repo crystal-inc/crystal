@@ -714,8 +714,14 @@ describe('Native scene serialization properties', () => {
   });
 
   it('rejects invalid token source grammar and unresolved generated references', () => {
+    // `100%-10` used to sit in this list. It is legal arithmetic now that the
+    // evaluator reads units (it is `1 - 10`), so asserting it is rejected would
+    // pin the workaround rather than the rule. `16pt * 2` replaces it and makes
+    // the same point more sharply: the unit is UNKNOWN, so it survives
+    // normalization, reaches the evaluator as a bare identifier, and is
+    // refused there.
     const invalidSourceArb = fc.oneof(
-      fc.constantFrom('', 'not-a-number', '{unclosed', '100%-10'),
+      fc.constantFrom('', 'not-a-number', '{unclosed', '16pt * 2'),
       idArb.map((path) => `{missing.${path}}`),
     );
     fc.assert(

@@ -2,6 +2,7 @@ import type { ParsedLiteral } from './literalParsers';
 import type { ParsedSource } from './parseSource';
 import { parseSource } from './parseSource';
 import { substituteReferences } from './references';
+import { normalizeExpressionUnits } from './expressionUnits';
 import { hardenedParser, EXPRESSION_WHITELIST } from './hardenedParser';
 import { narrowDimension } from '../narrowing';
 import type { TokenType } from '../types';
@@ -146,9 +147,13 @@ function evalSourceInner(
               String(narrowDimension(sub.value, ctx.baseFontSize ?? 16)),
             );
           }
-          const substituted = substituteReferences(
-            expr,
-            (path) => substitutions.get(path)!,
+          // Units AFTER references, never before: a path may legitimately end
+          // in something the unit pattern matches (`{spacing.4px}`), and
+          // rewriting it while it is still a reference would corrupt the
+          // lookup. Once substitution has run there are no paths left to hit.
+          const substituted = normalizeExpressionUnits(
+            substituteReferences(expr, (path) => substitutions.get(path)!),
+            ctx.baseFontSize ?? 16,
           );
           // Hardened parser rejects non-whitelisted built-ins (`sqrt`, `random`,
           // trig, etc.) at parse time. Belt-and-braces: walk the AST after
