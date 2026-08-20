@@ -15,8 +15,27 @@ import { LOCAL_BRIDGE_HOST, LOCAL_BRIDGE_PORT } from '../src/protocol';
 
 export const CANVAS_SYNC_BRIDGE_ORIGIN = `ws://${LOCAL_BRIDGE_HOST}:${LOCAL_BRIDGE_PORT}`;
 
+/**
+ * What the artifact says it does.
+ *
+ * FILES, not pages. A pairing binds the whole file on both sides, and the pages
+ * themselves are carried content — made, removed, renamed and reordered like
+ * anything else the two documents hold. The earlier wording described a feature
+ * that has not existed since pages started crossing.
+ *
+ * It is also the seed of the Community listing, which is why it names the
+ * separate application. "An accurate description… so that users will not be
+ * surprised by any hidden functionality" is a stated review criterion, and a
+ * plugin that cannot do anything at all without a desktop application the
+ * reader has never heard of is exactly the surprise that criterion is about.
+ *
+ * Not consumed by the Figma manifest — those carry no description field — so
+ * today it feeds the Penpot projection and the listing text. That is a reason
+ * to keep it true rather than a reason to leave it wrong.
+ */
 export const CANVAS_SYNC_DESCRIPTION =
-  'Keep a Figma page and a Crystal page in sync over a local connection.';
+  'Keep a Figma file and a Crystal document in sync over a connection that never leaves your computer. '
+  + 'Requires the Crystal desktop application, running on the same machine.';
 
 export const canvasSyncManifest: PluginManifest = {
   manifestVersion: 1,
