@@ -20,7 +20,6 @@ import {
   LayoutGridSection,
   FillInputs,
   StrokeInputs,
-  CornerRadiusInputs,
   RadialShapeInputs,
   TextInputs,
   EffectsInputs,
@@ -223,16 +222,6 @@ function SelectionInspector() {
           <StrokeInputs selection={strokeSelection} />
         </PropertyDecisionBoundary>
       )}
-      {cornerRadiusSelection.property(PROPERTY_TARGET.cornerRadius)
-        .supported && (
-        <PropertyDecisionBoundary
-          availability={cornerRadiusSelection.property(
-            PROPERTY_TARGET.cornerRadius,
-          )}
-        >
-          <CornerRadiusInputs selection={cornerRadiusSelection} />
-        </PropertyDecisionBoundary>
-      )}
       {has('text') && <TextInputs selection={selection} />}
       {effectSelection.property(PROPERTY_TARGET.effects).supported && (
         <PropertyDecisionBoundary
@@ -255,6 +244,18 @@ function SelectionInspector() {
            *  re-derive a decision this file has already made. */}
           <AppearanceInputs
             selection={selection}
+            // Corner radius lives in Appearance now, but its SELECTION is not
+            // Appearance's: a group carries no radius of its own and resolves
+            // the property onto its children, so the panel keeps resolving
+            // style targets per property and hands this one down. Absent when
+            // nothing selected can carry a radius, which is what stops the
+            // corner hook from running for a node that has no corners.
+            cornerRadiusSelection={
+              cornerRadiusSelection.property(PROPERTY_TARGET.cornerRadius)
+                .supported
+                ? cornerRadiusSelection
+                : undefined
+            }
             themeOverrideNodeId={
               singleTarget?.target.kind === 'node' &&
               hasComponent(singleTarget.node, 'children')

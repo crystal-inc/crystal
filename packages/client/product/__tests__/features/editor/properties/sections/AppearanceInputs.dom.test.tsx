@@ -26,11 +26,13 @@ describe('AppearanceInputs', () => {
 
     const toggle = screen.getByRole('button', { name: 'Appearance' });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('combobox', { name: 'Blend mode' })).toBeNull();
+    expect(screen.queryByLabelText('Opacity')).toBeNull();
 
     await rendered.user.click(toggle);
 
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('combobox', { name: 'Blend mode' })).toBeTruthy();
+    expect(screen.getByLabelText('Opacity')).toBeTruthy();
+    // Blend mode is deliberately not offered — see TODO(blend-mode-ui).
+    expect(screen.queryByRole('combobox', { name: 'Blend mode' })).toBeNull();
   });
 });
