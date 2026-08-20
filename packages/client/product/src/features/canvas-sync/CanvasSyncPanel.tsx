@@ -14,6 +14,7 @@
  */
 
 import { describeUnreadableGroup, describeWriteRefusal, groupUnreadableValues } from '@repo/canvas-sync/protocol';
+import { SYNC_PAGE_KIND } from '@repo/canvas-sync/reconcile';
 import type { CanvasSyncPairingStatus } from '@repo/canvas-sync/session';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useCanvasSync } from './useCanvasSync';
@@ -44,8 +45,8 @@ export function CanvasSyncPanel() {
   return (
     <div className='flex flex-col gap-3 p-4 text-sm'>
       <p className='opacity-70'>
-        Pair this page with a page in another design tool. The code is single use and expires shortly
-        after it is shown.
+        Pair this document with a file in another design tool. Every page carries, in both
+        directions. The code is single use and expires shortly after it is shown.
       </p>
 
       {sync.port === null ? (
@@ -78,7 +79,9 @@ export function CanvasSyncPanel() {
                   return (
                     <li key={pairing.pairingId}>
                       <div>
-                        {pairing.pageName} — {pairing.mappedNodes} in sync, {pairingStatus(pairing)}
+                        {pairing.fileName} — {pairing.mappedNodes} element
+                        {pairing.mappedNodes === 1 ? '' : 's'} across {pairing.mappedPages} page
+                        {pairing.mappedPages === 1 ? '' : 's'} in sync, {pairingStatus(pairing)}
                       </div>
                       <div className='flex gap-2'>
                         {/*
@@ -103,7 +106,17 @@ export function CanvasSyncPanel() {
                         <ul className='opacity-70'>
                           {pairing.rejected.map((cut) => (
                             <li key={cut.nodeKey}>
-                              Not carried: {cut.name === '' ? cut.nodeKey : cut.name} ({cut.kind}) — {cut.detail}
+                              {/*
+                                A PAGE and an element are in ONE list, because a
+                                designer asking what did not cross should have
+                                one place to look — and a page cut comes first,
+                                because it explains every element cut under it.
+                                Only the opening word differs, so the sentence
+                                still reads as the one loss it is.
+                              */}
+                              {cut.kind === SYNC_PAGE_KIND ? 'Page not carried' : 'Not carried'}:{' '}
+                              {cut.name === '' ? cut.nodeKey : cut.name}
+                              {cut.kind === SYNC_PAGE_KIND ? '' : ` (${cut.kind})`} — {cut.detail}
                             </li>
                           ))}
                         </ul>

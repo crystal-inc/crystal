@@ -39,7 +39,7 @@
  */
 
 import { pickProperties, sameValue, type SyncProperty, type SyncPropertyBag, type SyncToleranceOverrides } from '../properties';
-import { describeVerdict, type SyncCapabilityBoundary } from '../capability';
+import { describeVerdict, type CapabilityVerdict, type SyncCapabilityBoundary } from '../capability';
 import {
   splitPageOperations,
   SYNC_PAGE_KIND,
@@ -599,6 +599,36 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
       reason: 'KindDisagreement',
       detail: `the paired page holds this as a ${client.kind} and this document holds it as a ${document.kind}; changing a node's kind does not cross, so the two are left as they are`,
     });
+  }
+
+  // The two sides holding one element on two different PAGES.
+  //
+  // Only asked when the pairing cannot carry a relocation, which today is every
+  // pairing: Crystal's scene graphs are per page and nothing can move a node
+  // between them, so there is no operation to send. What there IS, without this
+  // pass, is a silent difference — the element sits on one page here and another
+  // there, every comparison below goes on comparing it, and nobody is told.
+  //
+  // Cut rather than resolved, for the reason a kind disagreement is: resolving
+  // it would mean deleting the element on one side and rebuilding it on the
+  // other, losing whatever the rebuild cannot carry, on a guess between two
+  // clocks.
+  if (!boundary.pages('relocate').carried) {
+    for (const key of keys) {
+      if (cutReason.has(key)) continue;
+      const client = clientNodes.get(key);
+      const document = documentNodes.get(key);
+      if (client === undefined || document === undefined || client.pageKey === document.pageKey) continue;
+      cutReason.set(key, {
+        nodeKey: key,
+        name: nameOf(document),
+        kind: document.kind,
+        reason: 'PageDisagreement',
+        detail: `the two sides hold this element on different pages, and ${describeVerdict(
+          boundary.pages('relocate') as Extract<CapabilityVerdict, { carried: false }>,
+        )}`,
+      });
+    }
   }
 
   // A cut this pass made takes its subtree with it, like every other.
