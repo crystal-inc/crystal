@@ -332,6 +332,7 @@ interface Pairing {
   readonly refusedByClient: Set<string>;
   /** Those same refusals with the client's REASON kept, so a person can read it. */
   writeRefusals: readonly RejectedNode[];
+  /** @see forgetRefusals — the two above are cleared together, never apart. */
   /** The connection this pairing is reachable on, or `null` while it is away. */
   connectionId: string | null;
   unobserve: () => void;
@@ -922,6 +923,20 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     return { applied: documentOperations.length, rejected };
   };
 
+  /**
+   * Stop remembering what the client refused — both halves of it.
+   *
+   * The set is what stops the same operation being asked for again; the list
+   * beside it is what a person reads. They answer the same question, so they go
+   * quiet together: a panel still naming a refusal the session has already
+   * decided to retry is reporting something that is no longer true, which is the
+   * dishonest status this whole feature refuses.
+   */
+  const forgetRefusals = (pairing: Pairing): void => {
+    pairing.refusedByClient.clear();
+    pairing.writeRefusals = [];
+  };
+
   /** Crystal's own page moved. Nothing asked us; we noticed. */
   const onDocumentChanged = (pairingId: string): void => {
     const pairing = pairings.get(pairingId);
@@ -929,7 +944,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     pairing.documentChangedAt = now();
     // A fresh hand on this page is a fresh reason to try: whatever the client
     // refused last time, it is asked once more.
-    pairing.refusedByClient.clear();
+    forgetRefusals(pairing);
 
     const sessionToken = pairing.sessionToken;
     // Nobody to reconcile with — a paused pairing, or one restored from the
@@ -1104,7 +1119,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       bindToken(existing, sessionToken);
       existing.clientState = clientState;
       noteClientLosses(existing, message.body);
-      existing.refusedByClient.clear();
+      forgetRefusals(existing);
       const resumed = await pairingPass(existing, clientState);
 
       return [
@@ -1203,7 +1218,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     noteClientLosses(pairing, message.body);
     // The client is reporting of its own accord, so whatever it refused before
     // is worth one more try.
-    pairing.refusedByClient.clear();
+    forgetRefusals(pairing);
     const { applied, rejected } = await syncPairing(pairing, clientState);
 
     return [
@@ -1399,7 +1414,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       pairing.paused = false;
       // Whatever the client refused before the pause is worth asking again: the
       // pause is itself the fresh event.
-      pairing.refusedByClient.clear();
+      forgetRefusals(pairing);
       persist(pairing);
       announcePairings();
       // ONE reconcile against the two pages as they are now. There is no queue

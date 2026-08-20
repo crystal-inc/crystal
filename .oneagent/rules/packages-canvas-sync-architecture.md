@@ -266,6 +266,13 @@ through its real `figma.ui` message protocol, the real SDK adapter through
 directions, and the same fake host the adapter's own tests use
 (`@glaze/universal-plugin/testing/figma`) — then watches a figma document. Reach
 for it whenever a change could alter what the far side actually receives; do not
-build a second harness beside it, and do not build a second fake figma. The
-outbound direction was completely dead for the whole of CRY-157 and 342 green
-tests said nothing, because by construction none of them could.
+build a second harness beside it, and do not build a second fake figma.
+
+What it caught, stated precisely because the precise version is the useful one:
+a frame carrying ONE value the far side cannot write — a radial gradient, which
+figma reads into the neutral model and cannot write back — used to refuse every
+operation in that frame, and Crystal re-derives an outstanding operation on every
+pass, so the poisoned frame came round again for as long as the pairing lived.
+A clean frame always crossed. What was dead was every page holding such a value,
+which on a real design is most of them. 342 green tests said nothing either way,
+because by construction none of them could see the far side at all.

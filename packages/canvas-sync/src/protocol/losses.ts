@@ -14,7 +14,7 @@
  * a count is not something a designer can act on.
  */
 
-import type { UnreadableValue } from './envelope';
+import type { RejectedNode, UnreadableValue } from './envelope';
 
 /** Every element that lost the SAME value for the SAME reason. */
 export interface UnreadableGroup {
@@ -61,4 +61,23 @@ export function describeUnreadableGroup(group: UnreadableGroup, shown = UNREADAB
   const rest = group.names.length - Math.min(shown, group.names.length);
   const elements = rest === 0 ? named : `${named} and ${rest} more`;
   return `Carried without ${group.property}: ${elements} — ${group.detail}`;
+}
+
+/**
+ * One change the far side could not apply, as a sentence.
+ *
+ * Here for the same reason everything above is: BOTH surfaces say it — the
+ * plugin's own status line, from its own memory, and Crystal's pairing list,
+ * from the report. Two renderings of one refusal drift into two accounts of what
+ * happened, and this is the one a designer reads when an edit they made is not
+ * on the other canvas.
+ *
+ * "Could not be applied" and not "not carried": the element crossed and the
+ * change was asked for. What failed is the write, which is a different thing
+ * from a boundary refusing to carry something, and sending a designer looking
+ * for a missing element would waste their time.
+ */
+export function describeWriteRefusal(refusal: RejectedNode): string {
+  const element = refusal.name === '' ? refusal.nodeKey : refusal.name;
+  return `Could not be applied in the paired page: ${element} — ${refusal.detail}`;
 }

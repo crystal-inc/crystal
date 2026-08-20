@@ -54,6 +54,7 @@ penpot façade            ┘    (validate / dump)   └  createPenpotBackend
 | `.../figma` · `.../glaze` · `.../penpot` | the per-host write backends |
 | `.../facade/figma` · `.../facade/penpot` | the inbound façades (run a host plugin elsewhere) |
 | `.../session` | the long-lived plugin session (per-action commit) + runtime ports |
+| `.../testing/figma` | an in-memory fake figma host, for testing a tool BUILT on the SDK against the real adapter. Never imported from production — a test enforces it |
 
 ## Tooling
 
