@@ -8,6 +8,7 @@ export {
   removesFromClient,
   removesFromDocument,
   type AdoptionPlanInput,
+  type AdoptionUnreported,
 } from './adoptionPlan';
 export {
   ADOPTION_AUTHORITY,

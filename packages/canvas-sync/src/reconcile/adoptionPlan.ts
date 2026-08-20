@@ -46,8 +46,43 @@ import {
   type SyncPageOperation,
 } from './state';
 
+/**
+ * How many elements each side holds that its own read could NOT describe.
+ *
+ * A count rather than a list, and it stops here rather than reaching the
+ * reconciler, because that is exactly how much of it is usable. The reconciler
+ * works in sync keys and these elements have none — nobody could read them, so
+ * there was nothing to key. What a person deciding needs is the size of what
+ * they cannot see, and that is a number.
+ *
+ * Both sides, because both have one. Figma's read drops a `GROUP` and its whole
+ * subtree; Crystal's read has its own refusals, which reach `reconcile` as
+ * {@link ReconcileInput.unreadable} and are likewise absent from
+ * `document.nodes`. A plan that reported only one side's blind spot would be a
+ * second asymmetry to discover later.
+ *
+ * Absent means zero — a caller with nothing to declare should not have to
+ * declare it — and zero is the honest default, because a side that reported no
+ * refusals genuinely has none.
+ */
+export interface AdoptionUnreported {
+  readonly document?: number;
+  readonly client?: number;
+}
+
 /** Everything a plan needs, which is everything a pass needs except the mode. */
-export type AdoptionPlanInput = Omit<ReconcileInput, 'adopt'>;
+export interface AdoptionPlanInput extends Omit<ReconcileInput, 'adopt'> {
+  /**
+   * What each side could not describe. See {@link AdoptionUnreported}.
+   *
+   * On the PLAN rather than on `SyncFileState`, deliberately. `reconcile` never
+   * reads it and never could — it is a count with no keys in it — so putting it
+   * in the reconciler's own vocabulary would add a field every pass must ignore
+   * and every test fixture must carry. The plan is the thing that speaks to
+   * people, and this is a fact only people need.
+   */
+  readonly unreported?: AdoptionUnreported;
+}
 
 /**
  * The order the three modes are offered in.
@@ -107,6 +142,7 @@ function outcomeFor(
   side: SyncFileState,
   operations: readonly SyncOperation[],
   pageOperations: readonly SyncPageOperation[],
+  unreported: number,
 ): AdoptionSideOutcome {
   const removedPages = pageOperations.filter((operation) => operation.kind === 'delete-page');
   const createdPages = pageOperations.flatMap((operation) =>
@@ -167,6 +203,7 @@ function outcomeFor(
     removedPages: removedPages.length,
     overlapping,
     unmeasured,
+    unreported,
   };
 }
 
@@ -174,8 +211,8 @@ function outcomeFor(
 function planFrom(input: AdoptionPlanInput, mode: SyncAdoption, result: ReconcileResult): AdoptionPlan {
   return {
     mode,
-    document: outcomeFor(input.document, result.document, result.documentPages),
-    client: outcomeFor(input.client, result.client, result.clientPages),
+    document: outcomeFor(input.document, result.document, result.documentPages, input.unreported?.document ?? 0),
+    client: outcomeFor(input.client, result.client, result.clientPages, input.unreported?.client ?? 0),
   };
 }
 
@@ -222,9 +259,45 @@ export function removesFromDocument(plan: AdoptionPlan): boolean {
   return plan.document.removed > 0;
 }
 
-/** The same question about the client's file. */
+/**
+ * The same question about the client's file — and it counts PAGES too.
+ *
+ * That is the whole of the difference from {@link removesFromDocument}, and it
+ * is a difference in the QUESTION rather than a second opinion about the answer.
+ *
+ * ## Why elements alone was not enough here
+ *
+ * `removed` counts elements the pairing can talk about, which is elements the
+ * client's own read could describe. A `GROUP` has no neutral kind, so figma
+ * reports it — and, through `dropSubtree`, everything under it — as dropped
+ * rather than as a node. A real page is mostly groups. So an ordinary figma
+ * page full of work reports `nodes: []`, `removed` is 0, and a gate asking only
+ * about elements concluded there was nothing there to lose. There was: a
+ * rebuild removes the page, and a page going takes everything on it, described
+ * or not.
+ *
+ * A page is the thing that CAN be counted exactly. It needs no guess about
+ * which elements sit on it and no reading of a dropped list that carries no
+ * page. So the gate turns on the fact it knows rather than on the one it does
+ * not, and {@link AdoptionSideOutcome.unreported} is reported beside it so a
+ * person reads the size of what they cannot see.
+ *
+ * ## Why the same clause is wrong for the document
+ *
+ * It would fire on every ordinary pairing. Every new Crystal document holds one
+ * empty `Page 1`, a rebuild always replaces the losing side's pages, and a
+ * prompt that always appears is one nobody reads — which is stated at length on
+ * {@link removesFromDocument} and remains true.
+ *
+ * That reason does not transfer, because the two gates fire in different
+ * situations. This one is only ever consulted through {@link needsClientConsent},
+ * which has already established that Crystal is pressing the OPPOSITE of what
+ * the client asked for. There is no ordinary pairing behind this clause to make
+ * noisy: it costs zero extra prompts and closes the case of a client file whose
+ * pages are named but empty, which could otherwise be replaced unasked.
+ */
 export function removesFromClient(plan: AdoptionPlan): boolean {
-  return plan.client.removed > 0;
+  return plan.client.removed > 0 || plan.client.removedPages > 0;
 }
 
 /**

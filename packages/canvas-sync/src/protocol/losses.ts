@@ -221,16 +221,65 @@ export function describeAdoptionChoice(mode: SyncAdoption, voice: AdoptionVoice,
  */
 export function describeAdoptionNeedsConsent(plan: AdoptionPlan, voice: AdoptionVoice): string {
   const cost = `${count(plan.client.removed, 'element')} and ${count(plan.client.removedPages, 'page')}`;
+  // Its own sentence, and only when there is one to say.
+  //
+  // `cost` counts what the pairing can NAME, and on an ordinary figma page that
+  // is nothing — which is how this came to read "0 elements and 1 page" over a
+  // button that would delete forty-one. The rest is said here rather than folded
+  // into `cost`, because which page a dropped element sits on is precisely what
+  // nobody could read: attributing it to the page being removed would be a guess
+  // wearing a count's clothes. The RULE is stated instead, and it is exact.
+  //
+  // Its own sentence, and one per voice, so it can be dropped whole when there
+  // is nothing to declare — which leaves the ordinary refusal byte-identical to
+  // what it has always been rather than rephrasing a sentence people already
+  // read. The two voices are written out rather than assembled from one, for
+  // the reason stated on this function: the two people are in different
+  // moments, and the one hearing "this file" is the one whose work goes.
+  const beyond =
+    plan.client.unreported === 0
+      ? ''
+      : voice === 'document'
+        ? ` The paired file also holds ${count(plan.client.unreported, 'element')} this pairing cannot ` +
+          `describe, and a page takes everything on it.`
+        : ` This file also holds ${count(plan.client.unreported, 'element')} this pairing cannot ` +
+          `describe, and a page takes everything on it.`;
   if (voice === 'document') {
     return (
       `Not applied. That would REMOVE ${cost} from the paired file, and only somebody there can ` +
-      `agree to it — they have been asked. Nothing has been changed in either file.`
+      `agree to it — they have been asked.${beyond} Nothing has been changed in either file.`
     );
   }
   return (
     `${describeAdoptionMode(plan.mode, 'client')} — somebody in the Crystal document has asked for this, ` +
-    `and it would REMOVE ${cost} here. Nothing has been changed in either file. ` +
+    `and it would REMOVE ${cost} here.${beyond} Nothing has been changed in either file. ` +
     `Choose it here if you agree.`
+  );
+}
+
+/**
+ * How much a side HOLDS, which is not the same as how much of it can cross.
+ *
+ * The total leads and the caveat follows, because the number a person deciding
+ * needs first is the size of the file in front of them. Leading with the
+ * describable count meant opening the sentence with "holds 0 elements" about a
+ * figma page of groups — and a reader who stops there has been told the file is
+ * empty, whatever the rest of the line goes on to say.
+ *
+ * The breakdown is what keeps the rest of the sentence readable: it is why a
+ * mode can report "0 elements and 1 page are REMOVED" about a file this line
+ * has just said holds four. Removal is counted in what the pairing can name,
+ * and a page takes everything on it either way.
+ *
+ * Byte-identical to the old sentence when there is nothing to declare, which is
+ * every pairing where both reads succeeded.
+ */
+function describeHolding(name: string, holds: number, holdsPages: number, unreported: number): string {
+  const on = ` on ${count(holdsPages, 'page')}`;
+  if (unreported === 0) return `${name} holds ${count(holds, 'element')}${on}`;
+  return (
+    `${name} holds ${count(holds + unreported, 'element')}${on}, ` +
+    `${unreported} of them beyond what this pairing can describe`
   );
 }
 
@@ -241,11 +290,17 @@ export function describeAdoptionNeedsConsent(plan: AdoptionPlan, voice: Adoption
  * removal is stated even when it is nothing, because "nothing is removed" is the
  * sentence that makes a merge choosable — silence there would read as an
  * omission rather than as a promise.
+ *
+ * The fourth fact appears only when it is not zero, and it is the one whose
+ * absence made this sentence a lie. Every number here counts elements the
+ * pairing can TALK about, and a figma page of groups reports none of its
+ * content as such — so this used to read "the paired file holds 0 elements on 1
+ * page" about a file holding forty-one, over a button that would delete them.
  */
 export function describeAdoptionSide(plan: AdoptionPlan, side: AdoptionVoice, voice: AdoptionVoice): string {
   const outcome = plan[side];
   const name = side === voice ? NAMES[voice].own : NAMES[voice].other;
-  const holds = `${name} holds ${count(outcome.holds, 'element')} on ${count(outcome.holdsPages, 'page')}`;
+  const holds = describeHolding(name, outcome.holds, outcome.holdsPages, outcome.unreported);
   const arriving =
     outcome.arriving === 0 && outcome.arrivingPages === 0
       ? 'nothing arrives'

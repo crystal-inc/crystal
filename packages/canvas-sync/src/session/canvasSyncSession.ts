@@ -2670,6 +2670,17 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       },
       boundary,
       unreadable: documentRead.unreadable,
+      // What neither side's own read could describe, so that a plan's counts
+      // stop asserting zero about a file full of work. Figma reports a `GROUP`
+      // and everything under it as dropped — a real page is mostly groups — and
+      // Crystal's own refusals are absent from `documentRead.nodes` for exactly
+      // the same reason. Counted from the two reads themselves rather than
+      // re-derived anywhere downstream: both surfaces read the resulting plan,
+      // so one file cannot be described two ways.
+      unreported: {
+        client: message.body.dropped.length,
+        document: documentRead.unreadable.length,
+      },
     });
     const requestedPlan = planFor(plans, message.body.adopt);
     if (requestedPlan === undefined) {
@@ -3515,6 +3526,26 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         return;
       }
 
+      // The connection died while the question was on screen. The client is not
+      // listening, its file has not been watched since, and the state this would
+      // pair from is a snapshot of a moment that has passed — so this pairs
+      // nothing rather than binding a document to a file nobody is holding open.
+      //
+      // BEFORE the consent gate below, which is the ordering `decideReturn`
+      // already has. The gate's refusal ends "they have been asked", and the
+      // frame that asks them is sent on this connection — so with the two the
+      // other way round, a press against a dead connection printed a sentence
+      // asserting something the same branch had just declined to do. Ordering
+      // it here makes the claim structurally true rather than usually true, and
+      // it tells the person the thing they can actually act on.
+      if (connectionId === null) {
+        refuseDecision(
+          proposal,
+          'Not applied. The paired file is no longer connected, so there is nothing to pair with and nothing has been changed.',
+        );
+        return;
+      }
+
       // THE MIRROR GATE, and the whole of this ticket.
       //
       // The gate above — in `handlePair` — asks whether a mode takes content
@@ -3535,26 +3566,16 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // page can reach.
       if (needsClientConsent(plan, proposal.requested)) {
         refuseDecision(proposal, describeAdoptionNeedsConsent(plan, 'document'));
-        if (connectionId !== null) {
-          options.send(
-            connectionId,
-            hostMessage('session.error', proposal.correlationId, {
-              code: 'AdoptionNeedsClientConsent',
-              message: describeAdoptionNeedsConsent(plan, 'client'),
-            }),
-          );
-        }
-        return;
-      }
-
-      // The connection died while the question was on screen. The client is not
-      // listening, its file has not been watched since, and the state this would
-      // pair from is a snapshot of a moment that has passed — so this pairs
-      // nothing rather than binding a document to a file nobody is holding open.
-      if (connectionId === null) {
-        refuseDecision(
-          proposal,
-          'Not applied. The paired file is no longer connected, so there is nothing to pair with and nothing has been changed.',
+        // Unconditional, and provably so: the dead-connection case returned
+        // above. A guard here would be one that can never be false, which reads
+        // as though it can and invites the refusal's promise to drift back into
+        // being conditional.
+        options.send(
+          connectionId,
+          hostMessage('session.error', proposal.correlationId, {
+            code: 'AdoptionNeedsClientConsent',
+            message: describeAdoptionNeedsConsent(plan, 'client'),
+          }),
         );
         return;
       }
