@@ -44,8 +44,20 @@ Trace-*.json.gz
 .DS_Store
 *.pem
 
+# Local planning material — never published. This repository is public, and a
+# design doc, implementation plan or handoff describes intent, tradeoffs and
+# unshipped direction that nobody has decided to publish. The code is the
+# deliverable; the reasoning that produced it is not.
+# `.superpowers` stays unanchored so it also matches the copy a worktree or a
+# submodule checkout grows; `/docs/superpowers/` is anchored because only the
+# repo-root one is planning material — `docs/research/` and `docs/specs/` are
+# ordinary committed documentation.
+# Neither rule can hold back a path already in the index: a plan that shows up in
+# `git ls-files` was force-added past them and needs untracking (`git rm --cached`)
+# — and, if it was ever pushed, removing from history rather than from the tip.
 /docs/superpowers/
 .superpowers
+
 .worktrees
 .agents
 .github/skills
