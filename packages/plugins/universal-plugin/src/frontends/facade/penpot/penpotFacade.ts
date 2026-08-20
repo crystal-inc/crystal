@@ -26,11 +26,19 @@ export type PenpotEventCallback = (event?: unknown) => void;
  * theme stream on the workspace surface (a `reads.getTheme` snapshot exists, but
  * no event), and `filechange` / `contentsave` / `shapechange` have no neutral
  * backing in R2 — all ABSENT here → the façade throws `Unimplemented('penpot.on:<type>')`.
+ *
+ * A `Map`, exactly like `PENPOT_FIND_TYPE` below and for the identical reason:
+ * `type` is a word the HOSTED plugin chose, so the union it is declared as is a
+ * claim about a source this SDK does not compile. As a plain object,
+ * `penpot.on('constructor', cb)` resolved the `Object` function, the falsy guard
+ * below passed on it, and the `Unimplemented` refusal an absent row exists to
+ * produce was never reached — the hub was handed a function as an event kind
+ * instead.
  */
-const PENPOT_EVENT_KIND: Partial<Record<PenpotEventType, NeutralEventKind>> = {
+const PENPOT_EVENT_KIND: ReadonlyMap<string, NeutralEventKind> = new Map(Object.entries({
   selectionchange: 'selectionchange',
   pagechange: 'pagechange',
-};
+} satisfies Partial<Record<PenpotEventType, NeutralEventKind>>));
 
 /** penpot `findShapes` `type` string → the neutral kind it filters (only our 5 kinds; others never match). */
 // A `Map`: `c.type` is a filter string the HOSTED plugin chose, so a plain
@@ -93,7 +101,7 @@ function penpotEventBinding(
   const unsubs = new Map<symbol, () => void>();
 
   const on = (type: PenpotEventType, callback: PenpotEventCallback): symbol => {
-    const neutral = PENPOT_EVENT_KIND[type];
+    const neutral = PENPOT_EVENT_KIND.get(type);
     if (!neutral) throw new Unimplemented(`penpot.on:${type}`, 'penpot');
     const adapted: NeutralEventCallback<NeutralEventKind> = (payload) =>
       invoke(type, () => {
