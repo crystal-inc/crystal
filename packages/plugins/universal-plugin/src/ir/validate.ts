@@ -3,6 +3,8 @@ import { assertValidImagePaint } from '../paint';
 import { isCanonicalImageAdjustments, isImageCropTransform, isImageFit } from '../image';
 import { assertValidFlexChildLayout, assertValidFlexLayout } from '../flexLayout';
 import { assertValidVariableValue } from '../variable';
+import type { Stroke, StrokeCap } from '../stroke';
+import type { LayoutGridAlignment, LayoutGridPattern } from '../layoutGrid';
 import { SHARED_PLUGIN_DATA_NAMESPACE_PATTERN } from '@glaze/plugin-runtime';
 
 export class InvalidOpError extends Error {
@@ -19,6 +21,38 @@ const NUMBER_SCALARS = new Set(['x', 'y', 'width', 'height', 'rotation', 'opacit
 const STRING_SCALARS = new Set(['name', 'blendMode']);
 const BOOLEAN_SCALARS = new Set(['visible', 'locked', 'clipContent']);
 const IMAGE_PROPERTY_KEYS = new Set(['fit', 'adjustments', 'cropTransform', 'tileScale']);
+
+/**
+ * The NEUTRAL vocabularies a stroke and a layout grid are written in.
+ *
+ * They are here, beside `NODE_KINDS` and `CONSTRAINT_VALUES`, because they are
+ * the same kind of claim: a word the SDK's own model defines, identical on every
+ * host, so a value outside it is a malformed op rather than a host limitation.
+ * An op arrives from a plugin whose source this SDK does not compile — a JS
+ * plugin, or a TS one that reached for a cast — so the declared union is a claim
+ * about the data and not a fact about it, and every one of these words is read
+ * as the KEY of a per-host translation table on the far side.
+ *
+ * Ungated, all four ended the same way. `FIGMA_STROKE_ALIGNS[align].figma` on an
+ * ordinary unknown word is `undefined.figma` — a `TypeError` thrown mid-batch,
+ * out of a converter, naming our internals. On a word that happens to name a
+ * member of `Object.prototype` it is worse and quieter: the lookup answers with
+ * a truthy `Function`, `.figma` reads `undefined` off it, and the host is handed
+ * `strokeAlign: undefined` with nothing raised at all. Penpot's `switch (align)`
+ * has no `default`, so it falls out returning `undefined` for the same input;
+ * its dash-cap switch does too, and there `undefined` is the legitimate encoding
+ * of `butt`, so an unknown cap becomes a butt cap that nobody asked for.
+ *
+ * Typed over their unions so a member that is misspelled here fails to compile.
+ */
+const STROKE_ALIGNS = new Set<string>(
+  ['inside', 'outside', 'center'] satisfies NonNullable<Stroke['align']>[],
+);
+const STROKE_CAPS = new Set<string>(['butt', 'round', 'square'] satisfies StrokeCap[]);
+const LAYOUT_GRID_PATTERNS = new Set<string>(['columns', 'rows', 'grid'] satisfies LayoutGridPattern[]);
+const LAYOUT_GRID_ALIGNMENTS = new Set<string>(
+  ['min', 'max', 'center', 'stretch'] satisfies LayoutGridAlignment[],
+);
 
 /**
  * Compile-time total validation ledger. Adding an Operation variant requires an
@@ -169,6 +203,19 @@ export function validateOps(ops: readonly Operation[]): void {
         break;
       case 'set-scalar':
         assertUsable(op.ref);
+        // `prop` is deliberately NOT checked for membership here, and it is the
+        // one discriminant in this switch that is not. Unlike `nodeKind`, a
+        // stroke align or a grid pattern, it names no neutral vocabulary: it is
+        // a HOST-ROUTED name, and the three hosts genuinely disagree about it —
+        // penpot carves `clipContent` out of its setter table and writes it
+        // through the board's own flag, glaze resolves a component + key rather
+        // than a writer, and figma writes the property directly. So "which
+        // scalars can be written" is a question each host answers for itself,
+        // its refusal is the typed `Unavailable` that names the host and the
+        // capability, and it fires for every key including a prototype name
+        // since those three tables became `Map`s (CRY-179). A second allowlist
+        // here would restate a rule that already has one statement per host, and
+        // would replace a refusal naming the host with one that cannot.
         if (typeof op.prop !== 'string') at('missing prop');
         if (!isScalar(op.value)) at('value must be number|string|boolean');
         if (NUMBER_SCALARS.has(op.prop) && !isFiniteNumber(op.value)) at(`${op.prop} must be a finite number`);
@@ -181,6 +228,13 @@ export function validateOps(ops: readonly Operation[]): void {
         assertUsable(op.ref);
         if (!Array.isArray(op.value)) at('value must be an array');
         if (op.kind === 'set-fills') {
+          // A paint's own `type` is NOT checked against a closed set here: every
+          // host reads it through an exhaustive `switch` whose `default` throws a
+          // typed `Unavailable` naming the host, which a word off
+          // `Object.prototype` reaches exactly like any other unknown word. The
+          // refusal is already both reachable and better-named than one made
+          // here would be. What a switch cannot check is the INTERIOR of an
+          // image paint, so that is checked here.
           for (const paint of op.value) {
             if (paint === null || typeof paint !== 'object' || typeof paint.type !== 'string') {
               at('each fill must be a paint object');
@@ -194,6 +248,24 @@ export function validateOps(ops: readonly Operation[]): void {
             }
           }
         }
+        if (op.kind === 'set-strokes') {
+          // `align` and `dashCap` are neutral words that every host translates
+          // through a table or a `switch` keyed on them, and neither is
+          // defended on the far side: figma indexes a plain object, penpot
+          // switches without a `default`. See the note on STROKE_ALIGNS.
+          for (const stroke of op.value) {
+            if (stroke === null || typeof stroke !== 'object') at('each stroke must be a stroke object');
+            if (stroke.align !== undefined && !STROKE_ALIGNS.has(stroke.align)) {
+              at(`unknown stroke align ${JSON.stringify(stroke.align)}`);
+            }
+            if (stroke.dashCap !== undefined && !STROKE_CAPS.has(stroke.dashCap)) {
+              at(`unknown stroke dash cap ${JSON.stringify(stroke.dashCap)}`);
+            }
+          }
+        }
+        // `set-effects` needs no check of its own: an effect's `type` is read
+        // through the same exhaustive-`switch`-with-a-typed-default shape a
+        // paint's is, on all three hosts.
         break;
       case 'set-text':
         assertUsable(op.ref);
@@ -304,6 +376,19 @@ export function validateOps(ops: readonly Operation[]): void {
         if (!Array.isArray(op.value)) at('value must be a LayoutGrid[] array');
         else if (op.value.some((g) => g === null || typeof g !== 'object' || typeof g.pattern !== 'string')) {
           at('each grid must be an object with a string pattern');
+        } else {
+          // Both words key a per-host table on the far side, and both are
+          // required fields of the neutral `LayoutGrid` — including on a `grid`
+          // pattern, whose alignment every host ignores but every reader still
+          // writes. See the note on STROKE_ALIGNS for what an unchecked word did.
+          for (const grid of op.value) {
+            if (!LAYOUT_GRID_PATTERNS.has(grid.pattern)) {
+              at(`unknown layout grid pattern ${JSON.stringify(grid.pattern)}`);
+            }
+            if (!LAYOUT_GRID_ALIGNMENTS.has(grid.alignment)) {
+              at(`unknown layout grid alignment ${JSON.stringify(grid.alignment)}`);
+            }
+          }
         }
         break;
       case 'set-component-property':
