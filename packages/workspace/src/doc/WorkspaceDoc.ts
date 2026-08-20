@@ -22,10 +22,7 @@ import {
   type WorkspacePersistenceFactory,
   type WorkspacePersistenceProvider,
 } from '../persistence/types';
-import {
-  Undo,
-  type HistoryReceipt,
-} from '../undo/Undo';
+import { Undo, type HistoryReceipt } from '../undo/Undo';
 import { VariableStore } from '@repo/engine/variables';
 import {
   EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
@@ -99,6 +96,24 @@ export interface WorkspaceFontResource {
   weight: number;
   italic: boolean;
   bytes: Uint8Array;
+}
+
+/** Exact image bytes keyed by their caller-owned durable id. */
+export interface WorkspaceImageResource {
+  id: string;
+  bytes: Uint8Array;
+}
+
+/**
+ * Binary cache entries staged for one atomic document operation.
+ *
+ * The registries deliberately remain outside normal undo. A successful action therefore keeps
+ * these bytes after Cmd+Z, while a failed action restores the exact entries that existed before
+ * the first staged write.
+ */
+export interface WorkspaceBinaryResourceBundle {
+  readonly fonts: readonly WorkspaceFontResource[];
+  readonly images: readonly WorkspaceImageResource[];
 }
 
 /** @internal Observable only through the test-only WorkspaceTesting seam. */
@@ -898,6 +913,64 @@ export class WorkspaceDoc {
   }
 
   // --- Image registry (content-hash → bytes) ---
+
+  /**
+   * Stage binary cache entries and run `fn` inside the same outer atomic action.
+   *
+   * Font/image maps are outside `UndoManager`, so the normal scene rollback cannot restore them.
+   * This boundary snapshots every touched key before the first write and registers compensation
+   * on the active atomic. If `fn`, an inner reentrant workspace action, or commit throws, newly
+   * introduced ids are deleted and overwritten entries are restored including defensive byte
+   * copies and all font tuple metadata. On success resources remain cached independently of the
+   * action's single undo entry.
+   *
+   * Callers should perform parsing and other resource-independent preparation before entering
+   * this method. Work that must validate the staged resources may run in `fn`; an attached inner
+   * atomic reenters the one opened here and therefore cannot create a second undo step.
+   */
+  atomicWithBinaryResources<T>(
+    label: string,
+    resources: WorkspaceBinaryResourceBundle,
+    fn: () => T | Promise<T>,
+  ): Promise<T> {
+    const stagedFonts = resources.fonts.map(copyFontResource);
+    const stagedImages = resources.images.map(({ id, bytes }) => ({
+      id,
+      bytes: bytes.slice(),
+    }));
+
+    return this.atomic(label, () => {
+      const priorFonts = new Map<string, WorkspaceFontResource | null>();
+      const priorImages = new Map<string, Uint8Array | null>();
+      for (const font of stagedFonts) {
+        if (!priorFonts.has(font.id)) {
+          priorFonts.set(font.id, this.getFont(font.id));
+        }
+      }
+      for (const image of stagedImages) {
+        if (!priorImages.has(image.id)) {
+          priorImages.set(image.id, this.getImage(image.id));
+        }
+      }
+
+      this.registerAtomicRollback(() => {
+        transact(this.ydoc, this, () => {
+          for (const [id, resource] of priorFonts) {
+            if (resource === null) this.yFonts.delete(id);
+            else this.yFonts.set(id, copyFontResource(resource));
+          }
+          for (const [id, bytes] of priorImages) {
+            if (bytes === null) this.yImages.delete(id);
+            else this.yImages.set(id, bytes.slice());
+          }
+        });
+      });
+
+      for (const font of stagedFonts) this.addFont(font);
+      for (const image of stagedImages) this.addImage(image.id, image.bytes);
+      return fn();
+    });
+  }
 
   /**
    * Register image bytes under their content hash. The caller computes `hash`

@@ -18,7 +18,11 @@ import type { LiveDraftCandidateV1 } from '@/features/live-draft/liveDraftRun';
  * The whole placement, as the run freezes it. Only `x` is applied — `y` and `width` describe the
  * slot column's chrome, not the generated design — so every case below varies `x` alone.
  */
-const placementAt = (x: number): DraftSlotPlacementV1 => ({ x, y: 0, width: 960 });
+const placementAt = (x: number): DraftSlotPlacementV1 => ({
+  x,
+  y: 0,
+  width: 960,
+});
 
 const appearance = {
   opacity: 1,
@@ -112,7 +116,10 @@ function candidate(
     kind: 'candidate',
     candidateId: 'draft-1',
     rootIds: ['draft:root'],
-    operations: [insertRoot('draft:root'), insertChild('draft:child', 'draft:root')],
+    operations: [
+      insertRoot('draft:root'),
+      insertChild('draft:child', 'draft:root'),
+    ],
     snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
     resources: EMPTY_BUNDLE,
     ...overrides,
@@ -245,9 +252,9 @@ describe('applyDraftCandidate', () => {
       });
 
       expect(rootIds).toEqual(['draft:root']);
-      expect(page.sceneGraph.getNode('draft:root')?.components.transform.x).toBe(
-        900,
-      );
+      expect(
+        page.sceneGraph.getNode('draft:root')?.components.transform.x,
+      ).toBe(900);
       // The whole subtree rides the shift: a child's transform is parent-relative, so it must NOT
       // have moved.
       expect(
@@ -274,9 +281,9 @@ describe('applyDraftCandidate', () => {
 
       // 220 is the existing root's right edge, 300 what the dev harness's gap rule would give,
       // 10 the candidate's own x. All three are wrong answers to "where did the slots stand?".
-      expect(page.sceneGraph.getNode('draft:root')?.components.transform.x).toBe(
-        1_500,
-      );
+      expect(
+        page.sceneGraph.getNode('draft:root')?.components.transform.x,
+      ).toBe(1_500);
     } finally {
       await doc.destroy();
     }
@@ -307,8 +314,8 @@ describe('applyDraftCandidate', () => {
         fonts,
       });
 
-      const transform = page.sceneGraph.getNode('draft:root')?.components
-        .transform;
+      const transform =
+        page.sceneGraph.getNode('draft:root')?.components.transform;
       expect(transform?.x).toBe(700);
       // The patch is the root's last word about where it sits. A shift measured against the
       // INSERT would write the insert's box back over it, reverting this.
@@ -341,9 +348,9 @@ describe('applyDraftCandidate', () => {
       });
 
       expect(rootIds).toEqual(['draft:root', 'draft:second']);
-      expect(page.sceneGraph.getNode('draft:root')?.components.transform.x).toBe(
-        700,
-      );
+      expect(
+        page.sceneGraph.getNode('draft:root')?.components.transform.x,
+      ).toBe(700);
       // 300 - 10 = 290 further along, so the design keeps its own internal spacing.
       expect(
         page.sceneGraph.getNode('draft:second')?.components.transform.x,
@@ -379,7 +386,7 @@ describe('applyDraftCandidate', () => {
             ],
           }),
           placement: placementAt(700),
-        fonts,
+          fonts,
         }),
       ).rejects.toThrow(/no readable transform.*draft:instance/);
 
@@ -430,9 +437,9 @@ describe('applyDraftCandidate', () => {
       expect(
         page.sceneGraph.getNode('draft:instance')?.components.transform.x,
       ).toBe(700);
-      expect(page.sceneGraph.getNode('draft:root')?.components.transform.x).toBe(
-        710,
-      );
+      expect(
+        page.sceneGraph.getNode('draft:root')?.components.transform.x,
+      ).toBe(710);
     } finally {
       await doc.destroy();
     }
@@ -451,7 +458,7 @@ describe('applyDraftCandidate', () => {
           page,
           candidate: candidate({ rootIds: ['draft:root', 'draft:ghost'] }),
           placement: placementAt(700),
-        fonts,
+          fonts,
         }),
       ).rejects.toThrow(/does not create at the top level.*draft:ghost/);
 
@@ -512,6 +519,15 @@ describe('applyDraftCandidate', () => {
       // Registering two resources did not add two more entries: the registries are content-
       // addressed byte caches that sit outside undo scope, so the draft is still one Cmd+Z.
       expect(doc.undo.undoStackLength).toBe(1);
+
+      await doc.undo.undoAsync();
+
+      expect(page.sceneGraph.getNode('draft:root')).toBeUndefined();
+      expect(doc.getFont('draft-inter-400-normal')?.bytes).toEqual(
+        new Uint8Array(REAL_FONT_BYTES),
+      );
+      expect(doc.getImage(imageId)).toEqual(new Uint8Array([137, 80, 78, 71]));
+      expect(doc.undo.undoStackLength).toBe(0);
     } finally {
       await doc.destroy();
     }
@@ -593,7 +609,9 @@ describe('applyDraftCandidate', () => {
     const doc = await openDoc();
     try {
       const page = doc.getPages()[0]!;
-      const source = fontSource({ 'Inter:400:false': REAL_FONT_BYTES_BOLD_ITALIC });
+      const source = fontSource({
+        'Inter:400:false': REAL_FONT_BYTES_BOLD_ITALIC,
+      });
       const bundle = createNativeSceneResourceBundle({
         schemaVersion: 1,
         fonts: [
@@ -719,7 +737,7 @@ describe('applyDraftCandidate', () => {
             rootIds: ['draft:root', 'draft:ghost'],
           }),
           placement: placementAt(0),
-        fonts,
+          fonts,
         }),
       ).rejects.toThrow(/does not create at the top level/);
 
@@ -742,11 +760,131 @@ describe('applyDraftCandidate', () => {
             operations: [insertRoot('draft:root'), insertRoot('draft:root')],
           }),
           placement: placementAt(0),
-        fonts,
+          fonts,
         }),
       ).rejects.toThrow('Duplicate node id "draft:root"');
 
       expect(page.sceneGraph.getNode('draft:root')).toBeUndefined();
+      expect(doc.undo.undoStackLength).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('removes new binary resources when candidate execution is refused', async () => {
+    const doc = await openDoc();
+    try {
+      const page = doc.getPages()[0]!;
+      const imageId = 'b'.repeat(40);
+      const fontId = 'draft-new-font';
+      const bundle = createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [
+          {
+            id: fontId,
+            family: 'Draft Sans',
+            weight: 700,
+            style: 'italic',
+            bytes: REAL_FONT_BYTES_BOLD_ITALIC,
+          },
+        ],
+        images: [
+          {
+            id: imageId,
+            mimeType: 'image/png',
+            width: 1,
+            height: 1,
+            bytes: [137, 80, 78, 71, 1],
+          },
+        ],
+        variableSets: [],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+      });
+
+      await expect(
+        applyDraftCandidate({
+          doc,
+          page,
+          candidate: candidate({
+            resources: bundle,
+            operations: [insertRoot('draft:root'), insertRoot('draft:root')],
+          }),
+          placement: placementAt(0),
+          fonts,
+        }),
+      ).rejects.toThrow('Duplicate node id "draft:root"');
+
+      expect(page.sceneGraph.getNode('draft:root')).toBeUndefined();
+      expect(doc.getFont(fontId)).toBeNull();
+      expect(doc.getImage(imageId)).toBeNull();
+      expect(doc.undo.undoStackLength).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('restores overwritten binary resources exactly when candidate execution is refused', async () => {
+    const doc = await openDoc();
+    try {
+      const page = doc.getPages()[0]!;
+      const imageId = 'c'.repeat(40);
+      const fontId = 'shared-font-id';
+      const existingFont = {
+        id: fontId,
+        family: 'Existing Serif',
+        weight: 300,
+        italic: false,
+        bytes: new Uint8Array(REAL_FONT_BYTES),
+      };
+      const existingImage = new Uint8Array([9, 8, 7, 6]);
+      doc.addFont(existingFont);
+      doc.addImage(imageId, existingImage);
+      doc.undo.clear();
+
+      const bundle = createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [
+          {
+            id: fontId,
+            family: 'Replacement Sans',
+            weight: 700,
+            style: 'italic',
+            bytes: REAL_FONT_BYTES_BOLD_ITALIC,
+          },
+        ],
+        images: [
+          {
+            id: imageId,
+            mimeType: 'image/png',
+            width: 1,
+            height: 1,
+            bytes: [137, 80, 78, 71, 2],
+          },
+        ],
+        variableSets: [],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+      });
+
+      await expect(
+        applyDraftCandidate({
+          doc,
+          page,
+          candidate: candidate({
+            resources: bundle,
+            operations: [insertRoot('draft:root'), insertRoot('draft:root')],
+          }),
+          placement: placementAt(0),
+          fonts,
+        }),
+      ).rejects.toThrow('Duplicate node id "draft:root"');
+
+      expect(page.sceneGraph.getNode('draft:root')).toBeUndefined();
+      expect(doc.getFont(fontId)).toEqual(existingFont);
+      expect(doc.getImage(imageId)).toEqual(existingImage);
       expect(doc.undo.undoStackLength).toBe(0);
     } finally {
       await doc.destroy();
@@ -771,7 +909,9 @@ describe('applyDraftCandidate', () => {
         schemaVersion: 1,
         fonts: [],
         images: [],
-        variableSets: [{ id: 'draft-vars', name: 'draft', variables: { brand } }],
+        variableSets: [
+          { id: 'draft-vars', name: 'draft', variables: { brand } },
+        ],
         variableModes: [],
         variableCollections: [],
         activeVariableModes: [],
@@ -785,7 +925,7 @@ describe('applyDraftCandidate', () => {
           page,
           candidate: candidate({ resources: bundle }),
           placement: placementAt(0),
-        fonts,
+          fonts,
         }),
       ).resolves.toEqual(['draft:root']);
     } finally {
