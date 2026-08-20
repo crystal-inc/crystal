@@ -57,6 +57,24 @@ export interface ClientNode {
 export interface FakeCanvasClient {
   /** Announce this page to Crystal and become its paired client. */
   pair(adopt?: PageAdoption): Promise<void>;
+  /**
+   * Ask Crystal whether this file may return to a pairing without a code.
+   *
+   * The one frame a client may send while unpaired, so this one deliberately
+   * does NOT connect or say hello first — a caller that had to be paired to ask
+   * could not answer the question the ask exists for.
+   */
+  askIfReconnectable(): Promise<boolean>;
+  /**
+   * Come back to a pairing this file already has, without a code and without
+   * choosing which side wins.
+   *
+   * No adoption argument, because the frame has no field for one. That is the
+   * property, not an omission in the fake.
+   */
+  reconnect(): Promise<void>;
+  /** The code of the last `session.error` Crystal sent this client, if any. */
+  lastRefusal(): string | null;
   /** A person dragging a node in the other tool. */
   drag(nodeKey: string, x: number, y: number): Promise<void>;
   /** A person changing any carried property in the other tool. */
@@ -149,6 +167,8 @@ export function fakeCanvasClient(options: {
   connectionId: string;
   fileKey: string;
   fileName: string;
+  /** Where this client's file lives, when its host will say. Most cannot. */
+  fileUrl?: string;
   /** The client's first page — where a seeded node lands unless it says otherwise. */
   pageKey: string;
   pageName: string;
@@ -196,6 +216,9 @@ export function fakeCanvasClient(options: {
   };
   let mirror: FileMirror = materializeFile(options.fileKey, pages, []);
   let paired = false;
+  /** Crystal's last answer to `session.status`, and its last refusal. */
+  let reconnectable = false;
+  let lastError: string | null = null;
   let frameCounter = 0;
 
   const observed = (nodeKey: string): ObservedNode => {
@@ -519,6 +542,8 @@ export function fakeCanvasClient(options: {
     const message = parseHostFrame(frame);
     if (message === null) return;
     if (message.kind === 'file.paired') paired = true;
+    if (message.kind === 'session.active') reconnectable = message.body.reconnectable;
+    if (message.kind === 'session.error') lastError = message.body.code;
     if (message.kind === 'file.write') {
       void applyWrite(message.body.fileKey, message.body.pages, message.body.operations);
     }
@@ -571,6 +596,7 @@ export function fakeCanvasClient(options: {
         encodeFrame(clientMessage('file.pair', `client-${++frameCounter}`, {
           fileKey: options.fileKey,
           fileName: options.fileName,
+          ...(options.fileUrl === undefined ? {} : { fileUrl: options.fileUrl }),
           adopt,
           pages: mirror.pages,
           nodes: mirror.nodes,
@@ -578,6 +604,37 @@ export function fakeCanvasClient(options: {
           unreadable: unreadableValues(),
         })),
         'file.pair',
+      );
+    },
+    lastRefusal: () => lastError,
+    async askIfReconnectable() {
+      options.bridge.connect({ connectionId: options.connectionId, origin: 'null' });
+      reconnectable = false;
+      await send(
+        encodeFrame(clientMessage('session.status', `client-${++frameCounter}`, { fileKey: options.fileKey })),
+        'session.status',
+      );
+      return reconnectable;
+    },
+    async reconnect() {
+      options.bridge.connect({ connectionId: options.connectionId, origin: 'null' });
+      lastError = null;
+      await send(
+        encodeFrame(clientMessage('session.hello', `client-${++frameCounter}`, {
+          client: { name: 'fake-canvas-client', version: '1.0.0', capabilityHost: 'figma' },
+        })),
+        'session.hello',
+      );
+      mirror = materializeFile(options.fileKey, pages, wholePage());
+      await send(
+        encodeFrame(clientMessage('session.reconnect', `client-${++frameCounter}`, {
+          fileKey: options.fileKey,
+          pages: mirror.pages,
+          nodes: mirror.nodes,
+          dropped: dropped(),
+          unreadable: unreadableValues(),
+        })),
+        'session.reconnect',
       );
     },
     drag(nodeKey, x, y) {

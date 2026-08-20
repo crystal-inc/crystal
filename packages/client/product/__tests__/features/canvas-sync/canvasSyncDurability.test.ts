@@ -20,6 +20,9 @@ import { createWorkspaceDocumentPort } from '@/features/canvas-sync/workspaceDoc
 import { fakeLocalBridge, type FakeLocalBridge } from './_fakeLocalBridge';
 import { fakeCanvasClient, type ClientNode, type FakeCanvasClient } from './_fakeCanvasClient';
 
+/** Where the paired file lives, as its client reports it. */
+const FIGMA_URL = 'https://www.figma.com/design/aBcD1234efGH/Cover';
+
 /** The two rectangles both sides start from. */
 const PAGE: Record<string, Partial<ClientNode>> = {
   'fig-1': { kind: 'rect', index: 0, properties: { name: 'Hero', x: 0, y: 0 } },
@@ -57,6 +60,10 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
       connectionId,
       fileKey: 'client-file-1',
       fileName: 'Cover',
+      // What a client sends when its host will say where its file lives. Crystal
+      // never stores this string — it rebuilds its own from the parts it
+      // recognises — which is why the assertions below name the REBUILT one.
+      fileUrl: FIGMA_URL,
       pageKey: 'client-page-1',
       pageName: 'Cover',
       nodes: PAGE,
@@ -232,6 +239,68 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
       // Recorded as agreed when Crystal closed, so the difference can only be
       // the client's — and it lands.
       expect(built('Badge').components.transform).toMatchObject({ x: 700, y: 700 });
+    });
+
+    describe('coming back without retyping the code', () => {
+      it('returns to the pairing the document remembers, and rebuilds nothing', async () => {
+        const namesBefore = [...graph().getAllNodes().values()].map((node) => node.name).sort();
+        const before = harness.sync.pairings()[0]!;
+
+        const next = await reopen();
+        // The ask comes first and needs no pairing, which is the whole reason it
+        // exists: a client that had to be paired to ask could not answer the
+        // question the ask is for.
+        expect(await next.client.askIfReconnectable()).toBe(true);
+        await next.client.reconnect();
+        await next.bridge.settle();
+
+        expect(next.client.sentKinds).not.toContain('file.pair');
+        expect(next.sync.pairings()[0]).toMatchObject({
+          pairingId: before.pairingId,
+          connected: true,
+          unsynchronizedNodes: 0,
+          mappedNodes: before.mappedNodes,
+        });
+        // Nothing was adopted: every element is the one it was, by name and by
+        // id, so no correspondence was rebuilt from the other side.
+        expect([...graph().getAllNodes().values()].map((node) => node.name).sort()).toEqual(namesBefore);
+      });
+
+      it('refuses a caller with no stored prior pairing, and pairs nothing', async () => {
+        // The criterion, against a real document. Without this condition,
+        // "connect without a code when we are sure" means any local caller
+        // connects without a code.
+        harness.sync.unpair(pairingId());
+        expect(harness.sync.pairings()).toEqual([]);
+
+        expect(await harness.client.askIfReconnectable()).toBe(false);
+        await harness.client.reconnect();
+        await harness.bridge.settle();
+
+        expect(harness.client.lastRefusal()).toBe('NotReconnectable');
+        expect(harness.sync.pairings()).toEqual([]);
+      });
+
+      it('keeps the way back to the file across the restart, and takes it away when unpaired', async () => {
+        // Stored as a URL Crystal built, never the one the client sent — the
+        // record ends up in a collaborative document, so what a button opens
+        // must not be a value anyone else could choose.
+        expect(record().fileUrl).toBe(FIGMA_URL);
+        expect(harness.sync.pairings()[0]?.fileLink).toMatchObject({
+          target: 'figma',
+          desktopUrl: 'figma://design/aBcD1234efGH/Cover',
+          webUrl: FIGMA_URL,
+        });
+
+        const next = await reopen();
+        expect(next.sync.pairings()[0]?.fileLink?.desktopUrl).toBe('figma://design/aBcD1234efGH/Cover');
+
+        // Unpairing forgets the correspondence deliberately. A link back to the
+        // file must not outlive it.
+        next.sync.unpair(next.sync.pairings()[0]!.pairingId);
+        expect(next.sync.pairings()).toEqual([]);
+        expect([...canvasSyncRecordsFor(next.doc).read().values()]).toEqual([]);
+      });
     });
   });
 
