@@ -28,6 +28,7 @@ export {
   createLiveDraftRun,
   type LiveDraftCandidateV1,
   type LiveDraftDependenciesV1,
+  type LiveDraftProjectedRevisionV1,
   type LiveDraftRunV1,
   type LiveDraftStateV1,
 } from './liveDraftRun';
