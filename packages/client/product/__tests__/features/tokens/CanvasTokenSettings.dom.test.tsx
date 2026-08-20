@@ -45,7 +45,7 @@ function seedTwoSets(doc: WorkspaceDoc): void {
 
 function renderModule() {
   return renderWithDoc(
-    <CanvasTokensModule maxHeight={280} onDismiss={() => {}} />,
+    <CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />,
     { setup: seedTwoSets },
   );
 }

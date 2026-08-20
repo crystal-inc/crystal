@@ -21,22 +21,51 @@ import { useWorkSpace } from './WorkSpaceContext';
 /**
  * How the canvas column divides itself.
  *
- * Layers is the subject — it IS the document — so it takes whatever the others
- * leave and is the only one without a ceiling. Tasks and Tokens are references
- * a designer glances at: each grows to its content, stops at the SAME cap, and
- * scrolls past it.
- *
- * One constant for both, because "the same size" is the rule rather than a
- * coincidence of two numbers that happen to match. It is a heading and about
- * four rows — enough to see what is there and know there is more.
+ * Layers is the subject — it IS the document — so it takes what it needs before
+ * anything else is considered. Tasks and Tokens sit beneath it in that order of
+ * claim: each grows to its content, stops at a ceiling, and scrolls past it.
  *
  * Nothing here is calculated against anything else. Every module sizes to what
- * it holds; the two references stop at their cap and scroll, and Layers — the
- * only one allowed to shrink — gives way when the column runs out, scrolling
- * instead. So a document with two layers shows a card two layers tall, and one
+ * it holds. When the column runs out, the ceilinged modules give way FIRST —
+ * down to a floor that keeps them usable — and only then does Layers shrink and
+ * scroll. So a document with two layers shows a card two layers tall, and one
  * with two hundred shows everything the column can spare.
  */
-const REFERENCE_MODULE_MAX_HEIGHT = 160;
+
+/**
+ * Tasks: a heading and about four rows — enough to see what is there and know
+ * there is more. It is a list a designer GLANCES at on the way to opening it,
+ * so four rows is the whole job.
+ */
+const TASKS_MAX_HEIGHT = 160;
+
+/**
+ * Tokens: twice that, because it is not the same kind of thing.
+ *
+ * Tasks is a list of titles; Tokens is the palette a designer applies FROM, and
+ * it is grouped — a type header, then a group header, then the swatches. Four
+ * rows spends three of them on headers and shows a single group's first few
+ * swatches, which is a card too short to pick from and tall enough to look like
+ * it should be. Two groups is the smallest size at which the list reads as a
+ * palette rather than as a cropped one.
+ *
+ * It stays CEILINGED rather than filling whatever the column has left: the ask
+ * was for a bit more room, and a card stretched to the bottom of the viewport
+ * over three swatches would be a worse answer than the one it replaced.
+ */
+const TOKENS_MAX_HEIGHT = 320;
+
+/**
+ * And the floor it yields to before Layers gives up anything — the same height
+ * Tasks tops out at, because it is the same claim read from the other end: four
+ * rows is all Tasks ever needs, and it is the least Tokens can be and still be
+ * pickable from.
+ *
+ * It is a floor on SHRINKING, not on size. A module holding two swatches draws
+ * a two-swatch card, not a card two thirds empty — see the split in
+ * `CanvasTokensModule` — and one holding nothing gives the space up entirely.
+ */
+const TOKENS_MIN_HEIGHT = 160;
 
 const ACTION_CONTROL_CLASS =
   'flex shrink-0 items-center justify-center rounded-xl bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
@@ -113,7 +142,7 @@ export function SidebarHomeView() {
             aria-label='Tasks'
             radius={RIGHT_PANEL_MODULE_RADIUS}
             className='pointer-events-auto flex min-h-0 shrink-0 flex-col px-1 py-2'
-            style={{ maxHeight: REFERENCE_MODULE_MAX_HEIGHT }}
+            style={{ maxHeight: TASKS_MAX_HEIGHT }}
           >
             <div
               role='heading'
@@ -206,7 +235,8 @@ export function SidebarHomeView() {
 
         {canvasTokensShown ? (
           <CanvasTokensModule
-            maxHeight={REFERENCE_MODULE_MAX_HEIGHT}
+            maxHeight={TOKENS_MAX_HEIGHT}
+            minHeight={TOKENS_MIN_HEIGHT}
             onDismiss={dismissCanvasTokens}
           />
         ) : null}
