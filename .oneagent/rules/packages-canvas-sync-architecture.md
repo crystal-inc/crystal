@@ -399,13 +399,43 @@ against a question nobody is asking any more is the one silent path, and
 deliberately: a surface can be a frame behind a connection that dropped, and a
 stale press is not an error a person should be shown.
 
-**A pairing with a question standing carries nothing, in either direction**, the
-same way a paused one does. A client whose socket dropped and returned on its
-stored token is rebound by the transport before it has said a word, so without
-that rule Crystal would go on pushing this document's edits at a client nobody
-has agreed to let back in — leaving the consent enforced by the far side
-choosing to drop what it is sent, which is the one place this package never puts
-a rule.
+**An UNCONFIRMED pairing carries nothing, in either direction**, the same way a
+paused one does. A client whose socket dropped and returned on its stored token
+is rebound by the transport before it has said a word, so without that rule
+Crystal would go on pushing this document's edits at a client nobody has agreed
+to let back in — leaving the consent enforced by the far side choosing to drop
+what it is sent, which is the one place this package never puts a rule.
+
+Unconfirmed is two facts, not one, because neither implies the other. A QUESTION
+standing holds however the connection got here, including one that redeemed a
+code and asked anyway. A connection that got in on a STORED TOKEN holds from the
+moment the socket returns — before any frame, which is the window a question
+cannot see — and keeps holding through a refusal, because being refused is not
+being confirmed. A connection leaves that set at one place, the bind, and both
+routes into a bind have already passed a person. So nothing a caller can send
+switches the rule off.
+
+**Where the rule is asked is the load-bearing part.** It is asked inside
+`syncPairing` — the one function both directions come through — rather than at
+the sites that call it. Asked at the callers it was a rule each new caller had to
+remember, and twice it was not: the press landed on the outbound path and
+`file.state`, while `file.written` (which is `file.state` under another name, and
+whose handler was never even handed the connection to ask about), the live
+gesture ticker, and a person pressing Resume all carried. Asked at the funnel it
+is not something a sixth caller remembers; it is what carrying means. A test
+enumerates the callers so a new one cannot arrive unnoticed.
+
+The two inbound handlers ask it a second time, before they record anything, and
+that is a different rule rather than the same one twice. What they stop is an
+unconfirmed caller writing itself into the pairing's memory of the far side — the
+mirror, the correspondences it claims to have created, the writes it claims to
+have carried out — none of which is the carry, and all of which outlives a carry
+that was refused downstream. A refusal there is answered rather than dropped: a
+client told nothing sits reporting into silence believing it is synchronised.
+
+Both are reported. `awaitingPress` on a pairing's status is what stops the panel
+saying "connected" about a socket that really is open and across which nothing
+can move.
 
 `session.reconnect` is its own frame rather than a flag, and two properties come
 from that structurally rather than from a check: it has **no `adopt` field**, so
@@ -526,6 +556,16 @@ Resuming is therefore not a flush. There is no queue to drain: what happened on
 either side is in that side's current state, and one reconcile settles the two
 however long the gap was. Three edits during a pause produce one operation after
 it, carrying where the node ended up rather than how it got there.
+
+**Resuming answers the PAUSE, and only the pause.** It is a press, but not the
+press: "may this pairing start moving again" and "is the client on the other end
+of this socket the one you paired with" are two questions, and a resume that
+answered the second would let a person let a stranger in by pressing a button
+about something else. So a resumed pairing whose socket is still unconfirmed
+reconciles nothing — the same reconcile the pause was holding is held by the
+press instead — and the panel says which of the two is doing the holding, because
+a press that changed nothing and explained nothing is the silence this feature
+refuses.
 
 Unpairing forgets the correspondence, the record and the document being watched. The
 client discovers it on its next frame, which is refused as unpaired — there is
