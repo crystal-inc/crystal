@@ -8,6 +8,8 @@ import {
   SYNC_PROPERTY_TYPES,
   toleranceFor,
 } from '../../src/properties';
+import { LOCAL_API_CHANNEL, LOCAL_API_PROTOCOL_VERSION } from '../../src/protocol';
+import { parseClientFrame } from '../../src/protocol/parse';
 
 describe('synced property types', () => {
   it('gives every carried property a type, so a new one cannot arrive untyped', () => {
@@ -182,5 +184,105 @@ describe('pickProperties', () => {
   it('keeps only what the boundary carries, and drops absent ones', () => {
     const bag = { x: 1, y: 2, characters: 'Hi', fills: undefined };
     expect(pickProperties(bag, (property) => property !== 'characters')).toEqual({ x: 1, y: 2 });
+  });
+});
+
+/**
+ * A carried value arrives as JSON off a loopback socket, so its KEYS are as
+ * untrusted as its values, and `__proto__` is a key like any other in JSON. The
+ * two halves of the defect it enables live in two modules, which is why this
+ * suite reaches across into the parser: neither half is visibly wrong alone.
+ *
+ * `JSON.parse` makes `__proto__` a real own property, so `Object.entries` yields
+ * it; assigning it into a plain-object accumulator invokes `Object.prototype`'s
+ * setter and moves it OUT of the accumulator's own keys and INTO its prototype.
+ * A structural comparison that then asks `key in right` reads straight through
+ * that prototype and answers for a member the object does not have.
+ *
+ * The consequence is the one this package promises never to produce: two paint
+ * sets that are genuinely different are declared the same reading, the
+ * reconciler concludes both sides agree, and the difference is neither carried
+ * nor reported.
+ */
+describe('a carried value whose keys came off the wire', () => {
+  const carriedFills = (fills: string): unknown => {
+    const frame = JSON.stringify({
+      channel: LOCAL_API_CHANNEL,
+      protocolVersion: LOCAL_API_PROTOCOL_VERSION,
+      id: 'f1',
+      kind: 'file.state',
+      body: {
+        fileKey: 'file-1',
+        pages: [{ pageKey: 'p1', name: 'Cover', index: 0 }],
+        observedAt: 1,
+        phase: 'settle',
+        nodes: [
+          {
+            nodeKey: 'n1',
+            pageKey: 'p1',
+            kind: 'rect',
+            parentKey: null,
+            index: 0,
+            // Injected as TEXT rather than through an object literal on purpose:
+            // a literal's `__proto__` is a prototype assignment at parse time,
+            // so building the fixture that way would test something else.
+            properties: { fills: JSON.parse(fills) },
+          },
+        ],
+        dropped: [],
+        unreadable: [],
+      },
+    });
+    const parsed = parseClientFrame(frame);
+    if (!parsed.ok || parsed.message.kind !== 'file.state') throw new Error('fixture frame was refused');
+    return parsed.message.body.nodes[0]?.properties.fills;
+  };
+
+  it('keeps a `__proto__` key as a member instead of letting it become a prototype', () => {
+    const fills = carriedFills('{"__proto__":{"type":"solid"},"opacity":0.5}');
+
+    // Both facts matter. The key survived as DATA, which is what makes the
+    // comparison below honest; and it did not reach the accumulator's prototype,
+    // which is what stops it from answering for a member nobody sent.
+    expect(Object.keys(fills as object).sort()).toEqual(['__proto__', 'opacity']);
+    expect((fills as { type?: unknown }).type).toBeUndefined();
+  });
+
+  it('does not declare two genuinely different paint sets the same reading', () => {
+    // A one-member paint set, and a two-member one whose members are `__proto__`
+    // and `opacity`. Nothing about them is the same reading. The length guard
+    // passes only because the injected key stopped being counted as a member.
+    const declared = { type: 'solid' };
+    const carried = carriedFills('{"__proto__":{"type":"solid"},"opacity":0.5}');
+
+    expect(sameValue('fills', declared, carried as never)).toBe(false);
+    expect(sameValue('fills', carried as never, declared)).toBe(false);
+  });
+
+  it('does not read a field through a value’s prototype, however it got there', () => {
+    // The parser above is one producer of a carried value; the workspace port and
+    // the client's own mirror are others, and `sameValue` is exported. So the
+    // comparison has to be right about a value it did not build, and reading a
+    // field off a prototype is the way it was wrong: `Object.keys` counts OWN
+    // members, so a one-member value compared against a one-member value passes
+    // the count guard, and `in` then answers for a member only the prototype has.
+    //
+    // Here the right-hand value genuinely holds `{ b: 2 }` and genuinely does not
+    // hold `a`. Called equal to `{ a: 1 }`, the reconciler is told both sides
+    // agree and neither the difference nor a cut is ever reported.
+    const inherited = Object.assign(Object.create({ a: 1 }) as object, { b: 2 });
+
+    expect(Object.keys(inherited)).toEqual(['b']);
+    expect(sameValue('fills', { a: 1 }, inherited as never)).toBe(false);
+    expect(changedProperties({ fills: { a: 1 } }, { fills: inherited as never })).toEqual(['fills']);
+  });
+
+  it('reports the difference rather than letting the two sides silently agree', () => {
+    const carried = carriedFills('{"__proto__":{"type":"solid"},"opacity":0.5}');
+
+    // The end of the chain, and the reason the first two matter: a reconciler
+    // told nothing changed carries nothing and reports nothing, so an edit is
+    // lost with no cut, no refusal and no line in the pairing's reply.
+    expect(changedProperties({ fills: { type: 'solid' } }, { fills: carried as never })).toEqual(['fills']);
   });
 });

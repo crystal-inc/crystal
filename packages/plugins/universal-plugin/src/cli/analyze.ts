@@ -16,9 +16,19 @@ import {
 } from './syntaxMap';
 import { CAPABILITIES } from '../capabilities/descriptor';
 
-/** Names that look like universal API (mapped or not) so we can report unknowns. */
+/**
+ * Names that look like universal API (mapped or not) so we can report unknowns.
+ *
+ * `Map.has` rather than the `in` operator this used to be. `in` walks the
+ * prototype chain, so it answered `true` for `toString`, `constructor` and
+ * `hasOwnProperty` — names no descriptor ever declared. That was unobservable
+ * only because the one caller is also gated on {@link API_SHAPED_CALL}, whose
+ * verb list no prototype member happens to match; widening that regex, or adding
+ * a table whose keys are not verb-prefixed, would have turned a coincidence into
+ * a wrong answer with nothing in between.
+ */
 const isApiShaped = (name: string): boolean =>
-  name in CALL_SYNTAX_TO_METHODS || name in SELECTED_CALL_SYNTAX_TO_ROUTES;
+  CALL_SYNTAX_TO_METHODS.has(name) || SELECTED_CALL_SYNTAX_TO_ROUTES.has(name);
 
 /**
  * Imperative verb prefixes that mark a call as "universal-API-shaped". A camel
@@ -77,7 +87,7 @@ function bareApiSourceName(identifier: Identifier, checker: TypeChecker): string
  * effect kind from another, without evaluating runtime values.
  */
 function methodsForConfigField(field: string): readonly string[] {
-  const explicit = Object.hasOwn(CONFIG_SYNTAX_TO_METHODS, field) ? (CONFIG_SYNTAX_TO_METHODS[field] ?? []) : [];
+  const explicit = CONFIG_SYNTAX_TO_METHODS.get(field) ?? [];
   const routed = CAPABILITIES.flatMap((descriptor) => {
     if (descriptor.route !== 'operation') return [];
     if (descriptor.configField === field || descriptor.configFieldAliases?.includes(field)) return [descriptor.method];
@@ -87,7 +97,7 @@ function methodsForConfigField(field: string): readonly string[] {
 }
 
 function methodsForSelectedCall(name: string, call: import('ts-morph').CallExpression): readonly string[] {
-  const routes = SELECTED_CALL_SYNTAX_TO_ROUTES[name] ?? [];
+  const routes = SELECTED_CALL_SYNTAX_TO_ROUTES.get(name) ?? [];
   if (routes.length === 0) return [];
 
   const argument = call.getArguments()[0];
@@ -148,18 +158,12 @@ export function analyzeSource(code: string): { methods: Set<string>; unknown: Se
     for (const method of candidates ?? []) methods.add(method);
   };
 
-  /**
-   * The methods a syntax name maps to, or nothing.
-   *
-   * By OWN property, because the name comes from the analyzed source: a plugin
-   * writing `Object.hasOwn(...)`, `value.toString()` or `thing.constructor`
-   * would otherwise pull a member off `Object.prototype` and hand `addMethods`
-   * a function to iterate, which crashes the analyzer — and therefore the whole
-   * build — on source that is perfectly ordinary. Found by a plugin in this
-   * repository doing exactly that.
-   */
-  const mapped = (table: Record<string, readonly string[]>, name: string): readonly string[] | undefined =>
-    Object.hasOwn(table, name) ? table[name] : undefined;
+  // Every table below is a `Map`, and there is no longer a `mapped()` helper in
+  // between. The helper was correct and the reason it is gone is that a sibling
+  // call site in this same file skipped it: `methodsForSelectedCall` read its
+  // table directly and crashed the build on any plugin containing
+  // `x.hasOwnProperty(y)`. Making the tables themselves immune leaves nothing
+  // for the next call site to forget — see the note in `./syntaxMap.ts`.
 
   // Property writes are capability writes. Same-named reads are not silently
   // promoted to writes; explicit read syntax is handled separately below.
@@ -167,7 +171,7 @@ export function analyzeSource(code: string): { methods: Set<string>; unknown: Se
     if (!ASSIGNMENT_TOKENS.has(binary.getOperatorToken().getKind())) continue;
     const left = binary.getLeft();
     if (!Node.isPropertyAccessExpression(left)) continue;
-    addMethods(mapped(WRITE_SYNTAX_TO_METHODS, left.getName()));
+    addMethods(WRITE_SYNTAX_TO_METHODS.get(left.getName()));
   }
 
   // Explicit read properties only: selection, characters, hierarchy, bounds, …
@@ -175,13 +179,13 @@ export function analyzeSource(code: string): { methods: Set<string>; unknown: Se
     const parent = pa.getParent();
     if (Node.isCallExpression(parent) && parent.getExpression() === pa) continue;
     if (Node.isBinaryExpression(parent) && parent.getLeft() === pa && ASSIGNMENT_TOKENS.has(parent.getOperatorToken().getKind())) continue;
-    addMethods(mapped(READ_SYNTAX_TO_METHODS, pa.getName()));
+    addMethods(READ_SYNTAX_TO_METHODS.get(pa.getName()));
   }
 
   for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
     const expr = call.getExpression();
     if (Node.isPropertyAccessExpression(expr)) {
-      addMethods(mapped(QUALIFIED_CALL_SYNTAX_TO_METHODS, expr.getText()));
+      addMethods(QUALIFIED_CALL_SYNTAX_TO_METHODS.get(expr.getText()));
     }
     const name = Node.isPropertyAccessExpression(expr)
       ? expr.getName()
@@ -190,7 +194,7 @@ export function analyzeSource(code: string): { methods: Set<string>; unknown: Se
         : undefined;
     if (!name) continue;
 
-    addMethods(mapped(CALL_SYNTAX_TO_METHODS, name));
+    addMethods(CALL_SYNTAX_TO_METHODS.get(name));
     addMethods(methodsForSelectedCall(name, call));
 
     // Receiver and destructured bare calls share the same diagnostics contract.

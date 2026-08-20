@@ -159,14 +159,24 @@ function propertyValue(
   }
 
   if (isRecord(value)) {
-    const members: Record<string, SyncPropertyValue> = {};
+    const members: [string, SyncPropertyValue][] = [];
     for (const [key, entry] of Object.entries(value)) {
       if (key.length > MAX_TEXT_LENGTH) return null;
       const member = propertyValue(entry, budget, depth + 1);
       if (member === null) return null;
-      members[key] = member.value;
+      members.push([key, member.value]);
     }
-    return { value: members };
+    // Built in one call rather than accumulated into `{}` with `members[key] =`,
+    // and the difference is the whole reason this function is careful. A carried
+    // value's KEYS are as untrusted as its values, `__proto__` is an ordinary key
+    // in JSON, and `JSON.parse` hands it over as a real own property — so
+    // `Object.entries` yields it and the assignment would invoke
+    // `Object.prototype`'s setter, moving it out of the accumulator's own keys
+    // and into its PROTOTYPE. The value then reads as a paint set that is missing
+    // a member and answers for one it never received, which `sameExactly` in
+    // `../properties/tolerance.ts` used to read straight through. `fromEntries`
+    // defines each member instead of assigning it, so `__proto__` stays a member.
+    return { value: Object.fromEntries(members) };
   }
 
   return null;

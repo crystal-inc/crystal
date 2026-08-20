@@ -772,16 +772,26 @@ export async function run(universal: Universal): Promise<void> {
    * right for an author writing against one kind; this client works from DATA,
    * so it holds the wide one.
    */
-  const CREATORS = {
-    rect: (tx: Tx) => tx.createRectangle() as Staged,
-    ellipse: (tx: Tx) => tx.createEllipse() as Staged,
-    frame: (tx: Tx) => tx.createFrame() as Staged,
-    text: (tx: Tx) => tx.createText() as Staged,
-    line: (tx: Tx) => tx.createLine() as Staged,
-  } as const satisfies Record<NodeKind, (tx: Tx) => Staged>;
+  const CREATORS: ReadonlyMap<string, (tx: Tx) => Staged> = new Map(
+    Object.entries({
+      rect: (tx: Tx) => tx.createRectangle() as Staged,
+      ellipse: (tx: Tx) => tx.createEllipse() as Staged,
+      frame: (tx: Tx) => tx.createFrame() as Staged,
+      text: (tx: Tx) => tx.createText() as Staged,
+      line: (tx: Tx) => tx.createLine() as Staged,
+    } as const satisfies Record<NodeKind, (tx: Tx) => Staged>),
+  );
 
   const createByKind = (tx: Tx, kind: string): Staged | null => {
-    const creator = (CREATORS as Record<string, ((tx: Tx) => Staged) | undefined>)[kind];
+    // A `Map` rather than the object literal itself, because `kind` is
+    // `nodeKind` off the wire and that is the one field in a write's body
+    // checked against nothing — deliberately, so a host-specific kind can travel
+    // under its own word. Indexing a plain object with it walks
+    // `Object.prototype`, so `"constructor"` answers with `Object`, the
+    // `undefined` guard below passes, and `Object(tx)` hands back the
+    // TRANSACTION as the new node's handle for everything after this to write
+    // to, register and place. A `Map` has no such members to find.
+    const creator = CREATORS.get(kind);
     // Crystal's boundary already cut everything else, so reaching here means
     // this client and the registry disagree. Refusing loudly is the only honest
     // answer — a silent skip would look like a successful sync.
