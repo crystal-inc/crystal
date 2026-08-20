@@ -262,7 +262,27 @@ describe('returning to a pairing without a code', () => {
     expect(reply?.body).toMatchObject({ code: 'NoClientIdentity' });
   });
 
-  it('refuses when Crystal has no document open', async () => {
+  it('refuses a pairing restored from a record that names another document', async () => {
+    // A Crystal document duplicated from another carries the original's record.
+    // `file.pair` files that under a key it will not find and asks the person;
+    // this must do the same rather than binding a pairing nobody made here.
+    const first = session();
+    await pair(first.sync);
+    await first.settle();
+    const second = restart(first);
+    second.document.setFile({ id: 'a-copy-of-that-document', name: 'Crystal document (copy)' });
+    await hello(second.sync);
+
+    expect(await askStatus(second.sync)).toMatchObject([{ body: { reconnectable: false } }]);
+    const [reply] = await reconnect(second.sync);
+
+    expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
+  });
+
+  it('refuses with the same words when Crystal has no document open', async () => {
+    // Deliberately NOT its own code. `NoDocument` would tell an unpaired caller
+    // something about Crystal it cannot otherwise learn, and it would tell it
+    // nothing it could act on differently: either way the route in is a code.
     const first = session();
     await pair(first.sync);
     await first.settle();
@@ -272,7 +292,7 @@ describe('returning to a pairing without a code', () => {
 
     const [reply] = await reconnect(second.sync);
 
-    expect(reply?.body).toMatchObject({ code: 'NoDocument' });
+    expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
   });
 
   it('cannot create a pairing however many times it is asked', async () => {

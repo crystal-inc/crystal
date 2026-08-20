@@ -115,6 +115,7 @@ import {
   type SyncRecordStore,
 } from '../record';
 import type {
+  SyncDocumentFile,
   SyncDocumentOperation,
   SyncDocumentPageOperation,
   SyncDocumentPort,
@@ -1763,8 +1764,18 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * profile and the boundary was derived from it: letting a client of a different
    * tool inherit a Figma pairing would hand it a correspondence built for
    * somebody else's file.
+   *
+   * And the DOCUMENT is checked, which only matters in one case and matters
+   * there completely: a Crystal document duplicated from another carries the
+   * original's record with it, naming a document nobody paired. `file.pair`
+   * files that under a key it will not find and asks the person; without this
+   * line `session.reconnect` would find it and bind without asking. "Every other
+   * case asks for the code" is meant literally.
    */
-  const canReconnect = (fileKey: string, capabilityHost: string | undefined): Pairing | null => {
+  const canReconnect = (
+    fileKey: string,
+    capabilityHost: string | undefined,
+  ): { readonly pairing: Pairing; readonly file: SyncDocumentFile } | null => {
     if (pairings.size !== 1) return null;
     const [pairing] = pairings.values();
     if (pairing === undefined || pairing.fileKey !== fileKey) return null;
@@ -1772,7 +1783,13 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // the answer is one boolean — but it can never reconnect, because
     // `handleReconnect` refuses before it gets here.
     if (capabilityHost !== undefined && pairing.target !== capabilityHost) return null;
-    return pairing;
+    const file = options.document.file();
+    if (file === null || pairing.documentId !== file.id) return null;
+    // The file rides back rather than being read again by the caller, so there
+    // is one reading of "which document is open" per decision. Two would be two
+    // chances for the pairing that was checked and the document it is bound to
+    // to be different things.
+    return { pairing, file };
   };
 
   /**
@@ -1818,18 +1835,19 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     if (capabilityHost === undefined) {
       return error(message.id, 'NoClientIdentity', 'Say hello before reconnecting — the boundary needs your host profile.');
     }
-    const pairing = canReconnect(message.body.fileKey, capabilityHost);
-    if (pairing === null) {
+    // ONE refusal for every way of not qualifying, including "no document is
+    // open". A separate `NoDocument` here would tell an unpaired caller
+    // something about Crystal that it cannot otherwise learn, and it would tell
+    // it nothing it could act on differently: either way the route in is a code.
+    const qualified = canReconnect(message.body.fileKey, capabilityHost);
+    if (qualified === null) {
       return error(
         message.id,
         'NotReconnectable',
         'This file has no pairing to return to, or Crystal has more than one. Pair with a code.',
       );
     }
-    const file = options.document.file();
-    if (file === null) {
-      return error(message.id, 'NoDocument', 'Crystal has no document open to pair with.');
-    }
+    const { pairing, file } = qualified;
 
     // From here on this is the resume path of `file.pair`, step for step, and
     // deliberately not a second implementation of it: the same baseline
