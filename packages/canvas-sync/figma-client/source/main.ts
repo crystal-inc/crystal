@@ -1981,7 +1981,7 @@ export async function run(universal: Universal): Promise<void> {
     }
   };
 
-  figma.showUI(__html__, { width: 340, height: 420, title: 'Crystal canvas sync' });
+  figma.showUI(__html__, { width: 340, height: 420, title: 'Crystal' });
 
   figma.ui.onmessage = (raw: unknown): void => {
     const message = raw as UiMessage;

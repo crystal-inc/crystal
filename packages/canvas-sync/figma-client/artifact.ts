@@ -21,7 +21,7 @@ export const CANVAS_SYNC_DESCRIPTION =
 export const canvasSyncManifest: PluginManifest = {
   manifestVersion: 1,
   id: 'crystal.canvas-sync',
-  name: 'Crystal canvas sync',
+  name: 'Crystal',
   version: '1.0.0',
   dialect: 'universal',
   main: { path: 'main.js' },
