@@ -72,7 +72,7 @@ import {
   type FileReader,
   type ObservedChange,
 } from '../../src/observe';
-import { pageSeatAfter, splitPageOperations } from '../../src/reconcile/state';
+import { seatAfter, splitPageOperations } from '../../src/reconcile/state';
 import { buildFileLink } from '../../src/record/fileLink';
 import type { SyncPropertyBag, SyncPropertyValue } from '../../src/properties';
 import {
@@ -910,11 +910,11 @@ export async function run(universal: Universal): Promise<void> {
      * Where a page anchored to a neighbour actually lands, read live each time.
      *
      * `moving` is the page being placed, and it is excluded from the count by
-     * `pageSeatAfter`: `insertChild` takes the page out before putting it back,
+     * `seatAfter`: `insertChild` takes the page out before putting it back,
      * so an index read while it is still in the list is one seat too far right.
      */
     const anchorIndex = (moving: string | null, after: string | null): number =>
-      pageSeatAfter(
+      seatAfter(
         figma.root.children.map((page) => page.id),
         moving,
         after === null ? null : (realPageOf.get(after) ?? after),
@@ -1115,17 +1115,81 @@ export async function run(universal: Universal): Promise<void> {
      * as its own echo because it records where the node ENDED UP.
      */
     const pagePlacements: { readonly target: string; readonly pageKey: string }[] = [];
+    /**
+     * Each container's child list AS THIS FRAME WILL LEAVE IT, built up as the
+     * seats are worked out.
+     *
+     * Every other applier resolves an anchor at the moment it applies the
+     * operation, against a document that already holds everything the frame did
+     * before it. This one cannot: `edit` takes a SYNCHRONOUS closure and reading
+     * a parent's children is asynchronous, so every seat in the frame has to be
+     * settled up front — against a document where none of the frame has
+     * happened yet.
+     *
+     * Answering from that document is what made a subtree arrive backwards. A
+     * whole subtree crosses in one frame, so each child's anchor names a sibling
+     * the frame is about to CREATE: the anchor resolves to nothing, every child
+     * is seated first, and a container's children land in the reverse of the
+     * order they were drawn in. The same read is what put a moved node one seat
+     * too far right, because a list read before the move still holds the node
+     * that is moving.
+     *
+     * So the frame is SIMULATED rather than read once. A list is seeded from the
+     * document the first time it is asked for — empty for a container this frame
+     * is creating, which genuinely has no children yet — and every seat this
+     * loop hands out is then spliced into it, so the next operation on the same
+     * container is measured against the list its predecessors left behind.
+     * `seatAfter` is the arithmetic, unchanged from the page half.
+     */
+    const projected = new Map<string, string[]>();
+    /**
+     * One container, named by the page it is on and the parent within it.
+     *
+     * The page is SETTLED first, because phase one has already run: an
+     * operation naming a page this frame created carries the `ref`, while the
+     * mirror below names the same page by the id figma gave it. Two names for
+     * one container would be two lists for it.
+     *
+     * The separator is a character figma cannot put in an id, so no pair of
+     * keys can spell another pair's key between them.
+     */
+    const containerKey = (pageKey: string, parentKey: string | null): string =>
+      `${settledPage(pageKey)}\u0000${parentKey ?? ''}`;
+    const childListOf = async (pageKey: string, parentKey: string | null): Promise<string[]> => {
+      const key = containerKey(pageKey, parentKey);
+      const held = projected.get(key);
+      if (held !== undefined) return held;
+      const seeded =
+        parentKey !== null && refs.has(parentKey) ? [] : [...(await childrenOf(pageKey, parentKey))];
+      projected.set(key, seeded);
+      return seeded;
+    };
+    /** Take a node out of a container this loop has already worked out. */
+    const leaveContainer = (nodeKey: string, pageKey: string, parentKey: string | null): void => {
+      const leaving = projected.get(containerKey(pageKey, parentKey));
+      const at = leaving?.indexOf(nodeKey) ?? -1;
+      if (leaving !== undefined && at >= 0) leaving.splice(at, 1);
+    };
+
     for (const operation of applicable) {
       if (operation.kind !== 'create' && operation.kind !== 'place') continue;
       const target = operation.kind === 'create' ? operation.ref : operation.nodeKey;
-      // A parent being created in this same batch has no children yet, and a
-      // ref anchor has no position yet — both mean "first", which is where a
-      // subtree's own first child belongs anyway.
-      const siblings = operation.parentKey !== null && refs.has(operation.parentKey)
-        ? []
-        : await childrenOf(operation.pageKey, operation.parentKey);
-      const at = operation.after === null ? -1 : siblings.indexOf(operation.after);
-      indexes.set(target, at + 1);
+      // A node that is MOVING leaves the container it is in, and a later
+      // operation seated in that container must not be measured against a list
+      // that still holds it. Only a container this loop has already seeded can
+      // be corrected — one seeded afterwards is read from a document where the
+      // move has not happened either, and the residue is the same one seat. It
+      // does not arise on a frame the reconciler produced: an anchor names a
+      // sibling in the state being carried, where the moved node is no longer
+      // among them.
+      const from = operation.kind === 'place' ? heldBy.get(operation.nodeKey) : undefined;
+      if (from !== undefined) leaveContainer(target, from.pageKey, from.parentKey ?? null);
+      const siblings = await childListOf(operation.pageKey, operation.parentKey);
+      const seat = seatAfter(siblings, target, operation.after);
+      indexes.set(target, seat);
+      const already = siblings.indexOf(target);
+      if (already >= 0) siblings.splice(already, 1);
+      siblings.splice(seat, 0, target);
       if (operation.parentKey === null) pagePlacements.push({ target, pageKey: operation.pageKey });
     }
 

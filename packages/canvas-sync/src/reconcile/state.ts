@@ -258,35 +258,61 @@ export function splitPageOperations<TOperation extends { readonly kind: string }
 }
 
 /**
- * Where a page anchored to a NEIGHBOUR actually sits, as an index.
+ * Where something anchored to a NEIGHBOUR actually sits, as an index.
  *
- * A page operation names the page to sit immediately after, never a number,
- * because the two files do not hold the same pages — a number counted on one
+ * An operation names the sibling to sit immediately after, never a number,
+ * because the two files do not hold the same content — a number counted on one
  * lands somewhere else on the other. Turning the neighbour back into an index is
  * the last step every applier takes, and it has one trap, which is why this
- * exists rather than four spellings of it:
+ * exists rather than a spelling of it per applier:
  *
- * **The moving page must not be counted.** Every host removes a page from its
- * position before putting it back, so an index read while the page is still in
- * the list is one seat too far right whenever the page is currently BEFORE its
- * anchor. The bug is invisible in the two easy cases — `after: null`, and a
- * backward move — which is exactly the shape of thing four hand-written copies
- * get wrong and no test on any one of them notices.
+ * **The moving element must not be counted.** A host that removes it from its
+ * position before putting it back is reading an index against the SHORTER list,
+ * so an index counted while the element is still in the longer one is one seat
+ * too far right whenever the element currently sits BEFORE its anchor. The bug
+ * is invisible in the two easy cases — `after: null`, and a backward move —
+ * which is exactly the shape of thing several hand-written copies get wrong and
+ * no test on any one of them notices.
  *
  * So `moving` is excluded here rather than by the caller, and a caller that has
- * nothing to exclude yet (a page about to be CREATED) passes its key anyway and
- * gets the same answer.
+ * nothing to exclude yet (an element about to be CREATED) passes its key anyway
+ * and gets the same answer.
  *
  * An anchor that does not resolve means "first": the neighbour we meant is not
- * in this file, so there is nothing to sit after.
+ * in this list, so there is nothing to sit after.
+ *
+ * **This is the REMOVE-THEN-INSERT convention, and there is a second one.** It
+ * is what figma's `insertChild` and `placeNode` mean, what `reorderPages` means
+ * on both hosts, and therefore what the wire's `after` is turned into by every
+ * applier that splices. Crystal's `SceneGraph.moveNode` means the other thing:
+ * it resolves its fractional index against the sibling list WITH the moving node
+ * still in it, so `indexOf(after) + 1` is already right there and excluding the
+ * node would move it one seat too far left. The two conventions are a fact about
+ * two hosts rather than a disagreement to settle, so they are named here
+ * together — a caller that reaches for the wrong one gets a bug that only shows
+ * on a forward move.
+ *
+ * Pages and nodes both come through here. A page and a node are the same
+ * question asked of different lists, and the answer drifted while there were two
+ * of it: the page half was corrected and the node half was left one seat too far
+ * right for another ticket to find.
+ *
+ * `moving` is load-bearing on PAGES today and is a guard on nodes, which is
+ * stated rather than left for somebody to discover by deleting it. The
+ * reconciler emits a reorder's placements in TARGET order, so by the time a
+ * node's own placement is reached its anchor is already in front of it and the
+ * exclusion changes nothing — but that is a property of one producer, not of the
+ * wire, and the wire permits a single anchored placement whose node is still
+ * behind its anchor. The rule is therefore the same rule in both spaces, and the
+ * table test beside it is what holds it.
  */
-export function pageSeatAfter(
+export function seatAfter(
   order: readonly string[],
   moving: string | null,
   after: string | null,
 ): number {
   if (after === null) return 0;
-  const rest = moving === null ? order : order.filter((pageKey) => pageKey !== moving);
+  const rest = moving === null ? order : order.filter((key) => key !== moving);
   const at = rest.indexOf(after);
   return at < 0 ? 0 : at + 1;
 }

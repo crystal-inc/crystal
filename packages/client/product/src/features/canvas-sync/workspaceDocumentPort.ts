@@ -80,7 +80,7 @@ import {
   fromGlazeStroke,
 } from '@/features/plugin-host/core/glazeNodeBridge';
 import { sameValue, type SyncProperty, type SyncPropertyBag, type SyncPropertyValue } from '@repo/canvas-sync/properties';
-import { pageSeatAfter, splitPageOperations } from '@repo/canvas-sync/reconcile';
+import { seatAfter, splitPageOperations } from '@repo/canvas-sync/reconcile';
 import type {
   SyncDocumentCreated,
   SyncDocumentCreatedPage,
@@ -1307,7 +1307,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
                 // move's is.
                 const next = doc.getPages().map((page) => page.id);
                 const anchor = operation.after === null ? null : resolvePage(operation.after);
-                const seat = pageSeatAfter(next, id, anchor);
+                const seat = seatAfter(next, id, anchor);
                 const rest = next.filter((candidate) => candidate !== id);
                 rest.splice(seat, 0, id);
                 doc.reorderPages(rest);
@@ -1326,7 +1326,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
               case 'move-page': {
                 if (doc.getPage(operation.pageId) === undefined) break;
                 const anchor = operation.after === null ? null : resolvePage(operation.after);
-                const seat = pageSeatAfter(order, operation.pageId, anchor);
+                const seat = seatAfter(order, operation.pageId, anchor);
                 const rest = order.filter((candidate) => candidate !== operation.pageId);
                 rest.splice(seat, 0, operation.pageId);
                 doc.reorderPages(rest);
