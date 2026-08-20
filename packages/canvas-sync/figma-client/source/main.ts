@@ -251,11 +251,15 @@ export async function run(universal: Universal): Promise<void> {
    * The values this read could not carry on elements that DID cross.
    *
    * A third answer beside `nodes` and `dropped`, and the one that stopped this
-   * plugin reporting an empty page: figma's default blend mode on a frame or a
-   * group is `PASS_THROUGH`, which has no neutral reading, and refusing the
-   * VALUE rather than the element is what lets a container — and everything
-   * inside it — cross. The property is named against the element it happened to,
-   * so the absence cannot be read as "this frame blends normally".
+   * plugin reporting an empty page: refusing the VALUE rather than the element is
+   * what lets a container — and everything inside it — cross when one of its
+   * values has no neutral reading. The property is named against the element it
+   * happened to, so the absence cannot be read as "this frame has no fill".
+   *
+   * The value that emptied the page was figma's default blend mode on every frame
+   * and group, `PASS_THROUGH`. CRY-168 stopped refusing it — it reads as `normal`,
+   * matching the `.fig` importer — so today the refusals reaching here are values
+   * like a radial gradient or a `LINEAR_BURN` blend.
    */
   const asUnreadable = (nodes: readonly PageNodeSnapshot[]): UnreadableValue[] =>
     nodes.flatMap((node) =>

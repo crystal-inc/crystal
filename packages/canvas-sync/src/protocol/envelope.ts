@@ -65,7 +65,7 @@ export const MAX_OBSERVED_NODES = 10_000;
  *
  * Its OWN bound rather than the node count, because one element can refuse
  * several of its values at once — a frame with an angular gradient, a
- * `PASS_THROUGH` blend and a gradient stroke names three. Counting these against
+ * `LINEAR_BURN` blend and a gradient stroke names three. Counting these against
  * the node bound would refuse a whole frame, and therefore fail the pairing,
  * over a page nobody would call large.
  */

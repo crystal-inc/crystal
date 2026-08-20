@@ -49,7 +49,7 @@ describe('parseClientFrame', () => {
           kind: 'FRAME',
           name: 'Frame 1',
           property: 'blendMode',
-          detail: 'figma blend mode "PASS_THROUGH" has no neutral reading',
+          detail: 'figma blend mode "LINEAR_BURN" has no neutral reading',
         },
       ],
     });
@@ -99,7 +99,7 @@ describe('parseClientFrame', () => {
             kind: 'FRAME',
             name: 'Frame 1',
             property: 'blendMode',
-            detail: 'figma blend mode "PASS_THROUGH" has no neutral reading',
+            detail: 'figma blend mode "LINEAR_BURN" has no neutral reading',
           },
         ],
       },
@@ -112,7 +112,7 @@ describe('parseClientFrame', () => {
           kind: 'FRAME',
           name: 'Frame 1',
           property: 'blendMode',
-          detail: 'figma blend mode "PASS_THROUGH" has no neutral reading',
+          detail: 'figma blend mode "LINEAR_BURN" has no neutral reading',
         },
       ]);
     }

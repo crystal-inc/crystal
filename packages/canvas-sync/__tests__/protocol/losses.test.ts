@@ -1,10 +1,16 @@
 /**
  * How a pairing's losses are said, once, to both surfaces.
  *
- * The rule under test is not cosmetic. `PASS_THROUGH` is figma's default blend
- * mode on every frame and every group, so a refused blend mode on a real page is
- * not an exception — it is a hundred identical exceptions — and a line each
- * would bury the pairing's own status and hide the one genuinely unusual loss.
+ * The rule under test is not cosmetic. A refused value on a real page is not an
+ * exception — a document built from one styled component refuses the same value
+ * on every instance of it, so it is a hundred identical exceptions — and a line
+ * each would bury the pairing's own status and hide the one genuinely unusual
+ * loss.
+ *
+ * The fixture below said `PASS_THROUGH` until CRY-168, when figma's default
+ * container blend stopped being refused at all (it reads as `normal`, matching the
+ * `.fig` importer). A fixture naming a value that is no longer refused documents
+ * behaviour the code no longer has, so it names one that still is.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -20,7 +26,7 @@ const refusal = (nodeKey: string, name: string, over: Partial<UnreadableValue> =
   kind: 'FRAME',
   name,
   property: 'blendMode',
-  detail: 'figma blend mode "PASS_THROUGH" has no neutral reading',
+  detail: 'figma blend mode "LINEAR_BURN" has no neutral reading',
   ...over,
 });
 
@@ -58,7 +64,7 @@ describe('describeUnreadableGroup', () => {
 
     const sentence = describeUnreadableGroup(group!);
     expect(sentence).toBe(
-      'Carried without blendMode: Frame 1 — figma blend mode "PASS_THROUGH" has no neutral reading',
+      'Carried without blendMode: Frame 1 — figma blend mode "LINEAR_BURN" has no neutral reading',
     );
     // "not carried" would send a designer looking for elements that are there.
     expect(sentence).not.toContain('Not carried');

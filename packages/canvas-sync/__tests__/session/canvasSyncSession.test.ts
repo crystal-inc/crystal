@@ -814,7 +814,7 @@ describe('a value the client could not read costs that value, not its element', 
     kind: 'FRAME',
     name: 'Frame 1',
     property: 'blendMode',
-    detail: 'Capability "node.blendMode" is unavailable on host "figma": figma blend mode "PASS_THROUGH" has no neutral reading',
+    detail: 'Capability "node.blendMode" is unavailable on host "figma": figma blend mode "LINEAR_BURN" has no neutral reading',
   };
 
   it('carries the element, and its children, and names the value it left out', async () => {
