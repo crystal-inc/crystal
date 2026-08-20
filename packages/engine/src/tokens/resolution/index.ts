@@ -14,7 +14,7 @@ export { resolveCompositeTokenValue } from './composite';
 export { evaluateExpression } from './expression';
 export { applyColorModifier, applyColorModifierDirect } from './modifier';
 export { makeEvalContext } from './context';
-export { asTokenResolutionContext } from './context';
+export { asTokenResolutionContext, resolutionBaseFontSize } from './context';
 export { isResolved } from './types';
 export type {
   ResolutionResult,

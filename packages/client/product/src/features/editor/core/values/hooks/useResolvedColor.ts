@@ -22,7 +22,7 @@ export function useResolvedColor(value: TokenValue): DisplayColor | null {
   const doc = useWorkspaceDoc();
   const version = useTokenVersion();
   return useMemo(() => {
-    const context = doc.tokenStore.getFlatContext();
+    const context = doc.tokenStore.getFlatResolutionContext();
     return resolveColorForDisplay(value, context);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, version, doc]);

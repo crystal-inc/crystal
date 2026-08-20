@@ -35,7 +35,7 @@ export function applyColorModifier(
   if (amountResult.kind !== 'Resolved') return undefined;
   const amountLiteral = amountResult.value;
   if (amountLiteral.type !== 'dimension') return undefined;
-  const amount = narrowDimension(amountLiteral);
+  const amount = narrowDimension(amountLiteral, ctx.baseFontSize);
   // Every modifier reads its amount as a RATIO: alpha sets a channel, mix
   // weighs two colours, lighten/darken shift lightness by a fraction of its
   // range. An amount outside 0–1 is therefore not a strong version of the

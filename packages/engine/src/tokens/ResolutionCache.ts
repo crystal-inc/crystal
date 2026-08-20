@@ -78,6 +78,8 @@ export interface ResolutionSetState {
  */
 export interface ResolutionSource {
   getStoreVersion(): number;
+  /** The document's base font size — what a `rem` in this store is worth. */
+  getBaseFontSize(): number;
   getSetOrder(): readonly string[];
   getTokenSetStatus(setId: string): TokenSetStatus;
   getSetState(setId: string): ResolutionSetState | undefined;
@@ -123,6 +125,31 @@ export class ResolutionCache {
   getResolutionContext(): TokenResolutionContext {
     return Object.freeze({
       lookup: (path: string): TokenResolutionLookup => this.lookupActivePath(path),
+      baseFontSize: this.source.getBaseFontSize(),
+    });
+  }
+
+  /**
+   * The cached flat context, read as a resolution context for THIS document.
+   *
+   * `getFlatContext()` alone is a bare `ReadonlyMap` and therefore says nothing
+   * about the base font size, so anything resolving through it measured `rem`
+   * against 16 whatever the document's setting was. Surfaces that display a
+   * resolved value read this instead.
+   *
+   * Distinct from `getResolutionContext()` above, which resolves each path
+   * across the Sets on every lookup so it can report a Conflict. This one is
+   * the cheap cached map, which is what a panel rendering hundreds of rows
+   * wants.
+   */
+  getFlatResolutionContext(): TokenResolutionContext {
+    const tokens = this.getFlatContext();
+    return Object.freeze({
+      lookup: (path: string): TokenResolutionLookup => {
+        const token = tokens.get(path);
+        return token ? { kind: 'Found', token } : { kind: 'Missing', path };
+      },
+      baseFontSize: this.source.getBaseFontSize(),
     });
   }
 

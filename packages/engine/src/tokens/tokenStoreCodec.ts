@@ -17,6 +17,7 @@ import {
   validateSetName,
   validateTokenPath,
 } from './validation';
+import { DEFAULT_BASE_FONT_SIZE } from './narrowing';
 import { COMPILED_TOKEN_REGISTRY } from './registry';
 import { isValidTokenValue } from './registryCompiler';
 import type { TokenType, TokenValue } from './registryTypes';
@@ -205,7 +206,9 @@ export function serializeTokenStore(store: TokenStore): SerializedTokenStoreV1 {
             [setId, store.getManualTokenSetStatus(setId)] as const,
         ),
     ),
-    ...(baseFontSize === 16 ? {} : { metadata: { baseFontSize } }),
+    ...(baseFontSize === DEFAULT_BASE_FONT_SIZE
+      ? {}
+      : { metadata: { baseFontSize } }),
   });
 }
 
@@ -631,7 +634,8 @@ function parseTokenStore(
     if (themeId) activeThemes.set(groupId, themeId);
   }
 
-  let baseFontSize = mode === 'append' ? store.getBaseFontSize() : 16;
+  let baseFontSize =
+    mode === 'append' ? store.getBaseFontSize() : DEFAULT_BASE_FONT_SIZE;
   if (input.metadata !== undefined) {
     const metadata = readRecord(input.metadata, ['metadata'], diagnostics);
     if (metadata) {

@@ -4,6 +4,7 @@ import type { BindingTarget } from './targets';
 import type { ParsedLiteral } from '../source/literalParsers';
 import { hasComponent } from '../../nodes/guards';
 import {
+  DEFAULT_BASE_FONT_SIZE,
   narrowNumber,
   narrowBoolean,
   narrowRGBA,
@@ -24,7 +25,10 @@ import {
   resolvePrimitiveSourceLiteral,
   resolvedValueToParsedLiteral,
 } from '../resolution/references';
-import { makeEvalContext } from '../resolution/context';
+import {
+  asTokenResolutionContext,
+  makeEvalContext,
+} from '../resolution/context';
 import { applyColorModifier } from '../resolution/modifier';
 import { asPureReference } from '../source/references';
 import { expectedTypeForTarget } from './scoping';
@@ -117,14 +121,16 @@ function narrowToTaggedDimension(
  * silently dropped (a typed stroke width reverting to its prior value).
  *
  * `baseFontSize` is used for rem→px conversion when narrowing dimension
- * literals. Defaults to 16 (the CSS browser default).
+ * literals. It defaults to `DEFAULT_BASE_FONT_SIZE` for callers that write a
+ * literal with no document in hand (tests, a caller narrowing a plain px
+ * number); every production write path threads the document's own.
  */
 export function writeResolvedValue(
   graph: ValueSourceWritePort,
   nodeId: string,
   target: BindingTarget,
   literal: ParsedLiteral,
-  baseFontSize = 16,
+  baseFontSize = DEFAULT_BASE_FONT_SIZE,
   tokenPath: string | null = null,
 ): void {
   const node = graph.getNode(nodeId);
@@ -424,14 +430,20 @@ export function resolveAndWriteSource(
   target: BindingTarget,
   source: string,
   context: ReadonlyMap<string, Token>,
-  baseFontSize = 16,
+  baseFontSize = DEFAULT_BASE_FONT_SIZE,
   modifier?: ColorModifier,
   subField?: string,
 ): boolean {
   if (subField) {
     const path = asPureReference(source);
     if (!path) return false;
-    const resolved = resolveFromContext(path, context);
+    // The composite is read AS this document reads it: the context is a bare
+    // map, so the base font size has to be attached or every `rem` part
+    // narrows against 16.
+    const resolved = resolveFromContext(
+      path,
+      asTokenResolutionContext(context, baseFontSize),
+    );
     if (
       resolved.kind !== 'Resolved' ||
       typeof resolved.value !== 'object' ||
@@ -449,7 +461,7 @@ export function resolveAndWriteSource(
   }
 
   const type = expectedTypeForTarget(target) as TokenType;
-  const ctx = makeEvalContext(context, new Set());
+  const ctx = makeEvalContext(context, new Set(), undefined, baseFontSize);
   const pureReference = asPureReference(source);
   let literal = resolvePrimitiveSourceLiteral(
     source,

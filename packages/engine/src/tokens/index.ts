@@ -118,11 +118,13 @@ export {
   resolvedValueToParsedLiteral,
   isResolved,
   asTokenResolutionContext,
+  resolutionBaseFontSize,
   type ResolutionResult,
   type TokenResolutionContext,
   type TokenResolutionContextInput,
   type TokenResolutionLookup,
 } from './resolution';
+export { DEFAULT_BASE_FONT_SIZE } from './narrowing';
 export { parseSource, type ParsedSource } from './source/parseSource';
 export {
   formatNumberLiteral,

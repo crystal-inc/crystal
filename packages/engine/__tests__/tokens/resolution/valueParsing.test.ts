@@ -6,7 +6,10 @@
  * way for two rows to be checked by two subtly different assertions.
  */
 import { describe, expect, it } from 'vitest';
-import { resolveTokenValue } from '../../../src/tokens/resolution';
+import {
+  asTokenResolutionContext,
+  resolveTokenValue,
+} from '../../../src/tokens/resolution';
 import type { TokenValue } from '../../../src/tokens/types';
 import {
   ALL_CASES,
@@ -31,7 +34,11 @@ function runCase(testCase: ValueParsingCase): void {
         : { type: testCase.type, source: testCase.input }
   ) as TokenValue;
 
-  const result = resolveTokenValue(value, testCase.type, LIBRARY);
+  // A row that names a base font size is authored in a DOCUMENT with that
+  // setting; one that does not is resolved against the bare token map, which
+  // has no document and therefore falls back to `BASE_FONT_SIZE`.
+  const context = asTokenResolutionContext(LIBRARY, testCase.baseFontSize);
+  const result = resolveTokenValue(value, testCase.type, context);
 
   if ('fails' in testCase.expect) {
     // Assert on the whole result, not just the tag: a failure that names the
@@ -58,7 +65,11 @@ function label(testCase: ValueParsingCase): string {
       ? testCase.expect.fails
       : JSON.stringify(testCase.expect.is);
   const because = testCase.because ? ` — ${testCase.because}` : '';
-  return `"${testCase.input}" as ${testCase.type} → ${outcome}${because}`;
+  const base =
+    testCase.baseFontSize === undefined
+      ? ''
+      : ` at base ${testCase.baseFontSize}`;
+  return `"${testCase.input}" as ${testCase.type}${base} → ${outcome}${because}`;
 }
 
 describe('token value parsing', () => {
@@ -81,6 +92,7 @@ describe('token value parsing', () => {
         testCase.input,
         testCase.modifier ?? null,
         testCase.parts ?? null,
+        testCase.baseFontSize ?? null,
       ]);
       const previous = seen.get(key);
       expect(
