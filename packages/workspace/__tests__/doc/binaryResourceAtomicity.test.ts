@@ -3,6 +3,7 @@ import { createNativeSceneResourceBundle } from '@repo/engine/serialization';
 import {
   WorkspaceDoc,
   applyCandidateOperations,
+  atomicWithBinaryResources,
   createCandidateImmutableResourceContext,
   parseCandidateOperations,
 } from '../../src';
@@ -30,7 +31,40 @@ function insertRoot(id: string, x: number) {
   };
 }
 
-describe('WorkspaceDoc.atomicWithBinaryResources', () => {
+describe('atomicWithBinaryResources', () => {
+  it('refuses direct staging outside an active atomic before writing resources', async () => {
+    const doc = await WorkspaceDoc.createEphemeral({
+      workspaceId: `binary-resource-unowned-${crypto.randomUUID()}`,
+    });
+    try {
+      expect(() =>
+        doc.stageBinaryResourcesForAtomic({
+          fonts: [
+            {
+              id: 'unowned-font',
+              family: 'Unowned Sans',
+              weight: 400,
+              italic: false,
+              bytes: new Uint8Array([0, 1, 0, 0, 50]),
+            },
+          ],
+          images: [
+            {
+              id: 'c'.repeat(40),
+              bytes: new Uint8Array([137, 80, 78, 71, 50]),
+            },
+          ],
+        }),
+      ).toThrow(/active atomic action/);
+
+      expect(doc.getFont('unowned-font')).toBeNull();
+      expect(doc.getImage('c'.repeat(40))).toBeNull();
+      expect(doc.undo.undoStackLength).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('restores the state before the outermost staging when nested stages touch the same ids', async () => {
     const doc = await WorkspaceDoc.createEphemeral({
       workspaceId: `binary-resource-nested-${crypto.randomUUID()}`,
@@ -85,7 +119,8 @@ describe('WorkspaceDoc.atomicWithBinaryResources', () => {
       }));
 
       await expect(
-        doc.atomicWithBinaryResources(
+        atomicWithBinaryResources(
+          doc,
           'Outer resources',
           { fonts: outerFonts, images: outerImages },
           async () => {
@@ -94,7 +129,8 @@ describe('WorkspaceDoc.atomicWithBinaryResources', () => {
               outerImages[0]!.bytes,
             );
 
-            await doc.atomicWithBinaryResources(
+            await atomicWithBinaryResources(
+              doc,
               'Inner resources',
               { fonts: innerFonts, images: innerImages },
               () => {
@@ -195,7 +231,8 @@ describe('WorkspaceDoc.atomicWithBinaryResources', () => {
       ]);
 
       await expect(
-        doc.atomicWithBinaryResources(
+        atomicWithBinaryResources(
+          doc,
           'Apply draft candidate',
           { fonts, images },
           async () => {
@@ -247,7 +284,8 @@ describe('WorkspaceDoc.atomicWithBinaryResources', () => {
       const fontId = 'commit-font';
 
       await expect(
-        doc.atomicWithBinaryResources(
+        atomicWithBinaryResources(
+          doc,
           'Commit resources',
           {
             fonts: [

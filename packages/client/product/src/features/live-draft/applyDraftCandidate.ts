@@ -4,6 +4,7 @@ import {
   type NativeSceneResourceBundleV1,
 } from '@repo/engine/serialization';
 import {
+  atomicWithBinaryResources,
   applyCandidateOperations,
   createCandidateImmutableResourceContext,
   parseCandidateOperations,
@@ -316,7 +317,8 @@ export async function applyDraftCandidate(input: {
   // execution share one outer atomic below; its workspace-owned compensation restores the caches
   // if any later validation or target write fails.
   const prepared = await prepareDraftCandidate(input);
-  return input.doc.atomicWithBinaryResources(
+  return atomicWithBinaryResources(
+    input.doc,
     'Apply draft candidate',
     {
       fonts: prepared.resources.resources.fonts.map((font) => ({
