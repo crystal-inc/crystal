@@ -10,6 +10,10 @@ applyTo: "packages/canvas-sync/**"
 Crystal's **local document API**, the **reconciler** that decides what sync does,
 and the **Figma client** that is the API's first caller.
 
+A pairing binds two **files**. Content on every page carries, and the pages
+themselves are carried content: made, removed, renamed and reordered like
+anything else the two documents hold.
+
 Zero runtime dependencies. Nothing here imports Yjs, `@repo/workspace`, a socket,
 or a host SDK — the whole package is plain objects in and plain objects out,
 which is what makes every decision in canvas sync a table test.
@@ -21,7 +25,7 @@ which is what makes every decision in canvas sync a table test.
 | `src/capability/` | The boundary, derived from the capability registry at runtime: which node kinds and which properties can cross. |
 | `src/properties/` | What sync carries, what unit each property is measured in, and how close two readings must be to be the same reading. |
 | `src/protocol/`   | The wire contract: versioned envelope, closed vocabulary, and the bounded parser inbound frames come through. |
-| `src/observe/`    | The client half of echo suppression: a mirror of the page, patched from change events, compared per property type. |
+| `src/observe/`    | The client half of echo suppression: a mirror of the file, patched from change events, compared per property type. |
 | `src/reconcile/`  | The pure reconciler — three states in, operations for each side plus a new baseline out.       |
 | `src/record/`     | What a pairing REMEMBERS: the durable record kept in the Crystal document, and the bounded parser it is read back through. |
 | `src/session/`    | Pairings, the identity mapping, and the walk from a validated frame to one labeled document action. |
@@ -83,7 +87,7 @@ once for the pairing rather than discovered.
 
 ## The first pairing adopts rather than guesses
 
-The first time two pages meet there is no shared history, and every automatic
+The first time two files meet there is no shared history, and every automatic
 way of guessing which node is which — matching names, positions, or tree paths —
 mis-pairs on a real page, where names repeat and two documents are not the same
 shape. Mis-pairing is worse than not pairing: it silently moves the wrong thing.
@@ -95,7 +99,54 @@ takes over, keyed by a **sync key** belonging to neither side — which is what
 lets a node that exists on only one side be talked about at all, and therefore
 what makes creation round-trip.
 
+**A PAGE's identity comes from exactly the same place, and that is the strictest
+application of the rule.** `Page 1` exists in every file ever made, so matching
+pages on their names looks like identity and is not — and where a mis-paired node
+moves one element, a mis-paired page moves everything on it. Under adoption the
+losing side's pages are removed and the winning side's are rebuilt, so every page
+key is one this pairing minted while it built the page. A page created later
+crosses like any other content, and the far side reports back what it called the
+page it made; that report is the moment the correspondence exists. Page keys and
+node keys come from one counter, so no page key is ever also a node key.
+
 Nothing is written into the user's file to support any of it.
+
+## A page that cannot be made is cut, and named
+
+The page count is not symmetric. Figma's Starter plan caps a file in a team
+project at three pages, Drafts are unlimited, and Crystal has no cap at all — so
+a fourth page can be perfectly ordinary on one side and impossible on the other.
+No capability can predict it: it is a fact about one file's plan rather than
+about a host, and it is only knowable by having tried.
+
+Dropping that page's content is the accepted answer. What makes it a CUT rather
+than a silence is that the page is named, everything on it is named, the reason
+travels with them in the refusing side's own words, and both surfaces say so —
+the page first, because it explains every element under it.
+
+An element the two sides come to hold on DIFFERENT pages is cut the same way.
+Crystal's scene graphs are per page and `@repo/workspace` has no cross-page move,
+so `SYNC_PAGE_RELOCATE_HOSTS` omits it; synthesising the move — delete here,
+rebuild there — would mint a new node id for a node nobody deleted and rebuild it
+from whatever this side could read, which is a guess dressed as a move. Widening
+that one set is the whole edit that turns it on.
+
+## Pages are written in three phases
+
+A page has to exist before a node is created on it, and it must not be removed
+until every node leaving it has been moved off — a node moved from a doomed page
+to a surviving one exists on both sides and would otherwise end up on neither. So
+every applier does: make, rename and reorder pages; then the node operations;
+then remove the pages that are going. `splitPageOperations` performs the split so
+that no port writes the rule out a second time.
+
+Page structure is the one boundary answer that does not come from the capability
+registry, and the reason is stated in `src/capability/`: the registry's unit is a
+node operation or a host runtime port, and it has no word for a page at all. What
+stands in its place is the same kind of claim `SYNC_BUILDABLE_KINDS` makes — a
+fact about which of canvas sync's own ports can do it, checked by a test — so
+that "pages do not cross" is a sentence somebody wrote rather than a silence
+nobody noticed.
 
 ## A pairing outlives the application
 
@@ -103,9 +154,16 @@ The correspondence a pairing builds is expensive to make and impossible to
 re-derive: reopening Crystal without it would leave two pages that were built
 from each other and no way back except adopting one side again, rebuilding a
 page that did not need rebuilding. So the pairing is written into the **Crystal**
-document — the page binding, the identity mapping, whether it is paused, when
-this page last moved, and per node whether each destination holds its current
-state.
+document — the file binding, the identity mapping for pages AND nodes, whether it
+is paused, when this document last moved, and per node whether each destination
+holds its current state.
+
+The PAGE mapping is the half nothing else could rebuild. A node's correspondence
+could at least be re-established by adopting one side again; a page's could only
+be re-established by matching pages on their names, which is the one rule this
+feature does not have. A version-1 record — which named one page on each side —
+is refused rather than migrated, because turning it into a file pairing would
+mean deciding what the file's other pages correspond to.
 
 **Outside undo scope**, following the precedent the content-addressed image and
 font registries set. The reason is concrete: undoing a design change must not
@@ -115,7 +173,7 @@ actually hold.
 
 Three things are deliberately absent from the record.
 
-- **The baseline.** A reconnecting client reports its whole page, which is what
+- **The baseline.** A reconnecting client reports its whole file, which is what
   re-establishes it. Storing it would put a second copy of every carried
   property inside the document it describes.
 - **Any list of operations.** The record says what still needs attention; it is
@@ -149,7 +207,7 @@ either side is in that side's current state, and one reconcile settles the two
 however long the gap was. Three edits during a pause produce one operation after
 it, carrying where the node ended up rather than how it got there.
 
-Unpairing forgets the correspondence, the record and the page being watched. The
+Unpairing forgets the correspondence, the record and the document being watched. The
 client discovers it on its next frame, which is refused as unpaired — there is
 deliberately no frame that says "we are done", because a message the client might
 never receive is a worse contract than one it discovers by asking.
@@ -202,11 +260,13 @@ number is a tolerance for a colour channel, a gradient stop and a pixel weight
 at once. `src/properties/` is that table, exhaustive in both directions so a new
 property must name its type and a new type must state how close is close enough.
 
-The whole page is read **once per connection**. After that a change event is
+The whole file is read **once per connection**. After that a change event is
 answered with the narrowest read that can answer it — nothing at all for a
 property sync does not carry, the named nodes for one it does, the named node
-for a creation, and no read at all for a removal. Page size therefore scales
-with pairing rather than with typing speed.
+for a creation, and no read at all for a removal. A change to the PAGES is
+answered by re-reading the page list alone, because a page carries a name and a
+position and nothing else. File size therefore scales with pairing rather than
+with typing speed.
 
 Storing a marker on the node was considered and rejected: plugin data writes
 raise change events of their own, so the guard would feed the loop it exists to
@@ -276,3 +336,7 @@ pass, so the poisoned frame came round again for as long as the pairing lived.
 A clean frame always crossed. What was dead was every page holding such a value,
 which on a real design is most of them. 342 green tests said nothing either way,
 because by construction none of them could see the far side at all.
+
+`pages.test.ts` is the same harness asking the question elements cannot: a
+pairing that carried every element on the first page and quietly ignored the
+second would pass every other suite in that directory.
