@@ -5,9 +5,11 @@
  * The Rust side owns the socket and the gate — it binds both loopback addresses
  * (`127.0.0.1` and `::1`) on one port and refuses every connection that does not
  * carry a live pairing code or session token — and
- * hands over opaque strings. This file only correlates events with connections;
- * it never looks inside a frame, because the protocol and its bounded parser
- * live in the product, where a malformed message can be refused as data.
+ * hands over opaque strings. This file only carries what the plugin reports —
+ * frames correlated with their connection, and the one event that belongs to no
+ * connection at all, a burned pairing window. It never looks inside a frame,
+ * because the protocol and its bounded parser live in the product, where a
+ * malformed message can be refused as data.
  */
 
 import { invoke } from '@tauri-apps/api/core';
@@ -28,6 +30,19 @@ interface FramePayload {
 
 interface ClosePayload {
   connectionId: string;
+}
+
+/**
+ * The gate burned every live pairing code, having been guessed at too often.
+ *
+ * An EVENT rather than a command, which is why nothing was granted for it in
+ * `capabilities/default.json`: a capability grant governs what the frontend may
+ * ask the plugin to DO, and this direction is the plugin telling the frontend
+ * what already happened.
+ */
+interface PairingBurnedPayload {
+  codesBurned: number;
+  guesses: number;
 }
 
 /**
@@ -94,6 +109,10 @@ export function createLocalBridgeHost(): LocalBridgeHostV1 {
     onClose: (listener) =>
       subscribe<ClosePayload>('local-bridge://close', (payload) =>
         listener({ connectionId: payload.connectionId }),
+      ),
+    onPairingBurned: (listener) =>
+      subscribe<PairingBurnedPayload>('local-bridge://pairing-burned', (payload) =>
+        listener({ codesBurned: payload.codesBurned, guesses: payload.guesses }),
       ),
   };
 }

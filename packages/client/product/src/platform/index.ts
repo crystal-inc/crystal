@@ -5,6 +5,7 @@ export type {
   FileHost,
   LocalBridgeConnectionV1,
   LocalBridgeHostV1,
+  LocalBridgePairingBurnV1,
   NativeRenderCoreHost,
   NavigationHost,
   RendererHost,
