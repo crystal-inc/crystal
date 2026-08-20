@@ -16,7 +16,7 @@ export { PageSection } from './PageSection';
 export { PreferencesSection } from './PreferencesSection';
 export { default as PathEditSection } from './PathEditSection';
 export { ComponentSection } from './ComponentSection';
-export { TokenThemeOverrideSection } from './TokenThemeOverrideSection';
+export { TokenThemeOverrideField } from './TokenThemeOverrideField';
 export { AutoLayoutModeSelector, AutoLayoutDetails } from './AutoLayoutSection';
 export { LayoutChildInputs } from './LayoutChildInputs';
 export { AlignDistributeSection } from './AlignDistributeSection';
