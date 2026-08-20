@@ -43,6 +43,7 @@ import {
   type DocObserverHandle,
 } from '../fonts/bootstrapWebFonts';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import { seedManyNodes } from './devSeed';
 import { seedTokenLibrary } from './devTokenLibrary';
 import { installDevDebug } from './devDebug';
@@ -272,6 +273,9 @@ async function bootstrapWorkspace(
       // Dev-only Token vocabulary: `window.__seedTokens()` writes a realistic
       // library so the panel can be worked on without authoring one by hand.
       installDevTokenLibrary(doc);
+      // …and `?seed=tokens` on the URL does it on arrival, so the playground
+      // is a link rather than a thing you have to remember to type.
+      maybeSeedTokenPlaygroundFromUrl(doc, firstPage.sceneGraph);
       // Dev-only document-read hook for the headless gesture gate (Playwright).
       installDevDebug(doc);
     }
@@ -359,6 +363,39 @@ function installDevSeed(doc: WorkspaceDoc): void {
     }
     seedManyNodes(page.sceneGraph, n);
   };
+}
+
+/**
+ * Dev-only: seed the Token playground on arrival, when the URL asks for it.
+ *
+ *     /editor/tokens-playground?seed=tokens
+ *
+ * A URL rather than only a console call, because the thing you want is to
+ * BOOKMARK it — and reading a dev switch off the query string is already how
+ * this file works (`?stream=` arms the profiler feed a few lines up).
+ *
+ * ONLY WHEN THE DOCUMENT HOLDS NO TOKENS YET. That is the whole of the rule,
+ * and it is what makes the link safe to reload: the second visit finds a
+ * library and leaves your experiments alone, rather than throwing away
+ * whatever you were in the middle of. Re-seeding on purpose is
+ * `window.__seedTokens()`, which says so at the call site.
+ */
+function maybeSeedTokenPlaygroundFromUrl(
+  doc: WorkspaceDoc,
+  scene: SceneGraphLike,
+): void {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('seed') !== 'tokens') return;
+  if (doc.tokenStore.getSets().size > 0) return;
+  void seedTokenLibrary(doc, { scene })
+    .then((report) => {
+      console.info(
+        `[devTokens] ?seed=tokens seeded ${report.tokens} Tokens and ${report.nodes} layers`,
+      );
+    })
+    .catch((error: unknown) => {
+      console.error('[devTokens] could not seed from the URL', error);
+    });
 }
 
 /**
