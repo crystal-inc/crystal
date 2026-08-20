@@ -1,4 +1,3 @@
-import { useMemo, useState } from 'react';
 import {
   PANEL_RESIZE_HANDLE_THICKNESS,
   Panel,
@@ -9,7 +8,7 @@ import {
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
-import { useOrderedSets } from '@/features/editor/core/tokens';
+import { useActiveTokenSet } from '@/features/editor/core/tokens';
 import { useTokenListActions } from '../shared/hooks';
 import { EditTokenModal } from '../shared/components/EditTokenModal';
 import { ListView } from './views/ListView';
@@ -80,8 +79,6 @@ const TOOLS_INSET = 12;
 const TOOLS_CLEARANCE = CONTROL_HEIGHT + TOOLS_INSET * 2;
 
 export function TokensView() {
-  const sets = useOrderedSets();
-
   // The split between "which Set" and "what is in it". `side: 'top'` because
   // the resized region is the upper one: the handle rides its bottom edge and
   // dragging down grows it.
@@ -95,15 +92,12 @@ export function TokensView() {
     }),
   });
 
-  // Selected Set — defaults to the first in cascade order; falls back when a
-  // selected Set is removed. Derived, never synced with an effect.
-  const [selectedSetId, setSelectedSetId] = useState<string | null>(null);
-  const activeSetId = useMemo(() => {
-    const fallback = sets[0]?.id ?? null;
-    if (selectedSetId && sets.some((s) => s.id === selectedSetId))
-      return selectedSetId;
-    return fallback;
-  }, [sets, selectedSetId]);
+  // The Set being authored. Not this surface's own state: the canvas-side
+  // Tokens settings lists the same Sets while this panel is closed, and a
+  // click there has to mean what a click here means. Defaults to the first in
+  // cascade order and falls back when the chosen Set is removed — derived on
+  // read, never synced with an effect.
+  const { activeSetId, selectSet } = useActiveTokenSet();
 
   // Edit/create modal state (editingPath / creatingType / anchor) + the
   // group/token mutation handlers + the confirm dialog, all scoped to the
@@ -136,7 +130,7 @@ export function TokensView() {
             <TokenThemesSection />
             <TokenSetsSection
               activeSetId={activeSetId}
-              onSelectSet={setSelectedSetId}
+              onSelectSet={selectSet}
             />
           </div>
           {/* The rule IS the division here — there is no surface border under
@@ -202,7 +196,7 @@ export function TokensView() {
           defaultType={actions.creatingType}
           namePrefix={actions.creatingPrefix}
           onClose={actions.handleCloseEdit}
-          onCreatedInSet={setSelectedSetId}
+          onCreatedInSet={selectSet}
           anchor={actions.anchor ?? undefined}
         />
       )}

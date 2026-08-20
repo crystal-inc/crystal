@@ -1,3 +1,4 @@
+export { useActiveTokenSet, type ActiveTokenSet } from './useActiveTokenSet';
 export {
   useTokenActions,
   useTokenVersion,
