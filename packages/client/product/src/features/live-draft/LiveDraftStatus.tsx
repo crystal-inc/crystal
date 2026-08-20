@@ -13,9 +13,8 @@ import type { LiveDraftStateV1 } from './liveDraftRun';
  *  - There is no percentage, no estimate and no stage. The stream carries exactly two facts a user
  *    can act on — which sections were planned, and which of them finished — and a progress bar over
  *    a generation nobody measures would be an invention.
- *  - "Cancel" stops the projection and this client's consumption of the stream. The server ignores
- *    the transport's abort signal today, so the run it started keeps going and keeps spending its
- *    budget. That is a known gap, not something the copy should hedge about.
+ *  - "Cancel" stops the projection and aborts the stream. The server propagates that abort into the
+ *    active Claude subprocess, so cancellation is one lifecycle rather than a client-only illusion.
  */
 
 const SECTION_STATUS = Object.freeze({
@@ -98,17 +97,33 @@ function Outcome({ state }: Readonly<{ state: LiveDraftStateV1 }>) {
       </p>
     );
   }
+  if (state.kind === 'ready') {
+    return (
+      <p className='text-label text-foreground-muted' role='status'>
+        {state.committing ? 'Keeping draft…' : 'Draft ready to keep.'}
+      </p>
+    );
+  }
   return null;
 }
 
 export interface LiveDraftStatusProps {
   readonly state: LiveDraftStateV1;
+  onFinish(): void;
   onCancel(): void;
 }
 
-export function LiveDraftStatus({ state, onCancel }: LiveDraftStatusProps) {
+const ACTION_CLASS =
+  'h-8 rounded-xl border border-border px-3 text-label text-foreground transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50';
+
+export function LiveDraftStatus({
+  state,
+  onFinish,
+  onCancel,
+}: LiveDraftStatusProps) {
   if (state.kind === 'idle') return null;
   const drafting = state.kind === 'drafting';
+  const ready = state.kind === 'ready';
 
   return (
     <section aria-label='Draft progress' className='flex flex-col gap-2'>
@@ -117,9 +132,28 @@ export function LiveDraftStatus({ state, onCancel }: LiveDraftStatusProps) {
         <PlannedSections slots={state.slots} />
       ) : null}
       <Outcome state={state} />
-      {drafting ? (
+      {ready ? (
+        <div className='flex gap-2'>
+          <button
+            className={ACTION_CLASS}
+            disabled={state.committing}
+            onClick={onFinish}
+            type='button'
+          >
+            Keep draft
+          </button>
+          <button
+            className={ACTION_CLASS}
+            disabled={state.committing}
+            onClick={onCancel}
+            type='button'
+          >
+            Cancel draft
+          </button>
+        </div>
+      ) : drafting ? (
         <button
-          className='h-8 self-start rounded-xl border border-border px-3 text-label text-foreground transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50'
+          className={`${ACTION_CLASS} self-start`}
           /* Disabled while the candidate is landing: the write is already under way and the run
              refuses the cancel, so an enabled control would do nothing and say otherwise. */
           disabled={state.committing}

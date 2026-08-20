@@ -25,7 +25,9 @@ const INITIAL_TASK: AiTask = {
 
 function Harness({
   draft,
-}: Readonly<{ draft?: React.ComponentProps<typeof AiChatSpace>['draft'] }> = {}) {
+}: Readonly<{
+  draft?: React.ComponentProps<typeof AiChatSpace>['draft'];
+}> = {}) {
   const [task, setTask] = useState<AiTask>(INITIAL_TASK);
 
   return (
@@ -73,7 +75,12 @@ describe('AiChatSpace', () => {
       <AiChatSpace
         task={INITIAL_TASK}
         onRecordPrompt={onRecordPrompt}
-        draft={{ state: { kind: 'idle' }, start, cancel: () => undefined }}
+        draft={{
+          state: { kind: 'idle' },
+          start,
+          finish: () => undefined,
+          cancel: () => undefined,
+        }}
       />,
     );
 
@@ -101,7 +108,14 @@ describe('AiChatSpace', () => {
       ],
     };
     render(
-      <Harness draft={{ state: drafting, start: vi.fn(), cancel }} />,
+      <Harness
+        draft={{
+          state: drafting,
+          start: vi.fn(),
+          finish: vi.fn(),
+          cancel,
+        }}
+      />,
     );
 
     const sections = screen.getByRole('list', { name: 'Planned sections' });
@@ -110,6 +124,33 @@ describe('AiChatSpace', () => {
 
     await user.click(screen.getByRole('button', { name: 'Cancel draft' }));
     expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards explicit acceptance for a ready draft', async () => {
+    const user = userEvent.setup();
+    const finish = vi.fn();
+    const ready: LiveDraftStateV1 = {
+      kind: 'ready',
+      candidate: {
+        kind: 'candidate',
+        candidateId: 'cand-1',
+        rootIds: ['root-1'],
+        operations: [{ kind: 'insertNode' }],
+        snapshot: { schemaVersion: 3 },
+        resources: { schemaVersion: 1 },
+      },
+      projection: null,
+      committing: false,
+    };
+
+    render(
+      <Harness
+        draft={{ state: ready, start: vi.fn(), finish, cancel: vi.fn() }}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Keep draft' }));
+    expect(finish).toHaveBeenCalledOnce();
   });
 
   it('is chat only when the build cannot run a draft', () => {

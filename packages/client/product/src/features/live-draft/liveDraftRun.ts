@@ -6,7 +6,12 @@ import type {
   OwnedLocalScene,
 } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { DraftGatewayV1, DraftViewEventV1 } from './contract';
+import type {
+  CandidateRevisionV1,
+  DraftGatewayV1,
+  DraftViewEventV1,
+} from './contract';
+import type { DraftProjectionV1 } from './draftProjection';
 import {
   buildSlotNodes,
   type DraftSlotPlacementV1,
@@ -14,12 +19,12 @@ import {
 } from './draftSlots';
 
 /**
- * ONE draft run: project while the model works, commit only if it produces something.
+ * ONE draft run: project while the model works, commit only after explicit acceptance.
  *
- * The load-bearing promise is that the committed `SceneGraph` is not written at all until the
- * candidate arrives. Slots are drawn onto the editor's `LocalScene`, whose enforced invariant is
- * that it never mutates the scene it overlays — so "nothing was committed" is a property of where
- * the drawing goes, not of a rule this file remembers to follow.
+ * The load-bearing promise is that the committed `SceneGraph` is not written until `finish()`. Slots
+ * and complete candidate revisions are projections; the engine-facing port keeps them outside the
+ * persisted document, so "nothing was committed" is a property of where the drawing goes, not of a
+ * rule this file remembers to follow.
  *
  * This module holds no React. The hook in `useLiveDraft.ts` is a binding over it, which is what
  * lets the run's whole state machine — including the ordering around the commit — be driven in a
@@ -31,17 +36,21 @@ export type LiveDraftCandidateV1 = Extract<
   { kind: 'candidate' }
 >;
 
+export type LiveDraftProjectedRevisionV1 = Readonly<{
+  runId: string;
+  revision: number;
+  sourceHash: string;
+}>;
+
 /**
  * What the surface may say about a run.
  *
  * There is no `percent`, no stage, and no estimate: a slot states a planned goal and whether that
  * section completed, and those are the only two facts the stream actually carries.
  *
- * `committing` is the one thing `drafting` says beyond the slots, and it is here rather than in a
- * fifth state because it changes what ONE affordance can do, not what phase the run is in — every
- * consumer asking "is a draft running" would otherwise have to learn two answers. Without it the
- * surface renders an enabled Cancel during exactly the window in which `cancel()` refuses, which is
- * an affordance lying about itself.
+ * `committing` stays on the actionable pre-commit states rather than introducing another phase. It
+ * changes only whether acceptance controls are available. Without it the surface would render
+ * enabled Keep/Cancel controls during exactly the window in which both actions are refused.
  */
 export type LiveDraftStateV1 =
   | Readonly<{ kind: 'idle' }>
@@ -50,11 +59,18 @@ export type LiveDraftStateV1 =
       slots: readonly DraftSlotSpecV1[];
       committing: boolean;
     }>
+  | Readonly<{
+      kind: 'ready';
+      candidate: LiveDraftCandidateV1;
+      projection: LiveDraftProjectedRevisionV1 | null;
+      committing: boolean;
+    }>
   | Readonly<{ kind: 'kept'; rootIds: readonly string[] }>
   | Readonly<{ kind: 'failed' }>;
 
 export interface LiveDraftDependenciesV1 {
   readonly gateway: DraftGatewayV1;
+  readonly projection: DraftProjectionV1;
   /**
    * The live overlay, or `null` before the engine mounts. Injected rather than read from
    * `currentLocalScene` so this run is testable without an engine; the composer wires the module
@@ -88,6 +104,7 @@ export interface LiveDraftRunV1 {
   getState(): LiveDraftStateV1;
   subscribe(listener: () => void): () => void;
   start(prompt: string): void;
+  finish(): void;
   cancel(): void;
   dispose(): void;
 }
@@ -103,6 +120,10 @@ const FAILED: LiveDraftStateV1 = Object.freeze({ kind: 'failed' });
 
 interface Session {
   readonly controller: AbortController;
+  runId: string | null;
+  latestRevision: number;
+  latestSourceHash: string | null;
+  finalCandidate: LiveDraftCandidateV1 | null;
   /**
    * Set once the candidate has started landing in the document. A cancel after that point is
    * refused rather than honoured: the write is already under way and cannot be un-asked for, so
@@ -157,11 +178,42 @@ export function createLiveDraftRun(
     );
   };
 
-  const clearProjection = (): void => {
+  const projectedRevisionFor = (
+    session: Session,
+  ): LiveDraftProjectedRevisionV1 | null =>
+    session.runId === null ||
+    session.latestRevision === 0 ||
+    session.latestSourceHash === null
+      ? null
+      : Object.freeze({
+          runId: session.runId,
+          revision: session.latestRevision,
+          sourceHash: session.latestSourceHash,
+        });
+
+  const publishReady = (session: Session): void => {
+    const candidate = session.finalCandidate;
+    if (candidate === null) return;
+    setState(
+      Object.freeze({
+        kind: 'ready' as const,
+        candidate,
+        projection: projectedRevisionFor(session),
+        committing: session.committing,
+      }),
+    );
+  };
+
+  const clearSlots = (): void => {
     owned?.clear();
     owned = null;
     ownedScene = null;
     projectedIds = [];
+  };
+
+  const clearProjection = (): void => {
+    clearSlots();
+    dependencies.projection.clear();
   };
 
   const placementFor = (session: Session): DraftSlotPlacementV1 =>
@@ -175,7 +227,7 @@ export function createLiveDraftRun(
     if (scene === null) return [];
     // A different overlay instance means the old one still holds this projection; release it there
     // before building a new one.
-    if (ownedScene !== null && ownedScene !== scene) clearProjection();
+    if (ownedScene !== null && ownedScene !== scene) clearSlots();
     // Re-acquired unconditionally, and NOT guarded by an instance comparison. `LocalScene.rebind`
     // clears every owner token on the SAME instance — which is what a page switch does, through
     // `RenderCoreGraphBinding.ensureGraph` — so an identity check is false in exactly the case the
@@ -205,7 +257,6 @@ export function createLiveDraftRun(
 
   const keep = async (
     session: Session,
-    slots: readonly DraftSlotSpecV1[],
     candidate: LiveDraftCandidateV1,
   ): Promise<void> => {
     const doc = dependencies.getDoc();
@@ -214,7 +265,7 @@ export function createLiveDraftRun(
     // both for the length of the write.
     clearProjection();
     session.committing = true;
-    publishDrafting(session, slots);
+    publishReady(session);
     if (doc === null) {
       fail(session);
       return;
@@ -247,6 +298,38 @@ export function createLiveDraftRun(
     } catch (error) {
       console.warn('Draft was kept but could not be focused', error);
     }
+  };
+
+  const projectRevision = async (
+    session: Session,
+    event: CandidateRevisionV1,
+  ): Promise<void> => {
+    if (session.runId === null) session.runId = event.runId;
+    if (event.runId !== session.runId) return;
+    if (event.revision <= session.latestRevision) return;
+    if (event.sourceHash === session.latestSourceHash) return;
+
+    let projected: Awaited<ReturnType<DraftProjectionV1['show']>>;
+    try {
+      projected = await dependencies.projection.show({
+        revision: event,
+        placement: placementFor(session),
+      });
+    } catch (error) {
+      if (active === session && !session.controller.signal.aborted) {
+        console.warn('Draft revision could not be projected', error);
+      }
+      return;
+    }
+    if (active !== session || session.controller.signal.aborted) return;
+    if (event.revision <= session.latestRevision) return;
+
+    session.latestRevision = event.revision;
+    session.latestSourceHash = event.sourceHash;
+    // The complete candidate is now the canvas preview. The speculative slot frames have served
+    // their purpose and must not remain over the real design.
+    clearSlots();
+    dependencies.focusBounds(projected.bounds);
   };
 
   const consume = async (session: Session, prompt: string): Promise<void> => {
@@ -286,8 +369,13 @@ export function createLiveDraftRun(
             publishDrafting(session, slots);
             break;
           }
+          case 'candidate-revision':
+            await projectRevision(session, event);
+            if (active !== session) return;
+            break;
           case 'candidate':
-            await keep(session, slots, event);
+            session.finalCandidate = event;
+            publishReady(session);
             return;
           case 'failed':
             fail(session);
@@ -320,12 +408,27 @@ export function createLiveDraftRun(
       if (active !== null) return;
       const session: Session = {
         controller: new AbortController(),
+        runId: null,
+        latestRevision: 0,
+        latestSourceHash: null,
+        finalCandidate: null,
         committing: false,
         placement: null,
       };
       active = session;
       publishDrafting(session, []);
       void consume(session, prompt);
+    },
+    finish: () => {
+      const session = active;
+      if (
+        session === null ||
+        session.finalCandidate === null ||
+        session.committing
+      ) {
+        return;
+      }
+      void keep(session, session.finalCandidate);
     },
     cancel: () => {
       const session = active;

@@ -26,6 +26,7 @@ import {
 export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
   state: LiveDraftStateV1;
   start: (prompt: string) => void;
+  finish: () => void;
   cancel: () => void;
 }> {
   const [run] = useState<LiveDraftRunV1>(() =>
@@ -39,7 +40,8 @@ export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
   useMountEffect(() => () => run.dispose());
 
   const start = useCallback((prompt: string) => run.start(prompt), [run]);
+  const finish = useCallback(() => run.finish(), [run]);
   const cancel = useCallback(() => run.cancel(), [run]);
 
-  return { state, start, cancel };
+  return { state, start, finish, cancel };
 }

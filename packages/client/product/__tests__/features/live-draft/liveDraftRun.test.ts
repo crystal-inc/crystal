@@ -7,12 +7,15 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   buildSlotNodes,
+  type CandidateRevisionV1,
+  type DraftProjectionV1,
   type DraftSlotSpecV1,
   type DraftViewEventV1,
 } from '@/features/live-draft';
 import {
   createLiveDraftRun,
   type LiveDraftDependenciesV1,
+  type LiveDraftCandidateV1,
   type LiveDraftRunV1,
   type LiveDraftStateV1,
 } from '@/features/live-draft/liveDraftRun';
@@ -132,7 +135,7 @@ const sectionComplete = (sectionId: string): DraftViewEventV1 => ({
   sectionId,
 });
 
-const CANDIDATE: DraftViewEventV1 = {
+const CANDIDATE: LiveDraftCandidateV1 = {
   kind: 'candidate',
   candidateId: 'cand-1',
   rootIds: ['streamed-root'],
@@ -140,6 +143,30 @@ const CANDIDATE: DraftViewEventV1 = {
   snapshot: { schemaVersion: 3 },
   resources: { schemaVersion: 1 },
 };
+
+const sourceHash = (digit: string) => `sha256:${digit.repeat(64)}`;
+
+const revision = ({
+  revision: number,
+  runId = 'run-1',
+  source = sourceHash(String(number)),
+}: Readonly<{
+  revision: number;
+  runId?: string;
+  source?: string;
+}>): CandidateRevisionV1 => ({
+  kind: 'candidate-revision',
+  runId,
+  candidateId: 'cand-1',
+  revision: number,
+  baseRevision: number === 1 ? null : number - 1,
+  sourceHash: source,
+  rootIds: [`revision-${number}-root`],
+  operations: [{ kind: 'insertNode', revision: number }],
+  snapshot: { schemaVersion: 3, revision: number },
+  resources: { schemaVersion: 1 },
+  diagnostics: [],
+});
 
 const drafting = (
   slots: readonly DraftSlotSpecV1[],
@@ -160,6 +187,11 @@ interface Harness {
   readonly run: LiveDraftRunV1;
   readonly generate: ReturnType<typeof vi.fn>;
   readonly getSlotPlacement: ReturnType<typeof vi.fn>;
+  readonly projection: Readonly<{
+    show: ReturnType<typeof vi.fn>;
+    clear: ReturnType<typeof vi.fn>;
+  }>;
+  readonly getProjectedRevision: () => CandidateRevisionV1 | null;
   readonly applyCandidate: ReturnType<typeof vi.fn>;
   readonly select: ReturnType<typeof vi.fn>;
   readonly focus: ReturnType<typeof vi.fn>;
@@ -185,6 +217,21 @@ async function createHarness(
     channel.iterate(signal),
   );
   const getSlotPlacement = vi.fn(() => PLACEMENT as typeof PLACEMENT & object);
+  let projectedRevision: CandidateRevisionV1 | null = null;
+  const projection = {
+    show: vi.fn(
+      async ({ revision: next }: Parameters<DraftProjectionV1['show']>[0]) => {
+        projectedRevision = next;
+        return {
+          bounds: { x: 0, y: 0, width: 960, height: 640 },
+          rootIds: next.rootIds,
+        };
+      },
+    ),
+    clear: vi.fn(() => {
+      projectedRevision = null;
+    }),
+  } satisfies DraftProjectionV1;
   const applyCandidate = vi.fn(async () => {
     // Recording the ghost count AT APPLY TIME is what pins the ordering: a run that cleared its
     // projection afterwards would be applying while its slots were still on the overlay.
@@ -206,6 +253,7 @@ async function createHarness(
     getLocalScene: () => localScene,
     getDoc: () => doc,
     getSlotPlacement,
+    projection,
     applyCandidate,
     select,
     focus,
@@ -223,6 +271,11 @@ async function createHarness(
     run,
     generate,
     getSlotPlacement: spy(dependencies.getSlotPlacement),
+    projection: {
+      show: spy(dependencies.projection.show),
+      clear: spy(dependencies.projection.clear),
+    },
+    getProjectedRevision: () => projectedRevision,
     applyCandidate: spy(dependencies.applyCandidate),
     select: spy(dependencies.select),
     focus: spy(dependencies.focus),
@@ -291,33 +344,188 @@ describe('useLiveDraft run', () => {
     );
   });
 
-  it('clears the projection before applying the candidate', async () => {
+  it('projects only newer revisions owned by the active server run', async () => {
     const harness = await createHarness();
+    const first = revision({ revision: 1 });
+    const newest = revision({ revision: 3 });
 
     harness.run.start('a pricing page');
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
     expect(harness.localScene.size().ghosts).toBe(2);
 
+    harness.channel.push(first);
+    await settle();
+    expect(harness.getProjectedRevision()).toBe(first);
+    // The first complete canvas revision replaces the speculative slot frames.
+    expect(harness.localScene.size().ghosts).toBe(0);
+
+    harness.channel.push(newest);
+    await settle();
+    expect(harness.getProjectedRevision()).toBe(newest);
+
+    harness.channel.push(revision({ revision: 2 }));
+    harness.channel.push(revision({ revision: 4, runId: 'another-run' }));
+    await settle();
+
+    expect(
+      harness.projection.show.mock.calls.map(([input]) => input.revision),
+    ).toEqual([first, newest]);
+    expect(harness.getProjectedRevision()).toBe(newest);
+  });
+
+  it('ignores a newer revision whose source was already projected', async () => {
+    const harness = await createHarness();
+    const first = revision({ revision: 1 });
+
+    harness.run.start('a pricing page');
+    harness.channel.push(first);
+    await settle();
+    harness.channel.push(revision({ revision: 2, source: first.sourceHash }));
+    await settle();
+
+    expect(harness.projection.show).toHaveBeenCalledTimes(1);
+    expect(harness.getProjectedRevision()).toBe(first);
+  });
+
+  it('keeps the last-known-good revision when a newer projection fails', async () => {
+    const failure = new Error('revision materialization failed');
+    const show = vi.fn(
+      async ({ revision: next }: Parameters<DraftProjectionV1['show']>[0]) => {
+        if (next.revision === 4) throw failure;
+        return {
+          bounds: { x: 0, y: 0, width: 960, height: 640 },
+          rootIds: next.rootIds,
+        };
+      },
+    );
+    const clear = vi.fn();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const harness = await createHarness({ projection: { show, clear } });
+    const newest = revision({ revision: 3 });
+
+    harness.run.start('a pricing page');
+    harness.channel.push(newest);
+    await settle();
+    harness.channel.push(revision({ revision: 4 }));
+    await settle();
+
+    expect(show).toHaveBeenCalledTimes(2);
+    expect(clear).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      'Draft revision could not be projected',
+      failure,
+    );
+
+    harness.channel.push(CANDIDATE);
+    await settle();
+    expect(harness.run.getState()).toEqual({
+      kind: 'ready',
+      candidate: CANDIDATE,
+      projection: {
+        runId: 'run-1',
+        revision: 3,
+        sourceHash: newest.sourceHash,
+      },
+      committing: false,
+    });
+  });
+
+  it('serializes revision installs and ignores one that resolves after cancel', async () => {
+    const pending =
+      deferred<Readonly<{ bounds: Bounds; rootIds: readonly string[] }>>();
+    const show = vi.fn(() => pending.promise);
+    const clear = vi.fn();
+    const harness = await createHarness({ projection: { show, clear } });
+    const first = revision({ revision: 1 });
+
+    harness.run.start('a pricing page');
+    harness.channel.push(first);
+    harness.channel.push(revision({ revision: 2 }));
+    await settle();
+
+    expect(show).toHaveBeenCalledTimes(1);
+    harness.run.cancel();
+    pending.resolve({
+      bounds: { x: 0, y: 0, width: 960, height: 640 },
+      rootIds: first.rootIds,
+    });
+    await settle();
+
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledOnce();
+    expect(harness.focusBounds).not.toHaveBeenCalled();
+    expect(harness.run.getState()).toEqual({ kind: 'idle' });
+  });
+
+  it('becomes ready with the final candidate without applying it', async () => {
+    const harness = await createHarness();
+    const projected = revision({ revision: 1 });
+
+    harness.run.start('a pricing page');
+    harness.channel.push(projected);
+    await settle();
     harness.channel.push(CANDIDATE);
     await settle();
 
+    expect(harness.run.getState()).toEqual({
+      kind: 'ready',
+      candidate: CANDIDATE,
+      projection: {
+        runId: 'run-1',
+        revision: 1,
+        sourceHash: projected.sourceHash,
+      },
+      committing: false,
+    });
+    expect(harness.applyCandidate).not.toHaveBeenCalled();
+    expect(harness.getProjectedRevision()).toBe(projected);
+  });
+
+  it('clears every projection before explicitly applying the candidate', async () => {
+    const harness = await createHarness();
+    const projected = revision({ revision: 1 });
+
+    harness.run.start('a pricing page');
+    harness.channel.push(planned(['s1', 'Hero']));
+    await settle();
+    expect(harness.localScene.size().ghosts).toBe(2);
+
+    harness.channel.push(projected);
+    await settle();
+    expect(harness.getProjectedRevision()).toBe(projected);
+
+    harness.channel.push(CANDIDATE);
+    await settle();
+    expect(harness.trace).toEqual(['focusBounds', 'focusBounds']);
+    expect(harness.getProjectedRevision()).toBe(projected);
+
+    harness.run.finish();
+    await settle();
+
     expect(harness.trace).toEqual([
+      'focusBounds',
       'focusBounds',
       'apply(ghosts=0)',
       'select(applied-root)',
       'focus(applied-root)',
     ]);
     expect(harness.localScene.size().ghosts).toBe(0);
+    expect(harness.getProjectedRevision()).toBeNull();
   });
 
-  it('applies the streamed candidate once and keeps what the applier reports', async () => {
+  it('applies the ready candidate exactly once and keeps what the applier reports', async () => {
     const harness = await createHarness();
 
     harness.run.start('a pricing page');
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
     harness.channel.push(CANDIDATE);
+    await settle();
+
+    expect(harness.applyCandidate).not.toHaveBeenCalled();
+    harness.run.finish();
+    harness.run.finish();
     await settle();
 
     expect(harness.applyCandidate).toHaveBeenCalledTimes(1);
@@ -364,6 +572,8 @@ describe('useLiveDraft run', () => {
     await settle();
     harness.channel.push(CANDIDATE);
     await settle();
+    harness.run.finish();
+    await settle();
 
     // This is what `applyCandidateOperations` returning `{ ok: false }` becomes, and it is the most
     // likely production failure of the commit half.
@@ -375,7 +585,9 @@ describe('useLiveDraft run', () => {
 
   it('logs the reason the applier rejected, which the user is never told', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const reason = new Error('candidate carries font resources that are not a font');
+    const reason = new Error(
+      'candidate carries font resources that are not a font',
+    );
     const harness = await createHarness({
       applyCandidate: vi.fn(async () => {
         throw reason;
@@ -386,6 +598,8 @@ describe('useLiveDraft run', () => {
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
     harness.channel.push(CANDIDATE);
+    await settle();
+    harness.run.finish();
     await settle();
 
     // The surface says only "that draft could not be produced", which is all a user can act on.
@@ -432,6 +646,24 @@ describe('useLiveDraft run', () => {
     expect(mutations.calls()).toEqual([]);
   });
 
+  it('cancels from ready without applying and clears the final projection', async () => {
+    const harness = await createHarness();
+    const projected = revision({ revision: 1 });
+
+    harness.run.start('a pricing page');
+    harness.channel.push(projected);
+    await settle();
+    harness.channel.push(CANDIDATE);
+    await settle();
+
+    harness.run.cancel();
+
+    expect(harness.run.getState()).toEqual({ kind: 'idle' });
+    expect(harness.projection.clear).toHaveBeenCalledTimes(1);
+    expect(harness.getProjectedRevision()).toBeNull();
+    expect(harness.applyCandidate).not.toHaveBeenCalled();
+  });
+
   it('says it is committing, and refuses a cancel, once the applier is running', async () => {
     const pending = deferred<readonly string[]>();
     const harness = await createHarness({
@@ -446,15 +678,31 @@ describe('useLiveDraft run', () => {
     harness.channel.push(CANDIDATE);
     await settle();
 
-    // The surface needs this to disable its Cancel affordance: the write is already under way.
-    expect(harness.run.getState()).toEqual(
-      drafting([slot('s1', 'Hero')], true),
-    );
+    expect(harness.run.getState()).toEqual({
+      kind: 'ready',
+      candidate: CANDIDATE,
+      projection: null,
+      committing: false,
+    });
+
+    harness.run.finish();
+    await settle();
+
+    // The surface needs this to disable both acceptance affordances: the write is already under way.
+    expect(harness.run.getState()).toEqual({
+      kind: 'ready',
+      candidate: CANDIDATE,
+      projection: null,
+      committing: true,
+    });
 
     harness.run.cancel();
-    expect(harness.run.getState()).toEqual(
-      drafting([slot('s1', 'Hero')], true),
-    );
+    expect(harness.run.getState()).toEqual({
+      kind: 'ready',
+      candidate: CANDIDATE,
+      projection: null,
+      committing: true,
+    });
 
     pending.resolve(['applied-root']);
     await settle();
@@ -528,7 +776,33 @@ describe('useLiveDraft run', () => {
       drafting([]),
       drafting([slot('s1', 'Hero')]),
       drafting([slot('s1', 'Hero', true)]),
-      drafting([slot('s1', 'Hero', true)], true),
+      {
+        kind: 'ready',
+        candidate: CANDIDATE,
+        projection: null,
+        committing: false,
+      },
+    ]);
+
+    harness.run.finish();
+    await settle();
+
+    expect(published).toEqual([
+      drafting([]),
+      drafting([slot('s1', 'Hero')]),
+      drafting([slot('s1', 'Hero', true)]),
+      {
+        kind: 'ready',
+        candidate: CANDIDATE,
+        projection: null,
+        committing: false,
+      },
+      {
+        kind: 'ready',
+        candidate: CANDIDATE,
+        projection: null,
+        committing: true,
+      },
       { kind: 'kept', rootIds: ['applied-root'] },
     ]);
   });
@@ -547,6 +821,8 @@ describe('useLiveDraft run', () => {
     harness.channel.push(sectionComplete('s1'));
     await settle();
     harness.channel.push(CANDIDATE);
+    await settle();
+    harness.run.finish();
     await settle();
 
     expect(harness.getSlotPlacement).toHaveBeenCalledTimes(1);

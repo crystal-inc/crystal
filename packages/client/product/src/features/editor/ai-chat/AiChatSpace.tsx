@@ -19,6 +19,7 @@ export interface AiChatSpaceProps {
   readonly draft?: Readonly<{
     state: LiveDraftStateV1;
     start(prompt: string): void;
+    finish(): void;
     cancel(): void;
   }>;
 }
@@ -46,7 +47,11 @@ export function AiChatSpace({ task, onRecordPrompt, draft }: AiChatSpaceProps) {
             and Rollup drops the component. */}
         {import.meta.env.DEV && draft ? (
           <div className='pb-2'>
-            <LiveDraftStatus state={draft.state} onCancel={draft.cancel} />
+            <LiveDraftStatus
+              state={draft.state}
+              onFinish={draft.finish}
+              onCancel={draft.cancel}
+            />
           </div>
         ) : null}
         <AiChatInput
