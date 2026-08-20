@@ -43,8 +43,16 @@ import { DEFAULT_SYNC_ADOPTION, type AdoptionPlan, type SyncAdoption } from '../
  * `5` let a frame say whether the hand that produced it has STOPPED
  * ({@link SyncWritePhase}), so a gesture can be carried while it happens rather
  * than once it is over.
+ *
+ * `6` made the return a QUESTION rather than an automatic bind. A
+ * {@link SessionReconnectBody} is now answered with {@link SessionReturningBody}
+ * while somebody in Crystal is asked, and with `file.paired` only once they have
+ * pressed; {@link SessionActiveBody.reconnectable} changed meaning with it, from
+ * "you may bind" to "Crystal will ask". A version-5 client would read the first
+ * as an unknown frame and sit on "connecting" until the press, so the two are
+ * genuinely different protocols and the exact-match check refuses the older one.
  */
-export const LOCAL_API_PROTOCOL_VERSION = 5;
+export const LOCAL_API_PROTOCOL_VERSION = 6;
 
 /**
  * The envelope discriminator. A frame that does not carry it is not addressed to
@@ -400,15 +408,25 @@ export interface SessionStatusBody {
    * pairing gate resting on it alone would let the next file the user opens the
    * plugin in pass for the one a person approved.
    *
-   * So a caller that wants to return without a code has to say WHICH file it is,
-   * in a form this side can recognise — and a client whose host will not tell it
-   * that cannot return without a code. See `canReconnect`.
+   * What it is used for is CONTRADICTION, not proof. A caller presenting a link
+   * that names a different file from the one the pairing holds is refused, and a
+   * caller presenting none is not — silence is not evidence, and the whole point
+   * of asking a person is that no field a caller supplies has to be. Figma hands
+   * `figma.fileKey` only to a plugin running under `enablePrivatePluginApi`, so
+   * the public Community artifact sends nothing here and still gets home. See
+   * `offerableReturn`.
    */
   readonly fileUrl?: string;
 }
 
 /**
- * Return to a pairing this file has been in before, without a fresh code.
+ * ASK to return to a pairing this file has been in before, without a fresh code.
+ *
+ * It asks rather than does: the answer is {@link SessionReturningBody} while
+ * somebody in Crystal is shown which pairing this would bind to, and `file.paired`
+ * only once they have pressed. Nothing about the caller decides it, which is the
+ * whole design — every other field on this frame is one the caller chose, and a
+ * person's press is the one condition a hostile local page cannot supply.
  *
  * Deliberately NOT a `file.pair` with a flag. Two properties come from it being
  * its own frame with its own body, and both are structural rather than checked:
@@ -429,14 +447,14 @@ export interface SessionStatusBody {
 export interface SessionReconnectBody {
   readonly fileKey: string;
   /**
-   * A link back to this file — and the identity the whole frame turns on.
+   * A link back to this file, when the client's host will say — otherwise absent.
    *
-   * Not decoration here, unlike on {@link FilePairBody}. `fileKey` cannot tell
-   * two of a client's files apart (see {@link SessionStatusBody.fileUrl}), so
-   * this is what a caller uses to say WHICH file wants to return, and a caller
-   * that cannot say is refused. It doubles as the update that keeps a stored
-   * link current, which matters because a return is now the ordinary way a
-   * client comes back.
+   * Corroboration rather than the identity the frame turns on: a link that
+   * CONTRADICTS the one the pairing holds refuses the return outright, and a
+   * missing link refuses nothing, because a client whose host will not tell it
+   * where its file lives is the ordinary case rather than a suspicious one. It
+   * doubles as the update that keeps a stored link current, which matters
+   * because a return is now the ordinary way a client comes back.
    */
   readonly fileUrl?: string;
   /** Every page of that file, in order. */
@@ -735,15 +753,38 @@ export interface SessionWelcomeBody {
  * name, how many pairings exist and what they carry are all withheld because
  * none of them is needed to decide whether to show a code field.
  *
- * `reconnectable` is deliberately not "Crystal is running with a pairing". It is
- * "you, this file, may return to a pairing without a code", which is false
- * unless BOTH of the two conditions hold — see `canReconnect` in the session.
- * A caller learns nothing from a `false` that it did not already know, and a
- * caller learns from a `true` only a fact about a file key it had to present.
+ * `reconnectable` is deliberately not "Crystal is running with a pairing", and
+ * it is no longer "you may bind" either. It is "ask, and Crystal will put the
+ * question to somebody here" — see `offerableReturn` in the session. The
+ * difference matters to the client and to nobody else: a `true` means hide the
+ * code field and send {@link SessionReconnectBody}, a `false` means show the
+ * code field and the adoption question. A caller learns nothing from a `false`
+ * that it did not already know, and from a `true` only a fact about a file key
+ * it had to present.
  */
 export interface SessionActiveBody {
   readonly protocolVersion: number;
   readonly reconnectable: boolean;
+}
+
+/**
+ * Somebody in Crystal is being asked whether this file may return to its
+ * pairing, and nothing has been bound.
+ *
+ * The answer to a {@link SessionReconnectBody} that qualifies. Its own kind
+ * rather than `file.paired` with a flag, for the reason {@link FileProposedBody}
+ * gives beside it: a client that does not know this kind ignores it and goes on
+ * saying "connecting", which is TRUE, where a flag it missed would have it
+ * reporting a pairing that does not exist yet.
+ *
+ * It carries the file key the caller itself named and nothing more. Crystal
+ * knows the pairing's file name, the document's name and the destination, and
+ * says all three to the person who has to decide — but this frame goes back down
+ * a loopback socket anything on the machine can answer, so it tells the caller
+ * only what the caller already told it.
+ */
+export interface SessionReturningBody {
+  readonly fileKey: string;
 }
 
 export interface FilePairedBody {
@@ -1034,9 +1075,13 @@ export type LocalApiErrorCode =
   | 'NoDocument'
   | 'NoClientIdentity'
   /**
-   * A `session.reconnect` that does not meet BOTH conditions for returning
-   * without a code — no stored prior pairing names this file, or more than one
-   * pairing is active.
+   * A `session.reconnect` Crystal will not even ASK about — this document and
+   * this destination have no stored pairing, the caller names a file the pairing
+   * was not made with, the link it presents contradicts the one the pairing
+   * holds, or somebody else is on that pairing right now.
+   *
+   * Distinct from `ReturnDeclined`, which is a person having said no to a
+   * question that was actually put. This one was never put.
    *
    * Its own code rather than `NotPaired`, because the client does something
    * different with it: `NotPaired` means Crystal has let this pairing go and the
@@ -1046,6 +1091,18 @@ export type LocalApiErrorCode =
    * screen.
    */
   | 'NotReconnectable'
+  /**
+   * Somebody in Crystal was asked whether this file may return to its pairing,
+   * and said no.
+   *
+   * Its own code rather than `NotReconnectable`, because the two mean different
+   * things to the person reading them: that one says Crystal has nothing to
+   * offer, and this one says it had something and a person turned it down.
+   * Nothing was bound and nothing was written on either side, and the stored
+   * token is untouched — it was never the problem, and the way forward is the
+   * ordinary one: choose how the two should meet and connect again.
+   */
+  | 'ReturnDeclined'
   /**
    * A first pairing that would have taken content away from the Crystal document
    * was put to a person there, and they said no.
@@ -1084,6 +1141,7 @@ export interface SessionErrorBody {
 export type HostMessage =
   | LocalApiEnvelope<'session.welcome', SessionWelcomeBody>
   | LocalApiEnvelope<'session.active', SessionActiveBody>
+  | LocalApiEnvelope<'session.returning', SessionReturningBody>
   | LocalApiEnvelope<'file.paired', FilePairedBody>
   | LocalApiEnvelope<'file.proposed', FileProposedBody>
   | LocalApiEnvelope<'file.applied', FileAppliedBody>
@@ -1096,6 +1154,7 @@ export type HostMessageKind = HostMessage['kind'];
 export const HOST_MESSAGE_KINDS = {
   'session.welcome': true,
   'session.active': true,
+  'session.returning': true,
   'file.paired': true,
   'file.proposed': true,
   'file.applied': true,
