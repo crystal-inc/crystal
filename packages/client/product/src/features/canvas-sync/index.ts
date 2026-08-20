@@ -6,6 +6,7 @@ export {
   type CanvasSyncUnavailableReason,
 } from './useCanvasSync';
 export { createCanvasSyncBridge, type CanvasSyncBridge, type CanvasSyncBridgeOptions } from './canvasSyncBridge';
+export { describePairingBurn, type CanvasSyncPairingBurnNotice } from './pairingBurn';
 export {
   createWorkspaceDocumentPort,
   type WorkspaceDocumentPortOptions,

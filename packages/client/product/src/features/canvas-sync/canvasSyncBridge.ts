@@ -21,7 +21,7 @@ import {
   type SyncDocumentPort,
 } from '@repo/canvas-sync/session';
 import type { PageAdoption } from '@repo/canvas-sync/protocol';
-import type { LocalBridgeHostV1 } from '@/platform';
+import type { LocalBridgeHostV1, LocalBridgePairingBurnV1 } from '@/platform';
 import { CRYSTAL_CAPABILITY_HOST } from './workspaceDocumentPort';
 
 export interface CanvasSyncBridgeOptions {
@@ -72,6 +72,18 @@ export interface CanvasSyncBridgeOptions {
    * application. Nothing here would prompt them to press Refresh.
    */
   readonly onReturnRequested?: (requests: readonly CanvasSyncReturnRequest[]) => void;
+  /**
+   * The shell cancelled every live pairing code, having been guessed at too
+   * often.
+   *
+   * It goes STRAIGHT past the session, which is the one thing worth noticing
+   * here. Every other subscription on this bridge feeds `session`, because every
+   * other one carries something a client said. This carries something the GATE
+   * did, in front of a caller that never got through it — so there is nobody to
+   * reply to, no pairing to update, and nothing the protocol has a word for. Its
+   * only destination is the person watching Crystal.
+   */
+  readonly onPairingBurned?: (burn: LocalBridgePairingBurnV1) => void;
 }
 
 export interface CanvasSyncBridge {
@@ -175,6 +187,16 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
         options.bridge.onClose(({ connectionId }) => {
           session.close(connectionId);
           devTrace('canvas-sync.connection-closed', () => ({ connectionId }));
+        }),
+        options.bridge.onPairingBurned((burn) => {
+          options.onPairingBurned?.(burn);
+          // Written down as well as shown, because the panel's copy is gone the
+          // moment the person presses for a new code, and a burst of these is
+          // the shape of the attack rather than one instance of it.
+          devTrace('canvas-sync.pairing-burned', () => ({
+            codesBurned: burn.codesBurned,
+            guesses: burn.guesses,
+          }));
         }),
       ];
       devTrace('canvas-sync.listening', () => ({ port: started.port }));
