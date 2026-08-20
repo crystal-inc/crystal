@@ -295,6 +295,7 @@ describe('draft gateway', () => {
   });
 
   it('ends with failed when a known event kind arrives misshapen', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { transport } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
       yield { kind: 'section-complete' };
@@ -309,9 +310,12 @@ describe('draft gateway', () => {
     );
 
     expect(received.map((event) => event.kind)).toEqual(['planned', 'failed']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[1]).toBeInstanceOf(ZodError);
   });
 
   it('ends with failed when a candidate revision has invalid lineage', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { transport } = stubTransport(async function* () {
       yield {
         ...CANDIDATE_REVISION_ON_THE_WIRE,
@@ -329,9 +333,12 @@ describe('draft gateway', () => {
     );
 
     expect(received).toEqual([{ kind: 'failed' }]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[1]).toBeInstanceOf(ZodError);
   });
 
   it('ends with failed when a candidate arrives without a payload', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { snapshot: _dropped, ...withoutSnapshot } = CANDIDATE_ON_THE_WIRE;
     const { transport } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
@@ -346,6 +353,8 @@ describe('draft gateway', () => {
     );
 
     expect(received.map((event) => event.kind)).toEqual(['planned', 'failed']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[1]).toBeInstanceOf(ZodError);
   });
 
   it('keeps its outcome when closing the stream throws', async () => {
