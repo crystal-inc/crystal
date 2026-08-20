@@ -43,12 +43,12 @@ const TRANSFORM_GUARDED_FILES = [
  * on its way across, or a native `Function` committed into the document.
  *
  * NOT the rest of `src/`, and the number is worth recording rather than
- * implying: composing the guard over the whole tree reports 38 sites, of which
- * 6 are here. The other 32 are ordinary UI and importer accumulators keyed by
+ * implying: widening this list to `src/**` reports 30 further sites, none of
+ * them in this feature. Most are ordinary UI and importer accumulators keyed by
  * their own literals, and sweeping them is a different piece of work from
  * closing a wire boundary. Two clusters in that remainder are genuinely worth a
  * ticket rather than a shrug — `features/figma-import` (6 sites; a `.fig` file
- * is bytes somebody else wrote) and `features/variables` (9 sites; token paths
+ * is bytes somebody else wrote) and `features/variables` (8 sites; token paths
  * come out of imported DTCG JSON) — and they are named here so the next person
  * finds them from the config rather than by rediscovering them.
  *

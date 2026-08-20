@@ -110,10 +110,10 @@ describe("this package's own eslint config", () => {
   });
 
   it('leaves the same table alone outside the prototype guard\'s list', async () => {
-    // The scope is a decision, so it is asserted rather than assumed: 38 sites
-    // in this package match the rule and 6 of them are in the guarded feature.
-    // A list that had quietly grown to the whole tree would turn every one of
-    // the other 32 into a build failure for whoever next touched them.
+    // The scope is a decision, so it is asserted rather than assumed: widening
+    // the list to `src/**` reports 30 further sites across this package. A list
+    // that had quietly grown that far would turn every one of them into a
+    // failure for whoever next touched the file it sits in.
     expect(await rulesReportedFor(PROTOTYPE_LOOKUP, 'src/features/variables/fixture.ts')).toEqual([]);
   });
 });
