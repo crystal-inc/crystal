@@ -60,10 +60,13 @@ import {
 import {
   assertValidFlexChildLayout,
   assertValidFlexLayout,
+  nodeId as neutralNodeId,
   Unavailable,
   Unimplemented,
+  validateOps,
   type Constraints,
   type LayoutGrid,
+  type Operation,
 } from '@crystal/universal-plugin';
 import {
   crystalConverter,
@@ -271,15 +274,45 @@ const componentPropertiesOf = (
 };
 
 /**
- * The frame-like kinds that carry a clip toggle, a layout-grid overlay and an
- * auto layout.
+ * The frame-like kinds that carry a clip toggle and a layout-grid overlay.
  *
  * Crystal models a component, a variant and an instance as FRAMES carrying a
  * marker, so the engine type is the whole question here. It matches what the
  * far side reports: figma puts all three on `BaseFrameMixin`, which its
  * component kinds extend and its shapes do not.
+ *
+ * An auto layout is asked separately, by {@link holdsOwnFlexLayout}, because
+ * that one is NOT true of all three.
  */
 const isContainerType = (node: BaseNode): boolean => node.type === 'frame';
+
+/**
+ * The frame-like kinds that hold an auto layout OF THEIR OWN.
+ *
+ * Every container above, minus an instance — and the exclusion is the whole
+ * reason this is a second question rather than one more clause in the first.
+ * An instance's layout is its main component's, restated on the instance by the
+ * host that renders it, so it is not a fact ABOUT the instance and the far side
+ * refuses to be told it: `figmaFlexContainer` throws `Unavailable` for an
+ * `INSTANCE` before it ever looks at the value, and figma's own read reports
+ * `undefined` there for exactly this reason.
+ *
+ * Reporting one anyway is not a cosmetic disagreement. Crystal's instance IS a
+ * frame — `createInstanceNode` builds one — so this side answered `flexLayout:
+ * null`, meaning "can hold a layout, has none". `null` is a VALUE, so it is
+ * picked and applied, and the refusal lands on the `set-flex-layout` that
+ * carries it. A create and its properties are one operation, so the piecewise
+ * retry cannot rescue it either: the instance's own piece refuses identically on
+ * every pass until the attempt cap latches it abandoned, and an instance drawn
+ * in Crystal never reaches figma at all.
+ *
+ * Asked in the NEUTRAL vocabulary rather than off the engine marker, because
+ * the answer is only worth anything held beside the far side's — and the far
+ * side has an `INSTANCE` node type where Crystal has a frame wearing a marker.
+ * `neutralKind` is the one place those two are made the same word.
+ */
+const holdsOwnFlexLayout = (node: BaseNode): boolean =>
+  isContainerType(node) && neutralKind(node) !== 'instance';
 
 /*
  * `isContainerType` is narrower than the engine allows, and safely so ONLY
@@ -838,7 +871,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
     // answer there, not `null`: nothing has been lost, the parent simply has no
     // flow for this node to sit in.
     const parentLayout = parent === null ? null : (parent.components.children?.layout ?? null);
-    const flexLayout = !container
+    const flexLayout = !holdsOwnFlexLayout(node)
       ? undefined
       : readable('flexLayout', () => (layout === null ? null : neutralFlexLayout(layout)));
     // Reported for EVERY child of a laid-out parent, defaulting to the engine's
@@ -1014,6 +1047,41 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
     graph.updateComponent(node.id, 'componentProperties', { values: Object.fromEntries(values) });
   };
 
+  /**
+   * Check one carried value through the SDK's OWN verifier before it can reach
+   * the document, and say which element it was if it does not pass.
+   *
+   * The values that arrive here have been through `parsePropertyBag`, which
+   * bounds the NAMES against a closed vocabulary and the shape and size of what
+   * carries them, and deliberately never looks inside a value — a carried
+   * record's keys are a designer's words rather than the protocol's. Crystal's
+   * scene schema is lenient about both of these too, so `{horizontal: 'banana'}`
+   * used to commit verbatim into a COLLABORATIVE document and be read back for
+   * ever, on every client that opens it.
+   *
+   * `validateOps` rather than a check written here, and that is the whole point
+   * of doing it this way: the words in these two values are the KEYS of per-host
+   * translation tables on the far side, and the SDK is where the neutral
+   * vocabulary is defined. A second opinion about what a constraint is would be
+   * free to drift from the one the far side actually reads. It is asked with a
+   * one-operation stream because that is its unit — a `ref` nothing in the
+   * stream produces is simply a node that already exists, which is exactly what
+   * this is.
+   *
+   * The rethrow is the never-silent half. `InvalidOpError` names the reason
+   * precisely and the ELEMENT not at all, and a designer reading "value must be
+   * a {horizontal,vertical} object" about a document holding four hundred of
+   * them has been told nothing they can act on.
+   */
+  const assertCarriedValue = (node: BaseNode, property: string, operation: Operation): void => {
+    try {
+      validateOps([operation]);
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      throw new Error(`canvas sync will not write ${property} onto "${node.name || node.id}": ${reason}`);
+    }
+  };
+
   /** Write one carried property onto a node, in the document's own terms. */
   const writeProperty = (
     page: NonNullable<ReturnType<WorkspaceDoc['getPage']>>,
@@ -1054,9 +1122,24 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         graph.updateComponent(node.id, 'children', { clipContent: Boolean(value) });
         return;
       case 'constraints':
+        // VALIDATED first, for the same reason `flexLayout` below is and by the
+        // same route. Both of these used to be cast raw while their sibling
+        // asserted, and both words are read as the key of a per-host table on
+        // the far side — so an unknown one is not a value that renders oddly, it
+        // is a lookup that answers `undefined` and a write nobody notices.
+        assertCarriedValue(node, 'constraints', {
+          kind: 'set-constraints',
+          ref: neutralNodeId(node.id),
+          value: value as unknown as Constraints,
+        });
         graph.updateComponent(node.id, 'constraints', value as unknown as ConstraintsComponent);
         return;
       case 'layoutGrids':
+        assertCarriedValue(node, 'layoutGrids', {
+          kind: 'set-layout-grids',
+          ref: neutralNodeId(node.id),
+          value: value as unknown as LayoutGrid[],
+        });
         // The whole overlay, replaced. `updateComponent` merges at the COMPONENT
         // level and replaces the array it is handed, which is what a carried
         // `layoutGrids` value means: the set of grids, entire.

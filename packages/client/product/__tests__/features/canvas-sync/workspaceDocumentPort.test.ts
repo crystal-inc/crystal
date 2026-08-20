@@ -966,3 +966,90 @@ describe('a key off the prototype chain, from the far side', () => {
     expect(read(instance.id)?.properties.componentProperties).toEqual({ Label: { type: 'text', value: 'Save' } });
   });
 });
+
+/**
+ * A carried value whose WORD is not in the neutral vocabulary.
+ *
+ * `parsePropertyBag` bounds the envelope: the property NAMES against a closed
+ * list, and the shape and size of what carries them. It deliberately never looks
+ * inside a value, because a carried record's keys are a designer's words rather
+ * than the protocol's. These two values were then cast raw where their sibling
+ * `flexLayout` asserts — so nothing at all checked that `horizontal` said
+ * something a constraint can say, or that a grid's `pattern` named a pattern.
+ *
+ * The two failed DIFFERENTLY, and it is worth recording because only one of them
+ * is the defect it reads as. An unknown `layoutGrids` word committed verbatim
+ * into a COLLABORATIVE document — `pattern: "banana"`, in the CRDT, read back by
+ * every client that opens the file. An unknown `constraints` word did not get
+ * that far: it was caught downstream by the canonical scene validator, which
+ * knows nothing about a pairing and says so — `Invalid canonical scene
+ * constraints component: InvalidComponentFields` — rolling back the whole atomic
+ * and taking every other operation in that frame with it. Outstanding work is
+ * re-derived on every pass, so that frame came round again for as long as the
+ * pairing lived. One bad word, one page that never syncs again, and a sentence
+ * naming neither the element nor anything a person could act on.
+ *
+ * Both assertions in each case matter and they are different claims. The
+ * DOCUMENT one is the criterion — refused before the CRDT rather than committed
+ * to it or rolled back out of it — and the sentence is what makes it a refusal
+ * rather than a crash: the SDK's verifier names the reason exactly and the
+ * element not at all, which is no use to somebody looking at four hundred of
+ * them.
+ */
+describe('a word the neutral vocabulary does not have, from the far side', () => {
+  const refusalFrom = (operations: Parameters<typeof apply>[0]): Promise<string | null> =>
+    apply(operations).then(
+      () => null,
+      (cause: unknown) => (cause as Error).message,
+    );
+
+  it('refuses a constraint that is not a constraint, and writes nothing', async () => {
+    const card = await draw(frame('Card'));
+
+    const refusal = await refusalFrom([
+      { kind: 'update', nodeId: card.id, properties: { constraints: { horizontal: 'banana', vertical: 'min' } } },
+    ]);
+
+    // The document. Nothing was written, so the node still answers with the
+    // engine's own default rather than with a word nothing can read.
+    expect(graph().getNode(card.id)?.components.constraints).toBeUndefined();
+    expect(read(card.id)?.properties.constraints).toEqual({ horizontal: 'min', vertical: 'min' });
+    // And the refusal names the element as well as the reason.
+    expect(refusal).toContain('canvas sync will not write constraints onto "Card"');
+    expect(refusal).toContain('known constraint values');
+  });
+
+  it('refuses a layout grid whose pattern or alignment is a word nothing maps', async () => {
+    const card = await draw(frame('Card'));
+
+    for (const [label, grid] of [
+      ['an unknown pattern', { ...GRID, pattern: 'banana' }],
+      ['an unknown alignment', { ...GRID, alignment: 'banana' }],
+    ] as const) {
+      const refusal = await refusalFrom([
+        { kind: 'update', nodeId: card.id, properties: { layoutGrids: [grid] as unknown as SyncPropertyValue } },
+      ]);
+
+      expect(graph().getNode(card.id)?.components.layoutGrids, label).toBeUndefined();
+      expect(refusal, label).toContain('canvas sync will not write layoutGrids onto "Card"');
+    }
+  });
+
+  it('still writes the values that ARE in the vocabulary, so the guard closed no open door', async () => {
+    const card = await draw(frame('Card'));
+
+    await apply([
+      {
+        kind: 'update',
+        nodeId: card.id,
+        properties: {
+          constraints: { horizontal: 'stretch', vertical: 'max' },
+          layoutGrids: [GRID] as unknown as SyncPropertyValue,
+        },
+      },
+    ]);
+
+    expect(read(card.id)?.properties.constraints).toEqual({ horizontal: 'stretch', vertical: 'max' });
+    expect(graph().getNode(card.id)?.components.layoutGrids?.grids).toHaveLength(1);
+  });
+});
