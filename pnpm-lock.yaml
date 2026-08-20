@@ -694,9 +694,6 @@ importers:
       '@repo/ai':
         specifier: workspace:*
         version: link:../../ai
-      '@repo/ai-mcp':
-        specifier: workspace:*
-        version: link:../../ai-mcp
       '@repo/api-contracts':
         specifier: workspace:*
         version: link:../../server/api-contracts
