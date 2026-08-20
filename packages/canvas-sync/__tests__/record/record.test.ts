@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createMemorySyncRecordStore,
   MAX_RECORD_NODES,
+  MAX_RECORD_TEXT_LENGTH,
   pairingRecordKey,
   parseStoredPairing,
   readStoredPairings,
@@ -133,5 +134,37 @@ describe('reading a store', () => {
     store.forget('a');
 
     expect(readStoredPairings(store).map((entry) => entry.documentId)).toEqual(['file-b']);
+  });
+});
+
+describe('the link a record keeps beside the pairing', () => {
+  it('reads a record written before pairings remembered one', () => {
+    // Not a repair: a record with no `fileUrl` genuinely knows no link, and
+    // reading it that way is exactly true of it. The distinction from the
+    // version-1 refusal is the reason this is not a version bump — refusing v1
+    // avoided a GUESS about what a file's other pages corresponded to, and there
+    // is nothing to guess here.
+    const { fileUrl, ...withoutLink } = record();
+    void fileUrl;
+
+    expect(parseStoredPairing(withoutLink)).toMatchObject({ fileUrl: null, fileKey: 'client-file' });
+  });
+
+  it('keeps a link it was given', () => {
+    const stored = parseStoredPairing(record({ fileUrl: 'https://www.figma.com/design/aBcD1234efGH/Site' }));
+
+    expect(stored?.fileUrl).toBe('https://www.figma.com/design/aBcD1234efGH/Site');
+  });
+
+  it('drops a link it cannot read rather than losing the whole correspondence', () => {
+    // A bad link is decoration on a pairing that is otherwise whole. Refusing
+    // the record would throw away every page mapping in it, which is a far worse
+    // trade than losing a button — and `storedFileLink` checks it again at the
+    // point of use, so nothing downstream depends on this being the only door.
+    for (const bad of [42, {}, ['x'], 'x'.repeat(MAX_RECORD_TEXT_LENGTH + 1)]) {
+      const stored = parseStoredPairing(record({ fileUrl: bad as unknown as string }));
+      expect(stored, String(bad)).not.toBeNull();
+      expect(stored?.fileUrl, String(bad)).toBeNull();
+    }
   });
 });

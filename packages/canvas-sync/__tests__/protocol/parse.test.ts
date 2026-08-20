@@ -76,7 +76,16 @@ describe('parseClientFrame', () => {
       unreadable: [],
     });
 
-    for (const message of [hello, pair, state, written]) {
+    const status = clientMessage('session.status', 'f5', { fileKey: 'file-1' });
+    const returning = clientMessage('session.reconnect', 'f6', {
+      fileKey: 'file-1',
+      pages: [page()],
+      nodes: [node()],
+      dropped: [],
+      unreadable: [],
+    });
+
+    for (const message of [hello, status, returning, pair, state, written]) {
       const parsed = parseClientFrame(encodeFrame(message));
       expect(parsed.ok, `${message.kind} round-trips`).toBe(true);
       if (parsed.ok) expect(parsed.message).toEqual(message);
@@ -548,5 +557,91 @@ describe('a page is content, and the parser treats it like any other', () => {
     expect(
       parseClientFrame(written([{ pageKey: 'p', name: 'X', reason: 'WriteRefused', detail: 'locked' }])).ok,
     ).toBe(true);
+  });
+});
+
+describe('the frames a client sends before it is paired', () => {
+  it('reads a status ask that names a file and nothing else', () => {
+    const parsed = parseClientFrame({ ...envelope, kind: 'session.status', body: { fileKey: 'file-1' } });
+
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.message.body).toEqual({ fileKey: 'file-1' });
+  });
+
+  it('refuses a status ask with no file to ask about', () => {
+    const parsed = parseClientFrame({ ...envelope, kind: 'session.status', body: {} });
+
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.code).toBe('MalformedFrame');
+  });
+
+  it('cannot be made to carry an adoption, however it is written', () => {
+    // The whole safety of answering a reconnect without a person having chosen
+    // anything rests on this: the body has no field to ask for a rebuild, so a
+    // forged, replayed or mistaken reconnect cannot cause one. The parser drops
+    // it rather than passing it through, so nothing downstream has to remember.
+    const parsed = parseClientFrame({
+      ...envelope,
+      kind: 'session.reconnect',
+      body: { fileKey: 'file-1', adopt: 'document', pages: [page()], nodes: [node()], dropped: [] },
+    });
+
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.message.body).not.toHaveProperty('adopt');
+  });
+
+  it('holds a reconnect to the same bounds as a pairing', () => {
+    for (const body of [
+      { fileKey: '', pages: [page()], nodes: [node()], dropped: [] },
+      { fileKey: 'file-1', pages: [page()], nodes: [{ ...node(), index: -1 }], dropped: [] },
+      { fileKey: 'file-1', pages: [{ ...page(), index: 1.5 }], nodes: [], dropped: [] },
+      { fileKey: 'file-1', pages: [page()], nodes: [node()], dropped: [{ nodeKey: 'n1' }] },
+      { fileKey: 'file-1', pages: [page()], nodes: [node()] },
+    ]) {
+      expect(parseClientFrame({ ...envelope, kind: 'session.reconnect', body }).ok, JSON.stringify(body)).toBe(false);
+    }
+  });
+});
+
+describe('the link a pairing remembers', () => {
+  const pairBody = (fileUrl?: unknown) => ({
+    fileKey: 'file-1',
+    fileName: 'Cover',
+    adopt: 'client',
+    pages: [page()],
+    nodes: [node()],
+    dropped: [],
+    ...(fileUrl === undefined ? {} : { fileUrl }),
+  });
+
+  it('carries a link a client sent, verbatim, for the record to judge', () => {
+    // This parser decides the string is BOUNDED. Whether it is safe to open is
+    // `parseFileLink`'s question, and answering it in two places is how the two
+    // answers come to differ.
+    const parsed = parseClientFrame({
+      ...envelope,
+      kind: 'file.pair',
+      body: pairBody('https://www.figma.com/design/aBcD1234efGH/Site'),
+    });
+
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok && parsed.message.kind === 'file.pair') {
+      expect(parsed.message.body.fileUrl).toBe('https://www.figma.com/design/aBcD1234efGH/Site');
+    }
+  });
+
+  it('accepts a client that names no link at all', () => {
+    // A true statement about several hosts rather than a relaxation: Figma hands
+    // a plugin its file key only under `enablePrivatePluginApi`.
+    const parsed = parseClientFrame({ ...envelope, kind: 'file.pair', body: pairBody() });
+
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok && parsed.message.kind === 'file.pair') expect(parsed.message.body.fileUrl).toBeUndefined();
+  });
+
+  it('refuses a link that is present and malformed', () => {
+    for (const bad of ['', 42, null, {}, ['https://www.figma.com/design/aBcD1234efGH'], 'x'.repeat(MAX_CONTENT_LENGTH + 1)]) {
+      expect(parseClientFrame({ ...envelope, kind: 'file.pair', body: pairBody(bad) }).ok, String(bad)).toBe(false);
+    }
   });
 });
