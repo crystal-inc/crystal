@@ -616,3 +616,160 @@ describe('an instance reports what it overrides, not what it resolves', () => {
     });
   });
 });
+
+/**
+ * The five capabilities the registry has always declared available and no page
+ * read carried. Each is read here, so "declared and uncarried" — the third state
+ * the fidelity rule has no name for — is no longer a state this reader can be in.
+ */
+describe('figma page snapshot: the declared-and-uncarried five', () => {
+  it('reads a frame\'s clip toggle, and reports nothing on a node that has no such notion', async () => {
+    const { figma, page, makeNode } = createFakeFigma();
+    const frame = makeNode('FRAME');
+    frame.clipsContent = true;
+    const rect = makeNode('RECTANGLE');
+    page.appendChild(frame);
+    page.appendChild(rect);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.nodes.find((node) => node.id === frame.id)?.clipContent).toBe(true);
+    // Absent, not `false`: a rectangle does not clip and does not NOT clip, and
+    // reporting `false` would ask the far side to turn clipping off on a node
+    // that has no such switch.
+    expect(snapshot.nodes.find((node) => node.id === rect.id)).not.toHaveProperty('clipContent');
+  });
+
+  it('reads per-axis constraints in the neutral vocabulary', async () => {
+    const { figma, page, makeNode } = createFakeFigma();
+    const rect = makeNode('RECTANGLE');
+    rect.constraints = { horizontal: 'STRETCH', vertical: 'SCALE' };
+    page.appendChild(rect);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.nodes[0]?.constraints).toEqual({ horizontal: 'stretch', vertical: 'scale' });
+  });
+
+  it("names an unreadable constraint against the node instead of dropping the node", async () => {
+    const { figma, page, makeNode } = createFakeFigma();
+    const rect = makeNode('RECTANGLE');
+    rect.constraints = { horizontal: 'ORBIT' as never, vertical: 'MIN' };
+    page.appendChild(rect);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    // The node crosses; the one value does not, and says so.
+    expect(snapshot.dropped).toEqual([]);
+    expect(snapshot.nodes[0]).not.toHaveProperty('constraints');
+    expect(snapshot.nodes[0]?.unreadable).toEqual([
+      { property: 'constraints', detail: expect.stringContaining('ORBIT') },
+    ]);
+  });
+
+  it('reads a frame\'s layout grids, and an empty overlay as an empty list', async () => {
+    const { figma, page, makeNode } = createFakeFigma();
+    const frame = makeNode('FRAME');
+    frame.layoutGrids = [
+      { pattern: 'COLUMNS', alignment: 'STRETCH', gutterSize: 20, count: 12, sectionSize: 60, offset: 16, visible: true, color: { r: 1, g: 0, b: 0, a: 0.1 } },
+    ] as never;
+    const empty = makeNode('FRAME');
+    page.appendChild(frame);
+    page.appendChild(empty);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.nodes.find((node) => node.id === frame.id)?.layoutGrids).toEqual([
+      { pattern: 'columns', alignment: 'stretch', gutter: 20, count: 12, size: 60, margin: 16, visible: true, color: '#ff00001a' },
+    ]);
+    // EMPTY and not absent: a frame whose grids were all deleted has to be able
+    // to say so, or the far side would keep the last overlay it was told about.
+    expect(snapshot.nodes.find((node) => node.id === empty.id)?.layoutGrids).toEqual([]);
+  });
+
+  it('reads an auto-layout container and the children inside it', async () => {
+    const { figma, page, makeNode } = createFakeFigma();
+    const frame = makeNode('FRAME');
+    frame.layoutMode = 'HORIZONTAL';
+    frame.itemSpacing = 8;
+    frame.paddingLeft = 4;
+    const inside = makeNode('RECTANGLE');
+    inside.layoutSizingHorizontal = 'FILL';
+    page.appendChild(frame);
+    frame.appendChild!(inside);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.nodes.find((node) => node.id === frame.id)?.flexLayout).toMatchObject({
+      mode: 'horizontal',
+      gap: 8,
+      paddingLeft: 4,
+    });
+    expect(snapshot.nodes.find((node) => node.id === inside.id)?.flexChild).toMatchObject({
+      sizingAlongPrimary: 'fill',
+      sizingAlongCross: 'fixed',
+      isAbsolute: false,
+    });
+  });
+
+  it("says null for a frame that has no auto layout, and nothing for a child whose parent has none", async () => {
+    // `null` is what lets a frame STOP being an auto-layout container: absent
+    // would read as "cannot report", and the far side would keep the layout for
+    // ever.
+    const { figma, page, makeNode } = createFakeFigma();
+    const frame = makeNode('FRAME');
+    const inside = makeNode('RECTANGLE');
+    page.appendChild(frame);
+    frame.appendChild!(inside);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.nodes.find((node) => node.id === frame.id)?.flexLayout).toBeNull();
+    expect(snapshot.nodes.find((node) => node.id === inside.id)).not.toHaveProperty('flexChild');
+  });
+
+  it("reports no layout of its own on an INSTANCE, whose layout is its component's", async () => {
+    const { figma, page, makeNode } = createFakeFigma();
+    const component = makeNode('COMPONENT');
+    component.layoutMode = 'VERTICAL';
+    page.appendChild(component);
+    const instance = component.createInstance!();
+    instance.layoutMode = 'VERTICAL';
+    page.appendChild(instance);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    // Reporting it would carry the component's fact under the instance's name
+    // and then refuse to write it back on every pass — figma has no editable
+    // auto layout on an instance.
+    expect(snapshot.nodes.find((node) => node.id === instance.id)).not.toHaveProperty('flexLayout');
+  });
+
+  it("carries an image paint's adjustments, crop and tile scale, which is where imageAdjust rides", async () => {
+    // `node.imageAdjust` needs no field of its own: figma projects it onto the
+    // node's image PAINT, and the neutral ImagePaint already models all four.
+    // This pins that it genuinely survives the read.
+    const { figma, page, makeNode } = createFakeFigma();
+    const rect = makeNode('RECTANGLE');
+    rect.fills = [
+      {
+        type: 'IMAGE',
+        imageHash: 'abc',
+        scaleMode: 'TILE',
+        scalingFactor: 0.5,
+        filters: { exposure: 0.25, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+      },
+    ] as never;
+    page.appendChild(rect);
+
+    const snapshot = await createFigmaBackend(figma).getPageSnapshot!();
+
+    expect(snapshot.nodes[0]?.fills?.[0]).toMatchObject({
+      type: 'image',
+      imageHash: 'abc',
+      scaleMode: 'tile',
+      tileScale: 0.5,
+      adjustments: expect.objectContaining({ exposure: 0.25 }),
+    });
+  });
+});

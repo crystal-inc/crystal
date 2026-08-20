@@ -69,7 +69,7 @@ function penpotGuideToNeutral(guide: Guide): NeutralLayoutGrid {
     };
   }
   if (guide.type !== 'column' && guide.type !== 'row') {
-    throw new Unavailable('node.layoutGrids', 'penpot', `unknown penpot guide type: ${JSON.stringify((guide as { type: string }).type)}`);
+    throw new Unavailable('node.autoLayoutGrid', 'penpot', `unknown penpot guide type: ${JSON.stringify((guide as { type: string }).type)}`);
   }
   const p = guide.params;
   const c = p.color;

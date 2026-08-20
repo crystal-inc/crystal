@@ -60,11 +60,11 @@ function figmaLayoutGridToNeutral(g: LayoutGrid): NeutralLayoutGrid {
   }
   const pattern = readFigmaLayoutGridPattern(g.pattern);
   if (pattern === undefined) {
-    throw new Unavailable('node.layoutGrids', 'figma', `unknown figma grid pattern: ${JSON.stringify(g.pattern)}`);
+    throw new Unavailable('node.autoLayoutGrid', 'figma', `unknown figma grid pattern: ${JSON.stringify(g.pattern)}`);
   }
   const alignment = readFigmaLayoutGridAlignment(g.alignment);
   if (alignment === undefined) {
-    throw new Unavailable('node.layoutGrids', 'figma', `unknown figma grid alignment: ${JSON.stringify(g.alignment)}`);
+    throw new Unavailable('node.autoLayoutGrid', 'figma', `unknown figma grid alignment: ${JSON.stringify(g.alignment)}`);
   }
   return {
     pattern,

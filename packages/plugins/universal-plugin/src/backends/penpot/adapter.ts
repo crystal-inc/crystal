@@ -688,7 +688,7 @@ export function penpotAdapter(penpot: Penpot,
       // carries them — a non-board shape has no faithful surface, so degrade
       // honestly (mirrors the `line`-create gap) rather than dropping silently.
       if (handle.type !== 'board') {
-        throw new Unavailable('node.layoutGrids', 'penpot', `layout grids require a board; got shape type "${handle.type}"`);
+        throw new Unavailable('node.autoLayoutGrid', 'penpot', `layout grids require a board; got shape type "${handle.type}"`);
       }
       handle.guides = neutralLayoutGridsToPenpotGuides(value);
       return [];
@@ -787,7 +787,7 @@ export function penpotAdapter(penpot: Penpot,
         throw new Unavailable('node.clipContent', 'penpot', `clipContent requires a board; got shape type "${handle.type}"`);
       }
       if (op.kind === 'set-layout-grids' && handle.type !== 'board') {
-        throw new Unavailable('node.layoutGrids', 'penpot', `layout grids require a board; got shape type "${handle.type}"`);
+        throw new Unavailable('node.autoLayoutGrid', 'penpot', `layout grids require a board; got shape type "${handle.type}"`);
       }
       if (op.kind === 'set-text' && handle.type !== 'text') {
         throw new Unavailable('text.setCharacters', 'penpot', `characters require a text shape; got "${handle.type}"`);

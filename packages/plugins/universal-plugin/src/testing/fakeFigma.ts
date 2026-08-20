@@ -24,12 +24,14 @@
  */
 
 // A fake that restates a spelling teaches the next reader it is theirs to
-// restate, so the two DEFAULTS this fake sets on a fresh node come from the
-// shared figma vocabulary. Everything else uppercase here is either a mirrored
-// figma type union or a different concept (auto-layout, variable types), which
-// the CRY-168 duplicate guard waives with a reason.
+// restate, so every DEFAULT this fake sets on a fresh node comes from the shared
+// figma vocabulary — blend mode and stroke alignment (CRY-168), and the
+// constraint, layout mode, layout sizing and layout positioning (CRY-164).
+// Everything else uppercase here is a mirrored figma type union or a different
+// concept (variable types), which the duplicate guard waives with a reason.
 import {
   FIGMA_BLEND_MODES,
+  FIGMA_CONSTRAINTS,
   FIGMA_FLEX_MODES,
   FIGMA_FLEX_POSITIONING,
   FIGMA_FLEX_SIZINGS,
@@ -105,6 +107,10 @@ export interface FakeNode {
   mainComponent?: FakeNode | null;
   /** `BaseFrameMixin.clipsContent` — ONLY frames carry it (present for FRAME nodes). */
   clipsContent?: boolean;
+  /** `ConstraintMixin.constraints` — on every scene node, defaulting to MIN/MIN. */
+  constraints: { horizontal: string; vertical: string };
+  /** `BaseFrameMixin.layoutGrids` — ONLY frames carry it (present for FRAME nodes). */
+  layoutGrids?: LayoutGrid[];
   removed: boolean;
   parent: FakeNode | FakePage | null;
   children?: FakeNode[];
@@ -272,6 +278,12 @@ export function createFakeFigma(): FakeFigma {
       bottomLeftRadius: 0,
       effects: [],
       isMask: false,
+      // figma's own default constraint on a fresh node, read from the shared
+      // table rather than restated.
+      constraints: {
+        horizontal: FIGMA_CONSTRAINTS.min.figma,
+        vertical: FIGMA_CONSTRAINTS.min.figma,
+      },
       // Figma's own defaults, spelled by the shared vocabulary rather than
       // restated — a fake that restates a spelling teaches the next reader it is
       // theirs to restate.
@@ -330,6 +342,7 @@ export function createFakeFigma(): FakeFigma {
       // container guard rejects a clipContent write on it.
       ...(type === 'FRAME' ? {
         clipsContent: false,
+        layoutGrids: [] as LayoutGrid[],
         primaryAxisAlignItems: 'MIN' as const,
         counterAxisAlignItems: 'MIN' as const,
         paddingTop: 0,
