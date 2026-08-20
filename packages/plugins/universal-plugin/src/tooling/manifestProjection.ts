@@ -1,4 +1,4 @@
-import type { PermissionName, PluginManifest } from '@glaze/plugin-runtime';
+import { isPermissionName, type PermissionName, type PluginManifest } from '@glaze/plugin-runtime';
 import { requiresNetworkReasoning } from './figmaNetworkAccess';
 
 export type BuildHost = 'figma' | 'penpot';
@@ -77,7 +77,8 @@ export interface ManifestProjectionLoss {
     | 'ExternalIdentityUnverified'
     | 'NetworkReasoningMissing'
     | 'NetworkReasoningUnused'
-    | 'DevelopmentNetworkExcluded';
+    | 'DevelopmentNetworkExcluded'
+    | 'UnknownPermissionDeclared';
   readonly field: string;
   readonly detail: string;
 }
@@ -99,6 +100,17 @@ export type HostManifestProjection =
     }
   | { readonly ok: false; readonly report: HostManifestProjectionReport };
 
+/**
+ * Every permission this SDK models → the Penpot manifest grants it becomes.
+ *
+ * Indexed by `PermissionName` and total over it, and that totality is REAL
+ * rather than declared: `projectHostManifest` refuses a manifest naming a
+ * permission outside `PERMISSION_NAMES` before either host projection runs, so
+ * by the time a key reaches this table it has been checked against the same
+ * closed set the runtime's own manifest parser checks. Move that gate and this
+ * becomes a plain object indexed by an author's untrusted string again — see
+ * `unknownPermissions` for what that did.
+ */
 const PENPOT_PERMISSIONS = {
   'document.read': ['content:read'],
   'document.write': ['content:write'],
@@ -302,10 +314,66 @@ function penpotProjection(
   };
 }
 
+/**
+ * The permissions this manifest declares that this runtime has never heard of.
+ *
+ * `PluginManifest.permissions` is typed `readonly PermissionName[]`, which is a
+ * claim about the data rather than a fact about it: this function is exported
+ * tooling, and the manifest reaching it comes from a plugin author's build
+ * script — a `JSON.parse` of their `manifest.json`, or a literal they typed —
+ * not from `parsePluginManifest`, which is the only thing that ever checks the
+ * claim. So the array is read here as the strings it actually holds.
+ *
+ * Nothing downstream survived an unchecked one. `PENPOT_PERMISSIONS[permission]`
+ * on an ordinary unknown word is `undefined.length`, a `TypeError` out of a
+ * build tool, with a message about our internals rather than about the author's
+ * manifest. On a word naming a member of `Object.prototype` it is quieter and
+ * worse: `"toString"` resolves to a `Function` whose `.length` is 0, so the
+ * permission is reported as `host-implicit` — a build claiming Penpot grants,
+ * implicitly, a permission that does not exist. Figma never indexes the table at
+ * all and so reported every unknown word as `host-implicit` without even a
+ * crash to notice.
+ */
+function unknownPermissions(manifest: PluginManifest): readonly string[] {
+  const declared: readonly string[] = manifest.permissions;
+  return [...new Set(declared.filter((permission) => !isPermissionName(permission)))].sort();
+}
+
 export function projectHostManifest(
   host: BuildHost,
   manifest: PluginManifest,
   options: HostManifestProjectionOptions,
 ): HostManifestProjection {
+  const unknown = unknownPermissions(manifest);
+  if (unknown.length > 0) {
+    // The whole projection is refused rather than the offending permissions
+    // being dropped, and that is the same answer the runtime gives the same
+    // input: `parsePluginManifest` refuses the entire manifest as
+    // `InvalidManifest` when `permissions` names a word outside
+    // `PERMISSION_NAMES`. A build tool that projected the rest would hand back
+    // an artifact whose host manifest is missing a grant the author asked for,
+    // which is the silent loss this package exists to refuse.
+    //
+    // `permissionProjection` is empty for the same reason it is not partial: a
+    // manifest carrying a permission this runtime cannot name has not been read
+    // successfully, and listing the words we did recognise would imply the rest
+    // were considered and found unavailable.
+    return {
+      ok: false,
+      report: {
+        host,
+        status: 'unavailable',
+        ...(host === 'figma' && options.figma ? { distribution: options.figma.distribution } : {}),
+        permissionProjection: [],
+        losses: [{
+          kind: 'UnknownPermissionDeclared',
+          field: 'permissions',
+          detail:
+            'The manifest declares permissions this runtime does not define, so what the plugin is asking '
+            + `for cannot be known: ${unknown.map((permission) => JSON.stringify(permission)).join(', ')}.`,
+        }],
+      },
+    };
+  }
   return host === 'figma' ? figmaProjection(manifest, options) : penpotProjection(manifest, options);
 }
