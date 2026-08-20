@@ -110,7 +110,17 @@ export type Operation =
   | { kind: 'set-text'; ref: NodeId; characters: string }
   | { kind: 'set-image-properties'; ref: NodeId; value: ImageNodePropertiesPatch;
     }
-  | { kind: 'set-flex-layout'; ref: NodeId; value: FlexLayoutConfig }
+  /**
+   * The container's auto layout, or `null` to take it away.
+   *
+   * `null` is not a convenience: without it a container that STOPS being an
+   * auto-layout container has no operation to say so, and a tool reading one
+   * document into another would leave the layout standing for ever. Every host
+   * this SDK targets can remove a layout — it is the inverse of an operation
+   * they already have — so refusing to model it would be the SDK, not the host,
+   * making the loss.
+   */
+  | { kind: 'set-flex-layout'; ref: NodeId; value: FlexLayoutConfig | null }
   | { kind: 'set-flex-child'; ref: NodeId; parent: NodeId; value: FlexChildLayoutConfig;
     }
   | { kind: 'create-variable-set'; ref: VariableSetRef; name: string }

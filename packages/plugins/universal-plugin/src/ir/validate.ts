@@ -229,10 +229,15 @@ export function validateOps(ops: readonly Operation[]): void {
       }
       case 'set-flex-layout':
         assertUsable(op.ref);
-        try {
-          assertValidFlexLayout(op.value);
-        } catch (error) {
-          at(error instanceof Error ? error.message : 'invalid flex layout');
+        // `null` is the operation "take the layout away" and has no shape to
+        // validate. Whether the TARGET can hold a layout at all is a live-node
+        // fact the host answers, exactly as it does for a config.
+        if (op.value !== null) {
+          try {
+            assertValidFlexLayout(op.value);
+          } catch (error) {
+            at(error instanceof Error ? error.message : 'invalid flex layout');
+          }
         }
         break;
       case 'set-flex-child':

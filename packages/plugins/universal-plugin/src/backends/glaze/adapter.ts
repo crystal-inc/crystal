@@ -155,9 +155,11 @@ const applyImageProperties = (handle: GlazeHandle, value: ImageNodePropertiesPat
   if (value.tileScale !== undefined) patch.tileScale = value.tileScale === null ? undefined : value.tileScale;
 };
 
-const applyFlexLayout = (handle: GlazeHandle, value: FlexLayoutConfig): void => {
+const applyFlexLayout = (handle: GlazeHandle, value: FlexLayoutConfig | null): void => {
   const children = (handle.components.children ??= {});
-  children.layout = { ...value };
+  // glaze's `ChildrenComponent.layout` is `LayoutConfig | null`, so removing a
+  // layout is a real value rather than a component that has to be deleted.
+  children.layout = value === null ? null : { ...value };
 };
 
 const applyFlexChild = (handle: GlazeHandle, value: FlexChildLayoutConfig): void => {
@@ -418,7 +420,7 @@ export function glazeAdapter(
       applyImageProperties(handle, value);
       return [];
     },
-    setFlexLayout: (handle, value) => {
+    setFlexLayout: (handle, value: FlexLayoutConfig | null) => {
       if (handle.nodeKind !== 'frame') {
         throw new Unavailable('node.autoLayoutFlex', 'glaze', `flex layout requires a frame; got "${handle.nodeKind}"`);
       }
@@ -494,7 +496,7 @@ export function glazeAdapter(
     },
     assertText: (_characters) => {},
     assertImageProperties: (_value) => {},
-    assertFlexLayout: (_value) => {},
+    assertFlexLayout: (_value: FlexLayoutConfig | null) => {},
     assertFlexChild: (_value) => {},
     assertCorner: (_value) => {
       // corner is always mappable on glaze (uniform radius + per-corner) — no degrade.

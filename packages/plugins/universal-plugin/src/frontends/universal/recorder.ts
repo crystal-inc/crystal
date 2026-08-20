@@ -173,7 +173,8 @@ export interface Tx {
   group(nodes: readonly Pick<StagedAll, 'ref'>[], parent?: Pick<StagedAll, 'ref'> | null, index?: number): StagedAll;
   ungroup(group: Pick<StagedAll, 'ref'>): void;
   setImageProperties(node: Pick<StagedAll, 'ref'>, value: ImageNodePropertiesPatch): void;
-  setFlexLayout(node: Pick<StagedAll, 'ref'>, value: FlexLayoutConfig): void;
+  /** `null` REMOVES the container's auto layout. */
+  setFlexLayout(node: Pick<StagedAll, 'ref'>, value: FlexLayoutConfig | null): void;
   setFlexChild(node: Pick<StagedAll, 'ref'>, parent: Pick<StagedAll, 'ref'>, value: FlexChildLayoutConfig): void;
   createVariableSet(name: string): StagedVariableSet;
   createVariable(set: StagedVariableSet, name: string, value: NeutralVariableValue): StagedVariable;

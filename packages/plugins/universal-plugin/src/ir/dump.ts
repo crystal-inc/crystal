@@ -30,7 +30,7 @@ function lineForOp(op: Operation): string {
     case 'set-image-properties':
       return `set-image-properties ${op.ref} {${Object.keys(op.value).join(',')}}`;
     case 'set-flex-layout':
-      return `set-flex-layout ${op.ref} ${op.value.mode}`;
+      return `set-flex-layout ${op.ref} ${op.value === null ? 'none' : op.value.mode}`;
     case 'set-flex-child':
       return `set-flex-child ${op.ref}`;
     case 'create-variable-set':

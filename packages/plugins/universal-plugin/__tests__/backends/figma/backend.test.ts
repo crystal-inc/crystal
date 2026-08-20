@@ -766,3 +766,41 @@ describe('the component system, written', () => {
     expect(fake.page.children.length).toBe(before);
   });
 });
+
+describe('taking an auto layout away', () => {
+  it("sets figma's own NONE, so a container that stops being one can say so", async () => {
+    // Without a `null` here a container that STOPS being an auto-layout
+    // container has no operation to say so, and a tool reading one document into
+    // another leaves the layout standing for ever. That is the SDK making the
+    // loss, not the host: every host it targets can remove a layout.
+    const fake = createFakeFigma();
+    const frame = fake.makeNode('FRAME');
+    fake.page.appendChild(frame);
+    await createFigmaBackend(fake.figma).commit('lay out', [
+      { kind: 'set-flex-layout', ref: nodeId(frame.id), value: flexLayout({ mode: 'horizontal', gap: 8 }) },
+    ]);
+    expect(frame.layoutMode).toBe('HORIZONTAL');
+
+    await createFigmaBackend(fake.figma).commit('un-lay out', [
+      { kind: 'set-flex-layout', ref: nodeId(frame.id), value: null },
+    ]);
+
+    expect(frame.layoutMode).toBe('NONE');
+    // The paddings and the gap are LEFT ALONE. Figma keeps them on a frame that
+    // is no longer a container, and clearing them would silently discard values
+    // the person set and may want back the moment they re-enable the layout.
+    expect(frame.itemSpacing).toBe(8);
+  });
+
+  it('still refuses a node that cannot hold a layout at all', async () => {
+    const fake = createFakeFigma();
+    const rect = fake.makeNode('RECTANGLE');
+    fake.page.appendChild(rect);
+
+    await expect(
+      createFigmaBackend(fake.figma).commit('un-lay out', [
+        { kind: 'set-flex-layout', ref: nodeId(rect.id), value: null },
+      ]),
+    ).rejects.toThrow(Unavailable);
+  });
+});
