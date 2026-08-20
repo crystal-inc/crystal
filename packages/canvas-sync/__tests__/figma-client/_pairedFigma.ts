@@ -83,6 +83,20 @@ export interface PairedFigma {
   announce(changes: readonly DocumentChange[]): void;
   /** Frames Crystal sent the client, decoded. */
   readonly sent: readonly HostMessage[];
+  /** The KINDS the client put on the wire, in order. */
+  readonly clientKinds: readonly string[];
+  /**
+   * The person closed the plugin and opened it again.
+   *
+   * The panel reports itself ready — which is when the stored token comes back —
+   * and then Connect is pressed. Everything after that is the client's own
+   * decision, which is the point: what it sends next is what this exercises.
+   *
+   * `adopt` is what the person would have chosen if they had been asked. On a
+   * return they are not asked, and passing one here is how a test proves that
+   * choosing it changes nothing.
+   */
+  reopen(adopt?: PageAdoption): Promise<void>;
   dispose(): void;
 }
 
@@ -155,6 +169,8 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
     return taken;
   };
   const statuses: string[] = [];
+  /** What the CLIENT said, by kind — the half `sent` cannot show. */
+  const clientKinds: string[] = [];
 
   const deliver = (frame: string): void => fake.ui.send({ type: 'ui.frame', frame });
 
@@ -169,6 +185,7 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
       if (message.type === 'main.status') statuses.push(message.text);
       if (message.type !== 'main.frame') continue;
       moved = true;
+      clientKinds.push(String((JSON.parse(message.frame) as { kind: unknown }).kind));
       const replies = await session.receive(CONNECTION, message.frame);
       for (const reply of replies) {
         sent.push(reply);
@@ -231,6 +248,13 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
     settle,
     announce: (changes) => fake.announce(changes),
     sent,
+    clientKinds,
+    reopen: async (adopt = 'client') => {
+      fake.ui.send({ type: 'ui.ready' });
+      await settle();
+      fake.ui.send({ type: 'ui.connected', adopt });
+      await settle();
+    },
     dispose: () => {
       session.dispose();
       globals.figma = priorFigma;
