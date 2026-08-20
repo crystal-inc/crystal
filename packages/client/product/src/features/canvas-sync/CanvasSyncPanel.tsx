@@ -14,6 +14,7 @@
  */
 
 import {
+  describeAdoptionChoice,
   describeAdoptionMode,
   describeAdoptionOverlap,
   describeAdoptionSide,
@@ -24,7 +25,7 @@ import {
   groupUnreadableValues,
 } from '@repo/canvas-sync/protocol';
 import { describeTarget } from '@repo/canvas-sync/record';
-import type { AdoptionPlan } from '@repo/canvas-sync/reconcile';
+import { needsClientConsent, type AdoptionPlan } from '@repo/canvas-sync/reconcile';
 import type { CanvasSyncPairingStatus, CanvasSyncProposal } from '@repo/canvas-sync/session';
 import { devTrace } from '@repo/shared';
 import { Button } from '@repo/ui-kit/buttons/Button';
@@ -101,12 +102,33 @@ function AdoptionProposal({
           <AdoptionSummary plan={requested} />
         </>
       )}
+      {/*
+        Why the last press did nothing. It stays beside the question rather than
+        replacing it, because nothing was written and every other answer here
+        still means what it did — including the one that deletes nothing.
+
+        `role='alert'` because it appears in response to a press and is the only
+        thing on screen saying that press had no effect.
+      */}
+      {proposal.refusal !== null && <p role='alert'>{proposal.refusal}</p>}
       <p className='opacity-70'>Choose how the two should meet:</p>
       <ul>
         {proposal.plans.map((plan) => (
           <li key={plan.mode}>
+            {/*
+              A mode that would rebuild the OTHER file is not this panel's to
+              confirm — the person whose work goes is over there — so pressing
+              it asks them. The label says so, because the one press whose
+              effect is nothing would otherwise look exactly like the one press
+              that destroys a file.
+
+              Asked of `@repo/canvas-sync` rather than decided here, and by the
+              same predicate the session refuses on: a panel that worked this
+              out for itself would eventually work it out differently from the
+              gate, and the difference would show up as a button that lies.
+            */}
             <Button onClick={() => decide(proposal.proposalId, plan.mode)}>
-              {describeAdoptionMode(plan.mode, 'document')}
+              {describeAdoptionChoice(plan.mode, 'document', needsClientConsent(plan, proposal.requested))}
             </Button>
             <AdoptionSummary plan={plan} />
           </li>

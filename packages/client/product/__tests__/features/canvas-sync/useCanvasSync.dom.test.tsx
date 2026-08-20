@@ -170,6 +170,46 @@ describe('canvas sync on a shell that can listen', () => {
     expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBe(1);
   });
 
+  it('cannot rebuild the paired file on a press here alone, and says so', async () => {
+    // The mirror of the case above, and the one that was missing. The person in
+    // the other tool asked for THEIR file to win; this panel offers every mode,
+    // so pressing the opposite would rebuild a file this person cannot see,
+    // belonging to somebody who asked for the other direction and was never
+    // asked about this one.
+    shell.localBridge = bridge.host;
+    const { user, doc } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePageWithWork });
+    await user.click(screen.getByRole('button', { name: 'Start canvas sync' }));
+
+    const other = client({ 'fig-1': { kind: 'rect', index: 0, properties: { name: 'Hero' } } });
+    await other.pair('client');
+    await bridge.settle();
+    await screen.findByRole('button', { name: 'Do not pair' });
+
+    // The button says what it will do. A press whose effect is nothing must not
+    // look like the press that destroys a file.
+    const ask = screen.getByRole('button', { name: 'Ask — Rebuild the paired file from this document' });
+    await user.click(ask);
+    await bridge.settle();
+
+    // Nothing happened, and the person is told rather than left guessing.
+    const said = await screen.findByRole('alert');
+    expect(said.textContent).toContain('Not applied');
+    expect(said.textContent).toContain('only somebody there can agree to it');
+    expect(other.lastRefusal()).toBe('AdoptionNeedsClientConsent');
+
+    // The question is still standing, so every other answer still works — which
+    // is what makes refusing this one bearable rather than a dead end.
+    expect(screen.getByRole('button', { name: 'Do not pair' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Unpair' })).toBeNull();
+    expect(doc.getPages()).toHaveLength(1);
+    expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBe(1);
+
+    // And it is still an ordinary question: merging from here pairs as usual.
+    await user.click(screen.getByRole('button', { name: /^Merge — keep both/ }));
+    await bridge.settle();
+    await screen.findByRole('button', { name: 'Unpair' });
+  });
+
   it('does not ask when the mode takes nothing away, and says what the merge did', async () => {
     // A merge removes nothing by construction, so it never asks — and it is
     // still REPORTED, because a pairing that moved a file's worth of content
