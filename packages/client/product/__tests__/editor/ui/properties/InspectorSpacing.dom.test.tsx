@@ -1,6 +1,6 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
 import { createNode, type NodeType } from '@repo/engine/nodes';
 import { nodeSceneTarget } from '@repo/engine/scene';
@@ -9,23 +9,10 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { EffectsInputs } from '@/features/editor/ui/properties/sections/EffectsInputs';
-import { TokenThemeOverrideField } from '@/features/editor/ui/properties/sections/TokenThemeOverrideField';
-
-vi.mock('@/features/tokens/shared/hooks', () => ({
-  useTokenThemeOverrides: () => ({
-    overrides: {},
-    themeGroups: new Map([
-      ['scheme', { id: 'scheme', name: 'Scheme', themeIds: ['light'] }],
-    ]),
-    themes: new Map([['light', { id: 'light', name: 'Light', groupId: 'scheme', sets: [] }]]),
-    setOverride: vi.fn(),
-  }),
-}));
 
 afterEach(() => {
   cleanup();
   useSelectionStore.getState().clearSelection();
-  vi.clearAllMocks();
 });
 
 async function renderNode(
@@ -78,33 +65,14 @@ describe('inspector product spacing', () => {
     expect(stack!.classList.contains('pt-1.5')).toBe(false);
   });
 
-  it('spends no category on the Theme override, and no row per Group', async () => {
-    await renderNode(<TokenThemeOverrideField nodeId='node' />);
-
-    // It is a FIELD now, carried inside Appearance — a heading and a
-    // disclosure over one control spend a whole category saying the control's
-    // name twice.
-    expect(screen.queryByRole('button', { name: 'Theme Overrides' })).toBeNull();
-
-    // And ONE control rather than a row per Token Theme Group: the Groups are
-    // headers inside its menu, so a document with four of them still draws one
-    // line here. `Scheme` is the mocked Group's name — a label column would
-    // print it beside a menu that prints it already.
-    expect(screen.queryByText('Scheme')).toBeNull();
-    expect(
-      screen.getAllByRole('combobox', { name: 'Theme overrides' }),
-    ).toHaveLength(1);
-  });
-
-  it('says what the control is for when there is no Theme to report', async () => {
-    await renderNode(<TokenThemeOverrideField nodeId='node' />);
-
-    // Nothing overridden and no active Theme to inherit, so the summary has no
-    // state to report and names its own job instead.
-    expect(
-      screen.getByRole('combobox', { name: 'Theme overrides' }).textContent,
-    ).toContain('Select theme override');
-  });
+  // The Token Theme override's own two spacing facts — that it spends no
+  // category and draws no row per Token Theme Group, and what its summary says
+  // with nothing to report — moved to
+  // `sections/TokenThemeOverrideField.dom.test.tsx`. They lived here on a
+  // module mock of the feature's own hook, which the testing conventions ban
+  // and which meant neither of them touched the control's real semantics; and
+  // the panel gate that decides whether the row is offered at all is the
+  // control's subject, not this file's.
 
   it('uses stack gaps instead of margin wrappers in frame Layout', async () => {
     const { container } = await renderNode(
