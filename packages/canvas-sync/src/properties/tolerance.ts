@@ -349,7 +349,15 @@ function sameExactly(left: SyncPropertyValue, right: SyncPropertyValue): boolean
     const rightFields = right as Record<string, SyncPropertyValue>;
     const leftKeys = Object.keys(leftFields);
     if (leftKeys.length !== Object.keys(rightFields).length) return false;
-    return leftKeys.every((key) => key in rightFields && sameExactly(leftFields[key]!, rightFields[key]!));
+    // `Object.hasOwn` rather than `in`, because `in` walks the prototype chain
+    // and would answer `true` for `toString`, `constructor` and `hasOwnProperty`
+    // on any object — so a set holding one of those as a field name would be
+    // called equal to one that does not hold it at all. `Object.keys` above
+    // counts own members only, so the two halves of this comparison have to be
+    // asking about the same set of keys or the count guard means nothing.
+    return leftKeys.every(
+      (key) => Object.hasOwn(rightFields, key) && sameExactly(leftFields[key]!, rightFields[key]!),
+    );
   }
   return typeof left === typeof right && left === right;
 }

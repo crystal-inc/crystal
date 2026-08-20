@@ -158,6 +158,12 @@ const checkpointFigmaNode = (handle: SceneNode): ImmediateCheckpoint => {
   const values = new Map<string, unknown>();
   const record = handle as SceneNode & Record<string, unknown>;
   for (const key of FIGMA_MUTABLE_KEYS) {
+    // `in` deliberately, and this is the one place it is right: `record` is a
+    // LIVE FIGMA NODE, whose properties are accessors on its prototype rather
+    // than own properties, so `Object.hasOwn` would answer `false` for every one
+    // of them. The key is safe because it comes from `FIGMA_MUTABLE_KEYS`, a
+    // hand-written const array with no `Object.prototype` name in it.
+    // eslint-disable-next-line no-restricted-syntax -- prototype lookup on a host node is the intent; see above
     if (key in record) {
       const value = record[key];
       values.set(key, Array.isArray(value) ? [...value] : value && typeof value === 'object' ? { ...value } : value);
@@ -399,7 +405,7 @@ const NODE_FACTORIES: Record<NodeKind, (figma: PluginAPI) => SceneNode> = {
 };
 
 const assertKnownNodeKind = (kind: NodeKind): void => {
-  if (!(kind in NODE_FACTORIES)) {
+  if (!Object.hasOwn(NODE_FACTORIES, kind)) {
     throw new Unavailable('node.create', 'figma', `unknown node kind: ${JSON.stringify(kind)}`);
   }
 };
@@ -408,12 +414,21 @@ type ScalarValue = number | string | boolean;
 type ScalarSetter = (node: WritableNode, value: ScalarValue) => void;
 
 /**
- * Mappable scalar prop → its writer. The Record's keys are the SOLE source of
+ * Mappable scalar prop → its writer. The Map's keys are the SOLE source of
  * truth for "which scalars have a faithful figma mapping". `scalarSetter`
  * resolves a writer or throws, so the validate pass and the apply pass share the
  * exact same allowlist and error.
+ *
+ * A `Map` rather than the plain object it used to be, because `op.prop` is only
+ * type-checked by `validateOps` and never checked for MEMBERSHIP — unlike
+ * `create.nodeKind`, which is `Set`-gated. Indexing a plain object with an
+ * arbitrary string walks `Object.prototype`, so `"toString"` resolved to a
+ * `Function`, the `if (!setter)` guard passed, and that function was CALLED as
+ * the setter: the write vanished, which is exactly the "instead of writing
+ * garbage" outcome the throw below exists to prevent. A `Map` has no inherited
+ * members to resolve to.
  */
-const SCALAR_SETTERS: Record<string, ScalarSetter> = {
+const SCALAR_SETTERS: ReadonlyMap<string, ScalarSetter> = new Map(Object.entries({
   x: (n, v) => {
     n.x = v as number;
   },
@@ -447,7 +462,7 @@ const SCALAR_SETTERS: Record<string, ScalarSetter> = {
   blendMode: (n, v) => {
     n.blendMode = neutralBlendModeToFigma(v as string);
   },
-};
+} satisfies Record<string, ScalarSetter>));
 
 /**
  * Resolve the writer for a scalar prop, or throw the honest degrade.
@@ -457,8 +472,8 @@ const SCALAR_SETTERS: Record<string, ScalarSetter> = {
  * {@link setClipsContent} so its container guard fires at APPLY (not pre-flight).
  */
 const scalarSetter = (prop: string): ScalarSetter => {
-  const setter = SCALAR_SETTERS[prop];
-  if (!setter) {
+  const setter = SCALAR_SETTERS.get(prop);
+  if (setter === undefined) {
     // characters (async setter) — no faithful converter yet, so degrade honestly
     // instead of writing garbage.
     throw new Unavailable('node.' + prop, 'figma', `scalar "${prop}" has no faithful figma mapping yet`);
@@ -513,7 +528,14 @@ interface ReadableNode {
   readonly locked: boolean;
 }
 
-const FIGMA_TYPE_TO_KIND: Record<string, ReadableNodeKind> = {
+// A `Map`: `type` is `node.type` read off a live host document, so it is wider
+// than this table's keys. Indexed on a plain object, `constructor` would resolve
+// to `Object` and defeat the `=== undefined` guards at both call sites — the
+// `Unavailable` would be skipped and the `Object` constructor returned AS a
+// `ReadableNodeKind`. Unreachable today only because Figma's type words are
+// upper case and collide with nothing, which is a fact about Figma rather than
+// about this code.
+const FIGMA_TYPE_TO_KIND: ReadonlyMap<string, ReadableNodeKind> = new Map(Object.entries({
   RECTANGLE: 'rect',
   ELLIPSE: 'ellipse',
   FRAME: 'frame',
@@ -533,10 +555,10 @@ const FIGMA_TYPE_TO_KIND: Record<string, ReadableNodeKind> = {
   COMPONENT: 'component',
   COMPONENT_SET: 'componentSet',
   INSTANCE: 'instance',
-};
+}));
 
 const figmaTypeToKind = (type: string): ReadableNodeKind => {
-  const kind = FIGMA_TYPE_TO_KIND[type];
+  const kind = FIGMA_TYPE_TO_KIND.get(type);
   if (kind === undefined) {
     throw new Unavailable('node.hydrate', 'figma', `figma node type "${type}" is not a mappable neutral kind`);
   }
@@ -685,12 +707,14 @@ const componentPropertyName = (key: string): string => {
   return hash === -1 ? key : key.slice(0, hash);
 };
 
-const FIGMA_COMPONENT_PROPERTY_TYPE: Record<string, ComponentPropertyType> = {
+// A `Map`, for the same reason as {@link FIGMA_TYPE_TO_KIND}: `property.type`
+// is read off a live host node.
+const FIGMA_COMPONENT_PROPERTY_TYPE: ReadonlyMap<string, ComponentPropertyType> = new Map(Object.entries({
   BOOLEAN: 'boolean',
   TEXT: 'text',
   INSTANCE_SWAP: 'instanceSwap',
   VARIANT: 'variant',
-};
+}));
 
 /**
  * What an instance OVERRIDES, keyed by name — never what it merely resolves to.
@@ -719,14 +743,19 @@ const readComponentProperties = (
 ): Record<string, ComponentPropertyValue> | undefined => {
   const raw = node.componentProperties;
   if (raw === undefined || raw === null) return undefined;
-  const out: Record<string, ComponentPropertyValue> = {};
+  // Collected as pairs and built in one call: the keys are figma's own property
+  // names off a live node, so a property named `__proto__` would set the
+  // accumulator's PROTOTYPE rather than becoming a member — the value would then
+  // be missing from what the plugin reads back, silently. `fromEntries` defines
+  // each member instead of assigning it.
+  const out: [string, ComponentPropertyValue][] = [];
   for (const [key, property] of Object.entries(raw)) {
-    const type = FIGMA_COMPONENT_PROPERTY_TYPE[property.type];
+    const type = FIGMA_COMPONENT_PROPERTY_TYPE.get(property.type);
     if (type === undefined || type === 'variant') continue;
     if (defaults?.[key]?.defaultValue === property.value) continue;
-    out[componentPropertyName(key)] = { type, value: property.value };
+    out.push([componentPropertyName(key), { type, value: property.value }]);
   }
-  return out;
+  return Object.fromEntries(out);
 };
 
 /**
@@ -784,7 +813,7 @@ const toPageNode = async (
   parentFlexMode: 'horizontal' | 'vertical' | null,
 ): Promise<{ readonly node: PageNodeSnapshot } | { readonly dropped: DroppedNode }> => {
   const id = nodeId(node.id);
-  if (FIGMA_TYPE_TO_KIND[node.type] === undefined) {
+  if (!FIGMA_TYPE_TO_KIND.has(node.type)) {
     return {
       dropped: {
         id,

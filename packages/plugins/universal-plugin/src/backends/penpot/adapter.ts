@@ -98,17 +98,24 @@ type ScalarValue = number | string | boolean;
 type ScalarSetter = (shape: Shape, value: ScalarValue) => void;
 
 /**
- * Mappable scalar prop → its writer. The Record's keys are the SOLE source of
+ * Mappable scalar prop → its writer. The Map's keys are the SOLE source of
  * truth for "which scalars have a faithful penpot mapping". `scalarSetter`
  * resolves a writer or throws, so the validate pass and the apply pass share the
  * exact same allowlist and error.
+ *
+ * A `Map` rather than the plain object it used to be, and for the reason its
+ * figma sibling states: `op.prop` is type-checked by `validateOps` and never
+ * checked for MEMBERSHIP, so an arbitrary string indexed a plain object, walked
+ * `Object.prototype`, and resolved `"toString"` to a `Function` that passed the
+ * `if (!setter)` guard and was then called as the setter — dropping the write
+ * silently, which is the one outcome the throw below exists to prevent.
  *
  * Penpot stores visibility as `hidden` (INVERSE polarity of the neutral
  * `visible`) and lock as `blocked` — the setter inverts, and {@link toSnapshot}
  * inverts back, so the neutral `visible`/`locked` round-trips. (`ShapeBase` also
  * carries a `visible` prop, but `hidden` is the canonical stored property.)
  */
-const SCALAR_SETTERS: Record<string, ScalarSetter> = {
+const SCALAR_SETTERS: ReadonlyMap<string, ScalarSetter> = new Map(Object.entries({
   x: (n, v) => {
     n.x = v as number;
   },
@@ -143,7 +150,7 @@ const SCALAR_SETTERS: Record<string, ScalarSetter> = {
     assertNeutralBlendMode('penpot', v);
     n.blendMode = v;
   },
-};
+} satisfies Record<string, ScalarSetter>));
 
 /**
  * Resolve the writer for a scalar prop, or throw the honest degrade.
@@ -153,8 +160,8 @@ const SCALAR_SETTERS: Record<string, ScalarSetter> = {
  * guard fires at APPLY (not pre-flight).
  */
 const scalarSetter = (prop: string): ScalarSetter => {
-  const setter = SCALAR_SETTERS[prop];
-  if (!setter) {
+  const setter = SCALAR_SETTERS.get(prop);
+  if (setter === undefined) {
     // characters (async setter) — no faithful converter yet, so degrade honestly
     // instead of writing garbage.
     throw new Unavailable('node.' + prop, 'penpot', `scalar "${prop}" has no faithful penpot mapping yet`);
@@ -346,6 +353,11 @@ const checkpointPenpotShape = (handle: Shape): ImmediateCheckpoint => {
   const values = new Map<string, unknown>();
   const record = handle as Shape & Record<string, unknown>;
   for (const key of PENPOT_MUTABLE_KEYS) {
+    // `in` deliberately, for the reason its figma sibling states: `record` is a
+    // live host shape whose properties live on its prototype, so `Object.hasOwn`
+    // would answer `false` for all of them. The key comes from
+    // `PENPOT_MUTABLE_KEYS`, a hand-written const array.
+    // eslint-disable-next-line no-restricted-syntax -- prototype lookup on a host shape is the intent; see above
     if (key in record) {
       const value = record[key];
       values.set(key, Array.isArray(value) ? [...value] : value && typeof value === 'object' ? { ...value } : value);
@@ -459,15 +471,18 @@ function partitionPenpotEffects(effects: Effect[]): { shadows: Shadow[]; blur?: 
 // Reads + capability profile.
 // ---------------------------------------------------------------------------
 
-const PENPOT_TYPE_TO_KIND: Record<string, NodeKind> = {
+// A `Map`: `type` is read off a live host shape, so it is wider than this
+// table's keys and a plain-object read would resolve a prototype member past
+// the `=== undefined` guard below.
+const PENPOT_TYPE_TO_KIND: ReadonlyMap<string, NodeKind> = new Map(Object.entries({
   rectangle: 'rect',
   ellipse: 'ellipse',
   board: 'frame',
   text: 'text',
-};
+}));
 
 const penpotTypeToKind = (type: string): NodeKind => {
-  const kind = PENPOT_TYPE_TO_KIND[type];
+  const kind = PENPOT_TYPE_TO_KIND.get(type);
   if (kind === undefined) {
     throw new Unavailable('node.hydrate', 'penpot', `penpot shape type "${type}" is not a mappable neutral kind`);
   }

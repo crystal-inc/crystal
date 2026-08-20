@@ -13,7 +13,7 @@ import { CAPABILITIES } from '../../src/capabilities/descriptor';
 describe('SYNTAX_TO_METHOD (SSOT)', () => {
   it('every SYNTAX_TO_METHOD value is a real capability method (SSOT)', () => {
     const known = new Set(CAPABILITIES.map((c) => c.method));
-    for (const v of Object.values(SYNTAX_TO_METHOD)) expect(known.has(v)).toBe(true);
+    for (const v of SYNTAX_TO_METHOD.values()) expect(known.has(v)).toBe(true);
   });
 
   it('derives every channel entry from its owning descriptor syntax', () => {
@@ -28,12 +28,12 @@ describe('SYNTAX_TO_METHOD (SSOT)', () => {
     for (const descriptor of CAPABILITIES) {
       for (const channel of Object.keys(channels) as Array<keyof typeof channels>) {
         for (const spelling of descriptor.syntax?.[channel] ?? []) {
-          expect(channels[channel][spelling], `${descriptor.method}.${channel}.${spelling}`).toContain(descriptor.method);
+          expect(channels[channel].get(spelling), `${descriptor.method}.${channel}.${spelling}`).toContain(descriptor.method);
         }
       }
       for (const selector of descriptor.syntax?.callSelectors ?? []) {
         expect(
-          SELECTED_CALL_SYNTAX_TO_ROUTES[selector.call],
+          SELECTED_CALL_SYNTAX_TO_ROUTES.get(selector.call),
           `${descriptor.method}.callSelectors.${selector.call}`,
         ).toContainEqual({ ...selector, method: descriptor.method });
       }

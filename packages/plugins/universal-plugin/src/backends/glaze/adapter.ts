@@ -62,7 +62,7 @@ type ScalarValue = number | string | boolean;
 type ScalarComponent = 'transform' | 'appearance' | 'children';
 
 /**
- * Mappable scalar prop → the glaze COMPONENT + key it writes. The Record's keys
+ * Mappable scalar prop → the glaze COMPONENT + key it writes. The Map's keys
  * are the SOLE source of truth for "which scalars have a faithful glaze
  * COMPONENT mapping": positional/size in `transform`, display flags + blend mode
  * in `appearance`, clip toggle in `children`. (`name` is NOT here — it's a
@@ -70,19 +70,32 @@ type ScalarComponent = 'transform' | 'appearance' | 'children';
  * identity string (the neutral 16 ⊆ glaze's `AppearanceComponent.blendMode` set,
  * so no converter). `scalarRoute` resolves a component route or throws so the
  * validate pass and the apply pass share the exact same allowlist and error.
+ *
+ * A `Map` rather than the plain object it used to be, and this host had the
+ * worst version of the defect. `op.prop` is type-checked by `validateOps` and
+ * never checked for MEMBERSHIP, so `"toString"` indexed straight through to
+ * `Object.prototype` and returned a `Function`. `if (route)` is truthy for a
+ * function, so the `Unavailable` below never fired — and because a function has
+ * neither `.component` nor `.key`, the value was written into a component named
+ * by the STRING `"undefined"`, under a key of the same name. Not a dropped
+ * write: real data, in a fabricated place. The atomic pre-flight resolves
+ * through this same table, so both passes agreed on that answer, which is
+ * precisely the guarantee two passes exist to provide.
  */
-const SCALAR_ROUTING: Record<string, { component: ScalarComponent; key: string }> = {
-  x: { component: 'transform', key: 'x' },
-  y: { component: 'transform', key: 'y' },
-  width: { component: 'transform', key: 'width' },
-  height: { component: 'transform', key: 'height' },
-  rotation: { component: 'transform', key: 'rotation' },
-  opacity: { component: 'appearance', key: 'opacity' },
-  visible: { component: 'appearance', key: 'visible' },
-  locked: { component: 'appearance', key: 'locked' },
-  blendMode: { component: 'appearance', key: 'blendMode' },
-  clipContent: { component: 'children', key: 'clipContent' },
-};
+const SCALAR_ROUTING: ReadonlyMap<string, { component: ScalarComponent; key: string }> = new Map(
+  Object.entries({
+    x: { component: 'transform', key: 'x' },
+    y: { component: 'transform', key: 'y' },
+    width: { component: 'transform', key: 'width' },
+    height: { component: 'transform', key: 'height' },
+    rotation: { component: 'transform', key: 'rotation' },
+    opacity: { component: 'appearance', key: 'opacity' },
+    visible: { component: 'appearance', key: 'visible' },
+    locked: { component: 'appearance', key: 'locked' },
+    blendMode: { component: 'appearance', key: 'blendMode' },
+    clipContent: { component: 'children', key: 'clipContent' },
+  } satisfies Record<string, { component: ScalarComponent; key: string }>),
+);
 
 /**
  * Resolve a component-backed scalar's glaze route, or throw the honest degrade
@@ -90,8 +103,8 @@ const SCALAR_ROUTING: Record<string, { component: ScalarComponent; key: string }
  * intercepted as a node-level field first.
  */
 const scalarRoute = (prop: string): { component: ScalarComponent; key: string } => {
-  const route = SCALAR_ROUTING[prop];
-  if (route) return route;
+  const route = SCALAR_ROUTING.get(prop);
+  if (route !== undefined) return route;
   throw new Unavailable('node.' + prop, 'glaze', `scalar "${prop}" has no faithful glaze mapping yet`);
 };
 
@@ -672,10 +685,12 @@ export function glazeAdapter(
             handle.realId = nodeId;
             return nodeId;
           }
-          const components: Record<string, unknown> = { ...handle.components };
-          if (handle.fills) components.fills = handle.fills;
-          if (handle.strokes) components.strokes = handle.strokes;
-          if (handle.effects) components.effects = handle.effects;
+          const components = {
+            ...handle.components,
+            ...(handle.fills ? { fills: handle.fills } : {}),
+            ...(handle.strokes ? { strokes: handle.strokes } : {}),
+            ...(handle.effects ? { effects: handle.effects } : {}),
+          };
           const result = await surface.insertNode({
             parentId,
             node: {
