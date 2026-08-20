@@ -36,10 +36,15 @@ function buildLiveDraftDependencies(): WiredLiveDraftDependenciesV1 {
     getDoc: getCurrentDoc,
     getSlotPlacement: () => slotColumnPlacement(requireGraph()),
     projection: createLocalSceneDraftProjection({
-      getLocalScene: getCurrentLocalScene,
-      getSourcePage: () => {
+      getTarget: () => {
         const doc = getCurrentDoc();
-        return doc === null ? null : resolveDraftPage(doc);
+        const localScene = getCurrentLocalScene();
+        return doc === null || localScene === null
+          ? null
+          : Object.freeze({
+              localScene,
+              sourcePage: resolveDraftPage(doc),
+            });
       },
       fonts: editorPreviewFontSource,
     }),

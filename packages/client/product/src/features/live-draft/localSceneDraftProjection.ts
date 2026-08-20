@@ -35,8 +35,10 @@ interface MaterializedRevision {
 }
 
 export interface LocalSceneDraftProjectionDependenciesV1 {
-  readonly getLocalScene: () => LocalSceneView | null;
-  readonly getSourcePage: () => Pick<WorkspacePage, 'sceneGraph'> | null;
+  readonly getTarget: () => Readonly<{
+    localScene: LocalSceneView;
+    sourcePage: Pick<WorkspacePage, 'sceneGraph'>;
+  }> | null;
   readonly fonts: DraftFontSourceV1;
 }
 
@@ -146,22 +148,36 @@ export function createLocalSceneDraftProjection(
   return {
     show: async ({ revision, placement }) => {
       const currentRequest = ++request;
-      const sourcePage = dependencies.getSourcePage();
-      if (sourcePage === null) {
-        throw new Error('The draft source page is not available');
+      const target = dependencies.getTarget();
+      if (target === null) {
+        throw new Error('The draft projection target is not available');
       }
-      const materialized = await materializeRevision({
-        revision,
-        placement,
-        sourcePage,
-        fonts: dependencies.fonts,
+      const { localScene: scene, sourcePage } = target;
+      let sceneRebound = false;
+      const unsubscribe = scene.subscribe((change) => {
+        if (change.kind === 'rebind') sceneRebound = true;
       });
+      let materialized: MaterializedRevision;
+      try {
+        materialized = await materializeRevision({
+          revision,
+          placement,
+          sourcePage,
+          fonts: dependencies.fonts,
+        });
+      } finally {
+        unsubscribe();
+      }
       if (currentRequest !== request) {
         throw new Error('The draft projection request was superseded');
       }
-      const scene = dependencies.getLocalScene();
-      if (scene === null) {
-        throw new Error('The draft overlay is not available');
+      const currentTarget = dependencies.getTarget();
+      if (
+        sceneRebound ||
+        currentTarget?.localScene !== scene ||
+        currentTarget.sourcePage.sceneGraph !== sourcePage.sceneGraph
+      ) {
+        throw new Error('The draft projection target changed');
       }
 
       const capability = scene.forOwner(owner);

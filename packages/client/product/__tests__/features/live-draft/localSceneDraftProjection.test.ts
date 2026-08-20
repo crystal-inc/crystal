@@ -33,6 +33,47 @@ const fonts: DraftFontSourceV1 = {
   findAll: () => [],
 };
 
+const REAL_FONT_BYTES = new Uint8Array([0x00, 0x01, 0x00, 0x00, 0x11]);
+
+const AUTHORITY_FONT_BUNDLE = createNativeSceneResourceBundle({
+  schemaVersion: 1,
+  fonts: [
+    {
+      id: 'frontier-dev-inter-400-normal',
+      family: 'Inter',
+      weight: 400,
+      style: 'normal',
+      bytes: [70, 48, 4, 0],
+    },
+  ],
+  images: [],
+  variableSets: [],
+  variableModes: [],
+  variableCollections: [],
+  activeVariableModes: [],
+});
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+function deferredFontSource() {
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  const source: DraftFontSourceV1 = {
+    ensureResident: async () => {
+      entered.resolve(undefined);
+      await release.promise;
+    },
+    findAll: () => [{ bytes: REAL_FONT_BYTES }],
+  };
+  return { entered, release, source };
+}
+
 function insertNode(
   id: string,
   parentId: string | null,
@@ -85,11 +126,14 @@ describe('LocalScene draft projection', () => {
       const graph = page.sceneGraph;
       const localScene = new LocalScene(graph);
       const projection = createLocalSceneDraftProjection({
-        getLocalScene: () => localScene,
-        getSourcePage: () => page,
+        getTarget: () => ({ localScene, sourcePage: page }),
         fonts,
       });
       const versionBefore = graph.getVersion();
+      const changes: { readonly kind: string; readonly owner: unknown }[] = [];
+      const unsubscribe = localScene.subscribe(({ kind, owner }) => {
+        changes.push({ kind, owner });
+      });
 
       const first = await projection.show({
         revision: revision(1, [
@@ -107,6 +151,8 @@ describe('LocalScene draft projection', () => {
       expect([...localScene.ghostIds()]).toEqual(
         expect.arrayContaining(['draft:root', 'draft:removed']),
       );
+      expect(changes.map(({ kind }) => kind)).toEqual(['batch']);
+      expect(changes[0]?.owner).not.toBeNull();
 
       await projection.show({
         revision: revision(2, [
@@ -122,8 +168,10 @@ describe('LocalScene draft projection', () => {
       expect([...localScene.ghostIds()]).not.toEqual(
         expect.arrayContaining(['draft:removed']),
       );
+      expect(changes.map(({ kind }) => kind)).toEqual(['batch', 'batch']);
 
       projection.clear();
+      unsubscribe();
 
       expect(localScene.size().ghosts).toBe(0);
       expect(graph.getVersion()).toBe(versionBefore);
@@ -141,8 +189,7 @@ describe('LocalScene draft projection', () => {
       const page = doc.getPages()[0]!;
       const localScene = new LocalScene(page.sceneGraph);
       const projection = createLocalSceneDraftProjection({
-        getLocalScene: () => localScene,
-        getSourcePage: () => page,
+        getTarget: () => ({ localScene, sourcePage: page }),
         fonts,
       });
       const firstRevision = revision(1, [
@@ -179,8 +226,7 @@ describe('LocalScene draft projection', () => {
       const page = doc.getPages()[0]!;
       const localScene = new LocalScene(page.sceneGraph);
       const projection = createLocalSceneDraftProjection({
-        getLocalScene: () => localScene,
-        getSourcePage: () => page,
+        getTarget: () => ({ localScene, sourcePage: page }),
         fonts,
       });
       const imageId = 'a'.repeat(40);
@@ -220,6 +266,163 @@ describe('LocalScene draft projection', () => {
       expect(doc.getFont('draft-font')).toBeNull();
       expect(doc.getImage(imageId)).toBeNull();
       expect(doc.undo.undoStackLength).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('does not install a revision after the current document target changes', async () => {
+    const firstDoc = await WorkspaceTesting.open({
+      workspaceId: `draft-projection-a-${crypto.randomUUID()}`,
+    });
+    const secondDoc = await WorkspaceTesting.open({
+      workspaceId: `draft-projection-b-${crypto.randomUUID()}`,
+    });
+    try {
+      const firstPage = firstDoc.getPages()[0]!;
+      const secondPage = secondDoc.getPages()[0]!;
+      const firstScene = new LocalScene(firstPage.sceneGraph);
+      const secondScene = new LocalScene(secondPage.sceneGraph);
+      let currentPage = firstPage;
+      let currentScene = firstScene;
+      const blocked = deferredFontSource();
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({
+          localScene: currentScene,
+          sourcePage: currentPage,
+        }),
+        fonts: blocked.source,
+      });
+      const pending = projection.show({
+        revision: revision(1, [insertNode('draft:root', null, 10)], {
+          resources: AUTHORITY_FONT_BUNDLE,
+        }),
+        placement,
+      });
+      await blocked.entered.promise;
+
+      currentPage = secondPage;
+      currentScene = secondScene;
+      blocked.release.resolve(undefined);
+
+      await expect(pending).rejects.toThrow(/projection target changed/);
+      expect(firstScene.size().ghosts).toBe(0);
+      expect(secondScene.size().ghosts).toBe(0);
+      expect(firstPage.sceneGraph.getAllNodes().size).toBe(0);
+      expect(secondPage.sceneGraph.getAllNodes().size).toBe(0);
+    } finally {
+      await firstDoc.destroy();
+      await secondDoc.destroy();
+    }
+  });
+
+  it('does not install after the same LocalScene is rebound while materializing', async () => {
+    const firstDoc = await WorkspaceTesting.open({
+      workspaceId: `draft-projection-a-${crypto.randomUUID()}`,
+    });
+    const secondDoc = await WorkspaceTesting.open({
+      workspaceId: `draft-projection-b-${crypto.randomUUID()}`,
+    });
+    try {
+      const firstPage = firstDoc.getPages()[0]!;
+      const secondPage = secondDoc.getPages()[0]!;
+      const localScene = new LocalScene(firstPage.sceneGraph);
+      const blocked = deferredFontSource();
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({ localScene, sourcePage: firstPage }),
+        fonts: blocked.source,
+      });
+      const pending = projection.show({
+        revision: revision(1, [insertNode('draft:root', null, 10)], {
+          resources: AUTHORITY_FONT_BUNDLE,
+        }),
+        placement,
+      });
+      await blocked.entered.promise;
+
+      localScene.rebind(secondPage.sceneGraph);
+      blocked.release.resolve(undefined);
+
+      await expect(pending).rejects.toThrow(/projection target changed/);
+      expect(localScene.size().ghosts).toBe(0);
+      expect(firstPage.sceneGraph.getAllNodes().size).toBe(0);
+      expect(secondPage.sceneGraph.getAllNodes().size).toBe(0);
+    } finally {
+      await firstDoc.destroy();
+      await secondDoc.destroy();
+    }
+  });
+
+  it('does not let a superseded materialization replace a newer revision', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `draft-projection-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const localScene = new LocalScene(page.sceneGraph);
+      const blocked = deferredFontSource();
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({ localScene, sourcePage: page }),
+        fonts: blocked.source,
+      });
+      const first = projection.show({
+        revision: revision(
+          1,
+          [
+            insertNode('draft:root', null, 10),
+            insertNode('draft:first-child', 'draft:root', 12),
+          ],
+          { resources: AUTHORITY_FONT_BUNDLE },
+        ),
+        placement,
+      });
+      await blocked.entered.promise;
+
+      await projection.show({
+        revision: revision(2, [
+          insertNode('draft:root', null, 10),
+          insertNode('draft:latest-child', 'draft:root', 12),
+        ]),
+        placement,
+      });
+      blocked.release.resolve(undefined);
+
+      await expect(first).rejects.toThrow(/superseded/);
+      expect([...localScene.ghostIds()]).toEqual(
+        expect.arrayContaining(['draft:root', 'draft:latest-child']),
+      );
+      expect(localScene.getNode('draft:first-child')).toBeUndefined();
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('does not let a cleared in-flight materialization resurrect ghosts', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `draft-projection-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const localScene = new LocalScene(page.sceneGraph);
+      const blocked = deferredFontSource();
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({ localScene, sourcePage: page }),
+        fonts: blocked.source,
+      });
+      const pending = projection.show({
+        revision: revision(1, [insertNode('draft:root', null, 10)], {
+          resources: AUTHORITY_FONT_BUNDLE,
+        }),
+        placement,
+      });
+      await blocked.entered.promise;
+
+      projection.clear();
+      blocked.release.resolve(undefined);
+
+      await expect(pending).rejects.toThrow(/superseded/);
+      expect(localScene.size().ghosts).toBe(0);
+      expect(page.sceneGraph.getAllNodes().size).toBe(0);
     } finally {
       await doc.destroy();
     }
