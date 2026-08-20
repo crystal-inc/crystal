@@ -13,8 +13,8 @@ describe('applyTextCase', () => {
   });
 
   it('title → capitalizes first letter of each word', () => {
-    expect(applyTextCase('hello world from glaze', 'title')).toBe(
-      'Hello World From Glaze',
+    expect(applyTextCase('hello world from crystal', 'title')).toBe(
+      'Hello World From Crystal',
     );
   });
 

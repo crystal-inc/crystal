@@ -11,13 +11,13 @@ import {
   type InputProgramTransport,
   type InputReleaseFailureAttempt,
 } from "./lifecycle.ts";
-import { getNativePointerCleanupEvidence } from "../../../../services/nativeRuntime/GlazeNativeRuntimeService.ts";
+import { getNativePointerCleanupEvidence } from "../../../../services/nativeRuntime/CrystalNativeRuntimeService.ts";
 import type { NativePointerCoordinateSpace } from "../../../../services/nativeRuntime/pointerProtocol.ts";
 import { requireNativePointerCommand } from "../../../../services/nativeRuntime/pointerCommands.ts";
 
 async function dispatchNativePointer(
   driver: WebdriverIO.Browser,
-  command: "glazeBeginNativePointer" | "glazePerformNativePointer",
+  command: "crystalBeginNativePointer" | "crystalPerformNativePointer",
   program: InputProgram,
   coordinateSpace: NativePointerCoordinateSpace,
   encode: typeof encodeNativePointerProgram,
@@ -55,15 +55,15 @@ export function createMacosEmbeddedInputTransport(
     ): Promise<HeldInputProgram> {
       await dispatchNativePointer(
         driver,
-        "glazeBeginNativePointer",
+        "crystalBeginNativePointer",
         program,
         coordinateSpace,
         encodeNativeHeldPointerProgram,
         attempt,
       );
       return createHeldInputReleaseHandle(async () => {
-        requireNativePointerCommand(driver, "glazeReleaseNativePointer");
-        await driver.glazeReleaseNativePointer();
+        requireNativePointerCommand(driver, "crystalReleaseNativePointer");
+        await driver.crystalReleaseNativePointer();
       });
     },
     async perform(
@@ -72,7 +72,7 @@ export function createMacosEmbeddedInputTransport(
     ): Promise<void> {
       await dispatchNativePointer(
         driver,
-        "glazePerformNativePointer",
+        "crystalPerformNativePointer",
         program,
         coordinateSpace,
         encodeNativePointerProgram,

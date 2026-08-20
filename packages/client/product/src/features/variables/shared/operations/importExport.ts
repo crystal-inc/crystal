@@ -78,7 +78,7 @@ export async function importVariables(doc: WorkspaceDoc, file: File): Promise<Im
 
   const obj = json as Record<string, unknown>;
 
-  if (obj.kind === 'glaze-variable-store') {
+  if (obj.kind === 'crystal-variable-store') {
     try {
       const report = await replaceAll(doc, obj as unknown as SerializedVariableStore);
       return { ok: true, report };

@@ -389,7 +389,7 @@ describe('component-property import — instance symbol overrides', () => {
 // ── Never-silent — unmappable kinds warn ────────────────────────────────────
 
 describe('component-property import — lossy-report (unmappable kinds)', () => {
-  it('warns for a COLOR component-property def (no glaze equivalent)', () => {
+  it('warns for a COLOR component-property def (no crystal equivalent)', () => {
     const set = treeNode(
       'COMPONENT_SET',
       'S',
@@ -418,7 +418,7 @@ describe('component-property import — lossy-report (unmappable kinds)', () => 
     );
   });
 
-  it('warns for an INHERIT_FILL_STYLE_ID ref field (no glaze equivalent)', () => {
+  it('warns for an INHERIT_FILL_STYLE_ID ref field (no crystal equivalent)', () => {
     const set = treeNode('COMPONENT_SET', 'S', { guid: g(10) }, [
       treeNode('COMPONENT', 'Default', { guid: g(1) }, [
         treeNode('RECTANGLE', 'r', {

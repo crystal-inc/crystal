@@ -1,6 +1,6 @@
 import type { FontLoader } from '@repo/renderer';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
-import type { FontPort, FontFamilyStyles } from '@glaze/universal-plugin/session';
+import type { FontPort, FontFamilyStyles } from '@crystal/universal-plugin/session';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
 

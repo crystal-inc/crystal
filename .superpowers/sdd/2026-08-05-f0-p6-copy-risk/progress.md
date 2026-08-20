@@ -16,7 +16,7 @@
 
 ## Scope guard
 
-- `.private/glaze-ai`, the Task 10 / EXT-2 set, and the pre-existing untracked
+- `.private/crystal-ai`, the Task 10 / EXT-2 set, and the pre-existing untracked
   `apps/server/.private/` symlink must remain untouched and unstaged.
 - No GUI/mouse/keyboard automation. CLI and headless only.
 - Disk was at 2.0 GiB free at P6 start — TypeScript only, no Rust builds.

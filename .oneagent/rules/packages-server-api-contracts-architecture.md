@@ -9,9 +9,9 @@ applyTo: "packages/server/api-contracts/**"
 
 The registry of the request/response API contracts (oRPC + zod) that the **public product** consumes — the typed boundary shared between the **server** (which _implements_ each contract) and the **web client** (which _calls_ it with full type inference, **zero codegen**). `apiContract` is the namespaced map the server mounts and the client is typed off. Today that is `capture`; `web-import` and `plugin-network` are shared vocabulary exported alongside it.
 
-**Scope — not every backend contract belongs here.** A contract lands in this package when the public product is a consumer of it. A contract that belongs to a **server-private feature** lives with that feature instead, under `apps/server/src/contracts/`, because this package ships in the public `glaze` repo and a contract's contents describe the feature's design — its procedures, payload shapes and enumerations. `apps/server/src/contracts/frontier-run/` is the current example: publishing it would leak the frontier generation program's artifact kinds, outcome reasons and cost model to anyone reading the repo. See **Where a new contract goes** below.
+**Scope — not every backend contract belongs here.** A contract lands in this package when the public product is a consumer of it. A contract that belongs to a **server-private feature** lives with that feature instead, under `apps/server/src/contracts/`, because this package ships in the public `crystal` repo and a contract's contents describe the feature's design — its procedures, payload shapes and enumerations. `apps/server/src/contracts/frontier-run/` is the current example: publishing it would leak the frontier generation program's artifact kinds, outcome reasons and cost model to anyone reading the repo. See **Where a new contract goes** below.
 
-**The two homes are now two repositories.** This package is public. `apps/server` is a symlink into the private `glaze-server` submodule (`.private/glaze-server`), so a file written under `apps/server/src/contracts/` is a commit in that private repo, not in `glaze` — staging it here finds nothing. That makes the split below sharper than when both trees were public: choosing "server-private" is choosing a different repository, and moving a contract across the boundary later is a two-repo change.
+**The two homes are now two repositories.** This package is public. `apps/server` is a symlink into the private `crystal-server` submodule (`.private/crystal-server`), so a file written under `apps/server/src/contracts/` is a commit in that private repo, not in `crystal` — staging it here finds nothing. That makes the split below sharper than when both trees were public: choosing "server-private" is choosing a different repository, and moving a contract across the boundary later is a two-repo change.
 
 It's also an **anti-corruption boundary**: volatile third-party shapes (e.g. capture's `@builder.io/html-to-figma` output) are normalized into OUR types here, so no vendor shape leaks past this package.
 
@@ -52,8 +52,8 @@ Answer one question first: **does the public product call this endpoint?**
 
 | Answer | Home | Why |
 | --- | --- | --- |
-| Yes — the web/native client calls it | this package (`packages/server/api-contracts/src/<feature>/`) — public `glaze` repo | the client needs the types; one typed client off the whole `apiContract` |
-| No — it is server-private | `apps/server/src/contracts/<feature>/` — private `glaze-server` repo, via the `.private/glaze-server` submodule | this package is public; the contract's procedures and payload shapes describe the feature's design |
+| Yes — the web/native client calls it | this package (`packages/server/api-contracts/src/<feature>/`) — public `crystal` repo | the client needs the types; one typed client off the whole `apiContract` |
+| No — it is server-private | `apps/server/src/contracts/<feature>/` — private `crystal-server` repo, via the `.private/crystal-server` submodule | this package is public; the contract's procedures and payload shapes describe the feature's design |
 
 If you are unsure, put it in `apps/server/src/contracts/` — moving a contract out to the public package later is a mechanical change, while un-publishing a design is not.
 
@@ -67,7 +67,7 @@ The server then `implement`s it + adds it to `main/router.ts`; the web client pi
 
 ### Adding a server-private contract (not here — and not in this repo)
 
-Same shape, under `apps/server/src/contracts/<feature>/`, exporting `<feature>Contract` from that folder's `index.ts`. Because that path is a symlink into `.private/glaze-server`, the work is committed in the private repo (see the root README's **Private submodules** section for the two-repo flow). The feature's inbound adapter calls `implement(<feature>Contract)` directly rather than reaching through `apiContract`, and `main/router.ts` nests it under its own key — oRPC derives the wire path from the router key, so `/rpc/<feature>/*` is identical either way. Nothing about the contract is exported from this package.
+Same shape, under `apps/server/src/contracts/<feature>/`, exporting `<feature>Contract` from that folder's `index.ts`. Because that path is a symlink into `.private/crystal-server`, the work is committed in the private repo (see the root README's **Private submodules** section for the two-repo flow). The feature's inbound adapter calls `implement(<feature>Contract)` directly rather than reaching through `apiContract`, and `main/router.ts` nests it under its own key — oRPC derives the wire path from the router key, so `/rpc/<feature>/*` is identical either way. Nothing about the contract is exported from this package.
 
 ## capture (the reference feature)
 

@@ -207,7 +207,7 @@ type NamedExecutorFactory = (options: {
   readonly binding?: InputBinding;
 }) => InputProgramExecutor;
 
-const MACOS_BUNDLE_ID = "com.glaze.editor";
+const MACOS_BUNDLE_ID = "com.crystal.design";
 
 const NAMED_EXECUTOR_POLICIES = Object.freeze({
   "web-bidi": ({ executeProgram }) => executeProgram,

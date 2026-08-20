@@ -3,9 +3,9 @@ import { componentPropertyOp } from '../../src/ir/route';
 import { validateOps, InvalidOpError } from '../../src/ir/validate';
 import { dumpOps } from '../../src/ir/dump';
 import { nodeId, type Operation } from '../../src/ir/operation';
-import { createGlazeBackend } from '../../src/backends/glaze';
+import { createCrystalBackend } from '../../src/backends/crystal';
 import { createUniversal } from '../../src/frontends/universal/universal';
-import { createFakeGlaze } from '../backends/glaze/_fakeGlaze';
+import { createFakeCrystal } from '../backends/crystal/_fakeCrystal';
 
 const SEED_INSTANCE = {
   type: 'frame',
@@ -47,11 +47,11 @@ describe('set-component-property op — construction, validation, dump', () => {
   });
 });
 
-describe('set-component-property → glaze adapter (→ setInstanceProperty)', () => {
+describe('set-component-property → crystal adapter (→ setInstanceProperty)', () => {
   it('an EXISTING instance property write drains through surface.setInstanceProperty', async () => {
-    const fake = createFakeGlaze();
+    const fake = createFakeCrystal();
     fake.seed({ id: 'inst', ...SEED_INSTANCE });
-    const universal = createUniversal(createGlazeBackend(fake.surface));
+    const universal = createUniversal(createCrystalBackend(fake.surface));
 
     await universal.edit('Set component property', { hydrate: [nodeId('inst')] }, (tx) => {
       tx.node(nodeId('inst')).setComponentProperty('cpd:show', false);
@@ -64,8 +64,8 @@ describe('set-component-property → glaze adapter (→ setInstanceProperty)', (
   });
 
   it('a NEW node configured in the same stream also drains component properties (post-insert)', async () => {
-    const fake = createFakeGlaze();
-    const universal = createUniversal(createGlazeBackend(fake.surface));
+    const fake = createFakeCrystal();
+    const universal = createUniversal(createCrystalBackend(fake.surface));
 
     await universal.edit('Create + configure', {}, (tx) => {
       const node = tx.createRectangle();
@@ -79,9 +79,9 @@ describe('set-component-property → glaze adapter (→ setInstanceProperty)', (
   });
 });
 
-describe('glaze read wiring — GlazeRichNode → RichNodeSnapshot carries the neutral fields', () => {
+describe('crystal read wiring — CrystalRichNode → RichNodeSnapshot carries the neutral fields', () => {
   it('variantProperties + componentProperties pass through toRich', async () => {
-    const fake = createFakeGlaze();
+    const fake = createFakeCrystal();
     fake.seedRich({
       id: 'inst',
       type: 'frame',
@@ -107,7 +107,7 @@ describe('glaze read wiring — GlazeRichNode → RichNodeSnapshot carries the n
       },
     });
 
-    const backend = createGlazeBackend(fake.surface);
+    const backend = createCrystalBackend(fake.surface);
     const snap = await backend.getNodeRich!(nodeId('inst'));
 
     expect(snap?.variantProperties).toEqual({ Size: 'Large' });

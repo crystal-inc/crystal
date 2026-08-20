@@ -272,7 +272,7 @@ impl FileSystemPluginArtifactStore {
     fn artifact_path(&self, digest: &str) -> PathBuf {
         self.root
             .join(ARTIFACTS_DIRECTORY)
-            .join(format!("{digest}.glaze-plugin"))
+            .join(format!("{digest}.crystal-plugin"))
     }
 
     fn garbage_collect(&self) -> Result<(), PluginArtifactStoreError> {
@@ -289,7 +289,7 @@ impl FileSystemPluginArtifactStore {
             }
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            let digest = name.strip_suffix(".glaze-plugin");
+            let digest = name.strip_suffix(".crystal-plugin");
             if digest.is_none_or(|digest| !referenced.contains(digest)) {
                 fs::remove_file(entry.path())?;
             }

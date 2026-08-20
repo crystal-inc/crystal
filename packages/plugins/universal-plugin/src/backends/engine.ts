@@ -237,7 +237,7 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
   };
 
   // Forward the adapter's OPTIONAL rich read port (R1) onto the backend when the
-  // adapter implements it (glaze). A one-shot recorder adapter (figma/penpot)
+  // adapter implements it (crystal). A one-shot recorder adapter (figma/penpot)
   // omits these, so the spread contributes nothing and the backend stays narrow.
   const richReadPort = {
     ...(adapter.getNodeRich ? { getNodeRich: (id: NodeId) => adapter.getNodeRich!(id) } : {}),

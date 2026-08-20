@@ -4,7 +4,7 @@ import { usePluginHostStore } from '@/features/plugin-host/core/pluginHostStore'
 import type { PluginBridge } from '@/features/plugin-host/core/bridge';
 
 /**
- * `createUiHost` implements the neutral `@glaze/universal-plugin` `PluginUI`. It writes the
+ * `createUiHost` implements the neutral `@crystal/universal-plugin` `PluginUI`. It writes the
  * session-local store (asserted directly here, mirroring how the variable tests
  * assert `doc.variableStore`) and forwards messaging/resize to the bridge. All
  * payloads are RAW — the host never inspects or rewraps them.

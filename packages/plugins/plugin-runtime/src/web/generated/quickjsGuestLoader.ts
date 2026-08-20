@@ -48,9 +48,9 @@ export class QuickJsGuestUnavailableError extends Error {
 
 interface GuestExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
-  glaze_guest_alloc(length: number): number;
-  glaze_guest_dealloc(pointer: number, length: number): void;
-  glaze_guest_session(pointer: number, length: number): bigint;
+  crystal_guest_alloc(length: number): number;
+  crystal_guest_dealloc(pointer: number, length: number): void;
+  crystal_guest_session(pointer: number, length: number): bigint;
 }
 
 const WASI_SUCCESS = 0;
@@ -130,20 +130,20 @@ export async function loadQuickJsGuest(
 
   const call = (command: unknown): QuickJsGuestResponse => {
     const request = encoder.encode(JSON.stringify(command));
-    const requestPointer = exports.glaze_guest_alloc(request.length);
+    const requestPointer = exports.crystal_guest_alloc(request.length);
     try {
       new Uint8Array(exports.memory.buffer, requestPointer, request.length).set(request);
-      const packed = exports.glaze_guest_session(requestPointer, request.length);
+      const packed = exports.crystal_guest_session(requestPointer, request.length);
       const responsePointer = Number(packed & 0xffff_ffffn);
       const responseLength = Number(packed >> 32n);
       try {
         const response = new Uint8Array(exports.memory.buffer, responsePointer, responseLength).slice();
         return JSON.parse(decoder.decode(response)) as QuickJsGuestResponse;
       } finally {
-        exports.glaze_guest_dealloc(responsePointer, responseLength);
+        exports.crystal_guest_dealloc(responsePointer, responseLength);
       }
     } finally {
-      exports.glaze_guest_dealloc(requestPointer, request.length);
+      exports.crystal_guest_dealloc(requestPointer, request.length);
     }
   };
 
@@ -163,11 +163,11 @@ export async function loadQuickJsGuest(
 function assertGuestExports(exports: WebAssembly.Exports): GuestExports {
   if (
     !(exports.memory instanceof WebAssembly.Memory) ||
-    typeof exports.glaze_guest_alloc !== 'function' ||
-    typeof exports.glaze_guest_dealloc !== 'function' ||
-    typeof exports.glaze_guest_session !== 'function'
+    typeof exports.crystal_guest_alloc !== 'function' ||
+    typeof exports.crystal_guest_dealloc !== 'function' ||
+    typeof exports.crystal_guest_session !== 'function'
   ) {
-    throw new QuickJsGuestUnavailableError('WASM module does not expose the pinned Glaze guest ABI');
+    throw new QuickJsGuestUnavailableError('WASM module does not expose the pinned Crystal guest ABI');
   }
   return exports as GuestExports;
 }

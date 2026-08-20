@@ -12,7 +12,7 @@ import {
 
 test("the live Embedded fixture writes its proof only through the test marker channel", () => {
   const directory = mkdtempSync(
-    resolve(tmpdir(), "glaze-live-session-marker-"),
+    resolve(tmpdir(), "crystal-live-session-marker-"),
   );
   const markerPath = resolve(directory, "embedded-started");
 

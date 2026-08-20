@@ -25,8 +25,8 @@ import type { W3cPointerInputSource } from "./encoding/w3c.ts";
 const TOUCH_POINTER_TYPE = "touch" as const;
 
 /** Distinct pointer ids for a synchronized two-finger gesture (pinch/rotate). */
-const PRIMARY_FINGER_ID = "glaze-touch";
-const SECONDARY_FINGER_ID = "glaze-touch-2";
+const PRIMARY_FINGER_ID = "crystal-touch";
+const SECONDARY_FINGER_ID = "crystal-touch-2";
 
 /**
  * Floor applied to every touch move duration. Mirrors the native (Mac2) binding:

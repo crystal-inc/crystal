@@ -174,12 +174,12 @@ test("packagedAppPath derives the deterministic build-output path per mode", () 
     packagedAppPath(IOS_TARGET, { mode: "debug" }),
     resolve(
       repoRoot,
-      "apps/native/src-tauri/gen/apple/build/Build/Products/Debug-iphonesimulator/glaze.app",
+      "apps/native/src-tauri/gen/apple/build/Build/Products/Debug-iphonesimulator/crystal.app",
     ),
   );
   assert.match(
     packagedAppPath(IOS_TARGET, { mode: "release" }),
-    /Release-iphonesimulator\/glaze\.app$/,
+    /Release-iphonesimulator\/crystal\.app$/,
   );
   assert.equal(
     packagedAppPath(ANDROID_TARGET, { mode: "debug" }),
@@ -302,11 +302,11 @@ test("createInput touch pinch drives two synchronized touch fingers", async () =
   assert.deepEqual(actionCalls, [
     {
       type: "pointer",
-      options: { id: "glaze-touch", parameters: { pointerType: "touch" } },
+      options: { id: "crystal-touch", parameters: { pointerType: "touch" } },
     },
     {
       type: "pointer",
-      options: { id: "glaze-touch-2", parameters: { pointerType: "touch" } },
+      options: { id: "crystal-touch-2", parameters: { pointerType: "touch" } },
     },
   ]);
   // Both fingers ran through one synchronized multi-action; neither performed alone.
@@ -370,33 +370,33 @@ test("no remote provider means local: resolveRemoteSession is null and free", ()
 
 test("a requested remote run fails naming the exact missing credential", () => {
   assert.equal(
-    remoteRunRequested({ GLAZE_REMOTE_PROVIDER: "browserstack" }),
+    remoteRunRequested({ CRYSTAL_REMOTE_PROVIDER: "browserstack" }),
     true,
   );
   assert.throws(
-    () => resolveRemoteSession({ GLAZE_REMOTE_PROVIDER: "browserstack" }),
-    /GLAZE_REMOTE_USER/,
+    () => resolveRemoteSession({ CRYSTAL_REMOTE_PROVIDER: "browserstack" }),
+    /CRYSTAL_REMOTE_USER/,
   );
   assert.throws(
     () =>
       resolveRemoteSession({
-        GLAZE_REMOTE_PROVIDER: "browserstack",
-        GLAZE_REMOTE_USER: "u",
-        GLAZE_REMOTE_KEY: "k",
+        CRYSTAL_REMOTE_PROVIDER: "browserstack",
+        CRYSTAL_REMOTE_USER: "u",
+        CRYSTAL_REMOTE_KEY: "k",
       }),
-    /GLAZE_REMOTE_HOST/,
+    /CRYSTAL_REMOTE_HOST/,
   );
 });
 
 test("a fully configured remote run maps into a WDIO session config", () => {
   const session = resolveRemoteSession({
-    GLAZE_REMOTE_PROVIDER: "browserstack",
-    GLAZE_REMOTE_USER: "user-1",
-    GLAZE_REMOTE_KEY: "secret-key",
-    GLAZE_REMOTE_HOST: "hub.example.com",
-    GLAZE_REMOTE_TUNNEL: "tunnel-7",
-    GLAZE_REMOTE_BUILD: "build-42",
-    GLAZE_REMOTE_APP_REFERENCE: "bs://uploaded-app",
+    CRYSTAL_REMOTE_PROVIDER: "browserstack",
+    CRYSTAL_REMOTE_USER: "user-1",
+    CRYSTAL_REMOTE_KEY: "secret-key",
+    CRYSTAL_REMOTE_HOST: "hub.example.com",
+    CRYSTAL_REMOTE_TUNNEL: "tunnel-7",
+    CRYSTAL_REMOTE_BUILD: "build-42",
+    CRYSTAL_REMOTE_APP_REFERENCE: "bs://uploaded-app",
   });
 
   assert.ok(session);
@@ -410,19 +410,19 @@ test("a fully configured remote run maps into a WDIO session config", () => {
   });
   assert.equal(session.appReference, "bs://uploaded-app");
   assert.deepEqual(session.capabilities, {
-    "glaze:remoteOptions": { build: "build-42", tunnelIdentifier: "tunnel-7" },
+    "crystal:remoteOptions": { build: "build-42", tunnelIdentifier: "tunnel-7" },
   });
 });
 
 test("remote capabilities JSON is merged, and malformed JSON fails naming the var", () => {
   const session = resolveRemoteSession({
-    GLAZE_REMOTE_PROVIDER: "saucelabs",
-    GLAZE_REMOTE_USER: "u",
-    GLAZE_REMOTE_KEY: "k",
-    GLAZE_REMOTE_HOST: "ondemand.saucelabs.com",
-    GLAZE_REMOTE_PORT: "80",
-    GLAZE_REMOTE_PROTOCOL: "http",
-    GLAZE_REMOTE_CAPABILITIES: JSON.stringify({
+    CRYSTAL_REMOTE_PROVIDER: "saucelabs",
+    CRYSTAL_REMOTE_USER: "u",
+    CRYSTAL_REMOTE_KEY: "k",
+    CRYSTAL_REMOTE_HOST: "ondemand.saucelabs.com",
+    CRYSTAL_REMOTE_PORT: "80",
+    CRYSTAL_REMOTE_PROTOCOL: "http",
+    CRYSTAL_REMOTE_CAPABILITIES: JSON.stringify({
       "sauce:options": { region: "eu" },
     }),
   });
@@ -436,13 +436,13 @@ test("remote capabilities JSON is merged, and malformed JSON fails naming the va
   assert.throws(
     () =>
       resolveRemoteSession({
-        GLAZE_REMOTE_PROVIDER: "saucelabs",
-        GLAZE_REMOTE_USER: "u",
-        GLAZE_REMOTE_KEY: "k",
-        GLAZE_REMOTE_HOST: "h",
-        GLAZE_REMOTE_CAPABILITIES: "{not-json",
+        CRYSTAL_REMOTE_PROVIDER: "saucelabs",
+        CRYSTAL_REMOTE_USER: "u",
+        CRYSTAL_REMOTE_KEY: "k",
+        CRYSTAL_REMOTE_HOST: "h",
+        CRYSTAL_REMOTE_CAPABILITIES: "{not-json",
       }),
-    /GLAZE_REMOTE_CAPABILITIES/,
+    /CRYSTAL_REMOTE_CAPABILITIES/,
   );
 });
 
@@ -456,7 +456,7 @@ test("local session composition keeps local services, app path, and prepare gate
     remote: null,
     capabilities: {
       platformName: "iOS",
-      "appium:app": "/local/glaze.app",
+      "appium:app": "/local/crystal.app",
     },
     localServices: [localService],
     localOnPrepare: onPrepare,
@@ -468,7 +468,7 @@ test("local session composition keeps local services, app path, and prepare gate
   assert.deepEqual(session.capabilities, [
     {
       platformName: "iOS",
-      "appium:app": "/local/glaze.app",
+      "appium:app": "/local/crystal.app",
     },
   ]);
   assert.deepEqual(session.services, [localService]);
@@ -477,13 +477,13 @@ test("local session composition keeps local services, app path, and prepare gate
 
 test("remote session replaces the local app, drops local Appium, and bypasses the local prepare gate", () => {
   const remote = resolveRemoteSession({
-    GLAZE_REMOTE_PROVIDER: "browserstack",
-    GLAZE_REMOTE_USER: "user-1",
-    GLAZE_REMOTE_KEY: "secret-key",
-    GLAZE_REMOTE_HOST: "hub.example.com",
-    GLAZE_REMOTE_APP_REFERENCE: "bs://uploaded-app",
-    GLAZE_REMOTE_CAPABILITIES: JSON.stringify({
-      "bstack:options": { projectName: "glaze" },
+    CRYSTAL_REMOTE_PROVIDER: "browserstack",
+    CRYSTAL_REMOTE_USER: "user-1",
+    CRYSTAL_REMOTE_KEY: "secret-key",
+    CRYSTAL_REMOTE_HOST: "hub.example.com",
+    CRYSTAL_REMOTE_APP_REFERENCE: "bs://uploaded-app",
+    CRYSTAL_REMOTE_CAPABILITIES: JSON.stringify({
+      "bstack:options": { projectName: "crystal" },
     }),
   });
   assert.ok(remote);
@@ -491,7 +491,7 @@ test("remote session replaces the local app, drops local Appium, and bypasses th
     remote,
     capabilities: {
       platformName: "iOS",
-      "appium:app": "/local/glaze.app",
+      "appium:app": "/local/crystal.app",
       "appium:deviceName": "iPad Pro 11-inch (M5)",
     },
     localServices: [["appium", { command: "appium" }]],
@@ -508,7 +508,7 @@ test("remote session replaces the local app, drops local Appium, and bypasses th
       platformName: "iOS",
       "appium:app": "bs://uploaded-app",
       "appium:deviceName": "iPad Pro 11-inch (M5)",
-      "bstack:options": { projectName: "glaze" },
+      "bstack:options": { projectName: "crystal" },
     },
   ]);
   assert.deepEqual(session.services, []);
@@ -517,10 +517,10 @@ test("remote session replaces the local app, drops local Appium, and bypasses th
 
 test("a remote packaged-app target requires a server-visible app reference", () => {
   const remote = resolveRemoteSession({
-    GLAZE_REMOTE_PROVIDER: "grid",
-    GLAZE_REMOTE_USER: "u",
-    GLAZE_REMOTE_KEY: "k",
-    GLAZE_REMOTE_HOST: "grid.example.com",
+    CRYSTAL_REMOTE_PROVIDER: "grid",
+    CRYSTAL_REMOTE_USER: "u",
+    CRYSTAL_REMOTE_KEY: "k",
+    CRYSTAL_REMOTE_HOST: "grid.example.com",
   });
   assert.ok(remote);
 
@@ -528,10 +528,10 @@ test("a remote packaged-app target requires a server-visible app reference", () 
     () =>
       composeSessionConfig({
         remote,
-        capabilities: { "appium:app": "/local/glaze.app" },
+        capabilities: { "appium:app": "/local/crystal.app" },
         appCapability: "appium:app",
       }),
-    /GLAZE_REMOTE_APP_REFERENCE.*grid/i,
+    /CRYSTAL_REMOTE_APP_REFERENCE.*grid/i,
   );
 });
 

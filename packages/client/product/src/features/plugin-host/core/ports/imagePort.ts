@@ -1,5 +1,5 @@
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { ImageRegistryPort } from '@glaze/universal-plugin/session';
+import type { ImageRegistryPort } from '@crystal/universal-plugin/session';
 import { computeImageHash } from '@repo/shared';
 
 /**
