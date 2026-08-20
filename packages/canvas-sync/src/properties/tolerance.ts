@@ -67,6 +67,51 @@ export type SyncProperty =
   | 'effects'
   | 'characters'
   /**
+   * Whether this container clips what overflows it.
+   *
+   * Absent on a node with no such notion — a rectangle neither clips nor fails
+   * to clip — which is a different fact from `false` and the one the reconciler
+   * needs: carrying `false` onto a shape with no switch would ask the far side
+   * to turn something off that is not there.
+   */
+  | 'clipContent'
+  /** How the node moves and stretches when its parent frame resizes. */
+  | 'constraints'
+  /**
+   * This container's auto layout, or `null` when it can hold one and has none.
+   *
+   * `null` rather than absent, and the difference is load-bearing: absent means
+   * "this side cannot report it" and the reconciler leaves such a property
+   * alone, so a frame that STOPPED being an auto-layout container could never
+   * say so and the other side would keep the layout for ever.
+   */
+  | 'flexLayout'
+  /**
+   * This node's place in its PARENT's auto layout, or `null` when the parent has
+   * none.
+   *
+   * Carried separately from {@link flexLayout} because it is a different node's
+   * fact, and ordered after it in {@link SYNC_PROPERTY_TYPES} because a child's
+   * sizing cannot be written until the parent it is stated against has its
+   * layout — on both hosts.
+   */
+  | 'flexChild'
+  /** The frame's layout-grid overlay. Empty is a value; absent is not. */
+  | 'layoutGrids'
+  /**
+   * Whether this node's style comes from a SHARED style rather than from itself.
+   *
+   * Reported by nobody and carried by nobody — it exists so the pairing can SAY
+   * so, exactly like {@link instanceOverrides} and {@link paintVisibility}. The
+   * registry declares `node.styleBinding` unavailable, because a binding carries
+   * the style's IDENTITY and the neutral SDK models no style at all. The style's
+   * VALUES still cross as ordinary fills, strokes and effects; what does not is
+   * the link, so editing the style afterwards moves one document and not the
+   * other. Naming it is the difference between a stated loss and a designer
+   * discovering it a week later.
+   */
+  | 'styleBinding'
+  /**
    * Whether this node masks its siblings.
    *
    * Carried like any other flag AS FAR AS THE TABLE IS CONCERNED — what makes it
@@ -152,8 +197,19 @@ export type SyncPropertyType =
   | 'effect-set'
   | 'variant-map'
   | 'component-property-map'
-  | 'override-set';
+  | 'override-set'
+  | 'constraint-pair'
+  | 'flex-layout'
+  | 'flex-child'
+  | 'layout-grid-set'
+  | 'style-binding';
 
+/**
+ * The ORDER here is the order properties are written in, because
+ * {@link SYNC_PROPERTIES} is derived from it and every writer iterates that.
+ * One pair depends on it: `flexChild` must follow `flexLayout`, since a child's
+ * sizing is stated against a parent that has to have its layout first.
+ */
 export const SYNC_PROPERTY_TYPES = {
   x: 'length-px',
   y: 'length-px',
@@ -170,6 +226,12 @@ export const SYNC_PROPERTY_TYPES = {
   strokes: 'stroke-set',
   effects: 'effect-set',
   characters: 'text',
+  clipContent: 'flag',
+  constraints: 'constraint-pair',
+  layoutGrids: 'layout-grid-set',
+  flexLayout: 'flex-layout',
+  flexChild: 'flex-child',
+  styleBinding: 'style-binding',
   isMask: 'flag',
   variantProperties: 'variant-map',
   componentProperties: 'component-property-map',
@@ -220,6 +282,22 @@ export const SYNC_PROPERTY_TOLERANCE = {
   'variant-map': null,
   'component-property-map': null,
   'override-set': null,
+  // A constraint pair is two words off a closed list and a style binding is a
+  // name; neither has a distance between two readings.
+  'constraint-pair': null,
+  'style-binding': null,
+  // The three composites below are in MIXED units, like a paint set: a flex
+  // layout holds pixel paddings next to alignment WORDS, a flex child holds
+  // pixel clamps next to sizing words, and a layout grid holds a count next to
+  // a band width next to a colour. No single number is a tolerance for all of
+  // them, and borrowing one would be the invented epsilon this table refuses.
+  //
+  // Exact is also SAFE here for the reason the header gives: none of the three
+  // is re-derived through a transform matrix. A host hands back the paddings and
+  // band sizes it was given, so there is no rounding to be tolerant about.
+  'flex-layout': null,
+  'flex-child': null,
+  'layout-grid-set': null,
 } as const satisfies Record<SyncPropertyType, number | null>;
 
 /** A caller's per-TYPE widening. There is deliberately no per-property one. */

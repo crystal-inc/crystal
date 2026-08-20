@@ -23,6 +23,7 @@ import {
   FIGMA_FLEX_POSITIONING,
   FIGMA_FLEX_PRIMARY_ALIGNS,
   FIGMA_FLEX_SIZINGS,
+  FIGMA_FLEX_WRAP,
   FIGMA_IMAGE_SCALE_MODES,
   FIGMA_LAYOUT_GRID_ALIGNMENTS,
   FIGMA_LAYOUT_GRID_PATTERNS,
@@ -54,6 +55,7 @@ const TABLES: ReadonlyArray<readonly [string, Readonly<Record<string, FigmaReadi
   ['flex cross align', FIGMA_FLEX_CROSS_ALIGNS],
   ['flex sizing', FIGMA_FLEX_SIZINGS],
   ['flex positioning', FIGMA_FLEX_POSITIONING],
+  ['flex wrap', FIGMA_FLEX_WRAP],
 ];
 
 describe('every table inverts cleanly', () => {

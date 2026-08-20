@@ -371,6 +371,29 @@ export const FIGMA_FLEX_SIZINGS = {
 } as const satisfies FigmaTable<FlexChildSizing>;
 
 /**
+ * Figma's `layoutWrap`, keyed by whether the container's flow breaks onto more
+ * than one line.
+ *
+ * `wrap` is `neutral: false` and the row exists to say so. The neutral
+ * {@link FlexLayoutConfig} is a canonical NO-WRAP container — the registry's own
+ * note on `node.autoLayoutFlex` says host-only values fail explicitly instead of
+ * being approximated — so a wrapping figma container has no neutral reading, and
+ * reading it as a single line would put a different document on the other canvas
+ * and say nothing. Crystal's engine does carry a wrap, which is why this is a
+ * gap in the NEUTRAL vocabulary rather than in either host.
+ */
+export type FigmaFlexWrapReading = 'noWrap' | 'wrap';
+
+export const FIGMA_FLEX_WRAP = {
+  noWrap: { figma: 'NO_WRAP', neutral: true },
+  wrap: {
+    figma: 'WRAP',
+    neutral: false,
+    note: "the neutral FlexLayoutConfig is a canonical no-wrap container and has no wrap field, so a wrapping figma container's layout is refused rather than read as a single line. Crystal's engine models a wrap; the neutral vocabulary does not",
+  },
+} as const satisfies FigmaTable<FigmaFlexWrapReading>;
+
+/**
  * Figma's `layoutPositioning`, keyed by whether the child is out of the flow.
  *
  * Keyed on the boolean's two readings rather than on `boolean` itself, because a
@@ -558,6 +581,7 @@ const FLEX_PRIMARY_ALIGN_READER = figmaReader(FIGMA_FLEX_PRIMARY_ALIGNS);
 const FLEX_CROSS_ALIGN_READER = figmaReader(FIGMA_FLEX_CROSS_ALIGNS);
 const FLEX_SIZING_READER = figmaReader(FIGMA_FLEX_SIZINGS);
 const FLEX_POSITIONING_READER = figmaReader(FIGMA_FLEX_POSITIONING);
+const FLEX_WRAP_READER = figmaReader(FIGMA_FLEX_WRAP);
 
 /** Read a Figma blend-mode spelling, or `undefined` when no row accounts for it. */
 export const readFigmaBlendMode = (spelling: string): FigmaBlendReading | undefined =>
@@ -618,6 +642,10 @@ export const readFigmaFlexCrossAlign = (spelling: string): FlexCrossAxisAlign | 
 /** Read a Figma `layoutSizing*`, or `undefined` when no row accounts for it. */
 export const readFigmaFlexSizing = (spelling: string): FlexChildSizing | undefined =>
   FLEX_SIZING_READER.get(spelling);
+
+/** Read a Figma `layoutWrap`, or `undefined` when no row accounts for it. */
+export const readFigmaFlexWrap = (spelling: string): FigmaFlexWrapReading | undefined =>
+  FLEX_WRAP_READER.get(spelling);
 
 /** Read a Figma `layoutPositioning`, or `undefined` when no row accounts for it. */
 export const readFigmaFlexPositioning = (spelling: string): FigmaFlexPositioningReading | undefined =>
