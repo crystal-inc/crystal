@@ -636,6 +636,26 @@ export interface FileStateBody {
  */
 export interface FileWrittenBody {
   readonly fileKey: string;
+  /**
+   * Which `file.write` this is the answer to — that frame's envelope `id`.
+   *
+   * The envelope's own `id` cannot carry it: a client mints that id itself and
+   * the host echoes it back on `file.applied`, so reusing it here would break
+   * the correlation the client is already relying on. Hence a body field.
+   *
+   * What it is FOR is the host's duplication guard. A create the host has asked
+   * for and not yet heard about must not be asked for a second time, and the
+   * fact that discharges the wait is the answer to the frame that asked — not
+   * "some time passed" and not "the local document changed". Without this the
+   * host can only assume that answers arrive in the order the writes went out,
+   * which is true of an ordered socket and stops being true the moment a client
+   * declines to answer one frame at all.
+   *
+   * Optional, because a client built before this field reports none — which is
+   * true of it. The host's stated fallback for a report that does not say is the
+   * OLDEST outstanding write, and everything sent before it.
+   */
+  readonly writeId?: string;
   /** Client clock, used only to break a simultaneous-edit tie. */
   readonly observedAt: number;
   /** How many of the operations the client could carry out. */
@@ -905,7 +925,24 @@ export type RejectionReason =
    * nothing failed to read, the two documents have simply parted company, and
    * the answer is a person deciding which page is right.
    */
-  | 'PageDisagreement';
+  | 'PageDisagreement'
+  /**
+   * It was asked for, over and over, and never appeared. Sync has stopped
+   * asking.
+   *
+   * The one reason here that is about the PAIRING's own behaviour rather than
+   * about either document. Nothing is unsupported, nothing failed to read, and
+   * nobody refused: the create was sent, the answer came back, and the element
+   * still was not there — so the next pass derived it again, and the one after
+   * that. Left alone that is unbounded, and its failure mode is a file filling
+   * with copies of the same element rather than an error anybody can read.
+   *
+   * So it is bounded and named. The number is an OPERATIONAL claim — no correct
+   * settlement asks for one element that many times — and it is deliberately
+   * not a second opinion about whether the element could cross, which is the
+   * capability boundary's question and is answered elsewhere.
+   */
+  | 'CreateAbandoned';
 
 /** The same closed set as data, so an inbound reason can be checked against it. */
 export const REJECTION_REASONS = {
@@ -919,6 +956,7 @@ export const REJECTION_REASONS = {
   WriteRefused: true,
   UnavailablePage: true,
   PageDisagreement: true,
+  CreateAbandoned: true,
 } as const satisfies Record<RejectionReason, true>;
 
 export interface FileAppliedBody {

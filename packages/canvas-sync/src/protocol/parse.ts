@@ -413,6 +413,22 @@ function parseWritePhase(value: unknown): SyncWritePhase | null {
   return memberOf(value, SYNC_WRITE_PHASES) ? value : null;
 }
 
+/**
+ * Which write a report is the answer to, when the client says.
+ *
+ * Absent is a legitimate answer — a client built before the field reports none —
+ * so it parses to a body with no `writeId` rather than to a refusal. Present but
+ * malformed is refused like every other field: a client that meant to correlate
+ * and got it wrong must not be read as one that never tried, because the host's
+ * fallback for silence is a guess and a guess made on a broken value is worse
+ * than one made on none.
+ */
+function parseWriteId(value: unknown): { readonly writeId?: string } | null {
+  if (value === undefined) return {};
+  const id = text(value);
+  return id === null ? null : { writeId: id };
+}
+
 /** The part `file.state` and `file.written` share: which file, when, and what is in it. */
 function parseObservedFile(body: Record<string, unknown>): Omit<FileStateBody, 'phase'> | null {
   const fileKey = text(body.fileKey);
@@ -664,15 +680,23 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
       const createdPages = parseCreatedPages(body.createdPages);
       const rejected = parseRejectedNodes(body.rejected);
       const rejectedPages = parseRejectedPages(body.rejectedPages);
+      const writeId = parseWriteId(body.writeId);
       if (state === null || applied === null || created === null || createdPages === null) {
         return refuse('MalformedFrame', 'file.written needs a file state, a count and both created lists', id);
       }
       if (rejected === null || rejectedPages === null) {
         return refuse('MalformedFrame', 'file.written needs a rejected list and a rejected-pages list', id);
       }
+      if (writeId === null) {
+        return refuse('MalformedFrame', 'file.written may name the write it answers, but not with that', id);
+      }
       return {
         ok: true,
-        message: { ...envelope, kind, body: { ...state, applied, created, createdPages, rejected, rejectedPages } },
+        message: {
+          ...envelope,
+          kind,
+          body: { ...state, ...writeId, applied, created, createdPages, rejected, rejectedPages },
+        },
       };
     }
     default:
