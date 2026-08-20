@@ -47,8 +47,11 @@ import { addTestSet, setTestToken } from '../../../_tokenTestUtils';
 
 /** Tasks seeds at its ceiling, so a 40px drag down lands here. */
 const TASKS_SEED_HEIGHT = 160;
-/** Tokens seeds at its own, taller ceiling; Layers borrows the same number. */
-const TOKENS_SEED_HEIGHT = 320;
+/**
+ * Tokens seeds at its own, taller ceiling — three groups of swatches; Layers
+ * borrows the same number.
+ */
+const TOKENS_SEED_HEIGHT = 331;
 const LAYERS_SEED_HEIGHT = TOKENS_SEED_HEIGHT;
 const DRAG_DELTA = 40;
 
@@ -371,9 +374,11 @@ describe('SidebarHomeView — module heights', () => {
 
     await dragRule(user, 'Resize Tokens', DRAG_DELTA);
 
-    // Tokens seeds at its own ceiling of 320, so the same pull lands elsewhere.
+    // Tokens seeds at its own, taller ceiling, so the same pull lands elsewhere.
     await waitFor(() =>
-      expect(storedHeights()[doc.id]).toEqual({ tokens: 320 + DRAG_DELTA }),
+      expect(storedHeights()[doc.id]).toEqual({
+        tokens: TOKENS_SEED_HEIGHT + DRAG_DELTA,
+      }),
     );
     // The two modules nobody dragged are untouched, in the column and in
     // storage alike.
@@ -412,7 +417,7 @@ describe('SidebarHomeView — module heights', () => {
     expect(regionFor('Resize Tokens').style.minHeight).toBe('160px');
     expect(regionFor('Resize Tokens').style.flexShrink).toBe('100');
     expect(rule('Resize Tokens').getAttribute('aria-valuenow')).toBe(
-      String(320 + DRAG_DELTA),
+      String(TOKENS_SEED_HEIGHT + DRAG_DELTA),
     );
   });
 
@@ -536,6 +541,127 @@ describe('SidebarHomeView — module heights', () => {
     // Layers stops there — 500 − 80 − 166 − 6 = 248 — rather than running on to
     // the column's bottom at 414 and taking the room out of the card under it.
     // Nothing measured the Tokens card to find that out.
+    expect(card('Layers').style.height).toBe(
+      `${room - COLUMN_BOTTOM_INSET - (TOKENS_MIN_HEIGHT + COLUMN_GAP) - RULE_THICKNESS}px`,
+    );
+  });
+
+  /**
+   * The floor a module declares is what a rule above it must LEAVE — until the
+   * reader drags that module SHORTER than its floor, which is them saying they
+   * want less of it than the column's taste would give. Going on booking the
+   * floor after that reserves room nobody is using, and the rule above stops at
+   * a line corresponding to nothing on screen.
+   *
+   * Measured in the product before this held: a Tokens card dragged to 68 still
+   * held 160, so the Layers rule would not move with 92px of column provably
+   * empty under the card.
+   */
+  it('stops holding a floor for a card the reader made shorter', async () => {
+    useCanvasTokensStore.setState({ requested: true });
+    const { user } = await renderView({ tokens: true });
+
+    // The reader makes the Tokens card as short as a card may be.
+    await dragRule(user, 'Resize Tokens', -400);
+    expect(tokensBox().style.maxHeight).toBe(`${MODULE_MIN_HEIGHT}px`);
+    // And it claims that of the column, rather than the floor it no longer
+    // stands on — the same number the rule above is about to be bounded by.
+    expect(regionFor('Resize Tokens').style.minHeight).toBe(
+      `${MODULE_MIN_HEIGHT}px`,
+    );
+
+    const room = 500;
+    place(regionFor('Resize Layers'), {
+      top: window.innerHeight - room,
+      height: LAYERS_SEED_HEIGHT,
+    });
+
+    await dragRule(user, 'Resize Layers', 400);
+
+    // 500 − 80 (the column's bottom) − 74 (what Tokens now claims, and its gap)
+    // − 6. Under the old rule it stopped at 248, holding 160 for a card drawing
+    // 68 — 92px of column the rule refused to cross and nothing was using.
+    expect(card('Layers').style.height).toBe(
+      `${room - COLUMN_BOTTOM_INSET - (MODULE_MIN_HEIGHT + COLUMN_GAP) - RULE_THICKNESS}px`,
+    );
+  });
+
+  /**
+   * ## Taste bounds the height nobody chose, and nothing else
+   *
+   * A ceiling says how much of a module anyone would WANT to see. Dragging the
+   * rule is the reader saying otherwise, so a ceiling that bounds the drag
+   * answers a question the reader has already answered — and, being a constant,
+   * it cannot know how much room is beside it.
+   *
+   * Measured in the product: on a 1400px window the Tasks ceiling of 480
+   * stopped that rule dead with 668px of column left empty below it.
+   */
+  it('lets a drag past the height taste would have chosen', async () => {
+    const { user } = await renderView();
+    await addTask(user);
+
+    const room = 700;
+    place(regionFor('Resize Tasks'), {
+      top: window.innerHeight - room,
+      height: TASKS_SEED_HEIGHT,
+    });
+
+    await dragRule(user, 'Resize Tasks', 600);
+
+    // 700 − 80 − 74 (Layers' floor and its gap) − 6 = 540, which is the room.
+    // The old ceiling was 480 — three times the automatic height, and 60px
+    // short of a column that had them going spare.
+    const reach =
+      room - COLUMN_BOTTOM_INSET - (MODULE_MIN_HEIGHT + COLUMN_GAP) - RULE_THICKNESS;
+    expect(card('Tasks').style.height).toBe(`${reach}px`);
+    expect(rule('Resize Tasks').getAttribute('aria-valuemax')).toBe(
+      String(reach),
+    );
+  });
+
+  /**
+   * A module arriving BELOW takes room the rule above it may no longer promise.
+   * Nothing resizes when it happens in a column with space to spare — the
+   * newcomer simply occupies some of the spare — so no observer fires and the
+   * only thing that changed is what the column reserves.
+   *
+   * Measured in the product before this held: with Tokens shown under Layers,
+   * the Layers rule went on reporting 830 while its drag enforced 664. A rule
+   * that advertises a control the reader does not have is worst for the reader
+   * who can only hear the advertisement.
+   */
+  it('re-reports its range when a module appears below it', async () => {
+    // Tokens seeded in the document, but not yet asked onto the canvas.
+    const { user } = await renderView({ tokens: true });
+
+    const room = 500;
+    place(regionFor('Resize Layers'), {
+      top: window.innerHeight - room,
+      height: LAYERS_SEED_HEIGHT,
+    });
+    act(() => window.dispatchEvent(new Event('resize')));
+
+    // Nothing below but the column's own clearance.
+    expect(rule('Resize Layers').getAttribute('aria-valuemax')).toBe(
+      String(room - COLUMN_BOTTOM_INSET - RULE_THICKNESS),
+    );
+
+    // The Tokens module arrives under it. No window resize, no observer — this
+    // file installs none here — so the reserve is the only thing that moved.
+    act(() => useCanvasTokensStore.setState({ requested: true }));
+
+    expect(rule('Resize Layers').getAttribute('aria-valuemax')).toBe(
+      String(
+        room -
+          COLUMN_BOTTOM_INSET -
+          (TOKENS_MIN_HEIGHT + COLUMN_GAP) -
+          RULE_THICKNESS,
+      ),
+    );
+
+    // And the drag lands where the rule says it does.
+    await dragRule(user, 'Resize Layers', 400);
     expect(card('Layers').style.height).toBe(
       `${room - COLUMN_BOTTOM_INSET - (TOKENS_MIN_HEIGHT + COLUMN_GAP) - RULE_THICKNESS}px`,
     );
@@ -917,7 +1043,7 @@ describe('SidebarHomeView — module heights', () => {
 
     // Pinned, the card paints past a region the column has squeezed, so the
     // rule is measured from the top instead — still the card's bottom edge.
-    const pinned = 320 + DRAG_DELTA;
+    const pinned = TOKENS_SEED_HEIGHT + DRAG_DELTA;
     expect(stripOf('Resize Tokens').style.top).toBe(
       `${pinned - RULE_THICKNESS}px`,
     );
