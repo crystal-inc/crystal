@@ -1,22 +1,22 @@
 /// <reference types="@figma/plugin-typings" />
 import type { GradientTransform } from '../../paint';
+import { figmaAffineToFlat6, flat6ToFigmaAffine } from '../../vocabulary/figma';
 
 /**
  * A neutral 2×3 gradient transform (row-major flat-6, box → gradient-unit space)
  * IS a Figma `Transform` with the rows unflattened — both use the identical
  * `u(x, y) = row0 · (x, y, 1)` box→unit convention, so this is a pure reshape,
- * NOT a lossy re-projection.
+ * NOT a lossy re-projection. The flattening ORDER — the one thing drift here would
+ * be invisible in — lives in `vocabulary/figma`, shared with Crystal's `.fig`
+ * importer, which reads the same matrix out of the file format's six named fields.
  */
 export function flatToFigmaTransform(t: GradientTransform): Transform {
-  return [
-    [t[0], t[1], t[2]],
-    [t[3], t[4], t[5]],
-  ];
+  return flat6ToFigmaAffine(t) as Transform;
 }
 
 /** Inverse reshape: a Figma `Transform` back to the neutral flat-6. */
 export function figmaTransformToFlat(t: Transform): GradientTransform {
-  return [t[0][0], t[0][1], t[0][2], t[1][0], t[1][1], t[1][2]];
+  return figmaAffineToFlat6(t);
 }
 
 /**

@@ -1,14 +1,22 @@
 /// <reference types="@figma/plugin-typings" />
 import { type Stroke, stroke } from '../../stroke';
 import { Unavailable } from '../../errors';
+import {
+  FIGMA_PAINT_KINDS,
+  FIGMA_STROKE_ALIGNS,
+  readFigmaStrokeAlign,
+  type StrokeAlign,
+} from '../../vocabulary/figma';
 import { hexToFigmaRGB, figmaRGBToHex } from './color';
 import { neutralCapToFigma, figmaCapToNeutral } from './strokeDash';
 
 /**
  * Figma's stroke alignment enum (the `strokeAlign` node property). Structurally the
- * neutral `Stroke.align` UPPERCASED — a lossless 1:1 map in both directions.
+ * neutral `Stroke.align` UPPERCASED — a lossless 1:1 map in both directions. The
+ * three spellings are the shared table's own, so this type cannot name a value the
+ * table does not carry.
  */
-export type FigmaStrokeAlign = 'INSIDE' | 'OUTSIDE' | 'CENTER';
+export type FigmaStrokeAlign = (typeof FIGMA_STROKE_ALIGNS)[StrokeAlign]['figma'];
 
 /**
  * ONE figma stroke, reified as a single object.
@@ -44,28 +52,18 @@ function sidesAllEqual(w: { top: number; right: number; bottom: number; left: nu
   return w.top === w.right && w.right === w.bottom && w.bottom === w.left;
 }
 
-/** Neutral align → figma `strokeAlign`. Total 1:1 (uppercased). */
-function neutralAlignToFigma(align: NonNullable<Stroke['align']>): FigmaStrokeAlign {
-  switch (align) {
-    case 'inside':
-      return 'INSIDE';
-    case 'outside':
-      return 'OUTSIDE';
-    case 'center':
-      return 'CENTER';
-  }
+/**
+ * Neutral align → figma `strokeAlign`, and back. Total 1:1 (an uppercasing), and
+ * the decision lives in `vocabulary/figma`, shared with Crystal's `.fig` importer.
+ * An unrecognised spelling reads as `center`, which is both figma's default and
+ * the importer's fallback for the same input.
+ */
+function neutralAlignToFigma(align: StrokeAlign): FigmaStrokeAlign {
+  return FIGMA_STROKE_ALIGNS[align].figma;
 }
 
-/** Figma `strokeAlign` → neutral align. Total 1:1 (lowercased). */
-function figmaAlignToNeutral(align: FigmaStrokeAlign): NonNullable<Stroke['align']> {
-  switch (align) {
-    case 'INSIDE':
-      return 'inside';
-    case 'OUTSIDE':
-      return 'outside';
-    case 'CENTER':
-      return 'center';
-  }
+function figmaAlignToNeutral(align: FigmaStrokeAlign): StrokeAlign {
+  return readFigmaStrokeAlign(align) ?? 'center';
 }
 
 /**
@@ -87,7 +85,7 @@ export function convertStrokeToFigma(s: Stroke): FigmaStroke {
     );
   }
   const { color, opacity } = hexToFigmaRGB(s.color);
-  const paint: Paint = { type: 'SOLID', color, opacity: opacity * (s.opacity ?? 1) };
+  const paint: Paint = { type: FIGMA_PAINT_KINDS.solid.figma, color, opacity: opacity * (s.opacity ?? 1) };
   const out: FigmaStroke = { paint, weight: s.width, align: neutralAlignToFigma(s.align ?? 'center') };
   if (s.dashPattern !== undefined && s.dashPattern.length > 0) {
     out.dashPattern = [...s.dashPattern];
@@ -108,7 +106,7 @@ export function convertStrokeToFigma(s: Stroke): FigmaStroke {
  * (the never-silent read degrade), never a dropped or fabricated stroke.
  */
 export function convertStrokeToNeutral(fs: FigmaStroke): Stroke {
-  if (fs.paint.type !== 'SOLID') {
+  if (fs.paint.type !== FIGMA_PAINT_KINDS.solid.figma) {
     throw new Unavailable(
       'stroke',
       'figma',

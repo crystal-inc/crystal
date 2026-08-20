@@ -1,31 +1,20 @@
 /// <reference types="@figma/plugin-typings" />
 import type { ConstraintValue } from '../../constraints';
 import { Unavailable } from '../../errors';
+import { FIGMA_CONSTRAINTS, readFigmaConstraint } from '../../vocabulary/figma';
 
 /**
- * Figma ⇄ neutral constraint value maps. Figma's `ConstraintType`
- * (`MIN|CENTER|MAX|STRETCH|SCALE`) is the SAME 5-value model as the neutral one,
- * so both directions are a total 1:1 rename — no degrade. An unrecognised enum
- * (a Figma addition we haven't modelled) throws `Unavailable`, never silent.
+ * The figma constraint ADAPTER. The decision — which figma enum means which
+ * constraint — lives in `vocabulary/figma`, shared with Crystal's `.fig` importer.
+ *
+ * Figma's `ConstraintType` (`MIN|CENTER|MAX|STRETCH|SCALE`) is the SAME five-value
+ * model as the neutral one, so both directions are a total 1:1 rename with no
+ * degrade. An unrecognised enum — a figma addition the table has not modelled —
+ * throws `Unavailable`, never silent.
  */
-const FIGMA_TO_NEUTRAL: Record<ConstraintType, ConstraintValue> = {
-  MIN: 'min',
-  MAX: 'max',
-  CENTER: 'center',
-  STRETCH: 'stretch',
-  SCALE: 'scale',
-};
-
-const NEUTRAL_TO_FIGMA: Record<ConstraintValue, ConstraintType> = {
-  min: 'MIN',
-  max: 'MAX',
-  center: 'CENTER',
-  stretch: 'STRETCH',
-  scale: 'SCALE',
-};
 
 export function figmaConstraintToNeutral(v: ConstraintType): ConstraintValue {
-  const out = FIGMA_TO_NEUTRAL[v];
+  const out = readFigmaConstraint(v);
   if (out === undefined) {
     throw new Unavailable('node.constraints', 'figma', `unknown figma constraint value: ${JSON.stringify(v)}`);
   }
@@ -33,5 +22,5 @@ export function figmaConstraintToNeutral(v: ConstraintType): ConstraintValue {
 }
 
 export function neutralConstraintToFigma(v: ConstraintValue): ConstraintType {
-  return NEUTRAL_TO_FIGMA[v];
+  return FIGMA_CONSTRAINTS[v].figma;
 }

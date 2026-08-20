@@ -1,0 +1,415 @@
+/**
+ * What a Figma value MEANS — the decision tables, written once.
+ *
+ * Two converters in this repository answer that question, and until CRY-168 they
+ * answered it twice and disagreed. This module holds the answer; they hold their
+ * own adapters.
+ *
+ * **Why the tables and not the functions.** The two converters have different
+ * contracts on both ends and are not two implementations of one function:
+ *
+ * | | this SDK's figma adapter | Crystal's `.fig` importer |
+ * | --- | --- | --- |
+ * | input | `Paint` etc. from the **Plugin API** | the **`.fig` file format** (kiwi) |
+ * | output | the neutral IR | Crystal's own paint model |
+ * | failure | throws a typed `Unavailable` | collects warnings |
+ *
+ * Forcing one to call the other buys an adapter that costs more than the
+ * duplication it removes. What they genuinely share is the MAPPING — which blend
+ * mode means which, how a scale mode becomes a fit, how a gradient transform is
+ * read — and that is where the drift lived, so that is what lives here.
+ *
+ * **Deliberately dependency-free.** No `/// <reference types="@figma/plugin-typings" />`
+ * and no `@repo/*` import. One of the two consumers has neither available, and a
+ * table that only one of them can import is not a shared table. Every value below
+ * is a plain string.
+ *
+ * **Never silently absent.** A Figma spelling one side handles and the other does
+ * not is written down as such (`neutral: false`, plus a note saying who reads it),
+ * rather than being left out. A missing row is silence; a row that says "the
+ * neutral vocabulary has no word for this" is a declaration a reader can check.
+ */
+
+import type { BlendMode as NeutralBlendMode } from '../blendMode';
+import type { ConstraintValue } from '../constraints';
+import type { ImageFit, ImageScaleMode } from '../image';
+import type { GradientTransform } from '../paint';
+import type { Stroke, StrokeCap } from '../stroke';
+
+/** Neutral stroke alignment, named so the table can key on it. */
+export type StrokeAlign = NonNullable<Stroke['align']>;
+
+/**
+ * One reading of one Figma value.
+ *
+ * The table is keyed BY the canonical reading rather than by the Figma spelling,
+ * which is what makes it total: a `Record` over the canonical union cannot omit a
+ * value without a compile error, so "we forgot one" is not a state this file can
+ * be in. The read direction is the derived one (see {@link figmaReader}).
+ */
+export interface FigmaReading {
+  /**
+   * The spelling Figma uses, and the one we write BACK for this value. Exactly
+   * one per canonical value, by construction — the key IS the value.
+   */
+  readonly figma: string;
+  /**
+   * Further Figma spellings that READ as this value but are never written for it.
+   * A many-to-one read: `PASS_THROUGH` reads as `normal`, Figma's connector arrow
+   * caps read as `butt`. Writing one back would be a different value, so they are
+   * kept apart from {@link figma} rather than folded into it.
+   */
+  readonly alsoRead?: readonly string[];
+  /**
+   * True when this SDK's NEUTRAL vocabulary carries the value.
+   *
+   * `false` does not mean "unsupported everywhere" — it means this SDK has no word
+   * for it, and the note says who does. Crystal's engine models `linear-dodge` and
+   * `linear-burn` first-class; the neutral 16 CSS modes deliberately do not.
+   */
+  readonly neutral: boolean;
+  /** Why this row reads the way it does, wherever that is not obvious. */
+  readonly note?: string;
+}
+
+/** A decision table: every canonical reading, and the Figma spellings that produce it. */
+export type FigmaTable<C extends string> = Readonly<Record<C, FigmaReading>>;
+
+// ---------------------------------------------------------------------------
+// Blend mode
+// ---------------------------------------------------------------------------
+
+/**
+ * Every blend mode a Figma document can carry, read into a canonical lowercase
+ * spelling. The 16 CSS modes are the neutral vocabulary; the two additive /
+ * subtractive compositing modes are not, and say so.
+ */
+export type FigmaBlendReading = NeutralBlendMode | 'linear-dodge' | 'linear-burn';
+
+export const FIGMA_BLEND_MODES = {
+  normal: {
+    figma: 'NORMAL',
+    alsoRead: ['PASS_THROUGH'],
+    neutral: true,
+    // The disagreement CRY-168 exists to end. The importer has always read
+    // PASS_THROUGH as `normal`, deliberately and without a warning; this SDK
+    // refused it, and that refusal is what made a live sync session report
+    // `0 in sync` on a page holding one frame and one rectangle — PASS_THROUGH
+    // being figma's DEFAULT on every frame and group.
+    //
+    // The rule the resolution rests on: SYNC MUST NOT BE STRICTER THAN IMPORT ON
+    // THE SAME DATA. A designer who gets one Crystal from a `.fig` import and a
+    // different one from a live sync is looking at a bug, whichever behaviour is
+    // individually defensible.
+    //
+    // What is genuinely lost: for a container, PASS_THROUGH differs from `normal`
+    // only when its children use blend modes of their own, which is a minority of
+    // documents. It is written back as NORMAL, so a round trip through this table
+    // turns a pass-through group into a normal one.
+    note: 'PASS_THROUGH reads as normal — figma\'s default container blend, which differs from normal only when the container\'s children blend',
+  },
+  multiply: { figma: 'MULTIPLY', neutral: true },
+  screen: { figma: 'SCREEN', neutral: true },
+  overlay: { figma: 'OVERLAY', neutral: true },
+  darken: { figma: 'DARKEN', neutral: true },
+  lighten: { figma: 'LIGHTEN', neutral: true },
+  'color-dodge': { figma: 'COLOR_DODGE', neutral: true },
+  'color-burn': { figma: 'COLOR_BURN', neutral: true },
+  'hard-light': { figma: 'HARD_LIGHT', neutral: true },
+  'soft-light': { figma: 'SOFT_LIGHT', neutral: true },
+  difference: { figma: 'DIFFERENCE', neutral: true },
+  exclusion: { figma: 'EXCLUSION', neutral: true },
+  hue: { figma: 'HUE', neutral: true },
+  saturation: { figma: 'SATURATION', neutral: true },
+  color: { figma: 'COLOR', neutral: true },
+  luminosity: { figma: 'LUMINOSITY', neutral: true },
+  'linear-dodge': {
+    figma: 'LINEAR_DODGE',
+    neutral: false,
+    note: 'additive compositing ("Plus lighter"). Outside the neutral 16, so this SDK refuses it; Crystal\'s engine paints it through the native Skia Plus blend and the .fig importer reads it',
+  },
+  'linear-burn': {
+    figma: 'LINEAR_BURN',
+    neutral: false,
+    note: 'subtractive compositing, the darkening twin of linear-dodge. Outside the neutral 16, so this SDK refuses it; Crystal\'s engine paints it through a custom SkSL blender and the .fig importer reads it',
+  },
+} as const satisfies FigmaTable<FigmaBlendReading>;
+
+// ---------------------------------------------------------------------------
+// Constraints
+// ---------------------------------------------------------------------------
+
+/**
+ * Figma's `ConstraintType` is the SAME five-value model as the neutral one, so
+ * every row is a total 1:1 rename and nothing here degrades.
+ */
+export const FIGMA_CONSTRAINTS = {
+  min: { figma: 'MIN', neutral: true },
+  max: { figma: 'MAX', neutral: true },
+  center: { figma: 'CENTER', neutral: true },
+  stretch: { figma: 'STRETCH', neutral: true },
+  scale: { figma: 'SCALE', neutral: true },
+} as const satisfies FigmaTable<ConstraintValue>;
+
+// ---------------------------------------------------------------------------
+// Stroke alignment and stroke cap
+// ---------------------------------------------------------------------------
+
+/** Figma's `strokeAlign` is the neutral alignment UPPERCASED — lossless both ways. */
+export const FIGMA_STROKE_ALIGNS = {
+  inside: { figma: 'INSIDE', neutral: true },
+  outside: { figma: 'OUTSIDE', neutral: true },
+  center: { figma: 'CENTER', neutral: true },
+} as const satisfies FigmaTable<StrokeAlign>;
+
+/**
+ * Figma's `strokeCap` carries both line caps and connector ENDPOINT DECORATIONS in
+ * one enum. The three line caps map 1:1; the five decorations have no dash-cap
+ * meaning at all and read as `butt` — an honest lossy read, not a throw, because
+ * the stroke is still a stroke and only its endpoint decoration is lost. Both
+ * consumers model the decoration itself as a separate arrowhead concept.
+ */
+export const FIGMA_STROKE_CAPS = {
+  butt: {
+    figma: 'NONE',
+    alsoRead: [
+      'ARROW_LINES',
+      'ARROW_EQUILATERAL',
+      'TRIANGLE_FILLED',
+      'DIAMOND_FILLED',
+      'CIRCLE_FILLED',
+    ],
+    neutral: true,
+    note: 'figma\'s five endpoint decorations have no dash-cap equivalent and read as butt; the decoration itself is a separate concept both sides model elsewhere',
+  },
+  round: { figma: 'ROUND', neutral: true },
+  square: { figma: 'SQUARE', neutral: true },
+} as const satisfies FigmaTable<StrokeCap>;
+
+/**
+ * Figma vocabularies NEITHER consumer models, named here rather than left to be
+ * discovered.
+ *
+ * A concept absent from every table above reads as "nobody thought about it". A
+ * concept named here reads as "both sides looked and neither has a word for it",
+ * which is a different and checkable statement — and it is the entry a reader
+ * should extend, rather than inventing a table with no readings in it.
+ */
+export const FIGMA_UNMODELLED_VOCABULARY: Readonly<Record<string, string>> = {
+  strokeJoin:
+    'figma `strokeJoin` (MITER | BEVEL | ROUND) — neither the neutral Stroke nor Crystal\'s engine stroke carries a join, so there is no reading to record and no table to share. A joined corner arrives mitred on both sides because that is the only join either renderer draws',
+};
+
+// ---------------------------------------------------------------------------
+// Image scale mode
+// ---------------------------------------------------------------------------
+
+/**
+ * A Figma image scale mode, read BOTH ways the two consumers need it.
+ *
+ * The terminology clash is the whole reason this is one table and not two:
+ * Figma's `FILL` means "scale to fill the box and crop the overflow", which is CSS
+ * `object-fit: cover` — NOT a stretch. The neutral vocabulary keeps Figma's own
+ * word (`fill`), Crystal's engine uses the CSS word (`cover`), and its own `fill`
+ * means the stretch that Figma has no scale mode for. Two consumers, two
+ * spellings, ONE decision, so the decision is written down once with both columns
+ * beside each other where a reader cannot mistake them for each other.
+ */
+export interface FigmaScaleModeReading extends FigmaReading {
+  /** The CSS `object-fit` reading of the same Figma value. */
+  readonly fit: ImageFit;
+}
+
+export const FIGMA_IMAGE_SCALE_MODES = {
+  fill: {
+    figma: 'FILL',
+    fit: 'cover',
+    neutral: true,
+    note: 'figma FILL = CSS object-fit: cover (scale to fill, crop the overflow). It is NOT a stretch — a stretch is CSS `fill`, which figma has no scale mode for. FILL is also figma\'s default, so an absent scale mode reads as cover',
+  },
+  fit: { figma: 'FIT', fit: 'contain', neutral: true },
+  crop: { figma: 'CROP', fit: 'crop', neutral: true },
+  tile: { figma: 'TILE', fit: 'tile', neutral: true },
+} as const satisfies Readonly<Record<ImageScaleMode, FigmaScaleModeReading>>;
+
+// ---------------------------------------------------------------------------
+// Paint kind
+// ---------------------------------------------------------------------------
+
+/**
+ * Every paint kind a Figma document can carry, and the capability that decides
+ * whether it crosses.
+ *
+ * The `capability` column is the second half of CRY-168 and the answer to a
+ * defect CRY-171 uncovered: the registry called `node.gradientFill` `degrade` on
+ * figma while the converter threw for `node.radialGradientFill`, a capability with
+ * no registry row at all. A value the registry believed was degradable was in
+ * practice a hard refusal under a name the registry had never heard of, and that
+ * refusal poisoned a whole write frame.
+ *
+ * Naming the capability HERE, beside the value, is what makes the two agree: the
+ * converter throws under the name this column gives, and a test asserts every name
+ * in this column is a row the registry actually carries. Neither can move without
+ * the other.
+ */
+export interface FigmaPaintKindReading extends FigmaReading {
+  /**
+   * The capability-registry method that carries this paint kind, or `null` when
+   * the neutral model has no member for it — in which case there is nothing for a
+   * registry row to describe, and `neutral` is `false` by the same fact. A test
+   * pins both halves of that implication.
+   */
+  readonly capability: string | null;
+}
+
+/** The canonical paint kinds, including the ones only the `.fig` importer reads. */
+export type FigmaPaintKindReadingName =
+  | 'solid'
+  | 'linear-gradient'
+  | 'radial-gradient'
+  | 'image'
+  | 'angular-gradient'
+  | 'diamond-gradient'
+  | 'emoji';
+
+export const FIGMA_PAINT_KINDS = {
+  solid: { figma: 'SOLID', neutral: true, capability: 'node.solidFill' },
+  'linear-gradient': { figma: 'GRADIENT_LINEAR', neutral: true, capability: 'node.gradientFill' },
+  'radial-gradient': {
+    figma: 'GRADIENT_RADIAL',
+    neutral: true,
+    capability: 'node.radialGradientFill',
+    note: 'figma READS a radial gradient into the neutral model and cannot WRITE one back (the gradientTransform is not mapped yet), which is why it has a row of its own rather than sharing node.gradientFill: one cell can then say `unavailable` on figma without claiming the same of a linear gradient',
+  },
+  image: { figma: 'IMAGE', neutral: true, capability: 'node.imageFill' },
+  'angular-gradient': {
+    figma: 'GRADIENT_ANGULAR',
+    neutral: false,
+    capability: null,
+    note: 'the neutral Paint union has no angular member, so no capability describes it and none is invented. Crystal\'s engine has one and the .fig importer reads it into Crystal\'s own model',
+  },
+  'diamond-gradient': {
+    figma: 'GRADIENT_DIAMOND',
+    neutral: false,
+    capability: null,
+    note: 'the neutral Paint union has no diamond member, so no capability describes it and none is invented. Crystal\'s engine has one and the .fig importer reads it into Crystal\'s own model',
+  },
+  emoji: {
+    figma: 'EMOJI',
+    neutral: false,
+    capability: null,
+    note: 'a `.fig` FILE-FORMAT paint (an emoji sticker). The Plugin API never surfaces it, so this SDK can neither read nor write one; the .fig importer drops it and names the drop',
+  },
+} as const satisfies Readonly<Record<FigmaPaintKindReadingName, FigmaPaintKindReading>>;
+
+// ---------------------------------------------------------------------------
+// Gradient transform
+// ---------------------------------------------------------------------------
+
+/**
+ * A Figma 2×3 affine, as the Plugin API shapes it: two rows of three.
+ *
+ * The `.fig` file format spells the same matrix as six named fields
+ * (`m00 m01 m02 m10 m11 m12`); that is the importer's own input shape and it
+ * adapts it at its edge. What both sides must agree on — and what drift would be
+ * invisible in — is the ORDER the six numbers flatten into, which is why the
+ * flattening lives here rather than twice.
+ */
+export type FigmaAffineRows = readonly [
+  readonly [number, number, number],
+  readonly [number, number, number],
+];
+
+/**
+ * Figma's `gradientTransform` maps the node's normalized [0,1]² box space INTO the
+ * gradient's parametric unit space — `u(x, y) = m00·x + m01·y + m02` — which is
+ * EXACTLY the convention of the neutral `GradientTransform` and of Crystal's engine
+ * `GradientTransform`. So flattening is a pure RESHAPE, row-major, and not a lossy
+ * re-projection: the full authored rotation and shear ride through unchanged.
+ *
+ * What is deliberately NOT shared is the projection of that matrix down to an
+ * ANGLE. The two consumers want different angles — this SDK wants the CSS bearing
+ * (0° up, 90° right) recovered from row 0, and Crystal's renderer wants a
+ * screen-space angle (0° left→right, 90° top→bottom) recovered by inverting the
+ * matrix and walking the gradient line. Those are two questions, not one answer
+ * written twice, so merging them would fabricate an agreement that does not exist.
+ */
+export function figmaAffineToFlat6(rows: FigmaAffineRows): GradientTransform {
+  return [rows[0][0], rows[0][1], rows[0][2], rows[1][0], rows[1][1], rows[1][2]];
+}
+
+/** The inverse reshape: a flat-6 back to Figma's two rows of three. */
+export function flat6ToFigmaAffine(flat: GradientTransform): FigmaAffineRows {
+  return [
+    [flat[0], flat[1], flat[2]],
+    [flat[3], flat[4], flat[5]],
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Reading and writing a table
+// ---------------------------------------------------------------------------
+
+/**
+ * The READ direction, DERIVED from the table rather than written beside it.
+ *
+ * Inverting the one table is what keeps the two directions from drifting: there is
+ * no second place a spelling could be listed with a different meaning. A spelling
+ * claimed by two rows is a contradiction in the table itself and throws here, at
+ * the first import, rather than resolving silently to whichever row was declared
+ * last.
+ */
+export function figmaReader<C extends string>(
+  table: Readonly<Record<C, FigmaReading>>,
+): ReadonlyMap<string, C> {
+  const index = new Map<string, C>();
+  const claim = (spelling: string, canonical: C): void => {
+    const held = index.get(spelling);
+    if (held !== undefined) {
+      throw new Error(`figma vocabulary: "${spelling}" is claimed by both "${held}" and "${canonical}"`);
+    }
+    index.set(spelling, canonical);
+  };
+  for (const canonical of Object.keys(table) as C[]) {
+    const row = table[canonical];
+    claim(row.figma, canonical);
+    for (const spelling of row.alsoRead ?? []) claim(spelling, canonical);
+  }
+  return index;
+}
+
+/** Every Figma spelling the table accounts for, read and write directions together. */
+export function figmaSpellings<C extends string>(table: Readonly<Record<C, FigmaReading>>): readonly string[] {
+  return [...figmaReader(table).keys()];
+}
+
+const BLEND_READER = figmaReader(FIGMA_BLEND_MODES);
+const CONSTRAINT_READER = figmaReader(FIGMA_CONSTRAINTS);
+const STROKE_ALIGN_READER = figmaReader(FIGMA_STROKE_ALIGNS);
+const STROKE_CAP_READER = figmaReader(FIGMA_STROKE_CAPS);
+const SCALE_MODE_READER = figmaReader(FIGMA_IMAGE_SCALE_MODES);
+const PAINT_KIND_READER = figmaReader(FIGMA_PAINT_KINDS);
+
+/** Read a Figma blend-mode spelling, or `undefined` when no row accounts for it. */
+export const readFigmaBlendMode = (spelling: string): FigmaBlendReading | undefined =>
+  BLEND_READER.get(spelling);
+
+/** Read a Figma constraint spelling, or `undefined` when no row accounts for it. */
+export const readFigmaConstraint = (spelling: string): ConstraintValue | undefined =>
+  CONSTRAINT_READER.get(spelling);
+
+/** Read a Figma `strokeAlign` spelling, or `undefined` when no row accounts for it. */
+export const readFigmaStrokeAlign = (spelling: string): StrokeAlign | undefined =>
+  STROKE_ALIGN_READER.get(spelling);
+
+/** Read a Figma `strokeCap` spelling, or `undefined` when no row accounts for it. */
+export const readFigmaStrokeCap = (spelling: string): StrokeCap | undefined =>
+  STROKE_CAP_READER.get(spelling);
+
+/** Read a Figma `scaleMode` spelling, or `undefined` when no row accounts for it. */
+export const readFigmaScaleMode = (spelling: string): ImageScaleMode | undefined =>
+  SCALE_MODE_READER.get(spelling);
+
+/** Read a Figma paint `type`, or `undefined` when no row accounts for it. */
+export const readFigmaPaintKind = (spelling: string): FigmaPaintKindReadingName | undefined =>
+  PAINT_KIND_READER.get(spelling);

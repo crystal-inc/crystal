@@ -5,6 +5,13 @@ import {
   type ImageCropTransform,
   type ImageScaleMode,
 } from '../../image';
+import { Unavailable } from '../../errors';
+import {
+  FIGMA_IMAGE_SCALE_MODES,
+  figmaAffineToFlat6,
+  flat6ToFigmaAffine,
+  readFigmaScaleMode,
+} from '../../vocabulary/figma';
 
 /**
  * Figma models image adjustments + crop + tile natively, so every neutral image
@@ -42,37 +49,33 @@ export function figmaFiltersToNeutral(f: ImageFilters | undefined): ImageAdjustm
   };
 }
 
-/** Neutral image-paint scale mode → Figma `ImagePaint['scaleMode']` (1:1). */
+/**
+ * Neutral image-paint scale mode → Figma `ImagePaint['scaleMode']` (1:1). The
+ * decision lives in `vocabulary/figma`, shared with Crystal's `.fig` importer —
+ * which needs the SAME rows read into CSS `object-fit` words, and where the
+ * terminology clash (figma `FILL` is CSS `cover`, not a stretch) is stated once.
+ */
 export function neutralScaleModeToFigma(mode: ImageScaleMode): ImagePaint['scaleMode'] {
-  switch (mode) {
-    case 'fill':
-      return 'FILL';
-    case 'fit':
-      return 'FIT';
-    case 'crop':
-      return 'CROP';
-    case 'tile':
-      return 'TILE';
-  }
+  return FIGMA_IMAGE_SCALE_MODES[mode].figma;
 }
 
 export function figmaScaleModeToNeutral(mode: ImagePaint['scaleMode']): ImageScaleMode {
-  switch (mode) {
-    case 'FILL': return 'fill';
-    case 'FIT': return 'fit';
-    case 'CROP': return 'crop';
-    case 'TILE': return 'tile';
+  const out = readFigmaScaleMode(mode);
+  if (out === undefined) {
+    throw new Unavailable('node.imageFill', 'figma', `unknown figma image scale mode: ${JSON.stringify(mode)}`);
   }
+  return out;
 }
 
-/** A neutral crop 2×3 IS a Figma `imageTransform` with the rows unflattened. */
+/**
+ * A neutral crop 2×3 IS a Figma `imageTransform` with the rows unflattened — the
+ * same row-major reshape the gradient transform uses, so it goes through the one
+ * shared flattening rather than a second copy of the field order.
+ */
 export function cropToFigmaTransform(t: ImageCropTransform): Transform {
-  return [
-    [t[0], t[1], t[2]],
-    [t[3], t[4], t[5]],
-  ];
+  return flat6ToFigmaAffine(t) as Transform;
 }
 
 export function figmaTransformToCrop(t: Transform): ImageCropTransform {
-  return [t[0][0], t[0][1], t[0][2], t[1][0], t[1][1], t[1][2]];
+  return figmaAffineToFlat6(t);
 }
