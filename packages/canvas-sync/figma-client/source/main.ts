@@ -17,21 +17,25 @@
  *
  * Three decisions live here and nowhere else:
  *
- * 1. **The paired page is a page, not "the current page".** Every read names the
- *    page this session paired, so an edit a collaborator makes there still
- *    arrives while this user is looking at a different page. Every WRITE is
- *    confined to that same page — a product choice about where sync may act,
- *    not a platform limit, since a loaded page is perfectly writable.
- * 2. **The whole page is read exactly once**, at pairing. After that a change
+ * 1. **The pairing is the FILE.** Every page is read, every page is written to,
+ *    and the pages themselves are carried content — made, removed, renamed and
+ *    reordered. Reading a page other than the current one has always been
+ *    possible (`getPageSnapshot` names one); writing to one is possible for the
+ *    same reason, because `loadAllPagesAsync` has already loaded them all and a
+ *    loaded page is perfectly writable. The old restriction to one page was a
+ *    product choice, not a platform limit, and CRY-172 reverses it.
+ * 2. **The whole file is read exactly once**, at pairing. After that a change
  *    event is answered with the narrowest read that can answer it, decided by
- *    `@repo/canvas-sync/observe`.
+ *    `@repo/canvas-sync/observe` — and a change to the PAGES is answered by
+ *    re-reading the page list alone.
  * 3. **This plugin acts as this user**, so Figma's change event cannot tell our
- *    own writes from the user's hand. The filter is the page mirror; this file's
+ *    own writes from the user's hand. The filter is the file mirror; this file's
  *    only job in it is to perform the reads it asks for.
  */
 
 import {
   clientMessage,
+  describePageRejection,
   describeUnreadableGroup,
   describeWriteRefusal,
   encodeFrame,
@@ -39,22 +43,28 @@ import {
   isHostMessage,
   parseHostFrame,
   type CreatedNode,
+  type CreatedPage,
   type DroppedElement,
+  type FilePageOperation,
   type ObservedNode,
+  type ObservedPage,
   type PageAdoption,
   type PageOperation,
   type RejectedNode,
+  type RejectedPage,
   type UnreadableValue,
 } from '../../src/protocol';
 import {
   absorbChanges,
-  materializePage,
+  materializeFile,
   noteWrite,
   type AppliedOperation,
+  type AppliedPageOperation,
+  type FileMirror,
+  type FileReader,
   type ObservedChange,
-  type PageMirror,
-  type PageReader,
 } from '../../src/observe';
+import { splitPageOperations } from '../../src/reconcile/state';
 import type { SyncPropertyBag, SyncPropertyValue } from '../../src/properties';
 import {
   nodeId,
@@ -190,8 +200,9 @@ const propertiesOf = (node: PageNodeSnapshot): SyncPropertyBag => ({
       }),
 });
 
-const observed = (node: PageNodeSnapshot): ObservedNode => ({
+const observed = (node: PageNodeSnapshot, pageKey: string): ObservedNode => ({
   nodeKey: String(node.id),
+  pageKey,
   kind: node.kind,
   parentKey: node.parentId === null ? null : String(node.parentId),
   index: node.index,
@@ -211,8 +222,8 @@ export async function run(universal: Universal): Promise<void> {
   let reading = false;
   let adopt: PageAdoption = 'client';
   let pending: ReturnType<typeof setTimeout> | undefined;
-  /** The page as we last knew it. The echo filter's whole memory. */
-  let mirror: PageMirror = materializePage('', []);
+  /** The file as we last knew it. The echo filter's whole memory. */
+  let mirror: FileMirror = materializeFile('', [], []);
   /** Changes Figma announced and we have not yet decided about. */
   let announced: ObservedChange[] = [];
   /**
@@ -290,29 +301,58 @@ export async function run(universal: Universal): Promise<void> {
     );
 
   /**
-   * The paired page, read whole.
+   * The file's pages, in order, as the protocol names them.
    *
-   * Named explicitly rather than taken as `figma.currentPage`: this session is
-   * bound to ONE page, and re-reading whatever the user happens to be looking at
-   * would silently start describing a different document.
+   * `figma.root.children` IS the page list and its order IS the order a designer
+   * sees, so nothing here is derived or sorted. Cheap enough to be the answer to
+   * every page question: a page carries a name and a position and nothing else.
    */
-  const readWholePage = async (): Promise<{
-    pageKey: string;
-    pageName: string;
+  const readPages = (): ObservedPage[] =>
+    figma.root.children.map((page, index) => ({ pageKey: page.id, name: page.name, index }));
+
+  /**
+   * The whole FILE, read page by page.
+   *
+   * Each page is named explicitly rather than taken as `figma.currentPage`,
+   * which is what lets an edit a collaborator makes on a page nobody is looking
+   * at still arrive. `loadAllPagesAsync` has already loaded them, and the SDK's
+   * page read calls `loadAsync` for a named page besides.
+   */
+  const readWholeFile = async (): Promise<{
+    fileKey: string;
+    fileName: string;
+    pages: ObservedPage[];
     nodes: ObservedNode[];
     dropped: DroppedElement[];
     droppedKeys: string[];
     unreadable: UnreadableValue[];
   }> => {
-    const page = await universal.readPage(mirror.pageKey === '' ? undefined : mirror.pageKey);
-    return {
-      pageKey: page.pageId,
-      pageName: page.name,
-      nodes: page.nodes.map(observed),
-      dropped: asDropped(page.dropped),
-      droppedKeys: refusedKeys(page.dropped),
-      unreadable: asUnreadable(page.nodes),
-    };
+    const pages = readPages();
+    const nodes: ObservedNode[] = [];
+    const dropped: DroppedElement[] = [];
+    const droppedKeys: string[] = [];
+    const unreadable: UnreadableValue[] = [];
+    for (const page of pages) {
+      const read = await universal.readPage(page.pageKey);
+      for (const node of read.nodes) nodes.push(observed(node, page.pageKey));
+      dropped.push(...asDropped(read.dropped));
+      droppedKeys.push(...refusedKeys(read.dropped));
+      unreadable.push(...asUnreadable(read.nodes));
+    }
+    return { fileKey: figma.root.id, fileName: figma.root.name, pages, nodes, dropped, droppedKeys, unreadable };
+  };
+
+  /**
+   * Which page one node is on, from the live document.
+   *
+   * A narrow re-read answers with nodes and not with pages, so the page has to
+   * be found — and the mirror is not a safe answer, because the node may be
+   * exactly the one that just MOVED to another page. So it is walked from the
+   * node itself, which is the only reading that cannot be stale.
+   */
+  const pageKeyOf = async (nodeKey: string): Promise<string | null> => {
+    const node = await figma.getNodeByIdAsync(nodeKey);
+    return pageOf(node);
   };
 
   /** What the last whole-page read refused, kept so every report can repeat it. */
@@ -334,21 +374,22 @@ export async function run(universal: Universal): Promise<void> {
   };
 
   const sendPair = async (): Promise<void> => {
-    const page = await readWholePage();
+    const file = await readWholeFile();
     // No unreadable set: a node the FIRST read could not describe was never
     // materialized, so it is not one this mirror holds. It travels to Crystal
     // as `dropped` on the pairing frame below, which is where an element that
     // never crossed at all belongs.
-    mirror = materializePage(page.pageKey, page.nodes);
-    dropped = page.dropped;
-    unreadable = page.unreadable;
+    mirror = materializeFile(file.fileKey, file.pages, file.nodes);
+    dropped = file.dropped;
+    unreadable = file.unreadable;
     toUi({
       type: 'main.frame',
-      frame: encodeFrame(clientMessage('page.pair', nextFrameId(), {
-        pageKey: page.pageKey,
-        pageName: page.pageName,
+      frame: encodeFrame(clientMessage('file.pair', nextFrameId(), {
+        fileKey: file.fileKey,
+        fileName: file.fileName,
         adopt,
-        nodes: page.nodes,
+        pages: file.pages,
+        nodes: file.nodes,
         dropped,
         unreadable,
       })),
@@ -358,9 +399,10 @@ export async function run(universal: Universal): Promise<void> {
   const sendState = (observedAt: number): void => {
     toUi({
       type: 'main.frame',
-      frame: encodeFrame(clientMessage('page.state', nextFrameId(), {
-        pageKey: mirror.pageKey,
+      frame: encodeFrame(clientMessage('file.state', nextFrameId(), {
+        fileKey: mirror.fileKey,
         observedAt,
+        pages: mirror.pages,
         nodes: mirror.nodes,
         dropped,
         unreadable,
@@ -368,14 +410,15 @@ export async function run(universal: Universal): Promise<void> {
     });
   };
 
-  /** The two reads the filter asks for, and the only judgement this file makes. */
-  const reader: PageReader = {
-    readPage: async () => {
-      const page = await readWholePage();
-      dropped = page.dropped;
-      unreadable = page.unreadable;
-      return { pageKey: page.pageKey, nodes: page.nodes, unreadable: page.droppedKeys };
+  /** The three reads the filter asks for, and the only judgement this file makes. */
+  const reader: FileReader = {
+    readFile: async () => {
+      const file = await readWholeFile();
+      dropped = file.dropped;
+      unreadable = file.unreadable;
+      return { fileKey: file.fileKey, pages: file.pages, nodes: file.nodes, unreadable: file.droppedKeys };
     },
+    readPages: async () => readPages(),
     readNodes: async (nodeKeys) => {
       const read = await universal.readNodes(nodeKeys.map((key) => nodeId(key)));
       // A node that has just become unreadable joins the drop list rather than
@@ -386,11 +429,20 @@ export async function run(universal: Universal): Promise<void> {
       // node whose gradient was just made angular gains an entry, and one whose
       // blend mode was just set back to a neutral one loses its.
       unreadable = [...unreadable.filter((entry) => !asked.has(entry.nodeKey)), ...asUnreadable(read.nodes)];
+      // A narrow read answers with nodes and never with pages, so each node's
+      // page is walked from the node itself. A node whose page cannot be found
+      // has been detached between the event and the read; it is left out, which
+      // the filter reads as "gone", which is what it is.
+      const nodes: ObservedNode[] = [];
+      for (const node of read.nodes) {
+        const pageKey = await pageKeyOf(String(node.id));
+        if (pageKey !== null) nodes.push(observed(node, pageKey));
+      }
       // Told to the filter EXPLICITLY rather than left as an absence. A key
       // missing from a read is a node that is gone, and the filter has to be
       // able to tell that from a node that is there and cannot be described —
       // the first is a deletion to carry and the second is one to report.
-      return { nodes: read.nodes.map(observed), unreadable: refusedKeys(read.dropped) };
+      return { nodes, unreadable: refusedKeys(read.dropped) };
     },
   };
 
@@ -432,9 +484,10 @@ export async function run(universal: Universal): Promise<void> {
   /**
    * Which page a node sits on, walking up until a page is reached.
    *
-   * Needed because `loadAllPagesAsync` is what makes `documentchange` fire at
-   * all under this manifest's access mode, and it makes it fire for EVERY page.
-   * A change somewhere else in the file is not this pairing's business.
+   * `loadAllPagesAsync` is what makes `documentchange` fire at all under this
+   * manifest's access mode, and it makes it fire for every page — which is now
+   * exactly what is wanted, because a pairing binds the file. What this answers
+   * is the node's own page, which every reported node has to carry.
    */
   const pageOf = (node: BaseNode | null): string | null => {
     let cursor: BaseNode | null = node;
@@ -445,30 +498,44 @@ export async function run(universal: Universal): Promise<void> {
   };
 
   /**
-   * Is this change about the page we paired?
+   * Is this change about a PAGE itself rather than about something on one?
    *
-   * A node we already hold is on it by definition. Anything else is asked
-   * directly, and a node whose page cannot be determined — a deletion, whose
-   * node is already detached — is kept only when the mirror knew it.
+   * A page IS a node on this host, so making, removing or renaming one arrives
+   * through the same event as everything else. Telling the two apart is what
+   * keeps a page rename out of the node path, where the filter would try to
+   * re-read a "node" the mirror has never held and fall back to reading the
+   * whole file.
+   *
+   * A DELETE names a node that is already detached, so its `type` is the only
+   * thing left to ask — and the mirror is consulted first, because a node it
+   * holds is not a page by construction.
    */
-  const onPairedPage = (change: DocumentChange): boolean => {
-    if (mirror.nodes.some((node) => node.nodeKey === String(change.id))) return true;
-    if (change.type === 'DELETE') return false;
-    return pageOf(('node' in change ? change.node : null) as BaseNode | null) === mirror.pageKey;
+  const isPageChange = (change: DocumentChange): boolean => {
+    if (mirror.nodes.some((node) => node.nodeKey === String(change.id))) return false;
+    if (mirror.pages.some((page) => page.pageKey === String(change.id))) return true;
+    const node = ('node' in change ? change.node : null) as BaseNode | null;
+    return node !== null && node.type === 'PAGE';
   };
 
   /**
    * Figma's change events, translated into the neutral vocabulary the filter
    * reads. Property NAMES travel verbatim — the filter owns which words mean a
    * property sync carries, so that decision stays in one testable place.
+   *
+   * Nothing is scoped away by page any more. A pairing binds the FILE, so a
+   * collaborator editing a page nobody is looking at is the ordinary case rather
+   * than one to filter out.
    */
   const onDocumentChange = (event: DocumentChangeEvent): void => {
     announcedAt = Date.now();
     for (const change of event.documentChanges) {
-      // Scoped HERE rather than in the filter: only this side knows which page
-      // a node is on, and letting an off-page node through would have Crystal
-      // build a counterpart for something the pairing never agreed to watch.
-      if (!onPairedPage(change)) continue;
+      // A change to the page LIST — one made, removed, renamed or reordered.
+      // Answered by one small read of the list rather than by anything about
+      // nodes; see `planFileRead`.
+      if (isPageChange(change)) {
+        announced.push({ kind: 'pages' });
+        continue;
+      }
       if (change.type === 'CREATE') announced.push({ kind: 'created', nodeKey: String(change.id) });
       else if (change.type === 'DELETE') announced.push({ kind: 'removed', nodeKey: String(change.id) });
       else if (change.type === 'PROPERTY_CHANGE') {
@@ -677,8 +744,152 @@ export async function run(universal: Universal): Promise<void> {
    * makes the announcement recognisable as our own. A genuine edit made in the
    * same moment still reads back different, and still travels.
    */
-  const applyWrite = async (pageKey: string, operations: readonly PageOperation[]): Promise<void> => {
-    if (!paired || pageKey !== mirror.pageKey) return;
+  /**
+   * A create that could not be made, told apart from a file that is out of
+   * pages.
+   *
+   * A HINT, and only ever a hint: figma does not give a typed error for the page
+   * cap, so the only evidence is the host's own sentence. The DETAIL carries
+   * that sentence verbatim and is what a designer reads; this decides one word
+   * of the wrapper around it. Guessing wrong changes the opening clause and
+   * nothing else — it can never turn a loss into a silence.
+   */
+  const PAGE_LIMIT_WORDS = /page limit|maximum number of pages|too many pages|upgrade|starter/i;
+  const pageRejectionReason = (message: string): RejectedPage['reason'] =>
+    PAGE_LIMIT_WORDS.test(message) ? 'PageLimitReached' : 'WriteRefused';
+
+  /**
+   * Apply page operations, and say which could not be made.
+   *
+   * DIRECT host calls rather than staged operations, and the reason is the
+   * platform's: the neutral op stream is a stream of scene-node operations, its
+   * `Tx` resolves a parent by hydrating it as a node, and a `PAGE` has no
+   * neutral kind to hydrate as. Teaching the SDK one would be widening it to
+   * hold an answer canvas sync already has.
+   *
+   * TODO: A page change is therefore its own undo entry rather than part of the
+   * frame's. One Crystal action becomes one undo step for the pages and one for
+   * the content on this side. Closing it needs a page surface in the SDK's
+   * transaction, which is a larger change than this ticket.
+   */
+  const applyPageWrites = async (
+    operations: readonly FilePageOperation[],
+    realPageOf: Map<string, string>,
+    created: CreatedPage[],
+    applied: AppliedPageOperation[],
+    rejected: RejectedPage[],
+  ): Promise<void> => {
+    /** Where a page anchored to a neighbour actually lands, read live each time. */
+    const anchorIndex = (after: string | null): number => {
+      if (after === null) return 0;
+      const id = realPageOf.get(after) ?? after;
+      const at = figma.root.children.findIndex((page) => page.id === id);
+      // An anchor that does not resolve means "first": the neighbour we meant is
+      // not in this file, so there is nothing to sit after.
+      return at < 0 ? 0 : at + 1;
+    };
+    const pageById = (pageKey: string): PageNode | undefined =>
+      figma.root.children.find((page) => page.id === pageKey);
+
+    for (const operation of operations) {
+      const key = operation.kind === 'create-page' ? operation.ref : operation.pageKey;
+      try {
+        switch (operation.kind) {
+          case 'create-page': {
+            const at = anchorIndex(operation.after);
+            const page = figma.createPage();
+            page.name = operation.name;
+            // `createPage` appends, so the array already holds it; `insertChild`
+            // MOVES it to where the anchor says it belongs.
+            figma.root.insertChild(Math.min(at, figma.root.children.length - 1), page);
+            realPageOf.set(operation.ref, page.id);
+            created.push({ ref: operation.ref, pageKey: page.id });
+            applied.push({
+              kind: 'create-page',
+              pageKey: page.id,
+              name: operation.name,
+              index: figma.root.children.indexOf(page),
+            });
+            break;
+          }
+          case 'delete-page': {
+            const page = pageById(operation.pageKey);
+            // Already gone is an ANSWER, not a failure: somebody removed it here
+            // between the decision and the write, which is what we were asked to
+            // do anyway.
+            if (page === undefined) break;
+            if (figma.root.children.length <= 1) {
+              throw new Error('a figma file must keep at least one page');
+            }
+            // figma refuses to remove the page the user is looking at. Moving
+            // them off it is visible and is the lesser evil: the alternative is
+            // refusing a deletion the other document has already made, and the
+            // two files then differ by a page for as long as they stay open.
+            if (page.id === figma.currentPage.id) {
+              const other = figma.root.children.find((candidate) => candidate.id !== page.id)!;
+              await figma.setCurrentPageAsync(other);
+            }
+            page.remove();
+            applied.push({ kind: 'delete-page', pageKey: operation.pageKey });
+            break;
+          }
+          case 'rename-page': {
+            const page = pageById(operation.pageKey);
+            if (page === undefined) break;
+            page.name = operation.name;
+            applied.push({ kind: 'rename-page', pageKey: operation.pageKey, name: operation.name });
+            break;
+          }
+          case 'move-page': {
+            const page = pageById(operation.pageKey);
+            if (page === undefined) break;
+            const at = anchorIndex(operation.after);
+            figma.root.insertChild(Math.min(at, figma.root.children.length - 1), page);
+            applied.push({
+              kind: 'move-page',
+              pageKey: operation.pageKey,
+              index: figma.root.children.indexOf(page),
+            });
+            break;
+          }
+        }
+      } catch (cause) {
+        // The host's own words are carried out rather than replaced by a
+        // sentence of ours: only figma knows whether this file is out of pages
+        // or refused for some other reason, and Crystal turns what arrives into
+        // a cut that names the page AND everything that was on it.
+        const detail = cause instanceof Error ? cause.message : String(cause);
+        rejected.push({
+          pageKey: key,
+          name: operation.kind === 'create-page' || operation.kind === 'rename-page' ? operation.name : '',
+          reason: pageRejectionReason(detail),
+          detail,
+        });
+      }
+    }
+  };
+
+  const applyWrite = async (
+    fileKey: string,
+    pages: readonly FilePageOperation[],
+    operations: readonly PageOperation[],
+  ): Promise<void> => {
+    if (!paired || fileKey !== mirror.fileKey) return;
+
+    const rejectedPages: RejectedPage[] = [];
+    const createdPages: CreatedPage[] = [];
+    const appliedPages: AppliedPageOperation[] = [];
+    /** page `ref` → the real page id, filled in as this frame's pages are made. */
+    const realPageOf = new Map<string, string>();
+    // Three phases, and the split is `@repo/canvas-sync`'s so that no applier
+    // writes the ordering rule out a second time: make, rename and reorder
+    // pages; then the node operations; then remove the pages that are going —
+    // because a node moved OFF a page that is going exists on both sides and a
+    // deletion that ran first would destroy it.
+    const phased = splitPageOperations(pages);
+    await applyPageWrites(phased.before, realPageOf, createdPages, appliedPages, rejectedPages);
+    /** A page key as it is known NOW — a `ref` phase one created is a real page. */
+    const settledPage = (key: string): string => realPageOf.get(key) ?? key;
 
     const known = new Set(mirror.nodes.map((node) => node.nodeKey));
     const refs = new Set(operations.flatMap((operation) => (operation.kind === 'create' ? [operation.ref] : [])));
@@ -732,12 +943,27 @@ export async function run(universal: Universal): Promise<void> {
      * which is a read, and an `edit` closure must be synchronous — so it happens
      * here.
      */
-    const childrenOf = async (parentKey: string | null): Promise<readonly string[]> => {
-      const parent = await figma.getNodeByIdAsync(parentKey ?? mirror.pageKey);
+    const childrenOf = async (pageKey: string, parentKey: string | null): Promise<readonly string[]> => {
+      const parent = await figma.getNodeByIdAsync(parentKey ?? settledPage(pageKey));
       return parent !== null && 'children' in parent ? parent.children.map((child) => child.id) : [];
     };
 
     const indexes = new Map<string, number>();
+    /**
+     * Nodes that belong at the TOP LEVEL of a page, moved after the edit.
+     *
+     * The one thing the staged stream cannot express. `tx.placeNode(handle,
+     * null, …)` resolves `null` to `figma.currentPage`, which is right for a
+     * one-page pairing and wrong for a file: a node meant for another page would
+     * land on whichever page the designer happens to be looking at. Passing the
+     * page as a parent handle is not open either — `tx.node` resolves a handle
+     * by hydrating it as a NODE, and a `PAGE` has no neutral kind to hydrate as.
+     *
+     * So the node is created or moved by the edit and put on its page directly
+     * afterwards. The cost is one extra change event, which the mirror absorbs
+     * as its own echo because it records where the node ENDED UP.
+     */
+    const pagePlacements: { readonly target: string; readonly pageKey: string }[] = [];
     for (const operation of applicable) {
       if (operation.kind !== 'create' && operation.kind !== 'place') continue;
       const target = operation.kind === 'create' ? operation.ref : operation.nodeKey;
@@ -746,9 +972,10 @@ export async function run(universal: Universal): Promise<void> {
       // subtree's own first child belongs anyway.
       const siblings = operation.parentKey !== null && refs.has(operation.parentKey)
         ? []
-        : await childrenOf(operation.parentKey);
+        : await childrenOf(operation.pageKey, operation.parentKey);
       const at = operation.after === null ? -1 : siblings.indexOf(operation.after);
       indexes.set(target, at + 1);
+      if (operation.parentKey === null) pagePlacements.push({ target, pageKey: operation.pageKey });
     }
 
     /**
@@ -939,6 +1166,12 @@ export async function run(universal: Universal): Promise<void> {
                     break;
                   }
                   if (combined.has(operation.ref)) break;
+                  // A node with no parent belongs at the TOP LEVEL of a named
+                  // page, and the staged stream cannot say which page — see
+                  // `pagePlacements`. Placing it here would put it on whatever
+                  // page the designer is looking at first, so it is left where
+                  // `createNode` put it and moved once, afterwards.
+                  if (operation.parentKey === null) break;
                   tx.placeNode(handle as never, parentOf(operation.parentKey) as never, indexes.get(operation.ref) ?? 0);
                   break;
                 }
@@ -955,6 +1188,9 @@ export async function run(universal: Universal): Promise<void> {
                   handleOf(operation.nodeKey).remove();
                   break;
                 case 'place':
+                  // As above: a move to a page's top level is performed after
+                  // the edit, against the page the operation names.
+                  if (operation.parentKey === null) break;
                   tx.placeNode(handleOf(operation.nodeKey) as never, parentOf(operation.parentKey) as never, indexes.get(operation.nodeKey) ?? 0);
                   break;
                 case 'update': {
@@ -1008,6 +1244,7 @@ export async function run(universal: Universal): Promise<void> {
             kind: 'create',
             nodeKey,
             nodeKind: operation.nodeKind,
+            pageKey: settledPage(operation.pageKey),
             parentKey: resolve(operation.parentKey),
             index: indexes.get(operation.ref) ?? 0,
             properties: operation.properties,
@@ -1018,6 +1255,7 @@ export async function run(universal: Universal): Promise<void> {
           staged.push({
             kind: 'place',
             nodeKey: settled(operation.nodeKey),
+            pageKey: settledPage(operation.pageKey),
             parentKey: resolve(operation.parentKey),
             index: indexes.get(operation.nodeKey) ?? 0,
           });
@@ -1112,21 +1350,59 @@ export async function run(universal: Universal): Promise<void> {
       }
     }
 
+    // Every node that belongs at the top level of a page, put there.
+    //
+    // After the edit rather than inside it, because the staged stream cannot
+    // name a page — see `pagePlacements`. Each one is applied against the page
+    // the OPERATION named, resolved through this frame's own page creates, so a
+    // node made for a page this very frame built lands on it.
+    const movedToPage: AppliedOperation[] = [];
+    for (const placement of pagePlacements) {
+      const nodeKey = realOf.get(placement.target) ?? placement.target;
+      const page = figma.root.children.find((candidate) => candidate.id === settledPage(placement.pageKey));
+      const node = await figma.getNodeByIdAsync(nodeKey);
+      // A page or a node that is not there is not an error to report: the page
+      // was refused (and Crystal has already cut its content) or the node has
+      // gone since the decision, and the next pass derives whatever is left.
+      if (page === undefined || node === null || !('parent' in node)) continue;
+      const index = Math.min(indexes.get(placement.target) ?? 0, page.children.length);
+      page.insertChild(index, node as SceneNode);
+      movedToPage.push({
+        kind: 'place',
+        nodeKey,
+        pageKey: page.id,
+        parentKey: null,
+        index: page.children.indexOf(node as SceneNode),
+      });
+    }
+    if (movedToPage.length > 0) mirror = noteWrite(mirror, movedToPage);
+
+    // Phase three: the pages that are going, now that everything leaving them
+    // has been moved off.
+    await applyPageWrites(phased.after, realPageOf, createdPages, appliedPages, rejectedPages);
+    // The mirror learns every page change we made, in the CLIENT's own key
+    // space, so the host's announcement of them reads back as our own echo.
+    if (appliedPages.length > 0) mirror = noteWrite(mirror, [], appliedPages);
+
     // Said HERE and not only in Crystal's reply. A refusal this side produced is
     // this side's news, and the panel a designer is looking at while they are in
     // figma is the one place it is certain to be seen. The reply may also carry
     // it back later; a loss nobody mentions is the thing the rule forbids.
     writeRefusals = rejected;
+    pageRefusals = rejectedPages;
     sayStatus();
 
     toUi({
       type: 'main.frame',
-      frame: encodeFrame(clientMessage('page.written', nextFrameId(), {
-        pageKey: mirror.pageKey,
+      frame: encodeFrame(clientMessage('file.written', nextFrameId(), {
+        fileKey: mirror.fileKey,
         observedAt: Date.now(),
-        applied,
+        applied: applied + appliedPages.length,
         created,
+        createdPages,
         rejected,
+        rejectedPages,
+        pages: mirror.pages,
         nodes: mirror.nodes,
         dropped,
         unreadable,
@@ -1165,6 +1441,15 @@ export async function run(universal: Universal): Promise<void> {
    * of them is not the page Crystal thinks it is.
    */
   let writeRefusals: readonly RejectedNode[] = [];
+  /**
+   * PAGES the last write could not make here, with this host's own reason.
+   *
+   * Its own line because it is the largest loss this feature can report: a page
+   * that does not cross takes everything on it, so a designer reading a list of
+   * missing elements without being told a whole page was refused would be
+   * looking for the wrong thing entirely.
+   */
+  let pageRefusals: readonly RejectedPage[] = [];
 
   /**
    * The whole state of this pairing, in one replaceable line.
@@ -1197,6 +1482,12 @@ export async function run(universal: Universal): Promise<void> {
         // Worded by the SAME function Crystal's panel uses, for the reason the
         // comment below already gives about the unreadable list: two surfaces
         // describing one refusal in two ways is its own kind of silence.
+        // Pages FIRST among the refusals, because a page that did not cross
+        // takes everything on it: reading the element list without that line
+        // would send a designer hunting for elements one sentence explains.
+        pageRefusals.length === 0
+          ? ''
+          : pageRefusals.map((entry) => `• ${describePageRejection(entry)}`).join('\n'),
         writeRefusals.length === 0
           ? ''
           : writeRefusals.map((entry) => `• ${describeWriteRefusal(entry)}`).join('\n'),
@@ -1228,20 +1519,24 @@ export async function run(universal: Universal): Promise<void> {
       await sendPair();
       return;
     }
-    if (isHostMessage(message, 'page.paired')) {
+    if (isHostMessage(message, 'file.paired')) {
       paired = true;
-      headline = `Paired with ${message.body.documentPage.name} — ${message.body.mapped} in sync.`;
+      const { mapped, mappedPages } = message.body;
+      headline =
+        `Paired with ${message.body.document.name} — ${mapped} element${mapped === 1 ? '' : 's'} ` +
+        `across ${mappedPages} page${mappedPages === 1 ? '' : 's'} in sync.`;
       cutProperties = message.body.cutProperties.map((entry) => entry.property).join(', ');
       cutByCrystal = message.body.rejected;
       pausedInCrystal = false;
       // A pairing starts with nothing refused. Keeping the last one's refusals
-      // would put a previous page's failures on this page's panel — the same
+      // would put a previous file's failures on this file's panel — the same
       // staleness the three lines above already avoid by being reassigned.
       writeRefusals = [];
+      pageRefusals = [];
       sayStatus();
       return;
     }
-    if (isHostMessage(message, 'page.applied')) {
+    if (isHostMessage(message, 'file.applied')) {
       // Both facts, on every reply. `paused` alone was being read and the CUTS
       // were thrown away, so a node the boundary refused ten minutes into a
       // session was reported on this side nowhere at all — the never-silent
@@ -1255,8 +1550,8 @@ export async function run(universal: Universal): Promise<void> {
       sayStatus();
       return;
     }
-    if (isHostMessage(message, 'page.write')) {
-      await applyWrite(message.body.pageKey, message.body.operations);
+    if (isHostMessage(message, 'file.write')) {
+      await applyWrite(message.body.fileKey, message.body.pages, message.body.operations);
       return;
     }
     if (isHostMessage(message, 'session.error')) {
@@ -1269,7 +1564,7 @@ export async function run(universal: Universal): Promise<void> {
         toUi({ type: 'main.unpaired' });
         toUi({
           type: 'main.status',
-          text: 'Crystal has unpaired this page. The two pages are now independent; connect again with a new code to pair them.',
+          text: 'Crystal has unpaired this file. The two documents are now independent; connect again with a new code to pair them.',
         });
         return;
       }
