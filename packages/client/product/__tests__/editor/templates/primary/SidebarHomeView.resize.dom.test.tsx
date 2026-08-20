@@ -485,6 +485,41 @@ describe('SidebarHomeView — module heights', () => {
     );
   });
 
+  it('lets a pinned card paint past the column when nothing is under it', async () => {
+    const { user } = await renderView();
+    await addTask(user);
+
+    // Layers ENDS the column here. Refusing to shrink is what lets it overflow
+    // the box the column gave it and paint past the column's bottom, over the
+    // canvas — which is what dragging its bottom edge down has to mean.
+    place(regionFor('Resize Layers'), {
+      top: window.innerHeight - 400,
+      height: LAYERS_SEED_HEIGHT,
+    });
+    await dragRule(user, 'Resize Layers', DRAG_DELTA);
+
+    expect(card('Layers').className).toContain('shrink-0');
+  });
+
+  it('keeps a pinned card inside its box when a card sits under it', async () => {
+    useCanvasTokensStore.setState({ requested: true });
+    const { user } = await renderView({ tokens: true });
+
+    place(regionFor('Resize Layers'), {
+      top: window.innerHeight - 600,
+      height: LAYERS_SEED_HEIGHT,
+    });
+    await dragRule(user, 'Resize Layers', DRAG_DELTA);
+
+    // The same refusal that is right at the bottom paints straight over the
+    // card below it anywhere else — Layers ran on underneath the Tokens
+    // module, its rows showing past both of that card's edges. Pinned or not,
+    // a module with something below stays inside its box; the drag range is
+    // what keeps its height honest there.
+    expect(card('Layers').className).not.toContain('shrink-0');
+  });
+
+
   it('stops Layers where the Tokens floor begins', async () => {
     useCanvasTokensStore.setState({ requested: true });
     const { user } = await renderView({ tokens: true });
