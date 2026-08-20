@@ -157,6 +157,27 @@ export interface FakePage {
   insertChild(index: number, node: FakeNode): void;
   /** `PageNode.loadAsync` — a page other than the current one must be loaded first. */
   loadAsync(): Promise<void>;
+  /** `PageNode.remove` — figma refuses on the current page and on the last one. */
+  remove(): void;
+  removed: boolean;
+}
+
+/**
+ * The document root: figma's `figma.root`, whose children are the file's PAGES.
+ *
+ * Modelled because a page is CONTENT on this host — made, removed, renamed and
+ * reordered like anything else — and a tool that carries pages has to be able to
+ * read the list and change it. A fake with one implicit page could not tell a
+ * reader that walks the file from one that quietly describes whichever page the
+ * user is looking at.
+ */
+export interface FakeRoot {
+  id: string;
+  type: 'DOCUMENT';
+  name: string;
+  children: FakePage[];
+  appendChild(page: FakePage): void;
+  insertChild(index: number, page: FakePage): void;
 }
 
 /**
@@ -178,6 +199,8 @@ export interface FakeUi {
 export interface FakeFigma {
   figma: PluginAPI;
   page: FakePage;
+  /** The document root, whose children are the file's pages, in order. */
+  root: FakeRoot;
   /** Add a page the user is NOT looking at. */
   makePage(id: string, name: string): FakePage;
   /** Materialize a registered, un-parented node of `type` (for seeding selection). */
@@ -414,38 +437,75 @@ export function createFakeFigma(): FakeFigma {
     return node;
   };
 
-  const page: FakePage = {
-    id: 'page',
-    type: 'PAGE',
-    name: 'Page 1',
-    children,
-    selection: [],
-    appendChild: (node) => place(page, node),
-    insertChild: (index, node) => place(page, node, index),
-    loadAsync: async () => {},
+  /**
+   * The file's pages, in the order a designer sees them.
+   *
+   * `figma.root.children` IS that order on the real host, so nothing here sorts
+   * or derives it — the array is the answer.
+   */
+  const pages: FakePage[] = [];
+  /** Which page is current. A field, because `setCurrentPageAsync` moves it. */
+  let current: FakePage;
+
+  const placePage = (page: FakePage, index?: number): void => {
+    const at = pages.indexOf(page);
+    if (at >= 0) pages.splice(at, 1);
+    pages.splice(index === undefined ? pages.length : Math.min(Math.max(index, 0), pages.length), 0, page);
   };
 
-  /**
-   * A second page, reachable by id but NOT current.
-   *
-   * A tool that watches one page while the user works on another has to keep
-   * reading the page it paired with; a fake with one page could not tell a
-   * correct read from one that quietly followed the user.
-   */
-  const makePage = (id: string, name: string): FakePage => {
+  const buildPage = (id: string, name: string): FakePage => {
     const pageChildren: FakeNode[] = [];
-    const extra: FakePage = {
+    const built: FakePage = {
       id,
       type: 'PAGE',
       name,
       children: pageChildren,
       selection: [],
-      appendChild: (node) => place(extra, node),
-      insertChild: (index, node) => place(extra, node, index),
+      removed: false,
+      appendChild: (node) => place(built, node),
+      insertChild: (index, node) => place(built, node, index),
       loadAsync: async () => {},
+      remove: () => {
+        // Both refusals are figma's, not ours, and both are load-bearing: a
+        // client that removed the current page — or the last one — would pass
+        // here and throw in a real file.
+        if (built === current) throw new Error('Cannot remove the current page');
+        if (pages.length <= 1) throw new Error('Cannot remove the last page in a document');
+        const at = pages.indexOf(built);
+        if (at >= 0) pages.splice(at, 1);
+        built.removed = true;
+        byId.delete(id);
+      },
     };
-    byId.set(id, extra as unknown as FakeNode);
-    return extra;
+    byId.set(id, built as unknown as FakeNode);
+    placePage(built);
+    return built;
+  };
+
+  const page = buildPage('page', 'Page 1');
+  // The first page starts as `children`, which the rest of this fake already
+  // holds a reference to, so its identity is preserved rather than replaced.
+  page.children.push(...children);
+  Object.assign(page, { children });
+  current = page;
+
+  /**
+   * A page the user is NOT looking at.
+   *
+   * A tool that watches one page while the user works on another has to keep
+   * reading the page it paired with; a fake with one page could not tell a
+   * correct read from one that quietly followed the user. A tool that carries
+   * the whole FILE needs the list this joins.
+   */
+  const makePage = (id: string, name: string): FakePage => buildPage(id, name);
+
+  const root: FakeRoot = {
+    id: 'document',
+    type: 'DOCUMENT',
+    name: 'Fake file',
+    children: pages,
+    appendChild: (added) => placePage(added),
+    insertChild: (index, added) => placePage(added, index),
   };
 
   /** The main thread's half of the iframe split — see {@link FakeUi}. */
@@ -535,7 +595,17 @@ export function createFakeFigma(): FakeFigma {
     },
     mixed: Symbol('mixed'),
     loadFontAsync: async () => {},
-    currentPage: page,
+    root,
+    // A getter, because `setCurrentPageAsync` moves it and a plugin reads it
+    // after: a snapshot taken once would make a page switch invisible.
+    get currentPage(): FakePage {
+      return current;
+    },
+    setCurrentPageAsync: async (next: FakePage) => {
+      current = next;
+    },
+    /** figma's own: a fresh page, appended to the document. */
+    createPage: () => buildPage(`page-${++idCounter}`, 'Page'),
     getNodeByIdAsync: async (id: string) => byId.get(id) ?? null,
     variables: {
       createVariableCollection: (name: string) => {
@@ -578,6 +648,7 @@ export function createFakeFigma(): FakeFigma {
   return {
     figma: figma as unknown as PluginAPI,
     page,
+    root,
     makePage,
     makeNode: (type) => make(type, NAME_BY_TYPE[type] ?? type, 100, 100),
     variableCollections,

@@ -79,7 +79,7 @@ describe('an edit made in Crystal reaches figma', () => {
       },
     });
 
-    paired.document.add(
+    paired.draw(
       documentNode('doc-new', { kind: 'ellipse', index: 1, properties: { name: 'Badge', x: 40, y: 60 } }),
     );
     await paired.settle();
@@ -132,7 +132,7 @@ describe('an edit made in Crystal reaches figma', () => {
     const hero = paired.document.nodes().find((node) => node.properties.name === 'Hero');
     // A second element arrives in Crystal wearing the unwritable fill, in the
     // same frame as the move — which is what a person editing a real page does.
-    paired.document.add(
+    paired.draw(
       documentNode('doc-gradient', {
         kind: 'rect',
         index: 1,
@@ -212,7 +212,7 @@ describe('an edit made in Crystal reaches figma', () => {
 
     // A poisoned element rides in the same frame as the deletion, forcing the
     // retry — which is exactly the case that used to detach twice.
-    paired.document.add(
+    paired.draw(
       documentNode('doc-gradient', {
         kind: 'rect',
         index: 5,

@@ -149,7 +149,7 @@ describe('canvas-sync Figma artifact', () => {
 
   it('shows an element cut mid-session, and not only a pause', () => {
     const main = mainSource();
-    const applied = main.slice(main.indexOf("isHostMessage(message, 'page.applied')"), main.length);
+    const applied = main.slice(main.indexOf("isHostMessage(message, 'file.applied')"), main.length);
 
     // BOTH facts off the same reply. Reading only `paused` — which is what this
     // did — threw `rejected` away, so a node the boundary cut ten minutes into
@@ -170,7 +170,7 @@ describe('canvas-sync Figma artifact', () => {
     // Every frame that describes the page carries it, or the loss reaches
     // Crystal on some reports and not others — which is worse than never,
     // because the panel would clear itself between edits.
-    for (const frame of ['page.pair', 'page.state', 'page.written']) {
+    for (const frame of ['file.pair', 'file.state', 'file.written']) {
       const body = main.slice(main.indexOf(`clientMessage('${frame}'`));
       expect(body.slice(0, 500), `${frame} carries unreadable`).toContain('unreadable');
     }
