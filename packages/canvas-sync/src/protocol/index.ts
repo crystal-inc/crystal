@@ -52,6 +52,7 @@ export {
   type SessionErrorBody,
   type SessionHelloBody,
   type SessionReconnectBody,
+  type SessionReturningBody,
   type SessionStatusBody,
   type SessionWelcomeBody,
   type SyncWritePhase,
