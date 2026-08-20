@@ -4,7 +4,7 @@ import { createCapabilityBoundary, type CapabilityRow } from '../../src/capabili
 import {
   EMPTY_BASELINE,
   reconcile,
-  pageSeatAfter,
+  seatAfter,
   splitPageOperations,
   type SyncBaseline,
   type SyncFileState,
@@ -1826,20 +1826,28 @@ describe('page operations are applied in three phases, and the split says so', (
     expect(pageKinds(after)).toEqual(['delete-page']);
   });
 
-  it('seats a page after its neighbour without counting the page itself', () => {
-    // The trap every applier hits and no easy case reveals: a page moving
+  it('seats an element after its neighbour without counting the element itself', () => {
+    // The trap every applier hits and no easy case reveals: an element moving
     // FORWARD is currently before its anchor, so an index that counts it lands
     // one seat too far right. `after: null` and a backward move both agree
-    // either way, which is why four hand-written copies of this got it wrong in
-    // one place and nothing noticed.
-    expect(pageSeatAfter(['a', 'b', 'c'], 'a', 'b')).toBe(1);
-    expect(pageSeatAfter(['a', 'b', 'c'], 'c', 'a')).toBe(1);
-    expect(pageSeatAfter(['a', 'b', 'c'], 'a', null)).toBe(0);
-    // A page not in the order yet — one about to be created — answers the same.
-    expect(pageSeatAfter(['a', 'b'], 'fresh', 'a')).toBe(1);
-    // An anchor this file does not hold means "first": there is nothing to sit
+    // either way, which is why several hand-written copies of this got it wrong
+    // in one place and nothing noticed.
+    expect(seatAfter(['a', 'b', 'c'], 'a', 'b')).toBe(1);
+    expect(seatAfter(['a', 'b', 'c'], 'c', 'a')).toBe(1);
+    expect(seatAfter(['a', 'b', 'c'], 'a', null)).toBe(0);
+    // An element not in the order yet — one about to be created — answers the
+    // same.
+    expect(seatAfter(['a', 'b'], 'fresh', 'a')).toBe(1);
+    // An anchor this list does not hold means "first": there is nothing to sit
     // after.
-    expect(pageSeatAfter(['a', 'b'], 'a', 'elsewhere')).toBe(0);
+    expect(seatAfter(['a', 'b'], 'a', 'elsewhere')).toBe(0);
+    // Moving to the very end asks for a seat past the shortened list, which is
+    // an append rather than an out-of-range index — the case a copy that
+    // counted the moving element got wrong by producing `4` for a list of 3.
+    expect(seatAfter(['a', 'b', 'c'], 'a', 'c')).toBe(2);
+    // Pages and nodes are the same question asked of different lists, which is
+    // why this is one function rather than one per kind of thing.
+    expect(seatAfter(['title', 'body', 'footer'], 'title', 'body')).toBe(1);
   });
 
   it('lets a node move OFF a page that is being deleted, because the move runs first', () => {

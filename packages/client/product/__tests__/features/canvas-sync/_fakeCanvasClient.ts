@@ -29,7 +29,7 @@ import {
   type SyncWritePhase,
   type UnreadableValue,
 } from '@repo/canvas-sync/protocol';
-import { pageSeatAfter, splitPageOperations } from '@repo/canvas-sync/reconcile';
+import { seatAfter, splitPageOperations } from '@repo/canvas-sync/reconcile';
 import {
   absorbChanges,
   CARRIED_PROPERTY_ALIASES,
@@ -365,7 +365,7 @@ export function fakeCanvasClient(options: {
       for (const operation of phase) {
         // The shipped seat rule, not a restatement of it.
         const anchor = (moving: string | null, after: string | null): number =>
-          pageSeatAfter(
+          seatAfter(
             pages.map((page) => page.pageKey),
             moving,
             after === null ? null : resolvePage(after),

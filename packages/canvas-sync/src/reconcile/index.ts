@@ -17,7 +17,7 @@ export {
   SYNC_PAGE_KIND,
   SYNC_PAGE_OPERATION_KINDS,
   authoritativeSide,
-  pageSeatAfter,
+  seatAfter,
   splitPageOperations,
   type AdoptionPlan,
   type AdoptionSideOutcome,

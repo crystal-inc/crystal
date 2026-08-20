@@ -1,4 +1,4 @@
-import { pageSeatAfter, splitPageOperations } from '../../src/reconcile/state';
+import { seatAfter, splitPageOperations } from '../../src/reconcile/state';
 import type { SyncPropertyBag } from '../../src/properties';
 import type {
   SyncDocumentCreated,
@@ -139,7 +139,7 @@ export function fakeDocument(
   const insertPageAfter = (page: SyncDocumentPage, after: string | null): void => {
     // The shipped seat rule, not a restatement of it — the same function every
     // real applier uses, so this fake cannot agree with a port that is wrong.
-    const at = pageSeatAfter(pageList.map((candidate) => candidate.id), page.id, after);
+    const at = seatAfter(pageList.map((candidate) => candidate.id), page.id, after);
     pageList.splice(at, 0, page);
     renumberPages();
   };
