@@ -56,6 +56,29 @@ import type { PageRejectionReason, RejectedNode, RejectedPage, UnreadableValue }
  */
 const PAGE_CUT_KIND = 'page';
 
+/**
+ * Which surface a sentence is being READ ON.
+ *
+ * Every sentence in this file that mentions a file at all needs it, because the
+ * two surfaces are looking at different halves of one pairing and neither can be
+ * described in the other's words. `client` and `document` are the pairing's names
+ * for its two sides, and a surface that guessed would eventually get it backwards
+ * on the one screen where backwards means somebody presses the wrong button — or,
+ * more quietly, reads a confident sentence about where something happened that is
+ * wrong half the time.
+ *
+ * It is named for adoption because that is what first needed it, and it is left
+ * named that way deliberately: it is ONE voice vocabulary for the whole file, and
+ * a second type meaning the same thing is how two surfaces come to disagree.
+ */
+export type AdoptionVoice = 'document' | 'client';
+
+/** How each voice refers to the two files, so no sentence has to spell it twice. */
+const NAMES: Record<AdoptionVoice, { readonly own: string; readonly other: string }> = {
+  document: { own: 'this document', other: 'the paired file' },
+  client: { own: 'this file', other: 'the Crystal document' },
+};
+
 /** Every element that lost the SAME value for the SAME reason. */
 export interface UnreadableGroup {
   readonly property: string;
@@ -116,11 +139,34 @@ export function describeUnreadableGroup(group: UnreadableGroup, shown = UNREADAB
  * change was asked for. What failed is the write, which is a different thing
  * from a boundary refusing to carry something, and sending a designer looking
  * for a missing element would waste their time.
+ *
+ * The sentence has to say WHERE, and where is not the same word on the two
+ * surfaces. A write refusal is always the client's: Crystal sends changes and the
+ * client is the side that either applies them to its file or cannot. Crystal's
+ * panel is therefore reading about somewhere else, and the plugin's panel is
+ * reading about the file it is open in. Saying "in the paired file" on both — as
+ * this did — put a confident sentence about a place in front of the one reader
+ * for whom it names the wrong file, about refusals that side had just produced
+ * itself. Same family as the "Crystal refused the connection" line that was
+ * removed from `ui.html`: not a vague sentence, a precise and wrong one.
  */
-export function describeWriteRefusal(refusal: RejectedNode): string {
+export function describeWriteRefusal(refusal: RejectedNode, voice: AdoptionVoice): string {
   const element = refusal.name === '' ? refusal.nodeKey : refusal.name;
-  return `Could not be applied in the paired file: ${element} — ${refusal.detail}`;
+  return `Could not be applied in ${CLIENT_FILE[voice]}: ${element} — ${refusal.detail}`;
 }
+
+/**
+ * How each voice names the CLIENT's file, which is where a write is refused.
+ *
+ * A table rather than a branch, so the fact it encodes — the refusal happened on
+ * the client's side, whoever is reading — is stated once and is exhaustive over
+ * the voices. A third surface would not compile until it said which file it is
+ * looking at.
+ */
+const CLIENT_FILE: Record<AdoptionVoice, string> = {
+  document: NAMES.document.other,
+  client: NAMES.client.own,
+};
 
 /**
  * Why a page could not be made, in words rather than in a code.
@@ -170,25 +216,13 @@ export function describeCut(cut: RejectedNode): string {
 
 // ---------------------------------------------------------------------------
 // What a first pairing is about to do — said the same way on both surfaces.
+//
+// A mode names the AUTHORITATIVE side and a person needs to hear about their
+// OWN: `client` means the client's file is authoritative, which from Crystal's
+// panel reads "this document is rebuilt" and from the plugin's panel reads
+// "Crystal is rebuilt from this file". One fact, two sentences — which is what
+// `AdoptionVoice`, declared at the top of this file, is for.
 // ---------------------------------------------------------------------------
-
-/**
- * Which side of a plan a surface is speaking FOR.
- *
- * Every sentence below needs it, because a mode names the AUTHORITATIVE side and
- * a person needs to hear about their OWN. `client` means the client's file is
- * authoritative, which from Crystal's panel reads "this document is rebuilt" and
- * from the plugin's panel reads "Crystal is rebuilt from this file" — one fact,
- * two sentences, and a surface that guessed would eventually get it backwards on
- * the one screen where backwards means somebody presses the wrong button.
- */
-export type AdoptionVoice = 'document' | 'client';
-
-/** How each voice refers to the two files, so no sentence has to spell it twice. */
-const NAMES: Record<AdoptionVoice, { readonly own: string; readonly other: string }> = {
-  document: { own: 'this document', other: 'the paired file' },
-  client: { own: 'this file', other: 'the Crystal document' },
-};
 
 const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 

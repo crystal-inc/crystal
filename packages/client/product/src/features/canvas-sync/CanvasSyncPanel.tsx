@@ -487,7 +487,7 @@ export function CanvasSyncPanel() {
                       {pairing.writeRefusals.length > 0 && (
                         <ul className='opacity-70'>
                           {pairing.writeRefusals.map((refusal) => (
-                            <li key={refusal.nodeKey}>{describeWriteRefusal(refusal)}</li>
+                            <li key={refusal.nodeKey}>{describeWriteRefusal(refusal, 'document')}</li>
                           ))}
                         </ul>
                       )}

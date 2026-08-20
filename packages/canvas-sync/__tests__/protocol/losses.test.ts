@@ -21,6 +21,7 @@ import {
   describeCut,
   describePageRejection,
   describeUnreadableGroup,
+  describeWriteRefusal,
   groupUnreadableValues,
   UNREADABLE_NAMES_SHOWN,
   type RejectedNode,
@@ -91,6 +92,45 @@ describe('describeUnreadableGroup', () => {
 
     expect(describeUnreadableGroup(group!)).toContain('Frame 1, Frame 2 —');
     expect(describeUnreadableGroup(group!)).not.toContain('more');
+  });
+});
+
+describe('a refused write names the file the reader is actually looking at', () => {
+  const refused = (over: Partial<RejectedNode> = {}): RejectedNode => ({
+    nodeKey: 'sk-9',
+    name: 'Hero',
+    kind: 'rect',
+    reason: 'WriteRefused',
+    detail: 'this shape cannot take a radial gradient',
+    ...over,
+  });
+
+  it("says 'the paired file' on Crystal's panel, where the refusal happened elsewhere", () => {
+    // Crystal sends the change and the client is the side that could not apply
+    // it, so from here the refusal really did happen in the other file.
+    expect(describeWriteRefusal(refused(), 'document')).toBe(
+      'Could not be applied in the paired file: Hero — this shape cannot take a radial gradient',
+    );
+  });
+
+  it("says 'this file' on the plugin's panel, where the refusal is its own", () => {
+    // The line this replaces said "in the paired file" here too — a precise
+    // sentence about a place, wrong on the surface whose own refusals it lists.
+    expect(describeWriteRefusal(refused(), 'client')).toBe(
+      'Could not be applied in this file: Hero — this shape cannot take a radial gradient',
+    );
+  });
+
+  it('never tells the plugin its own refusal happened somewhere else', () => {
+    // The specific failure, pinned on its own so a rewording cannot lose it
+    // while both sentences above still read plausibly.
+    expect(describeWriteRefusal(refused(), 'client')).not.toContain('paired file');
+  });
+
+  it('falls back to the key when the element has no name, in either voice', () => {
+    for (const voice of ['document', 'client'] as const) {
+      expect(describeWriteRefusal(refused({ name: '' }), voice)).toContain('sk-9');
+    }
   });
 });
 
