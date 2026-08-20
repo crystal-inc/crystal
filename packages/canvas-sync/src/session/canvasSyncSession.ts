@@ -106,7 +106,10 @@ import {
 import {
   pairingRecordKey,
   readStoredPairings,
+  parseFileLink,
+  storedFileLink,
   STORED_PAIRING_VERSION,
+  type FileLink,
   type NodeSyncState,
   type StoredPairing,
   type SyncRecordStore,
@@ -195,6 +198,16 @@ export interface CanvasSyncPairingStatus {
   readonly sessionToken: string | null;
   readonly fileKey: string;
   readonly fileName: string;
+  /**
+   * How to get BACK to the client's file, or `null` when it never said.
+   *
+   * Read back through the same door it arrived by, so what a surface is handed
+   * is a URL this package built rather than one a client — or a collaborator
+   * editing the document the record lives in — chose. A pairing with no link is
+   * the ordinary case, and a surface must offer nothing rather than a button
+   * that opens nothing.
+   */
+  readonly fileLink: FileLink | null;
   readonly documentId: string;
   readonly mappedNodes: number;
   /** How many pages this pairing carries — one counterpart on each side. */
@@ -333,6 +346,14 @@ interface Pairing {
   /** The client's own file identity, and what it calls it. */
   readonly fileKey: string;
   readonly fileName: string;
+  /**
+   * The way back to that file, as THIS side rebuilt it, or `null`.
+   *
+   * Mutable, because a client that could not name a link the first time may be
+   * able to the next — and because a file that moved has a new address. It is
+   * only ever assigned from `parseFileLink`, never from the wire.
+   */
+  fileUrl: string | null;
   readonly documentId: string;
   readonly mapping: Mapping;
   readonly boundary: SyncCapabilityBoundary;
@@ -1080,6 +1101,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       target: pairing.target,
       fileKey: pairing.fileKey,
       fileName: pairing.fileName,
+      fileUrl: pairing.fileUrl,
       paused: pairing.paused,
       documentChangedAt: pairing.documentChangedAt,
       clientOfSync: Object.fromEntries(pairing.mapping.clientOfSync),
@@ -1480,6 +1502,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         sessionToken: pairing.sessionToken,
         fileKey: pairing.fileKey,
         fileName: pairing.fileName,
+        // Checked again on the way out. The stored value is one this side wrote,
+        // but the document it lives in synchronizes to everyone who can open it,
+        // so "we wrote it" and "we read it" are different claims.
+        fileLink: storedFileLink(pairing.target, pairing.fileUrl),
         documentId: pairing.documentId,
         mappedNodes: carriedCount(pairing.mapping),
         mappedPages: carriedPageCount(pairing.mapping),
@@ -1607,6 +1633,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       if (existing.clientState === null) existing.baseline = resumeBaseline(existing, clientState);
       bindToken(existing, sessionToken);
       existing.clientState = clientState;
+      // A returning client may know where its file lives when the one that
+      // paired did not — a plugin rebuilt with the private API enabled, a file
+      // that moved. Taken only when it says something; a client that names no
+      // link is not saying the old one is wrong.
+      const link = parseFileLink(existing.target, message.body.fileUrl);
+      if (link !== null) existing.fileUrl = link.webUrl;
       noteClientLosses(existing, message.body);
       forgetRefusals(existing);
       const resumed = await pairingPass(existing, clientState);
@@ -1650,6 +1682,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       paused: false,
       fileKey: message.body.fileKey,
       fileName: message.body.fileName,
+      // Rebuilt from the parts this side recognises, never taken as sent.
+      fileUrl: parseFileLink(capabilityHost, message.body.fileUrl)?.webUrl ?? null,
       documentId: file.id,
       mapping,
       boundary,
@@ -1693,6 +1727,132 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         cutProperties: pairing.cutProperties,
       }),
       ...paired.afterwards,
+    ];
+  };
+
+  /**
+   * May this caller return to a pairing WITHOUT a code, and which one?
+   *
+   * The single place both conditions are written down, because they are one
+   * decision and two copies of it would be two places for one of them to be
+   * dropped. `null` is a refusal, and a refusal is the default — every path out
+   * of here that is not the last line asks for the code.
+   *
+   * ## Why the conditions are these two
+   *
+   * The pairing code is the ONLY gate on this bridge. A WebSocket is not subject
+   * to same-origin policy, so any page the user visits can knock on the port, and
+   * a local process that squats it first can impersonate Crystal. "Skip the code
+   * when we are sure" is therefore only safe if SURE means something a machine
+   * can check, and "the first caller that asks" is not it.
+   *
+   * 1. **A stored record of a previous, human-approved pairing names this exact
+   *    file.** Every pairing in `pairings` got there one of two ways: a person
+   *    answered the adoption question in `file.pair`, or it was read back out of
+   *    the document where that answer was written down. There is no third way to
+   *    make one — `session.reconnect` deliberately cannot — so matching a caller
+   *    against one is matching it against a human decision. A FIRST-time pair has
+   *    no such record and gets no shortcut, which is the criterion's own words.
+   *
+   * 2. **Exactly one pairing is active.** With two, "which one did you mean" is
+   *    answered by a file key the caller supplied, and a caller that can supply a
+   *    file key is a caller that could pick between them. One is the case where
+   *    there is nothing to pick and nothing to get wrong.
+   *
+   * The destination is checked too, because a pairing carries to a named host
+   * profile and the boundary was derived from it: letting a client of a different
+   * tool inherit a Figma pairing would hand it a correspondence built for
+   * somebody else's file.
+   */
+  const canReconnect = (fileKey: string, capabilityHost: string | undefined): Pairing | null => {
+    if (pairings.size !== 1) return null;
+    const [pairing] = pairings.values();
+    if (pairing === undefined || pairing.fileKey !== fileKey) return null;
+    // `undefined` is a caller that has not said hello. It is allowed to ASK —
+    // the answer is one boolean — but it can never reconnect, because
+    // `handleReconnect` refuses before it gets here.
+    if (capabilityHost !== undefined && pairing.target !== capabilityHost) return null;
+    return pairing;
+  };
+
+  /**
+   * The one frame an UNPAIRED caller may send, answered with the least that
+   * makes the flow work.
+   *
+   * What the client needs is whether to show a code field and an adoption
+   * question, which is one boolean. So one boolean is what it gets: not the
+   * document's name, not the file's name, not how many pairings exist, not
+   * whether Crystal has a document open at all. Every one of those is a fact a
+   * hostile local page would also learn, and none of them is needed.
+   *
+   * It answers `false` rather than an error when there is nothing to return to,
+   * because "no" is the answer to the question rather than a fault, and an error
+   * code would be a second channel saying the same thing differently.
+   */
+  const handleStatus = (
+    sessionToken: string,
+    message: Extract<ClientMessage, { kind: 'session.status' }>,
+  ): HostMessage[] => [
+    hostMessage('session.active', message.id, {
+      protocolVersion: message.protocolVersion,
+      reconnectable: canReconnect(message.body.fileKey, clientCapabilityHost.get(sessionToken)) !== null,
+    }),
+  ];
+
+  /**
+   * Return to a pairing this file has been in before, without a code.
+   *
+   * It rebinds an existing pairing and does nothing else. It cannot create one,
+   * it cannot adopt — the body has no field for it — and it cannot reach a
+   * pairing that does not meet both of {@link canReconnect}'s conditions. What
+   * is left after those three is exactly the resume half of `file.pair`, which
+   * is why the reply is the same `file.paired` frame: a client that reconnected
+   * and a client that re-paired are in the same state afterwards, and telling
+   * them apart on the wire would be a distinction with nothing behind it.
+   */
+  const handleReconnect = async (
+    sessionToken: string,
+    message: Extract<ClientMessage, { kind: 'session.reconnect' }>,
+  ): Promise<HostMessage[]> => {
+    const capabilityHost = clientCapabilityHost.get(sessionToken);
+    if (capabilityHost === undefined) {
+      return error(message.id, 'NoClientIdentity', 'Say hello before reconnecting — the boundary needs your host profile.');
+    }
+    const pairing = canReconnect(message.body.fileKey, capabilityHost);
+    if (pairing === null) {
+      return error(
+        message.id,
+        'NotReconnectable',
+        'This file has no pairing to return to, or Crystal has more than one. Pair with a code.',
+      );
+    }
+    const file = options.document.file();
+    if (file === null) {
+      return error(message.id, 'NoDocument', 'Crystal has no document open to pair with.');
+    }
+
+    // From here on this is the resume path of `file.pair`, step for step, and
+    // deliberately not a second implementation of it: the same baseline
+    // decision, the same token rebinding, the same fresh start for refusals.
+    const clientState = clientStateFor(pairing.mapping, message.body.pages, message.body.nodes, now());
+    if (pairing.clientState === null) pairing.baseline = resumeBaseline(pairing, clientState);
+    bindToken(pairing, sessionToken);
+    pairing.clientState = clientState;
+    noteClientLosses(pairing, message.body);
+    forgetRefusals(pairing);
+    const resumed = await pairingPass(pairing, clientState);
+
+    cutListIsNews(pairing);
+    return [
+      hostMessage('file.paired', message.id, {
+        fileKey: pairing.fileKey,
+        document: { id: file.id, name: file.name },
+        mapped: carriedCount(pairing.mapping),
+        mappedPages: carriedPageCount(pairing.mapping),
+        rejected: resumed.rejected,
+        cutProperties: pairing.cutProperties,
+      }),
+      ...resumed.afterwards,
     ];
   };
 
@@ -1878,6 +2038,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       paused: stored.paused,
       fileKey: stored.fileKey,
       fileName: stored.fileName,
+      fileUrl: stored.fileUrl,
       documentId: stored.documentId,
       mapping,
       boundary,
@@ -1940,6 +2101,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
                 host: options.host,
               }),
             ];
+          case 'session.status':
+            return handleStatus(sessionToken, message);
+          case 'session.reconnect':
+            return handleReconnect(sessionToken, message);
           case 'file.pair':
             return handlePair(sessionToken, message);
           case 'file.state':
