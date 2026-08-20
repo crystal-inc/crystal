@@ -282,6 +282,30 @@ const figmaFlexContainer = (handle: SceneNode): FigmaFlexContainer => {
 
 const figmaFlexChild = (handle: SceneNode): FigmaFlexChild => handle as SceneNode & FigmaFlexChild;
 
+/**
+ * A container's own sizing, written WITHOUT destroying a fill the neutral value
+ * never spoke about.
+ *
+ * Figma spells three values on one field and the neutral container sizing has
+ * two, so `FILL` — this node filling its OWN parent — reads as `fixed`. Writing
+ * that reading straight back turns `FILL` into `FIXED`, which is a layout
+ * decision nobody made: an ordinary edit to a nested container's gap would have
+ * silently unfilled it, and the flex-child config that carries the fill is only
+ * sent when it CHANGED, so nothing put it back.
+ *
+ * So a neutral `fixed` means "not hugging", which a live `FILL` already
+ * satisfies, and only `hug` and a genuine `fixed` are asserted. A real change
+ * away from filling still crosses — as a flex-CHILD change, which is where the
+ * neutral model puts it and what `setFigmaFlexChild` writes.
+ */
+const containerSizingOver = (
+  current: FigmaFlexContainerProps['layoutSizingHorizontal'],
+  value: FlexLayoutConfig['widthSizing'],
+): FigmaFlexContainerProps['layoutSizingHorizontal'] => {
+  if (value === 'hug') return neutralFlexSizingToFigma('hug');
+  return current === neutralFlexSizingToFigma('fill') ? current : neutralFlexSizingToFigma('fixed');
+};
+
 const setFigmaFlexLayout = (handle: SceneNode, value: FlexLayoutConfig | null): void => {
   const node = figmaFlexContainer(handle);
   // Taking the layout away. Only the mode is written: figma keeps the paddings
@@ -300,8 +324,8 @@ const setFigmaFlexLayout = (handle: SceneNode, value: FlexLayoutConfig | null): 
   node.paddingLeft = value.paddingLeft;
   node.itemSpacing = value.gap;
   node.itemReverseZIndex = value.itemReverseZIndex;
-  node.layoutSizingHorizontal = neutralFlexSizingToFigma(value.widthSizing);
-  node.layoutSizingVertical = neutralFlexSizingToFigma(value.heightSizing);
+  node.layoutSizingHorizontal = containerSizingOver(node.layoutSizingHorizontal, value.widthSizing);
+  node.layoutSizingVertical = containerSizingOver(node.layoutSizingVertical, value.heightSizing);
 };
 
 const assertFigmaFlexChild = (value: FlexChildLayoutConfig): void => {
@@ -811,8 +835,10 @@ const toPageNode = async (
     );
 
     // The five the registry has always declared available and no read carried.
-    // Each goes through `readable`, so a value with no neutral reading costs
-    // that one value and is NAMED — never the element it is on.
+    // The FOUR that can refuse go through `readable`, so a value with no neutral
+    // reading costs that one value and is NAMED — never the element it is on. A
+    // clip toggle is a boolean figma either has or does not, with nothing to
+    // convert and so nothing to refuse.
     const clipContent = styled.clipsContent;
     const constraints = readable('constraints', () =>
       styled.constraints === undefined

@@ -234,6 +234,75 @@ describe('writing them back', () => {
     });
   });
 
+  it('carries a CLAMP being removed, which a merged write never could', async () => {
+    // The neutral child config omits an absent clamp, so a partial patch would
+    // keep the old one — it would be read back, re-sent, and the two pages would
+    // push the same value at each other for ever. The same merge would leave an
+    // `alignSelf` in place permanently, and a node carrying one reports
+    // `flexChild` as unreadable, so there would be no way back.
+    const row = await draw(frame('Row'));
+    const slot = await draw(rectangle('Slot'), row.id);
+    await doc.atomic('Lay out', () => {
+      graph().updateComponent(row.id, 'children', { layout: { ...FLEX } });
+    });
+
+    await update(slot.id, {
+      flexChild: {
+        sizingAlongPrimary: 'fixed',
+        sizingAlongCross: 'fixed',
+        isAbsolute: false,
+        minWidth: 40,
+      } as unknown as SyncPropertyValue,
+    });
+    expect(read(slot.id)?.properties.flexChild).toMatchObject({ minWidth: 40 });
+
+    await update(slot.id, {
+      flexChild: {
+        sizingAlongPrimary: 'fixed',
+        sizingAlongCross: 'fixed',
+        isAbsolute: false,
+      } as unknown as SyncPropertyValue,
+    });
+
+    expect(read(slot.id)?.properties.flexChild).toEqual({
+      sizingAlongPrimary: 'fixed',
+      sizingAlongCross: 'fixed',
+      isAbsolute: false,
+    });
+  });
+
+  it('repairs a node whose alignSelf made its flex-child config unreadable', async () => {
+    const row = await draw(frame('Row'));
+    const slot = await draw(rectangle('Slot'), row.id);
+    await doc.atomic('Align', () => {
+      graph().updateComponent(row.id, 'children', { layout: { ...FLEX } });
+      graph().updateComponent(slot.id, 'layoutChild', {
+        sizingAlongPrimary: 'fixed',
+        sizingAlongCross: 'fixed',
+        isAbsolute: false,
+        alignSelf: 'max',
+      });
+    });
+    expect(read(slot.id)?.unreadable).toEqual([
+      { property: 'flexChild', detail: expect.stringContaining('alignSelf') },
+    ]);
+
+    await update(slot.id, {
+      flexChild: {
+        sizingAlongPrimary: 'fill',
+        sizingAlongCross: 'fixed',
+        isAbsolute: false,
+      } as unknown as SyncPropertyValue,
+    });
+
+    expect(read(slot.id)).not.toHaveProperty('unreadable');
+    expect(read(slot.id)?.properties.flexChild).toEqual({
+      sizingAlongPrimary: 'fill',
+      sizingAlongCross: 'fixed',
+      isAbsolute: false,
+    });
+  });
+
   it('takes a layout away when the far side does', async () => {
     const row = await draw(frame('Row'));
     await update(row.id, { flexLayout: FLEX as unknown as SyncPropertyValue });
@@ -405,5 +474,47 @@ describe('a value this side cannot express costs the value, not the element', ()
 
     expect(page.nodes.map((node) => node.id)).not.toContain(card.id);
     expect(page.dropped.map((drop) => [drop.nodeId, drop.reason])).toEqual([[card.id, 'UnreadableProperty']]);
+  });
+});
+
+describe('a malformed value from the wire', () => {
+  it('is refused rather than written into the document', async () => {
+    // The protocol parser bounds the ENVELOPE, not a property's value, and
+    // Crystal's scene schema is lenient about a layout — so a malformed one
+    // would land in the document and be read back for ever. The assertion is
+    // the SDK's own, the same one its write path runs.
+    const row = await draw(frame('Row'));
+
+    await expect(
+      apply([
+        {
+          kind: 'update',
+          nodeId: row.id,
+          properties: { flexLayout: { ...FLEX, mode: 'diagonal' } as unknown as SyncPropertyValue },
+        },
+      ]),
+    ).rejects.toThrow();
+
+    expect(read(row.id)?.properties.flexLayout).toBeNull();
+  });
+
+  it('is refused for a flex-child config too', async () => {
+    const row = await draw(frame('Row'));
+    const slot = await draw(rectangle('Slot'), row.id);
+    await doc.atomic('Lay out', () => {
+      graph().updateComponent(row.id, 'children', { layout: { ...FLEX } });
+    });
+
+    await expect(
+      apply([
+        {
+          kind: 'update',
+          nodeId: slot.id,
+          properties: {
+            flexChild: { sizingAlongPrimary: 'enormous', sizingAlongCross: 'fixed', isAbsolute: false } as unknown as SyncPropertyValue,
+          },
+        },
+      ]),
+    ).rejects.toThrow();
   });
 });

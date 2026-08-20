@@ -87,13 +87,16 @@ export type SyncProperty =
    */
   | 'flexLayout'
   /**
-   * This node's place in its PARENT's auto layout, or `null` when the parent has
-   * none.
+   * This node's place in its PARENT's auto layout. ABSENT when the parent has
+   * none — never `null`, and the asymmetry with {@link flexLayout} is
+   * deliberate: a container losing its layout is a change someone MADE and has
+   * to cross, while a child losing its place in a flow is only what that looks
+   * like from below. Giving it a value would ask the far side to write a config
+   * against a parent with no flow to state it in.
    *
    * Carried separately from {@link flexLayout} because it is a different node's
-   * fact, and ordered after it in {@link SYNC_PROPERTY_TYPES} because a child's
-   * sizing cannot be written until the parent it is stated against has its
-   * layout — on both hosts.
+   * fact, and ordered after it in {@link SYNC_PROPERTY_TYPES} for a reason
+   * stated there.
    */
   | 'flexChild'
   /** The frame's layout-grid overlay. Empty is a value; absent is not. */
@@ -207,8 +210,13 @@ export type SyncPropertyType =
 /**
  * The ORDER here is the order properties are written in, because
  * {@link SYNC_PROPERTIES} is derived from it and every writer iterates that.
- * One pair depends on it: `flexChild` must follow `flexLayout`, since a child's
- * sizing is stated against a parent that has to have its layout first.
+ *
+ * One pair depends on it, and the reason is a fact about one node rather than
+ * about parents and children: figma gates HUG child sizing on the node's OWN
+ * `layoutMode` (a hug child must be a text node or an auto-layout frame), so a
+ * frame that becomes an auto-layout container and a hug child in the same frame
+ * has to have its own layout written first. Parents before children is a
+ * separate ordering and comes from the page walk, not from this table.
  */
 export const SYNC_PROPERTY_TYPES = {
   x: 'length-px',

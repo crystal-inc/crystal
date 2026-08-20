@@ -32,8 +32,10 @@
 import {
   FIGMA_BLEND_MODES,
   FIGMA_CONSTRAINTS,
+  FIGMA_FLEX_CROSS_ALIGNS,
   FIGMA_FLEX_MODES,
   FIGMA_FLEX_POSITIONING,
+  FIGMA_FLEX_PRIMARY_ALIGNS,
   FIGMA_FLEX_SIZINGS,
   FIGMA_STROKE_ALIGNS,
 } from '../vocabulary/figma';
@@ -343,8 +345,8 @@ export function createFakeFigma(): FakeFigma {
       ...(type === 'FRAME' ? {
         clipsContent: false,
         layoutGrids: [] as LayoutGrid[],
-        primaryAxisAlignItems: 'MIN' as const,
-        counterAxisAlignItems: 'MIN' as const,
+        primaryAxisAlignItems: FIGMA_FLEX_PRIMARY_ALIGNS.min.figma,
+        counterAxisAlignItems: FIGMA_FLEX_CROSS_ALIGNS.min.figma,
         paddingTop: 0,
         paddingRight: 0,
         paddingBottom: 0,

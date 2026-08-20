@@ -302,6 +302,11 @@ export const FIGMA_FLEX_MODES = {
   none: {
     figma: 'NONE',
     neutral: true,
+    // `neutral: true` although `none` is not a member of `FlexLayoutMode`: what
+    // the column claims is that this SDK's vocabulary CARRIES the value, and it
+    // does — as the absence of a layout, which is a reading a caller can act on.
+    // `grid` below is `false` for the opposite reason: there is nothing in the
+    // neutral vocabulary that means it, not even an absence.
     note: "figma's default — the frame is not an auto-layout container. The neutral model expresses that as the ABSENCE of a flex layout, so this reads to no layout rather than to a mode",
   },
   grid: {

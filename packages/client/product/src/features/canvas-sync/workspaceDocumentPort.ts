@@ -41,14 +41,21 @@ import {
   type LayoutGrid as EngineLayoutGrid,
   type NodeType,
 } from '@repo/engine/nodes';
-import { DEFAULT_LAYOUT_CHILD_CONFIG, type LayoutChildConfig } from '@repo/engine/layout';
+import { DEFAULT_LAYOUT_CHILD_CONFIG, getNodeConstraints, type LayoutChildConfig } from '@repo/engine/layout';
 import {
   findEnclosingComponentSet,
   generateVariantAxisId,
   type VariantAxis,
   type VariantAxisId,
 } from '@repo/engine/scene';
-import { Unavailable, Unimplemented, type Constraints, type LayoutGrid } from '@glaze/universal-plugin';
+import {
+  assertValidFlexChildLayout,
+  assertValidFlexLayout,
+  Unavailable,
+  Unimplemented,
+  type Constraints,
+  type LayoutGrid,
+} from '@glaze/universal-plugin';
 import {
   glazeConverter,
   glazeRGBAToHex,
@@ -229,8 +236,24 @@ const componentPropertiesOf = (
  */
 const isContainerType = (node: BaseNode): boolean => node.type === 'frame';
 
+/*
+ * `isContainerType` is narrower than the engine allows, and safely so ONLY
+ * because of a fact elsewhere. Crystal permits a `children` component — and so a
+ * clip toggle and a layout — on a `group` and a `section` too, but neither kind
+ * crosses: `node.create.group` and `node.create.section` have no registry row,
+ * so the boundary cuts both and this read never sees one. The `TODO: Carry
+ * groups` in `@repo/canvas-sync`'s cut list is therefore the edit that would
+ * turn a laid-out group into a new silent gap here — named so it is found from
+ * either end.
+ */
+
 /**
- * A node's per-axis constraints, defaulting to the neutral default.
+ * A node's per-axis constraints, read through the engine's OWN accessor.
+ *
+ * `getNodeConstraints` already answers this, defaults included; restating the
+ * default here would be a third copy of it (the SDK has one too, as
+ * `DEFAULT_CONSTRAINTS`) and the three would be free to disagree about what an
+ * unconstrained node is.
  *
  * Reported on every node rather than only where the component exists, because
  * the far side reports them on every node: figma's `ConstraintMixin` is on every
@@ -239,10 +262,7 @@ const isContainerType = (node: BaseNode): boolean => node.type === 'frame';
  * reports is not carried — and a designer pinning an element in figma would
  * watch it never cross.
  */
-const constraintsOf = (node: BaseNode): Constraints => {
-  const held = node.components.constraints;
-  return held === undefined ? { horizontal: 'min', vertical: 'min' } : { ...held };
-};
+const constraintsOf = (node: BaseNode): Constraints => ({ ...getNodeConstraints(node) });
 
 /**
  * Crystal's own layout config, in the neutral one.
@@ -472,10 +492,13 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
     /**
      * Read one value, or record why this side has no neutral reading of it.
      *
-     * ONE mechanism for every value that can refuse, rather than a special case
-     * at whichever call happens to refuse today — the same shape the SDK's figma
-     * adapter uses, and for the same reason. A value that starts refusing
-     * tomorrow gets this behaviour by being read through here.
+     * ONE mechanism, rather than a special case at whichever call happens to
+     * refuse today — the same shape the SDK's figma adapter uses, and for the
+     * same reason. What goes through it is what CAN refuse: the three paint
+     * collections and the three new layout reads. A typed refusal from anywhere
+     * else in `glazeRichNodeToNeutral` still drops the node, which is correct
+     * but is a gap rather than a decision — the value that started refusing
+     * would want a `readable` of its own.
      */
     const readable = <T>(property: string, read: () => T): T | undefined => {
       try {
@@ -505,7 +528,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
      * It is still one mapping. Each of these calls is the same SDK function on a
      * different slice of the same node, not a second reading of any of them.
      */
-    const without = (keep: 'none' | 'fills' | 'strokes' | 'effects') =>
+    const isolating = (keep: 'none' | 'fills' | 'strokes' | 'effects') =>
       glazeRichNodeToNeutral({
         ...rich,
         fills: keep === 'fills' ? rich.fills : [],
@@ -513,7 +536,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         effects: keep === 'effects' ? rich.effects : [],
       });
 
-    let neutral: ReturnType<typeof glazeRichNodeToNeutral>;
+    let neutral: Read;
     /**
      * The three collections, each `undefined` when this read refused it.
      *
@@ -522,10 +545,11 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
      * whose one fill is an angular gradient. Absent, with the loss named beside
      * it, is the only honest answer.
      */
+    type Read = ReturnType<typeof glazeRichNodeToNeutral>;
     let styled: {
-      fills: readonly unknown[] | undefined;
-      strokes: readonly unknown[] | undefined;
-      effects: readonly unknown[] | undefined;
+      fills: Read['fills'] | undefined;
+      strokes: Read['strokes'] | undefined;
+      effects: Read['effects'] | undefined;
     };
     try {
       neutral = glazeRichNodeToNeutral(rich);
@@ -534,11 +558,11 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       // Not a typed capability refusal: nothing here can say which part of the
       // answer is trustworthy, so the NODE fails and the caller drops it.
       if (!(cause instanceof Unavailable || cause instanceof Unimplemented)) throw cause;
-      neutral = without('none');
+      neutral = isolating('none');
       styled = {
-        fills: readable('fills', () => without('fills').fills),
-        strokes: readable('strokes', () => without('strokes').strokes),
-        effects: readable('effects', () => without('effects').effects),
+        fills: readable('fills', () => isolating('fills').fills),
+        strokes: readable('strokes', () => isolating('strokes').strokes),
+        effects: readable('effects', () => isolating('effects').effects),
       };
     }
 
@@ -752,15 +776,35 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         // `layoutGrids` value means: the set of grids, entire.
         graph.updateComponent(node.id, 'layoutGrids', { grids: engineGrids(value) });
         return;
-      case 'flexLayout':
+      case 'flexLayout': {
         // `null` is the value "this container has no auto layout", and Crystal's
         // own `ChildrenComponent.layout` is `LayoutConfig | null` — so taking a
         // layout away is a write rather than a component that has to be removed.
+        //
+        // VALIDATED first, through the SDK's own assertion rather than a check
+        // written here. The wire's parser bounds the envelope, not a property's
+        // value, and Crystal's scene schema is lenient about a layout — so a
+        // malformed one would land in the document and be read back for ever.
+        // The assertion is the same one the SDK's own write path runs.
+        if (value !== null) assertValidFlexLayout(value);
         graph.updateComponent(node.id, 'children', {
           layout: value === null ? null : (value as unknown as NonNullable<ChildrenComponent['layout']>),
         });
         return;
+      }
       case 'flexChild':
+        assertValidFlexChildLayout(value);
+        // REPLACED, not merged. `updateComponent` writes a partial patch, and
+        // the neutral child config OMITS an absent clamp — so a merge could
+        // never carry a clamp being REMOVED: the old value would survive, be
+        // read back, and be re-sent for ever. Clearing the component first makes
+        // the write mean what the value says. Both land in the one action this
+        // frame already runs inside, so it is still one undo entry.
+        //
+        // It is also what lets an `alignSelf` be repaired: that field has no
+        // neutral counterpart, so a node carrying one reports `flexChild` as
+        // unreadable, and a merge would have left it there permanently.
+        graph.removeComponent(node.id, 'layoutChild');
         graph.updateComponent(node.id, 'layoutChild', value as unknown as LayoutChildConfig);
         return;
       // A paint set is a COLLECTION, and `updateComponent` is a documented

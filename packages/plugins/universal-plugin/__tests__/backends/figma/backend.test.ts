@@ -786,9 +786,11 @@ describe('taking an auto layout away', () => {
     ]);
 
     expect(frame.layoutMode).toBe('NONE');
-    // The paddings and the gap are LEFT ALONE. Figma keeps them on a frame that
-    // is no longer a container, and clearing them would silently discard values
-    // the person set and may want back the moment they re-enable the layout.
+    // This writer does not touch the paddings or the gap — which is what the
+    // assertion below actually proves, the fake being a plain object. The REASON
+    // is a claim about figma: it keeps them on a frame that is no longer a
+    // container, so clearing them would discard values the person set and may
+    // want back the moment they re-enable the layout.
     expect(frame.itemSpacing).toBe(8);
   });
 
@@ -802,5 +804,57 @@ describe('taking an auto layout away', () => {
         { kind: 'set-flex-layout', ref: nodeId(rect.id), value: null },
       ]),
     ).rejects.toThrow(Unavailable);
+  });
+});
+
+describe("a container's own sizing, written back", () => {
+  it('does not unfill a nested container whose gap merely changed', async () => {
+    // The defect a spec review found with a live probe: figma spells a
+    // container's sizing and its children's on ONE field, so `FILL` reads as
+    // `fixed`, and writing that reading straight back turned FILL into FIXED —
+    // a layout decision nobody made. The reconciler only sends the properties
+    // that DIFFER, so an edit to the gap arrived with no flex-child config
+    // beside it and nothing put the fill back.
+    const fake = createFakeFigma();
+    const outer = fake.makeNode('FRAME');
+    outer.layoutMode = 'HORIZONTAL';
+    fake.page.appendChild(outer);
+    const inner = fake.makeNode('FRAME');
+    outer.appendChild!(inner);
+    inner.layoutMode = 'VERTICAL';
+    inner.layoutSizingHorizontal = 'FILL';
+
+    await createFigmaBackend(fake.figma).commit('nudge the gap', [
+      {
+        kind: 'set-flex-layout',
+        ref: nodeId(inner.id),
+        // What the read produces for a filled container: `fixed`, because a
+        // filled axis is certainly not hugging.
+        value: flexLayout({ mode: 'vertical', gap: 12, widthSizing: 'fixed', heightSizing: 'hug' }),
+      },
+    ]);
+
+    expect(inner.itemSpacing).toBe(12);
+    expect(inner.layoutSizingHorizontal).toBe('FILL');
+    // …and the axis the value DID speak about still lands.
+    expect(inner.layoutSizingVertical).toBe('HUG');
+  });
+
+  it('still writes a genuine fixed over a hug', async () => {
+    const fake = createFakeFigma();
+    const frame = fake.makeNode('FRAME');
+    fake.page.appendChild(frame);
+    frame.layoutMode = 'HORIZONTAL';
+    frame.layoutSizingHorizontal = 'HUG';
+
+    await createFigmaBackend(fake.figma).commit('fix the width', [
+      {
+        kind: 'set-flex-layout',
+        ref: nodeId(frame.id),
+        value: flexLayout({ mode: 'horizontal', widthSizing: 'fixed', heightSizing: 'hug' }),
+      },
+    ]);
+
+    expect(frame.layoutSizingHorizontal).toBe('FIXED');
   });
 });

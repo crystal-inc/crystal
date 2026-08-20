@@ -29,9 +29,17 @@
  */
 import { describe, expect, it } from 'vitest';
 import { CAPABILITIES } from '@glaze/universal-plugin';
+// `SYNC_CAPABILITY_RIDES_ON` and `SYNC_CUT_CAPABILITIES` come from the module
+// rather than the barrel: they are DECLARATIONS this guard reads, not surface a
+// consumer of this package should be able to reach, and exporting data whose
+// only reader is a test widens the package for nothing.
 import {
   SYNC_CAPABILITY_RIDES_ON,
   SYNC_CUT_CAPABILITIES,
+} from '../../src/capability/boundary';
+import {
+  SYNC_BUILDABLE_KINDS,
+  SYNC_DECLARED_ONLY_PROPERTIES,
   SYNC_KIND_CAPABILITY,
   SYNC_PROPERTY_CAPABILITY,
   SYNC_STRUCTURE_CAPABILITY,
@@ -43,10 +51,29 @@ const REGISTRY: readonly CapabilityRow[] = CAPABILITIES;
 /** The two ends of a real pairing: Crystal, and a Figma client. */
 const PAIR = ['glaze', 'figma'] as const;
 
-/** Every capability this package names as carried, in its own tables. */
+/**
+ * Every capability this package genuinely CARRIES.
+ *
+ * Not simply "every method its tables name", and the difference is the hole a
+ * spec review found by adding a real `node.create.polygon` row and watching the
+ * guard pass. Two of the tables name methods for things nothing carries:
+ *
+ * - `SYNC_KIND_CAPABILITY` names a method for every kind the neutral read model
+ *   has a word for, including eight nothing can BUILD. A registry row for one of
+ *   them would make the boundary report it carried while the wire refused every
+ *   create.
+ * - `SYNC_PROPERTY_CAPABILITY` names a method for four properties that exist so
+ *   the pairing can say they do NOT cross. A cell flipped to `map` would make
+ *   the boundary report them carried while no port had ever read or written one.
+ *
+ * Both are excluded here, so the guard asks what the ports actually do rather
+ * than what the tables happen to mention.
+ */
 const CARRIED: ReadonlySet<string> = new Set<string>([
-  ...Object.values(SYNC_KIND_CAPABILITY),
-  ...Object.values(SYNC_PROPERTY_CAPABILITY),
+  ...[...SYNC_BUILDABLE_KINDS].map((kind) => SYNC_KIND_CAPABILITY[kind]),
+  ...Object.entries(SYNC_PROPERTY_CAPABILITY).flatMap(([property, method]) =>
+    SYNC_DECLARED_ONLY_PROPERTIES.has(property as keyof typeof SYNC_PROPERTY_CAPABILITY) ? [] : [method],
+  ),
   ...Object.values(SYNC_STRUCTURE_CAPABILITY),
 ]);
 
@@ -113,6 +140,29 @@ describe('no capability the registry reports available is silently uncarried', (
     expect(unaccountedIn(refused)).toEqual([]);
   });
 
+  it('fails for a new available row whose method a table already names', () => {
+    // The bypass a spec review found: `SYNC_KIND_CAPABILITY` pre-registers a
+    // method for eight kinds nothing can build, so a registry row for one of
+    // them used to be "accounted for" by a table entry that carries nothing.
+    const grown: readonly CapabilityRow[] = [
+      ...REGISTRY,
+      { method: SYNC_KIND_CAPABILITY.polygon, hosts: { figma: 'map', glaze: 'map', penpot: 'unavailable' } },
+    ];
+
+    expect(unaccountedIn(grown)).toEqual([SYNC_KIND_CAPABILITY.polygon]);
+  });
+
+  it('fails when a declared-only property\'s cell is flipped to available', () => {
+    // The same bypass from the other direction. `node.paintVisible` exists so a
+    // pairing can SAY a hidden fill does not cross; no port reads or writes one.
+    // Making it available must not quietly turn it into a carried property.
+    const flipped: readonly CapabilityRow[] = REGISTRY.map((row) =>
+      row.method === 'node.paintVisible' ? { ...row, hosts: { ...row.hosts, figma: 'map', glaze: 'map' } } : row,
+    );
+
+    expect(unaccountedIn(flipped)).toEqual(['node.paintVisible']);
+  });
+
   it('names the five this ticket found, and finds each of them carried now', () => {
     // Spelled out rather than left implicit, so a future edit that quietly
     // stopped carrying one of them fails HERE, naming it, instead of failing the
@@ -127,15 +177,37 @@ describe('no capability the registry reports available is silently uncarried', (
       expect(availableOnBothEnds(REGISTRY), method).toContain(method);
       expect(CARRIED.has(method), `${method} is carried`).toBe(true);
     }
-    // The fifth of the ticket's five is the odd one: figma has no image NODE at
-    // all and projects a node's image properties onto its image PAINT, which the
-    // neutral `ImagePaint` already models in full. So it rides on `fills`, and a
-    // property of its own would put the same value on the wire twice.
+    // The ticket's fifth capability is the odd one out and is not in the loop
+    // above: it has no carried property, because figma has no image NODE at all
+    // and projects a node's image properties onto its image PAINT, which the
+    // neutral `ImagePaint` already models in full. So it rides on `fills`.
     expect(SYNC_CAPABILITY_RIDES_ON['node.imageAdjust']?.carrier).toBe('node.solidFill');
   });
 });
 
 describe('the two declaration tables say something checkable', () => {
+  it('every buildable kind is one the boundary reports carried', () => {
+    // The set is a claim about this code, so it is checked against the registry
+    // rather than trusted: a kind declared buildable whose capability the
+    // registry withholds would be a claim nothing backs.
+    const rows = new Set(availableOnBothEnds(REGISTRY));
+    for (const kind of SYNC_BUILDABLE_KINDS) {
+      expect(rows.has(SYNC_KIND_CAPABILITY[kind]), `${kind} → ${SYNC_KIND_CAPABILITY[kind]}`).toBe(true);
+    }
+  });
+
+  it('every declared-only property is one the registry declares unavailable', () => {
+    // The two halves have to agree. A property this package says nobody carries
+    // while the registry says both hosts can is a contradiction, not a cut — and
+    // the guard above would then be hiding it rather than reporting it.
+    for (const property of SYNC_DECLARED_ONLY_PROPERTIES) {
+      const method = SYNC_PROPERTY_CAPABILITY[property];
+      const row = REGISTRY.find((entry) => entry.method === method);
+      expect(row, method).toBeDefined();
+      expect(PAIR.some((host) => (row?.hosts[host] ?? 'unavailable') === 'unavailable'), method).toBe(true);
+    }
+  });
+
   it('every capability said to RIDE on another rides on one this package carries', () => {
     for (const [method, entry] of Object.entries(SYNC_CAPABILITY_RIDES_ON)) {
       // A carrier that is not itself carried would make the claim circular —
@@ -158,13 +230,16 @@ describe('the two declaration tables say something checkable', () => {
   });
 
   it('gives every cut a reason a reader can disagree with', () => {
+    // Long enough to be a sentence rather than a label. A bare entry — `''`, or
+    // "not supported" — would satisfy the guard above while saying nothing,
+    // which is the silence with a flag on it this whole ticket is about, so the
+    // bar is deliberately low and non-zero rather than a quality judgement.
+    const A_SENTENCE = 40;
     for (const [method, reason] of Object.entries(SYNC_CUT_CAPABILITIES)) {
-      // A bare entry would satisfy the guard above while saying nothing, which
-      // is the silence with a flag on it this whole ticket is about.
-      expect(reason.length, method).toBeGreaterThan(40);
+      expect(reason.length, method).toBeGreaterThan(A_SENTENCE);
     }
     for (const [method, entry] of Object.entries(SYNC_CAPABILITY_RIDES_ON)) {
-      expect(entry.reason.length, method).toBeGreaterThan(40);
+      expect(entry.reason.length, method).toBeGreaterThan(A_SENTENCE);
     }
   });
 

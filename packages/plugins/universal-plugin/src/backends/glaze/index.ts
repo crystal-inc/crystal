@@ -27,11 +27,10 @@ export { glazeConverter } from '../../convert/glaze';
  * The colour half of the same boundary.
  *
  * A layout grid's colour is the one value in the neutral overlay model that is
- * not already a number: the neutral {@link LayoutGrid} carries a CSS hex and
- * glaze carries an `RGBA`. A host binding that has to read or write a grid
- * needs the conversion, and writing its own would be a second answer to "what
- * colour is this band" — the exact drift `glazeConverter` is exported to
- * prevent for paints.
+ * not already a number: the neutral grid carries a CSS hex and glaze carries an
+ * `RGBA`. A host binding that has to read or write a grid needs the conversion,
+ * and writing its own would be a second answer to "what colour is this band" —
+ * the exact drift `glazeConverter` is exported to prevent for paints.
  */
 export { glazeRGBAToHex, hexToGlazeRGBA } from '../../convert/glaze/color';
 export { createGlazeRpcBackend } from './rpc';

@@ -497,6 +497,17 @@ export async function run(universal: Universal): Promise<void> {
     properties: SyncPropertyBag,
     componentPropertyKeys: ReadonlyMap<string, string>,
     parentHandle: () => Staged | null,
+    /**
+     * Where a write that has to happen AFTER this node is in its parent goes.
+     *
+     * Exactly one property needs it, and it needs it absolutely: a flex-child
+     * config is stated against a parent, and the host refuses it for a node that
+     * is not that parent's direct child yet. A create stages its properties
+     * before it is placed, so writing it inline refused every node created
+     * inside an auto-layout frame — permanently, because the frame-splitting
+     * retry re-ran the same order.
+     */
+    defer: (write: () => void) => void,
   ): void => {
     const staged = handle as unknown as Record<string, unknown>;
     for (const [property, value] of Object.entries(properties)) {
@@ -536,15 +547,18 @@ export async function run(universal: Universal): Promise<void> {
         continue;
       }
       if (property === 'flexChild') {
-        const parent = parentHandle();
-        // A flex-child config is stated against a PARENT, so a node whose parent
-        // this frame cannot name has nothing to state it against. Refusing
-        // loudly is the honest answer: the surrounding catch turns it into a
-        // refusal Crystal shows, where a silent skip would look like success.
-        if (parent === null) {
-          throw new Error('canvas sync cannot set auto-layout child sizing on a node with no parent');
-        }
-        tx.setFlexChild(handle, parent, value as unknown as FlexChildLayoutConfig);
+        defer(() => {
+          const parent = parentHandle();
+          // A flex-child config is stated against a PARENT, so a node whose
+          // parent this frame cannot name has nothing to state it against.
+          // Refusing loudly is the honest answer: the surrounding catch turns it
+          // into a refusal Crystal shows, where a silent skip would look like
+          // success.
+          if (parent === null) {
+            throw new Error('canvas sync cannot set auto-layout child sizing on a node with no parent');
+          }
+          tx.setFlexChild(handle, parent, value as unknown as FlexChildLayoutConfig);
+        });
         continue;
       }
       staged[property] = value;
@@ -867,6 +881,21 @@ export async function run(universal: Universal): Promise<void> {
             /** A set is placed by `combineAsVariants`, so it is not placed twice. */
             const combined = new Set<string>();
 
+            /**
+             * Writes held back until every node in this frame is where it
+             * belongs.
+             *
+             * Drained at the END of the batch rather than after each node's own
+             * placement, because a node can be created here AND moved by a
+             * `place` later in the same frame — and a flex-child config written
+             * against the parent it was leaving would describe the wrong axes.
+             * One drain, after the tree has settled, is right for both.
+             */
+            const afterPlacement: (() => void)[] = [];
+            const defer = (write: () => void): void => {
+              afterPlacement.push(write);
+            };
+
             for (const operation of batch) {
               switch (operation.kind) {
                 case 'create': {
@@ -874,8 +903,13 @@ export async function run(universal: Universal): Promise<void> {
                   if (handle === null) break;
                   handles.set(operation.ref, handle);
                   refOfTemp.set(String(handle.ref), operation.ref);
-                  applyProperties(tx, handle, operation.properties, new Map(), () =>
-                    parentOf(operation.parentKey),
+                  applyProperties(
+                    tx,
+                    handle,
+                    operation.properties,
+                    new Map(),
+                    () => parentOf(operation.parentKey),
+                    defer,
                   );
                   if (operation.nodeKind === 'componentSet') {
                     // `combineAsVariants` already parented it AND moved every
@@ -915,11 +949,14 @@ export async function run(universal: Universal): Promise<void> {
                     operation.properties,
                     componentPropertyKeys.get(operation.nodeKey) ?? new Map(),
                     () => (held === null ? null : handleOf(held)),
+                    defer,
                   );
                   break;
                 }
               }
             }
+
+            for (const write of afterPlacement) write();
           },
         );
       } catch (cause) {
