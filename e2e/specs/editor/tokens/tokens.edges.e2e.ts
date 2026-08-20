@@ -10,7 +10,9 @@ import {
   type CanvasPixel,
 } from '../../../harness/editor/visual/canvasPixels.ts';
 import type { Harness } from '../../../harness/index.ts';
+import type { PrepareScenarioOptions } from '../../../harness/core/lifecycle/scenario.ts';
 import {
+  TOKENS_EMPTY_CANVAS_VIEWPORT,
   TOKENS_FIXTURE,
   TOKENS_LIBRARY_CASES,
   UNBOUND,
@@ -118,9 +120,28 @@ const STROKE_1_COLOR = 'Stroke 1 color';
  * that — the selection, the binding, the edit — the case states for itself,
  * because that is the thing it is about.
  */
-async function prepare(harness: Harness): Promise<void> {
-  await prepareTokensLibrary(harness);
+async function prepare(
+  harness: Harness,
+  options?: PrepareScenarioOptions,
+): Promise<void> {
+  await prepareTokensLibrary(harness, options);
 }
+
+/**
+ * Where to drag a shape the document does not already contain, once
+ * {@link TOKENS_EMPTY_CANVAS_VIEWPORT} has cleared the canvas.
+ *
+ * Screen coordinates, measured at the 1200 x 608 viewport these specs run in:
+ * the free column runs from x 690 (the Layers card's right edge) to x 918 (the
+ * inspector's left), and from y 42 (below the top bar) to y 438 (the AI
+ * composer's container, which takes pointer events across the whole canvas
+ * width and not merely under its visible card). This 80 x 80 box sits well
+ * inside all four.
+ */
+const FRESH_SHAPE_DRAG = {
+  from: { x: 720, y: 110 },
+  to: { x: 800, y: 190 },
+} as const;
 
 // ── Reading colour back ─────────────────────────────────────────────────────
 
@@ -729,32 +750,22 @@ describe('editor tokens — edge cases', () => {
 
   it('TOK-EDGE-013 — a Token applies to a shape that has only just been drawn', async () => {
     await runTokensCase(async (harness) => {
-      await prepare(harness);
+      // The document is panned out of frame first, because the fixture's canvas
+      // has no room left to draw in — see TOKENS_EMPTY_CANVAS_VIEWPORT. The
+      // four subjects stay in the document and stay addressable by name; they
+      // are simply not underfoot.
+      await prepare(harness, { viewport: TOKENS_EMPTY_CANVAS_VIEWPORT });
 
-      // Drawn into the pocket the fixture leaves below `Text` — the one patch
-      // of canvas that is both empty and clear of the editor's floating chrome,
-      // which the scenario reserves for exactly this. Ending level with the
-      // Auto Frame keeps the drag well above the AI prompt on the short window.
-      //
       // An ELLIPSE rather than a rectangle only because the prepared scene
       // already contains a node called `Rectangle`, and two nodes answering to
       // one name make the canvas unaddressable. The regression this case exists
       // for is not about rectangles: a fill's `referenceId` is stamped lazily,
       // so a shape nobody has touched yet could pass the "can this be applied"
       // question and then be written nothing at all.
-      const text = await (
-        await harness.editor.node(TOKENS_FIXTURE.text)
-      ).bounds();
-      const autoFrame = await (
-        await harness.editor.node(TOKENS_FIXTURE.autoFrame)
-      ).bounds();
-      const bandTop = text.y + text.height + 8;
-      const bandBottom = autoFrame.y + autoFrame.height - 8;
-
       await harness.editor.selectTool('ellipse');
       await harness.editor.dragCanvas(
-        { x: text.x + 20, y: bandTop },
-        { x: text.x + 90, y: bandBottom },
+        { x: FRESH_SHAPE_DRAG.from.x, y: FRESH_SHAPE_DRAG.from.y },
+        { x: FRESH_SHAPE_DRAG.to.x, y: FRESH_SHAPE_DRAG.to.y },
       );
       await harness.editor.waitForSelectedNames(['Ellipse']);
 
