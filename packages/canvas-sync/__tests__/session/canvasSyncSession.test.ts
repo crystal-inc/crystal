@@ -1969,6 +1969,56 @@ describe('a pairing binds two FILES, and pages carry like anything else', () => 
     expect(updates).not.toContain('a-node-the-client-picked');
   });
 
+  it('refuses a key already spoken for, even when the ref was genuinely asked for', async () => {
+    // The two cases above turn on the REF being one this pairing never sent. This
+    // one is reached through a ref it really did send — a create it is waiting on
+    // — answered with the KEY of a node it already carries. Both halves of the
+    // claim have to be checked, because only one of them was ours: the ref check
+    // cannot see this at all.
+    //
+    // What it would cost is the same repoint: two sync keys naming one client
+    // node, `prune` unable to reach the stranded one, and every edit to the new
+    // element delivered to the old one.
+    const { sync, document, writes, settle } = session(fakeDocument([]));
+    await pair(sync, [observed('n1')]);
+    const adopted = document.nodes()[0];
+    expect(adopted).toBeDefined();
+
+    // Crystal draws something, so the client is genuinely asked to create it.
+    document.add({ ...documentNode('doc-new', { properties: { name: 'Drawn', x: 5, y: 5 } }), pageId: adopted!.pageId });
+    await settle();
+    const asked = writes()
+      .flatMap((body) => body.operations)
+      .flatMap((operation) => (operation.kind === 'create' ? [operation.ref] : []));
+    expect(asked).toHaveLength(1);
+
+    // The client answers that outstanding ref with the key of the node it
+    // already holds a correspondence for.
+    await sync.receive('c1', encodeFrame(clientMessage('file.written', 'w', {
+      fileKey: 'client-file',
+      pages: ONE_PAGE,
+      observedAt: 3_000,
+      applied: 1,
+      created: [{ ref: asked[0]!, nodeKey: 'n1' }],
+      createdPages: [],
+      rejected: [],
+      rejectedPages: [],
+      nodes: [observed('n1')],
+      dropped: [],
+    })));
+
+    // A person now moves the element the client claimed. Under the collision it
+    // is addressed as `n1` — an edit to one element landing on another — and the
+    // element the designer actually touched is the one that never hears about it.
+    document.edit('doc-new', { x: 240 });
+    await settle();
+
+    const moved = writes()
+      .flatMap((body) => body.operations)
+      .flatMap((operation) => (operation.kind === 'update' ? [{ nodeKey: operation.nodeKey, properties: operation.properties }] : []));
+    expect(moved.filter((update) => update.nodeKey === 'n1' && update.properties.x === 240)).toEqual([]);
+  });
+
   it('does NOT cut a page the client still holds and merely could not CHANGE', async () => {
     // A refused DELETE, RENAME or MOVE is nothing like a refused CREATE: the
     // page is right there on both sides and one change to it did not land.

@@ -840,17 +840,252 @@ describe('the press that lets a file back in', () => {
     expect(sync.returnRequests()).toEqual([]);
   });
 
-  it('drops the question when the client takes the ordinary route instead', async () => {
-    // A `file.pair` that resumes answers the question by making it moot, and it
-    // carries a fresher reading of the client's file than the question holds.
-    const { sync, settle } = await returning();
-    await ask(sync);
-    expect(sync.returnRequests()).toHaveLength(1);
+  // "drops the question when the client takes the ordinary route instead" was
+  // here. It was built on `returning()`, which restarts — and a restarted
+  // pairing has `clientState === null`, so everything downstream of the question
+  // was refused for a reason that had nothing to do with the rule the case was
+  // named for. It is rebuilt warm, together with its missing half (a REFUSED
+  // `file.pair` must leave the question standing), in "the press gates the
+  // CARRY" below.
+});
 
-    await pair(sync);
+describe('the press gates the CARRY, not a question’s lifetime', () => {
+  /**
+   * The WARM return, with the client not having said a word yet.
+   *
+   * This is CRY-174's own headline scenario and the one every case here needs:
+   * Crystal never stopped, so the bridge still holds the session token, and the
+   * plugin was merely closed and reopened. `close` does not clear the pairing's
+   * token and `open` re-attaches the socket to it, so by the time the client
+   * sends anything at all the pairing is CONNECTED and still remembers the
+   * client's whole file.
+   *
+   * Deliberately not built on `returning()`, which restarts. A restart leaves
+   * `clientState === null`, and the carry is then refused by an early-out that
+   * has nothing to do with the press — so a case built that way passes whether
+   * or not the rule it is named for exists. Every case below asserts against
+   * content: nodes in the document, or a frame on the wire.
+   */
+  const warmReturn = async (): Promise<ReturnType<typeof session>> => {
+    const started = session();
+    await pair(started.sync, { nodes: [observed('n1')] });
+    await started.settle();
+    expect(started.sync.pairings()[0]).toMatchObject({ connected: true });
+
+    started.sync.close('c1');
+    started.sync.open('c1', 'token-1', true);
+    await hello(started.sync);
+    // The transport has it back, with its memory of the client's file intact —
+    // which is exactly the danger, and what makes these cases mean something.
+    expect(started.sync.pairings()[0]).toMatchObject({ connected: true, sessionToken: 'token-1' });
+    started.document.commits.length = 0;
+    started.pushed.length = 0;
+    return started;
+  };
+
+  /** A client reporting its whole file, which is what applies it to the document. */
+  const report = (
+    sync: Sync,
+    nodes: readonly ObservedNode[],
+    options: { connectionId?: string } = {},
+  ): Promise<readonly HostMessage[]> =>
+    sync.receive(
+      options.connectionId ?? 'c1',
+      encodeFrame(clientMessage('file.state', 's', {
+        fileKey: 'client-file',
+        observedAt: 3_000,
+        pages: ONE_PAGE,
+        nodes,
+        dropped: [],
+        unreadable: [],
+      })),
+    );
+
+  it('applies nothing a resumed client reports before anybody has pressed', async () => {
+    // Reproduction (a). The client reconnects on its stored token and simply
+    // starts reporting. `handleState` used to find the pairing by token, check
+    // only `fileKey` — `0:0` in every Figma file — and apply the lot.
+    const { sync, document, settle } = await warmReturn();
+
+    const [reply] = await report(sync, [observed('n1'), observed('brought-along')]);
     await settle();
 
+    // The DOCUMENT is the assertion, and it comes first deliberately: what makes
+    // this a defect is content arriving, not a frame having the wrong kind. The
+    // element the client brought with it is not here and nothing was committed.
+    expect(document.nodes().map((node) => node.properties.name)).toEqual(['n1']);
+    expect(document.commits).toEqual([]);
+    // And the client was told, so it is not left reporting into silence for the
+    // life of the pairing believing it is synchronised.
+    expect(reply?.kind).toBe('session.error');
+    expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
+  });
+
+  it('pushes nothing at a resumed client that has said nothing at all', async () => {
+    // Reproduction (b), and the case a rule reading only the standing questions
+    // cannot see: a client that never asks creates no question, so every
+    // early-out was false and this document's every edit went out to a socket
+    // nobody had let back in.
+    const { sync, document, pushed, settle } = await warmReturn();
+
+    const pageId = document.pages()[0]?.id ?? '';
+    document.add({ ...documentNode('drawn-while-unconfirmed', { properties: { name: 'Drawn', x: 5, y: 5 } }), pageId });
+    await settle();
+
+    expect(pushed.filter((frame) => frame.kind === 'file.write')).toEqual([]);
+
+    // And the moment somebody presses, it catches up in one pass — the rule is a
+    // gate, not a wall.
+    await ask(sync);
+    await sync.decideReturn(sync.returnRequests()[0]?.requestId ?? '', true);
+    await settle();
+
+    expect(pushed.filter((frame) => frame.kind === 'file.write')).not.toEqual([]);
+  });
+
+  it('stays shut after the client sends a file.pair that is refused', async () => {
+    // Reproduction (c). `handlePair` used to drop every standing question about
+    // the pairing at its very first line — thirty-nine lines before the gate that
+    // refuses it. So a client could raise a question, have its `file.pair`
+    // turned away, and find the carry running anyway: the refusal cost it
+    // nothing and cost the person their press.
+    const { sync, document, pushed, settle } = await warmReturn();
+
+    await ask(sync);
+    expect(sync.returnRequests()).toHaveLength(1);
+    const [refused] = await pair(sync, { greet: false });
+
+    // The CARRY is the assertion, in both directions, and it comes before the
+    // bookkeeping: what the defect cost was content moving, not a count.
+    const pageId = document.pages()[0]?.id ?? '';
+    document.add({ ...documentNode('drawn-after-refusal', { properties: { name: 'Drawn', x: 5, y: 5 } }), pageId });
+    await settle();
+    await report(sync, [observed('n1'), observed('brought-along')]);
+    await settle();
+
+    expect(pushed.filter((frame) => frame.kind === 'file.write')).toEqual([]);
+    expect(document.nodes().map((node) => node.properties.name)).toEqual(['n1', 'Drawn']);
+    expect(refused?.kind).toBe('session.error');
+    expect(refused?.body).toMatchObject({ code: 'NotReconnectable' });
+    // And the question a person was about to answer is still there to answer —
+    // the refusal cost the caller something rather than costing them their press.
+    expect(sync.returnRequests()).toHaveLength(1);
+  });
+
+  it('shuts again when the socket returns after a pairing somebody DID press for', async () => {
+    // The gate is per CONNECTION, and this is why. A pairing confirmed once is
+    // not confirmed for ever: the socket it was confirmed on is gone, and the
+    // one that came back is a new caller presenting a stored token. A guard that
+    // remembered "this pairing was confirmed" would open on the first press and
+    // never close again.
+    const { sync, document, pushed, settle } = await warmReturn();
+    await ask(sync);
+    await sync.decideReturn(sync.returnRequests()[0]?.requestId ?? '', true);
+    await settle();
+    pushed.length = 0;
+
+    // Away and back a second time, on the same stored token.
+    sync.close('c1');
+    sync.open('c1', 'token-1', true);
+    await hello(sync);
+
+    const pageId = document.pages()[0]?.id ?? '';
+    document.add({ ...documentNode('drawn-after-second-return', { properties: { name: 'Again', x: 9, y: 9 } }), pageId });
+    await settle();
+
+    expect(pushed.filter((frame) => frame.kind === 'file.write')).toEqual([]);
+  });
+
+  it('carries again for a client that redeemed a code rather than a stored token', async () => {
+    // The rule must not cost the ordinary route anything. A connection the shell
+    // opened WITHOUT `resumed` redeemed a pairing code, which is the same human
+    // decision the press is, taken earlier and at more cost — so it carries
+    // immediately and nobody is asked twice.
+    const { sync, document, pushed, settle } = await warmReturn();
+
+    sync.close('c1');
+    sync.open('c2', 'token-1');
+    await hello(sync, 'c2');
+    await pair(sync, { connectionId: 'c2', greet: false });
+    await settle();
+    pushed.length = 0;
+
+    const pageId = document.pages()[0]?.id ?? '';
+    document.add({ ...documentNode('drawn-after-code', { properties: { name: 'Coded', x: 3, y: 3 } }), pageId });
+    await settle();
+
+    expect(pushed.filter((frame) => frame.kind === 'file.write')).not.toEqual([]);
+  });
+
+  it('drops the question only when the client’s ordinary route actually pairs', async () => {
+    // The rebuild of the case that used to sit here. It asserted that a
+    // `file.pair` drops a standing question, on a session built by `returning()`
+    // — a restart, where `clientState === null` refuses the carry for an
+    // unrelated reason, so the case passed without ever testing the rule it
+    // names. Built warm instead, and stated as the pair it actually is: the
+    // question goes when the frame PAIRS, and stays when the frame is refused.
+    const { sync, document, pushed, settle } = await warmReturn();
+    // A connection that redeemed a code, so the `file.pair` below genuinely
+    // resumes rather than being turned away.
+    sync.close('c1');
+    sync.open('c2', 'token-1');
+    await hello(sync, 'c2');
+    await ask(sync, { connectionId: 'c2' });
+    expect(sync.returnRequests()).toHaveLength(1);
+
+    const [reply] = await pair(sync, { connectionId: 'c2', greet: false });
+    await settle();
+
+    expect(reply?.kind).toBe('file.paired');
     expect(sync.returnRequests()).toEqual([]);
+    // Paired for real, which is what makes the question moot rather than lost:
+    // the carry is running, and the client's state was never null here.
+    const pageId = document.pages()[0]?.id ?? '';
+    document.add({ ...documentNode('drawn-after-ordinary-route', { properties: { name: 'Ordinary', x: 7, y: 7 } }), pageId });
+    await settle();
+
+    expect(pushed.filter((frame) => frame.kind === 'file.write')).not.toEqual([]);
+  });
+
+  it('keeps the record when a client varies the one string it chose', async () => {
+    // The pairing's stored correspondence is the thing nothing can re-derive,
+    // and `makePairing` calls `records.forget` on the pairing it replaces. The
+    // route there is `fileKey`, which is `0:0` in every Figma file and therefore
+    // a string a caller may vary freely — and with a mode that takes nothing
+    // from the open document, the consent gate used to see no loss and raise no
+    // question. So the record went with nobody asked.
+    const { sync, records, settle } = await warmReturn();
+    sync.close('c1');
+    sync.open('c2', 'token-1');
+    await hello(sync, 'c2');
+    const before = records.read().get('doc-file figma');
+    expect(before).toBeDefined();
+
+    // Sent raw rather than through `pair`, which answers a held question the way
+    // a person would. The whole assertion here is what happens while NOBODY has.
+    const [reply] = await sync.receive('c2', encodeFrame(clientMessage('file.pair', 'p', {
+      fileKey: 'a-key-the-caller-picked',
+      fileName: 'Cover',
+      fileUrl: FIGMA_URL,
+      // A mode that takes nothing from the open document, so the consent gate
+      // saw no loss to report and raised no question.
+      adopt: 'document',
+      pages: ONE_PAGE,
+      nodes: [observed('n1')],
+      dropped: [],
+      unreadable: [],
+    })));
+    await settle();
+
+    // THE RECORD is the assertion, and it comes first: the correspondence is the
+    // thing that cannot be re-derived, and losing it is the harm. Every page key
+    // in it was minted while this pairing built the page, and nothing but
+    // adopting a side again could ever put them back.
+    expect(records.read().get('doc-file figma')).toEqual(before);
+    // Asked, not done — which is what kept it. Nothing is created until somebody
+    // answers, so declining leaves the pairing exactly as it was.
+    expect(reply?.kind).toBe('file.proposed');
+    expect(sync.proposals()).toHaveLength(1);
   });
 });
 
