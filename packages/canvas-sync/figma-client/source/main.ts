@@ -373,14 +373,19 @@ export async function run(universal: Universal): Promise<void> {
    * Figma file ever made: an identity within this document, not an address. The
    * address needs `figma.fileKey`, and Figma hands that only to plugins running
    * under `enablePrivatePluginApi` — a private organization plugin, or a
-   * development build whose manifest asks for it. Every other build gets
-   * `undefined` and says nothing, which is the honest answer: Crystal then
-   * offers no button rather than one that opens nothing.
+   * development build whose manifest asks for it. `artifact.ts` asks on the
+   * development profile and, because Figma would refuse a public Community
+   * artifact that did, does not ask on that one. So this is a string in a
+   * development build and `undefined` in the Community build, which is the
+   * honest answer for it: Crystal then offers no button rather than one that
+   * opens nothing.
    *
-   * TODO: the artifact does not yet ask for `enablePrivatePluginApi`, so this is
-   * `undefined` in both built profiles today. The public Community build cannot
-   * have it at all; the development build could, and that is a manifest
-   * projection change in `@glaze/universal-plugin`.
+   * Coming BACK to a pairing no longer depends on it. That used to be the same
+   * question — the return gate turned on this address — and it made the whole
+   * feature unconditionally off on the only distribution it will ship to. It is
+   * now a person's press in Crystal, and this is corroboration: a link that
+   * contradicts the pairing's refuses the return, and a link that is absent
+   * refuses nothing.
    *
    * The URL is BUILT by `@repo/canvas-sync/record`, not here: the key's shape,
    * the tail's alphabet and length, the canonical host and the path root are
@@ -1690,8 +1695,15 @@ export async function run(universal: Universal): Promise<void> {
    * Its own field beside {@link headline} rather than written into it, because
    * the two are different states and only one of them is a pairing. Cleared by
    * whichever answer arrives.
+   *
+   * ONE field for both of the questions Crystal can put to a person there — a
+   * first pairing that would remove content, and a return to an existing pairing
+   * — because from this side they are the same state: nothing is bound, nothing
+   * has been written on either file, and the panel is waiting on somebody in
+   * another application. Two fields would let both be shown at once, which is a
+   * screen that cannot happen.
    */
-  let proposed: readonly string[] | null = null;
+  let waitingOnCrystal: readonly string[] | null = null;
   /**
    * Elements the LAST write could not land here, with this host's own reason.
    *
@@ -1730,7 +1742,7 @@ export async function run(universal: Universal): Promise<void> {
         // FIRST, because while it holds nothing else on this panel is true yet:
         // there is no pairing, nothing has been carried, and nothing has been
         // cut. Everything below is the last pairing's, or empty.
-        ...(proposed ?? []),
+        ...(waitingOnCrystal ?? []),
         pausedInCrystal
           ? 'Sync is paused in Crystal. Edits on either side are kept, and neither is being carried until it resumes.'
           : headline,
@@ -1798,12 +1810,13 @@ export async function run(universal: Universal): Promise<void> {
       // and the difference matters: one of them can rebuild this file from
       // Crystal's and the other cannot. Asking costs one round trip and takes
       // the decision away from what this side happens to remember.
-      // The LINK goes with the ask, because it is the only thing on the frame
-      // that identifies a file: `figma.root.id` is `0:0` in every Figma file,
-      // and this plugin's stored token moves with the plugin rather than with
-      // the file. A build that cannot name its file gets `false` and types the
-      // code, which is the honest answer rather than a shortcut taken on a
-      // constant.
+      // The LINK goes with the ask when this build has one, because it is the
+      // only thing on the frame that identifies a file: `figma.root.id` is `0:0`
+      // in every Figma file, and this plugin's stored token moves with the
+      // plugin rather than with the file. It is corroboration rather than the
+      // gate — a build that cannot name its file still gets home, because what
+      // decides is a person in Crystal pressing a button, and a link that
+      // CONTRADICTS the pairing's is what refuses.
       const link = fileUrl();
       toUi({
         type: 'main.frame',
@@ -1817,7 +1830,7 @@ export async function run(universal: Universal): Promise<void> {
     if (isHostMessage(message, 'session.active')) {
       // Crystal's answer, used rather than re-derived. Every condition behind it
       // is a fact about Crystal's own state — a stored record of a pairing this
-      // exact file has been in, one active pairing, the destination, the open
+      // document has with this destination, the file it was made with, the open
       // document — and a second opinion formed here would be the guess the whole
       // exchange exists to replace.
       //
@@ -1826,7 +1839,11 @@ export async function run(universal: Universal): Promise<void> {
       // `parseHostFrame` checks the shape of every frame but the BODY of only
       // the one a client writes into the document from.
       if (message.body.reconnectable === true) {
-        toUi({ type: 'main.status', text: 'Returning to the pairing this file already has. Nothing is rebuilt.' });
+        // Careful with the tense. Crystal is going to ASK somebody there, and
+        // nothing is bound until they press — so a line saying this file is
+        // returning would be describing something that has not happened and may
+        // not. `session.returning` is what says the question is up.
+        toUi({ type: 'main.status', text: 'Asking Crystal to let this file back into the pairing it already has.' });
         await sendBinding(true);
         return;
       }
@@ -1848,7 +1865,7 @@ export async function run(universal: Universal): Promise<void> {
     }
     if (isHostMessage(message, 'file.paired')) {
       paired = true;
-      proposed = null;
+      waitingOnCrystal = null;
       const { mapped, mappedPages, plan } = message.body;
       headline =
         `Paired with ${message.body.document.name} — ${mapped} element${mapped === 1 ? '' : 's'} ` +
@@ -1879,6 +1896,24 @@ export async function run(universal: Universal): Promise<void> {
       sayStatus();
       return;
     }
+    if (isHostMessage(message, 'session.returning')) {
+      // Crystal is asking somebody there whether this file may come back, and
+      // has bound nothing. Deliberately not treated as a pairing, for the same
+      // reason `file.proposed` is not: reporting a success that has not happened
+      // is the one thing a status line must never do.
+      //
+      // The adoption question stays hidden. A return cannot rebuild either file
+      // — the frame that asked for it has no field to ask with — so there is
+      // nothing here for a person to choose, and offering the choice would
+      // suggest the press over there decides a direction. It does not; it
+      // decides whether this file gets back to the pairing it already had.
+      waitingOnCrystal = [
+        'Waiting for somebody in Crystal to let this file back into the pairing it already has.',
+        'Nothing has been changed in either file, and nothing will be rebuilt.',
+      ];
+      sayStatus();
+      return;
+    }
     if (isHostMessage(message, 'file.proposed')) {
       // Crystal has this file's whole state and will write NOTHING until a
       // person there answers. Deliberately not treated as a pairing: nothing is
@@ -1891,7 +1926,7 @@ export async function run(universal: Universal): Promise<void> {
       // would only have moved that silence into the other tool.
       const { plans, requested } = message.body;
       const asked = plans.find((plan) => plan.mode === requested);
-      proposed = [
+      waitingOnCrystal = [
         `Waiting for somebody in ${message.body.document.name} to confirm this, because it would remove content there.`,
         ...(asked === undefined
           ? []
@@ -1943,12 +1978,6 @@ export async function run(universal: Universal): Promise<void> {
         });
         return;
       }
-      // The shortcut was refused between Crystal saying yes and this frame
-      // arriving — a second pairing appeared, or somebody unpaired. This side
-      // deliberately does NOT fall back to `file.pair` on its own: that frame
-      // carries an adoption, the panel had stopped asking for one because a
-      // return does not need it, and pairing on a stale default is how a
-      // designer loses a file to a race. So the question comes back instead.
       if (message.body.code === 'AdoptionDeclined') {
         // A person in Crystal said no. The two files are NOT paired and nothing
         // was changed on either side, so the way forward is a different mode —
@@ -1956,7 +1985,7 @@ export async function run(universal: Universal): Promise<void> {
         // that was refused. The stored token is untouched: it is still a good
         // credential, and it was not the problem.
         paired = false;
-        proposed = null;
+        waitingOnCrystal = null;
         toUi({ type: 'main.choose' });
         toUi({ type: 'main.status', text: message.body.message });
         return;
@@ -1974,16 +2003,35 @@ export async function run(universal: Universal): Promise<void> {
         // Nothing was written on either side, and the stored token is untouched
         // because it was never the problem.
         paired = false;
-        proposed = null;
+        waitingOnCrystal = null;
+        toUi({ type: 'main.choose' });
+        toUi({ type: 'main.status', text: message.body.message });
+        return;
+      }
+      if (message.body.code === 'ReturnDeclined') {
+        // A person in Crystal was asked whether this file may come back, and
+        // said no. Nothing was bound and nothing was written, so the way forward
+        // is the ordinary route — which means putting the adoption question back
+        // rather than asking again. The stored token is untouched: it is still a
+        // good credential, and it was not what was turned down.
+        paired = false;
+        waitingOnCrystal = null;
         toUi({ type: 'main.choose' });
         toUi({ type: 'main.status', text: message.body.message });
         return;
       }
       if (message.body.code === 'NotReconnectable') {
+        // Crystal will not even put the question — the pairing went between its
+        // yes and this frame, or somebody else is on it now. This side
+        // deliberately does NOT fall back to `file.pair` on its own: that frame
+        // carries an adoption, the panel had stopped asking for one because a
+        // return does not need it, and pairing on a stale default is how a
+        // designer loses a file to a race. So the question comes back instead.
+        waitingOnCrystal = null;
         toUi({ type: 'main.choose' });
         toUi({
           type: 'main.status',
-          text: 'Crystal no longer has a single pairing to return to. Choose how the two should meet and connect again.',
+          text: 'Crystal has no pairing to return this file to any more. Choose how the two should meet and connect again.',
         });
         return;
       }
