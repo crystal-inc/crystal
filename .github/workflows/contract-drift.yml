@@ -88,19 +88,15 @@ name: Contract drift
 # ---------------------------------------------------------------------------
 # Recursion safety (read before touching the checkout steps)
 # ---------------------------------------------------------------------------
-# glaze's submodules form CYCLES:
+# glaze and glaze-server form a submodule CYCLE:
 #     glaze -> .private/glaze-server -> .private/glaze -> glaze -> ...
-#     glaze -> .private/glaze-ai     -> .private/glaze -> glaze -> ...
 # `submodules: recursive` on actions/checkout therefore descends forever; this
 # project has already produced a 391MB five-level runaway that way. It is never
 # correct here.
 #
-# `submodules: true` is only one level, but it initializes EVERY submodule —
-# including .private/glaze-ai, which needs its own token scope and is not in the
-# server's dependency graph (the server imports exactly @repo/api-contracts,
-# @repo/shared and @glaze/plugin-runtime — verified by grep over its sources).
-#
-# So we check out with `submodules: false` and initialize ONE path explicitly,
+# `submodules: true` is only one level, but explicit initialization keeps this
+# job's private-repository access and dependency boundary auditable. We check
+# out with `submodules: false` and initialize ONE path explicitly,
 # non-recursively, exactly like bump-server-submodule.yml does. `git submodule
 # update` is non-recursive by default; `submodule.recurse false` is set anyway
 # so an inherited config can't silently flip it back on.
@@ -130,7 +126,7 @@ jobs:
 
       # The default GITHUB_TOKEN cannot read another repository, so it cannot
       # check out a private submodule. Mint a narrowly-scoped installation token
-      # for glaze-server only — same pattern as the two bump workflows.
+      # for glaze-server only — the same pattern as the server bump workflow.
       - name: Generate App token (for glaze-server access)
         id: app-token
         uses: actions/create-github-app-token@v1
@@ -170,16 +166,12 @@ jobs:
       # to the PHYSICAL path, so they land in .private/glaze-server/node_modules.
       # Without the mirror, tsc cannot resolve the server's dependencies.
       #
-      # ensure-links.sh exits 1 because .private/glaze-ai is (deliberately)
-      # uninitialized — it still restores every glaze-server link first, so the
-      # non-zero exit is tolerated and then replaced by an explicit assertion on
-      # the links we actually need. Verified locally against a simulated
-      # fresh-checkout state.
+      # The only private workspace is initialized above, so link restoration
+      # must succeed. Explicit assertions keep the physical pnpm wiring visible.
       - name: Restore workspace symlinks
         run: |
-          set -uo pipefail
-          bash scripts/ensure-links.sh || echo "(ensure-links reported glaze-ai uninitialized — expected here)"
-          set -e
+          set -euo pipefail
+          bash scripts/ensure-links.sh
           for link in .private/glaze-server/node_modules .private/glaze-server/.private/glaze; do
             if [ ! -L "$link" ]; then
               echo "✗ required symlink missing or not a symlink: $link"
@@ -202,16 +194,13 @@ jobs:
       #     `pnpm dlx oneagent@latest` — an unpinned network fetch that also
       #     REWRITES tracked files. A gate must be hermetic and must not dirty
       #     the tree it is judging.
-      #   * postinstall then runs setup:submodules, which would try to SSH-clone
-      #     glaze-ai and fail. We already initialized the one submodule we need.
       #   * it also stops a dependency's install script from running with the
       #     glaze-server token still in the job.
       # Nothing tsc needs comes from an install script — the workspace packages
       # are all source-first ("types": "src/index.ts", no build step), so there
       # is no dist/ to produce first.
       #
-      # --frozen-lockfile is safe with glaze-ai absent: pnpm 9 resolves 19 of the
-      # 20 importers and the lockfile check still passes (verified locally).
+      # --frozen-lockfile is safe after the server workspace is initialized.
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
 
