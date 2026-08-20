@@ -169,27 +169,61 @@ describe('one cut, one rendering, whether it is a page or an element', () => {
 describe('a page that did not cross reads as one sentence', () => {
   it('says the page limit and the refusal differently, and carries the detail either way', () => {
     expect(
-      describePageRejection({
-        pageKey: 'sk-4',
-        name: 'Explorations',
-        reason: 'PageLimitReached',
-        // NOT the host's own words. The side that refused classified them into
-        // the closed `reason` above and sent a sentence, because this text
-        // lands on a designer's panel on both sides.
-        detail: 'this file would not make the page',
-      }),
+      describePageRejection(
+        {
+          pageKey: 'sk-4',
+          name: 'Explorations',
+          reason: 'PageLimitReached',
+          // NOT the host's own words. The side that refused classified them into
+          // the closed `reason` above and sent a sentence, because this text
+          // lands on a designer's panel on both sides.
+          detail: 'the change to the page list was not accepted',
+        },
+        'client',
+      ),
     ).toBe(
-      'Page not carried: Explorations — the paired file cannot hold another page. ' +
-        'this file would not make the page',
+      'Page not carried: Explorations — this file cannot hold another page. ' +
+        'the change to the page list was not accepted',
     );
 
     expect(
-      describePageRejection({ pageKey: 'sk-5', name: 'Scratch', reason: 'WriteRefused', detail: 'the page is locked' }),
-    ).toBe('Page not carried: Scratch — the paired file refused to make it. the page is locked');
+      describePageRejection(
+        { pageKey: 'sk-5', name: 'Scratch', reason: 'WriteRefused', detail: 'the page is locked' },
+        'client',
+      ),
+    ).toBe('Page not carried: Scratch — this file refused to make it. the page is locked');
   });
 
-  it('falls back to the key when the page has no name to show', () => {
-    expect(describePageRejection({ pageKey: 'sk-6', name: '', reason: 'WriteRefused', detail: 'no' })).toContain('sk-6');
+  it('says it in the words of the surface reading it, like every sentence beside it', () => {
+    // A page rejection is always the CLIENT's: Crystal asks for a page and the
+    // client either makes it or cannot. So the two voices name the same file by
+    // its two names, exactly as `describeWriteRefusal` does — one table, one
+    // fact, stated once.
+    const refusal = { pageKey: 'sk-7', name: 'Explorations', reason: 'PageLimitReached', detail: 'x' } as const;
+
+    expect(describePageRejection(refusal, 'document')).toContain('the paired file cannot hold another page');
+    expect(describePageRejection(refusal, 'client')).toContain('this file cannot hold another page');
+  });
+
+  it('never tells the plugin its own refusal happened somewhere else', () => {
+    // The specific failure, pinned the same way its neighbour above is. The
+    // plugin's own status line is the ONLY surface that renders this sentence,
+    // and it used to open "the paired file" — a confident, precise sentence
+    // about a place, wrong for the one person who reads it, about a refusal
+    // that side had just produced itself.
+    for (const reason of ['PageLimitReached', 'WriteRefused'] as const) {
+      const said = describePageRejection({ pageKey: 'sk-8', name: 'Explorations', reason, detail: 'x' }, 'client');
+
+      expect(said, reason).not.toContain('paired file');
+    }
+  });
+
+  it('falls back to the key when the page has no name to show, in either voice', () => {
+    for (const voice of ['document', 'client'] as const) {
+      expect(
+        describePageRejection({ pageKey: 'sk-6', name: '', reason: 'WriteRefused', detail: 'no' }, voice),
+      ).toContain('sk-6');
+    }
   });
 });
 
