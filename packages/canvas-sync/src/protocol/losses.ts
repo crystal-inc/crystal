@@ -18,6 +18,30 @@
  * frame and group, which used to be refused on every one of them. CRY-168 stopped
  * refusing it — it reads as `normal`, matching the `.fig` importer — which lowers
  * the volume without changing the argument.
+ *
+ * ## What a `detail` may be
+ *
+ * Every sentence below reads a `detail` off the wire and puts it in front of a
+ * person, so there is one rule about what may be in that field: **a detail is a
+ * sentence written for a designer by the side that refused.** It is never an
+ * error message caught from a host.
+ *
+ * The distinction is not stylistic. A host's error names capabilities, internal
+ * identifiers and the host itself; the plugin ships to a public listing where
+ * review says plainly not to talk to end users through developer error
+ * messages, and where the reader has never heard of this product. Passing such
+ * a string through to here is how one reached a designer's screen reading
+ * `Capability "node.radialGradientFill" is unavailable on host "figma"`.
+ *
+ * The rule is kept where the words are CAUGHT rather than here, and that is
+ * deliberate: only the catch site knows it is holding a host's words, and there
+ * is more than one surface that renders a detail without going through these
+ * functions at all. So the client turns a caught error into a designer sentence
+ * and sends the host's own words to its developer channel, and by the time a
+ * detail reaches this file it is already something a person can read. These
+ * functions therefore do no sanitising — a filter here would be a second guess
+ * about a string that should never have arrived, and would quietly make it
+ * survivable to keep sending one.
  */
 
 import type { AdoptionPlan, SyncAdoption } from '../reconcile/state';

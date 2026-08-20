@@ -100,14 +100,15 @@ describe('one cut, one rendering, whether it is a page or an element', () => {
     name: 'Hero',
     kind: 'rect',
     reason: 'UnsupportedNodeKind',
-    detail: 'node.create.polygon is not a capability this build carries',
+    // A sentence written for a designer by the side that refused — which is
+    // what a `detail` is allowed to be. It used to be a registry capability
+    // id, and these functions put it straight in front of a person.
+    detail: 'this pairing has no way to carry it',
     ...over,
   });
 
   it('names an element by its kind, and a page by nothing but its name', () => {
-    expect(describeCut(cut())).toBe(
-      'Not carried: Hero (rect) — node.create.polygon is not a capability this build carries',
-    );
+    expect(describeCut(cut())).toBe('Not carried: Hero (rect) — this pairing has no way to carry it');
     expect(
       describeCut(cut({ kind: SYNC_PAGE_KIND, name: 'Explorations', detail: 'no room' })),
     ).toBe('Page not carried: Explorations — no room');
@@ -126,17 +127,20 @@ describe('one cut, one rendering, whether it is a page or an element', () => {
 });
 
 describe('a page that did not cross reads as one sentence', () => {
-  it('says the page limit and the refusal differently, and carries the host words either way', () => {
+  it('says the page limit and the refusal differently, and carries the detail either way', () => {
     expect(
       describePageRejection({
         pageKey: 'sk-4',
         name: 'Explorations',
         reason: 'PageLimitReached',
-        detail: 'Cannot create a page: this file is on the Starter plan',
+        // NOT the host's own words. The side that refused classified them into
+        // the closed `reason` above and sent a sentence, because this text
+        // lands on a designer's panel on both sides.
+        detail: 'this file would not make the page',
       }),
     ).toBe(
       'Page not carried: Explorations — the paired file cannot hold another page. ' +
-        'Cannot create a page: this file is on the Starter plan',
+        'this file would not make the page',
     );
 
     expect(

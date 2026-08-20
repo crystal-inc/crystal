@@ -37,6 +37,24 @@
 </style>
 
 <h1>Connect this file to Crystal</h1>
+<!--
+  What Crystal IS comes first, and it is not decoration.
+
+  Anyone installing this from Community is a stranger who has never heard of
+  Crystal, and every other sentence on this panel assumes they have. Without
+  this one, the first thing such a person learns about the dependency is a
+  connection that fails for reasons the panel cannot explain to them.
+
+  TODO(CRY-185): the listing owns the download link. Once Crystal has a public
+  URL, it belongs in the paragraph below — this panel is where somebody is
+  standing at the moment they discover they need it.
+-->
+<p>
+  <strong>Crystal is a separate design application that runs on this computer.</strong>
+  This plugin does nothing on its own: it pairs this Figma file with a document
+  open in Crystal, over a connection that never leaves the machine. If Crystal
+  is not installed and running here, there is nothing for this to connect to.
+</p>
 <p>
   Sync works both ways: Crystal reads this file, and edits you make in Crystal
   are applied to it. Every change it makes is one step of undo, and it touches
@@ -204,15 +222,49 @@
         toMain({ type: 'ui.disconnected', reason: 'closed' });
         return;
       }
-      // A refused handshake closes without ever opening — which is what a wrong
-      // code, an expired code, or a token Crystal forgot all look like from
-      // here. A stored token that gets this is dead, so stop believing in it.
-      if (usedStoredToken) forgetStoredToken();
-      say('Crystal refused the connection. Start canvas sync in Crystal and type the code it shows.');
-      toMain({ type: 'ui.disconnected', reason: 'refused' });
+      // The handshake never completed, and what follows is everything that is
+      // knowable about why — which is less than this used to claim.
+      //
+      // A browser reports a refused upgrade and a port nobody is listening on
+      // IDENTICALLY: both arrive here as a close with code 1006 and no body.
+      // Crystal's bridge does answer a bad key with a 401 that names the
+      // refusal, and script cannot read it — the bridge's own source says so
+      // where it writes the response. So "refused" is not a thing this can know.
+      //
+      // This used to report a refusal by Crystal, and for the commonest case on
+      // a public listing — no Crystal on the machine at all — that named a
+      // decision taken by a program that was not running. What is said instead
+      // is the fact (nothing answered) and then both remedies, likelier first.
+      //
+      // Read before `forgetStoredToken`, which clears it.
+      const hadStoredToken = usedStoredToken;
+      // A stored token that gets this is dead either way: Crystal forgets every
+      // pairing when its bridge stops, so a token that goes unanswered has
+      // nothing left to be answered by. Stop believing in it.
+      if (hadStoredToken) forgetStoredToken();
+      say(
+        hadStoredToken
+          ? 'Nothing answered on this computer.\n\nCrystal has to be open here with canvas sync started. '
+            + 'Crystal forgets a pairing when it stops listening, so this file will need a fresh code.'
+          : 'Nothing answered on this computer.\n\nCrystal has to be open here with canvas sync started. '
+            + 'If it is, check the code against the one Crystal is showing.',
+      );
+      toMain({ type: 'ui.disconnected', reason: 'never-opened' });
     };
 
-    socket.onerror = () => { say('Could not reach Crystal on this machine.'); };
+    // Says nothing to the person, deliberately.
+    //
+    // A failed handshake fires `error` and THEN `close`, always — so anything
+    // said here is overwritten a moment later by the handler above. Two
+    // sentences racing for one status line means the one somebody reads is
+    // decided by event order rather than by what happened, which is how the
+    // panel came to end on a sentence about a refusal nobody made. The console
+    // is where a note about the socket belongs.
+    socket.onerror = () => {
+      if (typeof console !== 'undefined' && console.warn) {
+        console.warn('[canvas sync] the bridge socket errored; the close that follows says what is knowable');
+      }
+    };
   }
 
   connectButton.onclick = () => {

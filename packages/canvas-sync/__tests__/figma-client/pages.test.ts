@@ -165,10 +165,15 @@ describe('a pairing binds the FILE, so every page carries', () => {
   });
 
   it('names the page AND its content when figma will not make one', async () => {
+    const warnings: string[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((...parts: unknown[]) => {
+      warnings.push(parts.map((part) => String(part)).join(' '));
+    });
+
     paired = await pairFigma();
     // figma's real refusal is a plan limit, which no fake can have. What CAN be
-    // reproduced is the shape of it: `createPage` throws, the client reports the
-    // page it could not make in figma's own words, and Crystal cuts the page and
+    // reproduced is the shape of it: `createPage` throws, the client CLASSIFIES
+    // the refusal from figma's own words, and Crystal cuts the page and
     // everything that was on it — which is the criterion, and it does not depend
     // on WHY figma refused.
     const surface = paired.figma.figma as unknown as { createPage: () => never };
@@ -190,7 +195,13 @@ describe('a pairing binds the FILE, so every page carries', () => {
       ['page', 'Explorations', 'UnavailablePage'],
       ['rect', 'Sketch', 'UnavailablePage'],
     ]);
-    expect(cut[0]?.detail).toContain('Starter plan');
+    // figma's own sentence is NOT what crosses. It is an error message written
+    // for whoever wrote figma, and this text lands on a designer's panel on both
+    // sides — so the closed `reason` above is what carries the decision, and the
+    // detail is a sentence somebody can read. The words themselves go to the
+    // developer channel, asserted below.
+    expect(cut[0]?.detail).not.toContain('Starter plan');
+    expect(cut[0]?.detail).not.toContain('Cannot create a page');
     // And the plugin's own panel says it, from its own memory — a loss stated
     // only in Crystal is a loss the designer in figma never hears about.
     const status = paired.statuses().join('\n');
@@ -216,6 +227,13 @@ describe('a pairing binds the FILE, so every page carries', () => {
     // The element's reason names the page too, and that is not a duplicate —
     // it is what tells a designer WHY the element went.
     expect(last).toContain('Sketch (rect) — the page "Explorations" does not cross');
+    // Nothing figma said reaches either panel...
+    expect(status).not.toContain('Starter plan');
+    // ...but it reached the developer channel, so it is not lost. That is the
+    // half that makes this a split rather than a deletion: the classification
+    // ("cannot hold another page") is still DERIVED from these exact words.
+    expect(warnings.join('\n')).toContain('Starter plan');
+    warn.mockRestore();
   });
 
   it('says nothing back to a write report that changed no cut', async () => {

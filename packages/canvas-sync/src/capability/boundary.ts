@@ -618,9 +618,34 @@ export function createCapabilityBoundary(options: SyncCapabilityBoundaryOptions)
   };
 }
 
-/** One sentence a designer reads, naming the element and the reason. */
+/**
+ * One sentence a designer reads, saying that something did not cross.
+ *
+ * It names NEITHER the capability nor the host, and that is the point. A
+ * verdict's `method` is a registry identifier — `node.radialGradientFill` — and
+ * its `host` is a capability-host id; both are written for whoever maintains the
+ * registry. This sentence reaches a Community installer who has never heard of
+ * Crystal, through both panels, and review is explicit that a plugin must not
+ * talk to end users through developer error messages.
+ *
+ * Nothing a designer can act on is lost, because every caller already names the
+ * thing this is about — the element, the property, the page — right beside the
+ * sentence. What goes is an identifier they could not have acted on.
+ *
+ * The two cases stay apart because they are acted on differently: one says this
+ * pairing carries nothing of the sort at all, the other says one of the two
+ * tools cannot. WHICH tool is deliberately unsaid — `host` names the refusing
+ * capability host, which is either side depending on the verdict, so naming
+ * "the paired file" would be wrong about half the time.
+ *
+ * The identifiers are not discarded, only unpublished: the verdict still
+ * carries `method` and `host`, so anything reading the verdict rather than this
+ * sentence — a test, a diagnostic, a developer surface — has them unchanged.
+ * The prototype-key guard above is pinned on `verdict.method` for exactly that
+ * reason, where it is a claim about the data rather than about prose.
+ */
 export function describeVerdict(verdict: Extract<CapabilityVerdict, { carried: false }>): string {
   return verdict.host === null
-    ? `${verdict.method} is not a capability this build carries`
-    : `${verdict.method} is unavailable on ${verdict.host}`;
+    ? 'this pairing has no way to carry it'
+    : 'one of the two tools has no way to carry it';
 }
