@@ -27,6 +27,7 @@ import {
   FIGMA_UNMODELLED_VOCABULARY,
   figmaAffineToFlat6,
   figmaReader,
+  figmaScaleModeForFit,
   figmaSpellings,
   flat6ToFigmaAffine,
   readFigmaBlendMode,
@@ -127,6 +128,24 @@ describe('the scale-mode table carries both readings of one decision', () => {
     expect(FIGMA_IMAGE_SCALE_MODES.fill.fit).toBe('cover');
     expect(FIGMA_IMAGE_SCALE_MODES.fit.fit).toBe('contain');
   });
+
+  it('no two rows claim the same fit, so the reverse reading loses nothing', () => {
+    // `figmaScaleModeForFit` inverts the `fit` column into a Map. A duplicate fit
+    // would not throw — the second row would simply win and the first become
+    // unreachable — so the injectivity the inversion assumes is asserted here
+    // rather than left to be discovered as a wrong image mode on a canvas.
+    const fits = Object.values(FIGMA_IMAGE_SCALE_MODES).map((row) => row.fit);
+    expect(new Set(fits).size).toBe(fits.length);
+  });
+
+  it('reads every fit back to the mode that produces it, and refuses the one figma cannot', () => {
+    for (const mode of IMAGE_SCALE_MODES) {
+      expect(figmaScaleModeForFit(FIGMA_IMAGE_SCALE_MODES[mode].fit), mode).toBe(mode);
+    }
+    // CSS `fill` is a STRETCH. Figma's four modes cannot express one, so there is
+    // no row and the caller refuses instead of guessing.
+    expect(figmaScaleModeForFit('fill')).toBeUndefined();
+  });
 });
 
 describe('the paint-kind table and the capability registry agree', () => {
@@ -153,6 +172,16 @@ describe('the paint-kind table and the capability registry agree', () => {
     expect(capability).toBe('node.radialGradientFill');
     const row = CAPABILITIES.find((candidate) => candidate.method === capability);
     expect(row?.hosts.figma).toBe('unavailable');
+  });
+
+  it('every paint kind figma can carry has a row, and every row is reachable', () => {
+    // The paint-kind cases below and in the agreement suite are written out one by
+    // one, so a row added without a case would go unasked. This counts instead:
+    // every spelling the table declares must read back to its own row.
+    for (const [kind, row] of Object.entries(FIGMA_PAINT_KINDS)) {
+      expect(readFigmaPaintKind(row.figma), row.figma).toBe(kind);
+    }
+    expect(Object.keys(FIGMA_PAINT_KINDS).length).toBe(7);
   });
 
   it('reads the three gradient shapes figma has, and names the two the neutral model lacks', () => {

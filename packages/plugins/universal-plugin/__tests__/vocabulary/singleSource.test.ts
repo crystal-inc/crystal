@@ -58,14 +58,23 @@ const OWNED: ReadonlySet<string> = new Set(TABLES.flatMap((table) => figmaSpelli
  * copy one directory over was invisible. `src/vocabulary` is deliberately absent:
  * it is the one place the spellings belong.
  */
+const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+
 const ROOTS: readonly string[] = [
   'src/convert/figma',
   'src/backends/figma',
   'src/frontends/facade/figma',
-].map((rel) => fileURLToPath(new URL(`../../${rel}`, import.meta.url)));
+  // The fake figma host, because a fake that restates a spelling teaches the next
+  // reader it is theirs to restate.
+  'src/testing',
+].map((rel) => `${PACKAGE_ROOT}${rel}`);
 
 interface Waiver {
-  /** Path relative to one of {@link ROOTS} — not a bare basename, so a future file of the same name inherits nothing. */
+  /**
+   * Path relative to the PACKAGE root, not to a scanned root and never a bare
+   * basename. All but one scanned root is flat, so a basename key would let a
+   * future `convert/figma/adapter.ts` inherit the backend adapter's waiver.
+   */
   readonly file: string;
   readonly spellings: readonly string[];
   readonly reason: string;
@@ -73,19 +82,25 @@ interface Waiver {
 
 const WAIVERS: readonly Waiver[] = [
   {
-    file: 'effect.ts',
+    file: 'src/convert/figma/effect.ts',
     spellings: ['NORMAL'],
     reason:
       "figma's `blurType` enum reuses `NORMAL` for a blur that is not progressive. The effect's own blend mode, which IS the shared vocabulary, reads FIGMA_BLEND_MODES.normal.figma in this same file",
   },
   {
-    file: 'adapter.ts',
+    file: 'src/backends/figma/adapter.ts',
     spellings: ['MIN', 'MAX', 'CENTER', 'STRETCH', 'SCALE', 'FILL', 'NONE', 'IMAGE', 'COLOR'],
     reason:
       "four different concepts reusing these words, none of them a mapping this vocabulary owns: figma's AUTO-LAYOUT alignment, child sizing and layout mode (MIN/CENTER/MAX/FILL/NONE), the local TYPE declarations mirroring figma's own node property unions (which restate the constraint enum as a TYPE, never as a map), a `paint.type === 'IMAGE'` filter that picks WHICH paint to patch rather than reading what a paint means, and the figma VARIABLE type enum (FLOAT|COLOR). The image scale-mode MAPPING that used to live here — the second copy this guard was widened to catch — now reads figmaScaleModeForFit",
   },
   {
-    file: 'node.ts',
+    file: 'src/testing/fakeFigma.ts',
+    spellings: ['MIN', 'MAX', 'CENTER', 'INSIDE', 'OUTSIDE', 'STRETCH', 'NONE', 'FILL', 'COLOR'],
+    reason:
+      "the fake mirrors figma's own property TYPE unions verbatim (strokeAlign, layoutMode, layoutSizing, layoutAlign, variable resolvedType) and sets auto-layout defaults; none of it maps a value to a meaning. The two DEFAULTS that ARE this vocabulary — a fresh node's blendMode and strokeAlign — read FIGMA_BLEND_MODES.normal.figma and FIGMA_STROKE_ALIGNS.center.figma",
+  },
+  {
+    file: 'src/frontends/facade/figma/node.ts',
     spellings: ['SCALE'],
     reason: "an export CONSTRAINT type (SCALE/WIDTH/HEIGHT), unrelated to the constraint pin of the same name",
   },
@@ -119,9 +134,9 @@ function ownedSpellingsIn(path: string): Set<string> {
   return found;
 }
 
-/** Every scanned file, as `[root-relative path, absolute path]`. */
+/** Every scanned file, as `[package-relative path, absolute path]`. */
 const scanned = (): ReadonlyArray<readonly [string, string]> =>
-  ROOTS.flatMap((root) => sourceFiles(root).map((path) => [path.slice(root.length + 1), path] as const));
+  ROOTS.flatMap((root) => sourceFiles(root).map((path) => [path.slice(PACKAGE_ROOT.length), path] as const));
 
 describe('one source of truth for what a Figma value means (this package)', () => {
   it('finds every root it means to scan', () => {
