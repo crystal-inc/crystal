@@ -178,6 +178,9 @@ describe('an edit made in Crystal reaches figma', () => {
     await paired.settle();
 
     const written = paired.named('Hero')!;
+    // The echo is only an echo if the write happened; without this the case
+    // passes just as well on a write path that does nothing at all.
+    expect(written.x).toBe(240);
     const before = paired.document.node(hero!.id)?.properties.x;
     const commits = paired.document.commits.length;
 
