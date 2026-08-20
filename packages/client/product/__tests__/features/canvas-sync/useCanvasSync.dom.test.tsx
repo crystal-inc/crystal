@@ -144,10 +144,15 @@ describe('canvas sync on a shell that can listen', () => {
   });
 
   it('carries a frame whose blend mode it cannot read, its child with it, and says what it left out', async () => {
-    // The reported failure, end to end. `PASS_THROUGH` is figma's DEFAULT blend
-    // mode on every frame and group, so refusing the value used to drop the
-    // frame, and the frame took its child. A page of one frame and one
-    // rectangle synced NOTHING and the panel said so twice.
+    // The reported failure, end to end: refusing ONE value used to drop the frame,
+    // and the frame took its child. A page of one frame and one rectangle synced
+    // NOTHING and the panel said so twice.
+    //
+    // The value in the original report was `PASS_THROUGH`, figma's DEFAULT blend
+    // on every frame and group, which is why the failure hit every real document.
+    // CRY-168 stopped refusing that one — it reads as `normal` on both the sync
+    // path and the `.fig` importer — so this drives a value that IS still refused,
+    // rather than asserting on a message nothing produces any more.
     shell.localBridge = bridge.host;
     const { user } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePage });
 
@@ -156,7 +161,7 @@ describe('canvas sync on a shell that can listen', () => {
       'fig-1': { kind: 'frame', index: 0, properties: { name: 'Frame 1' } },
       'fig-2': { kind: 'rect', parentKey: 'fig-1', index: 0, properties: { name: 'Rectangle 1' } },
     });
-    other.refuseValue('fig-1', 'blendMode', 'figma blend mode "PASS_THROUGH" has no neutral reading');
+    other.refuseValue('fig-1', 'blendMode', 'figma blend mode "LINEAR_BURN" has no neutral reading');
     await other.pair();
     await bridge.settle();
 
@@ -166,13 +171,14 @@ describe('canvas sync on a shell that can listen', () => {
 
     // And the one value that did not is named, against the element it was on.
     const carried = await screen.findByText(/Carried without blendMode: Frame 1/);
-    expect(carried.textContent).toContain('PASS_THROUGH');
+    expect(carried.textContent).toContain('LINEAR_BURN');
   });
 
   it('says one loss once, however many frames have it, and stops when the element goes', async () => {
-    // A frame's default blend mode is refused, so on a real page this is not an
-    // exception — it is one per container. A line each would bury the pairing's
-    // own status and hide a genuinely unusual loss among the noise.
+    // One refused value on a real page is not an exception — a document built from
+    // one styled component refuses the same value on every instance of it. A line
+    // each would bury the pairing's own status and hide a genuinely unusual loss
+    // among the noise.
     shell.localBridge = bridge.host;
     const { user } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePage });
 
@@ -185,7 +191,7 @@ describe('canvas sync on a shell that can listen', () => {
         ]),
       ),
     );
-    const detail = 'figma blend mode "PASS_THROUGH" has no neutral reading';
+    const detail = 'figma blend mode "LINEAR_BURN" has no neutral reading';
     for (let at = 0; at < 5; at += 1) other.refuseValue(`fig-${at}`, 'blendMode', detail);
     await other.pair();
     await bridge.settle();

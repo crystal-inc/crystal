@@ -14,7 +14,12 @@ import type { LayoutGrid as NeutralLayoutGrid } from '../../layoutGrid';
 import type { DegradeDetail } from '../../degrade';
 import { Unavailable, Unimplemented } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
-import { figmaConverter } from '../../convert/figma';
+import { figmaConverter, neutralScaleModeToFigma } from '../../convert/figma';
+import {
+  FIGMA_STROKE_ALIGNS,
+  FIGMA_STROKE_CAPS,
+  figmaScaleModeForFit,
+} from '../../vocabulary/figma';
 import type { FigmaStroke, FigmaStrokeAlign } from '../../convert/figma';
 import {
   figmaBlendModeToNeutral,
@@ -220,15 +225,18 @@ const writableText = (handle: SceneNode): WritableTextNode => {
   return handle as TextNode & WritableTextNode;
 };
 
+// Read out of the shared figma vocabulary, which carries the CSS `object-fit`
+// word beside figma's own spelling for the same row. This used to be a second
+// copy of that table — the same four cases, in the same direction, in a file the
+// CRY-168 duplicate guard was not yet reading. `undefined` means figma has no
+// scale mode producing that fit, which is true of exactly one value: CSS `fill`
+// is a STRETCH, and figma's four modes cannot express one.
 const imageFitToFigma = (fit: ImageFit): ImagePaint['scaleMode'] => {
-  switch (fit) {
-    case 'contain': return 'FIT';
-    case 'cover': return 'FILL';
-    case 'crop': return 'CROP';
-    case 'tile': return 'TILE';
-    case 'fill':
-      throw new Unavailable('node.imageFit', 'figma', 'Figma has no stretch image mode equivalent to image-node fit "fill"');
+  const mode = figmaScaleModeForFit(fit);
+  if (mode === undefined) {
+    throw new Unavailable('node.imageFit', 'figma', `Figma has no stretch image mode equivalent to image-node fit "${fit}"`);
   }
+  return neutralScaleModeToFigma(mode);
 };
 
 const figmaImagePaintIndex = (handle: SceneNode): number => {
@@ -650,7 +658,9 @@ const readStrokes = (styled: StyledNode, mixed: typeof figma.mixed): readonly St
     figmaConverter.strokeToNeutral({
       paint,
       weight,
-      align: styled.strokeAlign ?? 'CENTER',
+      // figma's own default alignment, spelled by the shared vocabulary rather
+      // than restated here.
+      align: styled.strokeAlign ?? FIGMA_STROKE_ALIGNS.center.figma,
       ...(dashPattern === undefined ? {} : { dashPattern }),
     } as FigmaStroke),
   );
@@ -1087,7 +1097,9 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       // neutral replacement is solid or omits a cap; otherwise stale values from
       // the previous stroke set survive and reappear on later dashed writes.
       node.dashPattern = first.dashPattern ?? [];
-      node.strokeCap = first.cap ?? 'NONE';
+      // The shared vocabulary's spelling for the neutral `butt` cap, which is
+      // also figma's own reset value.
+      node.strokeCap = first.cap ?? FIGMA_STROKE_CAPS.butt.figma;
       return degrades;
     },
     setEffects: (handle, effects) => {

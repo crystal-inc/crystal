@@ -20,12 +20,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import { convertBlendMode } from '@/features/figma-import/convertBlendMode';
 import { convertConstraints } from '@/features/figma-import/convertConstraints';
+import { convertLayoutGrids } from '@/features/figma-import/convertLayoutGrids';
 import {
   convertFills,
   convertImageFit,
   convertStrokes,
 } from '@/features/figma-import/convertPaint';
-import type { FigmaNodeChange, FigmaPaint } from '@/features/figma-import/parseFigFile';
+import type { FigmaLayoutGrid, FigmaNodeChange, FigmaPaint } from '@/features/figma-import/parseFigFile';
 
 const RED = { r: 1, g: 0, b: 0, a: 1 };
 const STOPS = [{ color: RED, position: 0 }, { color: RED, position: 1 }];
@@ -267,5 +268,81 @@ describe('characterisation — paint kind', () => {
     expect(convertStrokes([paint({ type: 'IMAGE' })], 1, 'CENTER', push)).toEqual([]);
     expect(convertStrokes([paint({ type: 'EMOJI' })], 1, 'CENTER', push)).toEqual([]);
     expect(push).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('characterisation — layout grid pattern and alignment', () => {
+  // Added AFTER the substitution rather than before it, which is the one place
+  // this file departs from the criterion it exists to satisfy. The layout-grid
+  // tables were not in the ticket's list of concepts; the duplicate-copy guard
+  // surfaced them mid-ticket and they were merged on the spot. The remedy is
+  // recorded in the report: every case below was run against the PRE-substitution
+  // `convertLayoutGrids.ts` as well as the current one, and passes on both.
+  const grids = (over: Partial<FigmaLayoutGrid>) =>
+    convertLayoutGrids({ layoutGrids: [{ pattern: 'COLUMNS', ...over }] } as FigmaNodeChange, undefined)?.grids;
+
+  const PATTERNS: ReadonlyArray<readonly [string, string]> = [
+    ['COLUMNS', 'columns'],
+    ['ROWS', 'rows'],
+    ['GRID', 'grid'],
+  ];
+
+  for (const [figma, engine] of PATTERNS) {
+    it(`pattern ${figma} reads as ${engine}`, () => {
+      expect(grids({ pattern: figma })?.[0]?.pattern).toBe(engine);
+    });
+  }
+
+  it('an unrecognised pattern drops the grid AND warns', () => {
+    const push = vi.fn();
+    expect(
+      convertLayoutGrids({ layoutGrids: [{ pattern: 'SOME_FUTURE_PATTERN' }] } as FigmaNodeChange, push),
+    ).toBeNull();
+    expect(push).toHaveBeenCalledWith('Layout grid', expect.stringContaining('SOME_FUTURE_PATTERN'));
+  });
+
+  const ALIGNMENTS: ReadonlyArray<readonly [string, string]> = [
+    ['MIN', 'min'],
+    ['MAX', 'max'],
+    ['CENTER', 'center'],
+    ['STRETCH', 'stretch'],
+  ];
+
+  for (const [figma, engine] of ALIGNMENTS) {
+    it(`alignment ${figma} reads as ${engine}`, () => {
+      expect(grids({ alignment: figma })?.[0]?.alignment).toBe(engine);
+    });
+  }
+
+  it('an absent alignment reads as stretch — figma\'s columns/rows default', () => {
+    expect(grids({})?.[0]?.alignment).toBe('stretch');
+  });
+
+  it('an unrecognised alignment falls back to stretch AND warns', () => {
+    const push = vi.fn();
+    expect(
+      convertLayoutGrids(
+        { layoutGrids: [{ pattern: 'COLUMNS', alignment: 'SOME_FUTURE_ALIGN' }] } as FigmaNodeChange,
+        push,
+      )?.grids[0]?.alignment,
+    ).toBe('stretch');
+    expect(push).toHaveBeenCalledWith('Layout grid', expect.stringContaining('SOME_FUTURE_ALIGN'));
+  });
+});
+
+describe('the ONE behaviour that did move, pinned so it is visible rather than inferred', () => {
+  it('a lowercase blend mode is no longer accepted — it warns and reads as normal', () => {
+    // BEFORE CRY-168 `convertBlendMode` lower-cased and dash-joined ANY input, so
+    // `'multiply'` returned `'multiply'`. The shared table is keyed on figma's own
+    // UPPER_SNAKE spellings, so a lowercase input now finds no row, warns, and
+    // falls back — a NARROWING, deliberate and named here rather than discovered.
+    //
+    // It is unreachable from a real `.fig`: the kiwi schema stores blend modes as
+    // uppercase enum names and `parseFigFile` hands them through verbatim, so no
+    // parsed document produces a lowercase mode. The case exists so that if some
+    // future caller does, a test says so instead of a designer noticing.
+    const push = vi.fn();
+    expect(convertBlendMode('multiply', push)).toBe('normal');
+    expect(push).toHaveBeenCalledWith('Blend mode', expect.stringContaining('multiply'));
   });
 });

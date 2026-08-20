@@ -26,11 +26,15 @@ import {
   figmaConstraintToNeutral,
   figmaConverter,
   figmaScaleModeToNeutral,
+  type FigmaStrokeAlign,
 } from '@glaze/universal-plugin/convert/figma';
 import {
   FIGMA_BLEND_MODES,
+  FIGMA_CONSTRAINTS,
   FIGMA_IMAGE_SCALE_MODES,
   FIGMA_PAINT_KINDS,
+  FIGMA_STROKE_ALIGNS,
+  FIGMA_STROKE_CAPS,
   figmaSpellings,
   readFigmaBlendMode,
 } from '@glaze/universal-plugin/vocabulary/figma';
@@ -102,10 +106,12 @@ describe('constraints — both paths, every value', () => {
   const nc = (h: string): FigmaNodeChange =>
     ({ horizontalConstraint: h, verticalConstraint: 'STRETCH' }) as FigmaNodeChange;
 
-  for (const spelling of ['MIN', 'MAX', 'CENTER', 'STRETCH', 'SCALE'] as const) {
+  for (const spelling of figmaSpellings(FIGMA_CONSTRAINTS)) {
     it(`${spelling} reads the same on both paths`, () => {
       const push = vi.fn();
-      expect(convertConstraints(nc(spelling), push)?.horizontal).toBe(figmaConstraintToNeutral(spelling));
+      expect(convertConstraints(nc(spelling), push)?.horizontal).toBe(
+        figmaConstraintToNeutral(spelling as ConstraintType),
+      );
       expect(push).not.toHaveBeenCalled();
     });
   }
@@ -115,18 +121,9 @@ describe('stroke cap — both paths, every spelling figma has', () => {
   const capOf = (cap: string) =>
     convertStrokes([{ type: 'SOLID', color: RED }], 2, 'CENTER', undefined, [4, 4], cap)[0]?.dashCap;
 
-  for (const spelling of [
-    'NONE',
-    'ROUND',
-    'SQUARE',
-    'ARROW_LINES',
-    'ARROW_EQUILATERAL',
-    'TRIANGLE_FILLED',
-    'DIAMOND_FILLED',
-    'CIRCLE_FILLED',
-  ] as const) {
+  for (const spelling of figmaSpellings(FIGMA_STROKE_CAPS)) {
     it(`${spelling} reads the same on both paths`, () => {
-      expect(capOf(spelling)).toBe(figmaCapToNeutral(spelling));
+      expect(capOf(spelling)).toBe(figmaCapToNeutral(spelling as StrokeCap));
     });
   }
 
@@ -143,16 +140,16 @@ describe('stroke alignment — both paths, every spelling', () => {
   const alignOf = (align: string) =>
     convertStrokes([{ type: 'SOLID', color: RED }], 2, align)[0]?.position;
 
-  const sdkAlignOf = (align: 'INSIDE' | 'OUTSIDE' | 'CENTER') =>
+  const sdkAlignOf = (align: FigmaStrokeAlign) =>
     convertStrokeToNeutral({
       paint: { type: 'SOLID', color: { r: 1, g: 0, b: 0 }, opacity: 1 },
       weight: 2,
       align,
     }).align;
 
-  for (const spelling of ['INSIDE', 'OUTSIDE', 'CENTER'] as const) {
+  for (const spelling of figmaSpellings(FIGMA_STROKE_ALIGNS)) {
     it(`${spelling} reads the same on both paths`, () => {
-      expect(alignOf(spelling)).toBe(sdkAlignOf(spelling));
+      expect(alignOf(spelling)).toBe(sdkAlignOf(spelling as FigmaStrokeAlign));
     });
   }
 
@@ -163,13 +160,13 @@ describe('stroke alignment — both paths, every spelling', () => {
 });
 
 describe('image scale mode — two spellings of one decision, landing on one row', () => {
-  for (const spelling of ['FILL', 'FIT', 'CROP', 'TILE'] as const) {
+  for (const spelling of figmaSpellings(FIGMA_IMAGE_SCALE_MODES)) {
     it(`${spelling}: both paths land on the same table row`, () => {
       // The two consumers deliberately use different words — the SDK keeps figma's
       // own (`fill`), Crystal's engine uses the CSS one (`cover`) — so agreement is
       // "the same ROW", not "the same string". The row is where FILL-means-cover is
       // stated once.
-      const neutral = figmaScaleModeToNeutral(spelling);
+      const neutral = figmaScaleModeToNeutral(spelling as ImagePaint['scaleMode']);
       expect(convertImageFit(spelling)).toBe(FIGMA_IMAGE_SCALE_MODES[neutral].fit);
     });
   }

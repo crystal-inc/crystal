@@ -38,13 +38,20 @@ describe('capability descriptor SSOT', () => {
     for (const h of HOST_IDS) expect(d?.hosts[h]).toBe('map');
   });
 
-  it('node.gradientFill reports conservative-accurate stances: figma degrades (radial → Unavailable), penpot/glaze map natively', () => {
-    // The neutral IR expresses only linear + radial gradients (no angular/diamond).
-    // Linear maps on all three hosts; radial degrades on figma but is native on
-    // penpot/glaze — so the single widened `fills` row is worst-case-accurate.
+  it('the two gradient rows split the answer figma gives differently for linear and radial', () => {
+    // The neutral IR expresses only linear + radial gradients (no angular/diamond),
+    // and figma answers differently for each: a linear gradient maps, a radial one
+    // is refused outright by `convert/figma/paint`. CRY-168 split them into two
+    // rows for exactly that reason — one widened `fills` row forced a single word
+    // to cover both, and `degrade` was the word, so the registry claimed a radial
+    // gradient crossed with a loss when it did not cross at all.
     expect(supportFor('node.gradientFill', 'figma')).toBe('degrade');
     expect(supportFor('node.gradientFill', 'penpot')).toBe('map');
     expect(supportFor('node.gradientFill', 'glaze')).toBe('map');
+
+    expect(supportFor('node.radialGradientFill', 'figma')).toBe('unavailable');
+    expect(supportFor('node.radialGradientFill', 'penpot')).toBe('map');
+    expect(supportFor('node.radialGradientFill', 'glaze')).toBe('map');
   });
 
   it('routes image fills through whole-fill replacement with honest host support', () => {
