@@ -25,7 +25,7 @@ fn watch_frontend_dist() {
 /// The host itself (service, client, bundle assets, build script) lives in
 /// `packages/plugins/plugin-runtime-native`; this app only invokes its packaged
 /// build with ITS bundle id and points Tauri at the produced `.xpc`
-/// (`tauri.conf.json` maps `macos/plugin-host-build/GlazePluginHost.xpc` into
+/// (`tauri.conf.json` maps `macos/plugin-host-build/CrystalPluginHost.xpc` into
 /// `Contents/XPCServices/`). A second desktop app would do the same with its own id.
 #[cfg(target_os = "macos")]
 fn build_macos_plugin_host() {
@@ -46,7 +46,7 @@ fn build_macos_plugin_host() {
     let status = Command::new("sh")
         .arg(&script)
         .arg("--bundle-id")
-        .arg("com.glaze.editor.plugin-host")
+        .arg("com.crystal.design.plugin-host")
         .arg("--out-dir")
         .arg(&out_dir)
         .status()

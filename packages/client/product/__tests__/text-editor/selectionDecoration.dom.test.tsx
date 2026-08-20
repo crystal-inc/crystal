@@ -166,7 +166,7 @@ function makeStubView(inputs: StubViewInputs): {
 
 function overlayChildren(view: EditorView): HTMLElement[] {
   const overlay = view.dom.parentElement!.querySelector(
-    '.glaze-selection-overlay',
+    '.crystal-selection-overlay',
   ) as HTMLElement;
   return Array.from(overlay.children) as HTMLElement[];
 }
@@ -221,7 +221,7 @@ describe('selectionDecorationPlugin — caret', () => {
   });
 
 
-  it('renders a single .glaze-caret div when selection is collapsed', () => {
+  it('renders a single .crystal-caret div when selection is collapsed', () => {
     const { view, cleanup } = makeStubView({
       selection: { from: 1, to: 1, empty: true },
     });
@@ -229,7 +229,7 @@ describe('selectionDecorationPlugin — caret', () => {
 
     const children = overlayChildren(view);
     expect(children).toHaveLength(1);
-    expect(children[0]!.className).toBe('glaze-caret');
+    expect(children[0]!.className).toBe('crystal-caret');
     // 1px-wide vertical strip.
     expect(pxNumber(children[0]!.style.width)).toBe(1);
     // Height comes from the line block size (font 16 × auto multiplier
@@ -346,7 +346,7 @@ describe('selectionDecorationPlugin — caret', () => {
 });
 
 describe('selectionDecorationPlugin — selection band', () => {
-  it('single-line range → one .glaze-text-selection div with positive width/height', () => {
+  it('single-line range → one .crystal-text-selection div with positive width/height', () => {
     // pmPos 1..6 covers "hello" entirely on one line.
     const { view, cleanup } = makeStubView({
       selection: { from: 1, to: 6, empty: false },
@@ -355,14 +355,14 @@ describe('selectionDecorationPlugin — selection band', () => {
 
     const children = overlayChildren(view);
     expect(children).toHaveLength(1);
-    expect(children[0]!.className).toBe('glaze-text-selection');
+    expect(children[0]!.className).toBe('crystal-text-selection');
     expect(pxNumber(children[0]!.style.width)).toBeGreaterThan(0);
     expect(pxNumber(children[0]!.style.height)).toBeGreaterThan(0);
     // Not an empty-paragraph marker — runs are present on this line.
-    expect(children[0]!.dataset.glazeEmptyMarker).toBeUndefined();
+    expect(children[0]!.dataset.crystalEmptyMarker).toBeUndefined();
   });
 
-  it('two-paragraph range → one rect per line, both .glaze-text-selection', () => {
+  it('two-paragraph range → one rect per line, both .crystal-text-selection', () => {
     // ["first", "second"]: p1 closes at 7, full doc end at 15.
     // Select from start (pos 1) to end of paragraph 2 (pos 14).
     const { view, cleanup } = makeStubView({
@@ -376,12 +376,12 @@ describe('selectionDecorationPlugin — selection band', () => {
     const children = overlayChildren(view);
     expect(children).toHaveLength(2);
     for (const child of children) {
-      expect(child.className).toBe('glaze-text-selection');
-      expect(child.dataset.glazeEmptyMarker).toBeUndefined();
+      expect(child.className).toBe('crystal-text-selection');
+      expect(child.dataset.crystalEmptyMarker).toBeUndefined();
     }
   });
 
-  it('range crossing an empty paragraph emits a marker div with data-glaze-empty-marker', () => {
+  it('range crossing an empty paragraph emits a marker div with data-crystal-empty-marker', () => {
     // ["first", "", "third"]: select start-to-end across all three paragraphs.
     const fragment = makeMultiParagraphFragment(['first', '', 'third']);
     const { view, cleanup } = makeStubView({
@@ -394,14 +394,14 @@ describe('selectionDecorationPlugin — selection band', () => {
     // Three rects: line 1, empty marker, line 3.
     expect(children).toHaveLength(3);
     const markerDivs = children.filter(
-      (c) => c.dataset.glazeEmptyMarker === 'true',
+      (c) => c.dataset.crystalEmptyMarker === 'true',
     );
     expect(markerDivs).toHaveLength(1);
     // The empty-paragraph marker is between the two real-content rects.
-    expect(children[1]!.dataset.glazeEmptyMarker).toBe('true');
+    expect(children[1]!.dataset.crystalEmptyMarker).toBe('true');
     // Surrounding rects are NOT markers.
-    expect(children[0]!.dataset.glazeEmptyMarker).toBeUndefined();
-    expect(children[2]!.dataset.glazeEmptyMarker).toBeUndefined();
+    expect(children[0]!.dataset.crystalEmptyMarker).toBeUndefined();
+    expect(children[2]!.dataset.crystalEmptyMarker).toBeUndefined();
   });
 
   it('switching from collapsed to range → caret div replaced with selection divs', () => {
@@ -411,14 +411,14 @@ describe('selectionDecorationPlugin — selection band', () => {
     activeCleanup = cleanup;
 
     expect(overlayChildren(view)).toHaveLength(1);
-    expect(overlayChildren(view)[0]!.className).toBe('glaze-caret');
+    expect(overlayChildren(view)[0]!.className).toBe('crystal-caret');
 
     setSelection({ from: 1, to: 6, empty: false });
     triggerUpdate();
 
     const after = overlayChildren(view);
     expect(after).toHaveLength(1);
-    expect(after[0]!.className).toBe('glaze-text-selection');
+    expect(after[0]!.className).toBe('crystal-text-selection');
   });
 
   it('switching from range back to collapsed → selection divs replaced with caret', () => {
@@ -428,14 +428,14 @@ describe('selectionDecorationPlugin — selection band', () => {
     activeCleanup = cleanup;
 
     expect(overlayChildren(view)).toHaveLength(1);
-    expect(overlayChildren(view)[0]!.className).toBe('glaze-text-selection');
+    expect(overlayChildren(view)[0]!.className).toBe('crystal-text-selection');
 
     setSelection({ from: 3, to: 3, empty: true });
     triggerUpdate();
 
     const after = overlayChildren(view);
     expect(after).toHaveLength(1);
-    expect(after[0]!.className).toBe('glaze-caret');
+    expect(after[0]!.className).toBe('crystal-caret');
   });
 
   it('range cleared when getNode returns null', () => {
@@ -497,7 +497,7 @@ describe('selectionDecorationPlugin — read-back-first layout source (9d.2)', (
       subscribeNodeChanges: () => () => {},
     });
     const pluginView = plugin.spec.view!(fakeView);
-    const overlay = host.querySelector('.glaze-selection-overlay') as HTMLElement;
+    const overlay = host.querySelector('.crystal-selection-overlay') as HTMLElement;
     return {
       children: Array.from(overlay.children) as HTMLElement[],
       cleanup: () => {
@@ -527,7 +527,7 @@ describe('selectionDecorationPlugin — read-back-first layout source (9d.2)', (
     activeCleanup = cleanup;
 
     expect(children).toHaveLength(1);
-    expect(children[0]!.className).toBe('glaze-caret');
+    expect(children[0]!.className).toBe('crystal-caret');
     // The caret left from the read-back path matches the in-thread oracle.
     expect(pxNumber(children[0]!.style.left)).toBeCloseTo(oracleCaret.inlineStart, 1);
   });
@@ -551,7 +551,7 @@ describe('selectionDecorationPlugin — read-back-first layout source (9d.2)', (
     expect(snapshotCalls).toBeGreaterThan(0);
     // ... and the caret is STILL present (in-thread fallback fired).
     expect(children).toHaveLength(1);
-    expect(children[0]!.className).toBe('glaze-caret');
+    expect(children[0]!.className).toBe('crystal-caret');
     expect(pxNumber(children[0]!.style.left)).toBeGreaterThan(0);
   });
 
@@ -566,7 +566,7 @@ describe('selectionDecorationPlugin — read-back-first layout source (9d.2)', (
 
     // The selection band is present despite the read-back miss.
     expect(children).toHaveLength(1);
-    expect(children[0]!.className).toBe('glaze-text-selection');
+    expect(children[0]!.className).toBe('crystal-text-selection');
     expect(pxNumber(children[0]!.style.width)).toBeGreaterThan(0);
   });
 });

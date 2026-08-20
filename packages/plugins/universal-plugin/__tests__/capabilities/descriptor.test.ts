@@ -32,19 +32,19 @@ describe('capability descriptor SSOT', () => {
     for (const f of fields) expect(descriptorForConfigField(f)).toBeDefined();
   });
 
-  it('node.transform carries a set-scalar op and figma/glaze/penpot all map', () => {
+  it('node.transform carries a set-scalar op and figma/crystal/penpot all map', () => {
     const d = CAPABILITIES.find((c) => c.method === 'node.transform');
     expect(d?.op).toBe('set-scalar');
     for (const h of HOST_IDS) expect(d?.hosts[h]).toBe('map');
   });
 
-  it('node.gradientFill reports conservative-accurate stances: figma degrades (radial → Unavailable), penpot/glaze map natively', () => {
+  it('node.gradientFill reports conservative-accurate stances: figma degrades (radial → Unavailable), penpot/crystal map natively', () => {
     // The neutral IR expresses only linear + radial gradients (no angular/diamond).
     // Linear maps on all three hosts; radial degrades on figma but is native on
-    // penpot/glaze — so the single widened `fills` row is worst-case-accurate.
+    // penpot/crystal — so the single widened `fills` row is worst-case-accurate.
     expect(supportFor('node.gradientFill', 'figma')).toBe('degrade');
     expect(supportFor('node.gradientFill', 'penpot')).toBe('map');
-    expect(supportFor('node.gradientFill', 'glaze')).toBe('map');
+    expect(supportFor('node.gradientFill', 'crystal')).toBe('map');
   });
 
   it('routes image fills through whole-fill replacement with honest host support', () => {
@@ -52,12 +52,12 @@ describe('capability descriptor SSOT', () => {
     const imageAdjust = CAPABILITIES.find((c) => c.method === 'node.imageAdjust');
     expect(imageFill).toMatchObject({ route: 'operation', op: 'set-fills' });
     expect(imageAdjust).toMatchObject({ route: 'operation', op: 'set-image-properties' });
-    expect(imageFill?.hosts).toEqual({ figma: 'map', glaze: 'map', penpot: 'unavailable' });
-    expect(imageAdjust?.hosts).toEqual({ figma: 'map', glaze: 'map', penpot: 'unavailable' });
+    expect(imageFill?.hosts).toEqual({ figma: 'map', crystal: 'map', penpot: 'unavailable' });
+    expect(imageAdjust?.hosts).toEqual({ figma: 'map', crystal: 'map', penpot: 'unavailable' });
   });
 
-  it('node.constraints now maps on ALL hosts + carries a set-constraints op (glaze flip)', () => {
-    // The neutral 5-value superset makes figma <-> penpot lossless through glaze.
+  it('node.constraints now maps on ALL hosts + carries a set-constraints op (crystal flip)', () => {
+    // The neutral 5-value superset makes figma <-> penpot lossless through crystal.
     for (const h of HOST_IDS) expect(supportFor('node.constraints', h)).toBe('map');
     const d = CAPABILITIES.find((c) => c.method === 'node.constraints');
     expect(d?.op).toBe('set-constraints');
@@ -90,10 +90,10 @@ describe('capability descriptor SSOT', () => {
 
   it('runtime side-channels (R5) report honest per-host stances', () => {
     // notify: figma full (msg+timeout+error+button+cancel); penpot has no notify →
-    // degrade to a buttonless glaze toast; glaze backs it.
+    // degrade to a buttonless crystal toast; crystal backs it.
     expect(supportFor('runtime.notify', 'figma')).toBe('map');
     expect(supportFor('runtime.notify', 'penpot')).toBe('degrade');
-    expect(supportFor('runtime.notify', 'glaze')).toBe('map');
+    expect(supportFor('runtime.notify', 'crystal')).toBe('map');
 
     // viewport: center/zoom/scrollAndZoomIntoView map on all three (→ focusBounds).
     for (const h of HOST_IDS) expect(supportFor('runtime.viewport', h)).toBe('map');
@@ -102,18 +102,18 @@ describe('capability descriptor SSOT', () => {
     // DIFFERENT shape (async, name+mimeType, ImageData.id) → degrade.
     expect(supportFor('runtime.image', 'figma')).toBe('map');
     expect(supportFor('runtime.image', 'penpot')).toBe('degrade');
-    expect(supportFor('runtime.image', 'glaze')).toBe('map');
+    expect(supportFor('runtime.image', 'crystal')).toBe('map');
 
     // clientStorage: figma maps; penpot has NONE → UNAVAILABLE (never constructed).
     expect(supportFor('runtime.clientStorage', 'figma')).toBe('map');
     expect(supportFor('runtime.clientStorage', 'penpot')).toBe('unavailable');
-    expect(supportFor('runtime.clientStorage', 'glaze')).toBe('map');
+    expect(supportFor('runtime.clientStorage', 'crystal')).toBe('map');
 
     // fonts: figma loadFontAsync/listAvailableFontsAsync map; penpot loads fonts
     // implicitly + rich Font model → degrade (family listing only).
     expect(supportFor('runtime.fonts', 'figma')).toBe('map');
     expect(supportFor('runtime.fonts', 'penpot')).toBe('degrade');
-    expect(supportFor('runtime.fonts', 'glaze')).toBe('map');
+    expect(supportFor('runtime.fonts', 'crystal')).toBe('map');
 
     // all R5 rows are extended (plugin-facing shapes diverge), no write op.
     for (const method of ['runtime.notify', 'runtime.viewport', 'runtime.image', 'runtime.clientStorage', 'runtime.fonts']) {
@@ -143,10 +143,10 @@ describe('capability descriptor SSOT', () => {
     expect(targetKindsFor('node.export.png')).toBeUndefined();
   });
 
-  it('node.variantProps: glaze and figma map, penpot is unavailable without a per-instance setter', () => {
-    // C1 gave glaze a real VARIANT-axis model (parse `Prop=Value` names → axes +
-    // a total combo→variant resolver), so the glaze cell flips degrade → map.
-    expect(supportFor('node.variantProps', 'glaze')).toBe('map');
+  it('node.variantProps: crystal and figma map, penpot is unavailable without a per-instance setter', () => {
+    // C1 gave crystal a real VARIANT-axis model (parse `Prop=Value` names → axes +
+    // a total combo→variant resolver), so the crystal cell flips degrade → map.
+    expect(supportFor('node.variantProps', 'crystal')).toBe('map');
     // figma: instance.variantProperties (read) + setProperties (write) map 1:1.
     expect(supportFor('node.variantProps', 'figma')).toBe('map');
     // Penpot's variant API is library-granularity, while this neutral operation
@@ -157,13 +157,13 @@ describe('capability descriptor SSOT', () => {
     expect(d?.op).toBe('set-component-property');
   });
 
-  it('node.componentProperties: typed props map on figma/glaze, unavailable on penpot (penpot#7518)', () => {
+  it('node.componentProperties: typed props map on figma/crystal, unavailable on penpot (penpot#7518)', () => {
     // Distinct from node.variantProps — the typed BOOLEAN/TEXT/INSTANCE_SWAP model.
-    // figma componentPropertyDefinitions + setProperties map 1:1; glaze has the
+    // figma componentPropertyDefinitions + setProperties map 1:1; crystal has the
     // native typed carriers (BOOLEAN authorable + resolved end-to-end via CP-C);
     // penpot's plugin surface has no typed component-property model → unavailable.
     expect(supportFor('node.componentProperties', 'figma')).toBe('map');
-    expect(supportFor('node.componentProperties', 'glaze')).toBe('map');
+    expect(supportFor('node.componentProperties', 'crystal')).toBe('map');
     expect(supportFor('node.componentProperties', 'penpot')).toBe('unavailable');
     const d = CAPABILITIES.find((c) => c.method === 'node.componentProperties');
     expect(d?.tier).toBe('host-specific');
@@ -194,10 +194,10 @@ describe('capability descriptor SSOT', () => {
   });
 
   it('node.solidStroke now maps natively on all three hosts (figma + penpot stroke write wired)', () => {
-    // The glaze adapter maps strokes natively (strokeToHost); the figma + penpot
+    // The crystal adapter maps strokes natively (strokeToHost); the figma + penpot
     // adapters now wire the write path too (figma node-level strokes/weight/align;
     // penpot per-stroke Shape.strokes), so the row advertises `map` everywhere.
-    expect(supportFor('node.solidStroke', 'glaze')).toBe('map');
+    expect(supportFor('node.solidStroke', 'crystal')).toBe('map');
     expect(supportFor('node.solidStroke', 'figma')).toBe('map');
     expect(supportFor('node.solidStroke', 'penpot')).toBe('map');
 
@@ -207,12 +207,12 @@ describe('capability descriptor SSOT', () => {
     expect(d?.tier).toBe('extended');
   });
 
-  it('node.perSideStroke: figma + glaze map, penpot degrades (no individual stroke widths) — mirrors node.strokeDash', () => {
+  it('node.perSideStroke: figma + crystal map, penpot degrades (no individual stroke widths) — mirrors node.strokeDash', () => {
     // Per-side stroke width rides the shared set-strokes operation. figma exposes
-    // strokeTop/Right/Bottom/LeftWeight and glaze the native per-side StrokeWeight
+    // strokeTop/Right/Bottom/LeftWeight and crystal the native per-side StrokeWeight
     // (both map); penpot has only one strokeWidth → a loud collapse-to-uniform degrade.
     expect(supportFor('node.perSideStroke', 'figma')).toBe('map');
-    expect(supportFor('node.perSideStroke', 'glaze')).toBe('map');
+    expect(supportFor('node.perSideStroke', 'crystal')).toBe('map');
     expect(supportFor('node.perSideStroke', 'penpot')).toBe('degrade');
     const d = CAPABILITIES.find((c) => c.method === 'node.perSideStroke');
     expect(d?.tier).toBe('extended');
@@ -256,7 +256,7 @@ describe('compat facts (folded into the descriptor)', () => {
   it('records variable creation as an exact common route', () => {
     expect(supportFor('variables.set', 'penpot')).toBe('map');
     expect(supportFor('variables.set', 'figma')).toBe('map');
-    expect(supportFor('variables.set', 'glaze')).toBe('map');
+    expect(supportFor('variables.set', 'crystal')).toBe('map');
   });
 
   it('records the corner-radius Core row (per-corner)', () => {
@@ -270,22 +270,22 @@ describe('compat facts (folded into the descriptor)', () => {
 
   it('rejects a Core entry that is not "map" on every host', () => {
     const bad: CapabilityDescriptor[] = [
-      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'degrade' } },
+      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', crystal: 'map', penpot: 'degrade' } },
     ];
     expect(() => assertRegistryTotal(bad)).toThrow();
   });
 
   it('rejects a duplicate method', () => {
     const bad: CapabilityDescriptor[] = [
-      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
-      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
+      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', crystal: 'map', penpot: 'map' } },
+      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', crystal: 'map', penpot: 'map' } },
     ];
     expect(() => assertRegistryTotal(bad)).toThrow();
   });
 
   it('rejects an entry missing a host key', () => {
     const bad = [
-      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', glaze: 'map' } } as unknown as CapabilityDescriptor,
+      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', crystal: 'map' } } as unknown as CapabilityDescriptor,
     ];
     expect(() => assertRegistryTotal(bad)).toThrow();
   });

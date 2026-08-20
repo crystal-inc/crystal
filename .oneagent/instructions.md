@@ -23,12 +23,12 @@ Two workspaces live in separate private repositories, mounted as git submodules 
 
 | Workspace path | Private repository | Submodule path |
 |---|---|---|
-| `apps/server` | `glaze-design/glaze-server` | `.private/glaze-server` |
-| `packages/ai` | `glaze-design/glaze-ai` | `.private/glaze-ai` |
+| `apps/server` | `crystal-inc/crystal-server` | `.private/crystal-server` |
+| `packages/ai` | `crystal-inc/crystal-ai` | `.private/crystal-ai` |
 
 `apps/server` and `packages/ai` are ordinary working paths — everything resolves through the symlink, so `pnpm --filter server test`, `pnpm server:dev` and `pnpm --filter @repo/ai test` are unchanged. `pnpm setup:submodules --bootstrap` initializes both.
 
-Without access to a private repository its slot stays an empty gitlink stub, and the blast radius is wider than that one workspace: `scripts/ensure-links.sh` exits non-zero when ANY submodule is uninitialized, and `apps/web` wires it as `predev` / `prebuild` / `pretest` / `precheck-types`. A missing `glaze-server` alone therefore fails `pnpm --filter web dev|build|test|check-types` at the `pre*` step. `pnpm install` does NOT fail, whichever private repo you lack: its `postinstall` runs `pnpm setup:submodules`, and when that aborts it names every uninitialized submodule plus the workspace paths each one mounts (both derived from `scripts/links.manifest.sh`) and exits 0, so the install completes without those workspaces. A setup failure with every submodule already checked out is a real bug and does fail the install. The `pre*` guard above, not `install`, is what stops you — and there is no supported skip flag. Never work around a missing submodule by recreating its files in `glaze` — say the submodule is missing and stop.
+Without access to a private repository its slot stays an empty gitlink stub, and the blast radius is wider than that one workspace: `scripts/ensure-links.sh` exits non-zero when ANY submodule is uninitialized, and `apps/web` wires it as `predev` / `prebuild` / `pretest` / `precheck-types`. A missing `crystal-server` alone therefore fails `pnpm --filter web dev|build|test|check-types` at the `pre*` step. `pnpm install` does NOT fail, whichever private repo you lack: its `postinstall` runs `pnpm setup:submodules`, and when that aborts it names every uninitialized submodule plus the workspace paths each one mounts (both derived from `scripts/links.manifest.sh`) and exits 0, so the install completes without those workspaces. A setup failure with every submodule already checked out is a real bug and does fail the install. The `pre*` guard above, not `install`, is what stops you — and there is no supported skip flag. Never work around a missing submodule by recreating its files in `crystal` — say the submodule is missing and stop.
 
 **Editing a file under one of these paths writes into the private repository, so it is a two-repo change — but only the first commit is yours to make:**
 
@@ -40,7 +40,7 @@ Run git inside a submodule through the `sub_git` helper — it strips git's expo
 
 ```bash
 source scripts/sub-git.sh
-sub_git .private/glaze-server status
+sub_git .private/crystal-server status
 ```
 
 `.githooks/post-checkout`, `post-merge` and `post-rewrite` restore the symlinks on every such event, and when a git event moves a recorded pointer between two refs they re-run `setup-submodules.sh --update`, re-run `pnpm sync:rules`, and warn if that submodule's `pnpm-lock.yaml` moved. A fresh clone or `git worktree add` (all-zero previous HEAD, so there is no pointer diff to gate on) runs the same setup unconditionally; it prompts for an ssh passphrase / host key only when stdin is a TTY and forces `--non-interactive` otherwise, so a scripted or IDE-driven checkout fails fast instead of hanging invisibly. Whether setup succeeds or fails, the workspace symlinks are restored and the checkout is never failed — a failure prints `this checkout is incomplete` and tells you to run `pnpm setup:submodules --bootstrap`. `setup-submodules.sh` refuses to detach a submodule carrying local work. The hooks do NOT detect drift on their own — a submodule sitting on stale contents with no git event triggers nothing.
@@ -59,7 +59,7 @@ Two scripts keep AI-agent integrations (`.claude/`, `.cursor/`, `.windsurf/`, et
 
 `pnpm sync:rules` chains into `sync:agents`, so you never need to call both manually. `postinstall` runs `sync:rules` automatically after `pnpm install`.
 
-**A README that lives in a private submodule (`apps/server`, `packages/ai`) is NEVER published as a rule here.** `glaze` is public and `scripts/sync-readme-rules.ts` runs automatically from `postinstall` and from the git hooks, so generating a rule from a private README would republish a private design into the public tree with nobody deciding to. The generator resolves each package directory and skips any that lands inside a submodule listed in `scripts/links.manifest.sh` (and deletes such a rule if an older run left one behind). The exclusion is derived, so a third submodule is covered by its manifest data line alone. When editing one of those READMEs, that repository is the only place the change lands — agents working in `apps/server` / `packages/ai` read the README directly.
+**A README that lives in a private submodule (`apps/server`, `packages/ai`) is NEVER published as a rule here.** `crystal` is public and `scripts/sync-readme-rules.ts` runs automatically from `postinstall` and from the git hooks, so generating a rule from a private README would republish a private design into the public tree with nobody deciding to. The generator resolves each package directory and skips any that lands inside a submodule listed in `scripts/links.manifest.sh` (and deletes such a rule if an older run left one behind). The exclusion is derived, so a third submodule is covered by its manifest data line alone. When editing one of those READMEs, that repository is the only place the change lands — agents working in `apps/server` / `packages/ai` read the README directly.
 
 For deeper context on how rules, skills, and instructions are authored and propagated across agent integrations, see the `oneagent` skill in `.oneagent/skills/oneagent/`.
 

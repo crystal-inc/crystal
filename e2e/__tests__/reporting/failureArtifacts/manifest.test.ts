@@ -97,7 +97,7 @@ const DRAG_ACTION: ActionTraceEntry = {
   sources: [
     {
       type: "pointer",
-      id: "glaze-mouse",
+      id: "crystal-mouse",
       parameters: { pointerType: "mouse" },
       actions: [
         {
@@ -193,7 +193,7 @@ async function withTempArtifacts(
     workerLog: (targetId: string) => string;
   }) => Promise<void>,
 ): Promise<void> {
-  const root = await mkdtemp(join(tmpdir(), "glaze-manifest-"));
+  const root = await mkdtemp(join(tmpdir(), "crystal-manifest-"));
   const workerLog = (targetId: string) => {
     const target = targetId === WEB_TARGET.id ? WEB_TARGET : MACOS_TARGET;
     const execution = testExecution(target);
@@ -469,7 +469,7 @@ test("Mac2 attempts add Appium/WDA logs and app state, not web evidence", async 
       webdriverLogPath: workerLog(MACOS_TARGET.id),
       driver: macDriver({
         getAppiumLogs: async () => "WDA session log line\n",
-        getAppState: async () => ({ state: 4, bundleId: "com.glaze.editor" }),
+        getAppState: async () => ({ state: 4, bundleId: "com.crystal.design" }),
       }),
     });
 
@@ -487,7 +487,7 @@ test("Mac2 attempts add Appium/WDA logs and app state, not web evidence", async 
 
     assert.match(
       await readFile(join(directory, "app-state.txt"), "utf8"),
-      /com\.glaze\.editor/,
+      /com\.crystal\.design/,
     );
   });
 });

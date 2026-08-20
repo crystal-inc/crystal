@@ -28,7 +28,7 @@
     "vitest": "catalog:testing"
   },
   "dependencies": {
-    "@glaze/plugin-runtime": "workspace:*",
+    "@crystal/plugin-runtime": "workspace:*",
     "@repo/engine": "workspace:*",
     "@repo/shared": "workspace:*",
     "y-indexeddb": "^9.0.12",

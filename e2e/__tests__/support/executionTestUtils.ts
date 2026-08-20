@@ -40,6 +40,6 @@ export function testExecution(
       osVersion: "test",
       execution: "local",
     }),
-    { GLAZE_E2E_RUN_ID: runId },
+    { CRYSTAL_E2E_RUN_ID: runId },
   );
 }

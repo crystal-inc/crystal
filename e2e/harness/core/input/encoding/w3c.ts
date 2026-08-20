@@ -51,13 +51,13 @@ export interface W3cWheelScrollAction {
 
 export interface W3cKeyInputSource {
   readonly type: "key";
-  readonly id: "glaze-keyboard";
+  readonly id: "crystal-keyboard";
   readonly actions: readonly (W3cKeyAction | W3cPauseAction)[];
 }
 
 export interface W3cPointerInputSource {
   readonly type: "pointer";
-  readonly id: "glaze-mouse";
+  readonly id: "crystal-mouse";
   readonly parameters: Readonly<{ pointerType: "mouse" }>;
   readonly actions: readonly (
     | W3cPointerMoveAction
@@ -68,7 +68,7 @@ export interface W3cPointerInputSource {
 
 export interface W3cWheelInputSource {
   readonly type: "wheel";
-  readonly id: "glaze-wheel";
+  readonly id: "crystal-wheel";
   readonly actions: readonly (W3cWheelScrollAction | W3cPauseAction)[];
 }
 
@@ -251,14 +251,14 @@ function encodeValidatedW3cInputProgram(
   if (hasKey) {
     sources.push({
       type: "key",
-      id: "glaze-keyboard",
+      id: "crystal-keyboard",
       actions: keyActions,
     });
   }
   if (hasPointer) {
     sources.push({
       type: "pointer",
-      id: "glaze-mouse",
+      id: "crystal-mouse",
       parameters: { pointerType: "mouse" },
       actions: pointerActions,
     });
@@ -266,7 +266,7 @@ function encodeValidatedW3cInputProgram(
   if (hasWheel) {
     sources.push({
       type: "wheel",
-      id: "glaze-wheel",
+      id: "crystal-wheel",
       actions: wheelActions,
     });
   }

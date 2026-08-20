@@ -3,7 +3,7 @@ import {
   validatePrivatePluginDataEntry,
   validateSharedPluginDataEntry,
   type PluginDataContractError,
-} from '@glaze/plugin-runtime';
+} from '@crystal/plugin-runtime';
 
 const SCHEMA_VERSION = 'schemaVersion';
 const TARGETS = 'targets';

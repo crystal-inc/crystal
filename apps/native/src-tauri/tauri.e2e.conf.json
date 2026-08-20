@@ -13,11 +13,11 @@
             "fs:allow-write-file",
             "wdio:default",
             "wdio-webdriver:default",
-            "glaze-e2e-runtime:allow-runtime-identity",
-            "glaze-e2e-runtime:allow-capabilities",
-            "glaze-e2e-runtime:allow-perform",
-            "glaze-e2e-runtime:allow-begin-held",
-            "glaze-e2e-runtime:allow-release-all"
+            "crystal-e2e-runtime:allow-runtime-identity",
+            "crystal-e2e-runtime:allow-capabilities",
+            "crystal-e2e-runtime:allow-perform",
+            "crystal-e2e-runtime:allow-begin-held",
+            "crystal-e2e-runtime:allow-release-all"
           ]
         }
       ]

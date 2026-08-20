@@ -20,7 +20,7 @@ use thiserror::Error;
 
 use crate::{CancellationToken, ENGINE_VERSION, ExecutionLimits, rpc::GuestRpcCall};
 
-const CAPABILITY_MODULE: &str = "@glaze/plugin";
+const CAPABILITY_MODULE: &str = "@crystal/plugin";
 /// One helper process owns one guest execution lane. Plugin concurrency is
 /// process-level; the non-parallel QuickJS build is never entered concurrently.
 static GUEST_EXECUTION: Mutex<()> = Mutex::new(());
@@ -30,12 +30,12 @@ export function rpc(method, payload) {
   if (typeof method !== 'string' || method.length === 0) {
     throw new TypeError('rpc method must be a non-empty string');
   }
-  const sequence = globalThis.__glazeRpc(method, JSON.stringify(payload));
+  const sequence = globalThis.__crystalRpc(method, JSON.stringify(payload));
   return new Promise((resolve, reject) => {
     pending.set(sequence, { resolve, reject });
   });
 }
-Object.defineProperty(globalThis, '__glazeReceive', {
+Object.defineProperty(globalThis, '__crystalReceive', {
   configurable: false,
   writable: false,
   value(sequence, ok, payloadJson) {
@@ -359,7 +359,7 @@ impl GuestSession {
         let call_result = self.context.with(|ctx| {
             let receive = ctx
                 .globals()
-                .get::<_, Function>("__glazeReceive")
+                .get::<_, Function>("__crystalReceive")
                 .map_err(|error| guest_error(GuestErrorKind::GuestException, error))?;
             receive
                 .call::<_, ()>((sequence, ok, payload))
@@ -605,7 +605,7 @@ fn install_guest_boundary(
     )
     .map_err(|error| guest_error(GuestErrorKind::GuestException, error))?;
     ctx.globals()
-        .set("__glazeRpc", emit)
+        .set("__crystalRpc", emit)
         .map_err(|error| guest_error(GuestErrorKind::GuestException, error))?;
     ctx.eval::<(), _>(REMOVE_AMBIENT_AUTHORITY)
         .map_err(|error| guest_error(GuestErrorKind::GuestException, error))

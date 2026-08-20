@@ -22,7 +22,7 @@ if ! command -v xcrun >/dev/null 2>&1 || ! xcrun --find actool >/dev/null 2>&1; 
 fi
 
 app_icon_name=$(basename "$app_icon_source" .icon)
-app_icon_tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/glaze-app-icon-build.XXXXXX")
+app_icon_tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/crystal-app-icon-build.XXXXXX")
 app_icon_native_output="$app_icon_tmp_dir/native"
 app_icon_dark_output="$app_icon_tmp_dir/dark"
 app_icon_dark_source="$app_icon_tmp_dir/source/$app_icon_name.icon"

@@ -1,5 +1,5 @@
-// Public surface of @glaze/universal-plugin, grouped by role. The figma backend is NOT part
-// of this barrel — it lives behind the `@glaze/universal-plugin/figma` subpath so a non-figma
+// Public surface of @crystal/universal-plugin, grouped by role. The figma backend is NOT part
+// of this barrel — it lives behind the `@crystal/universal-plugin/figma` subpath so a non-figma
 // bundle never pulls figma code (guarded by the adapter-isolation test).
 
 // --- SDK meta ---

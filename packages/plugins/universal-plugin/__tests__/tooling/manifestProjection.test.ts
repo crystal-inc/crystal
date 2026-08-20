@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PluginManifest } from '@glaze/plugin-runtime';
+import type { PluginManifest } from '@crystal/plugin-runtime';
 import { projectHostManifest } from '../../src/tooling/manifestProjection';
 
 const manifest = (overrides: Partial<PluginManifest> = {}): PluginManifest => ({
@@ -99,7 +99,7 @@ describe('projectHostManifest', () => {
         losses: [{
           kind: 'ExactNetworkPolicyUnavailable',
           field: 'network.allowedOrigins',
-          detail: 'Penpot manifest v2 cannot enforce Glaze exact-origin grants.',
+          detail: 'Penpot manifest v2 cannot enforce Crystal exact-origin grants.',
         }],
       },
     });

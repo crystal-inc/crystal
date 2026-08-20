@@ -229,7 +229,7 @@ test('Mac2 reads the DOM control value through the native page side-channel', as
           },
         ];
       },
-      async glazeReadAccessibleControlValue(name: string) {
+      async crystalReadAccessibleControlValue(name: string) {
         names.push(name);
         return {
           status: 'success',
@@ -271,7 +271,7 @@ test('Mac2 activates property controls within the visible Inspector viewport', a
         if (selector.includes("title == 'Inspector'")) return [inspector];
         return [];
       },
-      async glazeReadAccessibleControlValue(name: string) {
+      async crystalReadAccessibleControlValue(name: string) {
         return {
           status: 'success',
           protocolVersion: 1,
@@ -339,7 +339,7 @@ test('a property edit asks to hold focus; opening a chooser does not', async () 
         while (!(await condition())) {}
         return true;
       },
-      async glazeReadAccessibleControlValue() {
+      async crystalReadAccessibleControlValue() {
         return {
           status: 'success',
           protocolVersion: 1,
@@ -868,7 +868,7 @@ test('Mac2 waits for the editable control to own focus before replacing its valu
           },
         ];
       },
-      async glazeReadAccessibleControlValue(name: string) {
+      async crystalReadAccessibleControlValue(name: string) {
         return {
           status: 'success',
           protocolVersion: 1,

@@ -40,7 +40,7 @@ import {
   testAutomationProfile,
   testExecution,
 } from "../../../support/executionTestUtils.ts";
-import { GlazeNativeRuntimeService } from "../../../../services/nativeRuntime/GlazeNativeRuntimeService.ts";
+import { CrystalNativeRuntimeService } from "../../../../services/nativeRuntime/CrystalNativeRuntimeService.ts";
 import { FontFixtureService } from '../../../../services/fontFixture/FontFixtureServer.ts';
 import {
   MAC2_NATIVE_RUNTIME_PORT,
@@ -620,7 +620,7 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
       },
     ],
     [
-      GlazeNativeRuntimeService,
+      CrystalNativeRuntimeService,
       { directEval: { baseUrl: mac2NativeRuntimeBaseUrl() } },
     ],
   ]);
@@ -628,7 +628,7 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
     {
       platformName: "Mac",
       "appium:automationName": "Mac2",
-      "appium:bundleId": "com.glaze.editor",
+      "appium:bundleId": "com.crystal.design",
       "appium:appPath": resolve(
         repoRoot,
         "apps/native/src-tauri/target/debug/bundle/macos/Crystal.app",

@@ -338,7 +338,7 @@ function installScenarioBrowser(
         if (x !== undefined) performClickAt(x);
       },
       async releaseActions() {},
-      async glazeReleaseNativePointer() {
+      async crystalReleaseNativePointer() {
         return {
           status: "success",
           protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
@@ -352,7 +352,7 @@ function installScenarioBrowser(
           },
         } as const;
       },
-      async glazePerformNativePointer(
+      async crystalPerformNativePointer(
         request: NativePointerProgramRequest,
       ): Promise<NativePerformSuccess> {
         const move = request.ticks
@@ -380,7 +380,7 @@ function installScenarioBrowser(
           nativeDispatchLog: [],
         };
       },
-      async glazeActivateAccessibleControl(request: {
+      async crystalActivateAccessibleControl(request: {
         readonly controlName: string;
         readonly textInput: Readonly<{
           name: string;

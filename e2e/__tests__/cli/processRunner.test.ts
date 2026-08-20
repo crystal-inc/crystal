@@ -85,7 +85,7 @@ async function waitForFile(path: string): Promise<void> {
 }
 
 test("real child commands execute sequentially after an ordinary failure", async () => {
-  const directory = mkdtempSync(resolve(tmpdir(), "glaze-e2e-runner-"));
+  const directory = mkdtempSync(resolve(tmpdir(), "crystal-e2e-runner-"));
   const ledger = resolve(directory, "run");
 
   try {
@@ -340,7 +340,7 @@ test("production spawning uses argv, inherited streams, and an explicitly disabl
   const executor = createProcessExecutor(spawn);
   const childCommand: ChildCommand = {
     ...command("safe", exitFixture, "argument with spaces", "&&", ";"),
-    env: { GLAZE_E2E_TEST_PLAN: "exact" },
+    env: { CRYSTAL_E2E_TEST_PLAN: "exact" },
   };
 
   assert.deepEqual(await executor.run(childCommand), exited(0));
@@ -355,13 +355,13 @@ test("production spawning uses argv, inherited streams, and an explicitly disabl
   assert.equal(invocations[0]?.options?.cwd, fixturesRoot);
   assert.equal(invocations[0]?.options?.stdio, "inherit");
   assert.equal(invocations[0]?.options?.shell, false);
-  assert.equal(invocations[0]?.options?.env?.GLAZE_E2E_TEST_PLAN, "exact");
+  assert.equal(invocations[0]?.options?.env?.CRYSTAL_E2E_TEST_PLAN, "exact");
   assert.equal(invocations[0]?.options?.env?.PATH, process.env.PATH);
 });
 
 test("signal readiness survives repeated immediate production termination", async () => {
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    const directory = mkdtempSync(resolve(tmpdir(), "glaze-e2e-signal-"));
+    const directory = mkdtempSync(resolve(tmpdir(), "crystal-e2e-signal-"));
     const ledger = resolve(directory, "signal");
     const executor = createProcessExecutor();
     const pending = executor.run(

@@ -331,7 +331,7 @@ P4b workspace commit CAS: COMPLETE / CLEAN.
 - Task 7 commit: `10e88efb789a1ca004431baafc87ab839b9d8479`
   (`fix(workspace): close P4b commit audit gaps`); exact accepted implementation/review range:
   `e1cbb02bff8e8fdf3752749563e1098cd7cd6a12..10e88efb789a1ca004431baafc87ab839b9d8479`;
-  Task 10's exact-PNG set and `.private/glaze-ai` pointer remain preserved and unstaged
+  Task 10's exact-PNG set and `.private/crystal-ai` pointer remain preserved and unstaged
 
 NEXT ACTIONS: execute P4c server orchestration. Retain Task 10's deferred macOS product gate and do
 not mark P3B complete.

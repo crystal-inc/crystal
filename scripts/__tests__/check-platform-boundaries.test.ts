@@ -259,11 +259,11 @@ test("allows validated workspace links declared in the link manifest", () => {
   const root = mkdtempSync(
     join(tmpdir(), "platform-boundaries-approved-workspace-links-"),
   );
-  const aiTarget = join(root, ".private", "glaze-ai", "packages", "ai");
+  const aiTarget = join(root, ".private", "crystal-ai", "packages", "ai");
   const serverTarget = join(
     root,
     ".private",
-    "glaze-server",
+    "crystal-server",
     "apps",
     "server",
   );
@@ -277,15 +277,15 @@ test("allows validated workspace links declared in the link manifest", () => {
     [
       "LINKS=(",
       "  # private workspace links (validated by their resolved targets)",
-      '  "packages/ai|../.private/glaze-ai/packages/ai"',
-      '  "apps/server|../.private/glaze-server/apps/server"',
+      '  "packages/ai|../.private/crystal-ai/packages/ai"',
+      '  "apps/server|../.private/crystal-server/apps/server"',
       ")",
       "",
     ].join("\n"),
   );
-  symlinkSync("../.private/glaze-ai/packages/ai", join(root, "packages", "ai"));
+  symlinkSync("../.private/crystal-ai/packages/ai", join(root, "packages", "ai"));
   symlinkSync(
-    "../.private/glaze-server/apps/server",
+    "../.private/crystal-server/apps/server",
     join(root, "apps", "server"),
   );
 
@@ -306,7 +306,7 @@ test("rejects unapproved and repointed top-level workspace links", () => {
     join(root, "scripts", "links.manifest.sh"),
     [
       "LINKS=(",
-      '  "packages/ai|../.private/glaze-ai/packages/ai"',
+      '  "packages/ai|../.private/crystal-ai/packages/ai"',
       ")",
       "",
     ].join("\n"),

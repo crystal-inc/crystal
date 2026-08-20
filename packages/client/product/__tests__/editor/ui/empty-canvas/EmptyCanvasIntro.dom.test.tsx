@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 
 describe('EmptyCanvasIntro', () => {
-  it('centers a decorative Glaze mark without intercepting canvas input', () => {
+  it('centers a decorative Crystal mark without intercepting canvas input', () => {
     const { container } = render(<EmptyCanvasIntro />);
     const intro = container.querySelector<HTMLElement>(
       '[data-empty-canvas-intro]',

@@ -102,7 +102,7 @@ export interface ChildrenComponent {
 
 /**
  * Per-axis pin/scale behaviour for a child when its (non-auto-layout) parent
- * frame resizes — the classic design-tool constraints model. Glaze-neutral
+ * frame resizes — the classic design-tool constraints model. Crystal-neutral
  * superset that BOTH the mainstream tool (`MIN|CENTER|MAX|STRETCH|SCALE`) and Penpot
  * (`left/right/leftright/center/scale`) map to losslessly.
  */
@@ -115,7 +115,7 @@ export interface ConstraintsComponent {
 
 /**
  * Column / row / uniform-grid overlay on a frame — a design aid (and future snap
- * target). Glaze-neutral superset that BOTH the mainstream tool
+ * target). Crystal-neutral superset that BOTH the mainstream tool
  * (`RowsColsLayoutGrid`/`GridLayoutGrid`) and Penpot (`GuideColumn`/`GuideRow`/
  * `GuideSquare`) map to losslessly.
  *

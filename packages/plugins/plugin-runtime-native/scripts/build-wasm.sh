@@ -36,10 +36,19 @@ if [[ ! -x "$SDK/bin/clang" ]]; then
   tar -xzf "$ARCHIVE_PATH" --strip-components 1 -C "$SDK"
 fi
 
-WASI_SDK="$SDK" RQUICKJS_SYS_NO_WASI_SDK=1 \
+# RQUICKJS_SYS_NO_WASI_SDK stops rquickjs-sys from fetching its own SDK, which
+# makes pointing cc-rs at the one above our job. cc-rs reads the target-suffixed
+# CC/AR/CFLAGS, not a bare WASI_SDK — without them it silently falls through to
+# the system clang, which has no wasm32 sysroot and fails on <stdlib.h>.
+WASI_SDK_PATH="$SDK" \
+WASI_SYSROOT="$SDK/share/wasi-sysroot" \
+CC_wasm32_wasip1="$SDK/bin/clang" \
+AR_wasm32_wasip1="$SDK/bin/llvm-ar" \
+CFLAGS_wasm32_wasip1="--sysroot=$SDK/share/wasi-sysroot" \
+RQUICKJS_SYS_NO_WASI_SDK=1 \
   cargo build --manifest-path "$ROOT/Cargo.toml" --target wasm32-wasip1 --release --lib
 
-SOURCE="$ROOT/target/wasm32-wasip1/release/glaze_plugin_runtime_native.wasm"
+SOURCE="$ROOT/target/wasm32-wasip1/release/crystal_plugin_runtime_native.wasm"
 DEST="$ROOT/../plugin-runtime/src/web/generated/quickjsGuest.wasm"
 cp "$SOURCE" "$DEST"
 shasum -a 256 "$DEST"

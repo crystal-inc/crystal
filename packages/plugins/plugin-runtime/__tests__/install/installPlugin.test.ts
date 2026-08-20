@@ -18,7 +18,7 @@ function packageBytes(overrides: Record<string, unknown> = {}, main = 'export de
     '/manifest.json': strToU8(
       JSON.stringify({
         manifestVersion: 1,
-        id: 'dev.glaze.example',
+        id: 'dev.crystal.example',
         name: 'Example',
         version: '1.0.0',
         dialect: 'universal',
@@ -96,7 +96,7 @@ describe('installPlugin', () => {
     const store = new FakeStore();
     const bytes = packageBytes();
     const result = await installPlugin({
-      source: { kind: 'local-file', fileName: 'example.glaze-plugin', bytes },
+      source: { kind: 'local-file', fileName: 'example.crystal-plugin', bytes },
       store,
       confirm: approve,
     });
@@ -109,7 +109,7 @@ describe('installPlugin', () => {
       expect(result.artifact.catalogVersion).toBe(1);
     }
     bytes[0] = 0;
-    expect(store.active.get('dev.glaze.example')?.artifact.packageBytes[0]).not.toBe(0);
+    expect(store.active.get('dev.crystal.example')?.artifact.packageBytes[0]).not.toBe(0);
   });
 
   it('accepts only explicit HTTPS download bytes and never loads from provenance', async () => {
@@ -117,16 +117,16 @@ describe('installPlugin', () => {
     const result = await installPlugin({
       source: {
         kind: 'https-download',
-        sourceUrl: 'https://plugins.example/example.glaze-plugin',
+        sourceUrl: 'https://plugins.example/example.crystal-plugin',
         bytes: packageBytes(),
       },
       store,
       confirm: approve,
     });
     expect(result.ok).toBe(true);
-    expect(store.active.get('dev.glaze.example')?.artifact.provenance).toEqual({
+    expect(store.active.get('dev.crystal.example')?.artifact.provenance).toEqual({
       kind: 'https-download',
-      sourceUrl: 'https://plugins.example/example.glaze-plugin',
+      sourceUrl: 'https://plugins.example/example.crystal-plugin',
     });
     const rejected = await installPlugin({
       source: { kind: 'https-download', sourceUrl: 'http://plugins.example/plugin', bytes: packageBytes() },
@@ -139,7 +139,7 @@ describe('installPlugin', () => {
   it('rejects expected-digest and manifest-integrity mismatches without storage changes', async () => {
     const digestStore = new FakeStore();
     const digestResult = await installPlugin({
-      source: { kind: 'local-file', fileName: 'example.glaze-plugin', bytes: packageBytes() },
+      source: { kind: 'local-file', fileName: 'example.crystal-plugin', bytes: packageBytes() },
       expectedDigest: '0'.repeat(64),
       store: digestStore,
       confirm: approve,
@@ -151,7 +151,7 @@ describe('installPlugin', () => {
     const integrityResult = await installPlugin({
       source: {
         kind: 'local-file',
-        fileName: 'example.glaze-plugin',
+        fileName: 'example.crystal-plugin',
         bytes: packageBytes({
           integrity: { algorithm: 'sha256', files: { 'main.js': '0'.repeat(64) } },
         }),
@@ -170,7 +170,7 @@ describe('installPlugin', () => {
     const result = await installPlugin({
       source: {
         kind: 'local-file',
-        fileName: 'verified-by-author.glaze-plugin',
+        fileName: 'verified-by-author.crystal-plugin',
         bytes: packageBytes({ integrity: { algorithm: 'sha256', files: { 'main.js': digest } } }, main),
       },
       store,
@@ -182,7 +182,7 @@ describe('installPlugin', () => {
   it('is idempotent for the same digest and rejects same-version different content', async () => {
     const store = new FakeStore();
     const input = {
-      source: { kind: 'local-file' as const, fileName: 'example.glaze-plugin', bytes: packageBytes() },
+      source: { kind: 'local-file' as const, fileName: 'example.crystal-plugin', bytes: packageBytes() },
       store,
       confirm: approve,
     };
@@ -202,7 +202,7 @@ describe('installPlugin', () => {
   it('computes a permission delta and preserves the current install on decline or storage failure', async () => {
     const store = new FakeStore();
     await installPlugin({
-      source: { kind: 'local-file', fileName: 'v1.glaze-plugin', bytes: packageBytes() },
+      source: { kind: 'local-file', fileName: 'v1.crystal-plugin', bytes: packageBytes() },
       store,
       confirm: approve,
     });
@@ -210,7 +210,7 @@ describe('installPlugin', () => {
     const declined = await installPlugin({
       source: {
         kind: 'local-file',
-        fileName: 'v2.glaze-plugin',
+        fileName: 'v2.crystal-plugin',
         bytes: packageBytes({ version: '2.0.0', permissions: ['document.read'] }),
       },
       store,
@@ -221,16 +221,16 @@ describe('installPlugin', () => {
     });
     expect(observedDelta).toEqual(['document.read']);
     expect(declined).toMatchObject({ ok: false, error: { kind: 'UserDeclined' } });
-    expect(store.active.get('dev.glaze.example')?.artifact.version).toBe('1.0.0');
+    expect(store.active.get('dev.crystal.example')?.artifact.version).toBe('1.0.0');
 
     store.failure = { ok: false, error: { kind: 'StorageFailure', operation: 'activate' } };
     const failed = await installPlugin({
-      source: { kind: 'local-file', fileName: 'v2.glaze-plugin', bytes: packageBytes({ version: '2.0.0' }) },
+      source: { kind: 'local-file', fileName: 'v2.crystal-plugin', bytes: packageBytes({ version: '2.0.0' }) },
       store,
       confirm: approve,
     });
     expect(failed).toMatchObject({ ok: false, error: { kind: 'StoreError' } });
-    expect(store.active.get('dev.glaze.example')?.artifact.version).toBe('1.0.0');
+    expect(store.active.get('dev.crystal.example')?.artifact.version).toBe('1.0.0');
   });
 
   it('preserves revoked grants across updates while granting newly confirmed capabilities', async () => {
@@ -238,7 +238,7 @@ describe('installPlugin', () => {
     const first = await installPlugin({
       source: {
         kind: 'local-file',
-        fileName: 'v1.glaze-plugin',
+        fileName: 'v1.crystal-plugin',
         bytes: packageBytes({
           permissions: ['document.read', 'network'],
           network: { allowedOrigins: ['https://kept.example', 'https://revoked.example'] },
@@ -265,7 +265,7 @@ describe('installPlugin', () => {
     const updated = await installPlugin({
       source: {
         kind: 'local-file',
-        fileName: 'v2.glaze-plugin',
+        fileName: 'v2.crystal-plugin',
         bytes: packageBytes({
           version: '2.0.0',
           permissions: ['document.read', 'document.write', 'network'],
@@ -282,7 +282,7 @@ describe('installPlugin', () => {
     });
     expect(updated.ok).toBe(true);
     expect(addedNetworkOrigins).toEqual(['https://new.example']);
-    expect(store.active.get('dev.glaze.example')?.grants).toMatchObject({
+    expect(store.active.get('dev.crystal.example')?.grants).toMatchObject({
       permissions: ['document.write', 'network'],
       networkOrigins: ['https://kept.example', 'https://new.example'],
     });
@@ -296,7 +296,7 @@ describe('installPlugin', () => {
       const store = new FakeStore();
       store.getActive = async () => ({ ok: false, error });
       const result = await installPlugin({
-        source: { kind: 'local-file', fileName: 'plugin.glaze-plugin', bytes: packageBytes() },
+        source: { kind: 'local-file', fileName: 'plugin.crystal-plugin', bytes: packageBytes() },
         store,
         confirm: approve,
       });

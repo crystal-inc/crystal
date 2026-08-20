@@ -19,7 +19,7 @@ interface MinimalBackend {
 
 /**
  * The RICH read port a reading backend adds on top of {@link MinimalBackend} — the
- * `HostBackend` a reading adapter (glaze) produces satisfies this structurally
+ * `HostBackend` a reading adapter (crystal) produces satisfies this structurally
  * (R1). The rich harness pre-loads a synchronous {@link RichReadView} off it so a
  * façade's sync getters (`node.strokes`, `node.children`, `getNodeById`) read REAL
  * values without the plugin awaiting.

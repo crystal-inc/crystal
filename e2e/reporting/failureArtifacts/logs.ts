@@ -68,7 +68,7 @@ export function truncateTail(
   // The notice references only values known up front (originalBytes, maxBytes),
   // so its length is fixed before the tail is sized — no circular dependency.
   const notice = Buffer.from(
-    `[glaze-e2e] original ${originalBytes} bytes exceeded the ${maxBytes}-byte cap; showing the tail\n`,
+    `[crystal-e2e] original ${originalBytes} bytes exceeded the ${maxBytes}-byte cap; showing the tail\n`,
     "utf8",
   );
 

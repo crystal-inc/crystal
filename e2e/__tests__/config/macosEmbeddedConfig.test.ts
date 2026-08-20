@@ -63,7 +63,7 @@ function isNativeRuntimeServiceImplementation(
 ): boolean {
   return (
     typeof implementation === "function" &&
-    implementation.name === "GlazeNativeRuntimeService"
+    implementation.name === "CrystalNativeRuntimeService"
   );
 }
 
