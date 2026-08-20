@@ -95,8 +95,15 @@ function installWebBrowser(options?: {
         classicCalls.push("action");
         throw new Error("classic action must not be used");
       },
+      // `executeCalls` means "a NAMED command was run", which is what every
+      // assertion below reads it as. Scrolling a control into view also travels
+      // this channel — it asks the document to do it rather than firing a wheel
+      // (see `scrollControlIntoView`) — and it arrives as a FUNCTION, so it is
+      // told apart here instead of being counted as a command nobody sent.
       async execute(...parameters: unknown[]) {
+        if (typeof parameters[0] === "function") return undefined;
         executeCalls.push(parameters);
+        return undefined;
       },
       async browsingContextGetTree() {
         return { contexts: [{ context: "top-level-context" }] };
