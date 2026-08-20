@@ -164,6 +164,57 @@ describe('an edit made in Crystal reaches figma', () => {
     expect(paired.statuses().join('\n')).toMatch(/radialGradientFill/);
   });
 
+  /**
+   * A deletion still carries its detach when the frame has to be retried.
+   *
+   * Deleting a component detaches every instance of it first, so the design a
+   * designer can see stays on the canvas instead of pointing at a component that
+   * is gone. That detach is a DIRECT host call rather than a staged operation,
+   * which means a failed attempt does not put it back — the retry has to cope
+   * with a node it has already detached rather than ask for it twice.
+   *
+   * The guard that copes with it is not itself pinned here: the session re-derives
+   * the deletion on its next pass, so removing the guard still converges. It is
+   * kept because the alternative is a refusal round-trip for nothing.
+   */
+  it('still deletes a component, and detaches its instance, through the retry', async () => {
+    paired = await pairFigma({
+      figmaSeed: (fake) => {
+        // A component lives inside a SET on both sides — a lone one is cut, and
+        // rightly, so the fixture is the shape a real design system has.
+        const set = fake.makeNode('COMPONENT_SET');
+        set.name = 'Button';
+        fake.page.appendChild(set);
+        const variant = fake.makeNode('COMPONENT');
+        variant.name = 'Size=Large';
+        variant.variantProperties = { Size: 'Large' };
+        set.appendChild!(variant);
+        const instance = variant.createInstance!();
+        instance.name = 'Button instance';
+        fake.page.appendChild(instance);
+      },
+    });
+
+    const component = paired.document.nodes().find((node) => node.properties.name === 'Button');
+    expect(component, 'the component set should have been adopted into Crystal').toBeDefined();
+
+    // A poisoned element rides in the same frame as the deletion, forcing the
+    // retry — which is exactly the case that used to detach twice.
+    paired.document.add(
+      documentNode('doc-gradient', {
+        kind: 'rect',
+        index: 5,
+        properties: { name: 'Sunset', x: 0, y: 0, fills: RADIAL_FILL },
+      }),
+    );
+    paired.document.remove(component!.id);
+    await paired.settle();
+
+    expect(paired.named('Button')).toBeUndefined();
+    // The design a designer can see stays on the canvas, as a plain frame.
+    expect(paired.named('Button instance')?.type).toBe('FRAME');
+  });
+
   it('does not send back as news a change it just wrote into figma', async () => {
     paired = await pairFigma({
       figmaSeed: (fake) => {

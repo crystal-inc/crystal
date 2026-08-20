@@ -740,6 +740,14 @@ export async function run(universal: Universal): Promise<void> {
       /** ref → the temporary handle id, so the real ids can be bound after the commit. */
       const refOfTemp = new Map<string, string>();
       const landed: CreatedNode[] = [];
+      /**
+       * Refusals THIS attempt produced, kept back until it lands.
+       *
+       * An attempt that fails changes nothing, so its refusals describe nothing
+       * either — and reporting them anyway would name the same element twice
+       * once the frame is retried in pieces.
+       */
+      const refusals: RejectedNode[] = [];
       const hydrateFor: NodeId[] = [];
       for (const operation of batch) {
         // A key naming a node an EARLIER piece of this frame created is a real
@@ -774,7 +782,7 @@ export async function run(universal: Universal): Promise<void> {
             for (const operation of batch) {
               switch (operation.kind) {
                 case 'create': {
-                  const handle = createOne(tx, operation, handles, variantsOfSet, indexes.get(operation.ref) ?? 0, rejected);
+                  const handle = createOne(tx, operation, handles, variantsOfSet, indexes.get(operation.ref) ?? 0, refusals);
                   if (handle === null) break;
                   handles.set(operation.ref, handle);
                   refOfTemp.set(String(handle.ref), operation.ref);
@@ -793,7 +801,13 @@ export async function run(universal: Universal): Promise<void> {
                 case 'delete':
                   // Inside the SAME labeled edit as the deletion that makes it
                   // necessary, so detaching is never its own undo step.
-                  for (const instance of orphanedBy.get(operation.nodeKey) ?? []) instance.detachInstance();
+                  // `detachInstance` is a direct host call rather than a staged
+                  // operation, so an attempt that fails afterwards does NOT put
+                  // it back — and a retry must not detach a node that is already
+                  // detached, which on this host is a node that is gone.
+                  for (const instance of orphanedBy.get(operation.nodeKey) ?? []) {
+                    if (!instance.removed && instance.type === 'INSTANCE') instance.detachInstance();
+                  }
                   handleOf(operation.nodeKey).remove();
                   break;
                 case 'place':
@@ -823,6 +837,7 @@ export async function run(universal: Universal): Promise<void> {
         created.push(entry);
         realOf.set(entry.ref, entry.nodeKey);
       }
+      for (const refusal of refusals) rejected.push(refusal);
       // The mirror learns what we did in the CLIENT's own key space, which is
       // why the created ids had to come back first.
       const staged: AppliedOperation[] = [];
