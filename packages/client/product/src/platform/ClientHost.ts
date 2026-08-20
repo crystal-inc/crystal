@@ -97,6 +97,37 @@ export interface LocalBridgeConnectionV1 {
 }
 
 /**
+ * The gate cancelled every live pairing code, because something spent the
+ * window's budget of guesses.
+ *
+ * The code is the only gate on the bridge, so the shell caps how many times it
+ * may be guessed and burns it at the cap rather than delaying the guesser — a
+ * delay is a race an attacker widens by dialling in parallel, and a cap is a
+ * bounded promise no amount of concurrency changes.
+ *
+ * Burning has a denial of service of its own: a page that can reach the port can
+ * end every window the user opens, five guesses at a time. What makes that the
+ * better trade is that it is LOUD, and THIS is the channel that makes it loud.
+ * The guesser gets a 401 naming the burn, but a browser hands a failed WebSocket
+ * handshake to script as a bare close with no body, so no client can be relied
+ * on to carry it back — and the person who needs to hear it is the one watching
+ * Crystal, not the one doing the guessing.
+ */
+export interface LocalBridgePairingBurnV1 {
+  /**
+   * How many live codes the cancellation took.
+   *
+   * At least one: the shell reports a burn only when there was something live
+   * to burn, so a stranger knocking at the port while nobody is pairing raises
+   * nothing. More than one only when the user asked for several codes without
+   * using them.
+   */
+  readonly codesBurned: number;
+  /** How many code-shaped guesses the window was asked to check before it went. */
+  readonly guesses: number;
+}
+
+/**
  * The loopback listener local clients reach Crystal's document API through.
  *
  * The shell owns the socket and the gate — bind `127.0.0.1`, refuse every
@@ -126,6 +157,18 @@ export interface LocalBridgeHostV1 {
   onOpen(listener: (connection: LocalBridgeConnectionV1) => void): () => void;
   onFrame(listener: (message: { connectionId: string; frame: string }) => void): () => void;
   onClose(listener: (message: { connectionId: string }) => void): () => void;
+  /**
+   * A pairing window was cancelled because something guessed at it too often.
+   *
+   * REQUIRED rather than optional, unlike `localBridge` itself. Optionality is
+   * how this codebase says "a shell may not be able to do that", and every shell
+   * that can hold the gate can say when the gate fired — the announcement is not
+   * a second capability, it is the other half of the one above. A shell allowed
+   * to bind the socket and stay quiet about the burn would reintroduce exactly
+   * the silence this exists to close: a code that stopped working for no reason
+   * anybody could see.
+   */
+  onPairingBurned(listener: (burn: LocalBridgePairingBurnV1) => void): () => void;
 }
 
 export interface NativeRenderCoreHost extends RenderCoreHost {
