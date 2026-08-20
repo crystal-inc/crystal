@@ -63,24 +63,21 @@ describe('a pairing binds the FILE, so every page carries', () => {
     paired = await pairFigma();
     const before = paired.pages().length;
 
+    // The page and the thing drawn on it in ONE settle, which is how a person
+    // makes a page and starts working. This used to have to be two, because two
+    // Crystal mutations inside one settle each produced their own write frame
+    // before the client had answered the first and the far side built the
+    // content twice — CRY-173's duplication. It is one settle again now.
     paired.document.addPage('doc-explorations', 'Explorations');
+    paired.document.add(
+      documentNode('doc-sketch', { pageId: 'doc-explorations', properties: { name: 'Sketch', x: 5, y: 6 } }),
+    );
     await paired.settle();
 
     expect(paired.pages()).toHaveLength(before + 1);
     const made = paired.pages().find((page) => page.name === 'Explorations');
     expect(made, 'figma should have been asked to make the page').toBeDefined();
     expect(paired.pairing()?.mappedPages).toBe(2);
-
-    // Drawing on it is a SECOND pass, and deliberately so: two Crystal
-    // mutations inside one settle hit CRY-173, where each document change
-    // produces its own write frame before the client has answered the first, so
-    // the far side builds the content twice and the pairing never goes quiet.
-    // That defect predates this branch — it reproduces at `811d6bb77` with two
-    // plain nodes and no page involved — and it is not this ticket's to fix.
-    paired.document.add(
-      documentNode('doc-sketch', { pageId: 'doc-explorations', properties: { name: 'Sketch', x: 5, y: 6 } }),
-    );
-    await paired.settle();
 
     // The element landed on the page that was made FOR it, not on whichever
     // page figma happened to have open — which is the one thing `placeNode`
@@ -180,13 +177,11 @@ describe('a pairing binds the FILE, so every page carries', () => {
       throw new Error('Cannot create a page: this file is on the Starter plan');
     };
 
-    // Two passes, for the reason the page-creation case above gives: two
-    // Crystal mutations inside one settle hit CRY-173, which predates this
-    // branch and is not this ticket's to fix.
+    // The page and its content in one settle, in the order a person does it.
+    paired.document.addPage('doc-fourth', 'Explorations');
     paired.document.add(
       documentNode('doc-sketch', { pageId: 'doc-fourth', properties: { name: 'Sketch' } }),
     );
-    paired.document.addPage('doc-fourth', 'Explorations');
     await paired.settle();
     surface.createPage = original;
 
