@@ -159,7 +159,23 @@
   }
 
   function connect(key, usedStoredToken) {
-    if (socket) socket.close();
+    // The OLD socket must be silenced, not merely closed. `close()` dispatches
+    // its `onclose` in a later task, by which time `socket` below names the NEW
+    // one — so the stale handler's `socket = null` would destroy the reference
+    // to a live connection, and `main.frame` (which sends only when `socket` is
+    // open) would drop every outbound frame in silence while the plugin sat on a
+    // socket nothing could reach.
+    //
+    // Not a race: the ordering is guaranteed, so this happened every time. It
+    // became reachable when a refused return started telling the person to press
+    // Connect again with the socket still open.
+    if (socket) {
+      const stale = socket;
+      stale.onclose = null;
+      stale.onmessage = null;
+      stale.onerror = null;
+      stale.close();
+    }
     connectButton.disabled = true;
     say('Connecting…');
 
