@@ -258,6 +258,40 @@ export function splitPageOperations<TOperation extends { readonly kind: string }
 }
 
 /**
+ * Where a page anchored to a NEIGHBOUR actually sits, as an index.
+ *
+ * A page operation names the page to sit immediately after, never a number,
+ * because the two files do not hold the same pages — a number counted on one
+ * lands somewhere else on the other. Turning the neighbour back into an index is
+ * the last step every applier takes, and it has one trap, which is why this
+ * exists rather than four spellings of it:
+ *
+ * **The moving page must not be counted.** Every host removes a page from its
+ * position before putting it back, so an index read while the page is still in
+ * the list is one seat too far right whenever the page is currently BEFORE its
+ * anchor. The bug is invisible in the two easy cases — `after: null`, and a
+ * backward move — which is exactly the shape of thing four hand-written copies
+ * get wrong and no test on any one of them notices.
+ *
+ * So `moving` is excluded here rather than by the caller, and a caller that has
+ * nothing to exclude yet (a page about to be CREATED) passes its key anyway and
+ * gets the same answer.
+ *
+ * An anchor that does not resolve means "first": the neighbour we meant is not
+ * in this file, so there is nothing to sit after.
+ */
+export function pageSeatAfter(
+  order: readonly string[],
+  moving: string | null,
+  after: string | null,
+): number {
+  if (after === null) return 0;
+  const rest = moving === null ? order : order.filter((pageKey) => pageKey !== moving);
+  const at = rest.indexOf(after);
+  return at < 0 ? 0 : at + 1;
+}
+
+/**
  * Why a node was cut.
  *
  * Four of the five are derived, never listed: the registry refusing the node's

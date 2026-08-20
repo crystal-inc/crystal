@@ -71,7 +71,7 @@ import {
   fromGlazeStroke,
 } from '@/features/plugin-host/core/glazeNodeBridge';
 import type { SyncPropertyBag, SyncPropertyValue } from '@repo/canvas-sync/properties';
-import { splitPageOperations } from '@repo/canvas-sync/reconcile';
+import { pageSeatAfter, splitPageOperations } from '@repo/canvas-sync/reconcile';
 import type {
   SyncDocumentCreated,
   SyncDocumentCreatedPage,
@@ -389,19 +389,6 @@ const workspaceIdentity = (doc: WorkspaceDoc): SyncDocumentFile => {
     id: typeof id === 'string' && id !== '' ? id : doc.id,
     name: typeof name === 'string' ? name : 'Untitled',
   };
-};
-
-/**
- * The absolute index that puts a page immediately after a named one.
- *
- * The same neighbour rule a node's placement follows, and for the same reason:
- * the two files do not hold the same pages, so a number counted over there
- * lands somewhere else here.
- */
-const pageIndexAfter = (order: readonly string[], after: string | null): number => {
-  if (after === null) return 0;
-  const at = order.indexOf(after);
-  return at < 0 ? 0 : at + 1;
 };
 
 /**
@@ -1074,11 +1061,15 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
                 realPageOf.set(operation.ref, id);
                 createdPages.push({ ref: operation.ref, pageId: id });
                 // `addPage` appends. Putting it where the anchor says needs the
-                // order AFTER the append, which is why it is re-read here.
-                const next = doc.getPages().map((page) => page.id).filter((candidate) => candidate !== id);
-                const at = pageIndexAfter(next, resolvePage(operation.after ?? '') === '' ? null : resolvePage(operation.after!));
-                next.splice(at, 0, id);
-                doc.reorderPages(next);
+                // order AFTER the append, which is why it is re-read here — and
+                // the seat is computed with the new page excluded, exactly as a
+                // move's is.
+                const next = doc.getPages().map((page) => page.id);
+                const anchor = operation.after === null ? null : resolvePage(operation.after);
+                const seat = pageSeatAfter(next, id, anchor);
+                const rest = next.filter((candidate) => candidate !== id);
+                rest.splice(seat, 0, id);
+                doc.reorderPages(rest);
                 break;
               }
               case 'delete-page':
@@ -1093,9 +1084,10 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
                 break;
               case 'move-page': {
                 if (doc.getPage(operation.pageId) === undefined) break;
-                const rest = order.filter((candidate) => candidate !== operation.pageId);
                 const anchor = operation.after === null ? null : resolvePage(operation.after);
-                rest.splice(pageIndexAfter(rest, anchor), 0, operation.pageId);
+                const seat = pageSeatAfter(order, operation.pageId, anchor);
+                const rest = order.filter((candidate) => candidate !== operation.pageId);
+                rest.splice(seat, 0, operation.pageId);
                 doc.reorderPages(rest);
                 break;
               }

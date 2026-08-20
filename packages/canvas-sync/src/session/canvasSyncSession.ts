@@ -403,6 +403,24 @@ interface Pairing {
    * document is a fresh reason to try — somebody may have deleted a page.
    */
   pageRefusals: readonly SyncRejection[];
+  /**
+   * The cut list as this client was last TOLD it, so news can be told apart
+   * from a repetition.
+   *
+   * A client learns what Crystal cut from the reply to a frame it sent. Most
+   * frames get one — but a write report deliberately does not, because an
+   * acknowledgement of an acknowledgement is how a two-way channel talks
+   * forever about nothing. That left one real gap: a page the client refuses is
+   * reported in a write report, Crystal answers by cutting the page AND
+   * everything on it, and the client heard only about the page until it happened
+   * to send something else.
+   *
+   * So a write report gets a reply when, and only when, the cut list actually
+   * MOVED. That is bounded by construction — the list is derived from state, so
+   * it changes when something changed — and it cannot feed a loop, because a
+   * client answers a `file.applied` with nothing at all.
+   */
+  lastToldRejected: string | null;
   /** The connection this pairing is reachable on, or `null` while it is away. */
   connectionId: string | null;
   unobserve: () => void;
@@ -1361,6 +1379,21 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * whether the file is out of pages or its document refused for some other
    * reason, and re-deriving a reason here would put the wrong sentence on screen.
    */
+  /**
+   * Has the cut list moved since this client was last told it?
+   *
+   * Records the answer as it gives it, so two callers in a row cannot both
+   * decide it is news. Serialized rather than compared field by field because
+   * the whole list is the fact — an element leaving it matters as much as one
+   * arriving.
+   */
+  const cutListIsNews = (pairing: Pairing): boolean => {
+    const told = JSON.stringify(pairing.rejected);
+    if (told === pairing.lastToldRejected) return false;
+    pairing.lastToldRejected = told;
+    return true;
+  };
+
   const notePageRefusals = (
     pairing: Pairing,
     refused: readonly RejectedPage[],
@@ -1561,6 +1594,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       forgetRefusals(existing);
       const resumed = await pairingPass(existing, clientState);
 
+      cutListIsNews(existing);
       return [
         hostMessage('file.paired', message.id, {
           fileKey: existing.fileKey,
@@ -1621,6 +1655,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       refusedByClient: new Set(),
       writeRefusals: [],
       pageRefusals: [],
+      lastToldRejected: null,
       unobserve: () => undefined,
     };
     pairings.set(pairingId, pairing);
@@ -1629,6 +1664,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
 
     const paired = await pairingPass(pairing, clientState, message.body.adopt);
 
+    cutListIsNews(pairing);
     return [
       hostMessage('file.paired', message.id, {
         fileKey: pairing.fileKey,
@@ -1669,6 +1705,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // is worth one more try.
     forgetRefusals(pairing);
     const { applied, rejected } = await syncPairing(pairing, clientState);
+    cutListIsNews(pairing);
 
     return [
       hostMessage('file.applied', message.id, {
@@ -1741,9 +1778,23 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     noteClientLosses(pairing, message.body);
     await syncPairing(pairing, clientState);
 
-    // Deliberately no reply: an acknowledgement of an acknowledgement is how a
-    // two-way channel talks forever about nothing.
-    return [];
+    // Normally no reply: an acknowledgement of an acknowledgement is how a
+    // two-way channel talks forever about nothing. The exception is the cut
+    // list actually MOVING — which is the only news a write report can produce
+    // that the client cannot work out for itself, and the case that matters is
+    // a page it refused: Crystal answers by cutting the page AND everything on
+    // it, and without this the client would name the page and never the
+    // elements. Bounded by construction, and it cannot loop: a client answers a
+    // `file.applied` with nothing at all.
+    if (!cutListIsNews(pairing)) return [];
+    return [
+      hostMessage('file.applied', message.id, {
+        fileKey: pairing.fileKey,
+        applied: 0,
+        rejected: pairing.rejected,
+        paused: pairing.paused,
+      }),
+    ];
   };
 
   /**
@@ -1815,6 +1866,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       refusedByClient: new Set(),
       writeRefusals: [],
       pageRefusals: [],
+      lastToldRejected: null,
       connectionId: null,
       unobserve: () => undefined,
     };
