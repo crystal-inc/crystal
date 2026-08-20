@@ -632,14 +632,6 @@ export async function run(universal: Universal): Promise<void> {
       return false;
     });
 
-    const hydrate: NodeId[] = [];
-    for (const operation of applicable) {
-      if (operation.kind !== 'create') hydrate.push(nodeId(operation.nodeKey));
-      if ((operation.kind === 'create' || operation.kind === 'place') && operation.parentKey !== null && !refs.has(operation.parentKey)) {
-        hydrate.push(nodeId(operation.parentKey));
-      }
-    }
-
     /**
      * Where each anchored operation actually lands, resolved before the edit.
      *
@@ -670,26 +662,33 @@ export async function run(universal: Universal): Promise<void> {
     }
 
     /**
-     * Instances this batch's deletions would otherwise orphan, detached first.
+     * Instances this batch's deletions would otherwise orphan, detached first,
+     * kept against the deletion that makes each one necessary.
      *
      * Removing a component in figma leaves every instance of it behind, pointing
      * at a main component that is gone — which is the orphan the other side is
      * careful not to make either. Detaching turns each one into the frame it was
      * already showing: the design a designer can see stays on the canvas, and
      * nothing is left claiming to be an instance of nothing.
+     *
+     * Keyed by the deletion rather than held as one list, so a detach still
+     * travels in the same labeled edit as its deletion when the frame has to be
+     * applied in pieces — see {@link commit}.
      */
-    const orphaned: InstanceNode[] = [];
+    const orphanedBy = new Map<string, InstanceNode[]>();
     for (const operation of applicable) {
       if (operation.kind !== 'delete') continue;
       const going = await figma.getNodeByIdAsync(operation.nodeKey);
       if (going === null || (going.type !== 'COMPONENT' && going.type !== 'COMPONENT_SET')) continue;
       const components = going.type === 'COMPONENT_SET' ? going.children : [going];
       const ids = new Set(components.map((component) => component.id));
+      const orphans: InstanceNode[] = [];
       for (const node of mirror.nodes) {
         if (node.componentKey === undefined || node.componentKey === null || !ids.has(node.componentKey)) continue;
         const instance = await figma.getNodeByIdAsync(node.nodeKey);
-        if (instance !== null && instance.type === 'INSTANCE') orphaned.push(instance);
+        if (instance !== null && instance.type === 'INSTANCE') orphans.push(instance);
       }
+      orphanedBy.set(operation.nodeKey, orphans);
     }
 
     /** Every instance's name → key map, resolved before the synchronous edit. */
@@ -718,36 +717,61 @@ export async function run(universal: Universal): Promise<void> {
 
     let applied = 0;
     const created: CreatedNode[] = [];
-    const staged: AppliedOperation[] = [];
+    /** ref → the real node key, filled in as each piece of the frame lands. */
+    const realOf = new Map<string, string>();
+    /** A key, as it is known NOW — a ref an earlier piece created is a real node. */
+    const settled = (key: string): string => realOf.get(key) ?? key;
+    const resolve = (key: string | null): string | null => (key === null ? null : settled(key));
 
-    if (applicable.length > 0) {
+    /**
+     * Apply one list of operations as ONE labeled edit.
+     *
+     * Resolves to `null` when the list landed, or to the host's OWN sentence
+     * when it refused. The sentence matters: it is the only place that knows
+     * which value could not be written, and losing it is what made this failure
+     * unfindable — see the caller.
+     *
+     * The host's pre-flight runs over the whole stream before it mutates
+     * anything, so a refused list changes nothing at all. That is what makes
+     * retrying a smaller list below safe rather than half-applied.
+     */
+    const commit = async (batch: readonly PageOperation[]): Promise<string | null> => {
+      if (batch.length === 0) return null;
+      /** ref → the temporary handle id, so the real ids can be bound after the commit. */
+      const refOfTemp = new Map<string, string>();
+      const landed: CreatedNode[] = [];
+      const hydrateFor: NodeId[] = [];
+      for (const operation of batch) {
+        // A key naming a node an EARLIER piece of this frame created is a real
+        // node by now, so it hydrates like any other.
+        if (operation.kind !== 'create') hydrateFor.push(nodeId(settled(operation.nodeKey)));
+        if (operation.kind === 'create' || operation.kind === 'place') {
+          const parent = resolve(operation.parentKey);
+          if (parent !== null && !refs.has(parent)) hydrateFor.push(nodeId(parent));
+        }
+      }
+
       try {
-        /** ref → the temporary handle id, so the real ids can be bound after the commit. */
-        const refOfTemp = new Map<string, string>();
         await universal.edit(
           WRITE_LABEL,
           {
-            hydrate,
+            hydrate: hydrateFor,
             onCreated: (realIds) => {
               for (const [temp, real] of realIds) {
                 const ref = refOfTemp.get(String(temp));
-                if (ref !== undefined) created.push({ ref, nodeKey: String(real) });
+                if (ref !== undefined) landed.push({ ref, nodeKey: String(real) });
               }
             },
           },
           (tx) => {
             const handles = new Map<string, Staged>();
-            const handleOf = (key: string): Staged => handles.get(key) ?? tx.node(nodeId(key));
+            const handleOf = (key: string): Staged => handles.get(key) ?? tx.node(nodeId(settled(key)));
             const parentOf = (key: string | null): Staged | null => (key === null ? null : handleOf(key));
-
-            // Inside the SAME labeled edit as the deletion that makes it
-            // necessary, so one frame from Crystal is still one undo entry here.
-            for (const instance of orphaned) instance.detachInstance();
 
             /** A set is placed by `combineAsVariants`, so it is not placed twice. */
             const combined = new Set<string>();
 
-            for (const operation of applicable) {
+            for (const operation of batch) {
               switch (operation.kind) {
                 case 'create': {
                   const handle = createOne(tx, operation, handles, variantsOfSet, indexes.get(operation.ref) ?? 0, rejected);
@@ -767,6 +791,9 @@ export async function run(universal: Universal): Promise<void> {
                   break;
                 }
                 case 'delete':
+                  // Inside the SAME labeled edit as the deletion that makes it
+                  // necessary, so detaching is never its own undo step.
+                  for (const instance of orphanedBy.get(operation.nodeKey) ?? []) instance.detachInstance();
                   handleOf(operation.nodeKey).remove();
                   break;
                 case 'place':
@@ -783,54 +810,122 @@ export async function run(universal: Universal): Promise<void> {
             }
           },
         );
+      } catch (cause) {
+        // A locked node, a page that closed, a value this host has no way to
+        // write. The host's own words are carried out rather than replaced by a
+        // sentence of ours: "node.radialGradientFill is unavailable on figma"
+        // is findable, and "this document refused the change" — which is what
+        // this used to say — is not.
+        return cause instanceof Error ? cause.message : String(cause);
+      }
 
-        // The mirror learns what we did in the CLIENT's own key space, which is
-        // why the created ids had to come back first.
-        const realOf = new Map(created.map((entry) => [entry.ref, entry.nodeKey]));
-        const resolve = (key: string | null): string | null => (key === null ? null : (realOf.get(key) ?? key));
-        for (const operation of applicable) {
-          if (operation.kind === 'create') {
-            const nodeKey = realOf.get(operation.ref);
-            if (nodeKey === undefined) continue;
-            staged.push({
-              kind: 'create',
-              nodeKey,
-              nodeKind: operation.nodeKind,
-              parentKey: resolve(operation.parentKey),
-              index: indexes.get(operation.ref) ?? 0,
-              properties: operation.properties,
-            });
-            continue;
-          }
-          if (operation.kind === 'place') {
-            staged.push({
-              kind: 'place',
-              nodeKey: operation.nodeKey,
-              parentKey: resolve(operation.parentKey),
-              index: indexes.get(operation.nodeKey) ?? 0,
-            });
-            continue;
-          }
-          staged.push(operation);
-        }
-        mirror = noteWrite(mirror, staged);
-        applied = staged.length;
-      } catch {
-        // A locked node, a page that closed, a host that said no. The report
-        // still goes back: Crystal only advances its baseline when the client
-        // confirms, so a refusal that never arrived would leave the two pages
-        // unequal with nothing to say so.
-        for (const operation of applicable) {
-          rejected.push({
-            nodeKey: operation.kind === 'create' ? operation.ref : operation.nodeKey,
-            name: '',
-            kind: '',
-            reason: 'WriteRefused',
-            detail: 'this document refused the change',
+      for (const entry of landed) {
+        created.push(entry);
+        realOf.set(entry.ref, entry.nodeKey);
+      }
+      // The mirror learns what we did in the CLIENT's own key space, which is
+      // why the created ids had to come back first.
+      const staged: AppliedOperation[] = [];
+      for (const operation of batch) {
+        if (operation.kind === 'create') {
+          const nodeKey = realOf.get(operation.ref);
+          if (nodeKey === undefined) continue;
+          staged.push({
+            kind: 'create',
+            nodeKey,
+            nodeKind: operation.nodeKind,
+            parentKey: resolve(operation.parentKey),
+            index: indexes.get(operation.ref) ?? 0,
+            properties: operation.properties,
           });
+          continue;
+        }
+        if (operation.kind === 'place') {
+          staged.push({
+            kind: 'place',
+            nodeKey: settled(operation.nodeKey),
+            parentKey: resolve(operation.parentKey),
+            index: indexes.get(operation.nodeKey) ?? 0,
+          });
+          continue;
+        }
+        staged.push({ ...operation, nodeKey: settled(operation.nodeKey) });
+      }
+      mirror = noteWrite(mirror, staged);
+      applied += staged.length;
+      return null;
+    };
+
+    /**
+     * The frame split into the smallest pieces that still stand on their own.
+     *
+     * One piece per node, because a refusal is about a node's VALUE and nothing
+     * else in the frame is implicated by it. A component SET takes its variants
+     * with it, because `combineAsVariants` makes a set FROM components and
+     * cannot be handed them afterwards.
+     *
+     * First-appearance order, so the wire's parents-before-children ordering
+     * survives the split and a child still finds the parent an earlier piece
+     * built.
+     */
+    const piecesOf = (batch: readonly PageOperation[]): PageOperation[][] => {
+      const setOfVariant = new Map<string, string>();
+      for (const operation of batch) {
+        if (operation.kind !== 'create' || operation.nodeKind !== 'componentSet') continue;
+        for (const ref of variantsOfSet.get(operation.ref) ?? []) setOfVariant.set(ref, operation.ref);
+      }
+      const pieces: PageOperation[][] = [];
+      const byNode = new Map<string, PageOperation[]>();
+      for (const operation of batch) {
+        const own = operation.kind === 'create' ? operation.ref : operation.nodeKey;
+        const key = setOfVariant.get(own) ?? own;
+        const piece = byNode.get(key);
+        if (piece === undefined) {
+          const fresh = [operation];
+          byNode.set(key, fresh);
+          pieces.push(fresh);
+        } else piece.push(operation);
+      }
+      return pieces;
+    };
+
+    if (applicable.length > 0) {
+      const refusal = await commit(applicable);
+      if (refusal !== null) {
+        // ONE element carrying a value this host cannot write used to refuse the
+        // WHOLE frame — so a rectangle with nothing wrong with it never moved,
+        // and it never would, because Crystal re-derives an outstanding
+        // operation on every pass and the same poisoned frame came round again
+        // for as long as the pairing lived. That is how a direction ends up dead
+        // rather than merely lossy.
+        //
+        // So a frame that refuses as a whole is applied piece by piece instead,
+        // and only the pieces that genuinely cannot land are refused — each
+        // named, with the host's own reason. The cost is one undo entry per
+        // element instead of one for the frame, and it is paid ONLY by a frame
+        // that would otherwise have landed nothing at all.
+        for (const piece of piecesOf(applicable)) {
+          const refused = await commit(piece);
+          if (refused === null) continue;
+          for (const operation of piece) {
+            rejected.push({
+              nodeKey: operation.kind === 'create' ? operation.ref : operation.nodeKey,
+              name: '',
+              kind: '',
+              reason: 'WriteRefused',
+              detail: refused,
+            });
+          }
         }
       }
     }
+
+    // Said HERE and not only in Crystal's reply. A refusal this side produced is
+    // this side's news, and the panel a designer is looking at while they are in
+    // figma is the one place it is certain to be seen. The reply may also carry
+    // it back later; a loss nobody mentions is the thing the rule forbids.
+    writeRefusals = rejected;
+    sayStatus();
 
     toUi({
       type: 'main.frame',
@@ -865,6 +960,19 @@ export async function run(universal: Universal): Promise<void> {
   let headline = '';
   /** Properties this pairing carries on nothing, said once at pairing time. */
   let cutProperties = '';
+  /** Elements Crystal's last reply said do not cross, and whether it is paused. */
+  let cutByCrystal: readonly RejectedNode[] = [];
+  let pausedInCrystal = false;
+  /**
+   * Elements the LAST write could not land here, with this host's own reason.
+   *
+   * Kept beside the two above rather than folded into them because it is a
+   * different fact from a different place: those are Crystal's answer about what
+   * cannot cross, and this is what happened when something that could cross was
+   * actually written. A designer needs the second to know that the page in front
+   * of them is not the page Crystal thinks it is.
+   */
+  let writeRefusals: readonly RejectedNode[] = [];
 
   /**
    * The whole state of this pairing, in one replaceable line.
@@ -872,14 +980,16 @@ export async function run(universal: Universal): Promise<void> {
    * The panel's status is a REPLACEMENT rather than a log, so every fact it
    * should show has to be restated together — a message that mentioned only
    * pausing would erase the cut list, and one that mentioned only the cuts
-   * would erase the pause.
+   * would erase the pause. That is also why it takes no arguments: each fact is
+   * remembered where it arrives, and this only ever says all of them.
    */
-  const sayStatus = (rejected: readonly RejectedNode[], paused: boolean): void => {
+  const sayStatus = (): void => {
+    const rejected = cutByCrystal;
     const cut = rejected.length;
     toUi({
       type: 'main.status',
       text: [
-        paused
+        pausedInCrystal
           ? 'Sync is paused in Crystal. Edits on either side are kept, and neither is being carried until it resumes.'
           : headline,
         cut === 0
@@ -887,6 +997,14 @@ export async function run(universal: Universal): Promise<void> {
           : `${cut} element${cut === 1 ? '' : 's'} not carried:\n` +
             rejected.map((entry) => `• ${entry.name || entry.nodeKey} (${entry.kind}) — ${entry.detail}`).join('\n'),
         cutProperties === '' ? '' : `Not carried on any element: ${cutProperties}.`,
+        // The refusals this side produced, in this host's own words. Without
+        // this line a write that could not land was invisible everywhere: the
+        // cause was discarded here, and Crystal was told only "this document
+        // refused the change".
+        writeRefusals.length === 0
+          ? ''
+          : `${writeRefusals.length} change${writeRefusals.length === 1 ? '' : 's'} could not be applied here:\n` +
+            writeRefusals.map((entry) => `• ${entry.name || entry.nodeKey} — ${entry.detail}`).join('\n'),
         // Said HERE as well as in Crystal, and from this side's own memory
         // rather than from a reply, because this side is the one that refused.
         // An element carried without one of its values is not in `rejected` —
@@ -919,7 +1037,9 @@ export async function run(universal: Universal): Promise<void> {
       paired = true;
       headline = `Paired with ${message.body.documentPage.name} — ${message.body.mapped} in sync.`;
       cutProperties = message.body.cutProperties.map((entry) => entry.property).join(', ');
-      sayStatus(message.body.rejected, false);
+      cutByCrystal = message.body.rejected;
+      pausedInCrystal = false;
+      sayStatus();
       return;
     }
     if (isHostMessage(message, 'page.applied')) {
@@ -931,7 +1051,9 @@ export async function run(universal: Universal): Promise<void> {
       // A reply that applied nothing also looks exactly like "there was nothing
       // to do", so a paused pairing has to say so or this side goes on looking
       // healthy while nothing crosses in either direction.
-      sayStatus(message.body.rejected, message.body.paused);
+      cutByCrystal = message.body.rejected;
+      pausedInCrystal = message.body.paused;
+      sayStatus();
       return;
     }
     if (isHostMessage(message, 'page.write')) {

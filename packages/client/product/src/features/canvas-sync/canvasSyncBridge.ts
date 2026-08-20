@@ -81,8 +81,17 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
     // frame to answer, so the session pushes. Fire and forget, like the relay
     // below — whether a pairing has anyone to send TO is the session's own
     // bookkeeping, which `onClose` keeps current.
+    //
+    // Fire and forget is not the same as fire and never find out. This was a
+    // bare `void` with no `.catch`, which made the ONE call carrying every
+    // outbound edit the one call whose failure left no trace anywhere — the
+    // relay below has been traced since it was written. Nothing is retried
+    // here, for the same reason it is not there: the session's baseline only
+    // advances on success, so the next change derives the same work again.
     send: (connectionId, message) => {
-      void options.bridge.send(connectionId, encodeFrame(message));
+      void options.bridge.send(connectionId, encodeFrame(message)).catch((cause: unknown) => {
+        devTrace('canvas-sync.push-failed', () => ({ connectionId, kind: message.kind, cause: String(cause) }));
+      });
     },
   });
   let unsubscribes: (() => void)[] = [];

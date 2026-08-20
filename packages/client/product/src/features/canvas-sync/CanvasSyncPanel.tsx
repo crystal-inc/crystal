@@ -140,6 +140,28 @@ export function CanvasSyncPanel() {
                           not accepted yet.
                         </p>
                       )}
+                      {/*
+                        A fourth fact, and the one whose absence made a dead
+                        direction look like a healthy one. The three lists above
+                        answer "what cannot cross"; this answers "what crossed,
+                        was asked for, and could not be applied over there" — in
+                        the other tool's OWN words, because it is the only place
+                        that knows which value it could not write.
+
+                        Without it the count above is all a designer gets, and
+                        "one change not accepted yet" reads as a delay rather
+                        than as a refusal that will never clear on its own.
+                      */}
+                      {pairing.writeRefusals.length > 0 && (
+                        <ul className='opacity-70'>
+                          {pairing.writeRefusals.map((refusal) => (
+                            <li key={refusal.nodeKey}>
+                              Could not be applied in the paired page:{' '}
+                              {refusal.name === '' ? refusal.nodeKey : refusal.name} — {refusal.detail}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </li>
                   );
                 })}
