@@ -118,15 +118,34 @@ export default [...base, canonicalPrototypeChainGuard(["src/**/*.ts"])];
 Four shapes, and the third and fourth are where the design differs from the
 obvious one:
 
-1. a widening **cast** at a computed read — `(TABLE as Record<string, X>)[key]`.
-   A cast is what an author reaches for when the key is wider than the table's
-   own keys, which is to say exactly when it is untrusted;
+1. a widening **cast** at a computed read or write — `(TABLE as Record<string,
+X>)[key]`, in either position. A cast is what an author reaches for when the key
+   is wider than the table's own keys, which is to say exactly when it is
+   untrusted;
 2. `k in TABLE` with a non-literal `k`. The literal form is excluded, because
    `'node' in change` is TypeScript's supported narrowing idiom;
 3. `.hasOwnProperty(` on any receiver — `Object.prototype.hasOwnProperty.call`
    is deliberately still allowed, and `Object.hasOwn` preferred to both;
-4. a plain object **declared or cast** as `Record<string, …>` (or with a `string`
-   index signature) and initialized as an object literal.
+4. a plain object **declared** as `Record<string, …>` (or with an inline
+   `string` index signature) and initialized as an object literal.
+
+**The boundary is the corpus, not this list.** Every shape the rule catches and
+every shape it is known to miss — with the reason for each miss — lives in
+`__tests__/_prototypeChainCorpus.ts`, and `prototypeChainGuard.test.ts` lints all
+of them and proves the label. That is deliberate rather than tidy: this README
+and the rule's docblock both used to say the dictionary was matched "declared or
+cast", and no cast-target selector had ever been written. The claim survived
+because there was nothing able to disagree with it. Prose describing a rule is a
+second copy of the rule; a corpus is the rule.
+
+The cast-target selector was subsequently built and measured before the claim was
+resolved either way. Across all three guarded trees it found six live instances
+and every one was a false positive — a live figma node, two `Object.hasOwn`-gated
+reads, two `unknown` narrowings inside type guards, and a `Set`-gated loop — and
+the remedy it would print ("make it a `Map`") is impossible at five of the six,
+because a cast re-describes an object somebody else built. So the rule keeps the
+cast at the USE, where the key can be seen, and the two-statement spelling is a
+committed `MISSED` entry rather than an unexamined gap.
 
 The fourth carries both the read half and the computed-**assignment** half, and
 it is stated at the DECLARATION rather than at each use because that is the only
@@ -146,7 +165,45 @@ the table, and all seven recurrences happened at the next line.
 
 What it deliberately does not reach: a value TYPED as a narrow union that nothing
 validated at runtime. That is a validation gap and it wants a parser, not a
-lookup rule.
+lookup rule. `for…in` is not held either — the `in` selector targets the binary
+operator, and a `ForInStatement` is a different node. All three guarded trees
+have zero of them, and that is a fact about the trees rather than a guarantee
+from the rule; both are `MISSED` entries with their reasons.
+
+## No guard writes a shared rule id
+
+Flat config **replaces** a rule's options rather than merging them. Two config
+blocks that both write `no-restricted-syntax` and both match a file do not add
+up: the later one wins outright and the earlier guard is off for that file,
+silently, with nothing in either config saying so.
+
+Both guards used to write exactly that rule, and `packages/client/product`
+composes both — so the second one would have switched the canonical-transform
+guard off in the package whose accessibility mirror it was written for.
+
+So each guard takes a NAMESPACE and gets its own rule instead:
+
+| Guard | Rule id |
+| --- | --- |
+| `transform-guard` | `canonical-transform/restricted-syntax` (plus core `no-restricted-properties`) |
+| `prototype-chain-guard` | `prototype-chain/restricted-syntax` |
+
+`./restricted-syntax` is the shared mechanism — a small namespaced clone of
+core's rule, written here rather than borrowed through
+`eslint/use-at-your-own-risk`, because a guard the builds depend on should not be
+pinned to an API whose name says not to depend on it. A third guard calls
+`restrictedSyntaxUnder("its-namespace", restrictions)` and inherits the property.
+
+Two consequences worth knowing:
+
+- an `eslint-disable` comment must name the NAMESPACED id
+  (`// eslint-disable-next-line prototype-chain/restricted-syntax -- …`), and one
+  naming `no-restricted-syntax` now silently does nothing;
+- `no-restricted-properties` is still on the core id, which is safe only while
+  `transform-guard` is its one writer. A second guard needing it takes a
+  namespace the same way. `__tests__/guardComposition.test.ts` is what would
+  catch a lapse: it composes every guard over ONE file list — the worst case,
+  full overlap — and expects a report from each.
 
 ## Conventions baked into `base`
 
@@ -160,6 +217,14 @@ lookup rule.
 - **`only-warn`** flips every rule to `"warn"` — combined with
   `--max-warnings 0` in each package's `lint` script, every warning still
   fails CI but you can see all of them at once.
+
+  It does this by patching `Linter.prototype.verify` when the module loads, so it
+  is not a severity a config can opt out of: a guard declared `"error"` still
+  arrives as a warning, and a package whose `lint` script omits
+  `--max-warnings 0` cannot fail on it at all. `@repo/product` is such a package
+  today (90 pre-existing warnings), so its guards are enforced by a test that
+  lints the guarded sources and expects nothing, not by its `lint` script. A new
+  guard composed into a package should check which of the two that package has.
 
 ## Adding rules
 
