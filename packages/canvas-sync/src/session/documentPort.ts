@@ -8,6 +8,7 @@
  */
 
 import type { SyncPropertyBag } from '../properties';
+import type { SyncWritePhase } from '../protocol';
 
 export interface SyncDocumentPage {
   readonly id: string;
@@ -226,6 +227,13 @@ export interface SyncDocumentPort {
    * The whole document's tree right now, parents before children within each
    * page — together with everything this port could not read.
    *
+   * "Right now" includes a gesture this document's own user is in the middle of.
+   * The element under a moving pointer is somewhere, a person can see where, and
+   * a read that answered with the position it will return to if they let go
+   * would be describing a document nobody is looking at. What that costs is
+   * stated where it is paid ({@link applyOperations}): a preview is never an
+   * agreement, so the reconciler must not bank one.
+   *
    * Every page, because a pairing binds a FILE: a read scoped to one page would
    * report every other page as empty, and a reconciler told a page is empty
    * deletes what is on it.
@@ -237,11 +245,33 @@ export interface SyncDocumentPort {
    */
   read(): SyncDocumentRead;
   /**
-   * Apply every operation as EXACTLY ONE labeled undo entry.
+   * Apply every operation as EXACTLY ONE labeled undo entry, or — while the
+   * other side's hand is still moving — as a PREVIEW that costs no entry at all.
    *
    * One incoming frame is one user action on the other side, so it has to be one
    * step back on this one. An implementation that loops and writes per node is
    * wrong even though it produces the same document.
+   *
+   * ## The two phases
+   *
+   * `'live'` is a tick inside a gesture somebody on the other side is still
+   * making. The port applies enough of it that the element MOVES here — the
+   * point of the whole exercise — through the document's untracked channel, so
+   * a two-second drag does not become thirty entries a designer has to press
+   * undo thirty times to get past. A live application is therefore reversible by
+   * construction: whatever it wrote, it remembers what was there before.
+   *
+   * `'settle'` is the end of that gesture, or an ordinary edit, which is a
+   * gesture of length one. The port first puts back everything its live
+   * applications overwrote — in the untracked channel, so the restore leaves no
+   * entry either — and THEN applies these operations as one tracked action. That
+   * order is what makes the resulting entry span the whole gesture: undo has to
+   * land on the state the document was in before the first tick, not on the
+   * state the last tick left.
+   *
+   * A settle may arrive with NO operations and still have work to do — a foreign
+   * gesture that was undone or cancelled ends exactly there — so the port must
+   * put its previews back whether or not it is given anything to apply.
    *
    * The three phases are the port's obligation and are not negotiable: every
    * page operation that is not a `delete-page`, then every node operation, then
@@ -260,14 +290,42 @@ export interface SyncDocumentPort {
     label: string,
     pageOperations: readonly SyncDocumentPageOperation[],
     operations: readonly SyncDocumentOperation[],
+    phase: SyncWritePhase,
   ): Promise<{
     readonly nodes: readonly SyncDocumentCreated[];
     readonly pages: readonly SyncDocumentCreatedPage[];
   }>;
   /**
+   * Throw away every preview a live application left behind, without committing
+   * any of it.
+   *
+   * The answer to a gesture that will never settle: the connection dropped, the
+   * pairing was paused, the pairing was unpaired. The far side's hand may still
+   * be moving and nobody here will ever hear where it stopped, so the honest
+   * document is the one from before the gesture started — and it is the only one
+   * a person can act on, because a preview is not on the undo stack and there is
+   * no gesture in this application to finish it.
+   *
+   * Idempotent, and a no-op when no preview is outstanding: it is called on
+   * every disconnection, not only the interesting ones.
+   */
+  abandonLive(): void;
+  /**
    * Call `onChanged` whenever anything in this document changes — any page's
    * content, and the page list itself — including the changes this port just
    * applied.
+   *
+   * It also fires while THIS document's user is mid-gesture, because a gesture
+   * in Crystal does not touch the document at all until the pointer comes up:
+   * the preview lives outside it, so a port that only watched the document would
+   * have nothing to report until the drag was over, which is precisely the
+   * "jump instead of follow" this exists to fix. Such a notification carries
+   * `'live'`; a real document change always carries `'settle'`, because a
+   * committed change is settled by definition.
+   *
+   * The end of a gesture is reported as `'settle'` whether it was committed or
+   * abandoned. A cancelled drag leaves the document exactly as it was and still
+   * has to be told, or the far side keeps the last preview for ever.
    *
    * It deliberately carries no payload. The session re-reads the document and
    * compares it against the baseline, which is the same decision it makes for
@@ -282,5 +340,5 @@ export interface SyncDocumentPort {
    * subscribed once per page at pairing time would go deaf to every page made
    * afterwards, which is precisely the case this ticket exists to carry.
    */
-  observe(onChanged: () => void): () => void;
+  observe(onChanged: (phase: SyncWritePhase) => void): () => void;
 }

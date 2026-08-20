@@ -52,10 +52,12 @@ import {
   type PageOperation,
   type RejectedNode,
   type RejectedPage,
+  type SyncWritePhase,
   type UnreadableValue,
 } from '../../src/protocol';
 import {
   absorbChanges,
+  createGestureWindow,
   materializeFile,
   noteWrite,
   type AppliedOperation,
@@ -91,8 +93,6 @@ declare const __html__: string;
 const CAPABILITY_HOST = 'figma';
 const CLIENT = { name: 'figma-canvas-sync', version: '2.0.0', capabilityHost: CAPABILITY_HOST } as const;
 const SESSION_TOKEN_KEY = 'crystal.canvas-sync.sessionToken';
-/** Coalesce a drag's flood of document changes into one read. */
-const CHANGE_DEBOUNCE_MS = 120;
 /** The undo entry a frame from Crystal produces on this side. */
 const WRITE_LABEL = 'Sync from Crystal';
 
@@ -247,9 +247,30 @@ export async function run(universal: Universal): Promise<void> {
   let adopt: PageAdoption = 'client';
   /** Was the adoption question on screen when Connect was pressed? */
   let chose = false;
-  let pending: ReturnType<typeof setTimeout> | undefined;
   /** The file as we last knew it. The echo filter's whole memory. */
   let mirror: FileMirror = materializeFile('', [], []);
+  /**
+   * Has a live tick gone out that no settle has closed yet?
+   *
+   * What makes the END of a gesture reportable even when the last two readings
+   * agree. A designer who moves an element and then holds still before letting
+   * go produces exactly that: the settle finds nothing changed since the last
+   * tick, and without this the gesture would never be closed, so Crystal would
+   * hold the preview — uncommitted, and outside its undo stack — for ever.
+   */
+  let livePending = false;
+  /**
+   * Changes from Crystal applied here and not yet committed to figma's history.
+   *
+   * Figma does not add a plugin's changes to the undo history unless it is asked
+   * to (`figma.commitUndo`), which is what makes streaming a gesture free: the
+   * ticks land, the element follows, and nothing accumulates. The commit is then
+   * one deliberate call at the end. This is what remembers that there is
+   * something to commit — so a connection that dies mid-gesture still leaves the
+   * person able to undo what arrived, rather than a change figma will never let
+   * them take back.
+   */
+  let uncommittedWrites = false;
   /** Changes Figma announced and we have not yet decided about. */
   let announced: ObservedChange[] = [];
   /**
@@ -473,12 +494,14 @@ export async function run(universal: Universal): Promise<void> {
     });
   };
 
-  const sendState = (observedAt: number): void => {
+  const sendState = (observedAt: number, phase: SyncWritePhase): void => {
+    livePending = phase === 'live';
     toUi({
       type: 'main.frame',
       frame: encodeFrame(clientMessage('file.state', nextFrameId(), {
         fileKey: mirror.fileKey,
         observedAt,
+        phase,
         pages: mirror.pages,
         nodes: mirror.nodes,
         dropped,
@@ -532,14 +555,17 @@ export async function run(universal: Universal): Promise<void> {
    * compared against the mirror, where within the property type's tolerance it
    * is Crystal's own write coming back and the batch ends.
    */
-  const reportIfChanged = async (): Promise<void> => {
+  const reportIfChanged = async (phase: SyncWritePhase): Promise<void> => {
     const changes = announced;
     const observedAt = announcedAt;
     // Taken before the pairing check: a change announced before pairing is
     // already in the snapshot `page.pair` sends, and keeping it would leave a
     // stale time attached to the next real batch.
     announced = [];
-    if (!paired || changes.length === 0) return;
+    // A gesture that was reported live and then produced nothing new still has
+    // to be CLOSED, so this is checked before the empty-batch exit rather than
+    // after it — see `livePending`.
+    if (!paired || (changes.length === 0 && !(phase === 'settle' && livePending))) return;
 
     const update = await absorbChanges(mirror, changes, reader);
     mirror = update.mirror;
@@ -547,16 +573,31 @@ export async function run(universal: Universal): Promise<void> {
     // read — the event IS the fact — so nothing would otherwise take the entry
     // away, and the panel would go on naming an element the designer deleted.
     unreadable = onlyHeld(unreadable);
-    if (update.changed) sendState(observedAt);
+    // Nothing moved AND no gesture is open: the batch was our own echo coming
+    // back, which is exactly the case the mirror exists to answer with silence.
+    if (!update.changed && !(phase === 'settle' && livePending)) return;
+    sendState(observedAt, phase);
   };
 
-  const scheduleReport = (): void => {
-    if (pending !== undefined) clearTimeout(pending);
-    pending = setTimeout(() => {
-      pending = undefined;
-      void reportIfChanged();
-    }, CHANGE_DEBOUNCE_MS);
-  };
+  /**
+   * When to speak while somebody else's hand is moving, and when to decide it
+   * has stopped.
+   *
+   * Both answers come from `@repo/canvas-sync/observe`, which is where the
+   * quiet window is DEFINED and where it is named as the heuristic it is: figma
+   * announces that something changed and never that a pointer came up, so the
+   * end of a gesture can only be inferred from silence. This file supplies the
+   * runtime's timers and nothing else — the policy is not the plugin's to have
+   * an opinion about, and a second client watching a second tool would want the
+   * same one.
+   */
+  const gestureWindow = createGestureWindow({
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+    report: (phase) => {
+      void reportIfChanged(phase);
+    },
+  });
 
   /**
    * Which page a node sits on, walking up until a page is reached.
@@ -619,7 +660,7 @@ export async function run(universal: Universal): Promise<void> {
         announced.push({ kind: 'properties', nodeKey: String(change.id), properties: change.properties });
       }
     }
-    scheduleReport();
+    gestureWindow.announce();
   };
 
   /**
@@ -949,8 +990,29 @@ export async function run(universal: Universal): Promise<void> {
     }
   };
 
+  /**
+   * Put everything that has landed here since the last commit into figma's undo
+   * history, as ONE entry.
+   *
+   * Figma's own words: "By default, plugin actions are not committed to undo
+   * history." That is the whole mechanism — a gesture's ticks cost nothing to
+   * stream because nothing accumulates, and the person gets one entry for one
+   * movement because exactly one call is made, when the hand stops.
+   *
+   * Called on a settle and on a disconnection. The second is not tidiness: a
+   * change that arrived and was never committed is a change figma will not let
+   * a designer take back, and a pairing that ended mid-gesture would otherwise
+   * leave one in their file.
+   */
+  const commitWrites = (): void => {
+    if (!uncommittedWrites) return;
+    uncommittedWrites = false;
+    figma.commitUndo();
+  };
+
   const applyWrite = async (
     fileKey: string,
+    phase: SyncWritePhase,
     pages: readonly FilePageOperation[],
     operations: readonly PageOperation[],
   ): Promise<void> => {
@@ -1472,6 +1534,14 @@ export async function run(universal: Universal): Promise<void> {
     pageRefusals = rejectedPages;
     sayStatus();
 
+    // Anything that landed is now something a person would expect to be able to
+    // undo — but only once the hand that produced it has stopped. A `'live'`
+    // frame is a tick inside a gesture Crystal's user is still making, and
+    // committing each of them would cost them one press per tick to get back
+    // past a single movement.
+    if (applied + appliedPages.length > 0) uncommittedWrites = true;
+    if (phase === 'settle') commitWrites();
+
     toUi({
       type: 'main.frame',
       frame: encodeFrame(clientMessage('file.written', nextFrameId(), {
@@ -1689,7 +1759,7 @@ export async function run(universal: Universal): Promise<void> {
       return;
     }
     if (isHostMessage(message, 'file.write')) {
-      await applyWrite(message.body.fileKey, message.body.pages, message.body.operations);
+      await applyWrite(message.body.fileKey, message.body.phase, message.body.pages, message.body.operations);
       return;
     }
     if (isHostMessage(message, 'session.error')) {
@@ -1749,6 +1819,13 @@ export async function run(universal: Universal): Promise<void> {
       case 'ui.disconnected':
         connected = false;
         paired = false;
+        // Nothing more is coming, so the settle that would have committed
+        // Crystal's last gesture never will. Commit it here instead: the change
+        // is in the file either way, and the only question is whether the person
+        // can undo it. Pending reads are dropped for the mirror image of the
+        // same reason — a report nobody can hear is not a report.
+        gestureWindow.cancel();
+        commitWrites();
         // A refused handshake means the stored token is dead — Crystal forgets
         // every pairing when its bridge stops. Dropping it here is what stops
         // the plugin re-dialling a token that will never be accepted again.

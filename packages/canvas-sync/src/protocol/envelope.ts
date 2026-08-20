@@ -38,8 +38,12 @@ import type { SyncPropertyBag } from '../properties';
  * and RETURN to a pairing it has made before ({@link SessionReconnectBody}), and
  * let a pairing remember a link back to the client's file
  * ({@link FilePairBody.fileUrl}).
+ *
+ * `5` let a frame say whether the hand that produced it has STOPPED
+ * ({@link SyncWritePhase}), so a gesture can be carried while it happens rather
+ * than once it is over.
  */
-export const LOCAL_API_PROTOCOL_VERSION = 4;
+export const LOCAL_API_PROTOCOL_VERSION = 5;
 
 /**
  * The envelope discriminator. A frame that does not carry it is not addressed to
@@ -94,6 +98,52 @@ export const MAX_PAGE_OPERATIONS = 10_000;
 export const MAX_PROPERTY_DEPTH = 8;
 /** Most members one property value may hold, counted over the whole structure. */
 export const MAX_PROPERTY_MEMBERS = 1_024;
+
+// ---------------------------------------------------------------------------
+// Whether the hand that produced a frame has stopped.
+// ---------------------------------------------------------------------------
+
+/**
+ * Is the hand that produced this frame still moving, or has it stopped?
+ *
+ * A drag lasts a second or more, and a channel that only spoke once the pointer
+ * came up would make the other tool jump instead of follow. So a frame says
+ * which of the two it is, and both directions read it the same way:
+ *
+ * - **`'live'`** — a tick inside a gesture that is still happening. It is a
+ *   PREVIEW: it is applied so it can be seen, and it is deliberately not
+ *   committed to the receiving document's history. A side must never treat a
+ *   live frame as an agreement — see the baseline rule in the session.
+ * - **`'settle'`** — the hand has stopped, so this frame is the state that
+ *   stands. It is applied AND committed, as exactly one entry, however many
+ *   live ticks came before it.
+ *
+ * The two directions know it with different confidence, and the protocol
+ * deliberately does not pretend otherwise.
+ *
+ * Crystal knows its own gesture boundaries EXACTLY, because the gesture and the
+ * write both belong to it: a preview is a preview and a commit is a commit.
+ * A client watching a foreign document usually cannot — a design tool announces
+ * that something changed and never that a pointer came up — so it has to INFER
+ * the end from a quiet window. That inference is a heuristic and is named as one
+ * where it is measured: `FOREIGN_GESTURE_QUIET_MS` in `@repo/canvas-sync/observe`.
+ *
+ * A frame that omits it is a frame from a side that does not speak of gestures,
+ * and `'settle'` is exactly true of every such frame: it reports a state nothing
+ * is currently moving away from. That is why the wire field is optional and the
+ * default is the safe one — a missed `'live'` costs a delay, while a missed
+ * `'settle'` would leave a gesture uncommitted for ever.
+ */
+export type SyncWritePhase = 'live' | 'settle';
+
+/** The same closed set as data, so an inbound phase can be checked against it. */
+export const SYNC_WRITE_PHASES = {
+  live: true,
+  settle: true,
+} as const satisfies Record<SyncWritePhase, true>;
+
+/** What a frame that did not say means. Stated once; see {@link SyncWritePhase}. */
+export const DEFAULT_WRITE_PHASE: SyncWritePhase = 'settle';
 
 // ---------------------------------------------------------------------------
 // Pages and nodes as a client observes them.
@@ -508,6 +558,19 @@ export interface FileStateBody {
   readonly fileKey: string;
   /** Client clock, used only to break a simultaneous-edit tie. */
   readonly observedAt: number;
+  /**
+   * Whether the hand that produced this state has stopped — see
+   * {@link SyncWritePhase}.
+   *
+   * On THIS frame it is what turns a drag from a jump into a follow: a client
+   * reporting mid-gesture says `'live'`, and the host applies the state as a
+   * preview that costs its document no history. The client says `'settle'` once
+   * it believes the gesture is over, and that frame is the one the host commits.
+   *
+   * Optional on the wire, for the reason {@link SyncWritePhase} gives: a client
+   * that never speaks of gestures is a client whose every report is settled.
+   */
+  readonly phase?: SyncWritePhase;
   readonly pages: readonly ObservedPage[];
   readonly nodes: readonly ObservedNode[];
   /** Elements the client's own read could not carry. */
@@ -791,6 +854,23 @@ export interface FileAppliedBody {
  */
 export interface FileWriteBody {
   readonly fileKey: string;
+  /**
+   * Whether the hand that produced these changes has stopped — see
+   * {@link SyncWritePhase}.
+   *
+   * A `'live'` write is a tick inside a gesture the HOST's user is still making.
+   * The client applies it so the element follows, and must NOT commit it to its
+   * document's undo history: a drag that left one entry per tick would take a
+   * designer thirty presses to undo one movement. A `'settle'` write is the end
+   * of that gesture — or an ordinary edit, which is a gesture of length one —
+   * and the client commits exactly once after applying it.
+   *
+   * Required, because Crystal is the only side that produces this frame and it
+   * knows its own gesture boundaries exactly. A client that receives a frame
+   * without one treats it as `'settle'`, which is the safe direction: an
+   * un-committed change is one a person cannot undo.
+   */
+  readonly phase: SyncWritePhase;
   /**
    * Changes to the file's PAGES, applied in three phases around the node
    * operations below.

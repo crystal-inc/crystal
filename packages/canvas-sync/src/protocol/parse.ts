@@ -15,6 +15,7 @@
 
 import { SYNC_PROPERTY_TYPES, type SyncProperty, type SyncPropertyBag, type SyncPropertyValue } from '../properties';
 import {
+  DEFAULT_WRITE_PHASE,
   FILE_PAGE_OPERATION_KINDS,
   HOST_MESSAGE_KINDS,
   LOCAL_API_CHANNEL,
@@ -32,6 +33,7 @@ import {
   PAGE_OPERATION_KINDS,
   PAGE_REJECTION_REASONS,
   REJECTION_REASONS,
+  SYNC_WRITE_PHASES,
   type ClientMessage,
   type CreatedNode,
   type CreatedPage,
@@ -47,6 +49,7 @@ import {
   type PageOperation,
   type RejectedNode,
   type RejectedPage,
+  type SyncWritePhase,
   type UnreadableValue,
 } from './envelope';
 
@@ -369,8 +372,22 @@ function parseFileUrl(value: unknown): { readonly fileUrl?: string } | null {
     : null;
 }
 
+/**
+ * Whether the hand that produced a frame has stopped.
+ *
+ * Absent is a VALUE rather than a gap — `'settle'`, the state a side reports
+ * when nothing is currently moving away from it — so a client that never speaks
+ * of gestures parses cleanly. Present-but-not-a-phase is refused like every
+ * other malformed field: a caller that meant to say something and said it wrong
+ * must not be read as one that said nothing.
+ */
+function parseWritePhase(value: unknown): SyncWritePhase | null {
+  if (value === undefined) return DEFAULT_WRITE_PHASE;
+  return typeof value === 'string' && value in SYNC_WRITE_PHASES ? (value as SyncWritePhase) : null;
+}
+
 /** The part `file.state` and `file.written` share: which file, when, and what is in it. */
-function parseObservedFile(body: Record<string, unknown>): FileStateBody | null {
+function parseObservedFile(body: Record<string, unknown>): Omit<FileStateBody, 'phase'> | null {
   const fileKey = text(body.fileKey);
   const observedAt = finite(body.observedAt);
   const pages = parseObservedPages(body.pages);
@@ -604,10 +621,11 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
     }
     case 'file.state': {
       const state = parseObservedFile(body);
-      if (state === null) {
+      const phase = parseWritePhase(body.phase);
+      if (state === null || phase === null) {
         return refuse('MalformedFrame', 'file.state needs a file key, an observation time, a page list and a node list', id);
       }
-      return { ok: true, message: { ...envelope, kind, body: state } };
+      return { ok: true, message: { ...envelope, kind, body: { ...state, phase } } };
     }
     case 'file.written': {
       // A write report IS a file state, plus what the client managed to do with
@@ -672,13 +690,17 @@ export function parseHostFrame(raw: unknown): HostMessage | null {
     const fileKey = text(body.fileKey);
     const pages = parseFilePageOperations(body.pages);
     const operations = parsePageOperations(body.operations);
-    if (fileKey === null || pages === null || operations === null) return null;
+    // A write that does not say is committed, which is the safe direction: the
+    // cost of an unnecessary commit is one undo entry, and the cost of a missed
+    // one is a change the person cannot take back.
+    const phase = parseWritePhase(body.phase);
+    if (fileKey === null || pages === null || operations === null || phase === null) return null;
     return {
       channel: LOCAL_API_CHANNEL,
       protocolVersion: LOCAL_API_PROTOCOL_VERSION,
       id,
       kind: 'file.write',
-      body: { fileKey, pages, operations },
+      body: { fileKey, phase, pages, operations },
     };
   }
 

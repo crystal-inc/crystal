@@ -220,6 +220,18 @@ export interface FakeFigma {
    * to exercise unfalsifiable.
    */
   announce(changes: readonly DocumentChange[]): void;
+  /**
+   * How many times the plugin has called `figma.commitUndo()`.
+   *
+   * Modelled as a COUNT rather than as a no-op because it is the only
+   * observable difference between a change a designer can undo and one they
+   * cannot. Figma's own documentation — "By default, plugin actions are not
+   * committed to undo history" — makes every plugin write invisible to undo
+   * until this is called, so a fake that swallowed the call would let a plugin
+   * that never commits pass every test and leave a real user unable to take
+   * back what it did.
+   */
+  readonly undoCommits: { count: number };
 }
 
 export interface FakeVariableCollection {
@@ -524,9 +536,14 @@ export function createFakeFigma(): FakeFigma {
     onmessage: undefined as ((message: unknown) => void) | undefined,
   };
 
+  const undoCommits = { count: 0 };
+
   const figma = {
     pluginId: 'plugin.test',
     ui,
+    commitUndo: () => {
+      undoCommits.count += 1;
+    },
     // Recorded as a no-op: what matters to a caller is that showing UI does not
     // throw, because everything the plugin says afterwards leaves through `ui`.
     showUI: () => undefined,
@@ -658,6 +675,7 @@ export function createFakeFigma(): FakeFigma {
       send: (message) => ui.onmessage?.(message),
     },
     clientStorage,
+    undoCommits,
     announce: (changes) => {
       const event = { documentChanges: changes } as DocumentChangeEvent;
       for (const listener of [...documentChangeListeners]) listener(event);

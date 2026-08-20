@@ -581,7 +581,7 @@ describe('the reverse direction', () => {
     await settle();
 
     expect(writes()).toEqual([
-      { fileKey: 'client-file', pages: [], operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 240, y: 120 } }] },
+      { fileKey: 'client-file', phase: 'settle', pages: [], operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 240, y: 120 } }] },
     ]);
   });
 
@@ -660,7 +660,7 @@ describe('the reverse direction', () => {
     await settle();
 
     expect(writes()).toEqual([
-      { fileKey: 'client-file', pages: [], operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 55, y: 66 } }] },
+      { fileKey: 'client-file', phase: 'settle', pages: [], operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 55, y: 66 } }] },
     ]);
     expect(document.node(built)?.properties).toMatchObject({ x: 55, y: 66 });
   });
@@ -679,7 +679,7 @@ describe('the reverse direction', () => {
     // The later hand wins and the earlier one is told where the page really is.
     expect(document.node(built)?.properties).toMatchObject({ x: 10, y: 10 });
     expect(writes().slice(before)).toEqual([
-      { fileKey: 'client-file', pages: [], operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 10, y: 10 } }] },
+      { fileKey: 'client-file', phase: 'settle', pages: [], operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 10, y: 10 } }] },
     ]);
   });
 

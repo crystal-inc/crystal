@@ -162,7 +162,7 @@ describe('asking what is active without being paired', () => {
     const [reply] = await askStatus(sync);
 
     expect(reply?.kind).toBe('session.active');
-    expect(reply?.body).toEqual({ protocolVersion: 4, reconnectable: false });
+    expect(reply?.body).toEqual({ protocolVersion: 5, reconnectable: false });
     expect(Object.keys(reply?.body ?? {})).toEqual(['protocolVersion', 'reconnectable']);
   });
 

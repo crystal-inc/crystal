@@ -24,6 +24,7 @@ import { getClientHost } from '@/platform';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { canvasSyncRecordsFor } from '@repo/workspace';
 import { createCanvasSyncBridge, type CanvasSyncBridge } from './canvasSyncBridge';
+import { authoredEditGesture } from './authoredEditGesture';
 import { createWorkspaceDocumentPort } from './workspaceDocumentPort';
 
 export interface CanvasSyncPairingCode {
@@ -131,7 +132,10 @@ export function useCanvasSync(): CanvasSyncState {
       bridge: localBridge,
       // A pairing binds the whole document, so the port needs no idea of which
       // page the designer is looking at — every page carries.
-      document: createWorkspaceDocumentPort({ doc }),
+      // The gesture channel is handed in rather than reached for, so a port in
+      // a test can be driven without a canvas — and so the one place that knows
+      // how a presence override decodes stays the renderer's.
+      document: createWorkspaceDocumentPort({ doc, liveGesture: authoredEditGesture() }),
       // The document is where a pairing is remembered, outside undo scope. Ask
       // for it here rather than inside the session, so the package that owns the
       // protocol never has to know what a Y.Doc is.

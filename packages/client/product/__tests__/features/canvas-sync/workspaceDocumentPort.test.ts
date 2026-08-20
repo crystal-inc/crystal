@@ -65,10 +65,10 @@ const read = (id: string) => port.read().nodes.find((node) => node.id === id);
 
 /** One frame of node operations, as one labeled action. Pages get their own helper. */
 const apply = (operations: Parameters<typeof port.applyOperations>[2]) =>
-  port.applyOperations('Sync', [], operations);
+  port.applyOperations('Sync', [], operations, 'settle');
 
 const applyPages = (pageOperations: Parameters<typeof port.applyOperations>[1]) =>
-  port.applyOperations('Sync', pageOperations, []);
+  port.applyOperations('Sync', pageOperations, [], 'settle');
 
 /** A person adding a page in Crystal, with no pairing involved. */
 const addPage = async (name: string): Promise<string> => {
@@ -624,6 +624,7 @@ describe('the port answers about the whole DOCUMENT, pages and all', () => {
           properties: { name: 'Sketch', x: 1, y: 2, width: 10, height: 10 },
         },
       ],
+      'settle',
     );
 
     expect(doc.undo.undoStackLength).toBe(depth + 1);
