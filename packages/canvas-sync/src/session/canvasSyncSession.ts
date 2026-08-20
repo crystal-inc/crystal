@@ -67,6 +67,7 @@
 import {
   createCapabilityBoundary,
   describeVerdict,
+  SYNC_PAGE_STRUCTURE,
   type CapabilityRow,
   type SyncCapabilityBoundary,
   type SyncPageChange,
@@ -404,6 +405,19 @@ interface Pairing {
    */
   pageRefusals: readonly SyncRejection[];
   /**
+   * Page `ref`s this pairing has ASKED the client to create and not yet heard
+   * about.
+   *
+   * A `ref` IS a sync key, and binding one to a client page is how a page's
+   * correspondence comes into existence — so a client that reported a `ref`
+   * nobody sent it could point an existing page's key at a different page and
+   * move everything on it. The node path has the same shape and the bridge's
+   * security rests on tokens rather than on this, but a mis-bound PAGE is the
+   * asymmetry this whole ticket is about, so the answer here is only to accept
+   * a key this side is waiting to hear about.
+   */
+  readonly askedPageRefs: Set<string>;
+  /**
    * The cut list as this client was last TOLD it, so news can be told apart
    * from a repetition.
    *
@@ -690,6 +704,14 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         index: page.index,
       })),
       nodes: read.nodes.flatMap((node) => {
+        // A node whose page this read did not report. It cannot happen through
+        // the real port — `read()` walks the pages it returns, so every node it
+        // yields names one of them — and it is left here as the defence it is:
+        // inventing a page key would rank the node against nothing, and a
+        // reconciler handed a node on a page nobody holds is worse than one
+        // handed a node fewer. If a port ever DOES produce this, it is a port
+        // that broke `SyncDocumentRead`'s own contract and the honest place to
+        // notice is that port's own suite.
         const pageKey = pairing.mapping.syncOfDocumentPage.get(node.pageId);
         if (pageKey === undefined) return [];
         return [
@@ -1013,6 +1035,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     const nodes = toClientOperations(pairing.mapping, operations, pageOperations);
     const pages = toClientPageOperations(pairing.mapping, pageOperations);
     if (nodes.length === 0 && pages.length === 0) return;
+    // Every page create in this frame is a key we are now waiting to hear
+    // about, and nothing else may be reported back against it.
+    for (const operation of pages) {
+      if (operation.kind === 'create-page') pairing.askedPageRefs.add(operation.ref);
+    }
     const message = hostMessage('file.write', nextHostFrameId(), {
       fileKey: pairing.fileKey,
       pages,
@@ -1497,30 +1524,20 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     bind: 'changing which component an instance points at',
   };
 
-  /**
-   * The same, for a change to the file's pages.
-   *
-   * Said in the same breath as the properties because a designer does not sort
-   * losses by which layer of the code refused them: a pairing that cannot carry
-   * a page is one where making a page will not travel, and the never-silent rule
-   * does not care whether the answer came from the registry or from the ports.
-   */
-  const PAGE_NAMES: Record<SyncPageChange, string> = {
-    create: 'making a page',
-    delete: 'deleting a page',
-    rename: 'renaming a page',
-    move: 'reordering pages',
-    relocate: 'moving an element to another page',
-  };
-
   const cutPropertiesFor = (boundary: SyncCapabilityBoundary): CutProperty[] => [
     ...SYNC_PROPERTIES.flatMap((property) => {
       const verdict = boundary.property(property);
       return verdict.carried ? [] : [{ property, detail: describeVerdict(verdict) }];
     }),
-    ...(Object.keys(PAGE_NAMES) as SyncPageChange[]).flatMap((change) => {
+    // Page changes are said in the same breath as the properties, because a
+    // designer does not sort losses by which layer refused them: a pairing that
+    // cannot carry a page is one where making a page will not travel. The label
+    // comes from `SYNC_PAGE_STRUCTURE` rather than a second table here, so the
+    // name a designer reads and the name `describeVerdict` renders into the
+    // detail cannot come to disagree.
+    ...(Object.keys(SYNC_PAGE_STRUCTURE) as SyncPageChange[]).flatMap((change) => {
       const verdict = boundary.pages(change);
-      return verdict.carried ? [] : [{ property: PAGE_NAMES[change], detail: describeVerdict(verdict) }];
+      return verdict.carried ? [] : [{ property: SYNC_PAGE_STRUCTURE[change].label, detail: describeVerdict(verdict) }];
     }),
     ...(Object.keys(STRUCTURE_NAMES) as SyncStructuralChange[]).flatMap((change) => {
       const verdict = boundary.structure(change);
@@ -1655,6 +1672,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       refusedByClient: new Set(),
       writeRefusals: [],
       pageRefusals: [],
+      askedPageRefs: new Set(),
       lastToldRejected: null,
       unobserve: () => undefined,
     };
@@ -1747,6 +1765,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // just built arrive under the keys we asked for rather than under fresh
     // ones. Pages first, because a node names the page it is on.
     for (const created of message.body.createdPages) {
+      // A `ref` this pairing never sent is not a correspondence, it is a claim.
+      // Binding it would repoint a page's key — and everything on that page —
+      // at whatever the client named.
+      if (!pairing.askedPageRefs.delete(created.ref)) continue;
       bindClientPageTo(pairing.mapping, created.ref, created.pageKey);
     }
     for (const created of message.body.created) bindClientTo(pairing.mapping, created.ref, created.nodeKey);
@@ -1830,9 +1852,17 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       bindDocumentPageTo(mapping, syncKey, pageId);
     }
     // A minted key must never collide with a restored one, so the counter starts
-    // above every number already in use — pages included, since both spaces are
-    // minted from the one counter.
-    for (const syncKey of [...mapping.clientOfSync.keys(), ...mapping.clientPageOfSync.keys()]) {
+    // above every number already in use — all FOUR dictionaries, not the
+    // client's two. A node or a page Crystal created and sent but the client has
+    // not acknowledged has a key in the document half alone, and re-issuing it
+    // would give two different things one name.
+    const restoredKeys = [
+      ...mapping.clientOfSync.keys(),
+      ...mapping.documentOfSync.keys(),
+      ...mapping.clientPageOfSync.keys(),
+      ...mapping.documentPageOfSync.keys(),
+    ];
+    for (const syncKey of restoredKeys) {
       const minted = /^sk-(\d+)$/.exec(syncKey);
       if (minted !== null) syncKeyCounter = Math.max(syncKeyCounter, Number(minted[1]));
     }
@@ -1866,6 +1896,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       refusedByClient: new Set(),
       writeRefusals: [],
       pageRefusals: [],
+      askedPageRefs: new Set(),
       lastToldRejected: null,
       connectionId: null,
       unobserve: () => undefined,

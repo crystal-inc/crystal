@@ -13,8 +13,12 @@
  * of a pairing that is connected, paused, and twelve edits behind.
  */
 
-import { describeUnreadableGroup, describeWriteRefusal, groupUnreadableValues } from '@repo/canvas-sync/protocol';
-import { SYNC_PAGE_KIND } from '@repo/canvas-sync/reconcile';
+import {
+  describeCut,
+  describeUnreadableGroup,
+  describeWriteRefusal,
+  groupUnreadableValues,
+} from '@repo/canvas-sync/protocol';
 import type { CanvasSyncPairingStatus } from '@repo/canvas-sync/session';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useCanvasSync } from './useCanvasSync';
@@ -111,12 +115,12 @@ export function CanvasSyncPanel() {
                                 designer asking what did not cross should have
                                 one place to look — and a page cut comes first,
                                 because it explains every element cut under it.
-                                Only the opening word differs, so the sentence
-                                still reads as the one loss it is.
+
+                                Worded by `@repo/canvas-sync`, like every other
+                                loss on this panel, so the two surfaces cannot
+                                come to describe one cut in two ways.
                               */}
-                              {cut.kind === SYNC_PAGE_KIND ? 'Page not carried' : 'Not carried'}:{' '}
-                              {cut.name === '' ? cut.nodeKey : cut.name}
-                              {cut.kind === SYNC_PAGE_KIND ? '' : ` (${cut.kind})`} — {cut.detail}
+                              {describeCut(cut)}
                             </li>
                           ))}
                         </ul>

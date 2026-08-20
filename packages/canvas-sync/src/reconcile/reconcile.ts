@@ -39,7 +39,7 @@
  */
 
 import { pickProperties, sameValue, type SyncProperty, type SyncPropertyBag, type SyncToleranceOverrides } from '../properties';
-import { describeVerdict, type CapabilityVerdict, type SyncCapabilityBoundary } from '../capability';
+import { describeVerdict, type SyncCapabilityBoundary } from '../capability';
 import {
   SYNC_PAGE_KIND,
   type SyncAdoption,
@@ -115,9 +115,11 @@ export interface ReconcileResult {
   /**
    * Page changes for the Crystal document, in application order.
    *
-   * Ordered creates → renames → moves → deletes, and applied in THREE phases
-   * with the node operations in the middle — see `splitPageOperations` in
-   * `./state`, which is the one place that rule is written down.
+   * Creates first and deletes last; a page's rename and its move sit together
+   * in between, because they are decided together and neither depends on the
+   * other's order. Applied in THREE phases with the node operations in the
+   * middle — see `splitPageOperations` in `./state`, which is the one place that
+   * rule is written down.
    */
   readonly documentPages: readonly SyncPageOperation[];
   /** The same, for the client. */
@@ -321,6 +323,8 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     // Only one side has it: the baseline is what tells a page somebody MADE
     // from a page somebody DELETED, exactly as it does for a node. A first pass
     // has no baseline, so adoption decides instead.
+    // Gone from both sides. Nothing to do but forget it, exactly as a node in
+    // the same position is forgotten.
     const wanted = onClient ?? onDocument;
     if (wanted === undefined) continue;
     const removing =
@@ -336,6 +340,14 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     // A page to MAKE on the other side. A pairing that cannot make one cuts it
     // here and now, at the moment it would have been asked for, rather than
     // asking every pass for as long as the page is in the file.
+    //
+    // This is the only one of the five page changes named PER PAGE, and the
+    // asymmetry is the consequence talking. A refused rename or reorder loses
+    // one fact about a page that is otherwise carried whole; a refused deletion
+    // leaves a page standing. Each is a boundary-level refusal, said once for
+    // the pairing in `cutProperties`, exactly as a node's `place` and `delete`
+    // are. A page that cannot be MADE loses everything on it, so it is named
+    // again, here, against the page it happened to.
     if (!carriesPageCreate.carried) {
       cutPages.set(key, {
         nodeKey: key,
@@ -349,11 +361,6 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     if (onClient !== undefined) createPageOnDocument.push(key);
     else createPageOnClient.push(key);
   }
-
-  // A page nobody can make takes everything on it. This is the "dropping that
-  // page's content is acceptable" case, and it is acceptable only because it is
-  // said out loud: the page is in the cut list and so is every element on it.
-  const pageCutOf = (pageKey: string): SyncRejection | undefined => cutPages.get(pageKey);
 
   const unreadable = input.unreadable ?? [];
   // An unreadable node is in no side's page state — that is what unreadable
@@ -386,14 +393,16 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   // created" on a rectangle whose gradient simply had no neutral reading.
   for (const refusal of unreadable) cutReason.set(refusal.nodeKey, refusal);
 
-  // Everything on a page that does not cross. Applied to EVERY node on it and
-  // not only to its roots, because the page is the reason for all of them and
-  // "its container does not cross" would send a designer looking at a frame.
+  // Everything on a page that does not cross — the "dropping that page's content
+  // is acceptable" case, which is acceptable only because it is said out loud.
+  // Applied to EVERY node on it and not only to its roots, because the page is
+  // the reason for all of them and "its container does not cross" would send a
+  // designer looking at a frame.
   for (const key of keys) {
     if (cutReason.has(key)) continue;
     const node = stateOf(key);
     if (node === undefined) continue;
-    const pageCut = pageCutOf(node.pageKey);
+    const pageCut = cutPages.get(node.pageKey);
     if (pageCut === undefined) continue;
     cutReason.set(key, {
       nodeKey: key,
@@ -481,7 +490,7 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
       if (cutReason.has(key)) continue;
       // A node whose container cannot cross cannot cross either — there would be
       // nothing on the other side to put it in.
-      const cutAncestor = ancestorsOf(key, parentOf).find((ancestor) => cutReason.get(ancestor)?.reason !== undefined);
+      const cutAncestor = ancestorsOf(key, parentOf).find((ancestor) => cutReason.has(ancestor));
       if (cutAncestor === undefined) continue;
       const node = stateOf(key);
       cutReason.set(key, {
@@ -612,7 +621,8 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   // it would mean deleting the element on one side and rebuilding it on the
   // other, losing whatever the rebuild cannot carry, on a guess between two
   // clocks.
-  if (!boundary.pages('relocate').carried) {
+  const relocate = boundary.pages('relocate');
+  if (!relocate.carried) {
     for (const key of keys) {
       if (cutReason.has(key)) continue;
       const client = clientNodes.get(key);
@@ -623,9 +633,7 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
         name: nameOf(document),
         kind: document.kind,
         reason: 'PageDisagreement',
-        detail: `the two sides hold this element on different pages, and ${describeVerdict(
-          boundary.pages('relocate') as Extract<CapabilityVerdict, { carried: false }>,
-        )}`,
+        detail: `the two sides hold this element on different pages, and ${describeVerdict(relocate)}`,
       });
     }
   }

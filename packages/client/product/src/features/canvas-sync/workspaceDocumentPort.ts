@@ -21,7 +21,14 @@
  * that opens `doc.atomic` directly.
  */
 
-import { applyEditIntents, WorkspaceActionRunner, type WorkspaceDoc } from '@repo/workspace';
+import {
+  applyEditIntents,
+  META,
+  META_WORKSPACE_ID,
+  META_WORKSPACE_NAME,
+  WorkspaceActionRunner,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import { removeNodesPreservingComponentInstances } from '@repo/workspace/operations';
 import { componentPatchEditIntents, type EditIntent } from '@repo/engine/operations';
 import { generateId } from '@repo/shared';
@@ -369,9 +376,11 @@ export interface WorkspaceDocumentPortOptions {
  * What this workspace IS and what it is called, read the way the rest of the
  * product reads it.
  *
- * `features/workspace-surface/reads/workspace.ts` already reads both from the
- * `meta` map, so this reaches for the same keys rather than adding an accessor
- * to `@repo/workspace` — one shared key is what stops two readings of one fact.
+ * Through `@repo/workspace`'s own key constants, because `workspaceRoots.ts`
+ * calls itself the single source of truth for those names and three string
+ * literals here would make that false. (`features/workspace-surface/reads/
+ * workspace.ts` still spells them out; routing it through the same constants is
+ * a cheap follow-up this ticket does not reach.)
  *
  * The IDENTITY matters more here than anywhere else, and `doc.id` is not it:
  * that is whatever the caller passed when it OPENED the document, while `meta`
@@ -382,9 +391,9 @@ export interface WorkspaceDocumentPortOptions {
  * whose meta predates the key.
  */
 const workspaceIdentity = (doc: WorkspaceDoc): SyncDocumentFile => {
-  const meta = doc.ydoc.getMap<unknown>('meta');
-  const id = meta.get('workspaceId');
-  const name = meta.get('workspaceName');
+  const meta = doc.ydoc.getMap<unknown>(META);
+  const id = meta.get(META_WORKSPACE_ID);
+  const name = meta.get(META_WORKSPACE_NAME);
   return {
     id: typeof id === 'string' && id !== '' ? id : doc.id,
     name: typeof name === 'string' ? name : 'Untitled',
@@ -901,10 +910,6 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       return workspaceIdentity(doc);
     },
 
-    pages(): readonly SyncDocumentPage[] {
-      return doc.getPages().map((page, index) => ({ id: page.id, name: page.name, index }));
-    },
-
     /**
      * Every page, everything on every page, and everything this reader could not
      * describe.
@@ -1022,9 +1027,16 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       const createdPages: SyncDocumentCreatedPage[] = [];
 
       // ONE labeled action for the whole frame — pages included. The other side
-      // made one edit, so this side grows one undo entry, and a page created for
-      // content that arrived with it must be undone together with that content
-      // or an undo leaves an empty page behind.
+      // made one edit, so this side grows one undo entry.
+      //
+      // TODO: The page half of that frame is NOT undone with it. Crystal's page
+      // registry is outside the UndoManager scope for every writer — `WorkspaceDoc`
+      // scopes each page's node map and never `yPages`, so the product's own Add
+      // Page button is not undoable either — which means an incoming frame that
+      // makes a page and draws on it spends its one entry on the content, and
+      // undoing leaves an empty page behind. Putting `yPages` in scope is a
+      // `@repo/workspace` decision with consequences well outside sync, so it is
+      // named here rather than taken.
       const result = await runner.run(label, (mutation) => {
         // Edit intents are planned against ONE page, so they are collected per
         // page rather than in one list that would then have to be told apart.

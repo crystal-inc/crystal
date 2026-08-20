@@ -206,6 +206,21 @@ describe('a pairing binds the FILE, so every page carries', () => {
     // report gets no reply unless the cut list actually moved. Without that
     // reply the plugin named the page and never what was on it.
     expect(status).toContain('Sketch');
+    // And the page is named ONCE. The client knows it refused the page and
+    // Crystal decides to cut it, so the same loss reaches this panel twice
+    // unless the line built from this side's memory stands down for the pages
+    // Crystal has already named.
+    // And the page is named ONCE in any single rendering. This side knows it
+    // refused the page immediately, from its own memory; Crystal decides to cut
+    // it and answers a beat later with the page AND its elements. Printing both
+    // would say one loss twice, so the line built here stands down for a page
+    // Crystal has already named.
+    const last = paired.statuses().at(-1) ?? '';
+    expect(last).not.toContain('Page not carried: Explorations');
+    expect(last.split('Explorations (page)').length - 1).toBe(1);
+    // The element's reason names the page too, and that is not a duplicate —
+    // it is what tells a designer WHY the element went.
+    expect(last).toContain('Sketch (rect) — the page "Explorations" does not cross');
   });
 
   it('says nothing back to a write report that changed no cut', async () => {

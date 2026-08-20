@@ -50,6 +50,7 @@ export {
   type UnreadableValue,
 } from './envelope';
 export {
+  describeCut,
   describePageRejection,
   describeUnreadableGroup,
   describeWriteRefusal,

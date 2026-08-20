@@ -22,6 +22,15 @@
 
 import type { PageRejectionReason, RejectedNode, RejectedPage, UnreadableValue } from './envelope';
 
+/**
+ * The `kind` a cut PAGE carries in the shared list.
+ *
+ * Restated here rather than imported from `../reconcile` so that the protocol
+ * layer does not reach into the reconciler for a word it puts on a wire. A test
+ * pins the two agreeing, which is what stops one moving without the other.
+ */
+const PAGE_CUT_KIND = 'page';
+
 /** Every element that lost the SAME value for the SAME reason. */
 export interface UnreadableGroup {
   readonly property: string;
@@ -114,4 +123,22 @@ const PAGE_REJECTION_SENTENCE: Record<PageRejectionReason, string> = {
 export function describePageRejection(refusal: RejectedPage): string {
   const page = refusal.name === '' ? refusal.pageKey : refusal.name;
   return `Page not carried: ${page} — ${PAGE_REJECTION_SENTENCE[refusal.reason]}. ${refusal.detail}`;
+}
+
+/**
+ * One thing the pairing does not carry, as a sentence.
+ *
+ * The cut list holds pages and elements together, because a designer asking what
+ * did not cross should have one place to look — so it needs one rendering, or
+ * the two surfaces that show it describe one loss in two ways. That is the rule
+ * the unreadable list already follows, applied to the list beside it.
+ *
+ * A page says only what it is called: naming its `kind` would read as
+ * "Explorations (page)", which tells a designer nothing they cannot see.
+ */
+export function describeCut(cut: RejectedNode): string {
+  const named = cut.name === '' ? cut.nodeKey : cut.name;
+  return cut.kind === PAGE_CUT_KIND
+    ? `Page not carried: ${named} — ${cut.detail}`
+    : `Not carried: ${named} (${cut.kind}) — ${cut.detail}`;
 }

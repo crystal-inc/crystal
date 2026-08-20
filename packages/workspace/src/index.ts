@@ -85,6 +85,16 @@ export {
   type CanvasSyncRecordStore,
 } from './doc/canvasSyncRecords';
 export { WorkspacePage } from './doc/WorkspacePage';
+/**
+ * The `meta` map and the two keys naming the workspace itself.
+ *
+ * `workspaceRoots.ts` calls itself "the single source of truth for their names",
+ * which only holds if a reader outside this package can reach them. Anything
+ * that reads the document's own identity — as opposed to the id it was OPENED
+ * under, which is `WorkspaceDoc.id` — needs these rather than three string
+ * literals.
+ */
+export { META, META_WORKSPACE_ID, META_WORKSPACE_NAME } from './doc/workspaceRoots';
 export {
   PAGE_GROUP_COLORS,
   buildPageStripEntries,
