@@ -67,18 +67,18 @@ export interface PresenceProvider {
   subscribe(cb: () => void): () => void;
 
   // ── Generic keyed awareness ──────────────────────────────────────────────
-  // An orthogonal channel for non-gesture awareness (AI status, preview
+  // An orthogonal channel for non-gesture awareness (draft status, ephemeral
   // payloads, etc.). Keys are arbitrary strings; values are opaque. Two
   // visibility levels let callers control broadcast scope:
   //   • setLocalKey  — in-memory + notifies LOCAL subscribeKeyed listeners;
-  //                    NOT broadcast to remote peers (AI preview, local draft)
+  //                    NOT broadcast to remote peers (local draft state)
   //   • setSharedKey — in-memory + notifies subscribeKeyed listeners; future
   //                    tasks will also broadcast via Yjs awareness (multiplayer)
 
   /**
    * Write (or clear, if value is null) a per-user key-value pair.
    * Notifies local `subscribeKeyed` listeners but is NOT broadcast to remote
-   * peers. Use this for in-process producers (e.g. AI preview bridge) whose
+   * peers. Use this for in-process producers (e.g. local draft state) whose
    * output needs to be consumed in the same client without network round-trips.
    */
   setLocalKey<T>(key: string, value: T | null): void;

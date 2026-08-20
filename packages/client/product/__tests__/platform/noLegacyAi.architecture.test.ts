@@ -36,4 +36,26 @@ describe('legacy AI architecture boundary', () => {
       '@repo/ai',
     );
   });
+
+  it('has no active glaze-ai automation or contributor instruction', () => {
+    expect(exists('../../../../../.github/workflows/notify-ai.yml')).toBe(false);
+    expect(
+      exists('../../../../../.github/workflows/bump-ai-submodule.yml'),
+    ).toBe(false);
+
+    for (const path of [
+      '../../../../../README.md',
+      '../../../../../.github/workflows/contract-drift.yml',
+      '../../../../../.github/workflows/bump-server-submodule.yml',
+      '../../../../../.github/workflows/notify-server.yml',
+      '../../../../../.oneagent/instructions.md',
+      '../../../../../.oneagent/rules/packages-workspace-architecture.md',
+      '../../../../../packages/workspace/README.md',
+      '../../../../../packages/renderer/src/core/PresenceProvider.ts',
+    ]) {
+      expect(read(path), path).not.toMatch(
+        /glaze-ai|@repo\/ai(?:-mcp)?|AI preview bridge|apps\/web preview consumer/,
+      );
+    }
+  });
 });
