@@ -32,6 +32,18 @@ export const EDITOR_STORAGE_KEYS = {
   customFramePresets: 'customFramePresets',
   /** Collapsed page groups, keyed by workspace id then group id. */
   pageGroupCollapse: 'pageGroupCollapse',
+  /**
+   * Heights the reader dragged the canvas column's modules to, keyed by
+   * workspace id then module.
+   *
+   * Per WORKSPACE rather than per browser, unlike the panel widths above. A
+   * panel width is a working preference that travels with the reader; how tall
+   * the Layers card wants to be is a fact about the DOCUMENT it was dragged
+   * over — a file of four frames and one of four hundred want different
+   * columns, and carrying one document's arrangement into the next is how a
+   * reader arrives to a column arranged for something else.
+   */
+  canvasModuleHeights: 'canvasModuleHeights',
 } as const;
 
 const PREFIX = 'editor:';
@@ -91,5 +103,73 @@ export function editorPanelPersistence({
     storage: editorStorage,
     sizeKey,
     collapsedKey,
+  };
+}
+
+/** One workspace's module heights, and the map holding every workspace's. */
+type ModuleHeights = Record<string, number>;
+type ModuleHeightsByWorkspace = Record<string, ModuleHeights>;
+
+/** Keeps only finite numbers — a corrupt entry is dropped, not thrown on. */
+function sanitizeModuleHeights(value: unknown): ModuleHeights {
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return {};
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).filter(
+      ([, height]) => typeof height === 'number' && Number.isFinite(height),
+    ),
+  ) as ModuleHeights;
+}
+
+/** Every workspace's module heights, sanitized on the way out of storage. */
+function readModuleHeights(): ModuleHeightsByWorkspace {
+  const value = get<unknown>(EDITOR_STORAGE_KEYS.canvasModuleHeights, {});
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return {};
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(
+      ([workspaceId, heights]) => [workspaceId, sanitizeModuleHeights(heights)],
+    ),
+  );
+}
+
+/**
+ * The same `PanelPersistence` shape `editorPanelPersistence` returns, scoped to
+ * ONE workspace: reads and writes land under that workspace's slot of a single
+ * `canvasModuleHeights` entry, so the whole product still holds one key per
+ * concern rather than one per document.
+ *
+ * Its `get` returns the supplied fallback when nothing is stored, which is what
+ * lets a caller ask `get(key, null)` and learn whether the reader has ever
+ * dragged this module — a height stored and a height defaulted are otherwise
+ * the same number.
+ *
+ * Shaped after `pageGroupCollapse`, the other per-workspace preference, down to
+ * sanitizing on read: `localStorage` is shared with every other tab and version
+ * of the app, so what comes back out of it is untrusted.
+ */
+export function workspaceModulePersistence({
+  workspaceId,
+  sizeKey,
+}: {
+  workspaceId: string;
+  sizeKey: string;
+}) {
+  return {
+    storage: {
+      get<T>(key: string, fallback: T): T {
+        const stored: unknown = readModuleHeights()[workspaceId]?.[key];
+        return stored === undefined ? fallback : (stored as T);
+      },
+      set<T>(key: string, value: T): void {
+        if (typeof value !== 'number' || !Number.isFinite(value)) return;
+        const all = readModuleHeights();
+        set(EDITOR_STORAGE_KEYS.canvasModuleHeights, {
+          ...all,
+          [workspaceId]: { ...all[workspaceId], [key]: value },
+        });
+      },
+    },
+    sizeKey,
   };
 }

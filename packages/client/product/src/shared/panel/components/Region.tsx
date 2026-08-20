@@ -1,12 +1,28 @@
-import type { ComponentPropsWithoutRef } from 'react';
+import type { ComponentPropsWithoutRef, Ref } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { usePanelContext } from '../context/PanelContext';
 import { panelAxis } from '../geometry';
 
-interface PanelRegionProps
-  extends Omit<ComponentPropsWithoutRef<'div'>, 'children'> {
+interface PanelRegionProps extends Omit<
+  ComponentPropsWithoutRef<'div'>,
+  'children'
+> {
   children: React.ReactNode;
   as?: 'aside' | 'div' | 'section';
+  /**
+   * The region's own element, for a caller that must MEASURE it.
+   *
+   * A region whose height the controller supplies never needs this — it
+   * already knows the number. One rendered at an AUTOMATIC height does: the
+   * size in context is then a default nobody chose, and a drag starting from
+   * it would jump the region to that default before the pointer had moved.
+   * Handing the element out lets the owner report what the region actually is.
+   *
+   * Named `elementRef` rather than `ref` for the reason `FloatingContainer`
+   * is: `as` makes the rendered element polymorphic, and JSX would resolve a
+   * plain `ref` against the default `div`.
+   */
+  elementRef?: Ref<HTMLElement>;
 }
 
 /**
@@ -25,6 +41,7 @@ export function PanelRegion({
   as: Element = 'div',
   className,
   style,
+  elementRef,
   ...props
 }: PanelRegionProps) {
   const {
@@ -38,12 +55,17 @@ export function PanelRegion({
   return (
     <Element
       {...props}
+      // Every supported `as` target is an HTMLElement; JSX narrows the
+      // polymorphic intrinsic to the default div's ref type.
+      ref={elementRef as Ref<HTMLDivElement>}
       className={cn(
         'relative flex shrink-0 flex-col',
         horizontal ? 'h-full' : 'w-full',
         className,
       )}
-      style={horizontal ? { width: size, ...style } : { height: size, ...style }}
+      style={
+        horizontal ? { width: size, ...style } : { height: size, ...style }
+      }
     >
       {children}
     </Element>

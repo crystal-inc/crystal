@@ -17,6 +17,8 @@ import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDe
 import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useWorkSpace } from './WorkSpaceContext';
+import { SidebarModuleRegion } from './sidebar-modules/SidebarModuleRegion';
+import { useSidebarModuleHeight } from './sidebar-modules/useSidebarModuleHeight';
 
 /**
  * How the canvas column divides itself.
@@ -30,6 +32,33 @@ import { useWorkSpace } from './WorkSpaceContext';
  * down to a floor that keeps them usable — and only then does Layers shrink and
  * scroll. So a document with two layers shows a card two layers tall, and one
  * with two hundred shows everything the column can spare.
+ *
+ * ## And how the reader divides it instead
+ *
+ * All of the above holds until the reader drags a rule, and then it stops
+ * holding FOR THAT MODULE and goes on holding for the others. A dragged module
+ * is pinned to the height it was dragged to; its neighbours keep sizing
+ * themselves around it.
+ *
+ * That is a deliberate trade rather than a compromise between the two. A rule
+ * that also kept the automatic behaviour would have to decide what a ceiling
+ * means for a card the reader has already put at a height of their own, and
+ * every answer to that is a card that moves when nobody moved it.
+ *
+ * There are three rules, and each names the module ABOVE it, because that is
+ * the one it resizes: between Tasks and Layers, between Layers and Tokens, and
+ * on the bottom edge of Tokens — which has no card under it to divide from, so
+ * its rule rides its own edge instead of floating in the space below.
+ *
+ * A rule moves the edge it sits on and NOTHING ABOVE IT. The two rules between
+ * cards get that for free: whatever grows takes it from what is below, and
+ * everything above keeps its place. The last rule does not, because there is
+ * nothing below it to take from — a full column would find the height by
+ * shrinking Layers, and Layers' bottom edge is the Tokens card's TOP, so the
+ * reader would drag the bottom edge down and watch the whole card slide up.
+ * That is what `pinnedClaim` is for: a pinned module claims from the column
+ * exactly what it claimed before it was pinned, and PAINTS the rest past the
+ * column's own bottom, over the canvas the column already floats on.
  */
 
 /**
@@ -67,6 +96,57 @@ const TOKENS_MAX_HEIGHT = 320;
  */
 const TOKENS_MIN_HEIGHT = 160;
 
+/**
+ * The least any module may be DRAGGED to: its heading, and one row under it.
+ *
+ * Measured rather than felt — 16 for the card's own padding (`py-2`), 24 for
+ * the heading and the foot it keeps (a section label at 1.3, plus `pb-2`), and
+ * 28 for one row (`h-7`, what every menu row in this column draws at). Below
+ * that a card is a heading with a sliver under it, which says less than the
+ * space it costs.
+ *
+ * It sits UNDER every automatic height on purpose, including the shortest
+ * one-row Tasks card. A drag starts from wherever the card already is, so a
+ * floor above that would yank the card up on the first pointer move — a
+ * correction the reader never asked for, on a gesture that had not yet said
+ * anything.
+ */
+const MODULE_MIN_HEIGHT = 68;
+
+/**
+ * How far each module may be dragged.
+ *
+ * These are a matter of TASTE, and they are no longer what keeps a rule
+ * reachable — a constant cannot be, since a module's top edge can sit anywhere
+ * in the column and the window it has to stay inside is any height at all. The
+ * reachable height is measured at the moment of the drag instead, in
+ * `useSidebarModuleHeight`, and applied under whichever of these is smaller. So
+ * a ceiling here says how much of a module anyone would want, not how much the
+ * window can hold.
+ *
+ * Three times the Tasks ceiling is about sixteen rows, and twice the Tokens
+ * ceiling is four groups where the automatic one shows two. That is as much of
+ * either as anyone reads beside a canvas.
+ *
+ * Layers gets one past any window because it is the module that FILLS the
+ * column: its automatic height on a tall display is already several hundred
+ * pixels, and a ceiling under that would jump the card the moment it was
+ * grabbed. It is also the module that still gives way when the column runs out,
+ * pinned or not, so a height past the window is never reached rather than
+ * spilling off the bottom.
+ */
+const TASKS_PINNED_MAX_HEIGHT = TASKS_MAX_HEIGHT * 3;
+const TOKENS_PINNED_MAX_HEIGHT = TOKENS_MAX_HEIGHT * 2;
+const LAYERS_PINNED_MAX_HEIGHT = 2400;
+
+/**
+ * What each drag starts from before its region has reported its own height —
+ * the first frame only, and every frame under jsdom, which has no layout to
+ * report. The two ceilinged modules seed with their ceiling; Layers has none,
+ * so it borrows the taller of the two.
+ */
+const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
+
 const ACTION_CONTROL_CLASS =
   'flex shrink-0 items-center justify-center rounded-xl bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
 
@@ -95,6 +175,29 @@ export function SidebarHomeView() {
   const canvasTokensShown =
     canvasTokensRequested &&
     !(workSpace.open && workSpace.view.kind === 'tokens');
+  const hasTasks = workSpace.tasks.length > 0;
+
+  // Every module's height, whether or not the module is on screen: a hook
+  // cannot be called conditionally, and a height the reader pinned has to
+  // survive the module going away and coming back.
+  const tasksHeight = useSidebarModuleHeight({
+    module: 'tasks',
+    seedHeight: TASKS_MAX_HEIGHT,
+    minHeight: MODULE_MIN_HEIGHT,
+    maxHeight: TASKS_PINNED_MAX_HEIGHT,
+  });
+  const layersHeight = useSidebarModuleHeight({
+    module: 'layers',
+    seedHeight: LAYERS_SEED_HEIGHT,
+    minHeight: MODULE_MIN_HEIGHT,
+    maxHeight: LAYERS_PINNED_MAX_HEIGHT,
+  });
+  const tokensHeight = useSidebarModuleHeight({
+    module: 'tokens',
+    seedHeight: TOKENS_MAX_HEIGHT,
+    minHeight: MODULE_MIN_HEIGHT,
+    maxHeight: TOKENS_PINNED_MAX_HEIGHT,
+  });
 
   return (
     <Layers.Provider scrollContainerRef={layersScrollContainerRef}>
@@ -136,109 +239,170 @@ export function SidebarHomeView() {
           </button>
         </div>
 
-        {workSpace.tasks.length > 0 ? (
-          <FloatingContainer
-            as='section'
-            aria-label='Tasks'
-            radius={RIGHT_PANEL_MODULE_RADIUS}
-            className='pointer-events-auto flex min-h-0 shrink-0 flex-col px-1 py-2'
-            style={{ maxHeight: TASKS_MAX_HEIGHT }}
+        {hasTasks ? (
+          // Never shrinks, so the column's give-way order is unchanged; the
+          // rule under it divides Tasks from whatever comes next, so it is
+          // there whenever Tasks is.
+          <SidebarModuleRegion
+            module={tasksHeight}
+            handle={{ placement: 'gap', label: 'Resize Tasks' }}
+            shrink={0}
           >
-            <div
-              role='heading'
-              aria-level={2}
-              className='px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+            <FloatingContainer
+              as='section'
+              aria-label='Tasks'
+              radius={RIGHT_PANEL_MODULE_RADIUS}
+              className='pointer-events-auto flex min-h-0 shrink-0 flex-col px-1 py-2'
+              // A ceiling until the reader sets a height, and then just the
+              // height: a ceiling left in place would win over a taller one they
+              // dragged to, and the card would refuse to follow the rule.
+              style={
+                tasksHeight.height === null
+                  ? { maxHeight: TASKS_MAX_HEIGHT }
+                  : { height: tasksHeight.height }
+              }
             >
-              Tasks
-            </div>
+              <div
+                role='heading'
+                aria-level={2}
+                className='px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+              >
+                Tasks
+              </div>
 
-            {/* Scrolled rather than truncated: "Show more" made the reader ask
+              {/* Scrolled rather than truncated: "Show more" made the reader ask
                 for a list they had already asked for, and the module has a cap
                 now, so there is a place for the overflow to go. */}
-            <ScrollArea className='min-h-0 flex-1'>
-              <div className='flex flex-col gap-0.5 px-1 pb-1'>
-                {/* The menu stays mounted and only its CHILD swaps for the
+              <ScrollArea className='min-h-0 flex-1'>
+                <div className='flex flex-col gap-0.5 px-1 pb-1'>
+                  {/* The menu stays mounted and only its CHILD swaps for the
                   rename input. Unmounting the menu instead makes its
                   focus-return land on whatever is left, which blurs the
                   freshly-focused input and drops straight back out of edit
                   mode. */}
-                {workSpace.tasks.map((task) => (
-                  <RenameDuplicateDeleteMenu
-                    key={task.id}
-                    onRename={() => setEditingTaskId(task.id)}
-                    onDuplicate={() => workSpace.duplicateTask(task.id)}
-                    onDelete={() => {
-                      workSpace.removeTask(task.id);
-                      setEditingTaskId((current) =>
-                        current === task.id ? null : current,
-                      );
-                    }}
-                  >
-                    {task.id === editingTaskId ? (
-                      <TaskNameInput
-                        title={task.title}
-                        onRename={(title) =>
-                          workSpace.renameTask(task.id, title)
-                        }
-                        onFinish={() => setEditingTaskId(null)}
-                      />
-                    ) : (
-                      <AppShell.Menu.Button
-                        emphasis='content'
-                        pressed={
-                          workSpace.open &&
-                          workSpace.view.kind === 'chat' &&
-                          workSpace.view.taskId === task.id
-                        }
-                        onClick={() => workSpace.selectTask(task.id)}
-                        onDoubleClick={() => setEditingTaskId(task.id)}
-                      >
-                        <span className='truncate'>{task.title}</span>
-                      </AppShell.Menu.Button>
-                    )}
-                  </RenameDuplicateDeleteMenu>
-                ))}
-              </div>
-            </ScrollArea>
-          </FloatingContainer>
+                  {workSpace.tasks.map((task) => (
+                    <RenameDuplicateDeleteMenu
+                      key={task.id}
+                      onRename={() => setEditingTaskId(task.id)}
+                      onDuplicate={() => workSpace.duplicateTask(task.id)}
+                      onDelete={() => {
+                        workSpace.removeTask(task.id);
+                        setEditingTaskId((current) =>
+                          current === task.id ? null : current,
+                        );
+                      }}
+                    >
+                      {task.id === editingTaskId ? (
+                        <TaskNameInput
+                          title={task.title}
+                          onRename={(title) =>
+                            workSpace.renameTask(task.id, title)
+                          }
+                          onFinish={() => setEditingTaskId(null)}
+                        />
+                      ) : (
+                        <AppShell.Menu.Button
+                          emphasis='content'
+                          pressed={
+                            workSpace.open &&
+                            workSpace.view.kind === 'chat' &&
+                            workSpace.view.taskId === task.id
+                          }
+                          onClick={() => workSpace.selectTask(task.id)}
+                          onDoubleClick={() => setEditingTaskId(task.id)}
+                        >
+                          <span className='truncate'>{task.title}</span>
+                        </AppShell.Menu.Button>
+                      )}
+                    </RenameDuplicateDeleteMenu>
+                  ))}
+                </div>
+              </ScrollArea>
+            </FloatingContainer>
+          </SidebarModuleRegion>
         ) : null}
 
         {hasLayers ? (
-          <FloatingContainer
-            as='section'
-            aria-labelledby='sidebar-layers-heading'
-            radius={RIGHT_PANEL_MODULE_RADIUS}
-            // Sized by its content, and the only module that may shrink — so it
-            // fills what the capped ones leave when the tree is long, and takes
-            // only what the tree needs when it is short.
-            className='pointer-events-auto flex min-h-0 flex-col px-1 py-2'
+          // The one module the column may squeeze past its own content, and the
+          // last to be asked. Its rule divides it from Tokens, so it appears
+          // only when Tokens is under it — a rule with nothing on its far side
+          // divides nothing.
+          <SidebarModuleRegion
+            module={layersHeight}
+            handle={
+              canvasTokensShown
+                ? { placement: 'gap', label: 'Resize Layers' }
+                : null
+            }
+            shrink={1}
+            shrinkPastContent
           >
-            <div
-              id='sidebar-layers-heading'
-              role='heading'
-              aria-level={2}
-              className='px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+            <FloatingContainer
+              as='section'
+              aria-labelledby='sidebar-layers-heading'
+              radius={RIGHT_PANEL_MODULE_RADIUS}
+              // Sized by its content, and the only module that may shrink — so it
+              // fills what the capped ones leave when the tree is long, and takes
+              // only what the tree needs when it is short. Until the reader says
+              // otherwise, and then it is exactly as tall as they said.
+              className='pointer-events-auto flex min-h-0 flex-col px-1 py-2'
+              style={{ height: layersHeight.height ?? undefined }}
             >
-              Layers
-            </div>
-
-            <ScrollArea
-              ref={layersScrollContainerRef}
-              className='min-h-0 flex-1'
-            >
-              <div className='pb-2'>
-                <Layers.Tree />
+              <div
+                id='sidebar-layers-heading'
+                role='heading'
+                aria-level={2}
+                className='px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+              >
+                Layers
               </div>
-            </ScrollArea>
-          </FloatingContainer>
+
+              <ScrollArea
+                ref={layersScrollContainerRef}
+                className='min-h-0 flex-1'
+              >
+                <div className='pb-2'>
+                  <Layers.Tree />
+                </div>
+              </ScrollArea>
+            </FloatingContainer>
+          </SidebarModuleRegion>
         ) : null}
 
         {canvasTokensShown ? (
-          <CanvasTokensModule
-            maxHeight={TOKENS_MAX_HEIGHT}
-            minHeight={TOKENS_MIN_HEIGHT}
-            onDismiss={dismissCanvasTokens}
-          />
+          // Last in the column, so its rule rides its own bottom edge — and the
+          // only module whose pinned height is PAINTED without being CLAIMED.
+          //
+          // Unpinned, the box keeps flexbox's automatic minimum — no
+          // `min-height: 0` — which is what carries the module's own floor out
+          // to the column. Pinned, that relay would carry the PINNED height out
+          // instead, and a full column would find it by shrinking Layers, whose
+          // bottom edge is this module's top: the reader drags the bottom edge
+          // down and the whole card slides up. Claiming the same floor either
+          // way is what holds the top edge still.
+          <SidebarModuleRegion
+            module={tokensHeight}
+            handle={{ placement: 'edge', label: 'Resize Tokens' }}
+            shrink={100}
+            pinnedClaim={TOKENS_MIN_HEIGHT}
+          >
+            {/* The module owns its own box, so its height is set through the
+             *  bounds it already takes: a pinned height is both, which is the
+             *  same thing as a fixed height said in the module's vocabulary.
+             *
+             *  What the box holds is still the module's own business, and it
+             *  keeps two answers rather than one: left to itself it draws a
+             *  card the size of its content, so a short list is not padded out
+             *  to a floor; told the height was CHOSEN, it fills it, because a
+             *  card stopping short of the rule the reader just dragged reads
+             *  as the drag not taking. `pinned` is which of the two. */}
+            <CanvasTokensModule
+              maxHeight={tokensHeight.height ?? TOKENS_MAX_HEIGHT}
+              minHeight={tokensHeight.height ?? TOKENS_MIN_HEIGHT}
+              pinned={tokensHeight.height !== null}
+              onDismiss={dismissCanvasTokens}
+            />
+          </SidebarModuleRegion>
         ) : null}
       </div>
     </Layers.Provider>
