@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useActiveTokenSet } from '@/features/editor/core/tokens';
 import { TokenThemesSection } from '../../panel/views/TokenThemesSection';
 import { TokenSetsSection } from '../../panel/views/TokenSetsSection';
 
@@ -11,22 +11,22 @@ import { TokenSetsSection } from '../../panel/views/TokenSetsSection';
  * the rules to drift — and a Set's status control is the whole reason to open
  * this.
  *
- * Set SELECTION is the one thing with nothing to drive here: in the panel it
- * chooses which Set's Tokens the list below shows, and the canvas list shows
- * every enabled Set merged. It is held locally so the rows behave the way they
- * do everywhere else, and so the day the canvas list follows a Set, the state
- * is already where it would need to be.
+ * Set SELECTION is the panel's too, through `useActiveTokenSet`, because
+ * choosing a Set is one act with one meaning: the Set a designer is authoring
+ * into. It used to be held in this component's own `useState`, which nothing
+ * else read, so a click here marked a row in a popover that is unmounted on
+ * close and left the panel in whatever Set it was already in — the Set's
+ * status control was the only thing on this surface that reached the document
+ * at all, which is why turning a Set off and on again was the only way to end
+ * up in it.
  */
 export function CanvasTokenSettings() {
-  const [selectedSetId, setSelectedSetId] = useState<string | null>(null);
+  const { activeSetId, selectSet } = useActiveTokenSet();
 
   return (
     <div className='flex w-[280px] flex-col py-1'>
       <TokenThemesSection />
-      <TokenSetsSection
-        activeSetId={selectedSetId}
-        onSelectSet={setSelectedSetId}
-      />
+      <TokenSetsSection activeSetId={activeSetId} onSelectSet={selectSet} />
     </div>
   );
 }
