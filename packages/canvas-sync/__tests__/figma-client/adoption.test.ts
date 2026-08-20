@@ -236,6 +236,10 @@ describe('a rebuild of the FIGMA file is not Crystal’s alone to confirm', () =
     expect(said).toContain('Rebuild this file from the Crystal document');
     expect(said).toContain('1 element and 1 page');
     expect(said).toContain('Nothing has been changed');
+    // Its own branch rather than the catch-all that prints whatever Crystal
+    // refused: the catch-all leaves the adoption question hidden, so the person
+    // reads a proposal they have no way to accept.
+    expect(said).not.toContain('Crystal refused:');
     // The way forward is for them to choose it, so the question comes back.
     expect(paired.askedToChoose()).toBe(true);
   });
