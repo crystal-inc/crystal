@@ -1303,6 +1303,12 @@ test("web control activation resolves visual geometry only through its supplied 
       async getElementRect() {
         throw new Error("global browser geometry must not be read");
       },
+      // Scrolling the control into view is asked of the document, not read off
+      // it — this answers that request without offering any GEOMETRY, which is
+      // the thing this test forbids the global browser to supply.
+      async execute() {
+        return undefined;
+      },
     },
     false,
   );
