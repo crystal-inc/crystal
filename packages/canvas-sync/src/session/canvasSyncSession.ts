@@ -454,8 +454,23 @@ export interface CanvasSyncPairingStatus {
 }
 
 export interface CanvasSyncSession {
-  /** A connection authenticated by the bridge and carrying `sessionToken`. */
-  open(connectionId: string, sessionToken: string): void;
+  /**
+   * A connection authenticated by the bridge and carrying `sessionToken`.
+   *
+   * `resumed` is the shell's word for HOW it authenticated: `true` when the
+   * client presented a stored token, `false` when it redeemed a fresh pairing
+   * code. It is the one fact about a caller that the caller did not supply, and
+   * it is the ticket's own condition — "a client connects with a stored session
+   * token and no pairing code" is precisely `resumed`. A code is a person in
+   * Crystal reading six characters out and another person typing them in, which
+   * is a human decision already made; a stored token is not.
+   *
+   * Optional, and it defaults to the CODE reading. A session driven without a
+   * shell — every test harness — is one where nothing presented a stored token,
+   * and that is the answer that preserves the behaviour those harnesses were
+   * written against.
+   */
+  open(connectionId: string, sessionToken: string, resumed?: boolean): void;
   /** One inbound frame. Returns the frames to send back on the same connection. */
   receive(connectionId: string, frame: unknown): Promise<readonly HostMessage[]>;
   close(connectionId: string): void;
@@ -900,6 +915,15 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   const returns = new Map<string, PendingReturn>();
   let returnCounter = 0;
   const connections = new Map<string, string>();
+  /**
+   * Connections that authenticated with a STORED TOKEN rather than a fresh code.
+   *
+   * The shell's word, not the caller's, which is what makes it usable as a gate
+   * at all — every other fact about a caller arrives on a socket anything on the
+   * machine can answer. It decides one thing: whether a `file.pair` that would
+   * RESUME an existing pairing is allowed to do so without anybody pressing.
+   */
+  const resumedConnections = new Set<string>();
   /** The host profile each session's client declared in `session.hello`. */
   const clientCapabilityHost = new Map<string, string>();
   /**
@@ -2090,7 +2114,21 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // has to be written down: reopening with a change time of "now" would make
     // Crystal the later hand in every tie it had no part in. A preview is not
     // such a move, so it is not written.
-    if (pairing.sessionToken === null || pairing.paused || pairing.clientState === null) {
+    // Nobody to reconcile with, OR nobody has said this client may be here yet.
+    //
+    // The last of those is the press, and it has to hold in THIS direction too.
+    // A client whose socket dropped and came back on its stored token is rebound
+    // by `open` before it has said a word, so without this a pairing waiting on
+    // a person would go on pushing this document's every edit at it — the
+    // consent enforced only by the far side choosing to drop what it is sent,
+    // which is the one place this package never puts a rule. A pairing with a
+    // question standing carries nothing, exactly as a paused one does.
+    if (
+      pairing.sessionToken === null
+      || pairing.paused
+      || pairing.clientState === null
+      || awaitingReturn(pairing.pairingId)
+    ) {
       if (phase === 'settle') persist(pairing);
       return;
     }
@@ -2273,15 +2311,36 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   const announceReturns = (): void => options.onReturnRequested?.(returnSnapshot());
 
   /**
-   * This press did nothing, and here is why — said to the person who gave it.
+   * This press did nothing, and here is why — said to BOTH sides.
    *
    * The question STAYS, exactly as `refuseDecision` keeps an adoption standing:
-   * nothing was bound when it was asked and nothing was bound now, so the other
-   * answer is still available and still means what it did.
+   * nothing was bound when it was asked and nothing was bound now, so pressing
+   * again once the situation has changed is a real recovery rather than a retry
+   * of something that already happened.
+   *
+   * But the client is told as well, and that half is not optional. It is sitting
+   * on "waiting for somebody in Crystal", with no timeout and no other exit,
+   * while a person over here reads a sentence it cannot see — which is this
+   * feature's own never-silent rule failing on the one screen where somebody is
+   * deciding. It is told through `NotReconnectable`, whose meaning is exactly
+   * this ("Crystal will not act on a return; take the ordinary route"), and in
+   * Crystal's own words rather than a sentence the client invents, so the two
+   * surfaces cannot come to describe one refusal in two ways.
+   *
+   * A person who then fixes the situation and presses again still reaches the
+   * client: `resumePairing` answers under the original correlation id, and a
+   * client that has gone back to offering the ordinary route takes `file.paired`
+   * as the pairing it is.
    */
   const refuseReturn = (request: PendingReturn, refusal: string): void => {
     request.refusal = refusal;
     announceReturns();
+    const connectionId = connectionFor(request.sessionToken);
+    if (connectionId === null) return;
+    options.send(
+      connectionId,
+      hostMessage('session.error', request.correlationId, { code: 'NotReconnectable', message: refusal }),
+    );
   };
 
   /**
@@ -2299,6 +2358,14 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       dropped = true;
     }
     return dropped;
+  };
+
+  /** Is a person being asked, right now, whether this pairing may be rebound? */
+  const awaitingReturn = (pairingId: string): boolean => {
+    for (const request of returns.values()) {
+      if (request.pairingId === pairingId) return true;
+    }
+    return false;
   };
 
   /** Drop every return asked on behalf of a connection that has gone. */
@@ -2491,6 +2558,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   };
 
   const handlePair = async (
+    connectionId: string,
     sessionToken: string,
     message: Extract<ClientMessage, { kind: 'file.pair' }>,
   ): Promise<HostMessage[]> => {
@@ -2519,12 +2587,55 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     if (dropReturnsFor(pairingId)) announceReturns();
 
     if (existing !== undefined && existing.fileKey === message.body.fileKey) {
+      // THE SECOND DOOR INTO AN EXISTING PAIRING, and it has to answer to the
+      // same two rules `session.reconnect` does — otherwise the press is a lock
+      // on one door of a room with two.
+      //
+      // `fileKey` cannot tell the doors apart on its own: for the Figma client
+      // it is `figma.root.id`, `0:0` in every file ever made, so EVERY figma
+      // file matches this branch.
+      //
+      // 1. A CONTRADICTING ADDRESS is refused rather than resumed. The client
+      //    is demonstrably in a different file from the one this pairing was
+      //    made with, and resuming would reconcile that file against somebody
+      //    else's correspondence AND move the stored link onto it. It is
+      //    refused rather than allowed to fall through to a first pairing,
+      //    because falling through reaches `makePairing`, which replaces the
+      //    pairing and forgets its record — destroying the correspondence in
+      //    the name of protecting it. Nothing is written either way, and the
+      //    person is told which file this document is already bound to.
+      if (addressesContradict(existing, message.body.fileUrl)) {
+        return error(
+          message.id,
+          'FileMismatch',
+          `This document is already paired with ${existing.fileName}, which is a different file. Unpair it in Crystal before pairing this one.`,
+        );
+      }
+      // 2. A STORED TOKEN cannot resume without the press. This is the ticket's
+      //    own sentence — "a client connects with a stored session token and no
+      //    pairing code" — and without it the press guards one door while this
+      //    one stands open: a client could skip the question entirely, or take
+      //    this way in after a person had pressed "Not now", which would make
+      //    the refusal worth nothing.
+      //
+      //    A connection that redeemed a CODE is let through, and that is not a
+      //    hole: the code was shown by Crystal and read out by a person here,
+      //    which is the same human decision the press is, taken earlier and at
+      //    more cost. Making them press again after typing six characters would
+      //    be asking the same question twice.
+      if (resumedConnections.has(connectionId)) {
+        return error(
+          message.id,
+          'NotReconnectable',
+          'This file has been paired with this document before. Ask to return to that pairing instead — somebody in Crystal is asked before it is rebound.',
+        );
+      }
       // A RESUME, not a first meeting. Adoption rebuilds one file from the
       // other, which is exactly right the first time and catastrophic the
       // second: the correspondence already exists, and re-adopting would
       // delete everything done on the non-authoritative side while the client
-      // was away. The client cannot know it is resuming — it has a stored token
-      // and a file, nothing more — so the session decides.
+      // was away. The client cannot know it is resuming — it has a code and a
+      // file, nothing more — so the session decides.
       //
       // After a restart the correspondence came from the document rather than
       // from memory, and that is the whole point: without it, every page and
@@ -2837,6 +2948,24 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    *    unconditionally off everywhere the plugin will actually be installed.
    *    Silence is not evidence of anything; a link that says something else is.
    */
+  /**
+   * Do the two sides' addresses CONTRADICT each other?
+   *
+   * One predicate, read by both doors into an existing pairing, because they are
+   * one question and two copies would be two places for the answer to drift. It
+   * is deliberately not "do they agree": an absent address on either side
+   * contradicts nothing, which is what lets a client whose host will not name
+   * its file — every public Figma Community build — come home at all.
+   *
+   * Both are read through `parseFileLink`, so what is compared is a value this
+   * side rebuilt rather than a string somebody sent.
+   */
+  const addressesContradict = (pairing: Pairing, claimedUrl: string | undefined): boolean => {
+    const held = storedFileLink(pairing.target, pairing.fileUrl);
+    const claimed = parseFileLink(pairing.target, claimedUrl);
+    return held !== null && claimed !== null && held.key !== claimed.key;
+  };
+
   const offerableReturn = (
     fileKey: string,
     fileUrl: string | undefined,
@@ -2850,10 +2979,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // so a hit is the only candidate there can be.
     const pairing = pairings.get(pairingRecordKey(file.id, capabilityHost));
     if (pairing === undefined || pairing.fileKey !== fileKey) return null;
-    // Both addresses read through the same door, and only a disagreement counts.
-    const held = storedFileLink(pairing.target, pairing.fileUrl);
-    const claimed = parseFileLink(pairing.target, fileUrl);
-    if (held !== null && claimed !== null && held.key !== claimed.key) return null;
+    // Only a disagreement counts — see `addressesContradict`.
+    if (addressesContradict(pairing, fileUrl)) return null;
     // The file rides back rather than being read again by the caller, so there
     // is one reading of "which document is open" per decision. Two would be two
     // chances for the pairing that was checked and the document it is bound to
@@ -3240,8 +3367,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   for (const stored of readStoredPairings(options.records)) restore(stored);
 
   return {
-    open(connectionId, sessionToken) {
+    open(connectionId, sessionToken, resumed = false) {
       connections.set(connectionId, sessionToken);
+      if (resumed) resumedConnections.add(connectionId);
+      else resumedConnections.delete(connectionId);
       const pairing = pairingOf(sessionToken);
       if (pairing !== undefined) pairing.connectionId = connectionId;
       // `connected` is one of the three facts the panel shows separately, so it
@@ -3277,7 +3406,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
           case 'session.reconnect':
             return handleReconnect(connectionId, sessionToken, message);
           case 'file.pair':
-            return handlePair(sessionToken, message);
+            return handlePair(connectionId, sessionToken, message);
           case 'file.state':
             return handleState(sessionToken, message);
           case 'file.written':
@@ -3289,6 +3418,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     close(connectionId) {
       const sessionToken = connections.get(connectionId);
       connections.delete(connectionId);
+      resumedConnections.delete(connectionId);
       const pairing = sessionToken === undefined ? undefined : pairingOf(sessionToken);
       if (pairing !== undefined && pairing.connectionId === connectionId) {
         pairing.connectionId = null;

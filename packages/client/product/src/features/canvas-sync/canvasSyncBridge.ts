@@ -149,7 +149,12 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
       const started = await options.bridge.start(options.port ?? LOCAL_BRIDGE_PORT);
       unsubscribes = [
         options.bridge.onOpen((connection) => {
-          session.open(connection.connectionId, connection.sessionToken);
+          // `resumed` travels because it is the one fact about a caller that the
+          // caller did not supply: the shell knows whether a stored token or a
+          // fresh pairing code got this connection through its gate, and that is
+          // exactly the ticket's condition for asking a person before a pairing
+          // is rebound.
+          session.open(connection.connectionId, connection.sessionToken, connection.resumed);
           // The one place the `Origin` a caller claimed is written down. It is
           // never compared against anything — see `LocalBridgeConnectionV1`.
           devTrace('canvas-sync.connection-opened', () => ({
