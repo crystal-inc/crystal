@@ -48,6 +48,7 @@ describe('parseClientFrame', () => {
       fileKey: 'file-1',
       pages: [page()],
       observedAt: 1234,
+      phase: 'settle',
       nodes: [node()],
       dropped: [],
       unreadable: [
@@ -434,6 +435,7 @@ describe('parseHostFrame', () => {
   it('round-trips every operation a client acts on', () => {
     const write = hostMessage('file.write', 'h1', {
       fileKey: 'file-1',
+      phase: 'settle',
       pages: [
         { kind: 'create-page', ref: 'sk-9', name: 'Drafts', after: null },
         { kind: 'rename-page', pageKey: PAGE, name: 'Landing' },

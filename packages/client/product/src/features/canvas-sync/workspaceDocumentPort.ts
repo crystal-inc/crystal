@@ -45,6 +45,7 @@ import {
   type ComponentPropertyType,
   type ConstraintsComponent,
   type CornerRadius,
+  type TransformComponent,
   type LayoutGrid as EngineLayoutGrid,
   type NodeType,
 } from '@repo/engine/nodes';
@@ -52,6 +53,7 @@ import { DEFAULT_LAYOUT_CHILD_CONFIG, getNodeConstraints, type LayoutChildConfig
 import {
   findEnclosingComponentSet,
   generateVariantAxisId,
+  type SceneGraphLike,
   type VariantAxis,
   type VariantAxisId,
 } from '@repo/engine/scene';
@@ -368,9 +370,52 @@ const engineGrids = (value: SyncPropertyValue): EngineLayoutGrid[] =>
     alignment: grid.alignment,
   }));
 
+/**
+ * One node as it is being DRAWN right now, rather than as the document holds it.
+ *
+ * Handed back by {@link LiveGestureSource.capture} for the duration of one read
+ * pass, so every node in that pass is projected through the same gesture frame.
+ */
+export type LiveGestureProjector = (graph: SceneGraphLike, node: BaseNode) => BaseNode;
+
+/**
+ * The gesture the person on THIS machine is making right now.
+ *
+ * Canvas sync needs it because a gesture in Crystal does not touch the document
+ * at all: a drag previews outside it and commits once when the pointer comes up.
+ * A port that only watched the document would therefore have nothing to say for
+ * the whole length of a drag and then everything at once — which is exactly the
+ * jump this exists to replace with a follow.
+ *
+ * Stated as an interface the port is HANDED rather than as a call into the
+ * renderer, for two reasons. The narrow one is that a test can drive a gesture
+ * without a canvas. The wider one is that the renderer's presence model is not
+ * canvas sync's to understand: what is projected, and how the several kinds of
+ * gesture encode their coordinates, is decided by one function over there, and a
+ * second reading of it here would be a copy free to drift.
+ *
+ * OPTIONAL, and a port built without one simply never reports a live phase: a
+ * pairing then behaves exactly as it did before gestures were carried, which is
+ * what makes the absence honest rather than broken.
+ */
+export interface LiveGestureSource {
+  /**
+   * The gesture in flight, as a projector, or `null` when the hand is still.
+   *
+   * Called ONCE per read pass. The frame it captures has to be the same for
+   * every node in that pass, or a page would be reported half from one moment
+   * of a drag and half from the next.
+   */
+  capture(): LiveGestureProjector | null;
+  /** Called whenever the gesture moves, begins, or ends. */
+  subscribe(listener: () => void): () => void;
+}
+
 export interface WorkspaceDocumentPortOptions {
   readonly doc: WorkspaceDoc;
+  readonly liveGesture?: LiveGestureSource;
 }
+
 
 /**
  * What this workspace IS and what it is called, read the way the rest of the
@@ -432,6 +477,31 @@ const transformFrom = (properties: SyncPropertyBag): Record<string, number> => {
 
 /** Geometry is set at birth, so a create must not re-state it afterwards. */
 const GEOMETRY = new Set(['x', 'y', 'width', 'height', 'rotation']);
+
+/**
+ * The properties a LIVE tick may write into the document, and the whole of them.
+ *
+ * A gesture is a drag, a resize, a rotate — a change of where an element IS —
+ * and this is that change. Everything else an incoming frame can carry waits for
+ * the settle, and waiting costs nothing: outstanding work is derived from state
+ * on every pass, so a property that is not previewed is applied in full a
+ * quarter of a second later, by the tracked write that also gives it an undo
+ * entry.
+ *
+ * The restriction earns its keep by making the preview REVERSIBLE, which is what
+ * makes the settle's entry span the whole gesture rather than its last tick. A
+ * transform can be put back because the value that was there is a value; a
+ * created node cannot be un-created faithfully, and a deleted one cannot be
+ * brought back at all. There is no such thing as half of either, and neither is
+ * something a pointer does while it is still down.
+ *
+ * It is {@link GEOMETRY} under a second name rather than a second list. The two
+ * questions genuinely differ — that one is "which properties are born with the
+ * node instead of written onto it afterwards", this one is "which may a preview
+ * write" — and they happen to have the same answer today, so saying it once and
+ * naming why is what keeps them from drifting into two half-maintained lists.
+ */
+const LIVE_PROPERTIES: ReadonlySet<string> = GEOMETRY;
 
 /**
  * The node a create operation asks for, in Crystal's own terms.
@@ -502,6 +572,102 @@ function bornAs(
 export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOptions): SyncDocumentPort {
   const { doc } = options;
   const runner = new WorkspaceActionRunner(doc);
+
+  /**
+   * What every node this port has PREVIEWED looked like before the preview.
+   *
+   * The whole of what makes a foreign gesture one undo entry rather than none.
+   * Live ticks land through the document's untracked channel, so they never
+   * reach the undo stack — but they DO move the document, and a tracked write
+   * afterwards would record only the difference between the last tick and the
+   * end. Undo would then leave the element half-dragged, which is worse than
+   * either extreme.
+   *
+   * So the value that was there before the FIRST tick touched a node is kept,
+   * and put back — untracked, so the restore leaves no entry either — the
+   * instant before the tracked write runs. The stack item that write produces
+   * therefore spans the whole gesture: from where the element was when the far
+   * side picked it up, to where it was put down.
+   *
+   * Keyed by node id and holding the page it was on, because a preview outlives
+   * several passes and the pages can be walked again by then.
+   */
+  const previewed = new Map<string, { readonly pageId: string; readonly transform: TransformComponent }>();
+
+  /** The page holding one node, or `null` when no page does. */
+  const pageHolding = (nodeId: string): NonNullable<ReturnType<WorkspaceDoc['getPage']>> | null => {
+    for (const page of doc.getPages()) {
+      if (page.sceneGraph.getNode(nodeId) !== undefined) return page;
+    }
+    return null;
+  };
+
+  /**
+   * Put every preview back, in the document's untracked channel.
+   *
+   * One transaction for the lot: the restore is bookkeeping rather than an
+   * action, and splitting it would let a node be restored while another was
+   * still previewed if anything threw between them.
+   *
+   * A node that has gone since it was previewed is skipped rather than
+   * recreated. Its deletion crossed as an operation of its own and is the newer
+   * fact; putting a transform back onto a node nobody holds would be answering
+   * a question nobody asked.
+   */
+  const revertPreviews = (): void => {
+    if (previewed.size === 0) return;
+    const outstanding = [...previewed];
+    previewed.clear();
+    doc.ephemeralLive(() => {
+      for (const [nodeId, held] of outstanding) {
+        const page = doc.getPage(held.pageId) ?? pageHolding(nodeId);
+        if (page === undefined || page === null) continue;
+        if (page.sceneGraph.getNode(nodeId) === undefined) continue;
+        page.sceneGraph.updateComponent(nodeId, 'transform', held.transform);
+      }
+    });
+  };
+
+  /**
+   * Apply the part of a frame that a gesture tick is allowed to apply.
+   *
+   * Untracked, so a two-second drag on the far side costs this document's undo
+   * stack nothing at all, and narrow — see {@link LIVE_PROPERTIES} — so every
+   * one of these writes can be taken back by {@link revertPreviews}.
+   */
+  const applyLive = (operations: readonly SyncDocumentOperation[]): void => {
+    doc.ephemeralLive(() => {
+      for (const operation of operations) {
+        if (operation.kind !== 'update') continue;
+        const patch: Record<string, number> = {};
+        for (const [property, value] of Object.entries(operation.properties)) {
+          if (LIVE_PROPERTIES.has(property) && typeof value === 'number') patch[property] = value;
+        }
+        if (Object.keys(patch).length === 0) continue;
+        const page = pageHolding(operation.nodeId);
+        if (page === null) continue;
+        const node = page.sceneGraph.getNode(operation.nodeId);
+        if (node === undefined) continue;
+        // Captured on the FIRST touch and never again: what has to be put back
+        // is where the element was when the gesture started, not where the
+        // previous tick left it.
+        if (!previewed.has(operation.nodeId)) {
+          previewed.set(operation.nodeId, { pageId: page.id, transform: { ...node.components.transform } });
+        }
+        // Written straight to the component rather than through the semantic
+        // edit path the settle uses. That path plans against a mutation
+        // capability only a tracked action can hand out, and a preview has no
+        // action to be inside — so what a tick shows is the element itself
+        // moving, and what the settle applies is the same movement planned
+        // properly, over a document put back to where it started. The two agree
+        // on every node the product lets a person drag; where they would not —
+        // a layer inside a component, whose instances the planned write also
+        // moves — the tick shows one element following and the settle a quarter
+        // of a second later shows them all.
+        page.sceneGraph.updateComponent(operation.nodeId, 'transform', patch as Partial<TransformComponent>);
+      }
+    });
+  };
 
   /**
    * One engine node in the SDK's neutral vocabulary.
@@ -936,6 +1102,11 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       const pages: SyncDocumentPage[] = [];
       const nodes: SyncDocumentNode[] = [];
       const dropped: SyncDocumentDrop[] = [];
+      // ONE capture for the whole pass. A gesture moves between two reads of the
+      // same page as readily as between two frames, and a page reported half
+      // from one moment of a drag and half from the next would describe a
+      // document that never existed.
+      const project = options.liveGesture?.capture() ?? null;
 
       doc.getPages().forEach((page, pageIndex) => {
         pages.push({ id: page.id, name: page.name, index: pageIndex });
@@ -962,8 +1133,14 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         const walk = (parentId: string | null): void => {
           const parent = parentId === null ? null : (graph.getNode(parentId) ?? null);
           graph.getChildIds(parentId).forEach((id, index) => {
-            const node = graph.getNode(id);
-            if (node === undefined) return;
+            const committed = graph.getNode(id);
+            if (committed === undefined) return;
+            // Where this element is BEING DRAWN, which during a gesture is not
+            // where the document holds it: a drag in Crystal previews outside
+            // the document entirely and writes once on release. Identical to
+            // the committed node whenever no gesture is in flight, and the same
+            // object, so nothing downstream pays for the projection.
+            const node = project === null ? committed : project(graph, committed);
             const set = componentSetOf(graph, node);
             const instance = node.components.instance;
             let properties: SyncPropertyBag;
@@ -1022,7 +1199,26 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       label,
       pageOperations,
       operations,
+      phase,
     ): Promise<{ readonly nodes: readonly SyncDocumentCreated[]; readonly pages: readonly SyncDocumentCreatedPage[] }> {
+      // A tick inside a gesture the far side is still making. Applied so the
+      // element MOVES here, through the untracked channel so it costs no undo
+      // entry, and remembered so it can be put back when the gesture settles.
+      // Nothing is created, removed or reparented on a tick — see
+      // `LIVE_PROPERTIES` — and nothing needs to be: the reconciler derives
+      // whatever is still outstanding on every pass, so the settle applies the
+      // rest in full.
+      if (phase === 'live') {
+        applyLive(operations);
+        return { nodes: [], pages: [] };
+      }
+
+      // The hand has stopped. Everything the ticks previewed goes back FIRST,
+      // untracked, so the tracked action below starts from the document as it
+      // was before the gesture — which is what makes its single undo entry span
+      // the whole movement instead of its last half-second.
+      revertPreviews();
+
       const created: SyncDocumentCreated[] = [];
       const createdPages: SyncDocumentCreatedPage[] = [];
 
@@ -1206,6 +1402,10 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       return { nodes: created, pages: createdPages };
     },
 
+    abandonLive(): void {
+      revertPreviews();
+    },
+
     observe(onChanged): () => void {
       // Every batch on every page, plus the page LIST — including the ones
       // `applyOperations` above just produced. The session needs to hear its own
@@ -1221,17 +1421,37 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       // `subscribeAll` fans out INSIDE the observer batch, and a scene mutation
       // from there is refused by design. The session only schedules work here,
       // so the read and the write both land after the batch has closed.
+      //
+      // A document change is always reported as `'settle'`, and that is exact
+      // rather than approximate: this document only changes when something has
+      // been committed to it, because a gesture in Crystal previews outside it.
+      // The untracked writes this port makes ITSELF while previewing somebody
+      // else's gesture come back through here too, and reporting them as
+      // settled is right for the same reason — what the session does with the
+      // notification is read the document and compare, and by then the phase in
+      // force is the one the far side declared.
       let perPage: (() => void)[] = [];
       const resubscribe = (): void => {
         for (const stop of perPage) stop();
-        perPage = doc.getPages().map((page) => page.sceneGraph.subscribeAll(() => onChanged()));
+        perPage = doc.getPages().map((page) => page.sceneGraph.subscribeAll(() => onChanged('settle')));
       };
       resubscribe();
       const stopPages = doc.subscribePages(() => {
         resubscribe();
-        onChanged();
+        onChanged('settle');
       });
+      // The gesture this machine's own user is making — the only channel that
+      // says anything at all while a drag is in progress, because the drag does
+      // not touch the document. Its END is reported as a settle whether it was
+      // committed or abandoned: a cancelled drag leaves the document exactly as
+      // it was and still has to be told, or the far side keeps the last preview
+      // for ever.
+      const stopGesture =
+        options.liveGesture?.subscribe(() => {
+          onChanged(options.liveGesture?.capture() === null ? 'settle' : 'live');
+        }) ?? (() => undefined);
       return () => {
+        stopGesture();
         stopPages();
         for (const stop of perPage) stop();
         perPage = [];
@@ -1239,13 +1459,6 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
     },
   };
 
-  /** The page holding one node, or `null` when no page does. */
-  function pageHolding(nodeId: string): NonNullable<ReturnType<WorkspaceDoc['getPage']>> | null {
-    for (const page of doc.getPages()) {
-      if (page.sceneGraph.getNode(nodeId) !== undefined) return page;
-    }
-    return null;
-  }
 }
 
 

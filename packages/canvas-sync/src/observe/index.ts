@@ -15,3 +15,14 @@ export {
   type NodeRead,
   type ObservedChange,
 } from './fileMirror';
+export {
+  createGestureWindow,
+  createLiveTicker,
+  FOREIGN_GESTURE_QUIET_MS,
+  LIVE_TICK_INTERVAL_MS,
+  type GestureTimer,
+  type GestureTimers,
+  type GestureWindow,
+  type GestureWindowOptions,
+  type LiveTicker,
+} from './gestureWindow';

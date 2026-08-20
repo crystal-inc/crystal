@@ -264,7 +264,7 @@ describe('a page reordered in Crystal lands where Crystal put it', () => {
     const moved = [order[1]!.id, order[0]!.id, order[2]!.id];
     await new Promise<void>((resolve) => {
       void paired!.document.port
-        .applyOperations('Reorder', [{ kind: 'move-page', pageId: order[0]!.id, after: order[1]!.id }], [])
+        .applyOperations('Reorder', [{ kind: 'move-page', pageId: order[0]!.id, after: order[1]!.id }], [], 'settle')
         .then(() => resolve());
     });
     void moved;

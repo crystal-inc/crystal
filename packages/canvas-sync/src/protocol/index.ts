@@ -1,5 +1,6 @@
 export {
   CLIENT_MESSAGE_KINDS,
+  DEFAULT_WRITE_PHASE,
   FILE_PAGE_OPERATION_KINDS,
   HOST_MESSAGE_KINDS,
   LOCAL_API_CHANNEL,
@@ -17,6 +18,7 @@ export {
   PAGE_OPERATION_KINDS,
   PAGE_REJECTION_REASONS,
   REJECTION_REASONS,
+  SYNC_WRITE_PHASES,
   type ClientMessage,
   type ClientMessageKind,
   type CreatedNode,
@@ -50,6 +52,7 @@ export {
   type SessionReconnectBody,
   type SessionStatusBody,
   type SessionWelcomeBody,
+  type SyncWritePhase,
   type UnreadableValue,
 } from './envelope';
 export {

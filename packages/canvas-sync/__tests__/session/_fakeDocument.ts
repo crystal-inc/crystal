@@ -11,6 +11,7 @@ import type {
   SyncDocumentPageOperation,
   SyncDocumentPort,
 } from '../../src/session/documentPort';
+import type { SyncWritePhase } from '../../src/protocol';
 
 /** The page every one-page case sits on, so a test only names pages when it is about them. */
 export const DOC_PAGE = 'doc-page';
@@ -22,6 +23,7 @@ export interface FakeDocument {
     label: string;
     pageOperations: readonly SyncDocumentPageOperation[];
     operations: readonly SyncDocumentOperation[];
+    phase: SyncWritePhase;
   }[];
   node(id: string): SyncDocumentNode | undefined;
   nodes(): readonly SyncDocumentNode[];
@@ -47,7 +49,15 @@ export interface FakeDocument {
    * again.
    */
   refuseToRead(id: string, detail: string | null): void;
+  /** A person moving something in Crystal with the pointer still down. */
+  drag(id: string, properties: SyncPropertyBag): void;
+  /** That pointer coming up — the gesture ends and what it left stands. */
+  endDrag(): void;
+  /** That pointer coming up on a gesture that was CANCELLED — nothing stands. */
+  cancelDrag(): void;
   readonly observerCount: number;
+  /** How many times the session abandoned a gesture on this document. */
+  readonly abandoned: number;
 }
 
 export function fakeDocument(
@@ -60,14 +70,16 @@ export function fakeDocument(
   /** Nodes a page still holds that this reader refuses, by id. */
   const unreadable = new Map<string, SyncDocumentDrop>();
   const commits: FakeDocument['commits'] = [];
-  const observers = new Set<() => void>();
+  const observers = new Set<(phase: SyncWritePhase) => void>();
+  /** How many times a gesture was abandoned, so a test can say it happened. */
+  let abandoned = 0;
   let openFile = file;
   let minted = 0;
   let mintedPages = 0;
 
-  const announce = (): void => {
+  const announce = (phase: SyncWritePhase = 'settle'): void => {
     // A copy, because an observer is free to unsubscribe while being told.
-    for (const observer of [...observers]) observer();
+    for (const observer of [...observers]) observer(phase);
   };
 
   /**
@@ -189,8 +201,27 @@ export function fakeDocument(
       }
       announce();
     },
+    drag(id, properties) {
+      const node = byId.get(id);
+      if (node) byId.set(id, { ...node, properties: { ...node.properties, ...properties } });
+      // The document has moved AND the hand is still down. A real Crystal
+      // gesture does not write at all until it settles — the preview lives
+      // outside the document — but from the port's side the two are one fact:
+      // what `read()` reports has changed, and the phase says the hand has not
+      // stopped.
+      announce('live');
+    },
+    endDrag() {
+      announce('settle');
+    },
+    cancelDrag() {
+      announce('settle');
+    },
     get observerCount() {
       return observers.size;
+    },
+    get abandoned() {
+      return abandoned;
     },
     port: {
       file: () => openFile,
@@ -199,8 +230,8 @@ export function fakeDocument(
         nodes: [...byId.values()].filter((node) => !unreadable.has(node.id)),
         dropped: [...unreadable.values()],
       }),
-      applyOperations: async (label, pageOperations, operations) => {
-        commits.push({ label, pageOperations, operations });
+      applyOperations: async (label, pageOperations, operations, phase) => {
+        commits.push({ label, pageOperations, operations, phase });
         const created: SyncDocumentCreated[] = [];
         const createdPages: SyncDocumentCreatedPage[] = [];
         // A `ref` may name a node — or a page — created earlier in this same
@@ -310,6 +341,13 @@ export function fakeDocument(
         // session depends on hearing them: they are what moves the baseline.
         announce();
         return { nodes: created, pages: createdPages };
+      },
+      abandonLive: () => {
+        // A live application here is the same write as a settled one — this fake
+        // has no undo stack to keep out of — so there is nothing to put back.
+        // The COUNT is what a test asserts on: a session that forgot to abandon
+        // a gesture would leave this at zero.
+        abandoned += 1;
       },
       observe: (onChanged) => {
         observers.add(onChanged);
