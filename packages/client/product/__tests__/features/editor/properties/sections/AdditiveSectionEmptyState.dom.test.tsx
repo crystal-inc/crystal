@@ -109,6 +109,18 @@ describe('additive property sections — empty state', () => {
     expect(modeButton.classList.contains('size-7')).toBe(true);
   });
 
+  it('offers smoothing on a shape with no radius yet', async () => {
+    const { user } = await renderForRect(<AppearanceCornerHarness />);
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByTitle('Per-corner radius'));
+
+    // Smoothing at radius zero changes no pixel — but hiding the control until
+    // a radius exists makes it appear from nowhere the moment one is typed, and
+    // leaves a reader who came to smooth a corner unable to find the setting
+    // before they have made the corner.
+    expect(screen.getByTitle('Corner smoothing')).toBeTruthy();
+  });
+
   it('reveals smoothing beneath the corners once they are expanded', async () => {
     const { user } = await renderForRect(<AppearanceCornerHarness />, 12);
     await user.click(screen.getByRole('button', { name: 'Appearance' }));

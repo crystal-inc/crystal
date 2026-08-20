@@ -178,7 +178,6 @@ function CornerRadiusRowsWithRadius({
     supportsPerCorner,
     values,
     uniformValue,
-    hasRadius,
     smoothing,
     toggleMode,
     setUniform,
@@ -249,8 +248,14 @@ function CornerRadiusRowsWithRadius({
   // beside the single field that stands in for them. Collapsed, the row has
   // one control and one meaning; a second button there was a second question
   // asked before the first was answered.
+  //
+  // NOT gated on there being a radius. Smoothing at radius zero changes no
+  // pixel, but hiding the control until a radius exists makes it appear from
+  // nowhere the moment one is typed, and leaves a reader who wants a smoothed
+  // corner unable to find the setting before they have made the corner. The
+  // control is a property of the shape, not of its current value.
   const smoothingButton =
-    showPerCorner && hasRadius ? (
+    showPerCorner ? (
       <button
         type='button'
         onClick={toggleSmoothing}
@@ -358,7 +363,7 @@ function CornerRadiusRowsWithRadius({
         </div>
       </Properties.Field>
 
-      {showPerCorner && hasRadius && smoothingVisible && (
+      {showPerCorner && smoothingVisible && (
         <SmoothingSlider
           value={Math.round(smoothing * 100)}
           onChange={setSmoothing}
