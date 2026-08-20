@@ -45,11 +45,11 @@
 <p>
   Anything Crystal cannot represent is left out and named, never approximated.
 </p>
-<p>
+<p id="how">
   Open Crystal, start canvas sync, and type the code it shows.
 </p>
 
-<fieldset>
+<fieldset id="adopt">
   <legend>Which page wins, this once?</legend>
   <!--
     Deliberately a question rather than a default. The two pages have no shared
@@ -81,6 +81,9 @@
   const BRIDGE_URL = (key) => 'ws://localhost:48151/?key=' + encodeURIComponent(key);
 
   const codeInput = document.getElementById('code');
+  const codeLabel = document.querySelector('label[for="code"]');
+  const adoptFieldset = document.getElementById('adopt');
+  const howLine = document.getElementById('how');
   const connectButton = document.getElementById('connect');
   const statusLine = document.getElementById('status');
 
@@ -92,13 +95,30 @@
   const chosenAdoption = () => (document.querySelector('input[name="adopt"]:checked') || {}).value || 'client';
   const say = (text) => { statusLine.textContent = text; };
 
+  /**
+   * Ask which side wins again.
+   *
+   * Returning to a pairing does not need the question — the frame that returns
+   * cannot rebuild anything — so it is hidden the moment there is a token to
+   * return with. Anything that puts the ordinary pairing route back has to put
+   * this back with it, or the person would bind a file with a default they were
+   * never shown.
+   */
+  function askWhichSideWins() {
+    adoptFieldset.hidden = false;
+    howLine.textContent = 'Open Crystal, start canvas sync, and type the code it shows.';
+  }
+
   /** Fall back to asking for a code, so a dead token is never a dead end. */
   function forgetStoredToken() {
     storedToken = null;
     connectButton.textContent = 'Allow and connect';
     codeInput.disabled = false;
+    codeInput.hidden = false;
+    codeLabel.hidden = false;
     codeInput.placeholder = 'ABC123';
     codeInput.value = '';
+    askWhichSideWins();
   }
 
   function connect(key, usedStoredToken) {
@@ -150,11 +170,24 @@
     if (!message) return;
     if (message.type === 'main.resume') {
       if (message.sessionToken) {
+        // Coming back is one click. The code field goes rather than being
+        // disabled — a box nobody may type in is a box that still asks to be
+        // read — and the adoption question goes with it, because the frame a
+        // return sends has no adoption in it to answer.
         storedToken = message.sessionToken;
-        connectButton.textContent = 'Allow and reconnect';
-        codeInput.disabled = true;
-        codeInput.placeholder = 'Already paired';
+        connectButton.textContent = 'Reconnect';
+        codeInput.hidden = true;
+        codeLabel.hidden = true;
+        adoptFieldset.hidden = true;
+        howLine.textContent = 'You have paired this file with Crystal before. Press Reconnect — no code needed.';
+        say('Already paired with Crystal. Reconnecting needs no code.');
       }
+      return;
+    }
+    if (message.type === 'main.choose') {
+      // Crystal turned the shortcut down. The ordinary route is live again, so
+      // the question that route needs comes back with it.
+      askWhichSideWins();
       return;
     }
     if (message.type === 'main.unpaired') {

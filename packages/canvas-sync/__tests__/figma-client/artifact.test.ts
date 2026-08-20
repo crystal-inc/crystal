@@ -142,7 +142,7 @@ describe('canvas-sync Figma artifact', () => {
     // the button still has to be pressed, and nothing is read before it is.
     const ui = uiSource();
 
-    expect(ui).toContain("connectButton.textContent = 'Allow and reconnect'");
+    expect(ui).toContain("connectButton.textContent = 'Reconnect'");
     expect(ui).toContain('connectButton.onclick');
     expect(ui).not.toMatch(/connect\(storedToken[^)]*\);\s*(\/\/[^\n]*)?\n\s*}\s*\n\s*(?!connectButton\.onclick)/);
   });
@@ -167,10 +167,20 @@ describe('canvas-sync Figma artifact', () => {
   it('reports a value it could not read on an element it DID carry', () => {
     const main = mainSource();
 
-    // Every frame that describes the page carries it, or the loss reaches
+    // Every frame that describes the file carries it, or the loss reaches
     // Crystal on some reports and not others — which is worse than never,
     // because the panel would clear itself between edits.
-    for (const frame of ['file.pair', 'file.state', 'file.written']) {
+    //
+    // The two BINDING frames carry it through one bundle, so the bundle is
+    // checked once and each frame is checked to use it. That is the same claim
+    // as before rather than a weaker one: a frame that stopped spreading `seen`
+    // fails here exactly as a frame that stopped naming `unreadable` did.
+    expect(main.slice(main.indexOf('const seen = {'), main.indexOf('const seen = {') + 200)).toContain('unreadable');
+    for (const frame of ['file.pair', 'session.reconnect']) {
+      const body = main.slice(main.indexOf(`clientMessage('${frame}'`));
+      expect(body.slice(0, 500), `${frame} carries the seen bundle`).toContain('...seen');
+    }
+    for (const frame of ['file.state', 'file.written']) {
       const body = main.slice(main.indexOf(`clientMessage('${frame}'`));
       expect(body.slice(0, 500), `${frame} carries unreadable`).toContain('unreadable');
     }
