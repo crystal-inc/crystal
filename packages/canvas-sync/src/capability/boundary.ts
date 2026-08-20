@@ -278,6 +278,59 @@ export const SYNC_STRUCTURE_CAPABILITY = {
 export type SyncStructuralChange = keyof typeof SYNC_STRUCTURE_CAPABILITY;
 
 /**
+ * Changes to a file's PAGES, and the hosts whose canvas-sync port can make them.
+ *
+ * ## Why this is not a registry row, and why that is not a hole
+ *
+ * Everything else in this module is a TRANSLATION into a registry method, because
+ * the registry is what says whether a host can express a value. It has no word
+ * for a page. Its unit is a node operation on the neutral op stream, or a host
+ * runtime port; `PageSnapshot` carries a `pageId` and a `name` and there is no
+ * page in the `Operation` union at all. So there is no cell to read here, and
+ * inventing four — with the route, the analyzer syntax and the per-host facade
+ * probe the registry's own honesty guardian requires of every advertised cell —
+ * would mean teaching the neutral SDK a surface neither host's plugin authors
+ * asked for, to hold an answer canvas sync already knows. CRY-157's rule is that
+ * sync must not widen what a designer can make; widening the SDK to record a
+ * fact about sync's own two ports is the same instinct one layer down.
+ *
+ * What this is instead is the SAME kind of statement as {@link SYNC_BUILDABLE_KINDS}:
+ * a fact about THIS code — which of canvas sync's ports can create, delete,
+ * rename and reorder a page — written down so that "pages do not cross" is a
+ * sentence somebody wrote rather than a silence nobody noticed. A pairing with a
+ * host outside this set carries page structure not at all, says so once at
+ * pairing time beside the cut properties, and cuts the content of any page that
+ * would have had to be created. Nothing is attempted and half-applied.
+ *
+ * Today both ends implement all four: Crystal through `WorkspaceDoc`'s own page
+ * CRUD, and the figma client through `figma.createPage()` and `figma.root`.
+ * Penpot has no canvas-sync client at all, which is the same reason it is absent
+ * from every other port-level claim in this package.
+ */
+export const SYNC_PAGE_STRUCTURE = {
+  /** Making a page the other side has and this one does not. */
+  create: 'create a page',
+  /** Removing a page the other side removed. */
+  delete: 'delete a page',
+  /** Carrying a page's name. */
+  rename: 'rename a page',
+  /** Carrying a page's position among the file's pages. */
+  move: 'reorder pages',
+} as const;
+
+export type SyncPageChange = keyof typeof SYNC_PAGE_STRUCTURE;
+
+/**
+ * The hosts whose canvas-sync PORT can carry page structure.
+ *
+ * Both ends of a pairing have to be in it, for the same reason a capability has
+ * to be available on both: a page created on one side and impossible on the
+ * other does not round-trip, and carrying it one way would be the silent
+ * half-loss the fidelity rule refuses.
+ */
+export const SYNC_PAGE_HOSTS: ReadonlySet<string> = new Set<string>(['glaze', 'figma']);
+
+/**
  * Capabilities carried by ANOTHER capability's property, named so the totality
  * guard can tell "carried elsewhere" from "carried nowhere".
  *
@@ -413,6 +466,13 @@ export interface SyncCapabilityBoundary {
   kind(kind: string): CapabilityVerdict;
   property(property: SyncProperty): CapabilityVerdict;
   structure(change: SyncStructuralChange): CapabilityVerdict;
+  /**
+   * Whether this pairing carries one change to the file's PAGES.
+   *
+   * Answered from {@link SYNC_PAGE_HOSTS} rather than from the registry — see
+   * {@link SYNC_PAGE_STRUCTURE} for why the registry has no answer to give.
+   */
+  pages(change: SyncPageChange): CapabilityVerdict;
   /** Every carried property, so a caller can filter a bag without asking one by one. */
   readonly properties: readonly SyncProperty[];
   /**
@@ -473,10 +533,25 @@ export function createCapabilityBoundary(options: SyncCapabilityBoundaryOptions)
 
   const property = (name: SyncProperty): CapabilityVerdict => verdictFor(SYNC_PROPERTY_CAPABILITY[name]);
 
+  /**
+   * A page change, answered from the two ports rather than from the registry.
+   *
+   * `host: null` on a refusal, deliberately, and it is the same claim
+   * {@link SyncCapabilityBoundary.kind} makes for a kind nothing can build:
+   * nothing about THIS BUILD carries it. `describeVerdict` turns that into "… is
+   * not a capability this build carries", which is exactly true and is not a lie
+   * about a registry cell that does not exist.
+   */
+  const pages = (change: SyncPageChange): CapabilityVerdict => {
+    const refusing = options.hosts.find((host) => !SYNC_PAGE_HOSTS.has(host));
+    return refusing === undefined ? CARRIED : { carried: false, method: SYNC_PAGE_STRUCTURE[change], host: null };
+  };
+
   return {
     hosts: options.hosts,
     kind,
     property,
+    pages,
     structure: (change) => verdictFor(SYNC_STRUCTURE_CAPABILITY[change]),
     properties: SYNC_PROPERTIES.filter((name) => property(name).carried),
     constitutiveRefusals: SYNC_PROPERTIES.filter(

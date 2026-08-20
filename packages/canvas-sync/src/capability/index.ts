@@ -5,6 +5,8 @@ export {
   SYNC_DECLARED_REFUSALS,
   SYNC_KIND_CAPABILITY,
   SYNC_CONSTITUTIVE_PROPERTIES,
+  SYNC_PAGE_HOSTS,
+  SYNC_PAGE_STRUCTURE,
   SYNC_PROPERTY_CAPABILITY,
   SYNC_STRUCTURE_CAPABILITY,
   type CapabilityRow,
@@ -12,5 +14,6 @@ export {
   type SyncCapabilityBoundary,
   type SyncCapabilityBoundaryOptions,
   type SyncNodeKind,
+  type SyncPageChange,
   type SyncStructuralChange,
 } from './boundary';
