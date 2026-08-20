@@ -62,61 +62,77 @@ function resolveCompositeTokenValueInternal(
   visited: Set<string>,
   memo?: TokenResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
-  if (hasSource(compositeValue)) {
-    // Composite-as-reference: the source is "{path}" or similar.
-    // Resolve by looking up the referenced token.
-    const ast = parseSource(compositeValue.source, 'keyword');
-    if (ast.kind !== 'reference') {
-      return { kind: 'Invalid', reason: 'Composite source must be a single reference' };
-    }
-    const refPath = ast.path as string;
-    if (visited.has(refPath)) {
-      return {
-        kind: 'Cycle',
-        path: refPath,
-        cycle: Object.freeze([...visited, refPath]),
-      };
-    }
-    // Mutable backtracking set — add before descending, delete on the way out.
-    visited.add(refPath);
-    try {
-      const lookup = asTokenResolutionContext(context).lookup(refPath);
-      if (lookup.kind !== 'Found') return lookup;
-      if (lookup.token.type !== type) {
-        return {
-          kind: 'Invalid',
-          path: refPath,
-          reason: `Expected ${type}, got ${lookup.token.type}`,
-        };
+  // A composite-as-reference hop is a TAIL call, so it is walked with a loop
+  // rather than recursion — the same shape, and for the same reason, as the
+  // reference case in `evalSource`. A long enough chain of DISTINCT paths
+  // overflows the JS stack, and an overflow is a THROW: it escapes the tagged
+  // result this resolver promises to be total over, past every caller that was
+  // told it only ever returns `Resolved | Missing | Conflict | Cycle |
+  // Invalid`. Chain depth arrives from imported JSON and no codec caps it, so
+  // it is not a depth anyone chose.
+  //
+  // `visited` is BORROWED, so every path added on the way down is removed on
+  // the way out — recorded in order and unwound in the `finally`, which is
+  // what makes the set observably unchanged whichever branch returns.
+  const descended: string[] = [];
+  try {
+    let current = compositeValue;
+    for (;;) {
+      if (hasSource(current)) {
+        // Composite-as-reference: the source is "{path}" or similar.
+        // Resolve by looking up the referenced token.
+        const ast = parseSource(current.source, 'keyword');
+        if (ast.kind !== 'reference') {
+          return {
+            kind: 'Invalid',
+            reason: 'Composite source must be a single reference',
+          };
+        }
+        const refPath = ast.path as string;
+        if (visited.has(refPath)) {
+          return {
+            kind: 'Cycle',
+            path: refPath,
+            cycle: Object.freeze([...visited, refPath]),
+          };
+        }
+        visited.add(refPath);
+        descended.push(refPath);
+        const lookup = asTokenResolutionContext(context).lookup(refPath);
+        if (lookup.kind !== 'Found') return lookup;
+        if (lookup.token.type !== type) {
+          return {
+            kind: 'Invalid',
+            path: refPath,
+            reason: `Expected ${type}, got ${lookup.token.type}`,
+          };
+        }
+        current = lookup.token.value;
+        continue;
       }
-      return resolveCompositeTokenValueInternal(
-        lookup.token.value,
-        type,
-        context,
-        visited,
-        memo,
-      );
-    } finally {
-      visited.delete(refPath);
+
+      if (!hasParts(current)) {
+        return { kind: 'Invalid', reason: `Missing ${type} parts` };
+      }
+      const parts = (current as { parts: unknown }).parts;
+
+      const ctx = makeEvalContext(context, visited, memo);
+
+      switch (type) {
+        case 'typography':
+          return resolveTypographyParts(parts as TypographyParts, ctx);
+        case 'shadow':
+          return resolveShadowParts(parts as ShadowPart | ShadowPart[], ctx);
+        case 'stroke':
+          return resolveStrokeParts(parts as StrokeParts, ctx);
+      }
     }
-  }
-
-  if (!hasParts(compositeValue)) {
-    return { kind: 'Invalid', reason: `Missing ${type} parts` };
-  }
-  const parts = (compositeValue as { parts: unknown }).parts;
-
-  const ctx = makeEvalContext(context, visited, memo);
-
-  switch (type) {
-    case 'typography':
-      return resolveTypographyParts(parts as TypographyParts, ctx);
-    case 'shadow':
-      return resolveShadowParts(parts as ShadowPart | ShadowPart[], ctx);
-    case 'stroke':
-      return resolveStrokeParts(parts as StrokeParts, ctx);
+  } finally {
+    for (let i = descended.length - 1; i >= 0; i -= 1)
+      visited.delete(descended[i]!);
   }
 }
+
 
 // --- Part resolvers ---
 

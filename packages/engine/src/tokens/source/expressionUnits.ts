@@ -8,8 +8,19 @@ import type { Unit } from '../resolution/units';
  * a leading `-` inside an expression is an OPERATOR, and letting this pattern
  * eat it would turn `8-4px` into `8` followed by a stray `-4`. Left alone, the
  * minus stays where it belongs and negation falls out of the arithmetic.
+ *
+ * The leading lookbehind is what keeps this LINEAR, and it is not decoration.
+ * Without it, a run of N digits with no unit after it costs O(N²): `\d+` runs
+ * to the end of the run and backtracks a character at a time looking for a
+ * unit, and then the engine restarts that whole walk one character along, N
+ * times over. An imported `$value` is an arbitrary string and no codec caps
+ * its length, so a few hundred kilobytes of digits was minutes of frozen main
+ * thread — re-paid on every resolution pass, not once at import.
+ *
+ * Refusing to start mid-number makes every position after the first fail
+ * immediately, so the run is walked once.
  */
-const GLUED_UNIT_RE = /(\d+(?:\.\d+)?|\.\d+)(px|rem|em|%)/g;
+const GLUED_UNIT_RE = /(?<![\d.])(\d+(?:\.\d+)?|\.\d+)(px|rem|em|%)/g;
 
 /**
  * Rewrite every unit-bearing number in an expression as its plain px value.
