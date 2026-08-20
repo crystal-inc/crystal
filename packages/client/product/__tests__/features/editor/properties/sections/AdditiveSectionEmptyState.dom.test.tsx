@@ -121,6 +121,30 @@ describe('additive property sections — empty state', () => {
     expect(screen.getByTitle('Corner smoothing')).toBeTruthy();
   });
 
+  it('offers smoothing on a shape that cannot expand its corners', async () => {
+    // A polygon takes ONE radius at every vertex, so it never offers the
+    // expand control. Gating smoothing on expansion put it behind a door this
+    // shape does not have — while the engine's corner kernel smooths a star
+    // exactly as it smooths a rectangle.
+    const rendered = await renderWithDoc(<div />);
+    const page = rendered.doc.getPages()[0]!;
+    attachSceneGraph(page.sceneGraph);
+    page.sceneGraph.addNode({
+      ...createNode('polygon', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        cornerRadius: { cornerRadius: uniformValue(8) },
+      }),
+      id: 'rect',
+    });
+    rendered.rerender(<AppearanceCornerHarness />);
+    await rendered.user.click(
+      screen.getByRole('button', { name: 'Appearance' }),
+    );
+
+    expect(screen.queryByTitle('Per-corner radius')).toBeNull();
+    expect(screen.getByTitle('Corner smoothing')).toBeTruthy();
+  });
+
   it('reveals smoothing beneath the corners once they are expanded', async () => {
     const { user } = await renderForRect(<AppearanceCornerHarness />, 12);
     await user.click(screen.getByRole('button', { name: 'Appearance' }));

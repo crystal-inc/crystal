@@ -249,13 +249,32 @@ function CornerRadiusRowsWithRadius({
   // one control and one meaning; a second button there was a second question
   // asked before the first was answered.
   //
-  // NOT gated on there being a radius. Smoothing at radius zero changes no
-  // pixel, but hiding the control until a radius exists makes it appear from
-  // nowhere the moment one is typed, and leaves a reader who wants a smoothed
-  // corner unable to find the setting before they have made the corner. The
-  // control is a property of the shape, not of its current value.
+  /**
+   * When smoothing is offered.
+   *
+   * Expanding the corners is the ordinary way in — collapsed, the row states
+   * one value and offers the one control that acts on it, and a second button
+   * there asks a second question before the first is answered.
+   *
+   * But that rule assumes expanding is POSSIBLE. A polygon or a star takes one
+   * radius at every vertex, so it never offers the expand control, and gating
+   * on expansion alone put its smoothing behind a door it does not have — the
+   * engine's corner kernel smooths a star exactly as it smooths a rectangle,
+   * and the panel was the only thing saying otherwise.
+   *
+   * And a shape that ARRIVES smoothed has something to report whatever mode it
+   * is in. Hiding a stored value behind a mode the reader has not entered is
+   * how a document ends up carrying a setting nobody can see or clear.
+   *
+   * Not gated on there being a radius, though: smoothing at radius zero changes
+   * no pixel, but hiding it until a radius exists makes the control appear from
+   * nowhere the moment one is typed, and leaves a reader who came to smooth a
+   * corner unable to find the setting before they have made the corner.
+   */
+  const offerSmoothing = showPerCorner || !supportsPerCorner || smoothing > 0;
+
   const smoothingButton =
-    showPerCorner ? (
+    offerSmoothing ? (
       <button
         type='button'
         onClick={toggleSmoothing}
@@ -370,7 +389,7 @@ function CornerRadiusRowsWithRadius({
         </div>
       </Properties.Field>
 
-      {showPerCorner && smoothingVisible && (
+      {offerSmoothing && smoothingVisible && (
         <SmoothingSlider
           value={Math.round(smoothing * 100)}
           onChange={setSmoothing}
