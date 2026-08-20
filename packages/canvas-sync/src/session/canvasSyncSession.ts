@@ -100,7 +100,6 @@ import {
   type UnreadableValue,
 } from '../protocol';
 import {
-  ADOPTION_ORDER,
   EMPTY_BASELINE,
   planEveryAdoption,
   planFor,

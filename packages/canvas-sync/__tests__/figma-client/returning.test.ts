@@ -120,7 +120,7 @@ describe('reopening the plugin on a file that is already paired', () => {
     expect(paired.pages().map((page) => ({ id: page.id, children: page.children.map((node) => node.id) }))).toEqual(
       before,
     );
-    expect(paired.statuses().join('\n')).toContain('Choose which side wins');
+    expect(paired.statuses().join('\n')).toContain('Choose how the two should meet');
   });
 
   it('pairs normally when the person WAS asked and Crystal says this is not a return', async () => {

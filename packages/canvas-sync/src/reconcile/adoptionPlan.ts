@@ -42,7 +42,6 @@ import {
   type AdoptionSideOutcome,
   type SyncAdoption,
   type SyncFileState,
-  type SyncNodeState,
   type SyncOperation,
   type SyncPageOperation,
 } from './state';
@@ -104,31 +103,34 @@ function overlaps(left: Box, right: Box): boolean {
   );
 }
 
-/** Top-level elements this side will still be holding once the pass has run. */
-function stayingRoots(side: SyncFileState, removed: ReadonlySet<string>): readonly SyncNodeState[] {
-  return side.nodes.filter((node) => node.parentKey === null && !removed.has(node.nodeKey));
-}
-
 function outcomeFor(
   side: SyncFileState,
   operations: readonly SyncOperation[],
   pageOperations: readonly SyncPageOperation[],
 ): AdoptionSideOutcome {
-  const removed = new Set(
-    operations.flatMap((operation) => (operation.kind === 'delete' ? [operation.nodeKey] : [])),
-  );
   const removedPages = pageOperations.filter((operation) => operation.kind === 'delete-page');
   const createdPages = pageOperations.flatMap((operation) =>
     operation.kind === 'create-page' ? [operation] : [],
   );
   const arriving = operations.flatMap((operation) => (operation.kind === 'create' ? [operation] : []));
 
-  // A page this pass is REMOVING takes its content with it, so an element on it
-  // is not something arriving content can land on. A page this pass is CREATING
-  // holds nothing at all, which is why a merge normally reports no overlap —
-  // that falls out of the grouping below rather than being a case here.
+  // A page that is going takes its content with it, and the reconciler emits no
+  // per-element deletion for that content — every host removes a page's nodes
+  // with the page, so asking for both would ask a side to delete something that
+  // no longer exists. Counting only the explicit deletions would therefore
+  // report "0 elements removed" for a rebuild that removes a whole file's worth
+  // of work, which is the exact silence this plan exists to end.
   const goingPages = new Set(removedPages.map((operation) => operation.pageKey));
-  const staying = stayingRoots(side, removed).filter((node) => !goingPages.has(node.pageKey));
+  const removed = new Set([
+    ...operations.flatMap((operation) => (operation.kind === 'delete' ? [operation.nodeKey] : [])),
+    ...side.nodes.flatMap((node) => (goingPages.has(node.pageKey) ? [node.nodeKey] : [])),
+  ]);
+
+  // Top-level elements this side will STILL be holding once the pass has run —
+  // what arriving content could land on top of. A page this pass is CREATING
+  // holds nothing at all, which is why a merge normally reports no overlap:
+  // that falls out of the grouping below rather than being a case here.
+  const staying = side.nodes.filter((node) => node.parentKey === null && !removed.has(node.nodeKey));
   const stayingByPage = new Map<string, Box[]>();
   for (const node of staying) {
     const box = boxOf(node.properties);
@@ -204,14 +206,25 @@ export function planEveryAdoption(input: AdoptionPlanInput): readonly AdoptionPl
  * when the document is empty — which is the common case, the case the whole
  * feature was built for, and one nobody should have to confirm. Asking what the
  * plan actually does gets both answers right from one rule.
+ *
+ * ELEMENTS, not pages, and that distinction is load-bearing rather than
+ * incidental. A rebuild always replaces the losing side's pages, so a document
+ * that has never been touched — one empty `Page 1`, which is what every new
+ * Crystal document holds — would otherwise be a confirmation prompt on the most
+ * ordinary pairing there is, and a prompt that always appears is one nobody
+ * reads. What a person LOSES is what was drawn; `removed` counts that,
+ * including everything carried away by a page that is going.
+ *
+ * The page count is still reported beside it, so a surface can say a page is
+ * being replaced even when nothing was on it.
  */
 export function removesFromDocument(plan: AdoptionPlan): boolean {
-  return plan.document.removed > 0 || plan.document.removedPages > 0;
+  return plan.document.removed > 0;
 }
 
 /** The same question about the client's file. */
 export function removesFromClient(plan: AdoptionPlan): boolean {
-  return plan.client.removed > 0 || plan.client.removedPages > 0;
+  return plan.client.removed > 0;
 }
 
 /**

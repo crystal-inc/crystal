@@ -36,11 +36,11 @@
   #status { margin-top: 14px; white-space: pre-wrap; }
 </style>
 
-<h1>Connect this page to Crystal</h1>
+<h1>Connect this file to Crystal</h1>
 <p>
-  Sync works both ways: Crystal reads this page, and edits you make in Crystal
+  Sync works both ways: Crystal reads this file, and edits you make in Crystal
   are applied to it. Every change it makes is one step of undo, and it touches
-  nothing outside this page.
+  nothing outside this file.
 </p>
 <p>
   Anything Crystal cannot represent is left out and named, never approximated.
@@ -50,21 +50,48 @@
 </p>
 
 <fieldset id="adopt">
-  <legend>Which page wins, this once?</legend>
+  <legend>How should the two files meet, this once?</legend>
   <!--
-    Deliberately a question rather than a default. The two pages have no shared
-    history the first time they meet, and every automatic way of matching them up
-    — by name, by position, by tree shape — mis-pairs on a real page. Mis-pairing
-    silently moves the wrong thing, so the person decides, and from then on every
-    correspondence is one the pairing built rather than one it inferred.
+    Still a question, and now with a safe answer at the top of it.
+
+    The two files have no shared history the first time they meet, and every
+    automatic way of matching them up — by name, by position, by tree shape —
+    mis-pairs on a real file. Mis-pairing silently moves the wrong thing, so the
+    person decides, and from then on every correspondence is one the pairing
+    built rather than one it inferred. That is true of all three answers below.
+
+    What changed is which one is the DEFAULT. Rebuilding is right when one side
+    is empty, which is the common case, and destroys somebody's work when it is
+    not — and the person choosing it here is often not the person whose file is
+    rebuilt. So merging leads, and a rebuild that would remove anything from the
+    Crystal document is put to somebody there before it happens.
   -->
   <label>
-    <input type="radio" name="adopt" value="client" checked />
-    <span>This Figma page<span class="hint">Crystal's page is rebuilt to match it.</span></span>
+    <input type="radio" name="adopt" value="merge" checked />
+    <span
+      >Keep both<span class="hint"
+        >Nothing is deleted on either side. Each file's pages are added to the other, with
+        everything where it was drawn, and you merge them by hand.</span
+      ></span
+    >
+  </label>
+  <label>
+    <input type="radio" name="adopt" value="client" />
+    <span
+      >This Figma file wins<span class="hint"
+        >The Crystal document is rebuilt to match it. Anything only it holds is removed —
+        so somebody in Crystal has to confirm that first.</span
+      ></span
+    >
   </label>
   <label>
     <input type="radio" name="adopt" value="document" />
-    <span>The Crystal page<span class="hint">This page is rebuilt to match it. Undo puts it back.</span></span>
+    <span
+      >The Crystal document wins<span class="hint"
+        >This file is rebuilt to match it. Anything only this file holds is removed. Undo
+        puts it back.</span
+      ></span
+    >
   </label>
 </fieldset>
 
@@ -92,11 +119,14 @@
   let storedToken = null;
 
   const toMain = (message) => parent.postMessage({ pluginMessage: message }, '*');
-  const chosenAdoption = () => (document.querySelector('input[name="adopt"]:checked') || {}).value || 'client';
+  // The mode that deletes nothing is what a panel with nothing checked reports,
+  // which is the same rule the main thread applies to anything it does not
+  // recognise: a default that can destroy work is not a default.
+  const chosenAdoption = () => (document.querySelector('input[name="adopt"]:checked') || {}).value || 'merge';
   const say = (text) => { statusLine.textContent = text; };
 
   /**
-   * Ask which side wins again.
+   * Ask how the two files should meet again.
    *
    * Returning to a pairing does not need the question — the frame that returns
    * cannot rebuild anything — so it is hidden the moment there is a token to
@@ -104,7 +134,7 @@
    * this back with it, or the person would bind a file with a default they were
    * never shown.
    */
-  function askWhichSideWins() {
+  function askHowTheyMeet() {
     adoptFieldset.hidden = false;
     // The button goes back to saying what it will now do. It does NOT bring the
     // code field back: the socket is open on a token that works, and a field
@@ -112,7 +142,7 @@
     // `forgetStoredToken` — the one thing that means the token is dead — does
     // that, and it says so in the line above the field.
     connectButton.textContent = 'Allow and connect';
-    howLine.textContent = 'Choose which side wins, then press Allow and connect.';
+    howLine.textContent = 'Choose how the two should meet, then press Allow and connect.';
   }
 
   /** Fall back to asking for a code, so a dead token is never a dead end. */
@@ -124,7 +154,7 @@
     codeLabel.hidden = false;
     codeInput.placeholder = 'ABC123';
     codeInput.value = '';
-    askWhichSideWins();
+    askHowTheyMeet();
     howLine.textContent = 'Open Crystal, start canvas sync, and type the code it shows.';
   }
 
@@ -197,7 +227,7 @@
     if (message.type === 'main.choose') {
       // Crystal turned the shortcut down. The ordinary route is live again, so
       // the question that route needs comes back with it.
-      askWhichSideWins();
+      askHowTheyMeet();
       return;
     }
     if (message.type === 'main.unpaired') {
