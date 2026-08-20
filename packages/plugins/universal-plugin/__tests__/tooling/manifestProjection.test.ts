@@ -341,9 +341,15 @@ describe('projectHostManifest', () => {
 
   it('asks for the private plugin API only when the caller says to', () => {
     // `false` and absent mean the same thing to Figma, and a key nobody needs in
-    // a manifest under review is a question to answer. WHICH distributions may
-    // ask is the caller's decision — Figma refuses a public Community artifact
-    // that does — so this projects the answer and does not invent the rule.
+    // a manifest under review is a question to answer. WHICH distributions ask
+    // is the caller's decision, and this projects that answer without inventing
+    // a rule of its own — which is the whole reason the sentence here does not
+    // say what Figma would do about a public Community artifact that asks.
+    // Figma documents the GRANT (development, and private to an organization)
+    // and documents nothing about a Community submission that asks anyway; the
+    // only sources for the rejection this comment used to assert are community
+    // forum posts. See `@repo/canvas-sync`'s `figma-client/artifact.ts`, which
+    // is where that belief is written down as one.
     const project = (enablePrivatePluginApi?: boolean) =>
       projectHostManifest('figma', manifest(), {
         description: 'Golden compatibility fixture',
