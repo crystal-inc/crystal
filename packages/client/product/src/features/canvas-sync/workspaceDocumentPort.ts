@@ -41,7 +41,7 @@ import {
   type LayoutGrid as EngineLayoutGrid,
   type NodeType,
 } from '@repo/engine/nodes';
-import type { LayoutChildConfig } from '@repo/engine/layout';
+import { DEFAULT_LAYOUT_CHILD_CONFIG, type LayoutChildConfig } from '@repo/engine/layout';
 import {
   findEnclosingComponentSet,
   generateVariantAxisId,
@@ -552,10 +552,16 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
     const flexLayout = !container
       ? undefined
       : readable('flexLayout', () => (layout === null ? null : neutralFlexLayout(layout)));
+    // Reported for EVERY child of a laid-out parent, defaulting to the engine's
+    // own canonical default when the node has not been given one yet — for the
+    // same reason constraints are: the far side reports one on every such child,
+    // and a side that answered "absent" would have the reconciler leave the
+    // property alone, so a designer setting a child to FILL in figma would watch
+    // it never cross.
     const flexChild =
-      parentLayout === null || components.layoutChild === undefined
+      parentLayout === null
         ? undefined
-        : readable('flexChild', () => neutralFlexChild(components.layoutChild!));
+        : readable('flexChild', () => neutralFlexChild(components.layoutChild ?? DEFAULT_LAYOUT_CHILD_CONFIG));
     const layoutGrids = !container
       ? undefined
       : readable('layoutGrids', () => neutralGrids(components.layoutGrids?.grids ?? []));
@@ -571,11 +577,10 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       visible: neutral.visible,
       locked: neutral.locked,
       blendMode: neutral.blendMode,
-      // Absent means "this node does not have it", which is a different fact
-      // from "it is empty" and the one the reconciler needs.
-      // Absent when this node HAS none, and absent again when it has some this
-      // read could not describe — the second named in `unreadable`, which is
-      // what keeps the two apart.
+      // Absent when this node HAS none, which is a different fact from "it is
+      // empty" and the one the reconciler needs — and absent again when it has
+      // some this read could not describe, the second named in `unreadable`,
+      // which is what keeps those two apart.
       ...(components.fills === undefined || styled.fills === undefined ? {} : { fills: asJson(styled.fills) }),
       ...(components.strokes === undefined || styled.strokes === undefined
         ? {}
@@ -594,7 +599,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
       // scene node, so a side that stayed quiet here would leave the property
       // compared on nothing — and a designer pinning an element in figma would
       // watch it never cross.
-      ...{ constraints: asJson(constraintsOf(node)) },
+      constraints: asJson(constraintsOf(node)),
       ...(layoutGrids === undefined ? {} : { layoutGrids }),
       // `null` is a VALUE: this container can hold a layout and has none. It is
       // what lets a frame that stopped being an auto-layout container say so.
