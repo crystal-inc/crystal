@@ -264,6 +264,7 @@ const DESCRIPTORS = [
   // surface has no spelling for at all, and claiming `writes: ['fills']` would
   // refuse every plugin that sets a fill perfectly well.
   { method: 'node.styleBinding', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: {}, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'the neutral SDK models no shared style, so a node\'s binding to one has no faithful target on any host; its VALUES still cross as ordinary fills, strokes and effects' },
+  { method: 'node.create.polygon', route: 'operation', tier: 'extended', configField: null, op: 'create', syntax: { calls: ['createPolygon'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'unavailable' }), note: 'probe row added by review' },
 ] satisfies readonly CapabilityDescriptor[];
 
 export const CAPABILITIES: readonly CapabilityDescriptor[] = DESCRIPTORS;
