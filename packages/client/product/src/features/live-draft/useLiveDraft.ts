@@ -17,15 +17,15 @@ import {
  * PRECONDITION: `dependencies` is read ONCE, when the run is created. A run must outlive renders —
  * rebuilding it mid-stream would abandon the draft and strand its projection — so a later render
  * passing a different bag changes nothing. Every member is an accessor or an action for exactly
- * that reason: `getLocalScene`, `getDoc` and `getSlotPlacement` are called at the moment they are
- * needed, so values that appear after mount (the engine's overlay, the open document) are read
- * correctly through a bag captured before they existed. What this does NOT survive is an accessor
- * that closes over per-render state; pass module- or store-level readers, not inline closures over
- * `useState` values.
+ * that reason: `getLocalScene`, `getCommitTarget` and `getSlotPlacement` are called at the moment
+ * they are needed, so values that appear after mount (the engine's overlay, the open document) are
+ * read correctly through a bag captured before they existed. What this does NOT survive is an
+ * accessor that closes over per-render state; pass module- or store-level readers, not inline
+ * closures over `useState` values.
  */
 export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
   state: LiveDraftStateV1;
-  start: (prompt: string) => void;
+  start: (prompt: string) => boolean;
   finish: () => void;
   cancel: () => void;
 }> {

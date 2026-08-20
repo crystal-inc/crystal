@@ -3,11 +3,14 @@ import { LocalScene } from '@repo/engine/scene';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { Bounds } from '@repo/engine/geometry';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { createNativeSceneResourceBundle } from '@repo/engine/serialization';
+import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   buildSlotNodes,
+  createLocalSceneDraftProjection,
   type CandidateRevisionV1,
+  type DraftFontSourceV1,
   type DraftProjectionV1,
   type DraftSlotSpecV1,
   type DraftViewEventV1,
@@ -28,6 +31,21 @@ import {
  */
 
 const PLACEMENT = { x: 0, y: 0, width: 960 } as const;
+
+const EMPTY_RESOURCE_BUNDLE = createNativeSceneResourceBundle({
+  schemaVersion: 1,
+  fonts: [],
+  images: [],
+  variableSets: [],
+  variableModes: [],
+  variableCollections: [],
+  activeVariableModes: [],
+});
+
+const projectionFonts: DraftFontSourceV1 = {
+  ensureResident: async () => {},
+  findAll: () => [],
+};
 
 /**
  * Every method on `SceneGraph` that can change the committed document, as of this commit.
@@ -123,6 +141,13 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+function alwaysValidLease() {
+  return {
+    isValid: () => true,
+    subscribeInvalidated: (_listener: () => void) => () => {},
+  } as const;
+}
+
 const planned = (
   ...sections: readonly (readonly [string, string])[]
 ): DraftViewEventV1 => ({
@@ -170,6 +195,45 @@ const revision = ({
   diagnostics: [],
 });
 
+const projectableRevision = (): CandidateRevisionV1 => ({
+  kind: 'candidate-revision',
+  runId: 'run-1',
+  candidateId: 'cand-1',
+  revision: 1,
+  baseRevision: null,
+  sourceHash: sourceHash('1'),
+  rootIds: ['draft:root'],
+  operations: [
+    {
+      kind: 'insertNode',
+      node: {
+        id: 'draft:root',
+        type: 'frame',
+        name: 'Draft root',
+        parentId: null,
+        components: {
+          transform: {
+            x: 0,
+            y: 0,
+            width: 320,
+            height: 240,
+            rotation: 0,
+          },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
+        },
+      },
+    },
+  ],
+  snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+  resources: EMPTY_RESOURCE_BUNDLE,
+  diagnostics: [],
+});
+
 const candidateFrom = (
   projected: CandidateRevisionV1,
 ): LiveDraftCandidateV1 => ({
@@ -213,7 +277,22 @@ interface Harness {
   dispose(): Promise<void>;
 }
 
+interface TargetLifecycleHarness {
+  readonly doc: WorkspaceDoc;
+  readonly pageA: WorkspacePage;
+  readonly pageB: WorkspacePage;
+  readonly localScene: LocalScene;
+  readonly channel: ReturnType<typeof createEventChannel>;
+  readonly run: LiveDraftRunV1;
+  readonly applyCandidate: ReturnType<typeof vi.fn>;
+  switchToPageB(): void;
+  changeCommitTargetToPageBWithoutNotification(): void;
+  targetSubscriptionCount(): number;
+  dispose(): Promise<void>;
+}
+
 let harnesses: Harness[] = [];
+let targetLifecycleHarnesses: TargetLifecycleHarness[] = [];
 
 async function createHarness(
   overrides: Partial<LiveDraftDependenciesV1> = {},
@@ -238,6 +317,8 @@ async function createHarness(
         return {
           bounds: { x: 0, y: 0, width: 960, height: 640 },
           rootIds: next.rootIds,
+          target: { doc, page: doc.getPages()[0]! },
+          lease: alwaysValidLease(),
         };
       },
     ),
@@ -264,7 +345,7 @@ async function createHarness(
   const dependencies: LiveDraftDependenciesV1 = {
     gateway: { generate },
     getLocalScene: () => localScene,
-    getDoc: () => doc,
+    getCommitTarget: () => ({ doc, page: doc.getPages()[0]! }),
     getSlotPlacement,
     projection,
     applyCandidate,
@@ -304,10 +385,90 @@ async function createHarness(
   return harness;
 }
 
+async function createTargetLifecycleHarness(
+  options: Readonly<{
+    onApply?: (
+      input: Parameters<LiveDraftDependenciesV1['applyCandidate']>[0],
+      switchToPageB: () => void,
+    ) => void;
+  }> = {},
+): Promise<TargetLifecycleHarness> {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `live-draft-target-${crypto.randomUUID()}`,
+  });
+  const pageA = doc.getPages()[0]!;
+  const pageBId = doc.addPage('Page B');
+  const pageB = doc.getPage(pageBId)!;
+  const localScene = new LocalScene(pageA.sceneGraph);
+  const channel = createEventChannel();
+  const targetListeners = new Set<() => void>();
+  let currentPage = pageA;
+
+  const switchToPageB = (): void => {
+    currentPage = pageB;
+    localScene.rebind(pageB.sceneGraph);
+    for (const listener of [...targetListeners]) listener();
+  };
+  const projection = createLocalSceneDraftProjection({
+    getTarget: () => ({ doc, localScene, sourcePage: currentPage }),
+    subscribeTarget: (listener) => {
+      targetListeners.add(listener);
+      return () => targetListeners.delete(listener);
+    },
+    fonts: projectionFonts,
+  });
+  const applyCandidate = vi.fn(
+    async (input: Parameters<LiveDraftDependenciesV1['applyCandidate']>[0]) => {
+      options.onApply?.(input, switchToPageB);
+      return ['applied-root'] as readonly string[];
+    },
+  );
+  const dependencies = {
+    gateway: {
+      generate: (_prompt: string, signal: AbortSignal) =>
+        channel.iterate(signal),
+    },
+    projection,
+    getLocalScene: () => localScene,
+    getCommitTarget: () => ({ doc, page: currentPage }),
+    getSlotPlacement: () => PLACEMENT,
+    applyCandidate,
+    select: vi.fn(),
+    focus: vi.fn(),
+    focusBounds: vi.fn(),
+  } satisfies LiveDraftDependenciesV1;
+  const run = createLiveDraftRun(dependencies);
+
+  const harness: TargetLifecycleHarness = {
+    doc,
+    pageA,
+    pageB,
+    localScene,
+    channel,
+    run,
+    applyCandidate,
+    switchToPageB,
+    changeCommitTargetToPageBWithoutNotification: () => {
+      currentPage = pageB;
+    },
+    targetSubscriptionCount: () => targetListeners.size,
+    dispose: async () => {
+      run.dispose();
+      channel.close();
+      await doc.destroy();
+    },
+  };
+  targetLifecycleHarnesses.push(harness);
+  return harness;
+}
+
 afterEach(async () => {
   const open = harnesses;
   harnesses = [];
   for (const harness of open) await harness.dispose();
+  const lifecycleOpen = targetLifecycleHarnesses;
+  targetLifecycleHarnesses = [];
+  for (const harness of lifecycleOpen) await harness.dispose();
   vi.restoreAllMocks();
 });
 
@@ -419,18 +580,24 @@ describe('useLiveDraft run', () => {
 
   it('commits the last-known-good revision when a newer projection fails', async () => {
     const failure = new Error('revision materialization failed');
+    const target: {
+      current?: Readonly<{ doc: WorkspaceDoc; page: WorkspacePage }>;
+    } = {};
     const show = vi.fn(
       async ({ revision: next }: Parameters<DraftProjectionV1['show']>[0]) => {
         if (next.revision === 4) throw failure;
         return {
           bounds: { x: 0, y: 0, width: 960, height: 640 },
           rootIds: next.rootIds,
+          target: target.current!,
+          lease: alwaysValidLease(),
         };
       },
     );
     const clear = vi.fn();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const harness = await createHarness({ projection: { show, clear } });
+    target.current = { doc: harness.doc, page: harness.doc.getPages()[0]! };
     const newest = revision({ revision: 3 });
 
     harness.run.start('a pricing page');
@@ -467,8 +634,7 @@ describe('useLiveDraft run', () => {
   });
 
   it('serializes revision installs and ignores one that resolves after cancel', async () => {
-    const pending =
-      deferred<Readonly<{ bounds: Bounds; rootIds: readonly string[] }>>();
+    const pending = deferred<Awaited<ReturnType<DraftProjectionV1['show']>>>();
     const show = vi.fn(() => pending.promise);
     const clear = vi.fn();
     const harness = await createHarness({ projection: { show, clear } });
@@ -484,6 +650,8 @@ describe('useLiveDraft run', () => {
     pending.resolve({
       bounds: { x: 0, y: 0, width: 960, height: 640 },
       rootIds: first.rootIds,
+      target: { doc: harness.doc, page: harness.doc.getPages()[0]! },
+      lease: alwaysValidLease(),
     });
     await settle();
 
@@ -515,6 +683,121 @@ describe('useLiveDraft run', () => {
     });
     expect(harness.applyCandidate).not.toHaveBeenCalled();
     expect(harness.getProjectedRevision()).toBe(projected);
+  });
+
+  it('invalidates a projected page-A revision when the overlay rebinds before terminal completion', async () => {
+    const harness = await createTargetLifecycleHarness();
+    const projected = projectableRevision();
+
+    harness.run.start('a pricing page');
+    harness.channel.push(projected);
+    await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
+    expect(harness.targetSubscriptionCount()).toBe(1);
+
+    harness.switchToPageB();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(harness.localScene.size().ghosts).toBe(0);
+    expect(harness.targetSubscriptionCount()).toBe(0);
+    harness.channel.push(CANDIDATE);
+    await settle();
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(harness.applyCandidate).not.toHaveBeenCalled();
+    expect(harness.pageA.sceneGraph.getAllNodes().size).toBe(0);
+    expect(harness.pageB.sceneGraph.getAllNodes().size).toBe(0);
+  });
+
+  it('removes ready and Keep authority when page A is rebound to page B', async () => {
+    const harness = await createTargetLifecycleHarness();
+
+    harness.run.start('a pricing page');
+    harness.channel.push(projectableRevision());
+    await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
+    harness.channel.push(CANDIDATE);
+    await vi.waitFor(() => expect(harness.run.getState().kind).toBe('ready'));
+
+    harness.switchToPageB();
+    harness.run.finish();
+    await settle();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(harness.localScene.size().ghosts).toBe(0);
+    expect(harness.targetSubscriptionCount()).toBe(0);
+    expect(harness.applyCandidate).not.toHaveBeenCalled();
+    expect(harness.pageA.sceneGraph.getAllNodes().size).toBe(0);
+    expect(harness.pageB.sceneGraph.getAllNodes().size).toBe(0);
+  });
+
+  it('passes frozen page A through the finish boundary when the canvas switches at apply entry', async () => {
+    const harness = await createTargetLifecycleHarness({
+      onApply: (_input, switchToPageB) => switchToPageB(),
+    });
+
+    harness.run.start('a pricing page');
+    harness.channel.push(projectableRevision());
+    await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
+    harness.channel.push(CANDIDATE);
+    await vi.waitFor(() => expect(harness.run.getState().kind).toBe('ready'));
+
+    harness.run.finish();
+    await settle();
+
+    expect(harness.applyCandidate).toHaveBeenCalledOnce();
+    expect(harness.applyCandidate.mock.calls[0]![0]).toEqual(
+      expect.objectContaining({
+        doc: harness.doc,
+        page: harness.pageA,
+      }),
+    );
+    expect(harness.pageB.sceneGraph.getAllNodes().size).toBe(0);
+    expect(harness.targetSubscriptionCount()).toBe(0);
+    expect(harness.run.getState()).toEqual({
+      kind: 'kept',
+      rootIds: ['applied-root'],
+    });
+  });
+
+  it('keeps applying to page A while its exact projection target remains valid', async () => {
+    const harness = await createTargetLifecycleHarness();
+
+    harness.run.start('a pricing page');
+    harness.channel.push(projectableRevision());
+    await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
+    harness.channel.push(CANDIDATE);
+    await vi.waitFor(() => expect(harness.run.getState().kind).toBe('ready'));
+
+    harness.run.finish();
+    await settle();
+
+    expect(harness.applyCandidate).toHaveBeenCalledOnce();
+    expect(harness.applyCandidate.mock.calls[0]![0]).toEqual(
+      expect.objectContaining({
+        doc: harness.doc,
+        page: harness.pageA,
+      }),
+    );
+    expect(harness.pageB.sceneGraph.getAllNodes().size).toBe(0);
+    expect(harness.targetSubscriptionCount()).toBe(0);
+  });
+
+  it('fails closed at finish when the current page changed without an invalidation notification', async () => {
+    const harness = await createTargetLifecycleHarness();
+
+    harness.run.start('a pricing page');
+    harness.channel.push(projectableRevision());
+    await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
+    harness.channel.push(CANDIDATE);
+    await vi.waitFor(() => expect(harness.run.getState().kind).toBe('ready'));
+
+    harness.changeCommitTargetToPageBWithoutNotification();
+    expect(harness.run.getState().kind).toBe('ready');
+    harness.run.finish();
+    await settle();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(harness.applyCandidate).not.toHaveBeenCalled();
+    expect(harness.localScene.size().ghosts).toBe(0);
+    expect(harness.targetSubscriptionCount()).toBe(0);
   });
 
   it('fails closed when a terminal candidate arrives without a projected revision', async () => {
@@ -598,6 +881,7 @@ describe('useLiveDraft run', () => {
     expect(harness.applyCandidate).toHaveBeenCalledTimes(1);
     expect(harness.applyCandidate.mock.calls[0]![0]).toEqual({
       doc: harness.doc,
+      page: harness.doc.getPages()[0]!,
       candidate: projected,
       placement: PLACEMENT,
     });
@@ -805,13 +1089,15 @@ describe('useLiveDraft run', () => {
   it('refuses a second start while a run is active', async () => {
     const harness = await createHarness();
 
-    harness.run.start('a pricing page');
+    const firstAccepted = harness.run.start('a pricing page');
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
 
-    harness.run.start('something else entirely');
+    const secondAccepted = harness.run.start('something else entirely');
     await settle();
 
+    expect(firstAccepted).toBe(true);
+    expect(secondAccepted).toBe(false);
     expect(harness.generate).toHaveBeenCalledTimes(1);
     expect(harness.generate.mock.calls[0]![0]).toBe('a pricing page');
     expect(harness.run.getState()).toEqual(drafting([slot('s1', 'Hero')]));
@@ -820,14 +1106,16 @@ describe('useLiveDraft run', () => {
   it('starts again once a run has ended', async () => {
     const harness = await createHarness();
 
-    harness.run.start('a pricing page');
+    const firstAccepted = harness.run.start('a pricing page');
     harness.channel.push({ kind: 'failed' });
     await settle();
     expect(harness.run.getState()).toEqual({ kind: 'failed' });
 
-    harness.run.start('a second attempt');
+    const secondAccepted = harness.run.start('a second attempt');
     await settle();
 
+    expect(firstAccepted).toBe(true);
+    expect(secondAccepted).toBe(true);
     expect(harness.generate).toHaveBeenCalledTimes(2);
     expect(harness.run.getState()).toEqual(drafting([]));
   });

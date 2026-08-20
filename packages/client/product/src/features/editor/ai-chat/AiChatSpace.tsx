@@ -18,7 +18,7 @@ export interface AiChatSpaceProps {
    */
   readonly draft?: Readonly<{
     state: LiveDraftStateV1;
-    start(prompt: string): void;
+    start(prompt: string): boolean;
     finish(): void;
     cancel(): void;
   }>;
@@ -27,10 +27,13 @@ export interface AiChatSpaceProps {
 export function AiChatSpace({ task, onRecordPrompt, draft }: AiChatSpaceProps) {
   const [value, setValue] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
+  const submissionDisabled =
+    draft?.state.kind === 'drafting' || draft?.state.kind === 'ready';
 
   const handleSubmit = (content: string) => {
+    const accepted = draft?.start(content) ?? true;
+    if (!accepted) return;
     onRecordPrompt(content);
-    draft?.start(content);
     setValue('');
     requestAnimationFrame(() => {
       bottomRef.current?.scrollIntoView?.({ block: 'end' });
@@ -59,6 +62,7 @@ export function AiChatSpace({ task, onRecordPrompt, draft }: AiChatSpaceProps) {
           value={value}
           onValueChange={setValue}
           onSubmit={handleSubmit}
+          disabled={submissionDisabled}
           autoFocus
         />
       </div>
