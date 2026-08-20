@@ -55,6 +55,7 @@ penpot façade            ┘    (validate / dump)   └  createPenpotBackend
 | `.../facade/figma` · `.../facade/penpot` | the inbound façades (run a host plugin elsewhere) |
 | `.../session` | the long-lived plugin session (per-action commit) + runtime ports |
 | `.../testing/figma` | an in-memory fake figma host, for testing a tool BUILT on the SDK against the real adapter. Never imported from production — a test enforces it |
+| `.../convert/figma` | the figma converters themselves, both directions. Exposed so a consumer that reads figma values by another route — the `.fig` importer in Crystal — can assert its readings AGREE with these, rather than the two drifting until a real document goes through |
 | `.../vocabulary/figma` | the figma DECISION TABLES — which blend mode means which, how a scale mode becomes a fit, which capability carries which paint kind. Plain strings, no `@figma/plugin-typings` and no `@repo/*`, so the `.fig` importer in Crystal reads the same tables this SDK's converters do. Merge a table here, never a converter: the two converters have different inputs, outputs and failure modes, and only the mapping is shared |
 
 ## Tooling

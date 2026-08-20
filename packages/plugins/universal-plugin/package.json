@@ -17,6 +17,7 @@
     "./session": "./src/frontends/session/index.ts",
     "./testing/figma": "./src/testing/fakeFigma.ts",
     "./vocabulary/figma": "./src/vocabulary/figma.ts",
+    "./convert/figma": "./src/convert/figma/index.ts",
     "./tooling": "./src/tooling/index.ts"
   },
   "scripts": {

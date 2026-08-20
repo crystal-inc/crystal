@@ -279,7 +279,7 @@ export const FIGMA_PAINT_KINDS = {
     figma: 'GRADIENT_RADIAL',
     neutral: true,
     capability: 'node.radialGradientFill',
-    note: 'figma READS a radial gradient into the neutral model and cannot WRITE one back (the gradientTransform is not mapped yet), which is why it has a row of its own rather than sharing node.gradientFill: one cell can then say `unavailable` on figma without claiming the same of a linear gradient',
+    note: 'the NEUTRAL model has a radial gradient; figma can neither write one (its gradientTransform is not mapped yet) nor read one back, so both directions refuse. It has a row of its own rather than sharing node.gradientFill so that one cell can say `unavailable` on figma without claiming the same of a linear gradient',
   },
   image: { figma: 'IMAGE', neutral: true, capability: 'node.imageFill' },
   'angular-gradient': {

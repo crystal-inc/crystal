@@ -1,43 +1,30 @@
-import type { BlendMode } from '@repo/paint';
+import { BLEND_MODES, type BlendMode } from '@repo/paint';
+import { readFigmaBlendMode } from '@glaze/universal-plugin/vocabulary/figma';
 import type { PushWarning } from './importWarnings';
 
-// The engine's BlendMode set (the 16 CSS blend modes + 'normal' + the two
-// render-core-only modes linear-dodge / linear-burn). Figma modes map onto these
-// by lowercasing + dash-joining (MULTIPLY → multiply, COLOR_BURN → color-burn,
-// LINEAR_DODGE → linear-dodge, LINEAR_BURN → linear-burn). Anything that doesn't
-// land in this set — a future Figma mode with no engine equivalent — must fall
-// back to 'normal' rather than produce an invalid value the renderer can't
-// interpret (and is reported, never dropped silently).
-const VALID_BLEND_MODES = new Set<BlendMode>([
-  'normal',
-  'multiply',
-  'screen',
-  'overlay',
-  'darken',
-  'lighten',
-  'color-dodge',
-  'color-burn',
-  'hard-light',
-  'soft-light',
-  'difference',
-  'exclusion',
-  'hue',
-  'saturation',
-  'color',
-  'luminosity',
-  // LINEAR_DODGE ("Plus lighter" / additive) → native Skia Plus, and LINEAR_BURN
-  // ("Plus darker" / subtractive) → a custom SkSL blender. Both previously fell
-  // back to 'normal'; now mapped through the generic dash-join path.
-  'linear-dodge',
-  'linear-burn',
-]);
+/**
+ * Which Figma blend mode means which is decided ONCE, in
+ * `@glaze/universal-plugin/vocabulary/figma`, and read here and by the sync SDK's
+ * figma converter. Before CRY-168 both sides carried their own copy and they
+ * disagreed: this file mapped `PASS_THROUGH` to `normal` silently while the SDK
+ * refused it, and nobody noticed until a real document went through.
+ *
+ * What is left here is this side's own policy, which the table deliberately does
+ * not hold: WHICH canonical readings Crystal's engine can carry, and what to do
+ * with the rest. The engine's set is the 16 CSS modes plus `linear-dodge` /
+ * `linear-burn`, and `@repo/paint` owns it — so this asks `@repo/paint` rather
+ * than re-listing it, and a mode the table reads but the engine has no member for
+ * falls back to `normal` and is REPORTED, never dropped silently.
+ */
+const ENGINE_BLEND_MODES = new Set<string>(BLEND_MODES);
 
 export function convertBlendMode(mode: string | undefined, push?: PushWarning): BlendMode {
-  if (!mode || mode === 'PASS_THROUGH' || mode === 'NORMAL') return 'normal';
-  const candidate = mode.toLowerCase().replace(/_/g, '-');
-  if (VALID_BLEND_MODES.has(candidate as BlendMode)) return candidate as BlendMode;
-  // No engine equivalent (a future Figma-only mode). Fell back to Normal —
-  // surface it instead of dropping silently.
+  if (!mode) return 'normal';
+  const reading = readFigmaBlendMode(mode);
+  if (reading !== undefined && ENGINE_BLEND_MODES.has(reading)) return reading as BlendMode;
+  // Either no row accounts for the spelling (a Figma mode added after the table
+  // was written) or the engine has no member for what it reads as. Fell back to
+  // Normal — surface it instead of dropping silently.
   push?.('Blend mode', `Blend mode "${mode}" isn't supported and was set to Normal`);
   return 'normal';
 }
