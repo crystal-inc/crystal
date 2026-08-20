@@ -31,24 +31,33 @@
  *
  * ## Materialize once, patch from then on
  *
- * The whole page is read exactly once, when the connection pairs. After that a
+ * The whole FILE is read exactly once, when the connection pairs. After that a
  * change event is answered with the narrowest read that can answer it: nothing
  * at all for a property sync does not carry (the overwhelming majority), the
  * named nodes for a property it does, and the named node for a creation. A
- * deletion needs no read at all — the event IS the fact. So the page read is
+ * deletion needs no read at all — the event IS the fact. So the file read is
  * bounded by pairing rather than by typing speed, which is the whole point.
+ *
+ * A PAGE change is answered by re-reading the page LIST and nothing else. A page
+ * carries two facts — its name and its order — so the narrowest read that can
+ * answer any question about pages is the whole list, and it is small enough that
+ * narrowing it further would be arithmetic for its own sake. The echo rule is
+ * unchanged: a list equal to the one the mirror holds is our own write coming
+ * back, and the batch ends.
  *
  * Pure by construction: plain objects in, plain objects out. The client supplies
  * the reads because only the client can perform them.
  */
 
 import { sameValue, SYNC_PROPERTIES, type SyncProperty, type SyncPropertyBag } from '../properties';
-import type { ObservedNode } from '../protocol';
+import type { ObservedNode, ObservedPage } from '../protocol';
 import { CARRIED_PROPERTY_ALIASES, STRUCTURAL_ALIASES } from './carriedPropertyAliases';
 
-/** The page as the client last knew it, in report order. */
-export interface PageMirror {
-  readonly pageKey: string;
+/** The file as the client last knew it, in report order. */
+export interface FileMirror {
+  readonly fileKey: string;
+  /** Every page, in order. The whole of what a page's state is. */
+  readonly pages: readonly ObservedPage[];
   readonly nodes: readonly ObservedNode[];
   /**
    * Nodes the mirror still HOLDS but can no longer read — a gradient painted on
@@ -86,7 +95,17 @@ export type ObservedChange =
       readonly properties: readonly string[];
     }
   | { readonly kind: 'created'; readonly nodeKey: string }
-  | { readonly kind: 'removed'; readonly nodeKey: string };
+  | { readonly kind: 'removed'; readonly nodeKey: string }
+  /**
+   * Something about the file's PAGES moved — one was made, removed, renamed or
+   * reordered.
+   *
+   * One kind for all four, because a page has two carried facts and the answer
+   * to every question about them is the same small read. Which page it was is
+   * deliberately not carried: the client would have to be right about it, and
+   * being wrong would mean a page change that never crossed.
+   */
+  | { readonly kind: 'pages' };
 
 /**
  * What to read before deciding anything.
@@ -99,13 +118,18 @@ export type ObservedChange =
  * mirror has never heard of, which should not happen once creations are being
  * patched in, but is better answered by re-reading than by guessing.
  */
-export type PageReadPlan =
-  | { readonly kind: 'none'; readonly removed: readonly string[] }
-  | { readonly kind: 'nodes'; readonly nodeKeys: readonly string[]; readonly removed: readonly string[] }
-  | { readonly kind: 'page' };
+export type FileReadPlan =
+  | { readonly kind: 'none'; readonly removed: readonly string[]; readonly pages: boolean }
+  | {
+      readonly kind: 'nodes';
+      readonly nodeKeys: readonly string[];
+      readonly removed: readonly string[];
+      readonly pages: boolean;
+    }
+  | { readonly kind: 'file' };
 
 export interface MirrorUpdate {
-  readonly mirror: PageMirror;
+  readonly mirror: FileMirror;
   /** Whether a person would recognise what came back as an edit. */
   readonly changed: boolean;
 }
@@ -123,6 +147,7 @@ export type AppliedOperation =
       readonly kind: 'create';
       readonly nodeKey: string;
       readonly nodeKind: string;
+      readonly pageKey: string;
       readonly parentKey: string | null;
       readonly index: number;
       readonly properties: SyncPropertyBag;
@@ -130,8 +155,27 @@ export type AppliedOperation =
       readonly componentKey?: string | null;
     }
   | { readonly kind: 'delete'; readonly nodeKey: string }
-  | { readonly kind: 'place'; readonly nodeKey: string; readonly parentKey: string | null; readonly index: number }
+  | {
+      readonly kind: 'place';
+      readonly nodeKey: string;
+      readonly pageKey: string;
+      readonly parentKey: string | null;
+      readonly index: number;
+    }
   | { readonly kind: 'update'; readonly nodeKey: string; readonly properties: SyncPropertyBag };
+
+/**
+ * One change this client made to its file's PAGES, with every `ref` resolved.
+ *
+ * Recorded for exactly the reason a node write is: the host announces our own
+ * page write as a change, and without the mirror already holding it the client
+ * would report Crystal's page back to Crystal as news.
+ */
+export type AppliedPageOperation =
+  | { readonly kind: 'create-page'; readonly pageKey: string; readonly name: string; readonly index: number }
+  | { readonly kind: 'delete-page'; readonly pageKey: string }
+  | { readonly kind: 'rename-page'; readonly pageKey: string; readonly name: string }
+  | { readonly kind: 'move-page'; readonly pageKey: string; readonly index: number };
 
 /** A mutable copy of a mirrored node, while one is being folded. */
 type NodeDraft = { -readonly [K in keyof ObservedNode]: ObservedNode[K] };
@@ -155,6 +199,10 @@ function absorb(known: ObservedNode, read: ObservedNode): { node: ObservedNode; 
     known.parentKey !== read.parentKey ||
     known.index !== read.index ||
     known.kind !== read.kind ||
+    // Moving to another PAGE is the same class of fact as moving to another
+    // parent — a node that changed page and nothing else would otherwise read
+    // as unchanged and never cross.
+    known.pageKey !== read.pageKey ||
     // A node that became, or stopped being, an instance of something is a
     // different node — the same class of fact as its kind or its parent, and
     // never a property to be compared with a tolerance.
@@ -169,6 +217,7 @@ function absorb(known: ObservedNode, read: ObservedNode): { node: ObservedNode; 
 
   const draft: NodeDraft = {
     nodeKey: known.nodeKey,
+    pageKey: read.pageKey,
     kind: read.kind,
     parentKey: read.parentKey,
     index: read.index,
@@ -194,7 +243,10 @@ function renormalize(nodes: readonly ObservedNode[], fresh: ReadonlySet<string>)
 
   const byParent = new Map<string, ObservedNode[]>();
   for (const node of nodes) {
-    const parent = node.parentKey ?? '';
+    // A node with no parent is a direct child of its PAGE, and a mirror now
+    // spans a file: grouping every parentless node together would rank the top
+    // level of every page as though it were one page's.
+    const parent = node.parentKey ?? node.pageKey;
     const siblings = byParent.get(parent);
     if (siblings === undefined) byParent.set(parent, [node]);
     else siblings.push(node);
@@ -240,12 +292,32 @@ function withDescendants(nodes: readonly ObservedNode[], keys: readonly string[]
  * on the pairing frame instead, which is where a node that never crossed at all
  * belongs.
  */
-export function materializePage(pageKey: string, nodes: readonly ObservedNode[]): PageMirror {
+export function materializeFile(
+  fileKey: string,
+  pages: readonly ObservedPage[],
+  nodes: readonly ObservedNode[],
+): FileMirror {
   return {
-    pageKey,
+    fileKey,
+    pages: pages.map((page) => ({ ...page })),
     nodes: nodes.map((node) => ({ ...node, properties: { ...node.properties } })),
     unreadable: [],
   };
+}
+
+/**
+ * Whether a freshly-read page list says anything the mirror did not already
+ * hold.
+ *
+ * Order matters and is compared as order, not as a set: reordering pages is a
+ * change a designer made, and a comparison that ignored it would report nothing.
+ */
+function samePages(known: readonly ObservedPage[], read: readonly ObservedPage[]): boolean {
+  if (known.length !== read.length) return false;
+  return known.every((page, at) => {
+    const fresh = read[at];
+    return fresh !== undefined && fresh.pageKey === page.pageKey && fresh.name === page.name && fresh.index === page.index;
+  });
 }
 
 /**
@@ -283,16 +355,21 @@ function foldUnreadable(
  * whole page, because the client cannot patch its way to a node it does not
  * hold and inventing one from a change event would be guessing.
  */
-export function planPageRead(changes: readonly ObservedChange[], mirror: PageMirror): PageReadPlan {
+export function planFileRead(changes: readonly ObservedChange[], mirror: FileMirror): FileReadPlan {
   const known = new Set(mirror.nodes.map((node) => node.nodeKey));
   const nodeKeys: string[] = [];
   const removed: string[] = [];
+  let pages = false;
 
   const wanted = (nodeKey: string): void => {
     if (!nodeKeys.includes(nodeKey)) nodeKeys.push(nodeKey);
   };
 
   for (const change of changes) {
+    if (change.kind === 'pages') {
+      pages = true;
+      continue;
+    }
     if (change.kind === 'removed') {
       known.delete(change.nodeKey);
       if (!removed.includes(change.nodeKey)) removed.push(change.nodeKey);
@@ -303,7 +380,7 @@ export function planPageRead(changes: readonly ObservedChange[], mirror: PageMir
       wanted(change.nodeKey);
       continue;
     }
-    if (!known.has(change.nodeKey)) return { kind: 'page' };
+    if (!known.has(change.nodeKey)) return { kind: 'file' };
     const carries = change.properties.some(
       (property) => CARRIED_PROPERTY_ALIASES[property] !== undefined || STRUCTURAL_ALIASES.has(property),
     );
@@ -311,7 +388,9 @@ export function planPageRead(changes: readonly ObservedChange[], mirror: PageMir
   }
 
   const pending = nodeKeys.filter((nodeKey) => !removed.includes(nodeKey));
-  return pending.length === 0 ? { kind: 'none', removed } : { kind: 'nodes', nodeKeys: pending, removed };
+  return pending.length === 0
+    ? { kind: 'none', removed, pages }
+    : { kind: 'nodes', nodeKeys: pending, removed, pages };
 }
 
 /**
@@ -322,17 +401,25 @@ export function planPageRead(changes: readonly ObservedChange[], mirror: PageMir
  * page that does not exist.
  */
 export function patchMirror(
-  mirror: PageMirror,
+  mirror: FileMirror,
   read: readonly ObservedNode[],
   removed: readonly string[] = [],
   unreadable: readonly string[] = [],
+  pages?: readonly ObservedPage[],
 ): MirrorUpdate {
+  // The page list, when one was read. Folded FIRST so that a batch which moved
+  // only pages still reports, and one that moved neither still does not.
+  const pagesMoved = pages !== undefined && !samePages(mirror.pages, pages);
+  const nextPages = pages === undefined ? mirror.pages : pages.map((page) => ({ ...page }));
+
   // A read that came back with NOTHING used to end here, reporting no change —
   // which is exactly what a re-read refused for every node it was asked about
   // looks like. The mirror kept its old values, no frame went out, and the two
   // pages differed with nobody told. An unreadable node is now news.
   if (read.length === 0 && removed.length === 0 && unreadable.length === 0) {
-    return { mirror, changed: false };
+    return pagesMoved
+      ? { mirror: { ...mirror, pages: nextPages }, changed: true }
+      : { mirror: pages === undefined ? mirror : { ...mirror, pages: nextPages }, changed: false };
   }
 
   const going = withDescendants(mirror.nodes, removed);
@@ -367,8 +454,13 @@ export function patchMirror(
   const held = new Set(nodes.map((node) => node.nodeKey));
   const folded = foldUnreadable(mirror.unreadable, read, unreadable, (key) => held.has(key));
   return {
-    mirror: { pageKey: mirror.pageKey, nodes: renormalize(nodes, fresh), unreadable: folded.unreadable },
-    changed: changed || folded.changed,
+    mirror: {
+      fileKey: mirror.fileKey,
+      pages: nextPages,
+      nodes: renormalize(nodes, fresh),
+      unreadable: folded.unreadable,
+    },
+    changed: changed || folded.changed || pagesMoved,
   };
 }
 
@@ -382,15 +474,17 @@ export function patchMirror(
  * gone, and really does leave.
  */
 export function replaceMirror(
-  mirror: PageMirror,
-  pageKey: string,
+  mirror: FileMirror,
+  fileKey: string,
+  pages: readonly ObservedPage[],
   read: readonly ObservedNode[],
   unreadable: readonly string[] = [],
 ): MirrorUpdate {
-  // A different page entirely — there is no mirror of it to keep anything from,
+  // A different file entirely — there is no mirror of it to keep anything from,
   // so what this read refused was never held here either.
-  if (pageKey !== mirror.pageKey) return { mirror: materializePage(pageKey, read), changed: true };
+  if (fileKey !== mirror.fileKey) return { mirror: materializeFile(fileKey, pages, read), changed: true };
 
+  const pagesMoved = !samePages(mirror.pages, pages);
   const known = new Map(mirror.nodes.map((node) => [node.nodeKey, node]));
   const refused = new Set(unreadable);
   const returned = new Set(read.map((node) => node.nodeKey));
@@ -423,8 +517,8 @@ export function replaceMirror(
   const held = new Set(all.map((node) => node.nodeKey));
   const folded = foldUnreadable(mirror.unreadable, read, unreadable, (key) => held.has(key));
   return {
-    mirror: { pageKey, nodes: all, unreadable: folded.unreadable },
-    changed: changed || folded.changed,
+    mirror: { fileKey, pages: pages.map((page) => ({ ...page })), nodes: all, unreadable: folded.unreadable },
+    changed: changed || folded.changed || pagesMoved,
   };
 }
 
@@ -434,9 +528,9 @@ export function replaceMirror(
  * Supplied by the client because only the client can perform a read; everything
  * decided ABOUT those reads stays here, where it is a table test.
  */
-export interface PageReader {
-  /** The whole page, with its identity. Performed once per connection. */
-  readPage(): Promise<{ readonly pageKey: string } & NodeRead>;
+export interface FileReader {
+  /** The whole file — its identity, its pages and every node. Once per connection. */
+  readFile(): Promise<{ readonly fileKey: string; readonly pages: readonly ObservedPage[] } & NodeRead>;
   /**
    * Just these nodes. Order does not matter.
    *
@@ -445,6 +539,14 @@ export interface PageReader {
    * now, which is a different fact and never a deletion.
    */
   readNodes(nodeKeys: readonly string[]): Promise<NodeRead>;
+  /**
+   * The file's page list, in order.
+   *
+   * Its own read because a page change costs nothing else: no node moved, and
+   * re-reading the file to learn that one page was renamed would put a whole
+   * document read behind a keystroke in a page name.
+   */
+  readPages(): Promise<readonly ObservedPage[]>;
 }
 
 /**
@@ -456,18 +558,22 @@ export interface PageReader {
  * answer to "is this our own echo", and the two would drift.
  */
 export async function absorbChanges(
-  mirror: PageMirror,
+  mirror: FileMirror,
   changes: readonly ObservedChange[],
-  reader: PageReader,
+  reader: FileReader,
 ): Promise<MirrorUpdate> {
-  const plan = planPageRead(changes, mirror);
-  if (plan.kind === 'page') {
-    const page = await reader.readPage();
-    return replaceMirror(mirror, page.pageKey, page.nodes, page.unreadable);
+  const plan = planFileRead(changes, mirror);
+  if (plan.kind === 'file') {
+    const file = await reader.readFile();
+    return replaceMirror(mirror, file.fileKey, file.pages, file.nodes, file.unreadable);
   }
-  if (plan.kind === 'none') return patchMirror(mirror, [], plan.removed);
+  // Read only when the batch said pages moved. A `undefined` here and an equal
+  // list are different: the first leaves the mirror's pages alone, the second
+  // is the echo of our own page write and reports nothing.
+  const pages = plan.pages ? await reader.readPages() : undefined;
+  if (plan.kind === 'none') return patchMirror(mirror, [], plan.removed, [], pages);
   const read = await reader.readNodes(plan.nodeKeys);
-  return patchMirror(mirror, read.nodes, plan.removed, read.unreadable);
+  return patchMirror(mirror, read.nodes, plan.removed, read.unreadable, pages);
 }
 
 /**
@@ -477,17 +583,51 @@ export async function absorbChanges(
  * write then reads back equal to the mirror and goes no further, and a genuine
  * edit made in the same moment reads back different and does.
  */
-export function noteWrite(mirror: PageMirror, applied: readonly AppliedOperation[]): PageMirror {
-  if (applied.length === 0) return mirror;
+export function noteWrite(
+  mirror: FileMirror,
+  applied: readonly AppliedOperation[],
+  appliedPages: readonly AppliedPageOperation[] = [],
+): FileMirror {
+  if (applied.length === 0 && appliedPages.length === 0) return mirror;
+
+  let pages: ObservedPage[] = mirror.pages.map((page) => page);
+  for (const operation of appliedPages) {
+    switch (operation.kind) {
+      case 'create-page':
+        pages.push({ pageKey: operation.pageKey, name: operation.name, index: operation.index });
+        break;
+      case 'delete-page':
+        pages = pages.filter((page) => page.pageKey !== operation.pageKey);
+        break;
+      case 'rename-page':
+        pages = pages.map((page) => (page.pageKey === operation.pageKey ? { ...page, name: operation.name } : page));
+        break;
+      case 'move-page':
+        pages = pages.map((page) => (page.pageKey === operation.pageKey ? { ...page, index: operation.index } : page));
+        break;
+    }
+  }
+  // The same renormalization a node's siblings get, for the same reason: a
+  // freshly-stated index and its untouched neighbours' older ones are two half
+  // truths, and the host is about to announce the write we are recording.
+  pages = [...pages]
+    .sort((left, right) => left.index - right.index)
+    .map((page, index) => (page.index === index ? page : { ...page, index }));
 
   let nodes: ObservedNode[] = mirror.nodes.map((node) => node);
   const fresh = new Set<string>();
+  const goingPages = new Set(
+    appliedPages.flatMap((operation) => (operation.kind === 'delete-page' ? [operation.pageKey] : [])),
+  );
+  // A page taken away takes its content, exactly as the far side's host does.
+  if (goingPages.size > 0) nodes = nodes.filter((node) => !goingPages.has(node.pageKey));
 
   for (const operation of applied) {
     switch (operation.kind) {
       case 'create': {
         nodes.push({
           nodeKey: operation.nodeKey,
+          pageKey: operation.pageKey,
           kind: operation.nodeKind,
           parentKey: operation.parentKey,
           index: operation.index,
@@ -503,11 +643,16 @@ export function noteWrite(mirror: PageMirror, applied: readonly AppliedOperation
         break;
       }
       case 'place': {
-        nodes = nodes.map((node) =>
-          node.nodeKey === operation.nodeKey
-            ? { ...node, parentKey: operation.parentKey, index: operation.index }
-            : node,
-        );
+        // A move can change the PAGE, and the subtree goes with it — every host
+        // moves a container's children with the container, and a mirror that
+        // left them on the old page would describe a file that does not exist.
+        const moving = withDescendants(nodes, [operation.nodeKey]);
+        nodes = nodes.map((node) => {
+          if (node.nodeKey === operation.nodeKey) {
+            return { ...node, pageKey: operation.pageKey, parentKey: operation.parentKey, index: operation.index };
+          }
+          return moving.has(node.nodeKey) ? { ...node, pageKey: operation.pageKey } : node;
+        });
         fresh.add(operation.nodeKey);
         break;
       }
@@ -529,7 +674,8 @@ export function noteWrite(mirror: PageMirror, applied: readonly AppliedOperation
   // churned readable and back. All that is dropped is what this write deleted.
   const held = new Set(nodes.map((node) => node.nodeKey));
   return {
-    pageKey: mirror.pageKey,
+    fileKey: mirror.fileKey,
+    pages,
     nodes: renormalize(nodes, fresh),
     unreadable: mirror.unreadable.filter((key) => held.has(key)),
   };
