@@ -1889,6 +1889,81 @@ describe('a pairing binds two FILES, and pages carry like anything else', () => 
     expect(sync.pairings()[0]?.mappedPages).toBe(2);
   });
 
+  it('refuses a NODE correspondence the client was never asked for', async () => {
+    // The sibling of the case above, and the one that was missing. A `ref` is a
+    // sync key: a client naming one this pairing never sent is not reporting a
+    // correspondence, it is claiming one — and the bind would repoint that key
+    // at whatever node the client picked, strand the real node's entry where
+    // `prune` can no longer reach it, and write the result into the stored
+    // record, where it outlives a restart.
+    const { sync, records } = session(fakeDocument([]));
+    await pair(sync, [observed('n1')]);
+
+    const mappingNow = (): Record<string, string> =>
+      (records.read().get('doc-file figma') as { clientOfSync: Record<string, string> }).clientOfSync;
+    const before = mappingNow();
+    // The key this pairing genuinely carries `n1` under — read back out of the
+    // record rather than guessed, so the case is aimed at a live correspondence
+    // rather than at a name that happens to be free.
+    const live = Object.entries(before).find(([, clientKey]) => clientKey === 'n1')?.[0];
+    expect(live).toBeDefined();
+
+    await sync.receive('c1', encodeFrame(clientMessage('file.written', 'w', {
+      fileKey: 'client-file',
+      pages: ONE_PAGE,
+      observedAt: 3_000,
+      applied: 0,
+      // A ref this pairing never issued a create for, aimed at the key it
+      // already carries a real node under.
+      created: [{ ref: live!, nodeKey: 'a-node-the-client-picked' }],
+      createdPages: [],
+      rejected: [],
+      rejectedPages: [],
+      nodes: [observed('n1')],
+      dropped: [],
+    })));
+
+    // The key still names the node it always named, and the record says so.
+    expect(mappingNow()).toEqual(before);
+    expect(mappingNow()[live!]).toBe('n1');
+    expect(Object.values(mappingNow())).not.toContain('a-node-the-client-picked');
+  });
+
+  it('goes on addressing the real node after a claim tried to repoint its key', async () => {
+    // What the repoint above COSTS, rather than that it was refused. A sync key
+    // is what every outbound operation is translated through, so a key pointing
+    // at whatever the client named means the next edit a designer makes in
+    // Crystal is delivered to a node they never touched — and the one they did
+    // touch stops hearing about them entirely.
+    const { sync, document, writes, settle } = session(fakeDocument([]));
+    await pair(sync, [observed('n1')]);
+    const adopted = document.nodes()[0];
+    expect(adopted).toBeDefined();
+
+    await sync.receive('c1', encodeFrame(clientMessage('file.written', 'w', {
+      fileKey: 'client-file',
+      pages: ONE_PAGE,
+      observedAt: 3_000,
+      applied: 0,
+      created: [{ ref: 'sk-2', nodeKey: 'a-node-the-client-picked' }],
+      createdPages: [],
+      rejected: [],
+      rejectedPages: [],
+      nodes: [observed('n1')],
+      dropped: [],
+    })));
+
+    // A person moves it in Crystal.
+    document.edit(adopted!.id, { x: 240 });
+    await settle();
+
+    const updates = writes()
+      .flatMap((body) => body.operations)
+      .flatMap((operation) => (operation.kind === 'update' ? [operation.nodeKey] : []));
+    expect(updates).toContain('n1');
+    expect(updates).not.toContain('a-node-the-client-picked');
+  });
+
   it('does NOT cut a page the client still holds and merely could not CHANGE', async () => {
     // A refused DELETE, RENAME or MOVE is nothing like a refused CREATE: the
     // page is right there on both sides and one change to it did not land.
