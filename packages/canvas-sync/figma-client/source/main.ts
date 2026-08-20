@@ -92,6 +92,39 @@ import {
 declare const __html__: string;
 
 /**
+ * Whether THIS artifact was granted Figma's private plugin API.
+ *
+ * The build folds it in as a literal — `canvasSyncFigmaDefines` in
+ * `../artifact.ts`, derived from the same function that decides what the
+ * manifest asks Figma for, so the code cannot come to reach for a capability the
+ * manifest did not request.
+ *
+ * The name is spelled out on both sides rather than imported, because a
+ * compile-time substitution matches an identifier's TEXT and an imported binding
+ * is not that. `artifact.ts` owns the spelling and `artifact.test.ts` pins the
+ * two agreeing — a mismatch is silent in the worst direction, since the
+ * substitution would simply not happen, the guard would read `undefined`, and
+ * the DEVELOPMENT build would quietly stop producing file links while every test
+ * modelling the Community build went on passing.
+ *
+ * Read through `typeof` because an artifact built by any route that does not
+ * supply the constant must still LOAD. A figma plugin sandbox has no
+ * `globalThis` to reach through and an unbound identifier is a `ReferenceError`,
+ * but `typeof` on one is not — so the untold case degrades to "no grant", which
+ * is the safe answer rather than a dead plugin.
+ *
+ * Read INLINE at its one use site rather than through a named module constant,
+ * and that is not a style choice: esbuild folds the expression either way but
+ * only propagates it into the branch when it is written there, and the
+ * difference is whether the ungranted artifact merely skips the read or does not
+ * CONTAIN it. Measured — with the constant, `figma.fileKey` survives in both
+ * bundles; inline, it appears in the development bundle and nowhere in the
+ * Community one. `figmaArtifactRelease` re-checks that on every build, because a
+ * property of the emitted bytes is only worth claiming if something looks.
+ */
+declare const __CANVAS_SYNC_PRIVATE_PLUGIN_API__: boolean;
+
+/**
  * The host profile this client's abilities are registered under in the
  * capability registry. Crystal derives the boundary from it, so a kind or
  * property the registry marks unavailable HERE is cut rather than attempted.
@@ -504,9 +537,31 @@ export async function run(universal: Universal): Promise<void> {
    * the tail's alphabet and length, the canonical host and the path root are
    * decided in the same file that is going to read this back, so a client cannot
    * come to disagree with its own parser. This supplies only what figma told it.
+   *
+   * The property is not TOUCHED on a build that was not granted it, and the
+   * distinction between not touching and not trusting is the whole of this
+   * guard. Figma types `fileKey` as `string | undefined`, and forum reports
+   * agree that an ungranted plugin reads `undefined` rather than throwing — but
+   * Figma documents nothing about the runtime behaviour, and the code below
+   * would already have coped with `undefined` on its own. What it could not cope
+   * with is a throw, which would take down the read that opens every pairing, on
+   * the one distribution this ships as. So the read sits behind a constant the
+   * build folds in, and on the Community artifact the branch is dead code that
+   * esbuild drops: the shipped bundle does not name the property at all.
    */
-  const fileUrl = (): string | undefined =>
-    buildFileLink(CAPABILITY_HOST, typeof figma.fileKey === 'string' ? figma.fileKey : '', figma.root.name)?.webUrl;
+  const fileUrl = (): string | undefined => {
+    // Written out here rather than behind a named constant so esbuild folds it
+    // into the branch and drops what follows — see the declaration for why that
+    // distinction is the whole guard.
+    if (typeof __CANVAS_SYNC_PRIVATE_PLUGIN_API__ === 'undefined' || __CANVAS_SYNC_PRIVATE_PLUGIN_API__ !== true) {
+      return undefined;
+    }
+    // Read ONCE, into a local. Two reads of a property whose behaviour nobody
+    // has documented are two chances to be surprised, and one place to look is
+    // also what lets a test assert that this is the only place at all.
+    const key = figma.fileKey;
+    return buildFileLink(CAPABILITY_HOST, typeof key === 'string' ? key : '', figma.root.name)?.webUrl;
+  };
 
   /**
    * The whole FILE, read page by page.

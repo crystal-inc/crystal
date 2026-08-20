@@ -5,8 +5,11 @@ import { projectHostManifest } from '@glaze/universal-plugin/tooling';
 import {
   CANVAS_SYNC_BRIDGE_ORIGIN,
   CANVAS_SYNC_DESCRIPTION,
+  canvasSyncFigmaDefines,
   canvasSyncFigmaOptions,
   canvasSyncManifest,
+  grantsPrivatePluginApi,
+  PRIVATE_PLUGIN_API_FLAG,
 } from '../../figma-client/artifact';
 import { LOCAL_BRIDGE_PORT } from '../../src/protocol';
 
@@ -16,6 +19,25 @@ function uiSource(): string {
 
 function mainSource(): string {
   return readFileSync(fileURLToPath(new URL('../../figma-client/source/main.ts', import.meta.url)), 'utf8');
+}
+
+/**
+ * The client's source with its prose dropped, so a claim about CODE is one.
+ *
+ * The same rule the `loadAllPagesAsync` assertion below states by matching a
+ * call's opening bracket: a comment naming a thing is not a second use of it.
+ * A property read has no bracket to match on, so the prose is removed instead —
+ * whole-line only, which is all this file's comments are, and which cannot
+ * truncate a `//` inside a string literal the way a general stripper would.
+ */
+function mainCode(): string {
+  return mainSource()
+    .split('\n')
+    .filter((line) => {
+      const trimmed = line.trimStart();
+      return !trimmed.startsWith('//') && !trimmed.startsWith('*') && !trimmed.startsWith('/*');
+    })
+    .join('\n');
 }
 
 /** The body of one top-level `const NAME = ... => { ... }` in the client. */
@@ -113,6 +135,39 @@ describe('canvas-sync Figma artifact', () => {
       // it instead of inheriting it as a contract.
       expect(text, where).toContain('community forum posts');
     }
+  });
+
+  it('gates the file-key read on the same answer the manifest gives Figma', () => {
+    // Two statements of one fact, and they must never drift: the manifest key
+    // that ASKS Figma for the private plugin API, and the compile-time constant
+    // that tells the client's source it may reach for what the grant provides.
+    // Both come from `grantsPrivatePluginApi`, so this asserts the pair rather
+    // than either half.
+    for (const distribution of ['development', 'public-community'] as const) {
+      const projection = project(distribution);
+      const asked = projection.ok && projection.manifest.enablePrivatePluginApi === true;
+      const folded = canvasSyncFigmaDefines(distribution)[PRIVATE_PLUGIN_API_FLAG];
+
+      expect(folded, distribution).toBe(JSON.stringify(asked));
+      expect(grantsPrivatePluginApi(distribution), distribution).toBe(asked);
+    }
+  });
+
+  it('spells the folded constant the same way in the build and in the source', () => {
+    // The hazard the whole guard turns on, and it is the silent kind. esbuild
+    // substitutes an identifier by its TEXT, so the source cannot import this
+    // name — it has to spell it. A mismatch does not fail: the substitution
+    // simply never happens, the `typeof` guard reads `undefined`, and the
+    // DEVELOPMENT build quietly stops producing file links while every test
+    // that models the Community build goes on passing. Nothing else would say.
+    const main = mainSource();
+
+    expect(main).toContain(`declare const ${PRIVATE_PLUGIN_API_FLAG}: boolean;`);
+    // And the guard is the ONLY route to the property, so the constant cannot be
+    // declared, read once for show, and bypassed somewhere else in the file.
+    expect(mainCode().match(/figma\.fileKey/g)).toHaveLength(1);
+    expect(functionBody(main, 'fileUrl')).toContain('figma.fileKey');
+    expect(functionBody(main, 'fileUrl')).toContain(PRIVATE_PLUGIN_API_FLAG);
   });
 
   it('keeps the release artifact identical in what it may reach', () => {

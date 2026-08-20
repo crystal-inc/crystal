@@ -20,6 +20,29 @@ export interface BuildUniversalPluginInput {
   /** Omit to build without a Figma target; the projection then reports Figma as unavailable. */
   readonly figma?: FigmaProjectionOptions;
   readonly uiEntry?: string;
+  /**
+   * Compile-time constants, folded into every bundle this build emits.
+   *
+   * Keys are bare identifiers and values are JavaScript expressions, exactly as
+   * esbuild takes them — `{ __PROFILE__: '"release"' }`, not `'release'`.
+   *
+   * It exists because a plugin's SOURCE sometimes has to know something only the
+   * build knows, and the two distribution profiles are the case that forced it: a
+   * Figma capability is granted by a manifest key, so an artifact built without
+   * that key must not reach for the capability at all. Nothing else can tell it —
+   * a plugin cannot read its own manifest at runtime, and probing the host means
+   * touching the very property in question.
+   *
+   * Deliberately a generic map rather than a distribution flag: this package
+   * builds every plugin, and encoding one plugin's policy here would be the
+   * second opinion the capability registry exists to prevent. The caller names
+   * the constant and decides its value; the build only carries it.
+   *
+   * Folded, not injected — after esbuild substitutes the literal, the branch it
+   * gates is dead code and is dropped. An artifact built without the grant does
+   * not carry the read at all, which is a stronger claim than not executing it.
+   */
+  readonly define?: Readonly<Record<string, string>>;
 }
 
 export interface UniversalPluginBuildTarget {
@@ -47,8 +70,13 @@ function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-async function glazeBundle(sourceEntry: string, outfile: string): Promise<void> {
+async function glazeBundle(
+  sourceEntry: string,
+  outfile: string,
+  define: Readonly<Record<string, string>>,
+): Promise<void> {
   await build({
+    define: { ...define },
     stdin: {
       contents: `
         import { rpc } from '@glaze/plugin';
@@ -88,12 +116,19 @@ async function glazeBundle(sourceEntry: string, outfile: string): Promise<void> 
  * bare name is also the better failure when a host really is absent: a
  * ReferenceError naming it, rather than `undefined` handed to a backend factory.
  */
-async function hostBundle(host: BuildHost, sourceEntry: string, outfile: string, pluginId: string): Promise<void> {
+async function hostBundle(
+  host: BuildHost,
+  sourceEntry: string,
+  outfile: string,
+  pluginId: string,
+  define: Readonly<Record<string, string>>,
+): Promise<void> {
   const backend = host === 'figma' ? figmaBackendModule : penpotBackendModule;
   const globalName = host === 'figma' ? 'figma' : 'penpot';
   const backendFactory = host === 'figma' ? 'createFigmaBackend' : 'createPenpotBackend';
   const pluginIdArgument = host === 'penpot' ? `, ${JSON.stringify(pluginId)}` : '';
   await build({
+    define: { ...define },
     stdin: {
       contents: `
         import { run } from ${JSON.stringify(sourceEntry)};
@@ -133,11 +168,12 @@ export async function buildUniversalPlugin(input: BuildUniversalPluginInput): Pr
   await mkdir(parent, { recursive: true });
   const staging = await mkdtemp(join(parent, '.uplug-build-'));
   const targets: UniversalPluginBuildTarget[] = [];
+  const define = input.define ?? {};
 
   try {
     const glazeDirectory = join(staging, 'glaze');
     await mkdir(glazeDirectory, { recursive: true });
-    await glazeBundle(input.sourceEntry, join(glazeDirectory, 'main.js'));
+    await glazeBundle(input.sourceEntry, join(glazeDirectory, 'main.js'), define);
     await writeFile(join(glazeDirectory, 'manifest.json'), json(input.manifest));
     if (input.uiEntry) await copyFile(input.uiEntry, join(glazeDirectory, 'ui.html'));
     targets.push({ host: 'glaze', status: 'built', manifest: 'glaze/manifest.json', bundle: 'glaze/main.js' });
@@ -159,7 +195,7 @@ export async function buildUniversalPlugin(input: BuildUniversalPluginInput): Pr
       const hostDirectory = join(staging, host);
       await mkdir(hostDirectory, { recursive: true });
       const bundleName = host === 'figma' ? 'code.js' : 'plugin.js';
-      await hostBundle(host, input.sourceEntry, join(hostDirectory, bundleName), input.manifest.id);
+      await hostBundle(host, input.sourceEntry, join(hostDirectory, bundleName), input.manifest.id, define);
       await writeFile(join(hostDirectory, 'manifest.json'), json(projection.manifest));
       if (host === 'figma' && input.uiEntry) await copyFile(input.uiEntry, join(hostDirectory, 'ui.html'));
       targets.push({

@@ -8,13 +8,26 @@
  * The public profile then has its internal prose taken out, and is checked. See
  * `internalProse.ts` for what that means and why it is safe; the check is here
  * because a build is the last moment anything can still be stopped.
+ *
+ * Every profile is then JUDGED, and the judgement is written into its own
+ * directory as a marker file whose NAME is the answer — see `release.ts`. The
+ * build is also the only place two claims about the emitted bytes can be checked
+ * at all: that a public artifact carries no development-only grant, and that the
+ * code reaches for the private plugin API exactly when the manifest asks for it.
+ * Both are properties of the bundle, and the bundle does not exist until here.
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { buildUniversalPlugin, type FigmaDistributionProfile } from '@glaze/universal-plugin/tooling';
-import { CANVAS_SYNC_DESCRIPTION, canvasSyncFigmaOptions, canvasSyncManifest } from './artifact';
+import {
+  CANVAS_SYNC_DESCRIPTION,
+  canvasSyncFigmaDefines,
+  canvasSyncFigmaOptions,
+  canvasSyncManifest,
+} from './artifact';
 import { countOccurrences, stripInternalProse } from './internalProse';
+import { figmaArtifactRelease, privateApiAgreement, releaseMarker, RELEASE_MARKERS } from './release';
 
 const distributions: readonly FigmaDistributionProfile[] = ['development', 'public-community'];
 
@@ -71,6 +84,55 @@ async function scrubPublicBundle(outputDirectory: string): Promise<void> {
   );
 }
 
+/**
+ * Judge one built artifact, and leave the verdict where somebody will meet it.
+ *
+ * Runs for EVERY profile, reading that directory's own manifest and bundle
+ * rather than the name of the profile that produced them — so a profile whose
+ * grants change is re-judged by the check that is already here, instead of by
+ * somebody remembering to update a list of which directory is the safe one.
+ *
+ * The stale marker is removed first. Two markers in one directory would be worse
+ * than none, because each of them is a confident answer.
+ */
+async function judgeArtifact(distribution: FigmaDistributionProfile, outputDirectory: string): Promise<void> {
+  const figmaDirectory = fileURLToPath(new URL('figma/', `file://${outputDirectory}/`));
+  const artifact = {
+    manifest: JSON.parse(await readFile(`${figmaDirectory}manifest.json`, 'utf8')) as unknown,
+    bundle: await readFile(`${figmaDirectory}code.js`, 'utf8'),
+  };
+
+  // Checked before anything is written, and for both profiles, because a
+  // disagreement here is a bug in either direction — see `privateApiAgreement`.
+  // It is also the ONLY place either direction is visible: the guard folds at
+  // bundle time, so no test of the source can see which way it folded.
+  const disagreement = privateApiAgreement(artifact);
+  if (disagreement !== null) {
+    throw new Error(`the ${distribution} canvas-sync artifact is inconsistent with its own manifest: ${disagreement}`);
+  }
+
+  const verdict = figmaArtifactRelease(artifact);
+  const marker = releaseMarker(verdict);
+  for (const stale of RELEASE_MARKERS) {
+    if (stale !== marker.filename) await rm(`${figmaDirectory}${stale}`, { force: true });
+  }
+  await writeFile(`${figmaDirectory}${marker.filename}`, marker.body, 'utf8');
+
+  // A public artifact carrying a development-only grant is the mistake this
+  // whole mechanism exists to prevent, and a marker file is a warning rather
+  // than a gate — so at the one moment it can still be stopped, it is.
+  const grants = verdict.refusals.filter((refusal) => refusal.kind === 'development-grant');
+  if (distribution === 'public-community' && grants.length > 0) {
+    throw new Error(
+      `the public canvas-sync artifact must not be built with a development-only grant: `
+        + `${grants.map((refusal) => refusal.detail).join(' ')}`,
+    );
+  }
+
+  console.log(`${distribution} artifact: ${marker.filename}`);
+  for (const refusal of verdict.refusals) console.log(`  [${refusal.kind}] ${refusal.detail}`);
+}
+
 for (const distribution of distributions) {
   const outputDirectory = fileURLToPath(new URL(`../generated/${distribution}`, import.meta.url));
   await buildUniversalPlugin({
@@ -80,10 +142,17 @@ for (const distribution of distributions) {
     manifest: canvasSyncManifest,
     description: CANVAS_SYNC_DESCRIPTION,
     figma: canvasSyncFigmaOptions(distribution),
+    // What the client's source is allowed to reach for, decided by the same
+    // function that decides what the manifest asks Figma for. A capability the
+    // manifest does not request must not be touched by the code, and the only
+    // way to keep those two answers identical is to derive both from one.
+    define: canvasSyncFigmaDefines(distribution),
   });
   // Only the public profile. The development artifact is loaded from disk by
   // whoever built it, so its prose reaches nobody it was not already written
   // for — and leaving the two artifacts genuinely different is worth something
   // on its own, given they were byte-identical apart from one manifest key.
   if (distribution === 'public-community') await scrubPublicBundle(outputDirectory);
+  // After the scrub, so the judgement reads the bytes that will actually ship.
+  await judgeArtifact(distribution, outputDirectory);
 }

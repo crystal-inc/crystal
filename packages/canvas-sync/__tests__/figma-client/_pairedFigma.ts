@@ -30,6 +30,7 @@ import { vi } from 'vitest';
 import { CAPABILITIES, createUniversal } from '@glaze/universal-plugin';
 import { createFigmaBackend } from '@glaze/universal-plugin/figma';
 import { createFakeFigma, type FakeFigma, type FakeNode, type FakePage } from '@glaze/universal-plugin/testing/figma';
+import { PRIVATE_PLUGIN_API_FLAG } from '../../figma-client/artifact';
 import { run } from '../../figma-client/source/main';
 import { encodeFrame, type HostMessage, type PageAdoption } from '../../src/protocol';
 import { createMemorySyncRecordStore } from '../../src/record';
@@ -192,6 +193,26 @@ export interface PairFigmaOptions {
    * without a code, and both answers need a case.
    */
   readonly fileKey?: string | null;
+  /**
+   * Whether the artifact under test was GRANTED the private plugin API.
+   *
+   * Defaults to `true` — the development profile, which is the build every suite
+   * here was written against. `false` is the public Community artifact, and it
+   * changes two things together, because in reality they are one thing: the
+   * compile-time constant the build folds in goes false, AND `figma.fileKey`
+   * becomes a property that THROWS when touched.
+   *
+   * The throw is the point. Figma types `fileKey` as `string | undefined` and
+   * forum reports agree an ungranted plugin reads `undefined`, but Figma
+   * documents nothing about the runtime behaviour — and code that merely coped
+   * with `undefined` would pass a fake that answered `undefined` while still
+   * crashing the real Community build. So the fake models the branch nobody can
+   * rule out, and a suite that pairs successfully under it has proven the
+   * property was never touched rather than that its value was tolerated.
+   *
+   * It is a claim about our code's exposure, not a claim about Figma.
+   */
+  readonly privatePluginApi?: boolean;
   /** What figma's page already holds — each entry is materialized on it. */
   readonly figmaSeed?: (fake: FakeFigma) => void;
   /** What Crystal's page already holds. */
@@ -227,19 +248,37 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
   // one — the canvas-sync client does, and only under the private plugin API.
   // Assigned here rather than added to the shared fake so that a case wanting a
   // build WITHOUT it says so, which is the ordinary artifact today.
-  const fileKey = options.fileKey === undefined ? 'aBcD1234efGH' : options.fileKey;
-  (fake.figma as { fileKey?: string | undefined }).fileKey = fileKey ?? undefined;
+  const privatePluginApi = options.privatePluginApi ?? true;
+  if (privatePluginApi) {
+    const fileKey = options.fileKey === undefined ? 'aBcD1234efGH' : options.fileKey;
+    (fake.figma as { fileKey?: string | undefined }).fileKey = fileKey ?? undefined;
+  } else {
+    // An ungranted build, modelled as the worst thing it could be: a property
+    // that throws on ACCESS. Reading it at all is then observable, which is what
+    // makes "never touched" a testable claim rather than a hopeful one.
+    Object.defineProperty(fake.figma, 'fileKey', {
+      configurable: true,
+      get() {
+        throw new Error('figma.fileKey is not available without enablePrivatePluginApi');
+      },
+    });
+  }
   options.figmaSeed?.(fake);
 
-  // The client reaches for `figma` and `__html__` as BARE identifiers, because a
-  // figma plugin sandbox has no `globalThis` to reach through. In this
-  // environment there is one, and assigning onto it is what makes the bare name
-  // resolve — the same two names the built artifact's entry point supplies.
-  const globals = globalThis as unknown as { figma?: unknown; __html__?: unknown };
+  // The client reaches for `figma`, `__html__` and the build's own
+  // private-plugin-API constant as BARE identifiers, because a figma plugin
+  // sandbox has no `globalThis` to reach through. In this environment there is
+  // one, and assigning onto it is what makes the bare name resolve — the first
+  // two are what the built artifact's entry point supplies, and the third is
+  // what esbuild folds in from `canvasSyncFigmaDefines`. Here it is a variable,
+  // which is what lets one suite drive both artifacts.
+  const globals = globalThis as unknown as { figma?: unknown; __html__?: unknown } & Record<string, unknown>;
   const priorFigma = globals.figma;
   const priorHtml = globals.__html__;
+  const priorPrivateApi = globals[PRIVATE_PLUGIN_API_FLAG];
   globals.figma = fake.figma;
   globals.__html__ = '<html><body>consent</body></html>';
+  globals[PRIVATE_PLUGIN_API_FLAG] = privatePluginApi;
 
   const document = fakeDocument(options.documentSeed ?? []);
   /** Frames Crystal pushed with nothing to answer — the reverse direction. */
@@ -492,6 +531,7 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
       session.dispose();
       globals.figma = priorFigma;
       globals.__html__ = priorHtml;
+      globals[PRIVATE_PLUGIN_API_FLAG] = priorPrivateApi;
     },
   };
 }

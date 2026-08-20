@@ -165,14 +165,21 @@ describe('reopening the plugin on a file that is already paired', () => {
 
   it('returns on a Community build, which figma will not tell which file it is in', async () => {
     // THE ticket, end to end through the real client. Figma hands a plugin
-    // `figma.fileKey` only under `enablePrivatePluginApi`, and the public
-    // Community artifact cannot ask for it — so this build has nothing that
+    // `figma.fileKey` only under `enablePrivatePluginApi`, which the Community
+    // artifact deliberately does not ask for — so this build has nothing that
     // identifies a file, `figma.root.id` being `0:0` in all of them. The old
     // gate required exactly that identity, which made the whole feature
     // unconditionally off on the only distribution it will ship to.
     //
     // A press needs no identity. So: no link, no code, one press, home.
-    paired = await pairFigma({ fileKey: null });
+    //
+    // `privatePluginApi: false` is the whole artifact, not one absent value: the
+    // build's constant goes false AND `figma.fileKey` becomes a property that
+    // throws when touched. Figma documents nothing about what an ungranted read
+    // does, so the fake models the branch that cannot be ruled out — which turns
+    // "the Community build never touches it" into something this pairing
+    // completing actually proves. Under the old unguarded read, it did not.
+    paired = await pairFigma({ privatePluginApi: false });
     expect(paired.pairing()?.fileLink).toBeNull();
 
     await paired.reopen('client', false);
