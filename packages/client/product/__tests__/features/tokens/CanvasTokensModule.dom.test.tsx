@@ -42,7 +42,7 @@ describe('Canvas Tokens module', () => {
   afterEach(cleanup);
 
   it('shows what can be applied, and only that', async () => {
-    await renderWithDoc(<CanvasTokensModule maxHeight={280} onDismiss={() => {}} />, {
+    await renderWithDoc(<CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />, {
       setup: seedThreeStatuses,
     });
 
@@ -52,7 +52,7 @@ describe('Canvas Tokens module', () => {
   });
 
   it('names only the types it actually holds', async () => {
-    await renderWithDoc(<CanvasTokensModule maxHeight={280} onDismiss={() => {}} />, {
+    await renderWithDoc(<CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />, {
       setup: seedThreeStatuses,
     });
 
@@ -64,7 +64,7 @@ describe('Canvas Tokens module', () => {
   });
 
   it('offers no way to author from beside the canvas', async () => {
-    await renderWithDoc(<CanvasTokensModule maxHeight={280} onDismiss={() => {}} />, {
+    await renderWithDoc(<CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />, {
       setup: seedThreeStatuses,
     });
 
@@ -72,7 +72,7 @@ describe('Canvas Tokens module', () => {
   });
 
   it('says so plainly when the enabled Sets hold nothing', async () => {
-    await renderWithDoc(<CanvasTokensModule maxHeight={280} onDismiss={() => {}} />);
+    await renderWithDoc(<CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />);
 
     expect(screen.getByText('No Tokens in the enabled Sets')).toBeTruthy();
   });
@@ -81,7 +81,7 @@ describe('Canvas Tokens module', () => {
     let dismissed = false;
     const { user } = await renderWithDoc(
       <CanvasTokensModule
-        maxHeight={280}
+        maxHeight={280} minHeight={160}
         onDismiss={() => {
           dismissed = true;
         }}
@@ -98,7 +98,7 @@ describe('Canvas Tokens module', () => {
 
   it('opens the same Themes and Sets controls the panel uses', async () => {
     const { user } = await renderWithDoc(
-      <CanvasTokensModule maxHeight={280} onDismiss={() => {}} />,
+      <CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />,
       { setup: seedThreeStatuses },
     );
 
@@ -120,7 +120,7 @@ describe('Canvas Tokens module', () => {
 
   it('closes those controls with a click anywhere else', async () => {
     const { user } = await renderWithDoc(
-      <CanvasTokensModule maxHeight={280} onDismiss={() => {}} />,
+      <CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />,
       { setup: seedThreeStatuses },
     );
 

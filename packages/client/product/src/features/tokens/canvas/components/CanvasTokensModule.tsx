@@ -15,8 +15,10 @@ import { CanvasTokenSettings } from './CanvasTokenSettings';
 const HEADING_ID = 'canvas-tokens-heading';
 
 interface CanvasTokensModuleProps {
-  /** Ceiling the module keeps: a reference to glance at, not the subject. */
+  /** Ceiling the module grows to before it scrolls instead. */
   maxHeight: number;
+  /** Floor it yields to when the column is tight, before Layers gives anything up. */
+  minHeight: number;
   /** The reader does not want it here. Its own control, so it has a way out. */
   onDismiss: () => void;
 }
@@ -31,6 +33,7 @@ interface CanvasTokensModuleProps {
  */
 export function CanvasTokensModule({
   maxHeight,
+  minHeight,
   onDismiss,
 }: CanvasTokensModuleProps) {
   const tokens = useEnabledTokens();
@@ -44,16 +47,42 @@ export function CanvasTokensModule({
     // opens it: it sits beside this card, and the control happens to live a few
     // pixels inside its trailing edge. Anchoring to the button put the card
     // over the Tokens it is meant to sit next to.
+    // This box is the module's CLAIM on the column, and the card inside it is
+    // what the reader sees. Keeping them separate is what lets the floor mean
+    // "stop shrinking here" without also meaning "be at least this tall": the
+    // box holds the floor, the card sizes to its own content, and where the
+    // content is shorter the leftover is empty rather than padded — invisible,
+    // because this is the last module in the column. `min-height` alone cannot
+    // say that; it is a floor on the size, so a two-swatch list would render as
+    // a card two thirds empty.
+    //
+    // The high shrink factor is the column's priority rule made mechanical:
+    // when the modules together ask for more than the column has, nearly all
+    // the shortfall is taken from here until the floor stops it, and only what
+    // is left over reaches Layers. Ordering the give-way any other way would
+    // need the column to measure its children, which is exactly what it does
+    // not do.
+    //
+    // The floor is dropped entirely when there is nothing to show, so an empty
+    // Tokens module cannot hold back space Layers wants for a card with one
+    // heading in it.
     <div
       ref={setSettingsTrigger}
-      className='flex min-h-0 shrink-0 flex-col'
-      style={{ maxHeight }}
+      className='flex min-h-0 flex-col'
+      style={{
+        maxHeight,
+        minHeight: tokens.length > 0 ? minHeight : undefined,
+        flexShrink: 100,
+      }}
     >
       <FloatingContainer
         as='section'
         aria-labelledby={HEADING_ID}
         radius={RIGHT_PANEL_MODULE_RADIUS}
-        className='pointer-events-auto flex min-h-0 flex-1 flex-col px-1 py-2'
+        // Sized by its content and free to shrink — NOT `flex-1`. Filling the
+        // box would undo the split above and pad a short list back out to the
+        // floor.
+        className='pointer-events-auto flex min-h-0 flex-col px-1 py-2'
       >
         <div className='flex items-center gap-1 pb-2 pr-1'>
           <div
