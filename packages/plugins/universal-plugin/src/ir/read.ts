@@ -198,11 +198,19 @@ export interface PageNodeSnapshot extends NodeSnapshot {
    */
   readonly flexLayout?: FlexLayoutConfig | null;
   /**
-   * Present ONLY on a node whose PARENT has an auto layout; `null` when the
-   * parent has none. Stated along the primary and cross axes, which is why the
-   * parent's mode has to be known to read it at all.
+   * Present ONLY on a node whose PARENT has an auto layout. Stated along the
+   * primary and cross axes, which is why the parent's mode has to be known to
+   * read it at all.
+   *
+   * ABSENT and not `null` when the parent has none, and the asymmetry with
+   * {@link flexLayout} is deliberate. A container losing its layout is a change
+   * that has to CROSS, so it needs a value. A child losing its flex-child config
+   * is not a change anyone made to the child — it is what its parent losing a
+   * layout looks like from down here — so it needs no value, and giving it one
+   * would ask the far side to write a config against a parent that has no layout
+   * to state it in.
    */
-  readonly flexChild?: FlexChildLayoutConfig | null;
+  readonly flexChild?: FlexChildLayoutConfig;
   /** Present ONLY on a frame-like node — its layout-grid overlay, possibly empty. */
   readonly layoutGrids?: readonly LayoutGrid[];
   /**

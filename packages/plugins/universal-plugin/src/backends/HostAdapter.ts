@@ -106,7 +106,8 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   setEffects(handle: Handle, effects: Effect[]): DegradeDetail[];
   setText(handle: Handle, characters: string): DegradeDetail[];
   setImageProperties(handle: Handle, value: ImageNodePropertiesPatch): DegradeDetail[];
-  setFlexLayout(handle: Handle, value: FlexLayoutConfig): DegradeDetail[];
+  /** `null` REMOVES the container's auto layout — see the op's own doc. */
+  setFlexLayout(handle: Handle, value: FlexLayoutConfig | null): DegradeDetail[];
   setFlexChild(handle: Handle, parent: Handle, value: FlexChildLayoutConfig): DegradeDetail[];
   setCorner(handle: Handle, value: CornerRadius): DegradeDetail[];
   /**
@@ -164,7 +165,7 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   assertEffects(effects: Effect[]): void;
   assertText(characters: string): void;
   assertImageProperties(value: ImageNodePropertiesPatch): void;
-  assertFlexLayout(value: FlexLayoutConfig): void;
+  assertFlexLayout(value: FlexLayoutConfig | null): void;
   assertFlexChild(value: FlexChildLayoutConfig): void;
   assertCorner(value: CornerRadius): void;
   /** Mirror {@link setConstraints} — throw EXACTLY what its mutator would (nothing today: always mappable). */

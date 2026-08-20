@@ -242,7 +242,14 @@ const penpotChildSizing = (value: FlexChildSizing): 'fix' | 'auto' | 'fill' => {
   }
 };
 
-const assertPenpotFlexLayout = (value: FlexLayoutConfig): void => {
+const assertPenpotFlexLayout = (value: FlexLayoutConfig | null): void => {
+  // Penpot is not a target for this SDK's canvas-sync work (CRY-157), so
+  // REMOVING a layout is declared unavailable rather than implemented. Penpot's
+  // board does expose `removeFlexLayout`, so this is a scope decision and not a
+  // platform one; it is stated here so a reader can see which.
+  if (value === null) {
+    throw new Unavailable('node.autoLayoutFlex', 'penpot', 'removing a flex layout is not implemented for penpot');
+  }
   if (value.crossAxisAlign === 'baseline') {
     throw new Unavailable('node.autoLayoutFlex', 'penpot', 'Penpot flex layout has no baseline cross-axis alignment');
   }
@@ -267,8 +274,13 @@ const assertPenpotFlexChild = (value: FlexChildLayoutConfig): void => {
   }
 };
 
-const setPenpotFlexLayout = (handle: Shape, value: FlexLayoutConfig): void => {
+const setPenpotFlexLayout = (handle: Shape, value: FlexLayoutConfig | null): void => {
   assertPenpotFlexLayout(value);
+  if (value === null) {
+    // Unreachable — `assertPenpotFlexLayout` refuses `null` in pre-flight — and
+    // restated here so the apply path cannot be read as silently accepting it.
+    throw new Unavailable('node.autoLayoutFlex', 'penpot', 'removing a flex layout is not implemented for penpot');
+  }
   const board = currentPenpotBoard(handle);
   const flex = board.flex ?? board.addFlexLayout();
   flex.dir = value.mode === 'horizontal' ? 'row' : 'column';

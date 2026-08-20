@@ -282,8 +282,15 @@ const figmaFlexContainer = (handle: SceneNode): FigmaFlexContainer => {
 
 const figmaFlexChild = (handle: SceneNode): FigmaFlexChild => handle as SceneNode & FigmaFlexChild;
 
-const setFigmaFlexLayout = (handle: SceneNode, value: FlexLayoutConfig): void => {
+const setFigmaFlexLayout = (handle: SceneNode, value: FlexLayoutConfig | null): void => {
   const node = figmaFlexContainer(handle);
+  // Taking the layout away. Only the mode is written: figma keeps the paddings
+  // and the gap on a frame that is no longer a container, and clearing them
+  // would silently discard values the person set and may want back.
+  if (value === null) {
+    node.layoutMode = FIGMA_FLEX_MODES.none.figma;
+    return;
+  }
   node.layoutMode = neutralFlexModeToFigma(value.mode);
   node.primaryAxisAlignItems = neutralFlexPrimaryAlignToFigma(value.primaryAxisAlign);
   node.counterAxisAlignItems = neutralFlexCrossAlignToFigma(value.crossAxisAlign);
@@ -863,12 +870,15 @@ const toPageNode = async (
         ...(clipContent === undefined ? {} : { clipContent }),
         ...(constraints === undefined ? {} : { constraints }),
         ...(layoutGrids === undefined ? {} : { layoutGrids }),
-        // `flexLayout` and `flexChild` are `T | null` — `null` is the answer
-        // "this node CAN hold one and has none", which is a fact the far side
-        // needs in order to take a layout away again. Only `undefined` (the node
-        // has no such notion, or the read refused) leaves the field out.
+        // `flexLayout` is `T | null`: `null` is the answer "this node CAN hold
+        // one and has none", which is the fact the far side needs in order to
+        // take a layout away again. Only `undefined` — the node has no such
+        // notion, or the read refused — leaves the field out.
         ...(flexLayout === undefined ? {} : { flexLayout }),
-        ...(flexChild === undefined ? {} : { flexChild }),
+        // `flexChild` has no such `null`. A child whose parent has no layout has
+        // not LOST anything a person did to it, so there is nothing to carry and
+        // the field is simply absent.
+        ...(flexChild === undefined || flexChild === null ? {} : { flexChild }),
         // Reported ALWAYS when the host has the notion, not only when true: a
         // caller has to be able to tell "not a mask" from "this reader does not
         // know about masks".
@@ -1245,6 +1255,10 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       if (value.fit !== undefined) imageFitToFigma(value.fit);
     },
     assertFlexLayout: (value) => {
+      // Removing a layout has nothing to reject: figma's own `NONE` is the
+      // target, and whether the HANDLE is a container is a live-node fact the
+      // apply pass answers.
+      if (value === null) return;
       neutralFlexPrimaryAlignToFigma(value.primaryAxisAlign);
     },
     assertFlexChild: assertFigmaFlexChild,
