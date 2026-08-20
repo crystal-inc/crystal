@@ -8,7 +8,7 @@
  * records what it saw.
  */
 
-import { devTrace } from '@repo/shared';
+import { devTrace, type DevTraceEvent } from '@repo/shared';
 import { CAPABILITIES } from '@crystal/universal-plugin';
 import { encodeFrame, LOCAL_BRIDGE_PORT } from '@repo/canvas-sync/protocol';
 import type { SyncRecordStore } from '@repo/canvas-sync/record';
@@ -116,6 +116,35 @@ export interface CanvasSyncBridge {
   stop(): Promise<void>;
 }
 
+/**
+ * Something this bridge could not do, written down where a SHIPPED build still
+ * writes it down.
+ *
+ * `devTrace` on its own was not that, and the gap was invisible because the call
+ * looks like reporting. It opens `const store = currentStore(); if (!store)
+ * return;`, and the only non-test caller of `installEditorDevtools` is guarded
+ * by `if (import.meta.env.DEV)` — so in the configuration a designer runs there
+ * is no store, every event is dropped, and the one call carrying every outbound
+ * edit was the one call whose failure left no trace anywhere. A never-silent
+ * rule that holds only in development is not a rule.
+ *
+ * Both, rather than either. The structured event is where somebody diagnosing
+ * this feature already looks — the Devtools Logs panel, filtered to
+ * `canvas-sync` — and it carries fields a console line cannot. The console line
+ * is what survives the build, and it is a SENTENCE naming what failed and to
+ * whom, because the person reading it in a shipped build has no channel picker
+ * and no surrounding events to read it against.
+ */
+const reportFailure = (
+  event: DevTraceEvent,
+  sentence: string,
+  details: Readonly<Record<string, unknown>>,
+  cause: unknown,
+): void => {
+  devTrace(event, () => ({ ...details, cause: String(cause) }));
+  console.warn(`[canvas sync] ${sentence}`, cause);
+};
+
 export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): CanvasSyncBridge {
   const session = createCanvasSyncSession({
     document: options.document,
@@ -142,9 +171,24 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
     // here, for the same reason it is not there: the session's baseline only
     // advances on success, so the next change derives the same work again.
     send: (connectionId, message) => {
-      void options.bridge.send(connectionId, encodeFrame(message)).catch((cause: unknown) => {
-        devTrace('canvas-sync.push-failed', () => ({ connectionId, kind: message.kind, cause: String(cause) }));
-      });
+      const failed = (cause: unknown): void =>
+        reportFailure(
+          'canvas-sync.push-failed',
+          `a "${message.kind}" frame could not be pushed to connection ${connectionId}`,
+          { connectionId, kind: message.kind },
+          cause,
+        );
+      // A `try` AROUND the chain as well as a `.catch` on it, because the two
+      // catch different halves of one call and only one half was covered.
+      // `encodeFrame` and the shell's `send` are both evaluated while the chain
+      // is being BUILT — before there is a promise to reject — so anything
+      // either of them throws synchronously went straight past a `.catch` whose
+      // whole purpose was to notice it.
+      try {
+        void options.bridge.send(connectionId, encodeFrame(message)).catch(failed);
+      } catch (cause) {
+        failed(cause);
+      }
     },
   });
   let unsubscribes: (() => void)[] = [];
@@ -181,7 +225,12 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
           // advances on success, so the client's next report derives the same
           // work again.
           void relay(connectionId, frame).catch((cause: unknown) => {
-            devTrace('canvas-sync.frame-failed', () => ({ connectionId, cause: String(cause) }));
+            reportFailure(
+              'canvas-sync.frame-failed',
+              `a frame from connection ${connectionId} could not be handled`,
+              { connectionId },
+              cause,
+            );
           });
         }),
         options.bridge.onClose(({ connectionId }) => {

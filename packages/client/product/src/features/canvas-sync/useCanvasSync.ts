@@ -128,6 +128,18 @@ export interface CanvasSyncState {
 
 const HOST_IDENTITY = { name: 'Crystal', version: '1' } as const;
 
+/**
+ * What a caught cause says to a person, whatever kind of thing it turned out to
+ * be.
+ *
+ * One function rather than the four copies of this ternary that grew up beside
+ * each other, and the reason is not tidiness: every press in this hook reports
+ * through the same `error`, and four spellings of "turn a cause into words" are
+ * four places for one of them to start reporting `[object Object]` while the
+ * other three go on looking fine.
+ */
+const readableCause = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
+
 const SHELL_CANNOT_LISTEN: CanvasSyncUnavailable = {
   reason: 'ShellCannotListen',
   detail:
@@ -253,7 +265,7 @@ export function useCanvasSync(): CanvasSyncState {
       // retry (the port is taken, say) would add another. Dropping the
       // reference is not enough; it has to be stopped.
       await bridge.stop().catch(() => undefined);
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(readableCause(cause));
     }
   }, [doc, localBridge]);
 
@@ -266,7 +278,19 @@ export function useCanvasSync(): CanvasSyncState {
     setPairings([]);
     setProposals([]);
     setReturnRequests([]);
-    await bridge?.stop();
+    // A press that FAILS has to say so, and this one is the sharpest case in the
+    // hook: the panel reaches it as a bare `void sync.stop()`, and everything
+    // above has ALREADY been cleared — so a shell that could not close its
+    // socket left a panel reading "not started" over a listener that was still
+    // listening, with the rejection going nowhere but an unhandled-promise
+    // warning. `start` and `requestPairingCode` have always reported through
+    // `error`; `stop` and `resume` were the pair that did not.
+    try {
+      await bridge?.stop();
+      setError(null);
+    } catch (cause) {
+      setError(readableCause(cause));
+    }
   }, []);
 
   const requestPairingCode = useCallback(async () => {
@@ -283,7 +307,7 @@ export function useCanvasSync(): CanvasSyncState {
       // lost by letting the first one go.
       setPairingBurn(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(readableCause(cause));
     }
   }, []);
 
@@ -297,7 +321,20 @@ export function useCanvasSync(): CanvasSyncState {
 
   const resume = useCallback(
     async (pairingId: string) => {
-      await bridgeRef.current?.resume(pairingId);
+      // Reported for the same reason `stop` above is, and it is the same press:
+      // the panel reaches this as a bare `void sync.resume(...)`, so a rejection
+      // became an unhandled promise. Nothing on screen moved, the pairing stayed
+      // paused, and the only thing left for the person to do was press Resume
+      // again and watch it not work.
+      try {
+        await bridgeRef.current?.resume(pairingId);
+        setError(null);
+      } catch (cause) {
+        setError(readableCause(cause));
+      }
+      // Either way. A resume that threw part-way still moved something, and the
+      // panel should show what is true now rather than what it was showing
+      // before the press.
       refresh();
     },
     [refresh],
