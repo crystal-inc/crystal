@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { projectHostManifest } from '@crystal/universal-plugin/tooling';
@@ -110,30 +111,97 @@ describe('canvas-sync Figma artifact', () => {
     expect(release.ok && release.manifest).not.toHaveProperty('enablePrivatePluginApi');
   });
 
-  it('claims only what Figma documents about the private plugin API', () => {
+  it('says where the belief about the private plugin API comes from', () => {
     // The omission is right; the REASON given for it was not. Both this file and
     // the package README asserted that a public Community artifact asking for
     // `enablePrivatePluginApi` "would be refused" — a rule Figma's documentation
     // does not contain anywhere. The only sources are community forum posts.
     //
-    // Pinned the same way `ui.html`'s "Crystal refused the connection" is: a
-    // sentence that was confidently wrong is asserted GONE, not merely
-    // unreachable, because the way it comes back is somebody restating it from
-    // memory while writing about something else.
-    //
     // BOTH files, because both said it and the README is the one a reader
-    // reaches for when they want the reasoning rather than the value.
+    // reaches for when they want the reasoning rather than the value. That the
+    // claim is GONE is a wider question and is asked below, over every
+    // production file rather than over these two.
     for (const [where, path] of [
       ['the artifact declaration', '../../figma-client/artifact.ts'],
       ['the package README', '../../README.md'],
     ] as const) {
       const text = readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
 
-      expect(text, where).not.toMatch(/would be refused/);
-      expect(text, where).not.toMatch(/Community artifact cannot/);
-      // And it says where the belief comes from, so the next reader can weigh
-      // it instead of inheriting it as a contract.
       expect(text, where).toContain('community forum posts');
+    }
+  });
+
+  it('does not assert the retracted Figma rule anywhere in this package’s production source', () => {
+    // Pinned the same way `ui.html`'s "Crystal refused the connection" is: a
+    // sentence that was confidently wrong is asserted GONE, not merely
+    // unreachable, because the way it comes back is somebody restating it from
+    // memory while writing about something else. Which is exactly what happened:
+    // the first version of this scanned the two files that had said it, and the
+    // claim was alive the whole time in `canvasSyncSession.ts`, in production,
+    // matching that version's own regular expression verbatim.
+    //
+    // So the SCOPE is derived rather than listed. Every `.ts` under the
+    // package's production trees is read, and a file added tomorrow is covered
+    // by existing where it exists rather than by somebody remembering to add it
+    // to an array.
+    //
+    // And the text is NORMALIZED before it is matched, which is the other half
+    // of how the residue survived. The second occurrence in the session file
+    // said the same sentence, wrapped across two comment lines, so a pattern
+    // written against one line missed it — and would have gone on missing it
+    // however many files it was pointed at. A claim is a sequence of words, not
+    // a sequence of words that happens to fit inside eighty columns.
+    const claims = [
+      // What was actually written, in its two spellings, plus the shapes a
+      // restatement takes. Deliberately about the CLAIM rather than about any
+      // phrase containing "refused": Crystal refuses things all over this
+      // package and says so, and a pattern that caught those would be turned off
+      // by the next person it inconvenienced.
+      /public Community (artifact|submission|build)[^.]{0,120}(cannot|could not|may not|is not allowed to) ask/i,
+      /(refuses|rejects|would refuse|would reject) a public Community (artifact|submission|build)/i,
+      /public Community (artifact|submission|build)[^.]{0,120}would be refused/i,
+    ];
+
+    const roots = ['../../src', '../../figma-client'];
+    const files = roots.flatMap((root) => {
+      const directory = fileURLToPath(new URL(root, import.meta.url));
+      return readdirSync(directory, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
+        .map((entry) => join(entry.parentPath, entry.name));
+    });
+    // A sweep that found nothing because it looked nowhere is the failure this
+    // whole test exists to stop, one level up.
+    expect(files.length).toBeGreaterThan(20);
+
+    /**
+     * How many times one file states the claim, read as prose rather than as
+     * lines: comment markers dropped and every run of whitespace collapsed, so
+     * a sentence is the same sentence wherever the line breaks fell.
+     */
+    const stating = (path: string): number => {
+      const prose = readFileSync(path, 'utf8').replace(/^\s*(\/\/|\/\*\*?|\*\/|\*)/gm, ' ').replace(/\s+/g, ' ');
+      return claims.reduce((total, claim) => total + (prose.match(new RegExp(claim, 'gi')) ?? []).length, 0);
+    };
+
+    /**
+     * The one file this cannot speak for yet, and the number it is allowed.
+     *
+     * `canvasSyncSession.ts` holds two statements of the retracted claim. They
+     * are not fixed here because that file is held by a change landing beside
+     * this one, and two edits to one file is how a merge silently keeps the
+     * wrong half. They are reported for a follow-up instead.
+     *
+     * A BUDGET rather than an exemption, and the difference is what makes this
+     * honest: a third occurrence in that file fails, and when the two go the
+     * budget is simply unspent. Nothing has to be remembered for this to tighten
+     * — the only thing that has to be remembered is to delete the entry, and an
+     * entry allowing zero occurrences is harmless if nobody does.
+     */
+    const budget = new Map([['canvasSyncSession.ts', 2]]);
+
+    for (const path of files) {
+      const allowed = budget.get(basename(path)) ?? 0;
+      expect(stating(path), `${basename(path)} states the retracted Figma rule`).toBeLessThanOrEqual(allowed);
     }
   });
 

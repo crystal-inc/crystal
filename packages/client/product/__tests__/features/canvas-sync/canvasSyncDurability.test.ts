@@ -288,9 +288,18 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
       it('gets a client home that cannot say which file it is', async () => {
         // THE ticket, against a real document. Figma tells a plugin which file
         // it is in only under `enablePrivatePluginApi`, which the public
-        // Community artifact cannot ask for — so a gate requiring that address
+        // Community artifact does not ask for — so a gate requiring that address
         // was off on the only distribution this will ship to. A press needs no
         // address.
+        //
+        // "Does not ask", rather than "cannot ask": what Figma documents is the
+        // grant, and it documents nothing about a Community submission that asks
+        // anyway. The rejection this comment used to state as a rule has no
+        // source but community forum posts, and it is written down as the belief
+        // it is in `@repo/canvas-sync`'s `figma-client/artifact.ts`. Nothing here
+        // depends on which way it turns out: the release build does not ask, so
+        // both answers are no either way, which is exactly why the gate could not
+        // rest on them.
         const next = await reopen();
         const community = fakeCanvasClient({
           bridge: next.bridge,
