@@ -23,6 +23,7 @@ import {
 import type { SyncPropertyBag } from '../../src/properties';
 import { createMemorySyncRecordStore } from '../../src/record';
 import { createCanvasSyncSession, type CanvasSyncPairingStatus } from '../../src/session/canvasSyncSession';
+import { acknowledgeLastWrite } from './_acknowledge';
 import { confirmPending } from './_confirmAdoption';
 import { documentNode, fakeDocument, type FakeDocument } from './_fakeDocument';
 
@@ -45,6 +46,17 @@ function gesturing(
   adopt: PageAdoption = 'client',
 ) {
   const pushed: HostMessage[] = [];
+  /**
+   * Every frame the client would actually have received — pushed OR returned in
+   * a reply.
+   *
+   * `pushed` alone is not that. A write produced while ANSWERING a pair request
+   * rides back with the answer rather than being pushed ahead of it, so the
+   * first write of a pairing never appears there — and a fake client reading
+   * only `pushed` would answer a frame it had not been sent. `writes()` still
+   * reads `pushed`, deliberately, because what it measures is unprompted traffic.
+   */
+  const received: HostMessage[] = [];
   const store = createMemorySyncRecordStore();
   // The COUNT is the fact, not the contents: a record is written under one key,
   // so a store that grew by nothing could still have been written to twice a
@@ -67,7 +79,10 @@ function gesturing(
     records,
     now: () => (clock += 1),
     liveTickMs: TICK_MS,
-    send: (_connectionId, message) => pushed.push(message),
+    send: (_connectionId, message) => {
+      pushed.push(message);
+      received.push(message);
+    },
   });
   sync.open('c1', 'token-1');
 
@@ -105,7 +120,7 @@ function gesturing(
     // somebody here confirms it. Every case below is about what happens AFTER a
     // pairing exists, so the question is answered through the real
     // `decideAdoption` rather than avoided by choosing a gentler mode.
-    await confirmPending(sync, replies, pushed);
+    received.push(...(await confirmPending(sync, replies, pushed)));
     await settle();
   };
 
@@ -124,9 +139,28 @@ function gesturing(
     await settle();
   };
 
+  /**
+   * The client builds what the last write asked for and says so, naming it.
+   *
+   * A creation the session has asked for and not heard about is not asked for
+   * again, and the frame that answers is what discharges that wait — so an
+   * element only has a counterpart on the far side once this has run. Every case
+   * about what a DRAG carries needs one, because a drag of an element the client
+   * has not confirmed making has nothing to send but the create already in
+   * flight, which is a different rule from the one being measured.
+   */
+  const acknowledge = async (held: readonly ObservedNode[] = []): Promise<void> => {
+    await acknowledgeLastWrite(sync, received, {
+      pages: ONE_PAGE,
+      nodes: held,
+      observedAt: (clock += 1),
+    });
+    await settle();
+  };
+
   const pairing = (): CanvasSyncPairingStatus => sync.pairings()[0]!;
 
-  return { sync, document, written, pushed, writes, phases, settle, pair, report, pairing };
+  return { sync, document, written, pushed, writes, phases, settle, pair, report, acknowledge, pairing };
 }
 
 describe('a gesture the client is making', () => {
@@ -274,6 +308,9 @@ describe("a gesture this document's own user is making", () => {
         'document',
       );
       await harness.pair([observed('fig-1')]);
+      // The far side builds the element the pairing asked for, so the drag below
+      // has something to update rather than a create still in flight.
+      await harness.acknowledge();
       const before = harness.writes().length;
 
       // Thirty frames of a held pointer inside one tick interval. Without the

@@ -20,6 +20,7 @@ import {
   type CanvasSyncSession,
   type CanvasSyncSessionOptions,
 } from '../../src/session/canvasSyncSession';
+import { acknowledgeLastWrite, type HeldFile } from './_acknowledge';
 import { confirmPending } from './_confirmAdoption';
 import { documentNode, fakeDocument, type FakeDocument } from './_fakeDocument';
 
@@ -174,6 +175,24 @@ const pair = async (
  */
 const writeBodies = (frames: readonly HostMessage[]): FileWriteBody[] =>
   frames.flatMap((message) => (message.kind === 'file.write' ? [message.body] : []));
+
+/**
+ * The client carries out the last write it was asked for, and says so.
+ *
+ * The session's harness keeps its frames as `{ connectionId, message }`, so this
+ * unwraps them for the shared fake client. See `_acknowledge.ts` for why a suite
+ * that never answers a write is a suite where nothing crosses twice.
+ */
+const acknowledge = (
+  sync: Sync,
+  pushed: readonly { readonly message: HostMessage }[],
+  held: HeldFile = {},
+): Promise<readonly HostMessage[]> =>
+  acknowledgeLastWrite(
+    sync,
+    pushed.map(({ message }) => message),
+    { pages: ONE_PAGE, ...held },
+  );
 
 /** Narrow a reply to the pairing body, so a test reads fields rather than casts. */
 const pairedBody = (message: HostMessage | undefined) => {
@@ -1982,9 +2001,16 @@ describe('a pairing binds two FILES, and pages carry like anything else', () => 
   it('hears a page made after the pairing started, because it watches the document', async () => {
     // A port that subscribed once per page at pairing time would go deaf to
     // every page created afterwards — which is exactly what this ticket carries.
-    const { sync, document, writes, settle } = session(fakeDocument([]));
+    const { sync, document, pushed, writes, settle } = session(fakeDocument([]));
     await pair(sync, [observed('n1')]);
     document.addPage('doc-page-new', 'Explorations');
+    await settle();
+    // The client makes the page and says which write it is answering. Until it
+    // does, that page has no key on the client's side at all: content put on it
+    // has nowhere to land, and the create the session is waiting on is
+    // deliberately not asked for a second time. This step used to be missing,
+    // and the case passed anyway because a document change erased the wait.
+    await acknowledge(sync, pushed, { nodes: [observed('n1')] });
     await settle();
     const before = writes().length;
 

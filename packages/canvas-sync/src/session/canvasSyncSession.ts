@@ -128,6 +128,18 @@ import {
   type StoredPairing,
   type SyncRecordStore,
 } from '../record';
+import {
+  answerWrite,
+  awaitingNode,
+  awaitingPage,
+  awaitWrite,
+  createOutstandingWrites,
+  exhausted,
+  forgetOutstanding,
+  MAX_CREATE_ATTEMPTS,
+  noteCreated,
+  type OutstandingWrites,
+} from './outstandingWrites';
 import type {
   SyncDocumentFile,
   SyncDocumentOperation,
@@ -595,6 +607,30 @@ interface Pairing {
   writeRefusals: readonly RejectedNode[];
   /** @see forgetRefusals — the two above are cleared together, never apart. */
   /**
+   * Write frames this pairing has sent and not yet heard the answer to, plus
+   * what it has given up asking for.
+   *
+   * A fact about FRAMES rather than about the pairing, which is why it is not in
+   * {@link forgetRefusals} and must never be put there. See
+   * `./outstandingWrites` for the whole argument and for both bounds.
+   */
+  readonly outstanding: OutstandingWrites;
+  /**
+   * Creates this pairing has STOPPED asking for, named, keyed by sync key.
+   *
+   * One map for elements and pages together, because a designer asking what did
+   * not cross should have one place to look — the same rule the cut list
+   * already follows. A page entry carries {@link SYNC_PAGE_KIND}, and it is fed
+   * to the reconciler's `unavailablePages` door as well, so everything ON that
+   * page is cut and named rather than silently dropped for want of a page to
+   * put it on.
+   *
+   * It survives a document change, deliberately. A person nudging a rectangle
+   * is not a reason to restart a loop that has already run its full course; a
+   * client reconnecting and reporting its whole file is.
+   */
+  readonly abandoned: Map<string, RejectedNode>;
+  /**
    * PAGES the client said it could not make, in sync-key space with its words.
    *
    * The same shape as a node refusal and for the same reason — without it the
@@ -608,43 +644,6 @@ interface Pairing {
    * document is a fresh reason to try — somebody may have deleted a page.
    */
   pageRefusals: readonly SyncRejection[];
-  /**
-   * Page `ref`s this pairing has ASKED the client to create and not yet heard
-   * about.
-   *
-   * A `ref` IS a sync key, and binding one to a client page is how a page's
-   * correspondence comes into existence — so a client that reported a `ref`
-   * nobody sent it could point an existing page's key at a different page and
-   * move everything on it. The node path has the same shape and the bridge's
-   * security rests on tokens rather than on this, but a mis-bound PAGE is the
-   * asymmetry this whole ticket is about, so the answer here is only to accept
-   * a key this side is waiting to hear about.
-   */
-  readonly askedPageRefs: Set<string>;
-  /**
-   * Node `ref`s this pairing has ASKED the client to create and not yet heard
-   * about — the node half of {@link askedPageRefs}, and for a sharper reason.
-   *
-   * The baseline cannot advance while a write is outstanding, which is right:
-   * banking an agreement the far side has not heard of is how a client's next
-   * report reads as a move BACK and wins. But it means every pass until the
-   * answer arrives DERIVES THE SAME CREATIONS AGAIN — and a pass runs whenever
-   * this document changes.
-   *
-   * That was invisible while a first pairing could only write in ONE direction:
-   * rebuilding the client changes nothing here, so nothing triggers a second
-   * pass. A MERGE writes both ways in the same pass, so applying the client's
-   * content into this document is itself a document change, the observer
-   * answers it, and the whole outbound half is sent a second time before the
-   * client has answered the first. Measured against the real figma client: a
-   * merge of one page each built THREE pages on the far side.
-   *
-   * So a creation in flight is not asked for twice. Nothing is lost by waiting:
-   * the operation stays pending, and the client's report — which is what clears
-   * this — is a whole file, so anything that genuinely did not land is derived
-   * again from it.
-   */
-  readonly inFlightCreates: Set<string>;
   /**
    * The cut list as this client was last TOLD it, so news can be told apart
    * from a repetition.
@@ -1328,17 +1327,19 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     const closingAGesture = phase === 'settle' && pairing.lastSentPhase === 'live';
     if (nodes.length === 0 && pages.length === 0 && !closingAGesture) return;
     pairing.lastSentPhase = phase;
-    // Every page create in this frame is a key we are now waiting to hear
-    // about, and nothing else may be reported back against it.
-    for (const operation of pages) {
-      if (operation.kind === 'create-page') pairing.askedPageRefs.add(operation.ref);
-    }
-    // The same for nodes, so a pass triggered by our own write does not ask for
+    const frameId = nextHostFrameId();
+    // Everything THIS FRAME asks to be created is a key we are now waiting to
+    // hear about, recorded against the frame that asked. Two things follow, and
+    // they are the whole reason the frame is the unit: nothing else may be
+    // reported back against one of these keys, and no later pass asks for one of
     // them again before the client has had a chance to answer.
-    for (const operation of nodes) {
-      if (operation.kind === 'create') pairing.inFlightCreates.add(operation.ref);
-    }
-    const message = hostMessage('file.write', nextHostFrameId(), {
+    awaitWrite(
+      pairing.outstanding,
+      frameId,
+      nodes.flatMap((operation) => (operation.kind === 'create' ? [operation.ref] : [])),
+      pages.flatMap((operation) => (operation.kind === 'create-page' ? [operation.ref] : [])),
+    );
+    const message = hostMessage('file.write', frameId, {
       fileKey: pairing.fileKey,
       phase,
       pages,
@@ -1492,6 +1493,74 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   };
 
   /**
+   * Stop asking for the creations that have used up their attempts, and NAME
+   * them.
+   *
+   * The loud half of the runaway bound. Suppressing a create in flight keeps a
+   * pairing from asking twice for something already on its way; it does nothing
+   * about a create that is answered and still does not appear, which the next
+   * pass derives again, and the one after that. Left alone the far side fills
+   * with copies of one element until something breaks — a failure with nothing
+   * in it for whoever hits it to read.
+   *
+   * So the attempts are counted, the count is bounded, and reaching the bound is
+   * a CUT like any other: the element is named, the reason travels with it, and
+   * both surfaces say so. See `./outstandingWrites` for why the number is an
+   * operational claim rather than an opinion about whether the element could
+   * cross.
+   *
+   * Worked out BEFORE the reconcile rather than after it, so that a PAGE this
+   * pairing has given up on reaches `unavailablePages` in the same pass and cuts
+   * its own content there, named. Recording it afterwards would leave everything
+   * on that page merely pending for one more pass — and, if nothing else ever
+   * changed, for good.
+   *
+   * A key is named only while this document still holds the thing it names. One
+   * whose node has since been deleted here has nothing to cut and nobody to tell.
+   */
+  const abandonExhaustedCreates = (pairing: Pairing, document: DocumentRead): void => {
+    for (const syncKey of pairing.outstanding.attempts.keys()) {
+      if (!exhausted(pairing.outstanding, syncKey) || pairing.abandoned.has(syncKey)) continue;
+      const detail = `asked for ${MAX_CREATE_ATTEMPTS} times and never appeared; sync has stopped asking`;
+      const page = document.pages.find((entry) => entry.pageKey === syncKey);
+      if (page !== undefined) {
+        pairing.abandoned.set(syncKey, {
+          nodeKey: syncKey,
+          name: page.name,
+          kind: SYNC_PAGE_KIND,
+          reason: 'CreateAbandoned',
+          detail,
+        });
+        continue;
+      }
+      const node = document.nodes.find((entry) => entry.nodeKey === syncKey);
+      if (node === undefined) continue;
+      const named = node.properties.name;
+      pairing.abandoned.set(syncKey, {
+        nodeKey: syncKey,
+        name: typeof named === 'string' ? named : '',
+        kind: node.kind,
+        reason: 'CreateAbandoned',
+        detail,
+      });
+    }
+  };
+
+  /**
+   * The pages this pairing has given up asking for, in the reconciler's own
+   * vocabulary.
+   *
+   * `UnavailablePage` is what that door means and it is exactly true here: the
+   * page does not exist on the other side and is not going to be made there. The
+   * abandonment is carried in the DETAIL, which is what a designer reads, so the
+   * reconciler needs no word for a bound it has no part in.
+   */
+  const abandonedPages = (pairing: Pairing): SyncRejection[] =>
+    [...pairing.abandoned.values()]
+      .filter((cut) => cut.kind === SYNC_PAGE_KIND)
+      .map((cut) => ({ ...cut, reason: 'UnavailablePage' as const }));
+
+  /**
    * Reconcile one pairing against the client page Crystal currently believes in,
    * apply what belongs here and send what belongs there.
    *
@@ -1549,6 +1618,9 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // because it changed, not because time passed. The client's half is fed the
     // same way, from its own reports.
     pairing.unreadableByDocument = unreadableValues;
+    // Before the reconcile, so a page this pairing has stopped asking for cuts
+    // its own content in this pass rather than the next one.
+    abandonExhaustedCreates(pairing, document);
     const result = reconcile({
       baseline: pairing.baseline,
       client: clientState,
@@ -1561,7 +1633,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // A page the client has already refused is not asked for again until
       // something new happens — and, unlike a node refusal, it CUTS: everything
       // on that page is named as not crossing rather than derived and dropped.
-      unavailablePages: pairing.pageRefusals,
+      // Beside those, the pages this pairing has stopped asking for on its own
+      // account: two different facts — what the client refused, and what we gave
+      // up on — with the same consequence for the content on the page.
+      unavailablePages: [...pairing.pageRefusals, ...abandonedPages(pairing)],
       ...(adopt === undefined ? {} : { adopt }),
     });
 
@@ -1623,18 +1698,23 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // A node the client already refused is not asked again until something new
     // happens. It stays pending, so the product can say the two pages are not
     // equal rather than showing a silence that looks like agreement.
-    // Two suppressions, and they answer different questions. A node the client
-    // REFUSED is not asked for again until something new happens, or the pairing
-    // never goes quiet. A node already IN FLIGHT is not asked for twice, because
-    // a pass runs on every document change and the baseline cannot advance until
-    // the client answers — see `inFlightCreates`.
+    // Three suppressions, and each answers a different question. A node the
+    // client REFUSED is not asked for again until something new happens, or the
+    // pairing never goes quiet. A node already IN FLIGHT is not asked for twice,
+    // because a pass runs on every document change and the baseline cannot
+    // advance until the client answers — see `./outstandingWrites`. A node this
+    // pairing has GIVEN UP on is not asked for at all, and unlike the other two
+    // that is a cut rather than a wait, so it is named.
     const askable = result.client.filter(
       (operation) =>
         !pairing.refusedByClient.has(operation.nodeKey) &&
-        !(operation.kind === 'create' && pairing.inFlightCreates.has(operation.nodeKey)),
+        !(operation.kind === 'create' && awaitingNode(pairing.outstanding, operation.nodeKey)) &&
+        !(operation.kind === 'create' && pairing.abandoned.has(operation.nodeKey)),
     );
     const askablePages = result.clientPages.filter(
-      (operation) => !(operation.kind === 'create-page' && pairing.askedPageRefs.has(operation.pageKey)),
+      (operation) =>
+        !(operation.kind === 'create-page' && awaitingPage(pairing.outstanding, operation.pageKey)) &&
+        !(operation.kind === 'create-page' && pairing.abandoned.has(operation.pageKey)),
     );
     sendWrite(pairing, askable, askablePages, phase);
     if (result.client.length === 0 && result.clientPages.length === 0 && pairing.clientPhase !== 'live') {
@@ -1657,6 +1737,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         reason: rejection.reason,
         detail: rejection.detail,
       })),
+      // Elements this pairing has stopped asking for. PAGES are deliberately
+      // absent from this join: they went to the reconciler through
+      // `unavailablePages`, so they are already in `result.rejected` above,
+      // named ahead of the content they took with them. Adding them here would
+      // say the same loss twice on the one surface a designer reads.
+      ...[...pairing.abandoned.values()].filter((cut) => cut.kind !== SYNC_PAGE_KIND),
     ];
     pairing.rejected = rejected;
     prune(pairing, clientState, document);
@@ -1683,13 +1769,22 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   };
 
   /**
-   * Stop remembering what the client refused — both halves of it.
+   * Stop remembering what the client REFUSED — both halves of it.
    *
    * The set is what stops the same operation being asked for again; the list
    * beside it is what a person reads. They answer the same question, so they go
    * quiet together: a panel still naming a refusal the session has already
    * decided to retry is reporting something that is no longer true, which is the
    * dishonest status this whole feature refuses.
+   *
+   * **What the client has not yet ANSWERED does not belong here, and putting it
+   * back would restore a defect rather than a behaviour.** A refusal goes quiet
+   * because a fresh hand on either document is a fresh reason to try; an
+   * outstanding write goes quiet because its answer arrived. This function runs
+   * on EVERY document change, so folding the second into the first meant the
+   * duplication guard was erased by the ordinary event it exists to survive —
+   * one nudged rectangle during a first-pairing merge, and the whole outbound
+   * half went out again. See `./outstandingWrites`.
    */
   const forgetRefusals = (pairing: Pairing): void => {
     pairing.refusedByClient.clear();
@@ -1700,11 +1795,24 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // pairing has already decided to retry. A designer who deletes a page to
     // make room gets that room on the next pass.
     pairing.pageRefusals = [];
-    // And nothing is still in flight, whatever we thought. A client that has
-    // just presented its whole file has answered every question we had, and a
-    // ref left standing here would suppress a creation for ever.
-    pairing.inFlightCreates.clear();
-    pairing.askedPageRefs.clear();
+  };
+
+  /**
+   * The client is starting over and will report its whole file.
+   *
+   * The one event that legitimately discharges every outstanding write at once,
+   * because after it there is no frame left for an answer to correlate with:
+   * whatever did not land is derived again from the file the client is about to
+   * present. A connection closing, and a client pairing or returning, are the
+   * whole of the list — a local document change is emphatically not on it.
+   *
+   * What has been GIVEN UP on goes too, and for the same reason rather than a
+   * softer one: a fresh client and a fresh whole-file report are a genuinely new
+   * attempt, not the thirty-third repeat of an old one.
+   */
+  const forgetOutstandingWrites = (pairing: Pairing): void => {
+    forgetOutstanding(pairing.outstanding);
+    pairing.abandoned.clear();
   };
 
   /**
@@ -2150,6 +2258,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     if (link !== null) pairing.fileUrl = link.webUrl;
     noteClientLosses(pairing, body);
     forgetRefusals(pairing);
+    // A client that is pairing or returning is starting over: it has just
+    // presented its whole file and there is no frame left for an answer to
+    // correlate with. Anything a write asked for and did not get is derived
+    // again from the state it just reported.
+    forgetOutstandingWrites(pairing);
     const resumed = await pairingPass(pairing, clientState);
 
     cutListIsNews(pairing);
@@ -2403,8 +2516,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       refusedByClient: new Set(),
       writeRefusals: [],
       pageRefusals: [],
-      askedPageRefs: new Set(),
-      inFlightCreates: new Set(),
+      outstanding: createOutstandingWrites(),
+      abandoned: new Map(),
       lastToldRejected: null,
       // The plan the DECISION was taken against, held rather than recomputed.
       // A plan taken after the pass has run would be measured against two files
@@ -2638,6 +2751,13 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     noteClientLosses(pairing, message.body);
     // The client is reporting of its own accord, so whatever it refused before
     // is worth one more try.
+    //
+    // The outstanding WRITES are deliberately untouched, and the difference
+    // matters. This report was not asked for, so it may perfectly well have been
+    // on the wire before our write reached the client — it describes a file that
+    // predates the write, and reading it as "everything we asked for has been
+    // answered" is exactly how a creation gets asked for twice. The frame that
+    // asked is discharged by the frame that answers it, and by nothing else.
     forgetRefusals(pairing);
     const { applied, rejected } = await syncPairing(pairing, clientState);
     cutListIsNews(pairing);
@@ -2678,22 +2798,33 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     }
 
     pairing.pendingClientOperations = [];
-    // Everything asked for has now been answered — this frame IS the answer, and
-    // it carries the client's whole file. Anything that did not land is derived
-    // again from that state on the pass below, so clearing here cannot lose an
-    // operation and holding anything back would make a lost frame permanent.
-    pairing.inFlightCreates.clear();
     // Bind BEFORE reading the reported file, so the pages and nodes the client
     // just built arrive under the keys we asked for rather than under fresh
     // ones. Pages first, because a node names the page it is on.
+    //
+    // Binding is gated on WAITING for the ref rather than on the frame this
+    // report answers, and the two are different questions on purpose: a `ref`
+    // this pairing never sent is not a correspondence, it is a claim, and
+    // binding it would repoint a page's key — and everything on that page — at
+    // whatever the client named. A ref from an EARLIER frame whose report was
+    // lost is a correspondence we asked for and are still owed, so it binds.
     for (const created of message.body.createdPages) {
-      // A `ref` this pairing never sent is not a correspondence, it is a claim.
-      // Binding it would repoint a page's key — and everything on that page —
-      // at whatever the client named.
-      if (!pairing.askedPageRefs.delete(created.ref)) continue;
+      if (!awaitingPage(pairing.outstanding, created.ref)) continue;
       bindClientPageTo(pairing.mapping, created.ref, created.pageKey);
+      // It exists now, so the attempts that led here are spent rather than
+      // counting towards a bound on a loop that plainly settled.
+      noteCreated(pairing.outstanding, created.ref);
     }
-    for (const created of message.body.created) bindClientTo(pairing.mapping, created.ref, created.nodeKey);
+    for (const created of message.body.created) {
+      bindClientTo(pairing.mapping, created.ref, created.nodeKey);
+      noteCreated(pairing.outstanding, created.ref);
+    }
+    // The write this report answers is now discharged, and so is every write
+    // sent before it — see `answerWrite` for why "and before it" is the rule
+    // that keeps a frame the client never answered from suppressing a creation
+    // for ever. Deliberately AFTER the binding above, which reads the same
+    // state.
+    answerWrite(pairing.outstanding, message.body.writeId);
     // Kept whole, not reduced to a set of keys. The set is what stops the same
     // refusal being asked for again; the REASON is what lets a person find out
     // why an edit they made is not on the other canvas, and dropping it is what
@@ -2845,8 +2976,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       refusedByClient: new Set(),
       writeRefusals: [],
       pageRefusals: [],
-      askedPageRefs: new Set(),
-      inFlightCreates: new Set(),
+      outstanding: createOutstandingWrites(),
+      abandoned: new Map(),
       lastToldRejected: null,
       connectionId: null,
       unobserve: () => undefined,
@@ -2916,6 +3047,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         // being left in the document, where it would be a change with no author,
         // no undo entry and nothing on its way to supersede it.
         abandonGesture(pairing);
+        // Nothing outstanding can be answered now, and a client that comes back
+        // reports its whole file rather than picking up a frame it may never
+        // have received. Holding the wait open across a disconnection would
+        // suppress those creations for the rest of the pairing's life.
+        forgetOutstandingWrites(pairing);
       }
       // A proposal is a question asked of a person about a client that is on the
       // other end of THIS connection. Once the connection is gone there is
