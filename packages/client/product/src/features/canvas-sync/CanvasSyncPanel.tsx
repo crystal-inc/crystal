@@ -7,6 +7,12 @@
  * feature that cannot work here is explained, never hidden and never presented
  * as broken.
  *
+ * It also carries the one thing here that is not about a pairing at all: a
+ * pairing window cancelled because something was guessing at the code. That
+ * arrives while nobody is looking, from an application the designer cannot see,
+ * and its only other symptom is a code that stopped working — so the panel is
+ * the only place it can be said.
+ *
  * The status line is deliberately three separate facts rather than one word.
  * "Connected" says a socket is open; "paused" says a person stopped the flow;
  * "N not sent yet" says the two files differ. A single green light would be true
@@ -231,6 +237,31 @@ export function CanvasSyncPanel() {
               <div className='opacity-60'>
                 Valid for {Math.round(sync.pairingCode.expiresInMs / 1000)} seconds.
               </div>
+            </div>
+          )}
+          {/*
+            WHERE THE CODE WAS, because it is the answer to the question the
+            code's absence raises — and because the shell burns every live code,
+            so the two can never be on screen together.
+
+            `role='alert'` rather than `status`: it arrives unprompted, in
+            response to nothing the person did, and it is the only thing on this
+            panel reporting that somebody is attacking them. Everything else here
+            reports on work; this reports on an attempt to reach it.
+
+            The three sentences are kept apart rather than run together. The
+            first is the alarm, the second is what stops it being confused with a
+            code that simply ran out of time, and the third is the only one that
+            can be acted on — a person who reads nothing else should still find
+            "show a new code" without hunting for it.
+          */}
+          {sync.pairingBurn !== null && (
+            <div role='alert'>
+              <p>
+                <strong>{sync.pairingBurn.headline}</strong>
+              </p>
+              <p className='opacity-70'>{sync.pairingBurn.detail}</p>
+              <p className='opacity-70'>{sync.pairingBurn.next}</p>
             </div>
           )}
           {/*

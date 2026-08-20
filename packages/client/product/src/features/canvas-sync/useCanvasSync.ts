@@ -30,6 +30,7 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import { canvasSyncRecordsFor } from '@repo/workspace';
 import { createCanvasSyncBridge, type CanvasSyncBridge } from './canvasSyncBridge';
 import { authoredEditGesture } from './authoredEditGesture';
+import { describePairingBurn, type CanvasSyncPairingBurnNotice } from './pairingBurn';
 import { createWorkspaceDocumentPort } from './workspaceDocumentPort';
 
 export interface CanvasSyncPairingCode {
@@ -68,6 +69,18 @@ export interface CanvasSyncState {
   readonly unavailable: CanvasSyncUnavailable | null;
   readonly port: number | null;
   readonly pairingCode: CanvasSyncPairingCode | null;
+  /**
+   * The last pairing window that was cancelled because something guessed at it,
+   * and which the person has not answered by asking for a new code.
+   *
+   * `null` is the resting state, and it is the state this feature was stuck in:
+   * the shell has announced every burn since the cap was introduced, and nothing
+   * anywhere listened. A designer whose window was attacked saw a code that had
+   * silently stopped working, pressed for another, watched that one die too, and
+   * was never told why — which is the one outcome the only gate on a document
+   * must never produce.
+   */
+  readonly pairingBurn: CanvasSyncPairingBurnNotice | null;
   readonly pairings: readonly CanvasSyncPairingStatus[];
   /**
    * First pairings the other tool asked for that would REMOVE content here, and
@@ -126,6 +139,7 @@ export function useCanvasSync(): CanvasSyncState {
   const bridgeRef = useRef<CanvasSyncBridge | null>(null);
   const [port, setPort] = useState<number | null>(null);
   const [pairingCode, setPairingCode] = useState<CanvasSyncPairingCode | null>(null);
+  const [pairingBurn, setPairingBurn] = useState<CanvasSyncPairingBurnNotice | null>(null);
   const [pairings, setPairings] = useState<readonly CanvasSyncPairingStatus[]>([]);
   const [proposals, setProposals] = useState<readonly CanvasSyncProposal[]>([]);
   const [returnRequests, setReturnRequests] = useState<readonly CanvasSyncReturnRequest[]>([]);
@@ -202,6 +216,21 @@ export function useCanvasSync(): CanvasSyncState {
       onReturnRequested: (next) => {
         if (mine !== null && bridgeRef.current === mine) setReturnRequests(next);
       },
+      // Pushed like the three above, and for a sharper version of the same
+      // reason: nothing about a burn happens where the designer is looking. The
+      // guessing is in another application's tab, the cancellation is in the
+      // shell, and the only visible consequence — a code that stops working — is
+      // indistinguishable from having mistyped it.
+      onPairingBurned: (burn) => {
+        if (mine === null || bridgeRef.current !== mine) return;
+        // The displayed code goes WITH the message, and that ordering is the
+        // point rather than housekeeping. The shell burns every live code, so
+        // whatever is on screen is dead; leaving it up beside "Valid for 120
+        // seconds" would keep the panel making the exact claim that this whole
+        // ticket exists to stop it making.
+        setPairingCode(null);
+        setPairingBurn(describePairingBurn(burn));
+      },
     });
     mine = bridge;
     bridgeRef.current = bridge;
@@ -233,6 +262,7 @@ export function useCanvasSync(): CanvasSyncState {
     bridgeRef.current = null;
     setPort(null);
     setPairingCode(null);
+    setPairingBurn(null);
     setPairings([]);
     setProposals([]);
     setReturnRequests([]);
@@ -245,6 +275,13 @@ export function useCanvasSync(): CanvasSyncState {
     try {
       setPairingCode(await bridge.issuePairingCode());
       setError(null);
+      // The notice describes the code that was cancelled, and that code has now
+      // been replaced. Kept beside a live one it would read as "this one is
+      // cancelled too", which is the opposite of what it says. It comes straight
+      // back if the new code is burned as well — and THAT recurrence is what the
+      // notice's own last sentence tells the person to watch for, so nothing is
+      // lost by letting the first one go.
+      setPairingBurn(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -294,6 +331,7 @@ export function useCanvasSync(): CanvasSyncState {
     unavailable: localBridge === undefined ? SHELL_CANNOT_LISTEN : null,
     port,
     pairingCode,
+    pairingBurn,
     pairings,
     proposals,
     returnRequests,
