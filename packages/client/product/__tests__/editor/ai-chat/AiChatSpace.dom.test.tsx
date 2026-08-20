@@ -101,7 +101,6 @@ describe('AiChatSpace', () => {
     const cancel = vi.fn();
     const drafting: LiveDraftStateV1 = {
       kind: 'drafting',
-      committing: false,
       slots: [
         { sectionId: 's1', intent: 'Hero', complete: true },
         { sectionId: 's2', intent: 'Pricing table', complete: false },
@@ -139,7 +138,11 @@ describe('AiChatSpace', () => {
         snapshot: { schemaVersion: 3 },
         resources: { schemaVersion: 1 },
       },
-      projection: null,
+      projection: {
+        runId: 'run-1',
+        revision: 1,
+        sourceHash: `sha256:${'1'.repeat(64)}`,
+      },
       committing: false,
     };
 
