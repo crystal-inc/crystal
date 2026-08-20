@@ -587,7 +587,7 @@ describe('the port answers about the whole DOCUMENT, pages and all', () => {
 
     // FORWARD, which is the case an index read before the move gets wrong: the
     // page is currently before its anchor, so counting it lands one seat too far
-    // right. `pageSeatAfter` excludes the moving page, and every applier uses it.
+    // right. `seatAfter` excludes the moving page, and every applier uses it.
     await applyPages([{ kind: 'move-page', pageId: made, after: doc.getPages()[1]!.id }]);
     expect(doc.getPages().map((page) => page.name)).toEqual(['Page 1', 'Explorations']);
 
@@ -689,5 +689,66 @@ describe('the port answers about the whole DOCUMENT, pages and all', () => {
     await expect(
       apply([{ kind: 'place', nodeId: hero.id, pageId: second, parentId: null, after: null }]),
     ).rejects.toThrow(/cross-page move/);
+  });
+});
+
+describe('a whole subtree arriving in one frame', () => {
+  /** The names of a parent's children, in the order this document holds them. */
+  const childNames = (parentId: string | null): readonly string[] =>
+    graph()
+      .getChildIds(parentId)
+      .map((id) => graph().getNode(id)?.name ?? '');
+
+  it('lands in the order the frame states, nested and at the top level', async () => {
+    // Every operation names the sibling it sits after rather than a number, and
+    // a subtree is the case where that anchor names a node the SAME frame is
+    // creating. Resolving it against the document as the frame FOUND it answers
+    // "not there" for every child and seats them all first, which delivers a
+    // container's children reversed — the defect this pins, on the half of the
+    // round trip that reaches a real `WorkspaceDoc`.
+    const { nodes } = await apply([
+      {
+        kind: 'create',
+        ref: 'ref-card',
+        nodeKind: 'frame',
+        pageId,
+        parentId: null,
+        after: null,
+        componentId: null,
+        properties: { name: 'Card', x: 0, y: 0, width: 200, height: 100 },
+      },
+      ...(['Title', 'Body', 'Footer'] as const).map((name, at) => ({
+        kind: 'create' as const,
+        ref: `ref-${name}`,
+        nodeKind: 'rect',
+        pageId,
+        parentId: 'ref-card',
+        after: at === 0 ? null : `ref-${(['Title', 'Body', 'Footer'] as const)[at - 1]!}`,
+        componentId: null,
+        properties: { name, x: 0, y: 0, width: 40, height: 40 },
+      })),
+      {
+        kind: 'create',
+        ref: 'ref-note',
+        nodeKind: 'rect',
+        pageId,
+        parentId: null,
+        after: 'ref-card',
+        componentId: null,
+        properties: { name: 'Note', x: 0, y: 0, width: 40, height: 40 },
+      },
+    ]);
+
+    // One of each, and each named once.
+    expect(nodes.map((created) => created.ref)).toEqual([
+      'ref-card',
+      'ref-Title',
+      'ref-Body',
+      'ref-Footer',
+      'ref-note',
+    ]);
+    expect(childNames(null)).toEqual(['Card', 'Note']);
+    const card = nodes.find((created) => created.ref === 'ref-card')!.nodeId;
+    expect(childNames(card)).toEqual(['Title', 'Body', 'Footer']);
   });
 });
