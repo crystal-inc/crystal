@@ -131,12 +131,28 @@ const asJson = (value: unknown): SyncPropertyValue => value as SyncPropertyValue
  *
  * Used only when a definition has to be minted for a value that arrived without
  * one — see the call site for why borrowing the value would be worse.
+ *
+ * A `Map` rather than the object literal itself, because the key is a `type`
+ * that arrives inside a carried VALUE off the wire. `parsePropertyBag` checks a
+ * bag's property NAMES against a closed vocabulary and deliberately does not
+ * check the interior of a value, so `type` reaches this file as an arbitrary
+ * string wearing `ComponentPropertyType`'s name. Indexing the literal with it
+ * walks `Object.prototype`: `type: 'toString'` answers with a native
+ * `Function`, every `=== undefined` guard passes, and the function is written
+ * into a `componentPropertyDefs` `defaultValue` and COMMITTED to the
+ * collaborative document, where it synchronizes to everyone who can open it.
+ *
+ * `satisfies` is kept on the literal the map is built from, so a fourth
+ * `ComponentPropertyType` is still a compile error here until this says what
+ * empty means for it.
  */
-const EMPTY_DEFAULT = {
-  boolean: false,
-  text: '',
-  instanceSwap: '',
-} as const satisfies Record<ComponentPropertyType, string | boolean>;
+const EMPTY_DEFAULT: ReadonlyMap<string, string | boolean> = new Map(
+  Object.entries({
+    boolean: false,
+    text: '',
+    instanceSwap: '',
+  } as const satisfies Record<ComponentPropertyType, string | boolean>),
+);
 
 /**
  * Does this variant get to be the set's default?
@@ -208,12 +224,22 @@ const variantPropertiesOf = (set: BaseNode | undefined, node: BaseNode): Record<
   if (variant === undefined) return undefined;
   const coordinates = variant.coordinates;
   const axes = set?.components.componentSet?.variantAxes ?? [];
-  const named: Record<string, string> = {};
+  // Accumulated into a `Map` and built in one `Object.fromEntries`, because the
+  // KEY is an axis name a designer typed on the other side of the pairing —
+  // `writeVariantProperties` mints an axis under whatever name arrived, so a
+  // name is not this document's own word for anything. Assigning it into a plain
+  // `{}` would invoke `Object.prototype`'s setter for `__proto__`: the
+  // coordinate would leave the accumulator's own keys, `Object.entries` would
+  // not yield it, and the variant would cross reporting one coordinate fewer
+  // than it has — silently, which is the one thing a package built to keep two
+  // documents saying the same thing must not do. `fromEntries` DEFINES each
+  // member instead of assigning it, so the name crosses as the name.
+  const named = new Map<string, string>();
   for (const axis of axes) {
     const value = coordinates[axis.id];
-    if (value !== undefined) named[axis.name] = value;
+    if (value !== undefined) named.set(axis.name, value);
   }
-  return named;
+  return Object.fromEntries(named);
 };
 
 /**
@@ -230,12 +256,18 @@ const componentPropertiesOf = (
   if (!hasComponent(node, 'instance')) return undefined;
   const values = node.components.componentProperties?.values ?? {};
   const definitions = set?.components.componentPropertyDefs?.definitions ?? [];
-  const named: Record<string, { type: ComponentPropertyType; value: string | boolean }> = {};
+  // The same reasoning as a variant's coordinates, and one degree worse: the key
+  // is a property name minted from whatever `writeComponentProperties` was told,
+  // and the VALUE here is an object — so `named['__proto__'] = { type, value }`
+  // genuinely replaces the accumulator's prototype rather than merely losing the
+  // member. The property would then never cross, and a reconciler that never
+  // hears about a property leaves it alone for ever.
+  const named = new Map<string, { type: ComponentPropertyType; value: string | boolean }>();
   for (const definition of definitions) {
     const value = values[definition.id];
-    if (value !== undefined) named[definition.name] = { type: definition.type, value };
+    if (value !== undefined) named.set(definition.name, { type: definition.type, value });
   }
-  return named;
+  return Object.fromEntries(named);
 };
 
 /**
@@ -465,14 +497,22 @@ function indexAfter(
   return at < 0 ? 0 : at + 1;
 }
 
-/** The geometry a node is BORN with, taken from a create operation's bag. */
+/**
+ * The geometry a node is BORN with, taken from a create operation's bag.
+ *
+ * The five keys are literals written here, so nothing off the wire ever chooses
+ * one — but the accumulator is still a `Map` built into an object at the end,
+ * because "the keys happen to be literals today" is a fact about this loop
+ * rather than about the shape, and the next property added to the list would
+ * inherit the safety by accident instead of by construction.
+ */
 const transformFrom = (properties: SyncPropertyBag): Record<string, number> => {
-  const transform: Record<string, number> = {};
+  const transform = new Map<string, number>();
   for (const property of ['x', 'y', 'width', 'height', 'rotation'] as const) {
     const value = properties[property];
-    if (typeof value === 'number') transform[property] = value;
+    if (typeof value === 'number') transform.set(property, value);
   }
-  return transform;
+  return Object.fromEntries(transform);
 };
 
 /** Geometry is set at birth, so a create must not re-state it afterwards. */
@@ -644,7 +684,11 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         const node = page.sceneGraph.getNode(operation.nodeId);
         if (node === undefined) continue;
         const transform = node.components.transform as unknown as Record<string, number>;
-        const patch: Record<string, number> = {};
+        // A `Map`, for the reason `transformFrom` states: every key that reaches
+        // it has passed `LIVE_PROPERTIES.has(property)` — a `Set` — so nothing
+        // hostile gets in today, and the accumulator should not depend on the
+        // reader noticing that the gate is four lines below it.
+        const patch = new Map<string, number>();
         for (const [property, value] of Object.entries(operation.properties)) {
           if (!LIVE_PROPERTIES.has(property) || typeof value !== 'number') continue;
           // Only what actually DIFFERS, and TOLERANTLY — this is a termination
@@ -659,9 +703,9 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
           // `29.9999979` reads back as `30` and no value ever equals itself.
           // That is the same fact the echo filter exists for, so it is answered
           // by the same table rather than by a second opinion about it.
-          if (!sameValue(property as SyncProperty, transform[property] ?? null, value)) patch[property] = value;
+          if (!sameValue(property as SyncProperty, transform[property] ?? null, value)) patch.set(property, value);
         }
-        if (Object.keys(patch).length === 0) continue;
+        if (patch.size === 0) continue;
         // Captured on the FIRST touch and never again: what has to be put back
         // is where the element was when the gesture started, not where the
         // previous tick left it.
@@ -678,7 +722,11 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         // a layer inside a component, whose instances the planned write also
         // moves — the tick shows one element following and the settle a quarter
         // of a second later shows them all.
-        page.sceneGraph.updateComponent(operation.nodeId, 'transform', patch as Partial<TransformComponent>);
+        page.sceneGraph.updateComponent(
+          operation.nodeId,
+          'transform',
+          Object.fromEntries(patch) as Partial<TransformComponent>,
+        );
       }
     });
   };
@@ -924,25 +972,46 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
     named: Record<string, { type: ComponentPropertyType; value: string | boolean }>,
   ): void => {
     const definitions: ComponentPropertyDef[] = [...(set.components.componentPropertyDefs?.definitions ?? [])];
-    const values: Record<string, string | boolean> = { ...(node.components.componentProperties?.values ?? {}) };
+    // A `Map`, then one `Object.fromEntries` at the write. The keys here are
+    // definition IDS this document minted, so nothing hostile reaches them —
+    // but an accumulator that a wire-driven loop writes into is the shape this
+    // whole class of defect has, and the next key added to it should not have
+    // to be re-argued about.
+    const values = new Map<string, string | boolean>(Object.entries(node.components.componentProperties?.values ?? {}));
 
     for (const [name, entry] of Object.entries(named)) {
       let definition = definitions.find((candidate) => candidate.name === name);
       if (definition === undefined) {
+        // The type is checked HERE rather than trusted, because it is the one
+        // piece of this value that becomes part of the document's own model.
+        // It wears `ComponentPropertyType` through a cast at the call site and
+        // nothing on the way in checks it: the frame parser gates a bag's
+        // property NAMES and deliberately leaves a value's interior alone. An
+        // unchecked word would be written into `componentPropertyDefs` as a
+        // kind Crystal has no reading for, and — before this lookup was a
+        // `Map` — `'toString'` would have taken a native `Function` out of
+        // `Object.prototype` and committed THAT as the definition's default.
+        // Refusing whole is this port's rule for a value it cannot model (see
+        // the cross-page `place` case): a write that looked like it worked
+        // while filing a fabricated kind is the outcome worth avoiding.
+        const emptyDefault = EMPTY_DEFAULT.get(entry.type);
+        if (emptyDefault === undefined) {
+          throw new Error(`canvas sync cannot mint a component property definition of type "${String(entry.type)}"`);
+        }
         // The DEFINITION does not cross — `node.componentPropertyDefs` says so,
         // and the pairing names that loss once. What arrives is one instance's
         // OVERRIDE, and an override is not evidence of what the component's
         // default is. So the minted definition takes an empty default for its
         // type rather than borrowing this instance's value and passing a guess
         // off as the component's own answer.
-        definition = { id: generateId(), name, type: entry.type, defaultValue: EMPTY_DEFAULT[entry.type] };
+        definition = { id: generateId(), name, type: entry.type, defaultValue: emptyDefault };
         definitions.push(definition);
       }
-      values[definition.id] = entry.value;
+      values.set(definition.id, entry.value);
     }
 
     graph.updateComponent(set.id, 'componentPropertyDefs', { definitions });
-    graph.updateComponent(node.id, 'componentProperties', { values });
+    graph.updateComponent(node.id, 'componentProperties', { values: Object.fromEntries(values) });
   };
 
   /** Write one carried property onto a node, in the document's own terms. */
