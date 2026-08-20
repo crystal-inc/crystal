@@ -152,8 +152,13 @@ function installSessionBrowser(): { readonly log: string[] } {
       async inputReleaseActions() {
         log.push('inputReleaseActions');
       },
-      async execute(script: string) {
+      // The log records NAMED commands. Bringing a control into view travels
+      // the same channel as a FUNCTION — it asks the document to scroll rather
+      // than firing a wheel — and is not a command this log is about.
+      async execute(script: string | ((...args: never[]) => unknown)) {
+        if (typeof script === 'function') return undefined;
         log.push(`execute:${script}`);
+        return undefined;
       },
     },
     false,

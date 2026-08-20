@@ -68,17 +68,24 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
       async releaseActions() {
         w3cCalls.push("release");
       },
-      async execute(command: string, parameters: unknown) {
-        macosClickCalls.push({ command, parameters });
+      // One `execute` channel, two callers. A macOS click arrives as a NAMED
+      // command with parameters; a scroll arrives as a FUNCTION plus the node
+      // and the block it wants. Telling them apart by the first argument's type
+      // is what lets this fake answer both without either seeing the other's
+      // traffic.
+      async execute(command: unknown, ...parameters: unknown[]) {
+        if (typeof command === "function") {
+          scrollCalls.push(parameters[parameters.length - 1]);
+          return undefined;
+        }
+        macosClickCalls.push({ command, parameters: parameters[0] });
+        return undefined;
       },
     },
     false,
   );
   const element = {
     elementId: "embedded-toolbar-control",
-    async scrollIntoView(options: unknown) {
-      scrollCalls.push(options);
-    },
     async execute(_script: unknown, question?: unknown) {
       if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
       domRectCalls.push("embedded-toolbar-control");
@@ -92,7 +99,7 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
   await createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE).clickControl(element);
 
   assert.deepEqual(rectCalls, []);
-  assert.deepEqual(scrollCalls, [{ block: "nearest", inline: "nearest" }]);
+  assert.deepEqual(scrollCalls, ["nearest"]);
   assert.deepEqual(domRectCalls, ["embedded-toolbar-control"]);
   assert.deepEqual(nativeRequests, [
     encodeNativePointerProgram(clickGesture(viewportPoint(64, 52))),
@@ -114,7 +121,7 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
  * moves, so a right-click at one landed 336px below the window and the only
  * thing anyone saw was a context menu that never opened.
  */
-function fakeWebInputBrowser(performed: unknown[]) {
+function fakeWebInputBrowser(performed: unknown[], scrollCalls: unknown[] = []) {
   return {
     isBidi: true,
     async browsingContextGetTree() {
@@ -124,19 +131,22 @@ function fakeWebInputBrowser(performed: unknown[]) {
       performed.push(parameters.actions);
     },
     async inputReleaseActions() {},
+    // Scrolling a control into view is a question for the DOCUMENT, not a
+    // wheel gesture — see `scrollControlIntoView`. The block it asks for is
+    // the last argument.
+    async execute(_fn: unknown, ...args: unknown[]) {
+      scrollCalls.push(args[args.length - 1]);
+      return undefined;
+    },
   };
 }
 
 function fakeWebControl(
   bounds: Readonly<{ x: number; y: number; width: number; height: number }>,
   aim: string,
-  scrollCalls: unknown[],
 ): WebdriverIO.Element {
   return {
     elementId: "token-chip",
-    async scrollIntoView(options: unknown) {
-      scrollCalls.push(options);
-    },
     async execute(_script: unknown, question?: unknown) {
       if (isPointerAimQuestion(question)) return aim;
       return JSON.stringify(bounds);
@@ -147,17 +157,13 @@ function fakeWebControl(
 test("a right-clicked control is scrolled into reach and pressed at its own point", async () => {
   const performed: unknown[] = [];
   const scrollCalls: unknown[] = [];
-  _setGlobal("browser", fakeWebInputBrowser(performed), false);
+  _setGlobal("browser", fakeWebInputBrowser(performed, scrollCalls), false);
 
   await createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE).rightClickControl(
-    fakeWebControl(
-      { x: 40, y: 300, width: 80, height: 24 },
-      UNOBSTRUCTED_AIM,
-      scrollCalls,
-    ),
+    fakeWebControl({ x: 40, y: 300, width: 80, height: 24 }, UNOBSTRUCTED_AIM),
   );
 
-  assert.deepEqual(scrollCalls, [{ block: "nearest", inline: "nearest" }]);
+  assert.deepEqual(scrollCalls, ["nearest"]);
   assert.deepEqual(performed, [
     encodeW3cInputProgram(rightClickGesture(viewportPoint(80, 312))),
   ]);
@@ -169,7 +175,7 @@ test("a right-click at a point the control does not own is refused, naming what 
   // Faithful to WDIO: the condition is polled and exhausting the attempts
   // throws the caller's own timeout message.
   const pollingBrowser = {
-    ...fakeWebInputBrowser(performed),
+    ...fakeWebInputBrowser(performed, scrollCalls),
     async waitUntil(
       condition: () => Promise<boolean>,
       options: { readonly timeoutMsg: string },
@@ -190,11 +196,7 @@ test("a right-click at a point the control does not own is refused, naming what 
 
   await assert.rejects(
     createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE).rightClickControl(
-      fakeWebControl(
-        { x: 40, y: 1044, width: 80, height: 24 },
-        covered,
-        scrollCalls,
-      ),
+      fakeWebControl({ x: 40, y: 1044, width: 80, height: 24 }, covered),
     ),
     /last observed: .*nothing at point .*outside the window/s,
   );
