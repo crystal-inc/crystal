@@ -6,8 +6,9 @@ import {
   type HostMessage,
   type DroppedElement,
   type ObservedNode,
+  type FileWriteBody,
+  type ObservedPage,
   type PageAdoption,
-  type PageWriteBody,
   type UnreadableValue,
 } from '../../src/protocol';
 import type { SyncPropertyBag } from '../../src/properties';
@@ -17,16 +18,35 @@ import {
   SYNC_UNDO_LABEL,
   type CanvasSyncPairingStatus,
 } from '../../src/session/canvasSyncSession';
-import { documentNode, fakeDocument, type FakeDocument } from './_fakeDocument';
+import { documentNode, DOC_PAGE, fakeDocument, type FakeDocument } from './_fakeDocument';
 
 const HOST = { name: 'Crystal', version: '0.0.0' } as const;
 
+/**
+ * The client page every one-page case sits on.
+ *
+ * A pairing binds two FILES, so even a case about one page has to name it.
+ * Naming it once keeps each test about what it is testing, and it is the
+ * reduction that has to hold: a file with one page behaves as the one-page
+ * pairing did.
+ */
+const CLIENT_PAGE = 'client-page-1';
+const clientPage = (pageKey = CLIENT_PAGE, name = 'Cover', index = 0): ObservedPage => ({ pageKey, name, index });
+const ONE_PAGE: readonly ObservedPage[] = [clientPage()];
+
 function observed(
   nodeKey: string,
-  options: { kind?: string; parentKey?: string | null; index?: number; properties?: SyncPropertyBag } = {},
+  options: {
+    kind?: string;
+    pageKey?: string;
+    parentKey?: string | null;
+    index?: number;
+    properties?: SyncPropertyBag;
+  } = {},
 ): ObservedNode {
   return {
     nodeKey,
+    pageKey: options.pageKey ?? CLIENT_PAGE,
     kind: options.kind ?? 'rect',
     parentKey: options.parentKey ?? null,
     index: options.index ?? 0,
@@ -63,8 +83,8 @@ function session(
   });
   sync.open('c1', 'token-1');
 
-  const writes = (): PageWriteBody[] =>
-    pushed.flatMap(({ message }) => (message.kind === 'page.write' ? [message.body] : []));
+  const writes = (): FileWriteBody[] =>
+    pushed.flatMap(({ message }) => (message.kind === 'file.write' ? [message.body] : []));
 
   /** The document's observer fires synchronously; the reconcile it starts does not. */
   const settle = async (): Promise<void> => {
@@ -88,7 +108,8 @@ const pair = async (
   options: {
     adopt?: PageAdoption;
     connectionId?: string;
-    pageKey?: string;
+    fileKey?: string;
+    pages?: readonly ObservedPage[];
     greet?: boolean;
     dropped?: readonly DroppedElement[];
     unreadable?: readonly UnreadableValue[];
@@ -98,10 +119,11 @@ const pair = async (
   if (options.greet !== false) await hello(sync, connectionId);
   return sync.receive(
     connectionId,
-    encodeFrame(clientMessage('page.pair', 'p', {
-      pageKey: options.pageKey ?? 'client-page',
-      pageName: 'Cover',
+    encodeFrame(clientMessage('file.pair', 'p', {
+      fileKey: options.fileKey ?? 'client-file',
+      fileName: 'Cover',
       adopt: options.adopt ?? 'client',
+      pages: options.pages ?? ONE_PAGE,
       nodes,
       dropped: options.dropped ?? [],
       unreadable: options.unreadable ?? [],
@@ -116,19 +138,31 @@ const pair = async (
  * answer rather than being pushed ahead of it — a client only knows it is paired
  * once `page.paired` has arrived, and a write that overtook it would be dropped.
  */
-const writeBodies = (frames: readonly HostMessage[]): PageWriteBody[] =>
-  frames.flatMap((message) => (message.kind === 'page.write' ? [message.body] : []));
+const writeBodies = (frames: readonly HostMessage[]): FileWriteBody[] =>
+  frames.flatMap((message) => (message.kind === 'file.write' ? [message.body] : []));
 
 /** Narrow a reply to the pairing body, so a test reads fields rather than casts. */
 const pairedBody = (message: HostMessage | undefined) => {
-  if (message?.kind !== 'page.paired') throw new Error(`expected page.paired, got ${String(message?.kind)}`);
+  if (message?.kind !== 'file.paired') throw new Error(`expected file.paired, got ${String(message?.kind)}`);
   return message.body;
 };
 
-const state = (sync: Sync, nodes: readonly ObservedNode[], observedAt: number, connectionId = 'c1') =>
+const state = (
+  sync: Sync,
+  nodes: readonly ObservedNode[],
+  observedAt: number,
+  connectionId = 'c1',
+  pages: readonly ObservedPage[] = ONE_PAGE,
+) =>
   sync.receive(
     connectionId,
-    encodeFrame(clientMessage('page.state', 's', { pageKey: 'client-page', observedAt, nodes, dropped: [] })),
+    encodeFrame(clientMessage('file.state', 's', {
+      fileKey: 'client-file',
+      pages,
+      observedAt,
+      nodes,
+      dropped: [],
+    })),
   );
 
 describe('createCanvasSyncSession', () => {
@@ -157,7 +191,7 @@ describe('createCanvasSyncSession', () => {
     expect(reply?.body).toMatchObject({ code: 'NoClientIdentity' });
   });
 
-  it('refuses to pair when Crystal has no page open', async () => {
+  it('refuses to pair when Crystal has no document open', async () => {
     const document = fakeDocument([], null);
     const sync = createCanvasSyncSession({
       document: document.port,
@@ -172,7 +206,7 @@ describe('createCanvasSyncSession', () => {
     const [reply] = await pair(sync, []);
 
     expect(reply?.kind).toBe('session.error');
-    expect(reply?.body).toMatchObject({ code: 'NoDocumentPage' });
+    expect(reply?.body).toMatchObject({ code: 'NoDocument' });
   });
 });
 
@@ -184,8 +218,13 @@ describe('the pairing bootstrap', () => {
       observed('n2', { index: 1, properties: { name: 'Frame 1' } }),
     ]);
 
-    expect(reply?.kind).toBe('page.paired');
-    expect(reply?.body).toMatchObject({ documentPage: { id: 'doc-page', name: 'Page 1' }, mapped: 2, rejected: [] });
+    expect(reply?.kind).toBe('file.paired');
+    expect(reply?.body).toMatchObject({
+      document: { id: 'doc-file', name: 'Crystal document' },
+      mapped: 2,
+      mappedPages: 1,
+      rejected: [],
+    });
     // The document that was there is gone; the two same-named client nodes have
     // one counterpart each, and neither was matched to anything.
     expect(document.nodes().map((node) => node.properties.name)).toEqual(['Frame 1', 'Frame 1']);
@@ -201,9 +240,17 @@ describe('the pairing bootstrap', () => {
     // Nothing was written to the document; the client is asked to build.
     expect(document.commits).toHaveLength(0);
     // AFTER the pairing answer, in the same batch of frames — never ahead of it.
-    expect(replies.map((frame) => frame.kind)).toEqual(['page.paired', 'page.write']);
+    expect(replies.map((frame) => frame.kind)).toEqual(['file.paired', 'file.write']);
     expect(writeBodies(replies)).toHaveLength(1);
-    expect(writeBodies(replies)[0]?.operations.map((operation) => operation.kind)).toEqual(['create', 'delete']);
+    // The client's own page is REMOVED and Crystal's is built beside it, which
+    // is how a page's correspondence comes into existence: created, never
+    // matched. The client's node needs no deletion of its own — the page it was
+    // on takes it, exactly as a subtree's root takes its children.
+    expect(writeBodies(replies)[0]?.pages.map((operation) => operation.kind)).toEqual([
+      'create-page',
+      'delete-page',
+    ]);
+    expect(writeBodies(replies)[0]?.operations.map((operation) => operation.kind)).toEqual(['create']);
   });
 
   it('binds a node the client created against the ref it was asked for', async () => {
@@ -213,12 +260,15 @@ describe('the pairing bootstrap', () => {
     expect(create?.kind).toBe('create');
     const ref = create?.kind === 'create' ? create.ref : '';
 
-    await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
-      pageKey: 'client-page',
+    await sync.receive('c1', encodeFrame(clientMessage('file.written', 'w', {
+      fileKey: 'client-file',
+      pages: ONE_PAGE,
       observedAt: 300,
       applied: 1,
       created: [{ ref, nodeKey: 'figma-99' }],
+      createdPages: [],
       rejected: [],
+      rejectedPages: [],
       nodes: [observed('figma-99', { properties: { name: 'Hero', x: 0, y: 0 } })],
       dropped: [],
     })));
@@ -375,14 +425,25 @@ describe('what is cut is named', () => {
     sync.open('c1', 'token-1');
 
     const [reply] = await pair(sync, [observed('n1')]);
-    // Nothing crosses, and BOTH sides' nodes are named as cut — the client's and
-    // Crystal's alike, because the boundary is about the pairing, not one side.
+    // No ELEMENT crosses, and BOTH sides' nodes are named as cut — the client's
+    // and Crystal's alike, because the boundary is about the pairing, not one
+    // side.
     expect(reply?.body).toMatchObject({ mapped: 0 });
     expect(pairedBody(reply).rejected.map((entry) => entry.reason)).toEqual([
       'UnsupportedNodeKind',
       'UnsupportedNodeKind',
     ]);
-    expect(document.commits).toHaveLength(0);
+    // The PAGES still carry, and that is not an oversight: a page is not a
+    // registry capability. An empty registry says the two hosts can express no
+    // VALUE, which is a different statement from "these two documents have no
+    // pages" — so the page skeleton crosses and every element on it is cut and
+    // named, which is exactly what the fidelity rule asks for.
+    expect(document.commits).toHaveLength(1);
+    expect(document.commits[0]?.operations).toEqual([]);
+    expect(document.commits[0]?.pageOperations.map((operation) => operation.kind)).toEqual([
+      'create-page',
+      'delete-page',
+    ]);
   });
 });
 
@@ -401,7 +462,7 @@ describe('carrying a change from the client', () => {
       500,
     );
 
-    expect(reply?.kind).toBe('page.applied');
+    expect(reply?.kind).toBe('file.applied');
     expect(document.commits).toHaveLength(1);
     expect(document.commits[0]?.label).toBe(SYNC_UNDO_LABEL);
     expect(document.commits[0]?.operations).toHaveLength(2);
@@ -476,13 +537,14 @@ describe('carrying a change from the client', () => {
     expect(beforePairing?.body).toMatchObject({ code: 'NotPaired' });
 
     await pair(sync, [observed('n1')]);
-    const [wrongPage] = await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
-      pageKey: 'other-page',
+    const [wrongFile] = await sync.receive('c1', encodeFrame(clientMessage('file.state', 's', {
+      fileKey: 'another-file',
+      pages: ONE_PAGE,
       observedAt: 1,
       nodes: [],
       dropped: [],
     })));
-    expect(wrongPage?.body).toMatchObject({ code: 'PageMismatch' });
+    expect(wrongFile?.body).toMatchObject({ code: 'FileMismatch' });
   });
 
   it('keeps the pairing across a disconnect and resumes it on the same session token', async () => {
@@ -497,7 +559,7 @@ describe('carrying a change from the client', () => {
     sync.open('c2', 'token-1');
     const [reply] = await state(sync, [observed('n1', { properties: { x: 12, y: 34 } })], 700, 'c2');
 
-    expect(reply?.kind).toBe('page.applied');
+    expect(reply?.kind).toBe('file.applied');
     expect(document.node(built)?.properties).toMatchObject({ x: 12, y: 34 });
   });
 });
@@ -519,7 +581,7 @@ describe('the reverse direction', () => {
     await settle();
 
     expect(writes()).toEqual([
-      { pageKey: 'client-page', operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 240, y: 120 } }] },
+      { fileKey: 'client-file', pages: [], operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 240, y: 120 } }] },
     ]);
   });
 
@@ -528,12 +590,15 @@ describe('the reverse direction', () => {
     document.edit(built, { x: 240, y: 120 });
     await settle();
 
-    const replies = await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
-      pageKey: 'client-page',
+    const replies = await sync.receive('c1', encodeFrame(clientMessage('file.written', 'w', {
+      fileKey: 'client-file',
+      pages: ONE_PAGE,
       observedAt: 300,
       applied: 1,
       created: [],
+      createdPages: [],
       rejected: [],
+      rejectedPages: [],
       nodes: [observed('n1', { properties: { name: 'Hero', x: 240, y: 120 } })],
       dropped: [],
     })));
@@ -595,7 +660,7 @@ describe('the reverse direction', () => {
     await settle();
 
     expect(writes()).toEqual([
-      { pageKey: 'client-page', operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 55, y: 66 } }] },
+      { fileKey: 'client-file', pages: [], operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 55, y: 66 } }] },
     ]);
     expect(document.node(built)?.properties).toMatchObject({ x: 55, y: 66 });
   });
@@ -614,7 +679,7 @@ describe('the reverse direction', () => {
     // The later hand wins and the earlier one is told where the page really is.
     expect(document.node(built)?.properties).toMatchObject({ x: 10, y: 10 });
     expect(writes().slice(before)).toEqual([
-      { pageKey: 'client-page', operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 10, y: 10 } }] },
+      { fileKey: 'client-file', pages: [], operations: [{ kind: 'update', nodeKey: 'n1', properties: { x: 10, y: 10 } }] },
     ]);
   });
 
@@ -631,28 +696,34 @@ describe('the reverse direction', () => {
 
   it('refuses a write report before a pairing, and for the wrong page', async () => {
     const { sync } = session();
-    const [beforePairing] = await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
-      pageKey: 'client-page',
+    const [beforePairing] = await sync.receive('c1', encodeFrame(clientMessage('file.written', 'w', {
+      fileKey: 'client-file',
+      pages: ONE_PAGE,
       observedAt: 1,
       applied: 0,
       created: [],
+      createdPages: [],
       rejected: [],
+      rejectedPages: [],
       nodes: [],
       dropped: [],
     })));
     expect(beforePairing?.body).toMatchObject({ code: 'NotPaired' });
 
     await pair(sync, [observed('n1')]);
-    const [wrongPage] = await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
-      pageKey: 'other-page',
+    const [wrongFile] = await sync.receive('c1', encodeFrame(clientMessage('file.written', 'w', {
+      fileKey: 'another-file',
+      pages: ONE_PAGE,
       observedAt: 1,
       applied: 0,
       created: [],
+      createdPages: [],
       rejected: [],
+      rejectedPages: [],
       nodes: [],
       dropped: [],
     })));
-    expect(wrongPage?.body).toMatchObject({ code: 'PageMismatch' });
+    expect(wrongFile?.body).toMatchObject({ code: 'FileMismatch' });
   });
 
   it('stops watching the document when it is disposed', async () => {
@@ -676,12 +747,15 @@ describe('the reverse direction', () => {
     // The client tried and its document refused — a locked node, a page that
     // closed. Its page therefore still reports the OLD position, which
     // reconciles to the very operation it just turned down.
-    await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
-      pageKey: 'client-page',
+    await sync.receive('c1', encodeFrame(clientMessage('file.written', 'w', {
+      fileKey: 'client-file',
+      pages: ONE_PAGE,
       observedAt: 300,
       applied: 0,
       created: [],
+      createdPages: [],
       rejected: [{ nodeKey: 'n1', name: 'Hero', kind: 'rect', reason: 'WriteRefused', detail: 'locked' }],
+      rejectedPages: [],
       nodes: [observed('n1', { properties: { name: 'Hero', x: 0, y: 0 } })],
       dropped: [],
     })));
@@ -697,12 +771,15 @@ describe('the reverse direction', () => {
     const { sync, document, writes, settle, built } = await paired();
     document.edit(built, { x: 240, y: 120 });
     await settle();
-    await sync.receive('c1', encodeFrame(clientMessage('page.written', 'w', {
-      pageKey: 'client-page',
+    await sync.receive('c1', encodeFrame(clientMessage('file.written', 'w', {
+      fileKey: 'client-file',
+      pages: ONE_PAGE,
       observedAt: 300,
       applied: 0,
       created: [],
+      createdPages: [],
       rejected: [{ nodeKey: 'n1', name: 'Hero', kind: 'rect', reason: 'WriteRefused', detail: 'locked' }],
+      rejectedPages: [],
       nodes: [observed('n1', { properties: { name: 'Hero', x: 0, y: 0 } })],
       dropped: [],
     })));
@@ -748,7 +825,7 @@ describe('a client that pairs again is resuming, not starting over', () => {
       greet: false,
     });
 
-    expect(reply?.kind).toBe('page.paired');
+    expect(reply?.kind).toBe('file.paired');
     expect(document.nodes()).toHaveLength(1);
     expect(document.node(built)).toBeDefined();
     // Nothing was rebuilt; the rework is carried OUT to the client instead.
@@ -758,15 +835,15 @@ describe('a client that pairs again is resuming, not starting over', () => {
     ]);
   });
 
-  it('adopts again when the client pairs a DIFFERENT page', async () => {
+  it('adopts again when the client pairs a DIFFERENT file', async () => {
     const { sync, document } = session();
     await pair(sync, [observed('n1', { properties: { name: 'Hero' } })]);
     const first = document.nodes()[0]!.id;
 
-    await pair(sync, [observed('m1', { properties: { name: 'Other' } })], { pageKey: 'another-page', greet: false });
+    await pair(sync, [observed('m1', { properties: { name: 'Other' } })], { fileKey: 'another-file', greet: false });
 
-    // A different page is a different pairing, and the first meeting of two
-    // pages is the one moment adoption is for.
+    // A different file is a different pairing, and the first meeting of two
+    // files is the one moment adoption is for.
     expect(document.node(first)).toBeUndefined();
     expect(document.nodes().map((node) => node.properties.name)).toEqual(['Other']);
   });
@@ -796,8 +873,9 @@ describe('what the CLIENT could not read is reported in the client\'s own words'
     await pair(sync, [observed('n1')], { dropped: [gradient] });
     expect(sync.pairings()[0]?.rejected).toHaveLength(1);
 
-    await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
-      pageKey: 'client-page',
+    await sync.receive('c1', encodeFrame(clientMessage('file.state', 's', {
+      fileKey: 'client-file',
+      pages: ONE_PAGE,
       observedAt: 900,
       nodes: [observed('n1')],
       dropped: [],
@@ -826,7 +904,7 @@ describe('a value the client could not read costs that value, not its element', 
       { unreadable: [passThrough] },
     );
 
-    expect(reply?.kind).toBe('page.paired');
+    expect(reply?.kind).toBe('file.paired');
     // Both elements crossed. Before this, the frame was dropped for its blend
     // mode and the rectangle went with it for the ordinary containment reason,
     // so a page of one frame and one rectangle synced NOTHING.
@@ -856,8 +934,9 @@ describe('a value the client could not read costs that value, not its element', 
 
     // The designer set the frame's blend mode to something with a neutral
     // reading. The next report simply does not name it.
-    await sync.receive('c1', encodeFrame(clientMessage('page.state', 's', {
-      pageKey: 'client-page',
+    await sync.receive('c1', encodeFrame(clientMessage('file.state', 's', {
+      fileKey: 'client-file',
+      pages: ONE_PAGE,
       observedAt: 900,
       nodes: [observed('fig-1', { kind: 'frame' })],
       dropped: [],
@@ -944,8 +1023,8 @@ describe("what CRYSTAL could not read is named too, and costs one node", () => {
 
     const [reply] = await state(sync, [observed('n1')], 1_500);
 
-    expect(reply?.kind).toBe('page.applied');
-    expect(reply?.kind === 'page.applied' ? reply.body.rejected : []).toHaveLength(1);
+    expect(reply?.kind).toBe('file.applied');
+    expect(reply?.kind === 'file.applied' ? reply.body.rejected : []).toHaveLength(1);
   });
 });
 
@@ -956,7 +1035,7 @@ describe('pausing and resuming', () => {
     await Promise.resolve();
 
     const [pairing] = sync.pairings();
-    expect(pairing?.pairingId).toBe('doc-page figma');
+    expect(pairing?.pairingId).toBe('doc-file figma');
     expect(pairing?.target).toBe('figma');
     expect(pairing?.sessionToken).toBe('token-1');
     expect(pairing?.connected).toBe(true);
@@ -970,7 +1049,7 @@ describe('pausing and resuming', () => {
     const before = writes().length;
     const built = document.nodes()[0]!.id;
 
-    sync.pause('doc-page figma');
+    sync.pause('doc-file figma');
     document.edit(built, { x: 10 });
     document.edit(built, { x: 20 });
     document.edit(built, { x: 30 });
@@ -985,7 +1064,7 @@ describe('pausing and resuming', () => {
     await settle();
     document.commits.length = 0;
 
-    sync.pause('doc-page figma');
+    sync.pause('doc-file figma');
     await state(sync, [observed('n1', { properties: { x: 10 } })], 900);
     await state(sync, [observed('n1', { properties: { x: 20 } })], 901);
     await settle();
@@ -1001,7 +1080,7 @@ describe('pausing and resuming', () => {
     const [running] = await state(sync, [observed('n1')], 900);
     expect(running?.body).toMatchObject({ paused: false });
 
-    sync.pause('doc-page figma');
+    sync.pause('doc-file figma');
     const [first] = await state(sync, [observed('n1')], 901);
     const [second] = await state(sync, [observed('n1')], 902);
 
@@ -1016,13 +1095,13 @@ describe('pausing and resuming', () => {
     const before = writes().length;
     const built = document.nodes()[0]!.id;
 
-    sync.pause('doc-page figma');
+    sync.pause('doc-file figma');
     document.edit(built, { x: 10 });
     document.edit(built, { x: 20 });
     document.edit(built, { x: 30 });
     await settle();
 
-    await sync.resume('doc-page figma');
+    await sync.resume('doc-file figma');
     await settle();
 
     // Three edits during the pause, ONE operation after it, carrying where the
@@ -1042,13 +1121,13 @@ describe('pausing and resuming', () => {
     const built = document.nodes()[0]!.id;
     document.commits.length = 0;
 
-    sync.pause('doc-page figma');
+    sync.pause('doc-file figma');
     await state(sync, [observed('n1', { properties: { x: 10 } })], 900);
     await state(sync, [observed('n1', { properties: { x: 20 } })], 901);
     await state(sync, [observed('n1', { properties: { x: 30 } })], 902);
     await settle();
 
-    await sync.resume('doc-page figma');
+    await sync.resume('doc-file figma');
     await settle();
 
     expect(document.commits).toHaveLength(1);
@@ -1062,9 +1141,9 @@ describe('pausing and resuming', () => {
     await pair(sync, [observed('n1')]);
     await Promise.resolve();
 
-    sync.pause('doc-page figma');
+    sync.pause('doc-file figma');
 
-    const stored = records.read().get('doc-page figma') as { paused: boolean };
+    const stored = records.read().get('doc-file figma') as { paused: boolean };
     expect(stored.paused).toBe(true);
   });
 });
@@ -1119,7 +1198,7 @@ describe('unpairing', () => {
     await Promise.resolve();
     expect(document.observerCount).toBe(1);
 
-    sync.unpair('doc-page figma');
+    sync.unpair('doc-file figma');
 
     expect(sync.pairings()).toEqual([]);
     expect(records.read().size).toBe(0);
@@ -1131,7 +1210,7 @@ describe('unpairing', () => {
     await pair(sync, [observed('n1')]);
     await Promise.resolve();
 
-    sync.unpair('doc-page figma');
+    sync.unpair('doc-file figma');
     const [reply] = await state(sync, [observed('n1')], 900);
 
     expect(reply?.kind).toBe('session.error');
@@ -1146,7 +1225,7 @@ describe('what a pairing remembers about each node', () => {
     await settle();
     const built = document.nodes()[0]!.id;
 
-    const stored = records.read().get('doc-page figma') as {
+    const stored = records.read().get('doc-file figma') as {
       target: string;
       nodes: Record<string, { isSynchronized: Record<string, boolean>; syncedAt: number }>;
     };
@@ -1170,7 +1249,7 @@ describe('what a pairing remembers about each node', () => {
 
     expect(sync.pairings()[0]?.unsynchronizedNodes).toBe(1);
     expect(sync.pairings()[0]?.synchronizedAt).toBeNull();
-    const behind = records.read().get('doc-page figma') as {
+    const behind = records.read().get('doc-file figma') as {
       nodes: Record<string, { isSynchronized: Record<string, boolean> }>;
     };
     expect(behind.nodes[built]?.isSynchronized).toEqual({ figma: false });
@@ -1210,9 +1289,9 @@ describe('a pairing that outlives the application', () => {
     // Restored BEFORE the client comes back: the designer sees the pairing, and
     // can unpair it, without Figma being open.
     expect(second.sync.pairings()[0]).toMatchObject({
-      pairingId: 'doc-page figma',
-      pageKey: 'client-page',
-      pageName: 'Cover',
+      pairingId: 'doc-file figma',
+      fileKey: 'client-file',
+      fileName: 'Cover',
       connected: false,
       sessionToken: null,
     });
@@ -1221,11 +1300,12 @@ describe('a pairing that outlives the application', () => {
     // deliberately so. The pairing did.
     second.sync.open('c9', 'token-9');
     await hello(second.sync, 'c9');
-    await second.sync.receive('c9', encodeFrame(clientMessage('page.pair', 'p2', {
-      pageKey: 'client-page',
-      pageName: 'Cover',
+    await second.sync.receive('c9', encodeFrame(clientMessage('file.pair', 'p2', {
+      fileKey: 'client-file',
+      fileName: 'Cover',
+      pages: ONE_PAGE,
       // The client cannot know it is resuming, so it asks for adoption again.
-      // Honouring that would rebuild a page that did not need rebuilding.
+      // Honouring that would rebuild a file that did not need rebuilding.
       adopt: 'client',
       nodes: [observed('n1'), observed('n2', { index: 1 })],
       dropped: [],
@@ -1244,9 +1324,10 @@ describe('a pairing that outlives the application', () => {
   ): Promise<void> => {
     second.sync.open('c9', 'token-9');
     await hello(second.sync, 'c9');
-    second.reconnected = await second.sync.receive('c9', encodeFrame(clientMessage('page.pair', 'p2', {
-      pageKey: 'client-page',
-      pageName: 'Cover',
+    second.reconnected = await second.sync.receive('c9', encodeFrame(clientMessage('file.pair', 'p2', {
+      fileKey: 'client-file',
+      fileName: 'Cover',
+      pages: ONE_PAGE,
       adopt: 'client',
       nodes,
       dropped: [],
@@ -1293,7 +1374,7 @@ describe('a pairing that outlives the application', () => {
 
     // Crystal's edit is not read as the client having moved it back.
     expect(second.document.node(built)?.properties.x).toBe(55);
-    expect(second.reconnected.map((frame) => frame.kind)).toEqual(['page.paired', 'page.write']);
+    expect(second.reconnected.map((frame) => frame.kind)).toEqual(['file.paired', 'file.write']);
     expect(writeBodies(second.reconnected)[0]?.operations).toEqual([
       { kind: 'update', nodeKey: 'n1', properties: { x: 55 } },
     ]);
@@ -1322,7 +1403,7 @@ describe('a pairing that outlives the application', () => {
     const first = session();
     await pair(first.sync, [observed('n1')]);
     await first.settle();
-    first.sync.pause('doc-page figma');
+    first.sync.pause('doc-file figma');
     first.sync.dispose();
 
     const second = restart(first.document, first.records);
@@ -1332,7 +1413,7 @@ describe('a pairing that outlives the application', () => {
 
   it('ignores a record it cannot read rather than refusing to open', async () => {
     const records = createMemorySyncRecordStore();
-    records.write('doc-page figma', { version: 99, from: 'a later build' });
+    records.write('doc-file figma', { version: 99, from: 'a later build' });
 
     const { sync } = session(hero(), () => 100, records);
 
@@ -1350,7 +1431,7 @@ describe('one client, two Crystal pages', () => {
     await pair(sync, [observed('n1')]);
     await settle();
 
-    document.setPage({ id: 'doc-page-2', name: 'Page 2' });
+    document.setFile({ id: 'doc-page-2', name: 'Page 2' });
     await pair(sync, [observed('n1')], { greet: false });
     await settle();
 
@@ -1407,9 +1488,9 @@ describe('what the record costs to keep', () => {
     await settle();
     expect(counting.writes.length).toBe(after);
 
-    sync.pause('doc-page figma');
+    sync.pause('doc-file figma');
     const paused = counting.writes.length;
-    sync.pause('doc-page figma');
+    sync.pause('doc-file figma');
     expect(counting.writes.length).toBe(paused);
   });
 
@@ -1483,16 +1564,18 @@ describe('two clients pairing at the same moment', () => {
     // the document and waits — which is precisely the gap the first one's answer
     // is assembled across.
     const both = await Promise.all([
-      sync.receive('c1', encodeFrame(clientMessage('page.pair', 'p1', {
-        pageKey: 'client-page-1',
-        pageName: 'Cover',
+      sync.receive('c1', encodeFrame(clientMessage('file.pair', 'p1', {
+        fileKey: 'client-file-1',
+        fileName: 'Cover',
+        pages: ONE_PAGE,
         adopt: 'document',
         nodes: [observed('fig-1')],
         dropped: [],
       }))),
-      sync.receive('c2', encodeFrame(clientMessage('page.pair', 'p2', {
-        pageKey: 'client-page-2',
-        pageName: 'Cover',
+      sync.receive('c2', encodeFrame(clientMessage('file.pair', 'p2', {
+        fileKey: 'client-file-2',
+        fileName: 'Cover',
+        pages: ONE_PAGE,
         adopt: 'client',
         nodes: [observed('pen-1')],
         dropped: [],
@@ -1502,28 +1585,249 @@ describe('two clients pairing at the same moment', () => {
     // The first answer really did carry its own writes, or this proves nothing:
     // with one shared slot instead of one per pairing, they are lost to the
     // second pass that started while this answer was being assembled.
-    expect(both[0]?.filter((frame) => frame.kind === 'page.write')).not.toHaveLength(0);
+    expect(both[0]?.filter((frame) => frame.kind === 'file.write')).not.toHaveLength(0);
 
     // Two pairings, one per destination, each answered on its own connection.
     expect(sync.pairings().map((pairing) => pairing.target).sort()).toEqual(['figma', 'penpot']);
     for (const replies of both) {
-      const paired = replies.filter((frame) => frame.kind === 'page.paired');
+      const paired = replies.filter((frame) => frame.kind === 'file.paired');
       expect(paired).toHaveLength(1);
     }
 
     // Whatever went out unprompted names the page of the connection it went on
     // — never the other pairing's.
-    const pageOf: Record<string, string> = { c1: 'client-page-1', c2: 'client-page-2' };
+    const fileOf: Record<string, string> = { c1: 'client-file-1', c2: 'client-file-2' };
     for (const { connectionId, message } of sent) {
-      if (message.kind !== 'page.write') continue;
-      expect(message.body.pageKey).toBe(pageOf[connectionId]);
+      if (message.kind !== 'file.write') continue;
+      expect(message.body.fileKey).toBe(fileOf[connectionId]);
     }
     for (const [index, replies] of both.entries()) {
       const connection = index === 0 ? 'c1' : 'c2';
       for (const frame of replies) {
-        if (frame.kind !== 'page.write') continue;
-        expect(frame.body.pageKey).toBe(pageOf[connection]);
+        if (frame.kind !== 'file.write') continue;
+        expect(frame.body.fileKey).toBe(fileOf[connection]);
       }
     }
+  });
+});
+
+describe('a pairing binds two FILES, and pages carry like anything else', () => {
+  const TWO_PAGES: readonly ObservedPage[] = [clientPage(), clientPage('client-page-2', 'Settings', 1)];
+
+  it('carries content on every page, not only on the one anybody is looking at', async () => {
+    const { sync, document } = session(fakeDocument([]));
+    await pair(sync, [observed('n1'), observed('n2', { pageKey: 'client-page-2' })], { pages: TWO_PAGES });
+
+    // Two pages built, and one node on each. Nothing here asked which page was
+    // "current" — a pairing binds the file.
+    expect(document.pages().map((page) => page.name)).toEqual(['Cover', 'Settings']);
+    const byPage = new Map(document.pages().map((page) => [page.id, page.name]));
+    expect(document.nodes().map((node) => byPage.get(node.pageId))).toEqual(['Cover', 'Settings']);
+    expect(sync.pairings()[0]?.mappedPages).toBe(2);
+  });
+
+  it('carries a page the client made after pairing, and the content on it', async () => {
+    const { sync, document } = session(fakeDocument([]));
+    await pair(sync, [observed('n1')]);
+    const pagesBefore = document.pages().length;
+
+    await state(sync, [observed('n1'), observed('n2', { pageKey: 'client-page-2' })], 2_000, 'c1', TWO_PAGES);
+
+    expect(document.pages()).toHaveLength(pagesBefore + 1);
+    expect(document.pages().map((page) => page.name)).toEqual(['Cover', 'Settings']);
+    expect(document.nodes()).toHaveLength(2);
+  });
+
+  it('carries a page the client removed, and its content goes with it', async () => {
+    const { sync, document } = session(fakeDocument([]));
+    await pair(sync, [observed('n1'), observed('n2', { pageKey: 'client-page-2' })], { pages: TWO_PAGES });
+    expect(document.nodes()).toHaveLength(2);
+
+    await state(sync, [observed('n1')], 2_000, 'c1', [clientPage()]);
+
+    expect(document.pages().map((page) => page.name)).toEqual(['Cover']);
+    expect(document.nodes()).toHaveLength(1);
+    // One deletion, not one per node: every host takes a page's content with it.
+    const last = document.commits[document.commits.length - 1];
+    expect(last?.pageOperations.map((operation) => operation.kind)).toEqual(['delete-page']);
+  });
+
+  it('carries a rename and a reorder', async () => {
+    const { sync, document } = session(fakeDocument([]));
+    await pair(sync, [], { pages: TWO_PAGES });
+
+    await state(sync, [], 2_000, 'c1', [
+      clientPage('client-page-2', 'Settings', 0),
+      clientPage(CLIENT_PAGE, 'Landing', 1),
+    ]);
+
+    expect(document.pages().map((page) => page.name)).toEqual(['Settings', 'Landing']);
+  });
+
+  it('carries a page Crystal made to the client, and the correspondence comes from the reply', async () => {
+    const { sync, document, writes, settle } = session(fakeDocument([]));
+    await pair(sync, [observed('n1')]);
+
+    document.addPage('doc-page-new', 'Explorations');
+    await settle();
+
+    const pages = writes().flatMap((body) => body.pages);
+    expect(pages.map((operation) => operation.kind)).toEqual(['create-page']);
+    const create = pages[0];
+    expect(create?.kind === 'create-page' && create.name).toBe('Explorations');
+    // Not carried as "in sync" until the client says what it called the page it
+    // made — inferring it from the name or the order would be the guess page
+    // identity exists to avoid.
+    expect(sync.pairings()[0]?.mappedPages).toBe(1);
+  });
+
+  it('binds a page the client created against the ref it was asked for', async () => {
+    const { sync, document, writes, settle } = session(fakeDocument([]));
+    await pair(sync, [observed('n1')]);
+    document.addPage('doc-page-new', 'Explorations');
+    await settle();
+
+    const create = writes().flatMap((body) => body.pages).find((operation) => operation.kind === 'create-page');
+    const ref = create?.kind === 'create-page' ? create.ref : '';
+
+    await sync.receive('c1', encodeFrame(clientMessage('file.written', 'w', {
+      fileKey: 'client-file',
+      pages: [clientPage(), clientPage('client-page-9', 'Explorations', 1)],
+      observedAt: 3_000,
+      applied: 1,
+      created: [],
+      createdPages: [{ ref, pageKey: 'client-page-9' }],
+      rejected: [],
+      rejectedPages: [],
+      nodes: [observed('n1')],
+      dropped: [],
+    })));
+
+    expect(sync.pairings()[0]?.mappedPages).toBe(2);
+  });
+
+  it('cuts a page the client says it cannot make, and everything that was on it', async () => {
+    const { sync, document, writes, settle } = session(fakeDocument([]));
+    await pair(sync, [observed('n1')]);
+    document.addPage('doc-page-new', 'Explorations');
+    document.add(documentNode('doc-hero', { pageId: 'doc-page-new', properties: { name: 'Hero' } }));
+    await settle();
+
+    const create = writes().flatMap((body) => body.pages).find((operation) => operation.kind === 'create-page');
+    const ref = create?.kind === 'create-page' ? create.ref : '';
+
+    await sync.receive('c1', encodeFrame(clientMessage('file.written', 'w', {
+      fileKey: 'client-file',
+      pages: ONE_PAGE,
+      observedAt: 3_000,
+      applied: 0,
+      created: [],
+      createdPages: [],
+      rejected: [],
+      rejectedPages: [
+        {
+          pageKey: ref,
+          name: 'Explorations',
+          reason: 'PageLimitReached',
+          detail: 'this file is capped at 3 pages on its current plan',
+        },
+      ],
+      nodes: [observed('n1')],
+      dropped: [],
+    })));
+
+    const cut = sync.pairings()[0]!.rejected;
+    // The page is named, with the client's own reason — and so is the element
+    // that was on it, which is what makes dropping its content a CUT rather
+    // than a silence.
+    expect(cut.map((entry) => [entry.kind, entry.name, entry.reason])).toEqual([
+      ['page', 'Explorations', 'UnavailablePage'],
+      ['rect', 'Hero', 'UnavailablePage'],
+    ]);
+    expect(cut[0]?.detail).toContain('capped at 3 pages');
+    expect(cut[1]?.detail).toContain('Explorations');
+  });
+
+  it('stops asking for a page the client refused, until something else moves', async () => {
+    const { sync, document, writes, settle } = session(fakeDocument([]));
+    await pair(sync, [observed('n1')]);
+    document.addPage('doc-page-new', 'Explorations');
+    await settle();
+    const create = writes().flatMap((body) => body.pages).find((operation) => operation.kind === 'create-page');
+    const ref = create?.kind === 'create-page' ? create.ref : '';
+
+    const refuse = () =>
+      sync.receive('c1', encodeFrame(clientMessage('file.written', 'w', {
+        fileKey: 'client-file',
+        pages: ONE_PAGE,
+        observedAt: 3_000,
+        applied: 0,
+        created: [],
+        createdPages: [],
+        rejected: [],
+        rejectedPages: [{ pageKey: ref, name: 'Explorations', reason: 'PageLimitReached', detail: 'no room' }],
+        nodes: [observed('n1')],
+        dropped: [],
+      })));
+
+    await refuse();
+    const asked = writes().flatMap((body) => body.pages).length;
+    await state(sync, [observed('n1')], 4_000);
+    await settle();
+
+    // Asked again exactly once, because the client reporting of its own accord
+    // is a fresh event — and not on every pass for ever, which is how a pairing
+    // stops going quiet.
+    expect(writes().flatMap((body) => body.pages).length).toBe(asked + 1);
+  });
+
+  it('remembers the page correspondence across a restart, and does not rebuild', async () => {
+    const first = session(fakeDocument([]));
+    await pair(first.sync, [observed('n1'), observed('n2', { pageKey: 'client-page-2' })], { pages: TWO_PAGES });
+    await first.settle();
+    expect(first.sync.pairings()[0]?.mappedPages).toBe(2);
+
+    first.sync.dispose();
+    const second = session(first.document, () => 200, first.records);
+    second.document.commits.length = 0;
+
+    second.sync.open('c9', 'token-9');
+    await hello(second.sync, 'c9');
+    await second.sync.receive('c9', encodeFrame(clientMessage('file.pair', 'p2', {
+      fileKey: 'client-file',
+      fileName: 'Cover',
+      pages: TWO_PAGES,
+      // The client cannot know it is resuming, so it asks for adoption again.
+      adopt: 'client',
+      nodes: [observed('n1'), observed('n2', { pageKey: 'client-page-2' })],
+      dropped: [],
+    })));
+    await second.settle();
+
+    // Both pages were recognised, so nothing was rebuilt — which is the whole
+    // reason the page mapping is in the record. Without it every page on both
+    // sides would look new to the other and the pairing would duplicate the lot.
+    expect(second.sync.pairings()[0]?.mappedPages).toBe(2);
+    expect(second.document.pages()).toHaveLength(2);
+    expect(second.document.nodes()).toHaveLength(2);
+    for (const commit of second.document.commits) {
+      expect(commit.pageOperations).toEqual([]);
+      expect(commit.operations).toEqual([]);
+    }
+  });
+
+  it('hears a page made after the pairing started, because it watches the document', async () => {
+    // A port that subscribed once per page at pairing time would go deaf to
+    // every page created afterwards — which is exactly what this ticket carries.
+    const { sync, document, writes, settle } = session(fakeDocument([]));
+    await pair(sync, [observed('n1')]);
+    document.addPage('doc-page-new', 'Explorations');
+    await settle();
+    const before = writes().length;
+
+    document.add(documentNode('doc-later', { pageId: 'doc-page-new', properties: { name: 'Later' } }));
+    await settle();
+
+    expect(writes().length).toBeGreaterThan(before);
   });
 });
