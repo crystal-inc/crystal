@@ -1,7 +1,7 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import { createNode, type NodeType } from '@repo/engine/nodes';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { renderWithDoc } from '../../../_test-utils';
@@ -9,7 +9,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { EffectsInputs } from '@/features/editor/ui/properties/sections/EffectsInputs';
-import { TokenThemeOverrideSection } from '@/features/editor/ui/properties/sections/TokenThemeOverrideSection';
+import { TokenThemeOverrideField } from '@/features/editor/ui/properties/sections/TokenThemeOverrideField';
 
 vi.mock('@/features/tokens/shared/hooks', () => ({
   useTokenThemeOverrides: () => ({
@@ -78,21 +78,32 @@ describe('inspector product spacing', () => {
     expect(stack!.classList.contains('pt-1.5')).toBe(false);
   });
 
-  it('does not duplicate the Section body inset in Theme Overrides', () => {
-    render(<TokenThemeOverrideSection nodeId='node' />);
-    const header = screen.getByRole('button', {
-      name: 'Theme Overrides',
-    }).parentElement;
-    const body = header?.nextElementSibling;
-    const stack = body?.firstElementChild;
+  it('spends no category on the Theme override, and no row per Group', async () => {
+    await renderNode(<TokenThemeOverrideField nodeId='node' />);
 
-    expect(stack).not.toBeNull();
-    expect(stack!.classList.contains('px-3')).toBe(false);
-    expect(stack!.classList.contains('pb-2')).toBe(false);
-    expect(stack!.classList.contains('gap-1.5')).toBe(true);
+    // It is a FIELD now, carried inside Appearance — a heading and a
+    // disclosure over one control spend a whole category saying the control's
+    // name twice.
+    expect(screen.queryByRole('button', { name: 'Theme Overrides' })).toBeNull();
+
+    // And ONE control rather than a row per Token Theme Group: the Groups are
+    // headers inside its menu, so a document with four of them still draws one
+    // line here. `Scheme` is the mocked Group's name — a label column would
+    // print it beside a menu that prints it already.
+    expect(screen.queryByText('Scheme')).toBeNull();
     expect(
-      screen.getByText('Scheme').classList.contains('text-editor-label-muted'),
-    ).toBe(true);
+      screen.getAllByRole('combobox', { name: 'Theme overrides' }),
+    ).toHaveLength(1);
+  });
+
+  it('says what the control is for when there is no Theme to report', async () => {
+    await renderNode(<TokenThemeOverrideField nodeId='node' />);
+
+    // Nothing overridden and no active Theme to inherit, so the summary has no
+    // state to report and names its own job instead.
+    expect(
+      screen.getByRole('combobox', { name: 'Theme overrides' }).textContent,
+    ).toContain('Select theme override');
   });
 
   it('uses stack gaps instead of margin wrappers in frame Layout', async () => {

@@ -12,11 +12,21 @@ import {
 } from '../components/MixedValuesPopover';
 import { Blend } from '@repo/ui-kit/icons';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
+import { TokenThemeOverrideField } from './TokenThemeOverrideField';
 
 export function AppearanceInputs({
   selection,
+  themeOverrideNodeId,
 }: {
   selection: PropertyPanelSelection;
+  /**
+   * The node whose Token Theme override belongs in this section, when there is
+   * one. A Theme is resolved per container, so the panel offers the row for a
+   * single node that can hold children and passes nothing otherwise — the
+   * decision is made once, where the panel already reads the selection, rather
+   * than re-derived here.
+   */
+  themeOverrideNodeId?: string;
 }) {
   const { exists, opacity, blendMode, setOpacity, setBlendMode } =
     useAppearance(selection.targets);
@@ -72,6 +82,9 @@ export function AppearanceInputs({
           />
         </Properties.Grid>
       </Properties.Field>
+      {themeOverrideNodeId !== undefined && (
+        <TokenThemeOverrideField nodeId={themeOverrideNodeId} />
+      )}
     </Properties.Section>
   );
 }

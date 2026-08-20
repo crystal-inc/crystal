@@ -31,7 +31,6 @@ import {
   PreferencesSection,
   PathEditSection,
   ComponentSection,
-  TokenThemeOverrideSection,
   LayoutChildInputs,
   AlignDistributeSection,
   ExportSection,
@@ -242,15 +241,27 @@ function SelectionInspector() {
           <EffectsInputs selection={effectSelection} />
         </PropertyDecisionBoundary>
       )}
-      {singleTarget?.target.kind === 'node' &&
-        hasComponent(singleTarget.node, 'children') && (
-          <TokenThemeOverrideSection nodeId={singleTarget.target.nodeId} />
-        )}
       {has('appearance') && (
         <PropertyDecisionBoundary
           availability={selection.property(PROPERTY_TARGET.appearance.opacity)}
         >
-          <AppearanceInputs selection={selection} />
+          {/* The Theme override rides INSIDE Appearance rather than in a
+           *  category of its own — it is one control, and what it does is
+           *  change how the node looks without changing the node. Its gate
+           *  stays here, where the panel already decides what a selection is:
+           *  a Theme is resolved per container, so the row is offered for a
+           *  single node that can hold children and for nothing else. Passing
+           *  the id rather than the condition keeps Appearance from having to
+           *  re-derive a decision this file has already made. */}
+          <AppearanceInputs
+            selection={selection}
+            themeOverrideNodeId={
+              singleTarget?.target.kind === 'node' &&
+              hasComponent(singleTarget.node, 'children')
+                ? singleTarget.target.nodeId
+                : undefined
+            }
+          />
         </PropertyDecisionBoundary>
       )}
       {has('arrowheads') && (
