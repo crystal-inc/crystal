@@ -100,10 +100,10 @@ export interface PresenceProvider {
    * Subscribe to keyed-presence changes whose key matches `pattern`.
    *
    * Pattern syntax (simple prefix-wildcard — no glob library required):
-   *   - Exact:   `"ai/status"`         → matches only `"ai/status"`
-   *   - Prefix:  `"ai/preview/*"`      → matches `"ai/preview/run-1"`,
-   *                                       `"ai/preview/run-2"`, etc.
-   *              `"ai/*"`              → matches `"ai/foo"`, `"ai/bar/baz"`
+   *   - Exact:   `"plugin/status"`     → matches only `"plugin/status"`
+   *   - Prefix:  `"plugin/preview/*"`  → matches `"plugin/preview/run-1"`,
+   *                                       `"plugin/preview/run-2"`, etc.
+   *              `"plugin/*"`          → matches `"plugin/foo"`, `"plugin/bar/baz"`
    *
    * The trailing `*` is the only supported wildcard. Any other `*` inside
    * the pattern is treated as a literal character.

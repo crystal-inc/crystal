@@ -10,7 +10,6 @@ describe('product build-kind gates', () => {
     'shared/api/ApiProvider.tsx',
     'features/text-editor/selectionDecoration.ts',
     'features/plugin-host/core/bridge.ts',
-    'features/editor/core/workspace/useBootstrapWorkspace.ts',
     'features/editor/ui/editor/components/CanvasRoot.tsx',
   ];
 
@@ -30,31 +29,6 @@ describe('product build-kind gates', () => {
     expect(source).not.toMatch(/\bMODE\b/);
   });
 
-  it('keeps the development AI graph behind conditional dynamic imports', () => {
-    const app = readProductSource('ProductApp.tsx');
-    const bootstrap = readProductSource(
-      'features/editor/core/workspace/useBootstrapWorkspace.ts',
-    );
-    const canvas = readProductSource(
-      'features/editor/core/workspace/useCanvasEngine.ts',
-    );
-
-    expect(app).not.toMatch(/import\s+['"]@repo\/ai\/experiments['"]/);
-    expect(app).not.toMatch(
-      /from\s+['"]@repo\/ai\/(?:devPanel|experiments|runtime)/,
-    );
-    expect(app).toMatch(
-      /import\.meta\.env\.DEV\s*\?\s*lazy\s*\(\s*\(\)\s*=>\s*import\(/s,
-    );
-
-    expect(bootstrap).not.toMatch(/from\s+['"]@repo\/ai(?:\/runtime)?['"]/);
-    expect(bootstrap).toMatch(
-      /import\.meta\.env\.DEV[\s\S]*import\(['"]@\/dev\/DevAi['"]\)/,
-    );
-
-    expect(canvas).not.toContain('useAiPreviewStore');
-  });
-
   it('keeps the blinded evaluator route behind direct development-only gates', () => {
     const app = readProductSource('ProductApp.tsx');
 
@@ -65,16 +39,6 @@ describe('product build-kind gates', () => {
       /import\.meta\.env\.DEV\s*\?\s*['"]\/dev\/frontier-evaluator['"]\s*:\s*null/s,
     );
     expect(app).not.toMatch(/^import\s+.*frontier-evaluator.*from/m);
-  });
-
-  it('keeps development AI behavior reachable in development builds', () => {
-    const source = readProductSource('dev/DevAi.tsx');
-
-    expect(source).toContain("import '@repo/ai/experiments'");
-    expect(source).toContain('AiDevPanel');
-    expect(source).toContain('AutocompleteExperiment');
-    expect(source).toContain('startDevAi');
-    expect(source).toContain('GLAZE_DEV_AI_EXPERIMENTS');
   });
 
   it('loads the optional profiler feed only when the URL requests it', () => {

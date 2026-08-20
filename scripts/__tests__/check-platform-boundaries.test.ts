@@ -259,7 +259,13 @@ test("allows validated workspace links declared in the link manifest", () => {
   const root = mkdtempSync(
     join(tmpdir(), "platform-boundaries-approved-workspace-links-"),
   );
-  const aiTarget = join(root, ".private", "glaze-ai", "packages", "ai");
+  const toolsTarget = join(
+    root,
+    ".private",
+    "private-tools",
+    "packages",
+    "tools",
+  );
   const serverTarget = join(
     root,
     ".private",
@@ -267,7 +273,7 @@ test("allows validated workspace links declared in the link manifest", () => {
     "apps",
     "server",
   );
-  mkdirSync(aiTarget, { recursive: true });
+  mkdirSync(toolsTarget, { recursive: true });
   mkdirSync(serverTarget, { recursive: true });
   mkdirSync(join(root, "packages"), { recursive: true });
   mkdirSync(join(root, "apps"), { recursive: true });
@@ -277,13 +283,16 @@ test("allows validated workspace links declared in the link manifest", () => {
     [
       "LINKS=(",
       "  # private workspace links (validated by their resolved targets)",
-      '  "packages/ai|../.private/glaze-ai/packages/ai"',
+      '  "packages/tools|../.private/private-tools/packages/tools"',
       '  "apps/server|../.private/glaze-server/apps/server"',
       ")",
       "",
     ].join("\n"),
   );
-  symlinkSync("../.private/glaze-ai/packages/ai", join(root, "packages", "ai"));
+  symlinkSync(
+    "../.private/private-tools/packages/tools",
+    join(root, "packages", "tools"),
+  );
   symlinkSync(
     "../.private/glaze-server/apps/server",
     join(root, "apps", "server"),
@@ -306,19 +315,19 @@ test("rejects unapproved and repointed top-level workspace links", () => {
     join(root, "scripts", "links.manifest.sh"),
     [
       "LINKS=(",
-      '  "packages/ai|../.private/glaze-ai/packages/ai"',
+      '  "packages/tools|../.private/private-tools/packages/tools"',
       ")",
       "",
     ].join("\n"),
   );
-  symlinkSync("../outside.ts", join(root, "packages", "ai"));
+  symlinkSync("../outside.ts", join(root, "packages", "tools"));
   symlinkSync("../outside.ts", join(root, "packages", "other"));
 
   const result = runChecker(root);
 
   assert.equal(result.status, 1);
   assert.deepEqual(result.output.trim().split("\n"), [
-    "packages/ai:1 Symbolic links are not allowed in scanned roots",
     "packages/other:1 Symbolic links are not allowed in scanned roots",
+    "packages/tools:1 Symbolic links are not allowed in scanned roots",
   ]);
 });
