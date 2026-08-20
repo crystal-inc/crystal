@@ -15,6 +15,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  describePageRejection,
   describeUnreadableGroup,
   groupUnreadableValues,
   UNREADABLE_NAMES_SHOWN,
@@ -84,5 +85,29 @@ describe('describeUnreadableGroup', () => {
 
     expect(describeUnreadableGroup(group!)).toContain('Frame 1, Frame 2 —');
     expect(describeUnreadableGroup(group!)).not.toContain('more');
+  });
+});
+
+describe('a page that did not cross reads as one sentence', () => {
+  it('says the page limit and the refusal differently, and carries the host words either way', () => {
+    expect(
+      describePageRejection({
+        pageKey: 'sk-4',
+        name: 'Explorations',
+        reason: 'PageLimitReached',
+        detail: 'Cannot create a page: this file is on the Starter plan',
+      }),
+    ).toBe(
+      'Page not carried: Explorations — the paired file cannot hold another page. ' +
+        'Cannot create a page: this file is on the Starter plan',
+    );
+
+    expect(
+      describePageRejection({ pageKey: 'sk-5', name: 'Scratch', reason: 'WriteRefused', detail: 'the page is locked' }),
+    ).toBe('Page not carried: Scratch — the paired file refused to make it. the page is locked');
+  });
+
+  it('falls back to the key when the page has no name to show', () => {
+    expect(describePageRejection({ pageKey: 'sk-6', name: '', reason: 'WriteRefused', detail: 'no' })).toContain('sk-6');
   });
 });

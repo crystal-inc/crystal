@@ -70,10 +70,15 @@ export function fakeDocument(
     for (const observer of [...observers]) observer();
   };
 
+  /**
+   * Renumber in ARRAY order, which is the order.
+   *
+   * Deliberately not a sort by the stored `index`: a page just spliced into
+   * position still carries the index it had where it came from, so sorting would
+   * put it straight back and a reorder would silently do nothing.
+   */
   const renumberPages = (): void => {
-    const ordered = [...pageList].sort((left, right) => left.index - right.index);
-    pageList.length = 0;
-    pageList.push(...ordered.map((page, index) => ({ ...page, index })));
+    pageList = pageList.map((page, index) => (page.index === index ? page : { ...page, index }));
   };
 
   /**

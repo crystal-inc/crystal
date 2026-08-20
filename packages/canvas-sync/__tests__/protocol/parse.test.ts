@@ -8,6 +8,7 @@ import {
   MAX_CONTENT_LENGTH,
   MAX_FRAME_LENGTH,
   MAX_OBSERVED_NODES,
+  MAX_OBSERVED_PAGES,
   MAX_PROPERTY_DEPTH,
   MAX_PROPERTY_MEMBERS,
   MAX_TEXT_LENGTH,
@@ -17,8 +18,12 @@ import { parseClientFrame, parseHostFrame } from '../../src/protocol/parse';
 
 const envelope = { channel: LOCAL_API_CHANNEL, protocolVersion: LOCAL_API_PROTOCOL_VERSION, id: 'f1' };
 
+const PAGE = 'page-1';
+const page = (pageKey = PAGE, name = 'Cover', index = 0) => ({ pageKey, name, index });
+
 const node = (nodeKey = 'n1') => ({
   nodeKey,
+  pageKey: PAGE,
   kind: 'rect',
   parentKey: null,
   index: 0,
@@ -30,16 +35,18 @@ describe('parseClientFrame', () => {
     const hello = clientMessage('session.hello', 'f1', {
       client: { name: 'probe', version: '1.0.0', capabilityHost: 'figma' },
     });
-    const pair = clientMessage('page.pair', 'f2', {
-      pageKey: 'page-1',
-      pageName: 'Cover',
+    const pair = clientMessage('file.pair', 'f2', {
+      fileKey: 'file-1',
+      fileName: 'Cover',
       adopt: 'client',
+      pages: [page()],
       nodes: [node()],
       dropped: [],
       unreadable: [],
     });
-    const state = clientMessage('page.state', 'f3', {
-      pageKey: 'page-1',
+    const state = clientMessage('file.state', 'f3', {
+      fileKey: 'file-1',
+      pages: [page()],
       observedAt: 1234,
       nodes: [node()],
       dropped: [],
@@ -53,12 +60,17 @@ describe('parseClientFrame', () => {
         },
       ],
     });
-    const written = clientMessage('page.written', 'f4', {
-      pageKey: 'page-1',
+    const written = clientMessage('file.written', 'f4', {
+      fileKey: 'file-1',
+      pages: [page()],
       observedAt: 2345,
       applied: 1,
       created: [{ ref: 'sk-7', nodeKey: 'n9' }],
+      createdPages: [{ ref: 'sk-1', pageKey: 'page-9' }],
       rejected: [{ nodeKey: 'n2', kind: 'rect', name: 'Gone', reason: 'UnmappedNode', detail: 'no such node' }],
+      rejectedPages: [
+        { pageKey: 'sk-4', name: 'Explorations', reason: 'PageLimitReached', detail: 'this file is capped at 3 pages' },
+      ],
       nodes: [node()],
       dropped: [{ nodeKey: 'n3', kind: 'GROUP', name: 'Layers', reason: 'UnsupportedNodeKind', detail: 'no neutral kind' }],
       unreadable: [],
@@ -75,11 +87,11 @@ describe('parseClientFrame', () => {
     const fills = [{ type: 'solid', color: '#ff0000', opacity: 1 }];
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [{ ...node(), properties: { fills } }], dropped: [] },
+      kind: 'file.state',
+      body: { fileKey: 'f', pages: [page()], observedAt: 1, nodes: [{ ...node(), properties: { fills } }], dropped: [] },
     });
     expect(parsed.ok).toBe(true);
-    if (parsed.ok && parsed.message.kind === 'page.state') {
+    if (parsed.ok && parsed.message.kind === 'file.state') {
       expect(parsed.message.body.nodes[0]?.properties.fills).toEqual(fills);
     }
   });
@@ -87,9 +99,10 @@ describe('parseClientFrame', () => {
   it('reads a value the client could not carry on an element that did', () => {
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.state',
+      kind: 'file.state',
       body: {
-        pageKey: 'p',
+        fileKey: 'f',
+        pages: [page()],
         observedAt: 1,
         nodes: [node()],
         dropped: [],
@@ -105,7 +118,7 @@ describe('parseClientFrame', () => {
       },
     });
     expect(parsed.ok).toBe(true);
-    if (parsed.ok && parsed.message.kind === 'page.state') {
+    if (parsed.ok && parsed.message.kind === 'file.state') {
       expect(parsed.message.body.unreadable).toEqual([
         {
           nodeKey: 'n1',
@@ -125,11 +138,11 @@ describe('parseClientFrame', () => {
     // without a protocol bump.
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [node()], dropped: [] },
+      kind: 'file.state',
+      body: { fileKey: 'f', pages: [page()], observedAt: 1, nodes: [node()], dropped: [] },
     });
     expect(parsed.ok).toBe(true);
-    if (parsed.ok && parsed.message.kind === 'page.state') expect(parsed.message.body.unreadable).toEqual([]);
+    if (parsed.ok && parsed.message.kind === 'file.state') expect(parsed.message.body.unreadable).toEqual([]);
   });
 
   it('accepts more refused values than there are nodes, because one node can refuse several', () => {
@@ -145,8 +158,8 @@ describe('parseClientFrame', () => {
     }));
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [node()], dropped: [], unreadable },
+      kind: 'file.state',
+      body: { fileKey: 'f', pages: [page()], observedAt: 1, nodes: [node()], dropped: [], unreadable },
     });
 
     expect(parsed.ok).toBe(true);
@@ -162,8 +175,8 @@ describe('parseClientFrame', () => {
     }));
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [node()], dropped: [], unreadable },
+      kind: 'file.state',
+      body: { fileKey: 'f', pages: [page()], observedAt: 1, nodes: [node()], dropped: [], unreadable },
     });
 
     expect(parsed.ok).toBe(false);
@@ -179,8 +192,8 @@ describe('parseClientFrame', () => {
     // field, because the frame is untrusted input either way.
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [node()], dropped: [], unreadable },
+      kind: 'file.state',
+      body: { fileKey: 'f', pages: [page()], observedAt: 1, nodes: [node()], dropped: [], unreadable },
     });
     expect(parsed.ok).toBe(false);
     if (!parsed.ok) expect(parsed.code).toBe('MalformedFrame');
@@ -243,8 +256,8 @@ describe('parseClientFrame', () => {
   it('refuses a pairing that does not say which side wins', () => {
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.pair',
-      body: { pageKey: 'p', pageName: 'Cover', nodes: [] },
+      kind: 'file.pair',
+      body: { fileKey: 'f', fileName: 'Cover', pages: [page()], nodes: [] },
     });
     expect(parsed.ok).toBe(false);
   });
@@ -252,8 +265,8 @@ describe('parseClientFrame', () => {
   it('refuses an adoption side outside the closed pair', () => {
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.pair',
-      body: { pageKey: 'p', pageName: 'Cover', adopt: 'whoever', nodes: [] },
+      kind: 'file.pair',
+      body: { fileKey: 'f', fileName: 'Cover', adopt: 'whoever', pages: [page()], nodes: [] },
     });
     expect(parsed.ok).toBe(false);
   });
@@ -267,8 +280,8 @@ describe('parseClientFrame', () => {
   it('refuses an over-long text field', () => {
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.pair',
-      body: { pageKey: 'x'.repeat(MAX_TEXT_LENGTH + 1), pageName: 'Cover', adopt: 'client', nodes: [] },
+      kind: 'file.pair',
+      body: { fileKey: 'x'.repeat(MAX_TEXT_LENGTH + 1), fileName: 'Cover', adopt: 'client', pages: [page()], nodes: [] },
     });
     expect(parsed.ok).toBe(false);
   });
@@ -276,8 +289,8 @@ describe('parseClientFrame', () => {
   it('refuses more observed nodes than one frame may carry', () => {
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: Array.from({ length: MAX_OBSERVED_NODES + 1 }, () => node()) },
+      kind: 'file.state',
+      body: { fileKey: 'f', pages: [page()], observedAt: 1, nodes: Array.from({ length: MAX_OBSERVED_NODES + 1 }, () => node()) },
     });
     expect(parsed.ok).toBe(false);
   });
@@ -293,8 +306,8 @@ describe('parseClientFrame', () => {
   ])('refuses a node list containing %s', (_label, entry) => {
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [entry] },
+      kind: 'file.state',
+      body: { fileKey: 'f', pages: [page()], observedAt: 1, nodes: [entry] },
     });
     expect(parsed.ok).toBe(false);
   });
@@ -307,8 +320,8 @@ describe('parseClientFrame', () => {
   ])('refuses a property bag containing %s', (_label, properties) => {
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [{ ...node(), properties }] },
+      kind: 'file.state',
+      body: { fileKey: 'f', pages: [page()], observedAt: 1, nodes: [{ ...node(), properties }] },
     });
     expect(parsed.ok).toBe(false);
   });
@@ -318,8 +331,8 @@ describe('parseClientFrame', () => {
     for (let level = 0; level <= MAX_PROPERTY_DEPTH + 1; level += 1) deep = [deep];
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [{ ...node(), properties: { fills: deep } }] },
+      kind: 'file.state',
+      body: { fileKey: 'f', pages: [page()], observedAt: 1, nodes: [{ ...node(), properties: { fills: deep } }] },
     });
     expect(parsed.ok).toBe(false);
   });
@@ -327,9 +340,10 @@ describe('parseClientFrame', () => {
   it('refuses a property value with more members than one value may hold', () => {
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.state',
+      kind: 'file.state',
       body: {
-        pageKey: 'p',
+        fileKey: 'f',
+        pages: [page()],
         observedAt: 1,
         nodes: [{ ...node(), properties: { fills: Array.from({ length: MAX_PROPERTY_MEMBERS + 1 }, () => 1) } }],
       },
@@ -340,11 +354,11 @@ describe('parseClientFrame', () => {
   it('keeps a JSON null inside a property, which is a real value', () => {
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [{ ...node(), properties: { fills: [{ color: null }] } }], dropped: [] },
+      kind: 'file.state',
+      body: { fileKey: 'f', pages: [page()], observedAt: 1, nodes: [{ ...node(), properties: { fills: [{ color: null }] } }], dropped: [] },
     });
     expect(parsed.ok).toBe(true);
-    if (parsed.ok && parsed.message.kind === 'page.state') {
+    if (parsed.ok && parsed.message.kind === 'file.state') {
       expect(parsed.message.body.nodes[0]?.properties.fills).toEqual([{ color: null }]);
     }
   });
@@ -352,8 +366,8 @@ describe('parseClientFrame', () => {
   it('keeps an empty node name, which is a real name in a design tool', () => {
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [{ ...node(), properties: { name: '' } }], dropped: [] },
+      kind: 'file.state',
+      body: { fileKey: 'f', pages: [page()], observedAt: 1, nodes: [{ ...node(), properties: { name: '' } }], dropped: [] },
     });
     expect(parsed.ok).toBe(true);
   });
@@ -361,11 +375,11 @@ describe('parseClientFrame', () => {
   it('reports the client kind verbatim so the reconciler can name what it cut', () => {
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.state',
-      body: { pageKey: 'p', observedAt: 1, nodes: [{ ...node(), kind: 'BOOLEAN_OPERATION' }], dropped: [] },
+      kind: 'file.state',
+      body: { fileKey: 'f', pages: [page()], observedAt: 1, nodes: [{ ...node(), kind: 'BOOLEAN_OPERATION' }], dropped: [] },
     });
     expect(parsed.ok).toBe(true);
-    if (parsed.ok && parsed.message.kind === 'page.state') {
+    if (parsed.ok && parsed.message.kind === 'file.state') {
       expect(parsed.message.body.nodes[0]?.kind).toBe('BOOLEAN_OPERATION');
     }
   });
@@ -373,9 +387,10 @@ describe('parseClientFrame', () => {
   it('refuses a write report carrying a rejection reason outside the vocabulary', () => {
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.written',
+      kind: 'file.written',
       body: {
-        pageKey: 'p',
+        fileKey: 'f',
+        pages: [page()],
         observedAt: 1,
         applied: 0,
         created: [],
@@ -389,8 +404,18 @@ describe('parseClientFrame', () => {
   it('refuses a write report whose created list is malformed', () => {
     const parsed = parseClientFrame({
       ...envelope,
-      kind: 'page.written',
-      body: { pageKey: 'p', observedAt: 1, applied: 0, created: [{ ref: 'sk-1' }], rejected: [], nodes: [] },
+      kind: 'file.written',
+      body: {
+        fileKey: 'f',
+        pages: [page()],
+        observedAt: 1,
+        applied: 0,
+        created: [{ ref: 'sk-1' }],
+        createdPages: [],
+        rejected: [],
+        rejectedPages: [],
+        nodes: [],
+      },
     });
     expect(parsed.ok).toBe(false);
   });
@@ -398,11 +423,17 @@ describe('parseClientFrame', () => {
 
 describe('parseHostFrame', () => {
   it('round-trips every operation a client acts on', () => {
-    const write = hostMessage('page.write', 'h1', {
-      pageKey: 'page-1',
+    const write = hostMessage('file.write', 'h1', {
+      fileKey: 'file-1',
+      pages: [
+        { kind: 'create-page', ref: 'sk-9', name: 'Drafts', after: null },
+        { kind: 'rename-page', pageKey: PAGE, name: 'Landing' },
+        { kind: 'move-page', pageKey: PAGE, after: 'sk-9' },
+        { kind: 'delete-page', pageKey: 'page-old' },
+      ],
       operations: [
-        { kind: 'create', ref: 'sk-1', nodeKind: 'rect', parentKey: null, after: null, componentKey: null, properties: { x: 1, name: 'New' } },
-        { kind: 'place', nodeKey: 'n1', parentKey: 'sk-1', after: null },
+        { kind: 'create', ref: 'sk-1', nodeKind: 'rect', pageKey: PAGE, parentKey: null, after: null, componentKey: null, properties: { x: 1, name: 'New' } },
+        { kind: 'place', nodeKey: 'n1', pageKey: PAGE, parentKey: 'sk-1', after: null },
         { kind: 'update', nodeKey: 'n1', properties: { fills: [{ type: 'solid' }] } },
         { kind: 'delete', nodeKey: 'n2' },
       ],
@@ -413,11 +444,13 @@ describe('parseHostFrame', () => {
 
   it.each([
     ['an operation kind outside the vocabulary', [{ kind: 'execute', nodeKey: 'n1' }]],
-    ['a create with no kind', [{ kind: 'create', ref: 'r', parentKey: null, after: null, properties: {} }]],
-    ['a create with no ref', [{ kind: 'create', nodeKind: 'rect', parentKey: null, after: null, properties: {} }]],
-    ['a create with no anchor field', [{ kind: 'create', ref: 'r', nodeKind: 'rect', parentKey: null, properties: {} }]],
-    ['a place with no parent field', [{ kind: 'place', nodeKey: 'n1', after: null }]],
-    ['a place with an anchor that is not a key', [{ kind: 'place', nodeKey: 'n1', parentKey: null, after: 7 }]],
+    ['a create with no kind', [{ kind: 'create', ref: 'r', pageKey: 'p', parentKey: null, after: null, properties: {} }]],
+    ['a create with no ref', [{ kind: 'create', nodeKind: 'rect', pageKey: 'p', parentKey: null, after: null, properties: {} }]],
+    ['a create with no page', [{ kind: 'create', ref: 'r', nodeKind: 'rect', parentKey: null, after: null, componentKey: null, properties: {} }]],
+    ['a create with no anchor field', [{ kind: 'create', ref: 'r', nodeKind: 'rect', pageKey: 'p', parentKey: null, properties: {} }]],
+    ['a place with no parent field', [{ kind: 'place', nodeKey: 'n1', pageKey: 'p', after: null }]],
+    ['a place with no page', [{ kind: 'place', nodeKey: 'n1', parentKey: null, after: null }]],
+    ['a place with an anchor that is not a key', [{ kind: 'place', nodeKey: 'n1', pageKey: 'p', parentKey: null, after: 7 }]],
     ['an update with a property outside the table', [{ kind: 'update', nodeKey: 'n1', properties: { evil: 1 } }]],
     ['a delete with no node', [{ kind: 'delete' }]],
     ['an operation that is not an object', ['move n1 to 1,2']],
@@ -427,12 +460,26 @@ describe('parseHostFrame', () => {
     // document, and the loopback port could be answered by anything on the
     // machine. Refused whole, never partly applied.
     expect(
-      parseHostFrame({ ...envelope, kind: 'page.write', body: { pageKey: 'p', operations } }),
+      parseHostFrame({ ...envelope, kind: 'file.write', body: { fileKey: 'f', pages: [], operations } }),
     ).toBeNull();
   });
 
-  it('refuses a page write with no page key', () => {
-    expect(parseHostFrame({ ...envelope, kind: 'page.write', body: { operations: [] } })).toBeNull();
+  it('refuses a file write with no file key', () => {
+    expect(parseHostFrame({ ...envelope, kind: 'file.write', body: { pages: [], operations: [] } })).toBeNull();
+  });
+
+  it.each([
+    ['a page operation kind outside the vocabulary', [{ kind: 'archive-page', pageKey: 'p' }]],
+    ['a create-page with no ref', [{ kind: 'create-page', name: 'New', after: null }]],
+    ['a create-page with no anchor field', [{ kind: 'create-page', ref: 'r', name: 'New' }]],
+    ['a rename-page with no name', [{ kind: 'rename-page', pageKey: 'p' }]],
+    ['a delete-page with no page', [{ kind: 'delete-page' }]],
+    ['a move-page with an anchor that is not a key', [{ kind: 'move-page', pageKey: 'p', after: 7 }]],
+    ['page operations that are not a list', { kind: 'delete-page', pageKey: 'p' }],
+  ])('refuses a file write carrying %s', (_label, pages) => {
+    expect(
+      parseHostFrame({ ...envelope, kind: 'file.write', body: { fileKey: 'f', pages, operations: [] } }),
+    ).toBeNull();
   });
 
   it('refuses a frame addressed to another channel', () => {
@@ -440,6 +487,66 @@ describe('parseHostFrame', () => {
   });
 
   it('refuses a host kind outside the vocabulary', () => {
-    expect(parseHostFrame({ ...envelope, kind: 'page.write-anything', body: {} })).toBeNull();
+    expect(parseHostFrame({ ...envelope, kind: 'file.write-anything', body: {} })).toBeNull();
+  });
+});
+
+describe('a page is content, and the parser treats it like any other', () => {
+  const fileState = (pages: unknown) => ({
+    ...envelope,
+    kind: 'file.state',
+    body: { fileKey: 'f', pages, observedAt: 1, nodes: [], dropped: [] },
+  });
+
+  it('refuses a page with no key, no name field, or a fractional position', () => {
+    expect(parseClientFrame(fileState([{ name: 'Cover', index: 0 }])).ok).toBe(false);
+    expect(parseClientFrame(fileState([{ pageKey: 'p', index: 0 }])).ok).toBe(false);
+    expect(parseClientFrame(fileState([{ pageKey: 'p', name: 'Cover', index: 0.5 }])).ok).toBe(false);
+    expect(parseClientFrame(fileState([{ pageKey: 'p', name: 'Cover', index: -1 }])).ok).toBe(false);
+  });
+
+  it('accepts a page whose name is empty, because a name may be', () => {
+    const parsed = parseClientFrame(fileState([{ pageKey: 'p', name: '', index: 0 }]));
+    expect(parsed.ok).toBe(true);
+  });
+
+  it('refuses more pages than the ceiling, and refuses the frame whole', () => {
+    const over = Array.from({ length: MAX_OBSERVED_PAGES + 1 }, (_, index) => page(`p${index}`, 'Page', index));
+    expect(parseClientFrame(fileState(over)).ok).toBe(false);
+  });
+
+  it('refuses a node that does not say which page it is on', () => {
+    const orphan = { nodeKey: 'n1', kind: 'rect', parentKey: null, index: 0, properties: {} };
+    const parsed = parseClientFrame({
+      ...envelope,
+      kind: 'file.state',
+      body: { fileKey: 'f', pages: [page()], observedAt: 1, nodes: [orphan], dropped: [] },
+    });
+    expect(parsed.ok).toBe(false);
+  });
+
+  it('refuses a page rejection whose reason is outside the closed set', () => {
+    const written = (rejectedPages: unknown) => ({
+      ...envelope,
+      kind: 'file.written',
+      body: {
+        fileKey: 'f',
+        pages: [page()],
+        observedAt: 1,
+        applied: 0,
+        created: [],
+        createdPages: [],
+        rejected: [],
+        rejectedPages,
+        nodes: [],
+        dropped: [],
+      },
+    });
+
+    expect(parseClientFrame(written([{ pageKey: 'p', name: 'X', reason: 'Whatever', detail: 'no' }])).ok).toBe(false);
+    expect(parseClientFrame(written([{ pageKey: 'p', name: 'X', reason: 'PageLimitReached' }])).ok).toBe(false);
+    expect(
+      parseClientFrame(written([{ pageKey: 'p', name: 'X', reason: 'WriteRefused', detail: 'locked' }])).ok,
+    ).toBe(true);
   });
 });

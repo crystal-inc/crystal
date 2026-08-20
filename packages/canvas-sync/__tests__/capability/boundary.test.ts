@@ -5,8 +5,12 @@ import {
   describeVerdict,
   SYNC_BUILDABLE_KINDS,
   SYNC_KIND_CAPABILITY,
+  SYNC_PAGE_HOSTS,
+  SYNC_PAGE_RELOCATE_HOSTS,
+  SYNC_PAGE_STRUCTURE,
   SYNC_PROPERTY_CAPABILITY,
   type CapabilityRow,
+  type SyncPageChange,
 } from '../../src/capability';
 import { SYNC_PROPERTIES } from '../../src/properties';
 
@@ -260,6 +264,47 @@ describe('no kind sync invented for itself', () => {
       const row = REGISTRY.find((entry) => entry.method === method);
       const refused = row === undefined || Object.values(row.hosts).some((support) => support === 'unavailable');
       expect(refused, `${kind} is cut for a registry reason`).toBe(true);
+    }
+  });
+});
+
+describe('page structure is a claim about the two PORTS, and it is checkable', () => {
+  it('carries every page change between Crystal and a figma client', () => {
+    for (const change of Object.keys(SYNC_PAGE_STRUCTURE) as SyncPageChange[]) {
+      // …except relocation, which no port can perform. Asserted separately
+      // below so that widening the set breaks a named test rather than this one.
+      if (change === 'relocate') continue;
+      expect(boundary().pages(change).carried, change).toBe(true);
+    }
+  });
+
+  it('cuts every page change on a pairing whose far side has no page port', () => {
+    const pageless = boundary(REGISTRY, ['glaze', 'penpot']);
+    for (const change of Object.keys(SYNC_PAGE_STRUCTURE) as SyncPageChange[]) {
+      const verdict = pageless.pages(change);
+      expect(verdict.carried, change).toBe(false);
+      if (verdict.carried) continue;
+      // `host: null` says the same thing an unbuildable kind's verdict says:
+      // nothing about this BUILD carries it. There is no registry cell to blame,
+      // and inventing one would be a lie a reader could check and find false.
+      expect(verdict.host).toBeNull();
+      expect(describeVerdict(verdict)).toBe(`${SYNC_PAGE_STRUCTURE[change].label} is not a capability this build carries`);
+    }
+  });
+
+  it('does not carry a relocation on any pairing, because no pair of ports can', () => {
+    // Crystal's scene graphs are per page and `@repo/workspace` has no
+    // cross-page move, so `glaze` is deliberately absent from the relocate set.
+    // The consequence is a CUT, and `reconcile.test.ts` pins that it is named.
+    expect(SYNC_PAGE_RELOCATE_HOSTS.has('glaze')).toBe(false);
+    expect(boundary().pages('relocate').carried).toBe(false);
+  });
+
+  it('names only hosts that also have a page port at all', () => {
+    // A host that could relocate but could not make a page would be a set that
+    // says more than the ports do.
+    for (const host of SYNC_PAGE_RELOCATE_HOSTS) {
+      expect(SYNC_PAGE_HOSTS.has(host), host).toBe(true);
     }
   });
 });
