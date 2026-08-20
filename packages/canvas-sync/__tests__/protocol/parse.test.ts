@@ -14,7 +14,12 @@ import {
   MAX_TEXT_LENGTH,
   MAX_UNREADABLE_VALUES,
 } from '../../src/protocol';
-import { parseClientFrame, parseHostFrame } from '../../src/protocol/parse';
+import {
+  parseClientFrame,
+  parseFilePageOperations,
+  parseHostFrame,
+  parsePageOperations,
+} from '../../src/protocol/parse';
 
 const envelope = { channel: LOCAL_API_CHANNEL, protocolVersion: LOCAL_API_PROTOCOL_VERSION, id: 'f1' };
 
@@ -272,13 +277,67 @@ describe('parseClientFrame', () => {
     expect(parsed.ok).toBe(false);
   });
 
-  it('refuses an adoption side outside the closed pair', () => {
+  it('refuses an adoption mode outside the closed set', () => {
+    // `dropped` is supplied, so the MODE is the only thing wrong with this
+    // frame. Without it the refusal came from the missing list and this case
+    // passed whatever the adoption check did — which is exactly how the
+    // prototype-chain hole below survived beside it.
     const parsed = parseClientFrame({
       ...envelope,
       kind: 'file.pair',
-      body: { fileKey: 'f', fileName: 'Cover', adopt: 'whoever', pages: [page()], nodes: [] },
+      body: { fileKey: 'f', fileName: 'Cover', adopt: 'whoever', pages: [page()], nodes: [], dropped: [] },
     });
     expect(parsed.ok).toBe(false);
+  });
+
+  it('accepts every mode in that set, and merge among them', () => {
+    for (const adopt of ['merge', 'client', 'document']) {
+      const parsed = parseClientFrame({
+        ...envelope,
+        kind: 'file.pair',
+        body: { fileKey: 'f', fileName: 'Cover', adopt, pages: [page()], nodes: [], dropped: [] },
+      });
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok && parsed.message.kind === 'file.pair') expect(parsed.message.body.adopt).toBe(adopt);
+    }
+  });
+
+  it('refuses a mode borrowed from the PROTOTYPE CHAIN of the closed set', () => {
+    // `'constructor' in PAGE_ADOPTIONS` is `true`, and so is `toString`,
+    // `valueOf` and `__proto__` — every closed set in this file used to be
+    // checked with `in`. A value from a hostile local page passing a vocabulary
+    // check is bad everywhere; here it is the value that decides whether a
+    // document's content is DELETED, since the reconciler reads the mode.
+    for (const adopt of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__', 'isPrototypeOf']) {
+      const parsed = parseClientFrame({
+        ...envelope,
+        kind: 'file.pair',
+        body: { fileKey: 'f', fileName: 'Cover', adopt, pages: [page()], nodes: [], dropped: [] },
+      });
+      expect(parsed.ok).toBe(false);
+    }
+  });
+
+  it('refuses a write PHASE and an operation KIND borrowed the same way', () => {
+    // The same hole, at two more of the eight sites it was at. A phase that is
+    // neither live nor settle decides whether a change is committed to somebody
+    // else's undo history.
+    expect(
+      parseClientFrame({
+        ...envelope,
+        kind: 'file.state',
+        body: { fileKey: 'f', observedAt: 1, phase: 'constructor', pages: [page()], nodes: [], dropped: [] },
+      }).ok,
+    ).toBe(false);
+    expect(parsePageOperations([{ kind: 'constructor', nodeKey: 'n' }])).toBeNull();
+    expect(parseFilePageOperations([{ kind: 'valueOf', pageKey: 'p' }])).toBeNull();
+  });
+
+  it('refuses a HOST frame whose kind is borrowed the same way', () => {
+    // The client's own parser, which is the half a client is defended by.
+    expect(
+      parseHostFrame({ ...envelope, kind: 'constructor', body: {} }),
+    ).toBeNull();
   });
 
   it('refuses a frame longer than the wire limit without parsing it', () => {
