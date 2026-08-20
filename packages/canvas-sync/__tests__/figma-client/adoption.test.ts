@@ -16,7 +16,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pairFigma, type PairedFigma } from './_pairedFigma';
+import { pairFigma, type PairedFigma, type PairFigmaOptions } from './_pairedFigma';
 import { documentNode } from '../session/_fakeDocument';
 
 let paired: PairedFigma | undefined;
@@ -33,7 +33,7 @@ afterEach(() => {
 
 /** Both files hold work, and both call their element `Frame 1`. */
 const bothHoldWork = {
-  figmaSeed: (fake: Parameters<NonNullable<Parameters<typeof pairFigma>[0]['figmaSeed']>>[0]) => {
+  figmaSeed: (fake: Parameters<NonNullable<PairFigmaOptions['figmaSeed']>>[0]) => {
     const frame = fake.makeNode('RECTANGLE');
     frame.name = 'Frame 1';
     frame.x = 0;
