@@ -219,31 +219,31 @@ describe('SidebarHomeView — module heights', () => {
     expect(storedHeights()).toEqual({});
   });
 
-  it('offers a rule only where there is something to divide', async () => {
+  it('gives the bottom rule to whichever module is last', async () => {
     const { user } = await renderView();
 
-    // No Tasks module, no rule under it. No Tokens module, so nothing for the
-    // Layers rule to divide Layers FROM.
+    // Layers alone: it IS the bottom of the column, so its rule rides its own
+    // edge. It used to have none at all — the rule was thought of as dividing
+    // Layers from Tokens, so dismissing Tokens took away the only way to drag
+    // the column's bottom edge.
+    expect(rule('Resize Layers')).toBeTruthy();
     expect(
       screen.queryByRole('separator', { name: 'Resize Tasks' }),
     ).toBeNull();
     expect(
-      screen.queryByRole('separator', { name: 'Resize Layers' }),
-    ).toBeNull();
-    expect(
       screen.queryByRole('separator', { name: 'Resize Tokens' }),
     ).toBeNull();
 
+    // Tasks arrives ABOVE Layers, so it divides rather than ends: two rules,
+    // and the bottom one is still Layers'.
     await addTask(user);
     expect(rule('Resize Tasks')).toBeTruthy();
-    // Tokens is still off, so the other two rules stay away.
-    expect(
-      screen.queryByRole('separator', { name: 'Resize Layers' }),
-    ).toBeNull();
+    expect(rule('Resize Layers')).toBeTruthy();
     expect(
       screen.queryByRole('separator', { name: 'Resize Tokens' }),
     ).toBeNull();
   });
+
 
   it('names each rule after the module it resizes', async () => {
     useCanvasTokensStore.setState({ requested: true });

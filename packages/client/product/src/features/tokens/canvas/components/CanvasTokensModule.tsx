@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bookshelf, X } from '@repo/ui-kit/icons';
+import { ArrowLeft, Bookshelf, X } from '@repo/ui-kit/icons';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
@@ -86,6 +86,16 @@ interface CanvasTokensModuleProps {
    * short of it — the gesture visibly not taking.
    */
   pinned?: boolean;
+  /**
+   * The reader wants the whole surface instead of the stand-in.
+   *
+   * A callback rather than a reach for the work-space context: this module
+   * lives under `features/tokens/` and that context is the editor template's,
+   * so the template that PLACES the module is the thing that knows how to open
+   * its panel. It is also the shape already here — `onDismiss` is the same
+   * arrangement read from the other end.
+   */
+  onOpenPanel: () => void;
   /** The reader does not want it here. Its own control, so it has a way out. */
   onDismiss: () => void;
 }
@@ -119,6 +129,7 @@ export function CanvasTokensModule({
   maxHeight,
   minHeight,
   pinned = false,
+  onOpenPanel,
   onDismiss,
 }: CanvasTokensModuleProps) {
   const { setName, tokens, applicable, emptyReason } =
@@ -182,10 +193,38 @@ export function CanvasTokensModule({
             id={HEADING_ID}
             role='heading'
             aria-level={2}
-            className='min-w-0 flex-1 px-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+            className='min-w-0 px-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
           >
             Tokens
           </div>
+          {/* Beside the NAME, and apart from the two at the far edge — because
+           *  it is not the same kind of control. Those two act on this card
+           *  where it stands: one configures what it lists, the other puts it
+           *  away. This one hands the reader over to the full surface, and a
+           *  control that leaves sitting between two that stay would break the
+           *  pair and read as a third way of adjusting the card.
+           *
+           *  It is also the exact mirror of the panel's own `ArrowRight`
+           *  ("Send Tokens to the canvas"), which sits next to that surface's
+           *  "Tokens" title for the same reason — so the two directions of one
+           *  hand-off are the same control drawn twice, pointing at each other.
+           *  The panel opens to the LEFT of the canvas, so left is where this
+           *  points, and standing at the name rather than the trailing edge is
+           *  what keeps it pointing across the shortest way there rather than
+           *  back over its own card. */}
+          <IconButton
+            icon={ArrowLeft}
+            size={12}
+            variant='compact'
+            ariaLabel='Open the Tokens panel'
+            title='Open the Tokens panel'
+            onClick={onOpenPanel}
+          />
+
+          {/* The controls that act on this card sit at the trailing edge, so
+           *  the free space between is what separates leaving from staying. */}
+          <div className='flex-1' />
+
           {/* What is active decides what this list even contains, so the way to
            *  change it opens FROM here — to the side, leaving the Tokens in
            *  view while the choice is made.

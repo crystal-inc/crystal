@@ -51,9 +51,15 @@ describe('Canvas Tokens module', () => {
   });
 
   it('shows what can be applied, and only that', async () => {
-    await renderWithDoc(<CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />, {
-      setup: seedThreeStatuses,
-    });
+    await renderWithDoc(
+      <CanvasTokensModule
+        maxHeight={280}
+        minHeight={160}
+        onOpenPanel={() => {}}
+        onDismiss={() => {}}
+      />,
+      { setup: seedThreeStatuses },
+    );
 
     expect(screen.getByRole('button', { name: /primary/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /scale/ })).toBeNull();
@@ -61,9 +67,15 @@ describe('Canvas Tokens module', () => {
   });
 
   it('names only the types it actually holds', async () => {
-    await renderWithDoc(<CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />, {
-      setup: seedThreeStatuses,
-    });
+    await renderWithDoc(
+      <CanvasTokensModule
+        maxHeight={280}
+        minHeight={160}
+        onOpenPanel={() => {}}
+        onDismiss={() => {}}
+      />,
+      { setup: seedThreeStatuses },
+    );
 
     // The panel shows every registry type so a designer can discover what is
     // makeable; nothing is makeable here, so an empty type answers nothing.
@@ -73,15 +85,28 @@ describe('Canvas Tokens module', () => {
   });
 
   it('offers no way to author from beside the canvas', async () => {
-    await renderWithDoc(<CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />, {
-      setup: seedThreeStatuses,
-    });
+    await renderWithDoc(
+      <CanvasTokensModule
+        maxHeight={280}
+        minHeight={160}
+        onOpenPanel={() => {}}
+        onDismiss={() => {}}
+      />,
+      { setup: seedThreeStatuses },
+    );
 
     expect(screen.queryByRole('button', { name: /^Add / })).toBeNull();
   });
 
   it('says so plainly when the document has no Token Sets at all', async () => {
-    await renderWithDoc(<CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />);
+    await renderWithDoc(
+      <CanvasTokensModule
+        maxHeight={280}
+        minHeight={160}
+        onOpenPanel={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
 
     // The Tokens panel's own words for this state — one document must not be
     // described two ways by two surfaces.
@@ -92,7 +117,9 @@ describe('Canvas Tokens module', () => {
     let dismissed = false;
     const { user } = await renderWithDoc(
       <CanvasTokensModule
-        maxHeight={280} minHeight={160}
+        maxHeight={280}
+        minHeight={160}
+        onOpenPanel={() => {}}
         onDismiss={() => {
           dismissed = true;
         }}
@@ -107,9 +134,64 @@ describe('Canvas Tokens module', () => {
     expect(dismissed).toBe(true);
   });
 
+  it('offers a way through to the full surface it stands in for', async () => {
+    let opened = 0;
+    const { user } = await renderWithDoc(
+      <CanvasTokensModule
+        maxHeight={280}
+        minHeight={160}
+        onOpenPanel={() => {
+          opened += 1;
+        }}
+        onDismiss={() => {}}
+      />,
+      { setup: seedThreeStatuses },
+    );
+
+    // Named for what it does, not for the glyph — the arrow says WHERE, the
+    // name says WHAT, and only one of the two reaches a screen reader.
+    await user.click(
+      screen.getByRole('button', { name: 'Open the Tokens panel' }),
+    );
+
+    expect(opened).toBe(1);
+  });
+
+  it('keeps the way through apart from the two controls that act in place', async () => {
+    await renderWithDoc(
+      <CanvasTokensModule
+        maxHeight={280}
+        minHeight={160}
+        onOpenPanel={() => {}}
+        onDismiss={() => {}}
+      />,
+      { setup: seedThreeStatuses },
+    );
+
+    const row = screen.getByRole('heading', { level: 2, name: 'Tokens' })
+      .parentElement as HTMLElement;
+    const names = [...row.querySelectorAll('button')].map((button) =>
+      button.getAttribute('aria-label'),
+    );
+
+    // Leaving stands by the name; configuring and dismissing stay together at
+    // the far edge. A hand-off between the two would read as a third way of
+    // adjusting the card.
+    expect(names).toEqual([
+      'Open the Tokens panel',
+      'Themes and Token Sets',
+      'Hide Tokens from the canvas',
+    ]);
+  });
+
   it('opens the same Themes and Sets controls the panel uses', async () => {
     const { user } = await renderWithDoc(
-      <CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />,
+      <CanvasTokensModule
+        maxHeight={280}
+        minHeight={160}
+        onOpenPanel={() => {}}
+        onDismiss={() => {}}
+      />,
       { setup: seedThreeStatuses },
     );
 
@@ -131,7 +213,12 @@ describe('Canvas Tokens module', () => {
 
   it('closes those controls with a click anywhere else', async () => {
     const { user } = await renderWithDoc(
-      <CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />,
+      <CanvasTokensModule
+        maxHeight={280}
+        minHeight={160}
+        onOpenPanel={() => {}}
+        onDismiss={() => {}}
+      />,
       { setup: seedThreeStatuses },
     );
 
