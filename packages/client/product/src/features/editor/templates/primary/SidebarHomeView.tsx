@@ -316,13 +316,24 @@ export function SidebarHomeView() {
    * bottom-most, drawn in the gap it has always been drawn in, because the
    * empty card is still there below it.
    */
+  /**
+   * Whether this module ends the column.
+   *
+   * Asked twice, about two different things, which is why it is stated once:
+   * it decides where a rule is DRAWN (its own edge, or the gap above the next
+   * card), and it decides whether a pinned card may PAINT past the box the
+   * column gave it. Both are the same fact — that there is nothing underneath.
+   */
+  const endsTheColumn = (module: SidebarModule): boolean =>
+    column.length > 0 && column[column.length - 1]!.module === module;
+
   const ruleFor = (
     module: SidebarModule,
     label: string,
   ): { placement: 'gap' | 'edge'; label: string } | null => {
     const index = column.findIndex((entry) => entry.module === module);
     if (index < 0 || !column[index]!.resizable) return null;
-    return { placement: index === column.length - 1 ? 'edge' : 'gap', label };
+    return { placement: endsTheColumn(module) ? 'edge' : 'gap', label };
   };
 
   // Every module's height, whether or not the module is on screen: a hook
@@ -495,14 +506,24 @@ export function SidebarHomeView() {
               // only what the tree needs when it is short. Until the reader says
               // otherwise, and then it is exactly as tall as they said.
               //
-              // `shrink-0` once pinned, for the reason the Tokens box refuses:
-              // the region above it may be squeezed to nothing, and a card that
-              // shrank with it would give back the height the reader had just
-              // dragged. Refusing makes the card overflow its region and PAINT
-              // past the column's bottom instead — which is what "drag the
-              // bottom edge down" has to mean for the module at the bottom.
+              // A pinned card refuses to shrink ONLY while it ends the column,
+              // and that condition is the whole of it. Refusing lets the card
+              // overflow the box the column gave it and paint past the column's
+              // bottom, over the canvas the column already floats on — which is
+              // what "drag the bottom edge down" has to mean for the module at
+              // the bottom, and harmless there because nothing is under it.
+              //
+              // With a card BELOW, the same refusal paints straight over that
+              // card: Layers ran on underneath the Tokens module, its rows
+              // showing past both of its edges. The earlier comment here said
+              // "for the module at the bottom" and then applied the rule to
+              // every pinned module, which is how a stated condition goes
+              // missing. With something below, the card stays inside its box
+              // and the drag range is what keeps the height honest.
               className={`pointer-events-auto flex min-h-0 flex-col px-1 py-2${
-                layersHeight.height === null ? '' : ' shrink-0'
+                layersHeight.height !== null && endsTheColumn('layers')
+                  ? ' shrink-0'
+                  : ''
               }`}
               style={{ height: layersHeight.height ?? undefined }}
             >
