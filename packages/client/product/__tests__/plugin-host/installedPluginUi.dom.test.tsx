@@ -5,7 +5,7 @@ import {
   parsePluginPackage,
   sha256Hex,
   type InstalledPluginArtifact,
-} from '@glaze/plugin-runtime';
+} from '@crystal/plugin-runtime';
 import { prepareInstalledPluginUi } from '@/features/plugin-host/ui/installedPluginUi';
 
 async function artifact(uiHtml: string): Promise<InstalledPluginArtifact> {
@@ -38,7 +38,7 @@ async function artifact(uiHtml: string): Promise<InstalledPluginArtifact> {
     digest: await sha256Hex(packageBytes),
     manifest: parsed.artifact.manifest,
     packageBytes,
-    provenance: { kind: 'local-file', fileName: 'ui.glaze-plugin' },
+    provenance: { kind: 'local-file', fileName: 'ui.crystal-plugin' },
     trust: { status: 'Unverified' },
   };
 }

@@ -227,7 +227,7 @@ export interface FigmaLayoutGrid {
 
 /** BOOL / TEXT / COLOR / INSTANCE_SWAP — there is NO `VARIANT` type here (variant
  *  axes are represented separately by explicit set axes and variant coordinates).
- *  `COLOR` has no glaze equivalent. */
+ *  `COLOR` has no crystal equivalent. */
 export type FigmaComponentPropType =
   | 'BOOL'
   | 'TEXT'

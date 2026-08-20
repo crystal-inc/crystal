@@ -47,9 +47,9 @@ export function createClipboard(
       } else {
         requireNativeRuntimeCommand(
           browser,
-          "glazeActivateAccessibleControl",
+          "crystalActivateAccessibleControl",
         );
-        await browser.glazeActivateAccessibleControl({
+        await browser.crystalActivateAccessibleControl({
           controlName: STAGE_CLIPBOARD_NAME,
           textInput: {
             name: CLIPBOARD_PAYLOAD_NAME,

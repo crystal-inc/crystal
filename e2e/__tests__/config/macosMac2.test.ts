@@ -36,7 +36,7 @@ test("Mac2 composes Appium with one direct-eval native E2E runtime service", () 
     const [implementation] = service;
     return (
       typeof implementation === "function" &&
-      implementation.name === "GlazeNativeRuntimeService"
+      implementation.name === "CrystalNativeRuntimeService"
     );
   });
 

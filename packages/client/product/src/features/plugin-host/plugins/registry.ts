@@ -10,7 +10,7 @@ import {
   type PluginInstallation,
   type PermissionName,
   type PluginTrust,
-} from '@glaze/plugin-runtime';
+} from '@crystal/plugin-runtime';
 import { IndexedDbPluginArtifactStore } from '../storage/IndexedDbPluginArtifactStore';
 
 export interface InstalledPluginEntry {

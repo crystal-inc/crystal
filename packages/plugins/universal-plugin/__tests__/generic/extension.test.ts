@@ -23,9 +23,9 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
   const records: Rec[] = [];
   const scalarWrites: Array<[string, unknown]> = [];
   let n = 0;
-  const capabilities: Capabilities = { host: 'glaze', has: () => false, fidelity: () => 'none' };
+  const capabilities: Capabilities = { host: 'crystal', has: () => false, fidelity: () => 'none' };
   const adapter: HostAdapter<Rec> = {
-    host: 'glaze',
+    host: 'crystal',
     pluginData: {
       setPrivate: () => {},
       setShared: () => {},

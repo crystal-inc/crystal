@@ -14,7 +14,7 @@ use skia_safe::{surfaces, Color, ColorType, Font, FontMgr, ImageInfo};
 
 const WIDTH: i32 = 640;
 const HEIGHT: i32 = 180;
-const PROBE: &str = "Glaze 2026";
+const PROBE: &str = "Crystal 2026";
 
 struct RasterResult {
     png: Vec<u8>,

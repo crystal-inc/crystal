@@ -85,7 +85,7 @@ const INPUT_ACTION: InputActionTraceEntry = {
   sources: [
     {
       type: "pointer",
-      id: "glaze-mouse",
+      id: "crystal-mouse",
       parameters: { pointerType: "mouse" },
       actions: [
         {
@@ -192,7 +192,7 @@ async function withTempArtifacts(
     workerLog: (targetId: string) => string;
   }) => Promise<void>,
 ): Promise<void> {
-  const root = await mkdtemp(join(tmpdir(), "glaze-artifacts-"));
+  const root = await mkdtemp(join(tmpdir(), "crystal-artifacts-"));
   const workerLog = (targetId: string) => {
     const target = targetId === WEB_TARGET.id ? WEB_TARGET : MACOS_TARGET;
     const execution = testExecution(target);

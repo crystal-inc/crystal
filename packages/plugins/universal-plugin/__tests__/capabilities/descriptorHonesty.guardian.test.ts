@@ -13,10 +13,10 @@ import { componentPropertyOp, OPERATION_ROUTE_KINDS, routeSetOp } from '../../sr
 import { VALIDATED_OPERATION_KINDS, validateOps } from '../../src/ir/validate';
 import { createRecorder } from '../../src/frontends/universal/recorder';
 import { figmaAdapter } from '../../src/backends/figma/adapter';
-import { glazeAdapter } from '../../src/backends/glaze/adapter';
+import { crystalAdapter } from '../../src/backends/crystal/adapter';
 import { penpotAdapter } from '../../src/backends/penpot/adapter';
 import { createFakeFigma } from '../backends/figma/_fakeFigma';
-import { createFakeGlaze } from '../backends/glaze/_fakeGlaze';
+import { createFakeCrystal } from '../backends/crystal/_fakeCrystal';
 import { createFakePenpot } from '../backends/penpot/_fakePenpot';
 import {
   figmaSessionFacade,
@@ -39,7 +39,7 @@ import type {
 import { flexChildLayout, flexLayout } from '../../src/flexLayout';
 
 type AdapterProbe =
-  | ReturnType<typeof figmaAdapter> | ReturnType<typeof glazeAdapter> | ReturnType<typeof penpotAdapter>;
+  | ReturnType<typeof figmaAdapter> | ReturnType<typeof crystalAdapter> | ReturnType<typeof penpotAdapter>;
 
 function preflight(adapter: AdapterProbe, op: Operation): void {
   switch (op.kind) {
@@ -294,7 +294,7 @@ describe('capability descriptor honesty guardian', () => {
     const ref = nodeId('guardian-node');
     const adapters: Record<HostId, AdapterProbe> = {
       figma: figmaAdapter(createFakeFigma().figma),
-      glaze: glazeAdapter(createFakeGlaze().surface),
+      crystal: crystalAdapter(createFakeCrystal().surface),
       penpot: penpotAdapter(createFakePenpot().penpot, 'plugin.test'),
     };
     const scalarValue = (field: string): number | string | boolean => {

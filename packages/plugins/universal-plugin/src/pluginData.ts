@@ -1,4 +1,4 @@
-import type { PluginDataContractError, PluginDataContractResult } from '@glaze/plugin-runtime';
+import type { PluginDataContractError, PluginDataContractResult } from '@crystal/plugin-runtime';
 
 export class InvalidPluginDataError extends Error {
   readonly code = 'InvalidPluginData' as const;

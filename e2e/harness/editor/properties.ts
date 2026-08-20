@@ -157,8 +157,8 @@ async function observeValue(
 
   try {
     if (automationProfile.id === 'macos-mac2') {
-      requireNativeRuntimeCommand(browser, 'glazeReadAccessibleControlValue');
-      const result = await browser.glazeReadAccessibleControlValue(name);
+      requireNativeRuntimeCommand(browser, 'crystalReadAccessibleControlValue');
+      const result = await browser.crystalReadAccessibleControlValue(name);
       return observedValue(result.value);
     }
     return observedValue(await control.getValue());

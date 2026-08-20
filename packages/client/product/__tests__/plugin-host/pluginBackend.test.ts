@@ -14,21 +14,21 @@ import { createSelectionReads } from '@/features/workspace-surface/reads/selecti
 import * as actions from '@/features/editor/core/operations';
 import {
   createPluginBackend,
-  normalizeGlazeInsertNode,
+  normalizeCrystalInsertNode,
 } from '@/features/plugin-host/core/pluginBackend';
 import {
   openPluginSession,
   type FigmaSessionLike,
   type OpenPluginSessionOptions,
   type PluginModule,
-} from '@glaze/universal-plugin/session';
+} from '@crystal/universal-plugin/session';
 import {
   colorVariable,
   nodeId,
   variableRef,
   variableSetRef,
   type HostId,
-} from '@glaze/universal-plugin';
+} from '@crystal/universal-plugin';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 const selectionState = (ids: Iterable<string> = []) => ({
@@ -106,12 +106,12 @@ async function settle(pred: () => boolean, tries = 60): Promise<void> {
 
 const cornerRadiusCases = [
   {
-    label: 'uniform Glaze radius',
+    label: 'uniform Crystal radius',
     value: 8,
     expected: uniformValue(8),
   },
   {
-    label: 'named per-corner Glaze bag',
+    label: 'named per-corner Crystal bag',
     value: [1, 2, 3, 4] as [number, number, number, number],
     expected: perCornerValue({
       topLeft: 1,
@@ -227,7 +227,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     (_label, node) => {
       const payload: unknown = { parentId: null, node };
 
-      expect(normalizeGlazeInsertNode(payload as never)).toEqual({
+      expect(normalizeCrystalInsertNode(payload as never)).toEqual({
         ok: false,
         error: {
           code: 'invalid-node-geometry',
@@ -286,8 +286,8 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
         },
       };
 
-      expect(() => normalizeGlazeInsertNode(payload as never)).not.toThrow();
-      expect(normalizeGlazeInsertNode(payload as never)).toMatchObject({
+      expect(() => normalizeCrystalInsertNode(payload as never)).not.toThrow();
+      expect(normalizeCrystalInsertNode(payload as never)).toMatchObject({
         ok: false,
         error: { code: 'invalid-node-geometry' },
       });
@@ -299,8 +299,8 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     (_label, makeNode) => {
       const payload: unknown = { parentId: null, node: makeNode() };
 
-      expect(() => normalizeGlazeInsertNode(payload as never)).not.toThrow();
-      expect(normalizeGlazeInsertNode(payload as never)).toMatchObject({
+      expect(() => normalizeCrystalInsertNode(payload as never)).not.toThrow();
+      expect(normalizeCrystalInsertNode(payload as never)).toMatchObject({
         ok: false,
         error: { code: 'invalid-node-geometry' },
       });

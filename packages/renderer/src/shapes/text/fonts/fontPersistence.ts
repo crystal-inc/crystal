@@ -19,7 +19,7 @@
  * blocked by a persistence problem.
  */
 
-const DB_NAME = 'glaze-fonts';
+const DB_NAME = 'crystal-fonts';
 const DB_VERSION = 1;
 
 const STORE_CACHE = 'cache';
