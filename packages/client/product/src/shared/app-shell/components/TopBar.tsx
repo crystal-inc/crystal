@@ -1,13 +1,26 @@
-import type { ComponentPropsWithoutRef } from 'react';
+import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { APP_SHELL_BAR_HEIGHT } from '../metrics';
 
+interface AppShellTopBarProps extends ComponentPropsWithoutRef<'header'> {
+  /**
+   * The bar's own surface, painted between the drag region and its content.
+   *
+   * A SLOT rather than a background on the bar itself, because a bar whose
+   * surface is not a plain rectangle — one that opens up under something, or
+   * carries a texture — still needs its controls solid and on top of whatever
+   * it opens onto.
+   */
+  backdrop?: ReactNode;
+}
+
 export function AppShellTopBar({
+  backdrop,
   children,
   className,
   style,
   ...props
-}: ComponentPropsWithoutRef<'header'>) {
+}: AppShellTopBarProps) {
   return (
     <header
       className={cn(
@@ -27,6 +40,7 @@ export function AppShellTopBar({
         className='absolute inset-0'
         data-tauri-drag-region
       />
+      {backdrop}
       <div className='window-drag-region-content relative flex h-full w-full items-center pointer-events-none'>
         {children}
       </div>

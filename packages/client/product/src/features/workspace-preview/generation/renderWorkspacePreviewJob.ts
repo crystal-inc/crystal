@@ -146,6 +146,9 @@ export async function renderWorkspacePreviewJob({
       cleanupErrors.push(cleanupError);
     }
     if (!hasPrimaryError && cleanupErrors.length > 0) {
+      // `hasPrimaryError` is exactly the guard the rule asks for: a cleanup failure
+      // is only raised when there is no in-flight exception for it to swallow.
+      // eslint-disable-next-line no-unsafe-finally
       throw cleanupErrors[0];
     }
   }

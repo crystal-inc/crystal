@@ -1,4 +1,5 @@
 import { generateId as defaultGenerateId } from '@repo/shared';
+import { DEFAULT_WORKSPACE_NAME } from '@repo/workspace';
 import type {
   Workspace,
   WorkspaceCatalog,
@@ -32,7 +33,7 @@ export async function createWorkspace({
 
   return catalog.createWorkspace({
     id: workspaceId,
-    name: 'Untitled',
+    name: DEFAULT_WORKSPACE_NAME,
     location: resolvedLocation,
     actorId: identity.userId,
     at: now(),

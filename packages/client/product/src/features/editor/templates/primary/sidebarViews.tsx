@@ -1,9 +1,3 @@
-/* eslint-disable react-refresh/only-export-components --
- * This is the left-panel view REGISTRY, not a hot-reloadable component module:
- * the view components are referenced from an exported data structure
- * (`SIDEBAR_VIEWS`) alongside the `SidebarView` type + id helpers, so Fast Refresh
- * can't isolate them. Co-locating them is the single source of truth the rest
- * of the nav derives from. */
 import { type ComponentType } from 'react';
 import { File } from '@repo/ui-kit/icons';
 import { SidebarHomeView } from './SidebarHomeView';

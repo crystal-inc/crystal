@@ -24,6 +24,12 @@ use std::fs;
 ///     stepping and addressed terminal publication.
 ///   * `unregister_font` — a wasm no-op stub that mutates no `RenderState`.
 const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
+    // Build identity is a plain `pub fn` on the lib crate, so the native host
+    // calls `render_core::renderer_build_id()` directly. The wasm exports exist
+    // only because a browser cannot reach a Rust fn without a `#[no_mangle]`
+    // extern; there is no frame message to twin.
+    "renderer_build_id",
+    "renderer_build_id_len",
     "init_gl",
     "reinit_gl",
     "render",
@@ -182,6 +188,12 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
         if variant == "FrameCommit" {
             // Native-only TRANSPORT batching: the wasm host's calls are already
             // atomic within one JS tick, so it needs nothing to batch. See the
+            // variant's doc comment in messages.rs.
+            continue;
+        }
+        if variant == "WaitUntilFull" {
+            // Native-only explicit-drive control: the wasm host renders inside
+            // the caller's own tick, so it has nothing to drain. See the
             // variant's doc comment in messages.rs.
             continue;
         }

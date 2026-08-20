@@ -408,8 +408,6 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
 
   it('creates internal gradient-stop identities without exposing them to plugin code', async () => {
     const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
-    let observedStop: unknown;
-
     await openPlugin(
       {
         main(api) {
@@ -450,7 +448,8 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     const pluginNode = (await createPluginBackend(surface).findAll()).find(
       (node) => node.id === rect.id,
     )!;
-    observedStop = (pluginNode.fills[0] as { stops: unknown[] }).stops[0];
+    const observedStop: unknown = (pluginNode.fills[0] as { stops: unknown[] })
+      .stops[0];
     expect(observedStop).not.toHaveProperty('id');
   });
 

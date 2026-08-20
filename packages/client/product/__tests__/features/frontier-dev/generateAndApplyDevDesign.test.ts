@@ -70,6 +70,9 @@ function response(): GenerateDevDesignResult {
         },
       },
     ],
+    // The NATIVE SCENE SNAPSHOT version is 4; the resource bundle's is 1. Passing 1 here made
+    // `createCandidateImmutableResourceContext` reject the snapshot, which is the same defect the
+    // server's own EMPTY_SNAPSHOT carried until it was fixed.
     snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
     resources: createNativeSceneResourceBundle({
       schemaVersion: 2,
@@ -103,7 +106,7 @@ describe('generateAndApplyDevDesign', () => {
     const page = doc.getPages()[0]!
     page.sceneGraph.addNode({
       ...createNode('frame', {
-        transform: { x: 20, y: 0, width: 200, height: 100 },
+        transform: { x: 20, y: 0, width: 200, height: 100, rotation: 0 },
       }),
       id: 'existing-root',
     })
@@ -128,9 +131,13 @@ describe('generateAndApplyDevDesign', () => {
       expect(page.sceneGraph.getNode('dev:smoke:root')?.components.transform.x)
         .toBe(300)
       expect(page.sceneGraph.getNode('dev:smoke:child')).toBeDefined()
-      expect(doc.getFont('frontier-dev-inter-400-normal')).toEqual(
-        new Uint8Array([70, 48, 4, 0]),
-      )
+      expect(doc.getFont('frontier-dev-inter-400-normal')).toEqual({
+        id: 'frontier-dev-inter-400-normal',
+        family: 'Inter',
+        weight: 400,
+        italic: false,
+        bytes: new Uint8Array([70, 48, 4, 0]),
+      })
       expect(doc.undo.undoStackLength).toBe(1)
       expect(doc.undo.peekUndoLabel()).toBe('Apply candidate')
       expect(select).toHaveBeenCalledWith(['dev:smoke:root'])

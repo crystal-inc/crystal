@@ -1,4 +1,8 @@
 //! Cross-language parity and independent invariants for polygon/star geometry.
+//!
+//! The corners on these contours come from the same kernel a rectangle's do, so
+//! this and `box_geometry_parity.rs` read their corpora through one comparison
+//! (`support/corner_corpus.rs`) rather than two copies of it.
 
 use std::fs;
 use std::path::PathBuf;
@@ -6,7 +10,12 @@ use std::path::PathBuf;
 use render_core::render::geometry::radial_path;
 use render_core::scene::shape::RadialShapeData;
 use serde::Deserialize;
-use skia_safe::{Path, PathBuilder, PathFillType, PathVerb};
+use skia_safe::{Path, PathVerb};
+
+#[path = "support/corner_corpus.rs"]
+mod corner_corpus;
+
+use corner_corpus::{assert_paths_close, expected_path, path_records, ErrorStats, ExpectedContour};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -87,28 +96,6 @@ impl Input {
     }
 }
 
-#[derive(Deserialize)]
-struct ExpectedContour {
-    closed: bool,
-    vertices: Vec<ExpectedVertex>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ExpectedVertex {
-    x: f32,
-    y: f32,
-    handle_in: Option<ExpectedPoint>,
-    handle_out: Option<ExpectedPoint>,
-    vertex_type: String,
-}
-
-#[derive(Clone, Copy, Deserialize)]
-struct ExpectedPoint {
-    x: f32,
-    y: f32,
-}
-
 fn corpus() -> Corpus {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/radial_geometry_corpus.json");
@@ -120,119 +107,6 @@ fn corpus() -> Corpus {
         )
     });
     serde_json::from_str(&json).expect("radial corpus schema")
-}
-
-fn expected_path(contour: &ExpectedContour) -> Path {
-    assert!(contour.closed, "radial contour must be closed");
-    let mut builder = PathBuilder::new_with_fill_type(PathFillType::Winding);
-    let Some(first) = contour.vertices.first() else {
-        return builder.detach();
-    };
-    builder.move_to((first.x, first.y));
-    for pair in contour.vertices.windows(2) {
-        add_expected_segment(&mut builder, &pair[0], &pair[1]);
-    }
-    if contour.vertices.len() > 1 {
-        add_expected_segment(
-            &mut builder,
-            contour.vertices.last().expect("non-empty"),
-            first,
-        );
-        builder.close();
-    }
-    builder.detach()
-}
-
-fn add_expected_segment(builder: &mut PathBuilder, from: &ExpectedVertex, to: &ExpectedVertex) {
-    assert!(
-        matches!(from.vertex_type.as_str(), "straight" | "asymmetric")
-            && matches!(to.vertex_type.as_str(), "straight" | "asymmetric")
-    );
-    if from.handle_out.is_none() && to.handle_in.is_none() {
-        builder.line_to((to.x, to.y));
-        return;
-    }
-    let out = from.handle_out.unwrap_or(ExpectedPoint { x: 0.0, y: 0.0 });
-    let input = to.handle_in.unwrap_or(ExpectedPoint { x: 0.0, y: 0.0 });
-    builder.cubic_to(
-        (from.x + out.x, from.y + out.y),
-        (to.x + input.x, to.y + input.y),
-        (to.x, to.y),
-    );
-}
-
-fn path_records(path: &Path) -> Vec<(PathVerb, Vec<(f32, f32)>)> {
-    path.iter()
-        .map(|record| {
-            (
-                record.verb(),
-                record
-                    .points()
-                    .iter()
-                    .map(|point| (point.x, point.y))
-                    .collect(),
-            )
-        })
-        .collect()
-}
-
-#[derive(Default)]
-struct ErrorStats {
-    max_abs: f64,
-    max_relative: f64,
-    max_tolerance_ratio: f64,
-}
-
-fn assert_paths_close(
-    stats: &mut ErrorStats,
-    got: &Path,
-    want: &Path,
-    eps_abs: f64,
-    eps_rel: f64,
-    name: &str,
-) {
-    assert_eq!(got.fill_type(), want.fill_type(), "{name}: fill type");
-    let got_records = path_records(got);
-    let want_records = path_records(want);
-    assert_eq!(
-        got_records.len(),
-        want_records.len(),
-        "{name}: record count"
-    );
-    for (record_index, (got_record, want_record)) in
-        got_records.iter().zip(&want_records).enumerate()
-    {
-        assert_eq!(got_record.0, want_record.0, "{name}: verb {record_index}");
-        assert_eq!(
-            got_record.1.len(),
-            want_record.1.len(),
-            "{name}: point count in record {record_index}"
-        );
-        for (point_index, (got_point, want_point)) in
-            got_record.1.iter().zip(&want_record.1).enumerate()
-        {
-            for (axis, got_value, want_value) in [
-                ('x', got_point.0, want_point.0),
-                ('y', got_point.1, want_point.1),
-            ] {
-                let difference = f64::from(got_value - want_value).abs();
-                let tolerance = eps_abs + f64::from(want_value).abs() * eps_rel;
-                let relative = if want_value == 0.0 {
-                    0.0
-                } else {
-                    difference / f64::from(want_value).abs()
-                };
-                stats.max_abs = stats.max_abs.max(difference);
-                stats.max_relative = stats.max_relative.max(relative);
-                stats.max_tolerance_ratio = stats.max_tolerance_ratio.max(difference / tolerance);
-                assert!(
-                    difference <= tolerance,
-                    "{name}: record {record_index} point {point_index}.{axis}: \
-                     got {got_value}, want {want_value}, diff {difference}, tolerance {tolerance}"
-                );
-            }
-        }
-    }
 }
 
 #[test]

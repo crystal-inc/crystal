@@ -1,4 +1,5 @@
-import type { BaseNode, NodeType } from '../nodes/types';
+import type { BaseNode, NodeComponents } from '../nodes/types';
+import { canNodeTypeCarryComponent } from '../nodes/typeConfig/accessors';
 
 export type StyleTargetProperty =
   | 'fill'
@@ -17,37 +18,16 @@ export interface StyleTargetPolicy {
   supports(node: BaseNode): boolean;
 }
 
-const FILL_TYPES = new Set<NodeType>(['rect', 'ellipse', 'polygon', 'star', 'frame', 'text', 'path', 'section']);
-const STROKE_TYPES = new Set<NodeType>([
-  'rect',
-  'ellipse',
-  'polygon',
-  'star',
-  'frame',
-  'text',
-  'line',
-  'arrow',
-  'image',
-  'path',
-  'section',
-]);
-const CORNER_RADIUS_TYPES = new Set<NodeType>(['rect', 'polygon', 'star', 'frame', 'image']);
-const EFFECT_TYPES = new Set<NodeType>([
-  'rect',
-  'ellipse',
-  'polygon',
-  'star',
-  'frame',
-  'group',
-  'text',
-  'line',
-  'arrow',
-  'image',
-  'path',
-]);
-
-function supports(types: ReadonlySet<NodeType>): (node: BaseNode) => boolean {
-  return (node) => types.has(node.type);
+/**
+ * Which types carry a component is the component registry's answer, never a second list.
+ *
+ * These four policies used to hold their own `Set<NodeType>` beside `ALLOWED_NODE_TYPES`, and two of
+ * them had drifted: `fill` had lost `image` and `effect` had lost `section`. Because a node the
+ * policy rejects is dropped from the resolved target list, the properties panel simply operated on
+ * nothing — editing an image's fill, or a section's effects, silently did nothing.
+ */
+function supports(component: keyof NodeComponents): (node: BaseNode) => boolean {
+  return (node) => canNodeTypeCarryComponent(node.type, component);
 }
 
 export function supportsPerSideStroke(node: BaseNode): boolean {
@@ -56,11 +36,11 @@ export function supportsPerSideStroke(node: BaseNode): boolean {
 }
 
 const STYLE_TARGET_POLICIES = {
-  fill: { groupRoute: 'compatible-descendants', supports: supports(FILL_TYPES) },
-  stroke: { groupRoute: 'compatible-descendants', supports: supports(STROKE_TYPES) },
+  fill: { groupRoute: 'compatible-descendants', supports: supports('fills') },
+  stroke: { groupRoute: 'compatible-descendants', supports: supports('strokes') },
   perSideStroke: { groupRoute: 'compatible-descendants', supports: supportsPerSideStroke },
-  cornerRadius: { groupRoute: 'compatible-descendants', supports: supports(CORNER_RADIUS_TYPES) },
-  effect: { groupRoute: 'self', supports: supports(EFFECT_TYPES) },
+  cornerRadius: { groupRoute: 'compatible-descendants', supports: supports('cornerRadius') },
+  effect: { groupRoute: 'self', supports: supports('effects') },
   opacity: { groupRoute: 'self', supports: () => true },
   blend: { groupRoute: 'self', supports: () => true },
   explicit: { groupRoute: 'self', supports: () => true },

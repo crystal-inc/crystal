@@ -90,6 +90,7 @@ describe('test-only embedded WebDriver', () => {
                 'glaze-e2e-runtime:allow-runtime-identity',
                 'glaze-e2e-runtime:allow-capabilities',
                 'glaze-e2e-runtime:allow-perform',
+                'glaze-e2e-runtime:allow-begin-held',
                 'glaze-e2e-runtime:allow-release-all',
               ],
             },

@@ -38,7 +38,7 @@ import { createTestNode } from '@repo/engine/testing';
  * inside a single in-memory doc.
  */
 
-let cleanups: Array<() => void> = [];
+const cleanups: Array<() => void> = [];
 
 afterEach(() => {
   for (const fn of cleanups.splice(0)) fn();

@@ -1,25 +1,34 @@
-import { useState, type CSSProperties } from 'react';
+import { useState } from 'react';
 import type { WorkspaceId } from '@repo/workspace';
+import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
 import { useWorkspacePreviewVisibility } from './useWorkspacePreviewVisibility';
 
 interface WorkspacePreviewImageProps {
   workspaceId: WorkspaceId;
-  /** Shown until a preview resolves, and again if the resolved one cannot load. */
-  placeholder: CSSProperties;
   className?: string;
   imageClassName?: string;
 }
 
 /**
- * A workspace's baked preview, or its placeholder.
+ * What is under a preview before one exists: the canvas's own colour, and
+ * nothing else.
  *
- * The image is loaded only once its own surface becomes visible, and a source
- * that fails to decode falls back rather than leaving a broken image: a preview
- * is cached bytes that can outlive the asset they were written from.
+ * Never a generated pattern standing in for the workspace. An invented picture
+ * reads as content and is wrong about a workspace nobody has seen yet; the bare
+ * canvas colour is what an empty one actually looks like.
+ */
+const EMPTY_PREVIEW = { backgroundColor: DEFAULT_WORK_SURFACE_COLOR } as const;
+
+/**
+ * A workspace's baked preview.
+ *
+ * The image is loaded only once its own surface becomes visible, which is also
+ * what asks for a missing or stale preview to be generated. A source that fails
+ * to decode falls back to the empty surface rather than leaving a broken image:
+ * a preview is cached bytes that can outlive the asset they were written from.
  */
 export function WorkspacePreviewImage({
   workspaceId,
-  placeholder,
   className,
   imageClassName,
 }: WorkspacePreviewImageProps) {
@@ -29,7 +38,7 @@ export function WorkspacePreviewImage({
   const displayedSrc = src !== null && failedSrc !== src ? src : null;
 
   return (
-    <div ref={targetRef} className={className} style={placeholder}>
+    <div ref={targetRef} className={className} style={EMPTY_PREVIEW}>
       {displayedSrc ? (
         <img
           src={displayedSrc}

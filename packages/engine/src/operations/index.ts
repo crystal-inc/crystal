@@ -1,6 +1,11 @@
 export { moveNodePreservingWorldPosition } from './moveNode';
 export { wrapInContainer } from './wrapInContainer';
 export { unwrapContainer } from './unwrapContainer';
+export {
+  combineNodesAsPath,
+  flattenNodes,
+  type PathCombineOperation,
+} from './combineNodesAsPath';
 export { pruneEmptyAncestors } from './pruneEmptyAncestors';
 export {
   absorbOverlappingNodes,

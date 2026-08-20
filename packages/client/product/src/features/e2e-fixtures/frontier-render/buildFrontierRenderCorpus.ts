@@ -96,7 +96,7 @@ function addCapabilities(
 ): ReturnType<typeof createStandaloneSceneGraph> {
   const graph = createStandaloneSceneGraph();
   const root = createNode('frame', {
-    transform: { x: 0, y: 0, width: 960, height: 640 },
+    transform: { x: 0, y: 0, width: 960, height: 640, rotation: 0 },
     children: { clipContent: true },
     fills: {
       fills: [solidFill({ r: 0.965, g: 0.976, b: 0.992, a: 1 })],
@@ -107,7 +107,7 @@ function addCapabilities(
   graph.addNode(root);
 
   const text = createNode('text', {
-    transform: { x: 40, y: 36, width: 880, height: 72 },
+    transform: { x: 40, y: 36, width: 880, height: 72, rotation: 0 },
     text: {
       autoResize: 'fixed',
       verticalAlign: 'middle',
@@ -165,7 +165,7 @@ function addCapabilities(
   graph.addNode(text, root.id);
 
   const radial = createNode('ellipse', {
-    transform: { x: 40, y: 140, width: 250, height: 180 },
+    transform: { x: 40, y: 140, width: 250, height: 180, rotation: 0 },
     fills: {
       fills: [
         {
@@ -202,7 +202,7 @@ function addCapabilities(
   graph.addNode(radial, root.id);
 
   const image = createNode('image', {
-    transform: { x: 330, y: 140, width: 250, height: 180 },
+    transform: { x: 330, y: 140, width: 250, height: 180, rotation: 0 },
     image: { src: FRONTIER_RENDER_IMAGE_RESOURCE_ID, fit: 'cover' },
     cornerRadius: { cornerRadius: uniformValue(20) },
   });
@@ -211,7 +211,7 @@ function addCapabilities(
   graph.addNode(image, root.id);
 
   const innerShadow = createNode('rect', {
-    transform: { x: 620, y: 140, width: 300, height: 180 },
+    transform: { x: 620, y: 140, width: 300, height: 180, rotation: 0 },
     fills: {
       fills: [solidFill({ r: 0.92, g: 0.95, b: 1, a: 1 })],
     },
@@ -234,21 +234,21 @@ function addCapabilities(
   graph.addNode(innerShadow, root.id);
 
   const blurDetailA = createNode('rect', {
-    transform: { x: 40, y: 360, width: 430, height: 220 },
+    transform: { x: 40, y: 360, width: 430, height: 220, rotation: 0 },
     fills: { fills: [solidFill({ r: 0.05, g: 0.75, b: 0.7, a: 1 })] },
   });
   blurDetailA.id = 'frontier-render-blur-detail-a';
   blurDetailA.name = 'Background blur detail A';
   graph.addNode(blurDetailA, root.id);
   const blurDetailB = createNode('ellipse', {
-    transform: { x: 240, y: 385, width: 190, height: 170 },
+    transform: { x: 240, y: 385, width: 190, height: 170, rotation: 0 },
     fills: { fills: [solidFill({ r: 1, g: 0.2, b: 0.45, a: 1 })] },
   });
   blurDetailB.id = 'frontier-render-blur-detail-b';
   blurDetailB.name = 'Background blur detail B';
   graph.addNode(blurDetailB, root.id);
   const blur = createNode('rect', {
-    transform: { x: 105, y: 395, width: 300, height: 150 },
+    transform: { x: 105, y: 395, width: 300, height: 150, rotation: 0 },
     appearance: { opacity: 0.82, blendMode: 'normal' },
     fills: { fills: [solidFill({ r: 1, g: 1, b: 1, a: 0.38 })] },
     cornerRadius: { cornerRadius: uniformValue(24) },
@@ -261,7 +261,7 @@ function addCapabilities(
   graph.addNode(blur, root.id);
 
   const smoothing = createNode('rect', {
-    transform: { x: 540, y: 360, width: 380, height: 220 },
+    transform: { x: 540, y: 360, width: 380, height: 220, rotation: 0 },
     fills: { fills: [solidFill({ r: 0.15, g: 0.25, b: 0.8, a: 1 })] },
     cornerRadius: { cornerRadius: uniformValue(64) },
     cornerSmoothing: { cornerSmoothing: 0.72 },

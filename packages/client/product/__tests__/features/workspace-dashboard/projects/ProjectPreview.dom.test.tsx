@@ -37,6 +37,18 @@ function workspace(id: WorkspaceId): WorkspaceSummary {
   return { id, name: id === firstId ? 'First' : 'Second', location: { kind: 'project', teamId: 'team-1' as never, projectId: 'project-1' as never }, sortKey: id, thumbnail: null, createdBy: 'user' as never, updatedBy: 'user' as never, createdAt: 1, updatedAt: 1, trashedAt: null, lastOpenedAt: null };
 }
 
+/** The tile's navigation is exercised by ProjectsPage; here it only has to exist. */
+function tileActions() {
+  return {
+    projectHref: '/projects/project-1',
+    onOpenProject: vi.fn(),
+    workspaceHref: (workspaceId: string) => `/editor/${workspaceId}`,
+    onOpenWorkspace: vi.fn(),
+    onCreate: vi.fn(),
+    createPending: false,
+  };
+}
+
 function manifest(workspaceId: WorkspaceId): WorkspacePreviewManifest {
   return { workspaceId, preset: 'workspace-card-v1', rendererVersion: '1', width: 960, height: 600, targetRevision: 'revision', renderedRevision: 'revision', firstPageId: 'page-1', reference: 'preview-1', status: 'fresh', generatedAt: 1, lastFailureAt: null, lease: null };
 }
@@ -71,7 +83,7 @@ describe('ProjectPreview', () => {
     const view = render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
         <WorkspacePreviewRuntimeContext value={{ status: 'ready', value }}>
-          <ProjectPreview error={false} loading={false} project={project()} workspaces={[workspace(firstId), workspace(secondId)]} />
+          <ProjectPreview error={false} loading={false} project={project()} workspaces={[workspace(firstId), workspace(secondId)]} actions={tileActions()} />
         </WorkspacePreviewRuntimeContext>
       </QueryClientProvider>,
     );

@@ -1,5 +1,4 @@
 import {
-  Bookshelf,
   File,
   Folder,
   MessageCircle,
@@ -43,8 +42,11 @@ export const TEAM_NAVIGATION_ITEMS: readonly NavigationItem[] = [
     icon: File,
     activeScreens: new Set(['drafts']),
   },
+  // "All projects" opens the project collection. The AI history has its own
+  // "Projects" heading for the projects that group chats; the two sit next to
+  // each other in the sidebar, so they must not share a label.
   {
-    label: 'Projects',
+    label: 'All projects',
     route: { screen: 'projects' },
     icon: Folder,
     activeScreens: new Set(['projects', 'project']),
@@ -53,7 +55,3 @@ export const TEAM_NAVIGATION_ITEMS: readonly NavigationItem[] = [
 
 export const PERSONAL_PLACEHOLDER_ITEMS: readonly PlaceholderNavigationItem[] =
   [{ label: 'Plugins', icon: Puzzle }];
-
-export const TEAM_PLACEHOLDER_ITEMS: readonly PlaceholderNavigationItem[] = [
-  { label: 'Sources', icon: Bookshelf },
-];

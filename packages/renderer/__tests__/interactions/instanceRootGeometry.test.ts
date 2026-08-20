@@ -10,9 +10,11 @@ import {
   componentLayerId,
   resolveInstanceTree,
   type ComponentIndexReader,
+  type EffectiveNodeBox,
   type ComponentIndexChange,
   type ComponentIndexChangeSource,
 } from '@repo/engine/scene';
+import type { BaseNode } from '@repo/engine/nodes';
 import {
   createStandaloneSceneGraph,
   createTestNode,
@@ -40,7 +42,11 @@ const NO_PRESENCE: PresenceProvider = {
 
 const VIEWPORT: ViewportState = { x: 0, y: 0, scale: 1 };
 
-function fixture(sourceWidth: number) {
+function fixture(
+  sourceWidth: number,
+  instanceRotation = 0,
+  instanceEffects: BaseNode['components']['effects'] = undefined,
+) {
   const graph = createStandaloneSceneGraph();
   const set = createTestNode('frame', {
     transform: {
@@ -76,9 +82,16 @@ function fixture(sourceWidth: number) {
   });
   child.id = 'body';
   const instance = createTestNode('frame', {
-    transform: { x: 0, y: 0, width: 100, height: 60, rotation: 0 },
+    transform: {
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 60,
+      rotation: instanceRotation,
+    },
     instance: { componentSetId: set.id, variantId: variant.id },
     instanceOverrides: { properties: [] },
+    ...(instanceEffects === undefined ? {} : { effects: instanceEffects }),
   });
   instance.id = 'instance';
 
@@ -116,6 +129,10 @@ function fixture(sourceWidth: number) {
     nodeId === instance.id
       ? resolvedTargetVisualBounds(resolveTree().root)
       : getNodeRotatedVisualBounds(graph, nodeId);
+  // The same effective root the AABB above is taken from, handed over as the
+  // PLACED box the hit test measures against.
+  const effectiveBox = (nodeId: string): EffectiveNodeBox | null =>
+    nodeId === instance.id ? resolveTree().root : null;
   return {
     graph,
     components,
@@ -125,6 +142,7 @@ function fixture(sourceWidth: number) {
     instance,
     resolvedNodeTargets,
     nodeBounds,
+    effectiveBox,
   };
 }
 
@@ -183,7 +201,7 @@ describe('effective instance-root geometry', () => {
         VIEWPORT,
         grownIndex,
         new Set(),
-        grown.nodeBounds,
+        grown.effectiveBox,
       ),
     ).toBe(grown.instance.id);
 
@@ -202,9 +220,99 @@ describe('effective instance-root geometry', () => {
         VIEWPORT,
         shrunkIndex,
         new Set(),
-        shrunk.nodeBounds,
+        shrunk.effectiveBox,
       ),
     ).toBeNull();
+  });
+
+  /**
+   * The effective root is a BOX, not a rectangle of the world's axes. Turned 45°
+   * its 220 × 60 spans the diamond (53.43, -68.99) (208.99, 86.57)
+   * (166.57, 128.99) (11.01, -26.57), whose axis-aligned span still reaches
+   * x = 209 — so the broad-phase index lists (180, 30) as a candidate and the
+   * exact test has to be the thing that refuses it. That is the division of
+   * labour: the index is a PRE-FILTER, and being inside its rectangle is not
+   * being on the instance.
+   */
+  it('takes a turned instance on the block its effective root is drawn in', () => {
+    const turned = fixture(220, 45);
+    const index = new SpatialIndex();
+    reconcileSpatialIndex(
+      turned.graph,
+      index,
+      new Set(['__all__']),
+      turned.nodeBounds,
+    );
+    const grab = (point: { x: number; y: number }) =>
+      hitTestGrab(
+        turned.graph,
+        point,
+        VIEWPORT,
+        index,
+        new Set(),
+        turned.effectiveBox,
+      );
+
+    // The effective root's own centre, and two of its drawn corners.
+    expect(grab({ x: 110, y: 30 })).toBe(turned.instance.id);
+    expect(grab({ x: 53.4314575050762, y: -68.9949493661166 })).toBe(
+      turned.instance.id,
+    );
+    expect(grab({ x: 166.5685424949238, y: 128.9949493661166 })).toBe(
+      turned.instance.id,
+    );
+
+    // A candidate by the index's rectangle, ~19.5 units off the block itself.
+    expect(index.search({ x: 180, y: 30, width: 0, height: 0 })).toContain(
+      turned.instance.id,
+    );
+    expect(grab({ x: 180, y: 30 })).toBeNull();
+  });
+
+  /**
+   * A stroke is part of the element; an effect is something the element casts.
+   * The instance's box used to include its effect padding while no contoured
+   * element's ever did — the effective root's AABB, which is a BROAD-PHASE
+   * rectangle, was being used as the exact region too. It is now the same rule
+   * as everything else: the index still widens by the shadow (a pre-filter must
+   * be generous), and the exact test refuses it.
+   */
+  it('does not hand an instance its shadow to be grabbed by', () => {
+    const shadowed = fixture(100, 0, {
+      effects: [
+        {
+          type: 'dropShadow' as const,
+          visible: true,
+          radius: 30,
+          spread: 0,
+          offset: { x: 0, y: 0 },
+          color: { r: 0, g: 0, b: 0, a: 1 },
+        },
+      ],
+    });
+    const index = new SpatialIndex();
+    reconcileSpatialIndex(
+      shadowed.graph,
+      index,
+      new Set(['__all__']),
+      shadowed.nodeBounds,
+    );
+    const grab = (point: { x: number; y: number }) =>
+      hitTestGrab(
+        shadowed.graph,
+        point,
+        VIEWPORT,
+        index,
+        new Set(),
+        shadowed.effectiveBox,
+      );
+
+    expect(grab({ x: 50, y: 30 })).toBe(shadowed.instance.id);
+    // Well inside the shadow, well outside the block.
+    expect(index.search({ x: 120, y: 30, width: 0, height: 0 })).toContain(
+      shadowed.instance.id,
+    );
+    expect(grab({ x: 120, y: 30 })).toBeNull();
   });
 
   it('uses the same effective root bounds for marquee broad-phase and refinement', () => {

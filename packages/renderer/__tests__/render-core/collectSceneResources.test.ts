@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
+import { buildTextDocFragment } from '@repo/engine/nodes';
+import { createTestNode as createNode } from '@repo/engine/testing';
 import {
   canonicalizeNativeSceneResourceBundle,
   createNativeSceneResourceBundle,
@@ -590,9 +591,9 @@ function tokenReferenceFixture() {
         tokens: {
           'composite.shadow': {
             name: 'Shadow',
-            type: 'boxShadow',
+            type: 'shadow',
             value: {
-              type: 'boxShadow',
+              type: 'shadow',
               parts: {
                 type: 'dropShadow',
                 color: '{dep.color}',

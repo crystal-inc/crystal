@@ -1,15 +1,19 @@
 /**
  * Deterministic content hash for image bytes — a 5-lane FNV-1a producing a
- * 40-hex-char digest. BYTE-FOR-BYTE identical to the render-agent's
- * `computeImageHash` (`@repo/ai` render-agent), so a plugin-added image and a
- * render-agent-added image with the SAME bytes collide to the SAME registry key
- * — the `WorkspaceDoc` image registry dedups on the caller-computed hash.
+ * 40-hex-char digest. The one content-address for image bytes: every producer
+ * (plugin `createImage`, importers, candidate resource bundles) hashes through
+ * this function, so identical bytes from different producers collide to the same
+ * key and the `WorkspaceDoc` image registry dedups them.
  *
- * Replicated here (not imported) on purpose: the render-agent's copy is a deep
- * internal of the `@repo/ai` submodule, not surfaced on its public barrel — a
- * deep cross-workspace import would violate import hygiene and pin apps/web to a
- * submodule's private path. Sync by design (Web Crypto's `subtle.digest` is
- * async and can't back a sync content-address).
+ * Hand-rolled rather than Web Crypto because `subtle.digest` is async and a
+ * content-address has to be computable synchronously at the call site that is
+ * already inside a Yjs transaction.
+ *
+ * It no longer carries any cross-repository compatibility contract — it used to
+ * be pinned byte-for-byte to a second copy in the `@repo/ai` render agent, and
+ * that agent is gone. Changing the digest now only invalidates existing
+ * registry keys, which is still a migration, but nothing outside this repo
+ * needs to agree with it.
  */
 export function computeImageHash(data: Uint8Array): string {
   let h1 = 0x811c9dc5 >>> 0;
