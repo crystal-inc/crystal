@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createNativeSceneResourceBundle } from '@repo/engine/serialization';
 import {
   WorkspaceDoc,
@@ -31,6 +31,95 @@ function insertRoot(id: string, x: number) {
 }
 
 describe('WorkspaceDoc.atomicWithBinaryResources', () => {
+  it('restores the state before the outermost staging when nested stages touch the same ids', async () => {
+    const doc = await WorkspaceDoc.createEphemeral({
+      workspaceId: `binary-resource-nested-${crypto.randomUUID()}`,
+    });
+    try {
+      const existingFontId = 'nested-existing-font';
+      const newFontId = 'nested-new-font';
+      const existingImageId = 'a'.repeat(40);
+      const newImageId = 'b'.repeat(40);
+      const originalFont = {
+        id: existingFontId,
+        family: 'Original Serif',
+        weight: 300,
+        italic: false,
+        bytes: new Uint8Array([0, 1, 0, 0, 10]),
+      };
+      const originalImage = new Uint8Array([10, 11, 12]);
+      doc.addFont(originalFont);
+      doc.addImage(existingImageId, originalImage);
+      doc.undo.clear();
+
+      const outerFonts = [
+        {
+          id: existingFontId,
+          family: 'Outer Sans',
+          weight: 400,
+          italic: false,
+          bytes: new Uint8Array([0, 1, 0, 0, 20]),
+        },
+        {
+          id: newFontId,
+          family: 'Outer New Sans',
+          weight: 400,
+          italic: false,
+          bytes: new Uint8Array([0, 1, 0, 0, 21]),
+        },
+      ];
+      const outerImages = [
+        { id: existingImageId, bytes: new Uint8Array([20, 21, 22]) },
+        { id: newImageId, bytes: new Uint8Array([23, 24, 25]) },
+      ];
+      const innerFonts = outerFonts.map((font, index) => ({
+        ...font,
+        family: `Inner Sans ${index}`,
+        weight: 700,
+        italic: true,
+        bytes: new Uint8Array([79, 84, 84, 79, 30 + index]),
+      }));
+      const innerImages = outerImages.map((image, index) => ({
+        id: image.id,
+        bytes: new Uint8Array([30 + index, 31 + index, 32 + index]),
+      }));
+
+      await expect(
+        doc.atomicWithBinaryResources(
+          'Outer resources',
+          { fonts: outerFonts, images: outerImages },
+          async () => {
+            expect(doc.getFont(existingFontId)).toEqual(outerFonts[0]);
+            expect(doc.getImage(existingImageId)).toEqual(
+              outerImages[0]!.bytes,
+            );
+
+            await doc.atomicWithBinaryResources(
+              'Inner resources',
+              { fonts: innerFonts, images: innerImages },
+              () => {
+                expect(doc.getFont(existingFontId)).toEqual(innerFonts[0]);
+                expect(doc.getImage(existingImageId)).toEqual(
+                  innerImages[0]!.bytes,
+                );
+              },
+            );
+
+            throw new Error('reject outer staging');
+          },
+        ),
+      ).rejects.toThrow('reject outer staging');
+
+      expect(doc.getFont(existingFontId)).toEqual(originalFont);
+      expect(doc.getFont(newFontId)).toBeNull();
+      expect(doc.getImage(existingImageId)).toEqual(originalImage);
+      expect(doc.getImage(newImageId)).toBeNull();
+      expect(doc.undo.undoStackLength).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('restores resources and scene writes when candidate execution fails partway', async () => {
     const doc = await WorkspaceDoc.createEphemeral({
       workspaceId: `binary-resource-atomicity-${crypto.randomUUID()}`,
@@ -133,6 +222,57 @@ describe('WorkspaceDoc.atomicWithBinaryResources', () => {
       expect(doc.getImage(newImageId)).toBeNull();
       expect(doc.undo.undoStackLength).toBe(0);
     } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('restores staged resources and scene writes when atomic commit cleanup fails', async () => {
+    const doc = await WorkspaceDoc.createEphemeral({
+      workspaceId: `binary-resource-commit-${crypto.randomUUID()}`,
+    });
+    const removeTrackedOrigin = doc.undo.removeTrackedOrigin.bind(doc.undo);
+    let injected = false;
+    const removeSpy = vi
+      .spyOn(doc.undo, 'removeTrackedOrigin')
+      .mockImplementation((origin) => {
+        if (!injected) {
+          injected = true;
+          throw new Error('commit cleanup failed');
+        }
+        removeTrackedOrigin(origin);
+      });
+    try {
+      const page = doc.getPages()[0]!;
+      const imageId = 'f'.repeat(40);
+      const fontId = 'commit-font';
+
+      await expect(
+        doc.atomicWithBinaryResources(
+          'Commit resources',
+          {
+            fonts: [
+              {
+                id: fontId,
+                family: 'Commit Sans',
+                weight: 400,
+                italic: false,
+                bytes: new Uint8Array([0, 1, 0, 0, 40]),
+              },
+            ],
+            images: [
+              { id: imageId, bytes: new Uint8Array([137, 80, 78, 71, 40]) },
+            ],
+          },
+          () => page.sceneGraph.addNode(insertRoot('commit-root', 0).node),
+        ),
+      ).rejects.toThrow('commit cleanup failed');
+
+      expect(page.sceneGraph.getNode('commit-root')).toBeUndefined();
+      expect(doc.getFont(fontId)).toBeNull();
+      expect(doc.getImage(imageId)).toBeNull();
+      expect(doc.undo.undoStackLength).toBe(0);
+    } finally {
+      removeSpy.mockRestore();
       await doc.destroy();
     }
   });
