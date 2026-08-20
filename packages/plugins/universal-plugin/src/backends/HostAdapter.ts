@@ -68,7 +68,7 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
    * Create a MAIN COMPONENT and parent it into the host's page/root.
    *
    * Its own method rather than a {@link NodeKind}, because no host makes one by
-   * picking a primitive: figma → `figma.createComponent()`; glaze → a frame
+   * picking a primitive: figma → `figma.createComponent()`; crystal → a frame
    * carrying the component-variant marker. A host without a component model
    * throws `Unavailable`.
    */
@@ -99,7 +99,7 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
    * Replace the WHOLE effect array on a handle (the neutral `Effect[]` — every
    * kind). figma → `node.effects = [...]` (native ambient `Effect[]`); penpot →
    * PARTITIONS into `shape.shadows` + a single `shape.blur` (its two disjoint
-   * effect surfaces); glaze → buffers the `effects` collection. A neutral
+   * effect surfaces); crystal → buffers the `effects` collection. A neutral
    * `backgroundBlur` throws on penpot (no background blur); the effect converters
    * have no lossy-continue case, so this returns `[]` on every host that maps.
    */
@@ -114,7 +114,7 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
    * Set BOTH constraint axes on a handle (the neutral `{ horizontal, vertical }`).
    * figma → `node.constraints = { horizontal, vertical }` (neutral→figma enum);
    * penpot → `shape.constraintsHorizontal`/`constraintsVertical` (neutral→penpot
-   * enums); glaze → buffers the `constraints` component. The 5-value model is
+   * enums); crystal → buffers the `constraints` component. The 5-value model is
    * identical across hosts, so this never degrades (returns `[]`).
    */
   setConstraints(handle: Handle, value: Constraints): DegradeDetail[];
@@ -122,14 +122,14 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
    * Replace the WHOLE layout-grid overlay array on a frame handle (the neutral
    * `LayoutGrid[]`). figma → `frame.layoutGrids = [...]` (neutral→figma grids);
    * penpot → `board.guides = [...]` (neutral→penpot column/row/square guides);
-   * glaze → buffers the `layoutGrids` component. The neutral superset covers both
+   * crystal → buffers the `layoutGrids` component. The neutral superset covers both
    * hosts, so this never degrades on a frame (returns `[]`); a non-frame host node rejects it.
    */
   setLayoutGrids(handle: Handle, value: LayoutGrid[]): DegradeDetail[];
   /**
    * Set ONE component/variant property on an instance handle (`defId` = the
    * property's stable host key). figma → `instance.setProperties({ [defId]: value })`;
-   * glaze → buffers a `componentProperties.values[defId]` write; penpot → throws
+   * crystal → buffers a `componentProperties.values[defId]` write; penpot → throws
    * `Unavailable` (its plugin API has no per-instance typed/variant setter).
    */
   setComponentProperty(handle: Handle, defId: string, value: string | boolean): DegradeDetail[];
@@ -218,7 +218,7 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   //
   // The one-shot recorder path (figma / penpot adapters today) never reads richer
   // than the scalar `hydrate`, so it OMITS these — the existing sync run is
-  // untouched. A reading host (glaze) implements them; an unmappable host paint /
+  // untouched. A reading host (crystal) implements them; an unmappable host paint /
   // stroke / effect on read throws a typed `Unavailable` (never a silent drop).
   /** The rich snapshot of one existing node, or `null` when absent. */
   getNodeRich?(id: NodeId): Promise<RichNodeSnapshot | null>;

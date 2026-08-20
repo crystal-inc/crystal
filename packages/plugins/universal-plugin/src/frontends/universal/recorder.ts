@@ -89,7 +89,7 @@ interface StagedBase {
    * no create-config route) — a dedicated emit method, so it lives on the handle
    * for the façade's `setProperties`/`setVariantProperty` to call. The op is ALWAYS
    * staged here; whether the TARGET is a valid carrier is a HOST-adapter decision at
-   * commit — only an instance carries these properties, so figma / glaze reject a
+   * commit — only an instance carries these properties, so figma / crystal reject a
    * non-instance target with a typed `Unavailable`, and penpot rejects typed props
    * outright (penpot#7518). It is NEVER a silent no-op at the host.
    */

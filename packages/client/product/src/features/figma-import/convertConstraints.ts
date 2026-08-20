@@ -1,11 +1,11 @@
 import type { ConstraintsComponent, ConstraintValue } from '@repo/engine/nodes';
-import { readFigmaConstraint } from '@glaze/universal-plugin/vocabulary/figma';
+import { readFigmaConstraint } from '@crystal/universal-plugin/vocabulary/figma';
 import type { FigmaNodeChange } from './parseFigFile';
 import type { PushWarning } from './importWarnings';
 
 /**
  * Which Figma constraint enum means which is decided ONCE, in
- * `@glaze/universal-plugin/vocabulary/figma`, and read here and by the sync SDK's
+ * `@crystal/universal-plugin/vocabulary/figma`, and read here and by the sync SDK's
  * figma converter — the same five-value model on both sides, so the two cannot
  * come to disagree about it.
  *

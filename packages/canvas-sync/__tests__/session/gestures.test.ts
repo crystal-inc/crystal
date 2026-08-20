@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { CAPABILITIES } from '@glaze/universal-plugin';
+import { CAPABILITIES } from '@crystal/universal-plugin';
 import {
   clientMessage,
   encodeFrame,
@@ -75,7 +75,7 @@ function gesturing(
     document: document.port,
     host: { name: 'Crystal', version: '0.0.0' },
     registry: CAPABILITIES,
-    capabilityHost: 'glaze',
+    capabilityHost: 'crystal',
     records,
     now: () => (clock += 1),
     liveTickMs: TICK_MS,

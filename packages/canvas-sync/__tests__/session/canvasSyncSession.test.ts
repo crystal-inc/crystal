@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAPABILITIES } from '@glaze/universal-plugin';
+import { CAPABILITIES } from '@crystal/universal-plugin';
 import {
   clientMessage,
   encodeFrame,
@@ -75,7 +75,7 @@ function session(
     document: document.port,
     host: HOST,
     registry: CAPABILITIES,
-    capabilityHost: 'glaze',
+    capabilityHost: 'crystal',
     records,
     now,
     send: (connectionId, message) => {
@@ -250,7 +250,7 @@ describe('createCanvasSyncSession', () => {
       document: document.port,
       host: HOST,
       registry: CAPABILITIES,
-      capabilityHost: 'glaze',
+      capabilityHost: 'crystal',
       records: createMemorySyncRecordStore(),
       send: () => undefined,
     });
@@ -386,7 +386,7 @@ describe('what is cut is named', () => {
       document: document.port,
       host: HOST,
       registry: narrowed,
-      capabilityHost: 'glaze',
+      capabilityHost: 'crystal',
       records: createMemorySyncRecordStore(),
       now: () => 100,
       send: () => undefined,
@@ -417,7 +417,7 @@ describe('what is cut is named', () => {
       document: document.port,
       host: HOST,
       registry: CAPABILITIES,
-      capabilityHost: 'glaze',
+      capabilityHost: 'crystal',
       records: createMemorySyncRecordStore(),
       now: () => 100,
       send: () => undefined,
@@ -455,7 +455,7 @@ describe('what is cut is named', () => {
       document: document.port,
       host: HOST,
       registry: narrowed,
-      capabilityHost: 'glaze',
+      capabilityHost: 'crystal',
       records: createMemorySyncRecordStore(),
       now: () => 100,
       send: () => undefined,
@@ -475,7 +475,7 @@ describe('what is cut is named', () => {
       document: document.port,
       host: HOST,
       registry: [],
-      capabilityHost: 'glaze',
+      capabilityHost: 'crystal',
       records: createMemorySyncRecordStore(),
       now: () => 100,
       send: () => undefined,
@@ -568,7 +568,7 @@ describe('carrying a change from the client', () => {
       document: slowPort,
       host: HOST,
       registry: CAPABILITIES,
-      capabilityHost: 'glaze',
+      capabilityHost: 'crystal',
       records: createMemorySyncRecordStore(),
       now: () => 100,
       send: () => undefined,
@@ -1605,7 +1605,7 @@ describe('two clients pairing at the same moment', () => {
       document: slowPort,
       host: HOST,
       registry: CAPABILITIES,
-      capabilityHost: 'glaze',
+      capabilityHost: 'crystal',
       records: createMemorySyncRecordStore(),
       now: () => 100,
       send: (connectionId, message) => {

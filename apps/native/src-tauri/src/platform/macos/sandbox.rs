@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, path::Path};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use glaze_plugin_runtime_native::host::sandbox::{
+use crystal_plugin_runtime_native::host::sandbox::{
     ExecutionFailure, MacOsIsolationAdapter, MacOsSandboxConfig, OsSecretSource,
     PluginSandboxLauncher, SandboxLaunchErrorKind as LauncherErrorKind, SandboxLaunchRequest,
     SandboxLimits,
@@ -15,8 +15,8 @@ const MAX_EXECUTION_REQUEST_BYTES: usize = 20 * 1024 * 1024;
 
 /// The bundled XPC service's identity — this app's values, derived from its bundle id
 /// and passed to the crate's `build-macos-host.sh` in `build.rs`.
-const PLUGIN_HOST_SERVICE_NAME: &str = "com.glaze.editor.plugin-host";
-const PLUGIN_HOST_CODE_SIGNING_REQUIREMENT: &str = "identifier \"com.glaze.editor.plugin-host\"";
+const PLUGIN_HOST_SERVICE_NAME: &str = "com.crystal.design.plugin-host";
+const PLUGIN_HOST_CODE_SIGNING_REQUIREMENT: &str = "identifier \"com.crystal.design.plugin-host\"";
 
 pub(crate) struct PlatformSandboxState {
     launcher: Result<PluginSandboxLauncher<MacOsIsolationAdapter, OsSecretSource>, String>,

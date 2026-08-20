@@ -14,9 +14,9 @@
  *
  * - the real Figma client (`figma-client/source/main.ts`), through its real
  *   `figma.ui` message protocol, with no shortcut into its internals;
- * - the real `@glaze/universal-plugin` figma adapter, through `createUniversal`,
+ * - the real `@crystal/universal-plugin` figma adapter, through `createUniversal`,
  *   exactly as the built artifact composes it;
- * - the real `@glaze/universal-plugin/testing/figma` host, which is the same fake
+ * - the real `@crystal/universal-plugin/testing/figma` host, which is the same fake
  *   the adapter's own tests are written against;
  * - the real session, protocol encoder and bounded parser, in both directions.
  *
@@ -27,9 +27,9 @@
  */
 
 import { vi } from 'vitest';
-import { CAPABILITIES, createUniversal } from '@glaze/universal-plugin';
-import { createFigmaBackend } from '@glaze/universal-plugin/figma';
-import { createFakeFigma, type FakeFigma, type FakeNode, type FakePage } from '@glaze/universal-plugin/testing/figma';
+import { CAPABILITIES, createUniversal } from '@crystal/universal-plugin';
+import { createFigmaBackend } from '@crystal/universal-plugin/figma';
+import { createFakeFigma, type FakeFigma, type FakeNode, type FakePage } from '@crystal/universal-plugin/testing/figma';
 import { PRIVATE_PLUGIN_API_FLAG } from '../../figma-client/artifact';
 import { run } from '../../figma-client/source/main';
 import { encodeFrame, type HostMessage, type PageAdoption } from '../../src/protocol';
@@ -289,7 +289,7 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
     document: document.port,
     host: { name: 'Crystal', version: '0.0.0' },
     registry: CAPABILITIES,
-    capabilityHost: 'glaze',
+    capabilityHost: 'crystal',
     records: createMemorySyncRecordStore(),
     send: (_connectionId, message) => {
       sent.push(message);

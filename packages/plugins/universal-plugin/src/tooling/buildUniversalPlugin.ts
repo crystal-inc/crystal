@@ -2,7 +2,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import type { PluginManifest } from '@glaze/plugin-runtime';
+import type { PluginManifest } from '@crystal/plugin-runtime';
 import { analyzeSource } from '../cli/analyze';
 import { buildReports } from '../cli/report';
 import {
@@ -46,7 +46,7 @@ export interface BuildUniversalPluginInput {
 }
 
 export interface UniversalPluginBuildTarget {
-  readonly host: 'glaze' | BuildHost;
+  readonly host: 'crystal' | BuildHost;
   readonly status: 'built' | 'built-unverified' | 'unavailable';
   readonly manifest: string;
   readonly bundle?: string;
@@ -62,7 +62,7 @@ export interface UniversalPluginBuildReport {
 }
 
 const universalModule = fileURLToPath(new URL('../frontends/universal/universal.ts', import.meta.url));
-const glazeRpcBackendModule = fileURLToPath(new URL('../backends/glaze/rpc.ts', import.meta.url));
+const crystalRpcBackendModule = fileURLToPath(new URL('../backends/crystal/rpc.ts', import.meta.url));
 const figmaBackendModule = fileURLToPath(new URL('../backends/figma/index.ts', import.meta.url));
 const penpotBackendModule = fileURLToPath(new URL('../backends/penpot/index.ts', import.meta.url));
 
@@ -70,7 +70,7 @@ function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-async function glazeBundle(
+async function crystalBundle(
   sourceEntry: string,
   outfile: string,
   define: Readonly<Record<string, string>>,
@@ -79,17 +79,17 @@ async function glazeBundle(
     define: { ...define },
     stdin: {
       contents: `
-        import { rpc } from '@glaze/plugin';
+        import { rpc } from '@crystal/plugin';
         import { run } from ${JSON.stringify(sourceEntry)};
         import { createUniversal } from ${JSON.stringify(universalModule)};
-        import { createGlazeRpcBackend } from ${JSON.stringify(glazeRpcBackendModule)};
+        import { createCrystalRpcBackend } from ${JSON.stringify(crystalRpcBackendModule)};
 
-        const universal = createUniversal(createGlazeRpcBackend(rpc));
+        const universal = createUniversal(createCrystalRpcBackend(rpc));
         const pluginResult = await run(universal);
         export default pluginResult === undefined ? null : pluginResult;
       `,
       resolveDir: dirname(sourceEntry),
-      sourcefile: 'glaze-entry.ts',
+      sourcefile: 'crystal-entry.ts',
       loader: 'ts',
     },
     outfile,
@@ -97,7 +97,7 @@ async function glazeBundle(
     format: 'esm',
     platform: 'browser',
     target: 'es2022',
-    external: ['@glaze/plugin'],
+    external: ['@crystal/plugin'],
     minify: true,
     sourcemap: false,
     legalComments: 'none',
@@ -171,12 +171,12 @@ export async function buildUniversalPlugin(input: BuildUniversalPluginInput): Pr
   const define = input.define ?? {};
 
   try {
-    const glazeDirectory = join(staging, 'glaze');
-    await mkdir(glazeDirectory, { recursive: true });
-    await glazeBundle(input.sourceEntry, join(glazeDirectory, 'main.js'), define);
-    await writeFile(join(glazeDirectory, 'manifest.json'), json(input.manifest));
-    if (input.uiEntry) await copyFile(input.uiEntry, join(glazeDirectory, 'ui.html'));
-    targets.push({ host: 'glaze', status: 'built', manifest: 'glaze/manifest.json', bundle: 'glaze/main.js' });
+    const crystalDirectory = join(staging, 'crystal');
+    await mkdir(crystalDirectory, { recursive: true });
+    await crystalBundle(input.sourceEntry, join(crystalDirectory, 'main.js'), define);
+    await writeFile(join(crystalDirectory, 'manifest.json'), json(input.manifest));
+    if (input.uiEntry) await copyFile(input.uiEntry, join(crystalDirectory, 'ui.html'));
+    targets.push({ host: 'crystal', status: 'built', manifest: 'crystal/manifest.json', bundle: 'crystal/main.js' });
 
     for (const host of ['figma', 'penpot'] as const) {
       const projection = projectHostManifest(host, input.manifest, {

@@ -60,7 +60,7 @@ afterEach(() => {
   vi.resetModules();
 });
 
-describe('importing @glaze/plugin-runtime without browser text codecs', () => {
+describe('importing @crystal/plugin-runtime without browser text codecs', () => {
   it('resolves the public barrel', async () => {
     // Warm the transform cache first: the assertion is about the package's own
     // module scope, not about the test runner's ability to compile TypeScript.
@@ -69,7 +69,7 @@ describe('importing @glaze/plugin-runtime without browser text codecs', () => {
 
     const barrel = await withoutTextCodecs(() => import('../src/index'));
 
-    expect(barrel.RPC_PROTOCOL).toBe('glaze.plugin-rpc');
+    expect(barrel.RPC_PROTOCOL).toBe('crystal.plugin-rpc');
     expect(typeof barrel.validatePrivatePluginDataEntry).toBe('function');
   });
 

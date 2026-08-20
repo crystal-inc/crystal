@@ -2,11 +2,11 @@ import type { PluginImage, PluginImageHandle } from '../session/types';
 
 /**
  * The R5 IMAGE capability (layer D, neutral). Wraps a host-injected
- * {@link ImageRegistryPort} (R5b implements it over the glaze doc image registry,
+ * {@link ImageRegistryPort} (R5b implements it over the crystal doc image registry,
  * `WorkspaceDoc.addImage` / `getImage` + the content-hash fn) into the plugin-facing
  * {@link PluginImage} the figma / penpot session façades read off `runtime.image`.
  *
- * `create` is ASYNC — the glaze registry is content-addressed and hashes/writes
+ * `create` is ASYNC — the crystal registry is content-addressed and hashes/writes
  * asynchronously, so the hash comes back off the port (figma's `createImage` is
  * sync; a figma plugin must `await`). `getByHash` returns a LAZY handle whose
  * `getBytesAsync()` hits the port on demand and resolves `null` for an unknown hash.

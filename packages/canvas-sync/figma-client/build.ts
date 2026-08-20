@@ -19,7 +19,7 @@
 
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { buildUniversalPlugin, type FigmaDistributionProfile } from '@glaze/universal-plugin/tooling';
+import { buildUniversalPlugin, type FigmaDistributionProfile } from '@crystal/universal-plugin/tooling';
 import {
   CANVAS_SYNC_DESCRIPTION,
   canvasSyncFigmaDefines,
@@ -49,7 +49,7 @@ const FORBIDDEN_IN_PUBLIC = ['CRY-'] as const;
  * the count keeps the residue a decision somebody made and can revisit, rather
  * than a fact that quietly stops being true.
  */
-const REPORTED_IN_PUBLIC = ['glaze', 'penpot'] as const;
+const REPORTED_IN_PUBLIC = ['crystal', 'penpot'] as const;
 
 /**
  * Take the prose out of the built public bundle, then check what is left.

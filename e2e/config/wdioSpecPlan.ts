@@ -8,7 +8,7 @@ import {
   type WdioSuiteSpecs,
 } from "./suites.ts";
 
-export const WDIO_SPEC_PLAN_ENV = "GLAZE_E2E_SPEC_PLAN";
+export const WDIO_SPEC_PLAN_ENV = "CRYSTAL_E2E_SPEC_PLAN";
 
 interface WdioSpecPlanInput {
   readonly target: Readonly<E2ETarget>;

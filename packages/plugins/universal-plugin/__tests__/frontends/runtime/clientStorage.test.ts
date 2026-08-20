@@ -63,7 +63,7 @@ describe('createClientStorage (R5 neutral capability)', () => {
  * `ReferenceError: 'TextEncoder' is not defined` on import, killing every plugin
  * this SDK builds before its own code ran. Observed in Figma Desktop.
  *
- * The counting itself now lives in `@glaze/plugin-runtime`'s `utf8ByteLength`,
+ * The counting itself now lives in `@crystal/plugin-runtime`'s `utf8ByteLength`,
  * where the exhaustive table pins it against the real `TextEncoder`. What is left
  * here is what only this capability can say: the cap measures `JSON.stringify` of
  * the value, and the rejection reports that same number. A representative slice of

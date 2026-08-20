@@ -1,6 +1,6 @@
 # macOS XPC plugin host
 
-The macOS **host embedding** of this crate's guest engine: `GlazePluginHost.xpc`,
+The macOS **host embedding** of this crate's guest engine: `CrystalPluginHost.xpc`,
 the only macOS guest-execution process. It runs the same QuickJS-NG core as the web
 (wasm) embedding and the native conformance tests, and exposes only authenticated
 request/response messages over **libxpc** (dictionary data). App Sandbox is enabled
@@ -11,9 +11,9 @@ This directory is the reusable packaging; a consuming app supplies only its bund
 
 - Bundle identifier: **`${BUNDLE_ID}`** — the ONE app-specific value, passed to
   `build-macos-host.sh --bundle-id <id>` and threaded into `Info.plist.tmpl`.
-- App bundle location: `Contents/XPCServices/GlazePluginHost.xpc`.
+- App bundle location: `Contents/XPCServices/CrystalPluginHost.xpc`.
 - Sources (all in the crate, reused across apps):
-  - service entry — `src/platform/macos/service.rs` + `src/bin/glaze-plugin-host-macos.rs`
+  - service entry — `src/platform/macos/service.rs` + `src/bin/crystal-plugin-host-macos.rs`
   - client — `src/platform/macos/client.rs` (`XpcPluginClient`, `XpcHostConfig`)
   - libxpc bindings — `src/platform/macos/sys.rs`
 - Build: `scripts/build-macos-host.sh --bundle-id <id> --out-dir <dir>` (compiles the

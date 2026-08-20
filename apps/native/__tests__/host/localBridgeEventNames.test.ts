@@ -30,7 +30,7 @@ const read = (path: string): string =>
   readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
 
 const host = read('../../src/host/localBridge.ts');
-const rustPlugin = read('../../src-tauri/plugins/tauri-plugin-glaze-local-bridge/src/lib.rs');
+const rustPlugin = read('../../src-tauri/plugins/tauri-plugin-crystal-local-bridge/src/lib.rs');
 
 /** Every channel the host subscribes to, as the literal string it passes. */
 function subscribedEvents(): readonly string[] {

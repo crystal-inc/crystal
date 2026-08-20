@@ -9,7 +9,7 @@
  */
 
 import { devTrace } from '@repo/shared';
-import { CAPABILITIES } from '@glaze/universal-plugin';
+import { CAPABILITIES } from '@crystal/universal-plugin';
 import { encodeFrame, LOCAL_BRIDGE_PORT } from '@repo/canvas-sync/protocol';
 import type { SyncRecordStore } from '@repo/canvas-sync/record';
 import {

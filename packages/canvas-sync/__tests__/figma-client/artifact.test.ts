@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { projectHostManifest } from '@glaze/universal-plugin/tooling';
+import { projectHostManifest } from '@crystal/universal-plugin/tooling';
 import {
   CANVAS_SYNC_BRIDGE_ORIGIN,
   CANVAS_SYNC_DESCRIPTION,
@@ -64,7 +64,7 @@ function project(distribution: 'development' | 'public-community') {
 }
 
 describe('canvas-sync Figma artifact', () => {
-  it('grants the loopback bridge through Figma and NOT through the Glaze sandbox gate', () => {
+  it('grants the loopback bridge through Figma and NOT through the Crystal sandbox gate', () => {
     const projection = project('development');
 
     expect(canvasSyncManifest.network).toBeUndefined();

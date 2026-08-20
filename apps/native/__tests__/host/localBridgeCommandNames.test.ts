@@ -22,7 +22,7 @@ const read = (path: string): string =>
   readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
 
 const host = read('../../src/host/localBridge.ts');
-const rustPlugin = read('../../src-tauri/plugins/tauri-plugin-glaze-local-bridge/src/lib.rs');
+const rustPlugin = read('../../src-tauri/plugins/tauri-plugin-crystal-local-bridge/src/lib.rs');
 const capabilities = read('../../src-tauri/capabilities/default.json');
 
 /** The name the Rust side registers under, read rather than restated. */

@@ -7,7 +7,7 @@ import { makeFakeUi, makeUiRuntime, stubActionRunner } from '../_fakeUi';
  * R4 layer D — the figma `ui.*` façade. The load-bearing correctness is the
  * `{ pluginMessage }` ENVELOPE: figma wraps main→UI outbound and unwraps UI→main
  * inbound, so an UNMODIFIED figma plugin + its iframe UI (which posts
- * `{ pluginMessage }`) round-trips over glaze's neutral, unwrapped bridge.
+ * `{ pluginMessage }`) round-trips over crystal's neutral, unwrapped bridge.
  */
 function setup() {
   const fake = makeFakeUi();

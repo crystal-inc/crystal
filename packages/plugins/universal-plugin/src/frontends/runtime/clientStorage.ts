@@ -1,4 +1,4 @@
-import { utf8ByteLength } from '@glaze/plugin-runtime';
+import { utf8ByteLength } from '@crystal/plugin-runtime';
 import type { PluginClientStorage } from '../session/types';
 
 /**
@@ -50,7 +50,7 @@ export interface CreateClientStorageOptions {
  * The serialized byte size of a value (JSON, UTF-8) — the surface the cap measures.
  *
  * Counted, never encoded: a plugin's main thread is not a browser and Figma's has
- * no `TextEncoder`. {@link utf8ByteLength} lives in `@glaze/plugin-runtime`, which
+ * no `TextEncoder`. {@link utf8ByteLength} lives in `@crystal/plugin-runtime`, which
  * needs the same arithmetic for the plugin-data and RPC-id quotas; one
  * implementation, pinned against the real `TextEncoder` where it is defined.
  */

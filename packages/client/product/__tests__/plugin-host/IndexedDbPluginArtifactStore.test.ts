@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { installPlugin } from '@glaze/plugin-runtime';
+import { installPlugin } from '@crystal/plugin-runtime';
 
 import {
   IndexedDbPluginArtifactStore,
@@ -21,7 +21,7 @@ async function packageBytes(
     '/manifest.json',
     JSON.stringify({
       manifestVersion: 1,
-      id: 'dev.glaze.example',
+      id: 'dev.crystal.example',
       name: 'Example',
       version,
       dialect: 'universal',
@@ -52,7 +52,7 @@ async function openRaw(): Promise<IDBDatabase> {
 
 async function install(store: IndexedDbPluginArtifactStore, version = '1.0.0', main?: string) {
   return installPlugin({
-    source: { kind: 'local-file', fileName: 'plugin.glaze-plugin', bytes: await packageBytes(version, main) },
+    source: { kind: 'local-file', fileName: 'plugin.crystal-plugin', bytes: await packageBytes(version, main) },
     store,
     confirm: async () => true,
   });
@@ -71,12 +71,12 @@ describe('IndexedDbPluginArtifactStore', () => {
     if (listed.ok) {
       expect(listed.value).toHaveLength(1);
       expect(listed.value[0]).toMatchObject({
-        artifact: { catalogVersion: 1, pluginId: 'dev.glaze.example', version: '1.0.0' },
-        grants: { pluginId: 'dev.glaze.example', permissions: [], networkOrigins: [] },
+        artifact: { catalogVersion: 1, pluginId: 'dev.crystal.example', version: '1.0.0' },
+        grants: { pluginId: 'dev.crystal.example', permissions: [], networkOrigins: [] },
       });
       listed.value[0]!.artifact.packageBytes[0] = 0;
     }
-    const reread = await restarted.getActive('dev.glaze.example');
+    const reread = await restarted.getActive('dev.crystal.example');
     expect(reread.ok && reread.value?.artifact.packageBytes[0]).not.toBe(0);
   });
 
@@ -112,9 +112,9 @@ describe('IndexedDbPluginArtifactStore', () => {
     };
     await new Promise<void>((resolve) => (tx.oncomplete = () => resolve()));
     db.close();
-    expect(await store.getActive('dev.glaze.example')).toMatchObject({
+    expect(await store.getActive('dev.crystal.example')).toMatchObject({
       ok: false,
-      error: { kind: 'ArtifactCorrupt', pluginId: 'dev.glaze.example' },
+      error: { kind: 'ArtifactCorrupt', pluginId: 'dev.crystal.example' },
     });
   });
 
@@ -123,7 +123,7 @@ describe('IndexedDbPluginArtifactStore', () => {
     const first = await install(store);
     const second = await install(store, '2.0.0', 'export default { version: 2 };');
     expect(first.ok && second.ok).toBe(true);
-    const active = await store.getActive('dev.glaze.example');
+    const active = await store.getActive('dev.crystal.example');
     expect(active.ok && active.value?.artifact.version).toBe('2.0.0');
 
     const db = await openRaw();
@@ -134,20 +134,20 @@ describe('IndexedDbPluginArtifactStore', () => {
     db.close();
 
     if (!second.ok) return;
-    expect(await store.remove('dev.glaze.example', second.artifact.digest)).toEqual({ ok: true, value: undefined });
-    expect(await store.getActive('dev.glaze.example')).toEqual({ ok: true, value: undefined });
+    expect(await store.remove('dev.crystal.example', second.artifact.digest)).toEqual({ ok: true, value: undefined });
+    expect(await store.getActive('dev.crystal.example')).toEqual({ ok: true, value: undefined });
   });
 
   it('preserves the current snapshot when a candidate fails validation', async () => {
     const store = new IndexedDbPluginArtifactStore();
     expect((await install(store)).ok).toBe(true);
     const rejected = await installPlugin({
-      source: { kind: 'local-file', fileName: 'broken.glaze-plugin', bytes: Uint8Array.of(1, 2, 3) },
+      source: { kind: 'local-file', fileName: 'broken.crystal-plugin', bytes: Uint8Array.of(1, 2, 3) },
       store,
       confirm: async () => true,
     });
     expect(rejected).toMatchObject({ ok: false, error: { kind: 'InvalidPackage' } });
-    const active = await store.getActive('dev.glaze.example');
+    const active = await store.getActive('dev.crystal.example');
     expect(active.ok && active.value?.artifact.version).toBe('1.0.0');
   });
 
@@ -156,7 +156,7 @@ describe('IndexedDbPluginArtifactStore', () => {
     const installed = await installPlugin({
       source: {
         kind: 'local-file',
-        fileName: 'plugin.glaze-plugin',
+        fileName: 'plugin.crystal-plugin',
         bytes: await packageBytes('1.0.0', 'export default {};', ['document.read', 'network'], ['https://api.example']),
       },
       store,
@@ -166,7 +166,7 @@ describe('IndexedDbPluginArtifactStore', () => {
     if (!installed.ok) return;
 
     const restarted = new IndexedDbPluginArtifactStore();
-    const active = await restarted.getActive('dev.glaze.example');
+    const active = await restarted.getActive('dev.crystal.example');
     expect(active).toMatchObject({
       ok: true,
       value: {
@@ -180,7 +180,7 @@ describe('IndexedDbPluginArtifactStore', () => {
     expect(
       await restarted.updateGrants(
         {
-          pluginId: 'dev.glaze.example',
+          pluginId: 'dev.crystal.example',
           artifactDigest: installed.artifact.digest,
           permissions: [],
           networkOrigins: [],
@@ -188,14 +188,14 @@ describe('IndexedDbPluginArtifactStore', () => {
         installed.artifact.digest,
       ),
     ).toEqual({ ok: true, value: undefined });
-    expect(await new IndexedDbPluginArtifactStore().getActive('dev.glaze.example')).toMatchObject({
+    expect(await new IndexedDbPluginArtifactStore().getActive('dev.crystal.example')).toMatchObject({
       ok: true,
       value: { grants: { permissions: [], networkOrigins: [] } },
     });
     expect(
       await restarted.updateGrants(
         {
-          pluginId: 'dev.glaze.example',
+          pluginId: 'dev.crystal.example',
           artifactDigest: installed.artifact.digest,
           permissions: [],
           networkOrigins: ['https://api.example'],
@@ -208,20 +208,20 @@ describe('IndexedDbPluginArtifactStore', () => {
     const tx = db.transaction(PLUGIN_ARTIFACT_STORES.grants, 'readwrite');
     tx.objectStore(PLUGIN_ARTIFACT_STORES.grants).put(
       {
-        pluginId: 'dev.glaze.example',
+        pluginId: 'dev.crystal.example',
         artifactDigest: installed.artifact.digest,
         permissions: ['document.write'],
         networkOrigins: [],
       },
-      'dev.glaze.example',
+      'dev.crystal.example',
     );
     await new Promise<void>((resolve) => (tx.oncomplete = () => resolve()));
     db.close();
-    expect(await restarted.getActive('dev.glaze.example')).toEqual({
+    expect(await restarted.getActive('dev.crystal.example')).toEqual({
       ok: false,
       error: {
         kind: 'GrantStateCorrupt',
-        pluginId: 'dev.glaze.example',
+        pluginId: 'dev.crystal.example',
         digest: installed.artifact.digest,
       },
     });
@@ -246,17 +246,17 @@ describe('IndexedDbPluginArtifactStore', () => {
             } else if (event === 'restart') {
               store = new IndexedDbPluginArtifactStore();
             } else if (event === 'remove' && expected) {
-              expect(await store.remove('dev.glaze.example', expected.digest)).toEqual({ ok: true, value: undefined });
+              expect(await store.remove('dev.crystal.example', expected.digest)).toEqual({ ok: true, value: undefined });
               expected = undefined;
             } else if (event === 'invalid') {
               const rejected = await installPlugin({
-                source: { kind: 'local-file', fileName: 'invalid.glaze-plugin', bytes: Uint8Array.of(1) },
+                source: { kind: 'local-file', fileName: 'invalid.crystal-plugin', bytes: Uint8Array.of(1) },
                 store,
                 confirm: async () => true,
               });
               expect(rejected.ok).toBe(false);
             }
-            const active = await store.getActive('dev.glaze.example');
+            const active = await store.getActive('dev.crystal.example');
             expect(active.ok).toBe(true);
             if (active.ok) expect(active.value?.artifact.version).toBe(expected?.version);
           }

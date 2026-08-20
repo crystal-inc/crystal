@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAPABILITIES } from '@glaze/universal-plugin';
+import { CAPABILITIES } from '@crystal/universal-plugin';
 import { createCapabilityBoundary, type CapabilityRow } from '../../src/capability';
 import {
   EMPTY_BASELINE,
@@ -21,7 +21,7 @@ import type { SyncPropertyBag } from '../../src/properties';
  */
 
 const REGISTRY: readonly CapabilityRow[] = CAPABILITIES;
-const boundary = createCapabilityBoundary({ registry: REGISTRY, hosts: ['glaze', 'figma'] });
+const boundary = createCapabilityBoundary({ registry: REGISTRY, hosts: ['crystal', 'figma'] });
 
 /**
  * The page every one-page case sits on, present on BOTH sides.
@@ -157,7 +157,7 @@ describe('the boundary is the registry, and a cut node is named', () => {
       registry: REGISTRY.map((row) =>
         row.method === 'node.blendMode' ? { ...row, hosts: { ...row.hosts, figma: 'unavailable' } } : row,
       ),
-      hosts: ['glaze', 'figma'],
+      hosts: ['crystal', 'figma'],
     });
     const client = page([node('b', { properties: { blendMode: 'multiply' } })]);
 
@@ -175,7 +175,7 @@ describe('the boundary is the registry, and a cut node is named', () => {
       registry: REGISTRY.map((row) =>
         row.method === 'node.blendMode' ? { ...row, hosts: { ...row.hosts, figma: 'unavailable' } } : row,
       ),
-      hosts: ['glaze', 'figma'],
+      hosts: ['crystal', 'figma'],
     });
 
     const client = page([node('a', { properties: { x: 5, blendMode: 'multiply' } })]);
@@ -566,7 +566,7 @@ describe('the registry governs structure too, not only kinds and properties', ()
       registry: REGISTRY.map((row) =>
         row.method === method ? { ...row, hosts: { ...row.hosts, figma: 'unavailable' } } : row,
       ),
-      hosts: ['glaze', 'figma'],
+      hosts: ['crystal', 'figma'],
     });
 
   it('does not move a node when the registry cannot reparent on both sides', () => {
@@ -662,8 +662,8 @@ describe('a mask is cut and named, not carried as a plain shape', () => {
     // The same "one new row changes behaviour" property, now reaching a
     // property rather than a kind.
     const grown = createCapabilityBoundary({
-      registry: [...REGISTRY, { method: 'node.isMask', hosts: { figma: 'map', glaze: 'map', penpot: 'map' } }],
-      hosts: ['glaze', 'figma'],
+      registry: [...REGISTRY, { method: 'node.isMask', hosts: { figma: 'map', crystal: 'map', penpot: 'map' } }],
+      hosts: ['crystal', 'figma'],
     });
     const client = page([masked('m')]);
 
@@ -924,9 +924,9 @@ describe('what an instance carries, and what it does not', () => {
     const permissive = createCapabilityBoundary({
       registry: [
         ...REGISTRY.filter((row) => row.method !== 'node.instanceOverrides'),
-        { method: 'node.instanceOverrides', hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
+        { method: 'node.instanceOverrides', hosts: { figma: 'map', crystal: 'map', penpot: 'map' } },
       ],
-      hosts: ['glaze', 'figma'],
+      hosts: ['crystal', 'figma'],
     });
     const overrides = [{ layer: 'label', text: 'Save' }];
     const result = reconcile({
@@ -1117,7 +1117,7 @@ describe('a component edit fans out, and the fan-out is not news', () => {
 describe('a component only exists inside a set', () => {
   it('cuts a lone component, and the instances that were of it', () => {
     // A design tool may have a component standing on its own. The neutral model
-    // has nowhere to put one — glaze has no component outside a set, which is
+    // has nowhere to put one — crystal has no component outside a set, which is
     // what its registry row says — so carrying it would ask the far side to
     // build something it must refuse, taking the whole page write with it.
     const result = run({
@@ -1488,7 +1488,7 @@ describe('the five the registry declared and nothing carried', () => {
       registry: REGISTRY.map((row) =>
         row.method === 'node.clipContent' ? { ...row, hosts: { ...row.hosts, figma: 'unavailable' } } : row,
       ),
-      hosts: ['glaze', 'figma'],
+      hosts: ['crystal', 'figma'],
     });
     const result = reconcile({
       baseline: baselineOf([node('a', { properties: { clipContent: false } })]),
@@ -1805,7 +1805,7 @@ describe('a page that cannot be made on the other side is cut, and named', () =>
     // A pairing whose far side has no page port: the whole of page structure is
     // refused, once, and the content of a page that would have had to be made
     // goes with it — named, never silently skipped.
-    const pagelessBoundary = createCapabilityBoundary({ registry: REGISTRY, hosts: ['glaze', 'penpot'] });
+    const pagelessBoundary = createCapabilityBoundary({ registry: REGISTRY, hosts: ['crystal', 'penpot'] });
     const result = reconcile({
       baseline: { pages: [pageRef('p1', 'Home', 0)], nodes: [] },
       boundary: pagelessBoundary,

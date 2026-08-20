@@ -1,4 +1,4 @@
-//! glaze native shell — the Tauri entry point.
+//! crystal native shell — the Tauri entry point.
 //!
 //! This crate is deliberately THIN: it opens the native product frontend in a
 //! transparent webview and injects a `CAMetalLayer` behind it that a render-core
@@ -155,6 +155,9 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
 /// `RunEvent` — recorded as a follow-up, not built for the simulator-verified v1.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // `mut` is used only by the `e2e-runtime` window rewrite just below; a product
+    // build takes the context unchanged.
+    #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     #[cfg(feature = "e2e-runtime")]
     for window in &mut context.config_mut().app.windows {
@@ -172,14 +175,14 @@ pub fn run() {
         .plugin(tauri_plugin_wdio::init())
         .plugin(tauri_plugin_wdio_webdriver::init());
     #[cfg(feature = "e2e-runtime")]
-    let builder = builder.plugin(tauri_plugin_glaze_e2e_runtime::init());
+    let builder = builder.plugin(tauri_plugin_crystal_e2e_runtime::init());
 
     builder
         // Native file export (save dialog + fs write) for the native ClientHost.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         // Crystal's local document API — see the plugin crate for the gate.
-        .plugin(tauri_plugin_glaze_local_bridge::init())
+        .plugin(tauri_plugin_crystal_local_bridge::init())
         .manage(AppState {
             host: Mutex::new(None),
             detached_sessions: production_detached_sessions(),
@@ -241,11 +244,11 @@ pub fn run() {
                         // the headless integration proof. Paired with the per-
                         // command `[cmd] first …` stream in `commands.rs`.
                         #[cfg(debug_assertions)]
-                        eprintln!("[glaze-native] setup complete: render host spawned");
+                        eprintln!("[crystal-native] setup complete: render host spawned");
                     }
                     Err(_) => {
                         eprintln!(
-                            "[glaze-native] render host spawn failed (no Metal GPU / GUI session); native renderer unavailable"
+                            "[crystal-native] render host spawn failed (no Metal GPU / GUI session); native renderer unavailable"
                         );
                         // The render thread never started, so the injected
                         // zero-size layer would be orphaned in the view. Remove it
@@ -271,7 +274,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             if let Some(theme) = platform::macos::app_icon::theme_change(_event) {
                 if let Err(error) = platform::macos::app_icon::apply(theme) {
-                    eprintln!("[glaze-native] application icon update failed: {error}");
+                    eprintln!("[crystal-native] application icon update failed: {error}");
                 }
             }
             // Drive the surface from the OS resize, not the webview: WKWebView
@@ -349,16 +352,16 @@ pub fn run() {
                         Ok(theme) => {
                             if let Err(error) = platform::macos::app_icon::apply(theme) {
                                 eprintln!(
-                                    "[glaze-native] application icon update failed: {error}"
+                                    "[crystal-native] application icon update failed: {error}"
                                 );
                             }
                         }
                         Err(error) => {
-                            eprintln!("[glaze-native] failed to read system theme: {error}");
+                            eprintln!("[crystal-native] failed to read system theme: {error}");
                         }
                     }
                 } else {
-                    eprintln!("[glaze-native] main window missing during icon setup");
+                    eprintln!("[crystal-native] main window missing during icon setup");
                 }
             }
 

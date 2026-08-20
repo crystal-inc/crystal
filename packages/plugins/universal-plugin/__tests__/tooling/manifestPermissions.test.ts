@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PermissionName, PluginManifest } from '@glaze/plugin-runtime';
+import type { PermissionName, PluginManifest } from '@crystal/plugin-runtime';
 import {
   projectHostManifest,
   type BuildHost,

@@ -29,7 +29,7 @@ export function e2eBuildFlagPlugin(): {
   };
 } {
   return {
-    name: 'glaze:e2e-build-flag',
+    name: 'crystal:e2e-build-flag',
     config: (_config, { mode }) => ({
       define: {
         'import.meta.env.VITE_E2E': JSON.stringify(

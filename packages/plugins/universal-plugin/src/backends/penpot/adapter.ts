@@ -22,7 +22,7 @@ import type {
   FlexLayoutConfig,
 } from '../../flexLayout';
 import { assertValidVariableValue } from '../../variable';
-import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@glaze/plugin-runtime';
+import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@crystal/plugin-runtime';
 import { assertValidPluginData } from '../../pluginData';
 
 interface CurrentPenpotToken {

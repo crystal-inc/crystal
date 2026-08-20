@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createFigmaBackend } from '../../src/backends/figma';
 import { createPenpotBackend } from '../../src/backends/penpot';
-import { createGlazeBackend } from '../../src/backends/glaze';
+import { createCrystalBackend } from '../../src/backends/crystal';
 import { createUniversal } from '../../src/frontends/universal/universal';
 import { cap } from '../../src/capabilities';
 import { Unavailable } from '../../src/errors';
@@ -10,12 +10,12 @@ import type { LayoutGrid } from '../../src/layoutGrid';
 import { linearGradient } from '../../src/paint';
 import { stroke } from '../../src/stroke';
 import { effect } from '../../src/effect';
-import type { GlazeEffect } from '../../src/backends/glaze/surface';
+import type { CrystalEffect } from '../../src/backends/crystal/surface';
 import type { DegradeWarning } from '../../src/degrade';
 import type { HostBackend } from '../../src/backends/HostBackend';
 import { createFakeFigma } from '../../src/testing/fakeFigma';
 import { createFakePenpot } from './penpot/_fakePenpot';
-import { createFakeGlaze, type RecordedNode } from './glaze/_fakeGlaze';
+import { createFakeCrystal, type RecordedNode } from './crystal/_fakeCrystal';
 
 /**
  * FIRST-PRINCIPLES adapter-honesty audit against the REAL adapters (real adapter +
@@ -27,17 +27,17 @@ import { createFakeGlaze, type RecordedNode } from './glaze/_fakeGlaze';
  * `node.blendMode` and `node.clipContent` are BOTH tier `core`, op `set-scalar`,
  * hosts all `map` — a REAL, achievable capability, NOT a lie: every host natively
  * exposes a settable blend mode (`MinimalBlendMixin.blendMode` / penpot
- * `ShapeBase.blendMode` / glaze `AppearanceComponent.blendMode`) and a settable
+ * `ShapeBase.blendMode` / crystal `AppearanceComponent.blendMode`) and a settable
  * frame/board clip toggle (`BaseFrameMixin.clipsContent` / penpot `Board.clipContent`
- * / glaze `ChildrenComponent.clipContent`). These probes hold the descriptor
+ * / crystal `ChildrenComponent.clipContent`). These probes hold the descriptor
  * HONEST: the advertised write must actually SUCCEED on all three hosts and land
  * the value — and the container-only `clipContent` write must throw a typed
  * `Unavailable` on a NON-container (never a silent no-op).
  */
 const last = <T>(arr: readonly T[]): T | undefined => arr[arr.length - 1];
 
-/** A recorded glaze node's buffered component bag, typed for readback (fake stores `Record<string, unknown>`). */
-const glazeComps = (
+/** A recorded crystal node's buffered component bag, typed for readback (fake stores `Record<string, unknown>`). */
+const crystalComps = (
   node: RecordedNode | undefined,
 ): { appearance?: Record<string, unknown>; children?: Record<string, unknown> } =>
   (node?.components ?? {}) as { appearance?: Record<string, unknown>; children?: Record<string, unknown> };
@@ -79,14 +79,14 @@ const PROBES: readonly HostProbe[] = [
     },
   },
   {
-    host: 'glaze',
+    host: 'crystal',
     expectedBlend: 'multiply',
     build: () => {
-      const g = createFakeGlaze();
+      const g = createFakeCrystal();
       return {
-        backend: createGlazeBackend(g.surface),
-        lastBlendMode: () => glazeComps(last(g.nodes)).appearance?.blendMode as string | undefined,
-        lastClipContent: () => glazeComps(last(g.nodes)).children?.clipContent as boolean | undefined,
+        backend: createCrystalBackend(g.surface),
+        lastBlendMode: () => crystalComps(last(g.nodes)).appearance?.blendMode as string | undefined,
+        lastClipContent: () => crystalComps(last(g.nodes)).children?.clipContent as boolean | undefined,
       };
     },
   },
@@ -133,7 +133,7 @@ describe('HONEST capability — node.clipContent: advertised core/map AND the re
 
 /**
  * HONEST capability — node.solidStroke: the row now advertises `map` on all three
- * hosts, so the advertised write must actually SUCCEED and land the stroke. glaze is
+ * hosts, so the advertised write must actually SUCCEED and land the stroke. crystal is
  * covered elsewhere; these probes hold figma + penpot honest against their REAL
  * adapters + in-memory fakes (the descriptor flip from `degrade`→`map` would be a lie
  * if the write didn't land).
@@ -170,7 +170,7 @@ describe('HONEST capability — node.solidStroke: advertised map AND the real wr
  * HONEST capability — node.dropShadow (+ the shared `effects` field): the row now
  * advertises core/map on all three hosts AND carries a set-effects op, so the
  * advertised write must actually SUCCEED and land the effect. Each host lands it on
- * its OWN effect surface (figma node.effects[], penpot shadows[], glaze the buffered
+ * its OWN effect surface (figma node.effects[], penpot shadows[], crystal the buffered
  * effects component), proving the ONE neutral `effects` field really fans out per
  * host — never an over-reported map.
  */
@@ -201,14 +201,14 @@ describe('HONEST capability — node.dropShadow: advertised map AND the real eff
     expect(shape.shadows[0]!.style).toBe('drop-shadow');
   });
 
-  it('[glaze] has(node.dropShadow) native + createRectangle({effects}) buffers the effects component', async () => {
-    const g = createFakeGlaze();
-    const backend = createGlazeBackend(g.surface);
+  it('[crystal] has(node.dropShadow) native + createRectangle({effects}) buffers the effects component', async () => {
+    const g = createFakeCrystal();
+    const backend = createCrystalBackend(g.surface);
     expect(backend.capabilities.has(cap('node.dropShadow'))).toBe(true);
     expect(backend.capabilities.fidelity(cap('node.dropShadow'))).toBe('native');
 
     await createUniversal(backend).createRectangle({ effects: [dropShadow()] });
-    const effects = (last(g.nodes)?.components ?? {}).effects as GlazeEffect[] | undefined;
+    const effects = (last(g.nodes)?.components ?? {}).effects as CrystalEffect[] | undefined;
     expect(effects?.length).toBe(1);
     expect(effects?.[0]?.type).toBe('dropShadow');
   });

@@ -8,11 +8,11 @@
  * Two things it is careful about.
  *
  * **The neutral values are the SDK's, not ours.** Fills, strokes, effects and
- * corner radii cross the wire in `@glaze/universal-plugin`'s neutral shapes, and
+ * corner radii cross the wire in `@crystal/universal-plugin`'s neutral shapes, and
  * the far side produces those same shapes from its own host. If this file
  * invented a second mapping, two readings of one red rectangle would differ,
  * every comparison would fail, and the two canvases would push the same fill at
- * each other forever. So it reuses the SDK's own glaze converter, in both
+ * each other forever. So it reuses the SDK's own crystal converter, in both
  * directions.
  *
  * **One incoming frame is one undo entry.** Everything lands through
@@ -64,21 +64,21 @@ import {
   Unimplemented,
   type Constraints,
   type LayoutGrid,
-} from '@glaze/universal-plugin';
+} from '@crystal/universal-plugin';
 import {
-  glazeConverter,
-  glazeRGBAToHex,
-  glazeRichNodeToNeutral,
-  hexToGlazeRGBA,
-} from '@glaze/universal-plugin/glaze';
+  crystalConverter,
+  crystalRGBAToHex,
+  crystalRichNodeToNeutral,
+  hexToCrystalRGBA,
+} from '@crystal/universal-plugin/crystal';
 import { equalPaint, type Effect, type Fill, type Paint, type Stroke } from '@repo/paint';
 import {
-  baseNodeToGlazeRich,
-  fromGlazeCorner,
-  fromGlazeFill,
-  fromGlazePaint,
-  fromGlazeStroke,
-} from '@/features/plugin-host/core/glazeNodeBridge';
+  baseNodeToCrystalRich,
+  fromCrystalCorner,
+  fromCrystalFill,
+  fromCrystalPaint,
+  fromCrystalStroke,
+} from '@/features/plugin-host/core/crystalNodeBridge';
 import { sameValue, type SyncProperty, type SyncPropertyBag, type SyncPropertyValue } from '@repo/canvas-sync/properties';
 import { seatAfter, splitPageOperations } from '@repo/canvas-sync/reconcile';
 import type {
@@ -99,9 +99,9 @@ import type {
  * The capability-registry host profile a Crystal document is.
  *
  * Named here rather than at the call site because it is a fact about this port:
- * what it can do is what the registry's `glaze` column says it can do.
+ * what it can do is what the registry's `crystal` column says it can do.
  */
-export const CRYSTAL_CAPABILITY_HOST = 'glaze';
+export const CRYSTAL_CAPABILITY_HOST = 'crystal';
 
 /**
  * Every node kind the engine and the SDK's neutral read model both name.
@@ -382,7 +382,7 @@ const neutralGrids = (grids: readonly EngineLayoutGrid[]): SyncPropertyValue =>
   grids.map((grid) => ({
     pattern: grid.pattern,
     visible: grid.visible,
-    color: glazeRGBAToHex(grid.color),
+    color: crystalRGBAToHex(grid.color),
     count: grid.count,
     size: grid.size,
     gutter: grid.gutter,
@@ -394,7 +394,7 @@ const engineGrids = (value: SyncPropertyValue): EngineLayoutGrid[] =>
   (value as unknown as readonly LayoutGrid[]).map((grid) => ({
     pattern: grid.pattern,
     visible: grid.visible,
-    color: hexToGlazeRGBA(grid.color),
+    color: hexToCrystalRGBA(grid.color),
     count: grid.count,
     size: grid.size,
     gutter: grid.gutter,
@@ -734,7 +734,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
   /**
    * One engine node in the SDK's neutral vocabulary.
    *
-   * It goes through `glazeRichNodeToNeutral` — the SAME function the SDK's glaze
+   * It goes through `crystalRichNodeToNeutral` — the SAME function the SDK's crystal
    * backend uses — rather than a mapping of its own, because the values have to
    * be identical to the ones the far side produces or nothing will ever compare
    * equal.
@@ -746,11 +746,11 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
     refuse: (property: string, cause: unknown) => void,
   ): SyncPropertyBag => {
     const components = node.components;
-    // `baseNodeToGlazeRich` is the host binding the plugin host already uses;
-    // `glazeRichNodeToNeutral` is the SDK's own read. Between them the values
+    // `baseNodeToCrystalRich` is the host binding the plugin host already uses;
+    // `crystalRichNodeToNeutral` is the SDK's own read. Between them the values
     // are byte-for-byte what the far side of a pairing produces from its host,
     // which is what makes a comparison across the boundary mean anything.
-    const rich = baseNodeToGlazeRich(node, []);
+    const rich = baseNodeToCrystalRich(node, []);
     const variantProperties = variantPropertiesOf(set, node);
     const componentProperties = componentPropertiesOf(set, node);
 
@@ -761,7 +761,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
      * refuse today — the same shape the SDK's figma adapter uses, and for the
      * same reason. What goes through it is what CAN refuse: the three paint
      * collections and the three new layout reads. A typed refusal from anywhere
-     * else in `glazeRichNodeToNeutral` still drops the node, which is correct
+     * else in `crystalRichNodeToNeutral` still drops the node, which is correct
      * but is a gap rather than a decision — the value that started refusing
      * would want a `readable` of its own.
      */
@@ -794,7 +794,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
      * different slice of the same node, not a second reading of any of them.
      */
     const isolating = (keep: 'none' | 'fills' | 'strokes' | 'effects') =>
-      glazeRichNodeToNeutral({
+      crystalRichNodeToNeutral({
         ...rich,
         fills: keep === 'fills' ? rich.fills : [],
         strokes: keep === 'strokes' ? rich.strokes : [],
@@ -810,14 +810,14 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
      * whose one fill is an angular gradient. Absent, with the loss named beside
      * it, is the only honest answer.
      */
-    type Read = ReturnType<typeof glazeRichNodeToNeutral>;
+    type Read = ReturnType<typeof crystalRichNodeToNeutral>;
     let styled: {
       fills: Read['fills'] | undefined;
       strokes: Read['strokes'] | undefined;
       effects: Read['effects'] | undefined;
     };
     try {
-      neutral = glazeRichNodeToNeutral(rich);
+      neutral = crystalRichNodeToNeutral(rich);
       styled = { fills: neutral.fills, strokes: neutral.strokes, effects: neutral.effects };
     } catch (cause) {
       // Not a typed capability refusal: nothing here can say which part of the
@@ -1572,7 +1572,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
  * value that crosses and comes home is the value that left.
  */
 function neutralCorner(value: SyncPropertyValue): CornerRadius {
-  return fromGlazeCorner(
+  return fromCrystalCorner(
     typeof value === 'number'
       ? { radius: value }
       : {
@@ -1640,22 +1640,22 @@ function neutralFills(value: SyncPropertyValue, held: readonly Fill[] | undefine
     // The neutral model folds a fill's opacity onto the paint, which is what
     // the read direction unfolded; putting it back is the exact inverse.
     opacity: (paint as { opacity?: number }).opacity ?? 1,
-    paint: glazeConverter.paintToHost(paint as never).value,
+    paint: crystalConverter.paintToHost(paint as never).value,
   }));
-  const hostPaints = paints.map((entry) => fromGlazePaint(entry.paint));
+  const hostPaints = paints.map((entry) => fromCrystalPaint(entry.paint));
   const visibility = heldVisibility(hostPaints, held ?? []);
 
   return paints.map((entry, index) =>
-    fromGlazeFill({ paint: entry.paint, opacity: entry.opacity, visible: visibility[index] ?? true }),
+    fromCrystalFill({ paint: entry.paint, opacity: entry.opacity, visible: visibility[index] ?? true }),
   );
 }
 
 function neutralStrokes(value: SyncPropertyValue): Stroke[] {
   return (value as readonly unknown[]).map((stroke) =>
-    fromGlazeStroke(glazeConverter.strokeToHost(stroke as never).value),
+    fromCrystalStroke(crystalConverter.strokeToHost(stroke as never).value),
   );
 }
 
 function neutralEffects(value: SyncPropertyValue): Effect[] {
-  return (value as readonly unknown[]).map((effect) => glazeConverter.effectToHost(effect as never).value as Effect);
+  return (value as readonly unknown[]).map((effect) => crystalConverter.effectToHost(effect as never).value as Effect);
 }

@@ -35,7 +35,7 @@ import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
  * the reverse, so the native primitives keep a local copy rather than creating
  * an import cycle. The two must stay in lockstep by hand.
  */
-const MACOS_BUNDLE_ID = "com.glaze.editor";
+const MACOS_BUNDLE_ID = "com.crystal.design";
 
 /** Mac2 class-chain locating the application's front window. */
 const FRONT_WINDOW_SELECTOR = "-ios class chain:**/XCUIElementTypeWindow[1]";
@@ -70,7 +70,7 @@ export interface MacOsShell {
   writeClipboard(text: string): Promise<void>;
   /** Select `absolutePath` in a native open panel (NSOpenPanel). */
   chooseFileInOpenDialog(absolutePath: string): Promise<void>;
-  /** Open a `glaze://` deep link through the OS URL handler. */
+  /** Open a `crystal://` deep link through the OS URL handler. */
   openDeepLink(url: string): Promise<void>;
   /** Accept the frontmost system permission prompt. */
   acceptPermissionPrompt(): Promise<void>;

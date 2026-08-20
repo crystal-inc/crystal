@@ -13,7 +13,7 @@ describe('QuickJS-NG WASM guest', () => {
       entryModule: 'src/main.js',
       modules: {
         'src/main.js':
-          "import { value } from './value.js'; import { rpc } from '@glaze/plugin'; rpc('document.read', { id: 'n1' }); export default { value, fetch: typeof fetch, date: typeof Date };",
+          "import { value } from './value.js'; import { rpc } from '@crystal/plugin'; rpc('document.read', { id: 'n1' }); export default { value, fetch: typeof fetch, date: typeof Date };",
         'src/value.js': 'export const value = 42;',
       },
     });
@@ -60,7 +60,7 @@ describe('QuickJS-NG WASM guest', () => {
       guest.start({
         entryModule: 'main.js',
         modules: {
-          'main.js': "import { rpc } from '@glaze/plugin'; export default await rpc('document.read', { id: 'n1' });",
+          'main.js': "import { rpc } from '@crystal/plugin'; export default await rpc('document.read', { id: 'n1' });",
         },
       }),
     ).toMatchObject({

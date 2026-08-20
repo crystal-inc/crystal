@@ -3,13 +3,13 @@ import type { LayoutGrid, LayoutGridAlignment, LayoutGridComponent } from '@repo
 import {
   readFigmaLayoutGridAlignment,
   readFigmaLayoutGridPattern,
-} from '@glaze/universal-plugin/vocabulary/figma';
+} from '@crystal/universal-plugin/vocabulary/figma';
 import type { FigmaColor, FigmaLayoutGrid, FigmaNodeChange } from './parseFigFile';
 import type { PushWarning } from './importWarnings';
 
 /*
  * The grid pattern and alignment enums come from
- * `@glaze/universal-plugin/vocabulary/figma`, shared with the sync SDK's figma
+ * `@crystal/universal-plugin/vocabulary/figma`, shared with the sync SDK's figma
  * converter, which carried a byte-identical copy of both until CRY-168. Their
  * words collide with the CONSTRAINT table's on purpose — figma reuses
  * `MIN`/`MAX`/`CENTER`/`STRETCH` for a different question — so they are their own

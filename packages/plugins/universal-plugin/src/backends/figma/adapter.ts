@@ -48,7 +48,7 @@ import {
   type FigmaFlexContainerProps,
 } from '../../convert/figma/flexLayout';
 import { hexToFigmaRGB } from '../../convert/figma/color';
-import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@glaze/plugin-runtime';
+import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@crystal/plugin-runtime';
 import { assertValidPluginData } from '../../pluginData';
 
 /**

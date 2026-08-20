@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { PluginManifest } from '@glaze/plugin-runtime';
+import type { PluginManifest } from '@crystal/plugin-runtime';
 import { buildUniversalPlugin, type UniversalPluginBuildReport } from '../../src/tooling/buildUniversalPlugin';
 import type { FigmaDistributionProfile } from '../../src/tooling/manifestProjection';
 
@@ -13,8 +13,8 @@ afterEach(async () => {
 });
 
 describe('buildUniversalPlugin', () => {
-  it('builds Glaze, Figma, and Penpot from one source and one manifest', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'glaze-universal-build-'));
+  it('builds Crystal, Figma, and Penpot from one source and one manifest', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'crystal-universal-build-'));
     temporaryRoots.push(root);
     const entry = join(root, 'main.ts');
     const output = join(root, 'generated');
@@ -45,11 +45,11 @@ describe('buildUniversalPlugin', () => {
     });
 
     expect(report.targets.map((target) => [target.host, target.status])).toEqual([
-      ['glaze', 'built'],
+      ['crystal', 'built'],
       ['figma', 'built'],
       ['penpot', 'built'],
     ]);
-    expect(JSON.parse(await readFile(join(output, 'glaze/manifest.json'), 'utf8'))).toEqual(manifest);
+    expect(JSON.parse(await readFile(join(output, 'crystal/manifest.json'), 'utf8'))).toEqual(manifest);
     expect(JSON.parse(await readFile(join(output, 'figma/manifest.json'), 'utf8'))).toMatchObject({
       main: 'code.js',
       documentAccess: 'dynamic-page',
@@ -58,14 +58,14 @@ describe('buildUniversalPlugin', () => {
       version: 2,
       code: 'plugin.js',
     });
-    expect((await readFile(join(output, 'glaze/main.js'), 'utf8')).length).toBeGreaterThan(50);
+    expect((await readFile(join(output, 'crystal/main.js'), 'utf8')).length).toBeGreaterThan(50);
     expect((await readFile(join(output, 'figma/code.js'), 'utf8')).length).toBeGreaterThan(100);
     expect((await readFile(join(output, 'penpot/plugin.js'), 'utf8')).length).toBeGreaterThan(100);
     expect(JSON.parse(await readFile(join(output, 'projection-report.json'), 'utf8'))).toEqual(report);
   });
 
   it('marks a generated Figma fixture unverified when its identity is only a placeholder', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'glaze-universal-build-'));
+    const root = await mkdtemp(join(tmpdir(), 'crystal-universal-build-'));
     temporaryRoots.push(root);
     const entry = join(root, 'main.ts');
     await writeFile(entry, 'export async function run() {}');
@@ -97,7 +97,7 @@ describe('buildUniversalPlugin', () => {
   });
 
   it('builds one source into a development and a public Community Figma artifact', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'glaze-universal-build-'));
+    const root = await mkdtemp(join(tmpdir(), 'crystal-universal-build-'));
     temporaryRoots.push(root);
     const entry = join(root, 'main.ts');
     await writeFile(entry, 'export async function run() {}');
@@ -160,8 +160,8 @@ describe('buildUniversalPlugin', () => {
     expect(releasedNetworkAccess).not.toHaveProperty('devAllowedDomains');
   });
 
-  it('executes the exact generated Glaze artifact through async sandbox RPC', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'glaze-universal-build-'));
+  it('executes the exact generated Crystal artifact through async sandbox RPC', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'crystal-universal-build-'));
     temporaryRoots.push(root);
     const entry = join(root, 'main.ts');
     const output = join(root, 'generated');
@@ -201,7 +201,7 @@ describe('buildUniversalPlugin', () => {
     const guest = await loader.loadQuickJsGuest(wasm);
     const started = guest.start({
       entryModule: 'main.js',
-      modules: { 'main.js': await readFile(join(output, 'glaze/main.js'), 'utf8') },
+      modules: { 'main.js': await readFile(join(output, 'crystal/main.js'), 'utf8') },
     });
     if (started.status === 'error') throw new Error(JSON.stringify(started));
     expect(started).toMatchObject({

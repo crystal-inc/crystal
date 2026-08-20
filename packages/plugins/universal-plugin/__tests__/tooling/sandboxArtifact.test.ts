@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { PluginManifest } from '@glaze/plugin-runtime';
+import type { PluginManifest } from '@crystal/plugin-runtime';
 import { buildUniversalPlugin } from '../../src/tooling/buildUniversalPlugin';
 
 /**
@@ -13,7 +13,7 @@ import { buildUniversalPlugin } from '../../src/tooling/buildUniversalPlugin';
  * JavaScript environment: no `globalThis`, no `window`, no `self`, no
  * `TextEncoder`. Built-ins and the `figma` object are reachable only as bare
  * identifiers. Two defects of exactly this shape reached Figma Desktop — a
- * module-scope `new TextEncoder()` in `@glaze/plugin-runtime`, and an entry
+ * module-scope `new TextEncoder()` in `@crystal/plugin-runtime`, and an entry
  * that read the host as `globalThis.figma` — and each killed every plugin this
  * SDK builds, on import, before a line of its own code ran.
  *
@@ -58,7 +58,7 @@ const manifest: PluginManifest = {
 };
 
 async function buildArtifact(source: string): Promise<{ figma: string; penpot: string }> {
-  const root = await mkdtemp(join(tmpdir(), 'glaze-sandbox-artifact-'));
+  const root = await mkdtemp(join(tmpdir(), 'crystal-sandbox-artifact-'));
   temporaryRoots.push(root);
   const entry = join(root, 'main.ts');
   const output = join(root, 'generated');

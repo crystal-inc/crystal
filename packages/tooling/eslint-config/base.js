@@ -18,7 +18,16 @@ export const config = [
       turbo: turboPlugin,
     },
     rules: {
-      "turbo/no-undeclared-env-vars": "warn",
+      // `import.meta.env.DEV` / `.PROD` / `.MODE` / `.SSR` / `.BASE_URL` are Vite
+      // compile-time constants, not process environment variables — the rule cannot
+      // tell the two apart. Declaring them in `turbo.json#globalEnv` instead would
+      // be a lie with teeth: turbo would fold `process.env.DEV` into every cache
+      // key, so a stray `DEV=1` in someone's shell would invalidate the whole
+      // repository's cache. Real env vars still go to `globalEnv`.
+      "turbo/no-undeclared-env-vars": [
+        "warn",
+        { allowList: ["^(DEV|PROD|MODE|SSR|BASE_URL)$"] },
+      ],
       // Allow intentionally-unused parameters/vars/caught errors via the
       // `_` prefix convention. Used heavily for abstract-method overrides
       // and discarded destructured values.

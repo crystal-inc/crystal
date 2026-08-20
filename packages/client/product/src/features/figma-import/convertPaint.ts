@@ -20,7 +20,7 @@ import {
   readFigmaStrokeAlign,
   readFigmaStrokeCap,
   type FigmaPaintKindReadingName,
-} from '@glaze/universal-plugin/vocabulary/figma';
+} from '@crystal/universal-plugin/vocabulary/figma';
 import { convertBlendMode } from './convertBlendMode';
 import type { PushWarning } from './importWarnings';
 import {

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createFigmaBackend } from '../../src/backends/figma';
 import { createPenpotBackend } from '../../src/backends/penpot';
-import { createGlazeBackend } from '../../src/backends/glaze';
+import { createCrystalBackend } from '../../src/backends/crystal';
 import type { HostBackend } from '../../src/backends/HostBackend';
 import { InvalidOpError } from '../../src/ir/validate';
 import { nodeId, type Operation } from '../../src/ir/operation';
@@ -9,7 +9,7 @@ import type { LayoutGrid } from '../../src/layoutGrid';
 import type { Stroke } from '../../src/stroke';
 import { createFakeFigma } from '../../src/testing/fakeFigma';
 import { createFakePenpot } from '../backends/penpot/_fakePenpot';
-import { createFakeGlaze } from '../backends/glaze/_fakeGlaze';
+import { createFakeCrystal } from '../backends/crystal/_fakeCrystal';
 
 /**
  * A word the neutral model's own union does not contain, arriving in a field
@@ -32,7 +32,7 @@ import { createFakeGlaze } from '../backends/glaze/_fakeGlaze';
  *   plain-object table answered with a truthy `Function`, reading `.figma` off
  *   it gave `undefined`, and the host was handed `strokeAlign: undefined` with
  *   nothing raised anywhere. Penpot's `switch (align)` carries no `default`, so
- *   it fell out returning `undefined` for the very same input; glaze passes the
+ *   it fell out returning `undefined` for the very same input; crystal passes the
  *   word through verbatim, so a stroke was written into the document with a
  *   position enum nothing in the product defines.
  *
@@ -101,16 +101,16 @@ const HOSTS: readonly { readonly host: string; readonly build: () => HostFixture
     },
   },
   {
-    host: 'glaze',
+    host: 'crystal',
     build: () => {
-      const fake = createFakeGlaze();
+      const fake = createFakeCrystal();
       fake.seed({ id: 'a', ...SEED_RECT });
       fake.seed({ id: 'f', ...SEED_RECT, type: 'frame' });
       return {
-        backend: createGlazeBackend(fake.surface),
+        backend: createCrystalBackend(fake.surface),
         ref: nodeId('a'),
         containerRef: nodeId('f'),
-        // An edit to an existing glaze node flushes as `updateComponent`, so a
+        // An edit to an existing crystal node flushes as `updateComponent`, so a
         // write that happened is visible here and one that did not leaves the
         // list empty.
         written: () => fake.updateComponentCalls,

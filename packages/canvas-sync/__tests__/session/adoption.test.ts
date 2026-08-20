@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { CAPABILITIES } from '@glaze/universal-plugin';
+import { CAPABILITIES } from '@crystal/universal-plugin';
 import {
   clientMessage,
   encodeFrame,
@@ -52,7 +52,7 @@ function session(document: FakeDocument) {
     document: document.port,
     host: HOST,
     registry: CAPABILITIES,
-    capabilityHost: 'glaze',
+    capabilityHost: 'crystal',
     records: createMemorySyncRecordStore(),
     now: () => 100,
     send: (_connectionId, message) => {

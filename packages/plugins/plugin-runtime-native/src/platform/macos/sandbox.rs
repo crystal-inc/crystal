@@ -1,5 +1,5 @@
 //! The macOS [`IsolationAdapter`] — launches the guest inside the packaged
-//! `GlazePluginHost.xpc` service and speaks to it through the libxpc client.
+//! `CrystalPluginHost.xpc` service and speaks to it through the libxpc client.
 //!
 //! The service's identity ([`MacOsSandboxConfig`]) is the host app's value, derived
 //! from its bundle id; the bundle's location + executable name are fixed by this
@@ -25,9 +25,9 @@ pub struct MacOsSandboxConfig {
 
 /// The packaged service's location inside the app bundle + its executable name —
 /// fixed by this crate's `build-macos-host.sh`.
-const BUNDLE_RELATIVE_PATH: &str = "XPCServices/GlazePluginHost.xpc";
-const SERVICE_BUNDLE_NAME: &str = "GlazePluginHost.xpc";
-const SERVICE_EXECUTABLE: &str = "GlazePluginHost";
+const BUNDLE_RELATIVE_PATH: &str = "XPCServices/CrystalPluginHost.xpc";
+const SERVICE_BUNDLE_NAME: &str = "CrystalPluginHost.xpc";
+const SERVICE_EXECUTABLE: &str = "CrystalPluginHost";
 
 /// Handshake / execute reply ceilings — a wedged service can't hang the host.
 const AUTHENTICATE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -124,7 +124,7 @@ fn validate_service_bundle(bundle: &Path) -> Result<(), IsolationFailure> {
     let info = bundle.join("Contents/Info.plist");
     if !executable.is_file() || !info.is_file() {
         return Err(IsolationFailure::Unavailable(
-            "bundled GlazePluginHost.xpc is unavailable".into(),
+            "bundled CrystalPluginHost.xpc is unavailable".into(),
         ));
     }
     Ok(())
@@ -145,11 +145,11 @@ mod tests {
 
     #[test]
     fn resolves_only_the_deterministic_bundled_xpc_identity() {
-        let root = std::env::temp_dir().join(format!("glaze-xpc-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("crystal-xpc-test-{}", std::process::id()));
         let bundle = root.join(BUNDLE_RELATIVE_PATH);
         fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
         fs::write(
-            bundle.join("Contents/MacOS/GlazePluginHost"),
+            bundle.join("Contents/MacOS/CrystalPluginHost"),
             b"signed helper fixture",
         )
         .unwrap();
@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn missing_or_renamed_service_is_terminally_unavailable() {
-        let root = std::env::temp_dir().join(format!("glaze-xpc-missing-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("crystal-xpc-missing-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         assert!(matches!(
             MacOsIsolationAdapter::new(config(), &root),

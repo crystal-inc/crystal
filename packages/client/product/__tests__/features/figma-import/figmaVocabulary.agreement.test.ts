@@ -2,7 +2,7 @@
  * The two paths, asked the same questions, side by side.
  *
  * This is the test CRY-168 exists for. Two converters in this repository read
- * Figma values — the `.fig` importer here, and `@glaze/universal-plugin`'s figma
+ * Figma values — the `.fig` importer here, and `@crystal/universal-plugin`'s figma
  * converter that canvas sync runs against a live document — and they answered
  * differently until they shared a table. Nobody noticed until a real document went
  * through and a live session reported `0 in sync` on a page holding one frame and
@@ -27,7 +27,7 @@ import {
   figmaConverter,
   figmaScaleModeToNeutral,
   type FigmaStrokeAlign,
-} from '@glaze/universal-plugin/convert/figma';
+} from '@crystal/universal-plugin/convert/figma';
 import {
   FIGMA_BLEND_MODES,
   FIGMA_CONSTRAINTS,
@@ -37,7 +37,7 @@ import {
   FIGMA_STROKE_CAPS,
   figmaSpellings,
   readFigmaBlendMode,
-} from '@glaze/universal-plugin/vocabulary/figma';
+} from '@crystal/universal-plugin/vocabulary/figma';
 import { convertBlendMode } from '@/features/figma-import/convertBlendMode';
 import { convertConstraints } from '@/features/figma-import/convertConstraints';
 import {

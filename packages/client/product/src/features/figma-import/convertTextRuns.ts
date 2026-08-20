@@ -68,7 +68,7 @@ function mergeRunStyle(base: NodeChange, override: FigmaTextStyleOverride): Text
  * Never-silent (routes through the lossy-report `push`):
  *  - `characterStyleIDs.length !== characters.length` → fall back to base-only
  *    runs + a `mixed-text` warning (a corrupt array can't be trusted).
- *  - a per-run `fontVariations` (variable-font axes) glaze doesn't model → warn.
+ *  - a per-run `fontVariations` (variable-font axes) crystal doesn't model → warn.
  *  - a substituted font on any run → surfaced once per family by `buildRunMarks`.
  */
 export function buildStyledParagraphs(node: NodeChange, push?: PushWarning): TextDocParagraph[] {

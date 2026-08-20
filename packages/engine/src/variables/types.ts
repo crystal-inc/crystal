@@ -708,7 +708,7 @@ export interface ImportReport {
 // --- Serialized format (for workspace persistence) ---
 
 export interface SerializedVariableStore {
-  readonly kind: 'glaze-variable-store';
+  readonly kind: 'crystal-variable-store';
   readonly schemaVersion: 1;
   readonly sets: Readonly<
     Record<

@@ -1,6 +1,6 @@
 import { parse, serialize, type DefaultTreeAdapterMap } from 'parse5';
 import { generate, parse as parseCss, walk, type CssNode, type Url } from 'css-tree';
-import { parsePluginPackage, type InstalledPluginArtifact } from '@glaze/plugin-runtime';
+import { parsePluginPackage, type InstalledPluginArtifact } from '@crystal/plugin-runtime';
 
 type HtmlNode = DefaultTreeAdapterMap['node'];
 type HtmlElement = DefaultTreeAdapterMap['element'];

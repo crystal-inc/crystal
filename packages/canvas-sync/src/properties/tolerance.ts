@@ -147,7 +147,7 @@ export type SyncProperty =
    *
    * Reported by nobody and carried by nobody — it exists so the pairing can SAY
    * so. The registry declares `node.instanceOverrides` unavailable (figma
-   * exposes overrides only as the sublayer nodes themselves, glaze carries an
+   * exposes overrides only as the sublayer nodes themselves, crystal carries an
    * explicit layer-path model, and neither reads as the other), and naming it
    * here is what puts it in the pairing's cut list instead of leaving a designer
    * to discover that an overridden label crossed as the component's default.

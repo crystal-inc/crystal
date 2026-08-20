@@ -26,7 +26,7 @@
  * The registry itself is passed in as DATA rather than imported, for the same
  * reason nothing else in this package imports a host SDK: the reconciler and
  * everything it rests on stay plain objects in and plain objects out, so every
- * decision below is a table test over literals. `@glaze/universal-plugin`'s
+ * decision below is a table test over literals. `@crystal/universal-plugin`'s
  * `CAPABILITIES` satisfies {@link CapabilityRow} structurally, so the production
  * wiring hands over the real registry with no adapter in between.
  */
@@ -298,7 +298,7 @@ export type SyncStructuralChange = keyof typeof SYNC_STRUCTURE_CAPABILITY;
  * cut at pairing time. What stands against that today is that each port's own
  * suite exercises all four operations end to end.
  */
-export const SYNC_PAGE_HOSTS: ReadonlySet<string> = new Set<string>(['glaze', 'figma']);
+export const SYNC_PAGE_HOSTS: ReadonlySet<string> = new Set<string>(['crystal', 'figma']);
 
 /**
  * The hosts whose port can move an ELEMENT from one page to another.

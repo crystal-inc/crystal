@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
-import type { PluginManifest } from '@glaze/plugin-runtime';
-import { buildUniversalPlugin, type FigmaDistributionProfile } from '@glaze/universal-plugin/tooling';
+import type { PluginManifest } from '@crystal/plugin-runtime';
+import { buildUniversalPlugin, type FigmaDistributionProfile } from '@crystal/universal-plugin/tooling';
 
 const manifest: PluginManifest = {
   manifestVersion: 1,
@@ -20,7 +20,7 @@ for (const distribution of distributions) {
     sourceEntry: fileURLToPath(new URL('./source/main.ts', import.meta.url)),
     outputDirectory: fileURLToPath(new URL(`./generated/${distribution}`, import.meta.url)),
     manifest,
-    description: 'Glaze universal plugin compatibility fixture.',
+    description: 'Crystal universal plugin compatibility fixture.',
     figma: {
       pluginId: '__FIGMA_PLUGIN_ID__',
       pluginIdStatus: 'fixture-placeholder',

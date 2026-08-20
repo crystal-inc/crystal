@@ -241,7 +241,7 @@ pub fn register_font(state: State<AppState>, request: Request<'_>) -> Result<(),
     log_first_command("register_font");
     let body = raw_body(&request)?;
     let Some((family_id, face_id, weight, style, flags, rest)) = parse_font_header(&body) else {
-        eprintln!("[glaze-native] register_font: short buffer (< 20B header); ignored");
+        eprintln!("[crystal-native] register_font: short buffer (< 20B header); ignored");
         return Ok(());
     };
     let bytes = rest.to_vec();
@@ -256,7 +256,7 @@ pub fn register_asset(state: State<AppState>, request: Request<'_>) -> Result<()
     log_first_command("register_asset");
     let body = raw_body(&request)?;
     let Some((id, rest)) = parse_asset_header(&body) else {
-        eprintln!("[glaze-native] register_asset: short buffer (< 4B header); ignored");
+        eprintln!("[crystal-native] register_asset: short buffer (< 4B header); ignored");
         return Ok(());
     };
     let bytes = rest.to_vec();
@@ -269,7 +269,7 @@ pub fn register_asset_rgba(state: State<AppState>, request: Request<'_>) -> Resu
     log_first_command("register_asset_rgba");
     let body = raw_body(&request)?;
     let Some((id, w, h, rest)) = parse_rgba_header(&body) else {
-        eprintln!("[glaze-native] register_asset_rgba: short buffer (< 12B header); ignored");
+        eprintln!("[crystal-native] register_asset_rgba: short buffer (< 12B header); ignored");
         return Ok(());
     };
     let bytes = rest.to_vec();
@@ -692,7 +692,7 @@ pub fn set_canvas_active(app: tauri::AppHandle, active: bool) {
     }) {
         // Rare, but the canvas would stay hidden (or keep painting after the
         // editor left), so surface it rather than swallow it.
-        eprintln!("[glaze-native] set_canvas_active: run_on_main_thread failed: {e}");
+        eprintln!("[crystal-native] set_canvas_active: run_on_main_thread failed: {e}");
     }
 }
 

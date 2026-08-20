@@ -1,6 +1,6 @@
 /**
  * The native `localBridge` client-host capability: Crystal's local document API
- * over the loopback listener in `src-tauri/plugins/tauri-plugin-glaze-local-bridge`.
+ * over the loopback listener in `src-tauri/plugins/tauri-plugin-crystal-local-bridge`.
  *
  * The Rust side owns the socket and the gate — it binds both loopback addresses
  * (`127.0.0.1` and `::1`) on one port and refuses every connection that does not
@@ -78,10 +78,10 @@ function subscribe<TPayload>(
  * Invoking the bare name reaches only the application's own handler, so Tauri
  * answers `Command local_bridge_start not found` — which reads like a missing
  * registration and is not one. The plugin registers under the name below, in
- * `plugins/tauri-plugin-glaze-local-bridge/src/lib.rs`, and its commands are
+ * `plugins/tauri-plugin-crystal-local-bridge/src/lib.rs`, and its commands are
  * granted in `capabilities/default.json` under the same prefix.
  */
-const BRIDGE_PLUGIN = 'glaze-local-bridge';
+const BRIDGE_PLUGIN = 'crystal-local-bridge';
 const command = (name: string): string => `plugin:${BRIDGE_PLUGIN}|${name}`;
 
 export function createLocalBridgeHost(): LocalBridgeHostV1 {

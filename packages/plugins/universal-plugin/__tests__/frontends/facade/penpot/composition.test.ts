@@ -2,16 +2,16 @@ import { describe, it, expect } from 'vitest';
 import type { Gradient } from '@penpot/plugin-types';
 import { runPenpotPlugin, type PenpotLike } from '../../../../src/frontends/facade/penpot/penpotFacade';
 import { createPenpotBackend } from '../../../../src/backends/penpot';
-import { createGlazeBackend } from '../../../../src/backends/glaze';
+import { createCrystalBackend } from '../../../../src/backends/crystal';
 import { createFigmaBackend } from '../../../../src/backends/figma';
 import { Unavailable } from '../../../../src/errors';
 import { createFakePenpot } from '../../../backends/penpot/_fakePenpot';
-import { createFakeGlaze } from '../../../backends/glaze/_fakeGlaze';
+import { createFakeCrystal } from '../../../backends/crystal/_fakeCrystal';
 import { createFakeFigma } from '../../../../src/testing/fakeFigma';
 
 /**
- * The composition proof for `@glaze/universal-plugin`: ONE Penpot-style plugin, written once
- * against the `penpot.*` API, runs UNCHANGED on the figma, glaze, AND penpot
+ * The composition proof for `@crystal/universal-plugin`: ONE Penpot-style plugin, written once
+ * against the `penpot.*` API, runs UNCHANGED on the figma, crystal, AND penpot
  * backends. The forward-path headline — "a penpot plugin → everywhere".
  *
  * The SAME `penpotPlugin` function below is defined exactly once and fed to three
@@ -48,13 +48,13 @@ const penpotPlugin2 = (penpot: PenpotLike): void => {
   r.fills = [{ fillColorGradient: radialGradient }];
 };
 
-/** Loose view over glaze's buffered component bag (fake stores it as `Record<string, unknown>`). */
-interface GlazeComps {
+/** Loose view over crystal's buffered component bag (fake stores it as `Record<string, unknown>`). */
+interface CrystalComps {
   transform?: Record<string, number>;
   fills?: { paint: { type: string; color?: unknown } }[];
 }
 
-describe('composition — one penpot plugin runs unchanged on figma + glaze + penpot', () => {
+describe('composition — one penpot plugin runs unchanged on figma + crystal + penpot', () => {
   it('a Penpot plugin, unchanged, produced a shape on Figma', async () => {
     const { figma, page } = createFakeFigma();
 
@@ -75,20 +75,20 @@ describe('composition — one penpot plugin runs unchanged on figma + glaze + pe
     expect(fill.color.b).toBeCloseTo(1);
   });
 
-  it('a Penpot plugin, unchanged, produced a node on glaze', async () => {
-    const fake = createFakeGlaze();
+  it('a Penpot plugin, unchanged, produced a node on crystal', async () => {
+    const fake = createFakeCrystal();
 
-    await runPenpotPlugin(createGlazeBackend(fake.surface), penpotPlugin);
+    await runPenpotPlugin(createCrystalBackend(fake.surface), penpotPlugin);
 
     // ONE insertNode carrying the full neutral component bag.
     expect(fake.nodes.length).toBe(1);
     const node = fake.nodes[0]!;
     expect(node.type).toBe('rect');
 
-    const comps = node.components as GlazeComps;
+    const comps = node.components as CrystalComps;
     expect(comps.transform!.x).toBe(20);
     expect(comps.transform!.width).toBe(300);
-    // penpot { fillColor: '#0000ff' } → neutral solid → glaze paint (RGBA, 0..1 channels).
+    // penpot { fillColor: '#0000ff' } → neutral solid → crystal paint (RGBA, 0..1 channels).
     expect(comps.fills![0]!.paint).toEqual({ type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } });
   });
 
@@ -115,12 +115,12 @@ describe('composition — one penpot plugin runs unchanged on figma + glaze + pe
     expect(type).toBe('rectangle');
   });
 
-  it('a penpot RADIAL gradient lands on glaze but honestly degrades (Unavailable) on figma', async () => {
-    // glaze supports radial natively → the penpot radial survives to a glaze radial paint.
-    const fake = createFakeGlaze();
-    await runPenpotPlugin(createGlazeBackend(fake.surface), penpotPlugin2);
+  it('a penpot RADIAL gradient lands on crystal but honestly degrades (Unavailable) on figma', async () => {
+    // crystal supports radial natively → the penpot radial survives to a crystal radial paint.
+    const fake = createFakeCrystal();
+    await runPenpotPlugin(createCrystalBackend(fake.surface), penpotPlugin2);
 
-    const comps = fake.nodes[0]!.components as GlazeComps;
+    const comps = fake.nodes[0]!.components as CrystalComps;
     expect(comps.fills![0]!.paint.type).toBe('radial-gradient');
 
     // figma has no faithful radial-gradient → gradientTransform mapping yet, so the

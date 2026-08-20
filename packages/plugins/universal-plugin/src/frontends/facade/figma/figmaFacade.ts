@@ -245,7 +245,7 @@ export function runFigmaPlugin<R>(
  * The RICH counterpart of {@link runFigmaPlugin}: pre-loads the scene reads so the
  * façade's `getNodeById` / `findAll` / `selection[i].strokes` reflect REAL
  * existing-node values, and permits an async plugin. Backed by a reading backend
- * (glaze) — the one-shot `runFigmaPlugin` stays for headless generate/transform.
+ * (crystal) — the one-shot `runFigmaPlugin` stays for headless generate/transform.
  */
 export function runFigmaPluginRich<R>(
   backend: RichReadBackend,
@@ -405,7 +405,7 @@ export interface FigmaSessionLike {
   readonly clientStorage: PluginClientStorage;
   notify(message: string, opts?: NotifyOptions): NotifyHandle;
   readonly viewport: PluginViewport;
-  /** ASYNC — the glaze doc image registry hashes/writes asynchronously (figma's is sync). */
+  /** ASYNC — the crystal doc image registry hashes/writes asynchronously (figma's is sync). */
   createImage(bytes: Uint8Array): Promise<PluginImageHandle>;
   getImageByHash(hash: string): PluginImageHandle | null;
   loadFontAsync(font: PluginFontName): Promise<void>;

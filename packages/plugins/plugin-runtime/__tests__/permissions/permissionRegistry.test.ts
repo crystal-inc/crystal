@@ -182,7 +182,7 @@ describe('permission registry', () => {
         new TextEncoder().encode(
           JSON.stringify({
             manifestVersion: 1,
-            id: 'dev.glaze.example',
+            id: 'dev.crystal.example',
             name: 'Example',
             version: '1.0.0',
             dialect: 'universal',

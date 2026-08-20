@@ -1,6 +1,6 @@
 import type { InsertNodeInput, OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
-import { createNode, parseNodeTransformGeometry } from '@repo/engine/nodes';
+import { canAcceptChildInGraph, createNode, parseNodeTransformGeometry } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
@@ -25,6 +25,29 @@ export async function _insertNode(
     });
     if (inputNode.name !== undefined) node.name = inputNode.name;
     if (inputNode.id) node.id = inputNode.id;
+    // `parentId` arrives from the caller and `SceneGraph.addNode` writes it unchecked.
+    // This operation is on the plugin surface, so without this the sandbox could
+    // create a node inside a read-only instance or park a section under a plain
+    // frame, and nothing downstream would report it.
+    if (input.parentId != null) {
+      const graph = requireGraph();
+      const parent = graph.getNode(input.parentId);
+      if (!parent) {
+        return {
+          ok: false,
+          error: { code: 'insert-failed', message: `Parent ${input.parentId} not found` },
+        };
+      }
+      if (!canAcceptChildInGraph(graph, parent, node)) {
+        return {
+          ok: false,
+          error: {
+            code: 'insert-failed',
+            message: `${parent.type} ${input.parentId} cannot accept ${node.type}`,
+          },
+        };
+      }
+    }
     scene.addNode(node, input.parentId ?? undefined, input.index);
     maybeAbsorbAfterPlace(requireGraph(), node.id);
     return { ok: true, data: { nodeId: node.id as NodeId } };

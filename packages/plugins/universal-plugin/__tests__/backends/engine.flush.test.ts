@@ -15,7 +15,7 @@ import { componentStubs } from '../_componentStubs';
 
 /**
  * A DEFERRED / async-command fake {@link HostAdapter} — the shape a host like the
- * glaze backend takes, whose real surface is async. Its mutators do NOT touch any
+ * crystal backend takes, whose real surface is async. Its mutators do NOT touch any
  * external store; they BUFFER into a plain mutable object during the engine's
  * (sync) apply pass. Only `flush(ctx)` — invoked by the engine AFTER the whole op
  * stream is applied — commits the buffers into the `committed` array. This is the
@@ -41,9 +41,9 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
 } {
   const committed: Buffer[] = [];
   let n = 0;
-  const capabilities: Capabilities = { host: 'glaze', has: () => true, fidelity: () => 'native' };
+  const capabilities: Capabilities = { host: 'crystal', has: () => true, fidelity: () => 'native' };
   const adapter: HostAdapter<Buffer> = {
-    host: 'glaze',
+    host: 'crystal',
     pluginData: {
       setPrivate: () => {},
       setShared: () => {},
@@ -118,7 +118,7 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
     assertUngroup: () => {},
     assertScalar: () => {},
     assertFills: () => {
-      if (opts.failFills) throw new Unavailable('node.fill', 'glaze', 'fills unsupported in this fake');
+      if (opts.failFills) throw new Unavailable('node.fill', 'crystal', 'fills unsupported in this fake');
     },
     assertStrokes: () => {},
     assertEffects: () => {},

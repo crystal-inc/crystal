@@ -203,7 +203,7 @@ describe('figma façade — rich reads over a stubbed rich backend', () => {
     const { backend } = richBackend();
     // Simulate the adapter's host→neutral read degrade surfacing through the harness.
     backend.findAll = async () => {
-      throw new Unavailable('stroke.toNeutral', 'glaze', 'gradient stroke has no neutral representation');
+      throw new Unavailable('stroke.toNeutral', 'crystal', 'gradient stroke has no neutral representation');
     };
 
     await expect(runFigmaPluginRich(backend, () => undefined)).rejects.toBeInstanceOf(Unavailable);

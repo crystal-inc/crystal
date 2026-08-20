@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { KVPort } from '@glaze/universal-plugin/session';
+import type { KVPort } from '@crystal/universal-plugin/session';
 import { createClientStoragePort } from '@/features/plugin-host/core/ports/clientStoragePort';
 
 // IndexedDB is provided by `fake-indexeddb/auto` (product unit setup).

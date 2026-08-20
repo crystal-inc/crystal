@@ -5,7 +5,7 @@
  * backend's op-apply / hydrate / selection paths to run end-to-end with no real
  * Figma and no network.
  *
- * It lives in `src/` and is published as `@glaze/universal-plugin/testing/figma`
+ * It lives in `src/` and is published as `@crystal/universal-plugin/testing/figma`
  * rather than sitting beside the backend's own tests, because it is not this
  * package's fixture any more: a tool BUILT on the SDK — canvas sync's Figma
  * client is the first — can only be exercised against the real adapter if it can
