@@ -67,6 +67,50 @@ function assignedFigmaPluginId(): string | undefined {
   return id !== undefined && id.length > 0 ? id : undefined;
 }
 
+/**
+ * Whether THIS profile's artifact is granted Figma's private plugin API.
+ *
+ * One function because two things turn on it and they must never disagree: the
+ * manifest key that asks Figma for the grant, and the compile-time constant that
+ * tells the client's source whether it may reach for what the grant provides.
+ * Written twice, the pair would eventually be a build whose manifest does not
+ * ask and whose code reads anyway — which is precisely the failure this exists to
+ * remove, arrived at by a different road.
+ */
+export function grantsPrivatePluginApi(distribution: FigmaProjectionOptions['distribution']): boolean {
+  return distribution === 'development';
+}
+
+/**
+ * The bare identifier the client's source reads for the answer above.
+ *
+ * A compile-time constant rather than anything the plugin could ask at runtime:
+ * a Figma plugin cannot read its own manifest, and the only runtime probe
+ * available is touching the property whose safety is the question.
+ *
+ * Spelled as a LITERAL in `source/main.ts`, because that is what esbuild
+ * substitutes — so this constant cannot be imported there, and the two spellings
+ * are a matched pair rather than one fact. A mismatch is silent in the worst
+ * direction: the substitution simply would not happen, the guard would read
+ * `undefined`, and the development build would quietly lose its file links
+ * without anything failing. `artifact.test.ts` is what stops that.
+ */
+export const PRIVATE_PLUGIN_API_FLAG = '__CANVAS_SYNC_PRIVATE_PLUGIN_API__';
+
+/**
+ * What the build folds into the bundle, for one distribution profile.
+ *
+ * esbuild's shape: a JavaScript expression as a string, so the guard in the
+ * client becomes a literal and the branch it gates is dropped as dead code. An
+ * artifact without the grant therefore does not CONTAIN the read, which is a
+ * stronger claim than not performing it.
+ */
+export function canvasSyncFigmaDefines(
+  distribution: FigmaProjectionOptions['distribution'],
+): Readonly<Record<string, string>> {
+  return { [PRIVATE_PLUGIN_API_FLAG]: JSON.stringify(grantsPrivatePluginApi(distribution)) };
+}
+
 export function canvasSyncFigmaOptions(
   distribution: FigmaProjectionOptions['distribution'],
 ): FigmaProjectionOptions {
@@ -101,7 +145,7 @@ export function canvasSyncFigmaOptions(
     // a supported state, not a broken one. Given that, asking for an API we
     // have no documented claim to would put a reviewer's discretion in the path
     // of a capability the release build does not use.
-    enablePrivatePluginApi: distribution === 'development',
+    enablePrivatePluginApi: grantsPrivatePluginApi(distribution),
     networkReasoning:
       'Canvas sync talks to the Crystal desktop application over a loopback WebSocket on this machine. '
       + 'No data leaves the computer, and the connection is refused without a pairing code the user reads '
