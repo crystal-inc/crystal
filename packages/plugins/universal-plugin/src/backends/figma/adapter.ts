@@ -163,7 +163,7 @@ const checkpointFigmaNode = (handle: SceneNode): ImmediateCheckpoint => {
     // than own properties, so `Object.hasOwn` would answer `false` for every one
     // of them. The key is safe because it comes from `FIGMA_MUTABLE_KEYS`, a
     // hand-written const array with no `Object.prototype` name in it.
-    // eslint-disable-next-line no-restricted-syntax -- prototype lookup on a host node is the intent; see above
+    // eslint-disable-next-line prototype-chain/restricted-syntax -- prototype lookup on a host node is the intent; see above
     if (key in record) {
       const value = record[key];
       values.set(key, Array.isArray(value) ? [...value] : value && typeof value === 'object' ? { ...value } : value);
