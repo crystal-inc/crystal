@@ -121,7 +121,11 @@ export function attachAtomic(doc: WorkspaceDoc): void {
       let rollbackFailure: unknown;
       try {
         ctx.rollback(() => {
-          for (const callback of rollbackCallbacks) callback();
+          // Compensation mirrors nested resource acquisition: the most recently registered
+          // sidecar observed state produced by earlier registrations, so it must unwind first.
+          // Keep the Set for idempotent registrations (for example WorkspacePage's stable
+          // empty-canvas callback), but consume its insertion order as a stack.
+          for (const callback of [...rollbackCallbacks].reverse()) callback();
         });
       } catch (rollbackCause) {
         rollbackFailure = rollbackCause;
