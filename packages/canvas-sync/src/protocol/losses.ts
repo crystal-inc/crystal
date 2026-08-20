@@ -184,6 +184,57 @@ export function describeAdoptionMode(mode: SyncAdoption, voice: AdoptionVoice): 
 }
 
 /**
+ * One mode, as the BUTTON a person presses — which is not always the same thing
+ * as the mode.
+ *
+ * A mode that would remove content from the far side is not Crystal's alone to
+ * confirm, so pressing it ASKS rather than does. The label has to say so, or the
+ * one press whose effect is nothing looks exactly like the one press that
+ * destroys a file — and the person cannot tell which they just made.
+ *
+ * The prefix rather than a rewritten sentence, deliberately: `describeAdoptionMode`
+ * is the one place a mode becomes words, and a second phrasing of "rebuild the
+ * paired file" is a second phrasing that can come to disagree with it.
+ *
+ * `needsConsent` is passed in rather than derived here, because the rule that
+ * decides it belongs to the reconciler (`needsClientConsent`) and this layer
+ * deliberately does not reach into it for anything it puts on a screen or a wire.
+ */
+export function describeAdoptionChoice(mode: SyncAdoption, voice: AdoptionVoice, needsConsent: boolean): string {
+  const said = describeAdoptionMode(mode, voice);
+  return needsConsent ? `Ask — ${said}` : said;
+}
+
+/**
+ * A mode only the OTHER side can agree to, said to whichever side is reading.
+ *
+ * The two voices are deliberately different SENTENCES rather than one sentence
+ * with the names swapped, because the two people are in different moments. The
+ * person in Crystal has just pressed something and needs to know it did not
+ * happen and why; the person in the other tool has been handed a question they
+ * did not ask for and needs to know what it would cost them and what to do. One
+ * wording serving both would be vague for both.
+ *
+ * The precondition is `needsClientConsent`: this speaks about `plan.client`'s
+ * loss, so calling it about a plan that removes nothing there would print a
+ * confident sentence about zero elements.
+ */
+export function describeAdoptionNeedsConsent(plan: AdoptionPlan, voice: AdoptionVoice): string {
+  const cost = `${count(plan.client.removed, 'element')} and ${count(plan.client.removedPages, 'page')}`;
+  if (voice === 'document') {
+    return (
+      `Not applied. That would REMOVE ${cost} from the paired file, and only somebody there can ` +
+      `agree to it — they have been asked. Nothing has been changed in either file.`
+    );
+  }
+  return (
+    `${describeAdoptionMode(plan.mode, 'client')} — somebody in the Crystal document has asked for this, ` +
+    `and it would REMOVE ${cost} here. Nothing has been changed in either file. ` +
+    `Choose it here if you agree.`
+  );
+}
+
+/**
  * What a mode does to ONE side, in the numbers a person needs before deciding.
  *
  * Three facts and no adjectives: what is there now, what arrives, what goes. The

@@ -58,7 +58,9 @@ export {
   type UnreadableValue,
 } from './envelope';
 export {
+  describeAdoptionChoice,
   describeAdoptionMode,
+  describeAdoptionNeedsConsent,
   describeAdoptionOverlap,
   describeAdoptionSide,
   describeArrivingPages,
