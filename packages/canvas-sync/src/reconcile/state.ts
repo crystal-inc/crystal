@@ -328,7 +328,18 @@ export type SyncRejectionReason =
    * completely differently: nothing about the element is unsupported and nothing
    * failed to read. The answer is a plan, or one fewer page — not a capability.
    */
-  | 'UnavailablePage';
+  | 'UnavailablePage'
+  /**
+   * The two sides hold this element on two different PAGES, and this pairing
+   * cannot move an element between pages.
+   *
+   * The page-level twin of `KindDisagreement`, and it is cut for the same
+   * reason: resolving it would mean deleting the element on one side and
+   * rebuilding it on the other, losing whatever the rebuild cannot carry, on a
+   * guess between two clocks. Both documents are left exactly as their owners
+   * made them, and somebody is told the two have parted company.
+   */
+  | 'PageDisagreement';
 
 /**
  * The kind word a PAGE is cut under.

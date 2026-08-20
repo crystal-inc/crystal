@@ -619,7 +619,16 @@ export type RejectionReason =
    * about the element is unsupported and nothing failed to read. The answer is a
    * plan, or one fewer page — never a capability.
    */
-  | 'UnavailablePage';
+  | 'UnavailablePage'
+  /**
+   * The two sides hold this element on two different PAGES, and this pairing
+   * cannot move an element between pages.
+   *
+   * The page-level twin of `KindDisagreement`: nothing is unsupported and
+   * nothing failed to read, the two documents have simply parted company, and
+   * the answer is a person deciding which page is right.
+   */
+  | 'PageDisagreement';
 
 /** The same closed set as data, so an inbound reason can be checked against it. */
 export const REJECTION_REASONS = {
@@ -632,6 +641,7 @@ export const REJECTION_REASONS = {
   UnmappedNode: true,
   WriteRefused: true,
   UnavailablePage: true,
+  PageDisagreement: true,
 } as const satisfies Record<RejectionReason, true>;
 
 export interface FileAppliedBody {

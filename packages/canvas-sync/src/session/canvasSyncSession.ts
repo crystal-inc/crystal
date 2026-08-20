@@ -93,7 +93,6 @@ import {
 import {
   EMPTY_BASELINE,
   reconcile,
-  splitPageOperations,
   SYNC_PAGE_KIND,
   type SyncBaseline,
   type SyncFileState,
@@ -1446,6 +1445,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     delete: 'deleting a page',
     rename: 'renaming a page',
     move: 'reordering pages',
+    relocate: 'moving an element to another page',
   };
 
   const cutPropertiesFor = (boundary: SyncCapabilityBoundary): CutProperty[] => [

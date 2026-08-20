@@ -307,19 +307,6 @@ export type SyncStructuralChange = keyof typeof SYNC_STRUCTURE_CAPABILITY;
  * Penpot has no canvas-sync client at all, which is the same reason it is absent
  * from every other port-level claim in this package.
  */
-export const SYNC_PAGE_STRUCTURE = {
-  /** Making a page the other side has and this one does not. */
-  create: 'create a page',
-  /** Removing a page the other side removed. */
-  delete: 'delete a page',
-  /** Carrying a page's name. */
-  rename: 'rename a page',
-  /** Carrying a page's position among the file's pages. */
-  move: 'reorder pages',
-} as const;
-
-export type SyncPageChange = keyof typeof SYNC_PAGE_STRUCTURE;
-
 /**
  * The hosts whose canvas-sync PORT can carry page structure.
  *
@@ -327,8 +314,43 @@ export type SyncPageChange = keyof typeof SYNC_PAGE_STRUCTURE;
  * to be available on both: a page created on one side and impossible on the
  * other does not round-trip, and carrying it one way would be the silent
  * half-loss the fidelity rule refuses.
+ *
+ * Crystal is here through `WorkspaceDoc`'s own page CRUD, and the figma client
+ * through `figma.createPage()` and `figma.root`.
  */
 export const SYNC_PAGE_HOSTS: ReadonlySet<string> = new Set<string>(['glaze', 'figma']);
+
+/**
+ * The hosts whose port can move an ELEMENT from one page to another.
+ *
+ * A narrower set than {@link SYNC_PAGE_HOSTS}, and the narrowing is a fact about
+ * Crystal rather than a preference: its scene graphs are PER PAGE and neither
+ * can name a node in the other, so `@repo/workspace` has no cross-page move at
+ * all. Synthesising one — delete here, rebuild there — would mint a new node id
+ * for a node nobody deleted and rebuild it from whatever this side could read,
+ * which is a guess dressed as a move.
+ *
+ * So no pairing carries it today, it is said once at pairing time beside the
+ * other cuts, and an element the two sides come to hold on different pages is
+ * CUT and named rather than left silently in two places. Widening this set is
+ * the whole edit that turns it on, once a port can perform the move.
+ */
+export const SYNC_PAGE_RELOCATE_HOSTS: ReadonlySet<string> = new Set<string>(['figma']);
+
+export const SYNC_PAGE_STRUCTURE = {
+  /** Making a page the other side has and this one does not. */
+  create: { label: 'create a page', hosts: SYNC_PAGE_HOSTS },
+  /** Removing a page the other side removed. */
+  delete: { label: 'delete a page', hosts: SYNC_PAGE_HOSTS },
+  /** Carrying a page's name. */
+  rename: { label: 'rename a page', hosts: SYNC_PAGE_HOSTS },
+  /** Carrying a page's position among the file's pages. */
+  move: { label: 'reorder pages', hosts: SYNC_PAGE_HOSTS },
+  /** Carrying an element from one page to another. */
+  relocate: { label: 'move an element to another page', hosts: SYNC_PAGE_RELOCATE_HOSTS },
+} as const satisfies Record<string, { readonly label: string; readonly hosts: ReadonlySet<string> }>;
+
+export type SyncPageChange = keyof typeof SYNC_PAGE_STRUCTURE;
 
 /**
  * Capabilities carried by ANOTHER capability's property, named so the totality
@@ -543,8 +565,9 @@ export function createCapabilityBoundary(options: SyncCapabilityBoundaryOptions)
    * about a registry cell that does not exist.
    */
   const pages = (change: SyncPageChange): CapabilityVerdict => {
-    const refusing = options.hosts.find((host) => !SYNC_PAGE_HOSTS.has(host));
-    return refusing === undefined ? CARRIED : { carried: false, method: SYNC_PAGE_STRUCTURE[change], host: null };
+    const row = SYNC_PAGE_STRUCTURE[change];
+    const refusing = options.hosts.find((host) => !row.hosts.has(host));
+    return refusing === undefined ? CARRIED : { carried: false, method: row.label, host: null };
   };
 
   return {

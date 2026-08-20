@@ -22,7 +22,6 @@ import { useMountEffect } from '@repo/shared/react';
 import type { CanvasSyncPairingStatus } from '@repo/canvas-sync/session';
 import { getClientHost } from '@/platform';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { canvasSyncRecordsFor } from '@repo/workspace';
 import { createCanvasSyncBridge, type CanvasSyncBridge } from './canvasSyncBridge';
 import { createWorkspaceDocumentPort } from './workspaceDocumentPort';
@@ -113,10 +112,9 @@ export function useCanvasSync(): CanvasSyncState {
     let mine: CanvasSyncBridge | null = null;
     const bridge = createCanvasSyncBridge({
       bridge: localBridge,
-      document: createWorkspaceDocumentPort({
-        doc,
-        currentPageId: () => useActivePageStore.getState().activePageId,
-      }),
+      // A pairing binds the whole document, so the port needs no idea of which
+      // page the designer is looking at — every page carries.
+      document: createWorkspaceDocumentPort({ doc }),
       // The document is where a pairing is remembered, outside undo scope. Ask
       // for it here rather than inside the session, so the package that owns the
       // protocol never has to know what a Y.Doc is.

@@ -71,12 +71,16 @@ import {
   fromGlazeStroke,
 } from '@/features/plugin-host/core/glazeNodeBridge';
 import type { SyncPropertyBag, SyncPropertyValue } from '@repo/canvas-sync/properties';
+import { splitPageOperations } from '@repo/canvas-sync/reconcile';
 import type {
   SyncDocumentCreated,
+  SyncDocumentCreatedPage,
   SyncDocumentDrop,
+  SyncDocumentFile,
   SyncDocumentNode,
   SyncDocumentOperation,
   SyncDocumentPage,
+  SyncDocumentPageOperation,
   SyncDocumentPort,
   SyncDocumentRead,
   SyncDocumentUnreadableValue,
@@ -359,9 +363,35 @@ const engineGrids = (value: SyncPropertyValue): EngineLayoutGrid[] =>
 
 export interface WorkspaceDocumentPortOptions {
   readonly doc: WorkspaceDoc;
-  /** Which page a pairing binds to. `null` when the editor has none open. */
-  readonly currentPageId: () => string | null;
 }
+
+/**
+ * What this workspace is CALLED, read the way the rest of the product reads it.
+ *
+ * `WorkspaceDoc` exposes an id and no name, and the meta map is where the name
+ * lives — `features/workspace-surface/reads/workspace.ts` already reads it from
+ * exactly here. Reaching for the same key rather than adding an accessor to
+ * `@repo/workspace` keeps this ticket inside its own package, and a second
+ * reading of one fact is what a shared key avoids.
+ */
+const workspaceName = (doc: WorkspaceDoc): string => {
+  const meta = doc.ydoc.getMap<unknown>('meta');
+  const name = meta.get('workspaceName');
+  return typeof name === 'string' ? name : 'Untitled';
+};
+
+/**
+ * The absolute index that puts a page immediately after a named one.
+ *
+ * The same neighbour rule a node's placement follows, and for the same reason:
+ * the two files do not hold the same pages, so a number counted over there
+ * lands somewhere else here.
+ */
+const pageIndexAfter = (order: readonly string[], after: string | null): number => {
+  if (after === null) return 0;
+  const at = order.indexOf(after);
+  return at < 0 ? 0 : at + 1;
+};
 
 /**
  * The absolute index that puts a node immediately after a named sibling.
@@ -463,7 +493,7 @@ function bornAs(
 }
 
 export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOptions): SyncDocumentPort {
-  const { doc, currentPageId } = options;
+  const { doc } = options;
   const runner = new WorkspaceActionRunner(doc);
 
   /**
@@ -869,129 +899,211 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
   };
 
   return {
-    activePage(): SyncDocumentPage | null {
-      const pageId = currentPageId();
-      if (pageId === null) return null;
-      const page = doc.getPage(pageId);
-      return page === undefined ? null : { id: page.id, name: page.name };
+    file(): SyncDocumentFile | null {
+      return { id: doc.id, name: workspaceName(doc) };
+    },
+
+    pages(): readonly SyncDocumentPage[] {
+      return doc.getPages().map((page, index) => ({ id: page.id, name: page.name, index }));
     },
 
     /**
-     * The page, and everything on it this reader could not describe.
+     * Every page, everything on every page, and everything this reader could not
+     * describe.
+     *
+     * Every page, because a pairing binds a FILE. A read scoped to one page
+     * would report every other page as empty, and the reconciler reads an empty
+     * page as one somebody emptied.
      *
      * The neutral read is allowed to REFUSE a value — an angular or diamond
      * gradient has no neutral paint, and `convertPaintToNeutral` says so with a
      * typed `Unavailable` rather than inventing one. That refusal must not
-     * escape this function: a page read runs on every pass in both directions,
-     * so one such fill anywhere on the paired page would stop sync entirely,
-     * and the throw is swallowed two frames up where nobody would ever see it.
+     * escape this function: a read runs on every pass in both directions, so one
+     * such fill anywhere in the paired file would stop sync entirely, and the
+     * throw is swallowed two frames up where nobody would ever see it.
      *
-     * Nor may the node simply be left out. A node missing from a page read is
+     * Nor may the node simply be left out. A node missing from a read is
      * indistinguishable from a node somebody deleted, and the reconciler would
      * remove the client's copy of it — destroying content because a gradient
      * could not be read. So it is NAMED, with the reader's own words, and the
      * session cuts it. The client's half of this has worked this way since it
      * was written; this is the same channel on this side.
      */
-    readPage(pageId): SyncDocumentRead {
-      const page = doc.getPage(pageId);
-      if (page === undefined) return { nodes: [], dropped: [] };
-      const graph = page.sceneGraph;
+    read(): SyncDocumentRead {
+      const pages: SyncDocumentPage[] = [];
       const nodes: SyncDocumentNode[] = [];
       const dropped: SyncDocumentDrop[] = [];
 
-      /** A cut container takes its subtree with it — named, not forgotten. */
-      const dropSubtree = (containerId: string, detail: string): void => {
-        for (const id of graph.getChildIds(containerId)) {
-          const node = graph.getNode(id);
-          if (node === undefined) continue;
-          dropped.push({
-            nodeId: id,
-            kind: neutralKind(node),
-            name: node.name,
-            reason: 'UnsupportedAncestor',
-            detail,
-          });
-          dropSubtree(id, detail);
-        }
-      };
+      doc.getPages().forEach((page, pageIndex) => {
+        pages.push({ id: page.id, name: page.name, index: pageIndex });
+        const graph = page.sceneGraph;
 
-      // Parents before children, and each node's position among ALL its
-      // siblings — the two facts a page read is for.
-      const walk = (parentId: string | null): void => {
-        const parent = parentId === null ? null : (graph.getNode(parentId) ?? null);
-        graph.getChildIds(parentId).forEach((id, index) => {
-          const node = graph.getNode(id);
-          if (node === undefined) return;
-          const set = componentSetOf(graph, node);
-          const instance = node.components.instance;
-          let properties: SyncPropertyBag;
-          // Values this node has that the neutral model cannot express. A typed
-          // capability refusal costs the VALUE and is named here; anything else
-          // still drops the node, below.
-          const unreadable: SyncDocumentUnreadableValue[] = [];
-          try {
-            properties = propertiesOf(node, set, parent, (property, cause) => {
-              unreadable.push({ property, detail: cause instanceof Error ? cause.message : String(cause) });
-            });
-          } catch (cause) {
-            const kind = neutralKind(node);
+        /** A cut container takes its subtree with it — named, not forgotten. */
+        const dropSubtree = (containerId: string, detail: string): void => {
+          for (const id of graph.getChildIds(containerId)) {
+            const node = graph.getNode(id);
+            if (node === undefined) continue;
             dropped.push({
               nodeId: id,
-              kind,
+              kind: neutralKind(node),
               name: node.name,
-              reason: 'UnreadableProperty',
-              detail: cause instanceof Error ? cause.message : String(cause),
+              reason: 'UnsupportedAncestor',
+              detail,
             });
-            if (instance === undefined) {
-              dropSubtree(id, `its container "${node.name}" (${kind}) could not be read`);
-            }
-            return;
+            dropSubtree(id, detail);
           }
-          nodes.push({
-            id,
-            kind: neutralKind(node),
-            parentId,
-            index,
-            properties,
-            // Absent when nothing was refused, so the ordinary node carries no
-            // extra shape — and present, always, the moment one was.
-            ...(unreadable.length === 0 ? {} : { unreadable }),
-            // Which component this is an instance OF: the specific variant, not
-            // the set, because that is what "an instance of THIS" means on both
-            // sides — and it is what the far side has to be handed to make one.
-            ...(instance === undefined ? {} : { componentId: instance.variantId }),
+        };
+
+        // Parents before children, and each node's position among ALL its
+        // siblings — the two facts a page read is for.
+        const walk = (parentId: string | null): void => {
+          const parent = parentId === null ? null : (graph.getNode(parentId) ?? null);
+          graph.getChildIds(parentId).forEach((id, index) => {
+            const node = graph.getNode(id);
+            if (node === undefined) return;
+            const set = componentSetOf(graph, node);
+            const instance = node.components.instance;
+            let properties: SyncPropertyBag;
+            // Values this node has that the neutral model cannot express. A
+            // typed capability refusal costs the VALUE and is named here;
+            // anything else still drops the node, below.
+            const unreadable: SyncDocumentUnreadableValue[] = [];
+            try {
+              properties = propertiesOf(node, set, parent, (property, cause) => {
+                unreadable.push({ property, detail: cause instanceof Error ? cause.message : String(cause) });
+              });
+            } catch (cause) {
+              const kind = neutralKind(node);
+              dropped.push({
+                nodeId: id,
+                kind,
+                name: node.name,
+                reason: 'UnreadableProperty',
+                detail: cause instanceof Error ? cause.message : String(cause),
+              });
+              if (instance === undefined) {
+                dropSubtree(id, `its container "${node.name}" (${kind}) could not be read`);
+              }
+              return;
+            }
+            nodes.push({
+              id,
+              pageId: page.id,
+              kind: neutralKind(node),
+              parentId,
+              index,
+              properties,
+              // Absent when nothing was refused, so the ordinary node carries no
+              // extra shape — and present, always, the moment one was.
+              ...(unreadable.length === 0 ? {} : { unreadable }),
+              // Which component this is an instance OF: the specific variant,
+              // not the set, because that is what "an instance of THIS" means on
+              // both sides — and it is what the far side has to be handed to
+              // make one.
+              ...(instance === undefined ? {} : { componentId: instance.variantId }),
+            });
+            // An instance's sublayers are its component's content resolved here,
+            // and Crystal does not even materialize them as nodes —
+            // `getChildIds` on an instance is empty. The recursion is skipped
+            // anyway, so the rule is STATED rather than left to depend on that.
+            if (instance === undefined) walk(id);
           });
-          // An instance's sublayers are its component's content resolved here,
-          // and Crystal does not even materialize them as nodes — `getChildIds`
-          // on an instance is empty. The recursion is skipped anyway, so the
-          // rule is STATED rather than left to depend on that.
-          if (instance === undefined) walk(id);
-        });
-      };
-      walk(null);
-      return { nodes, dropped };
+        };
+        walk(null);
+      });
+
+      return { pages, nodes, dropped };
     },
 
-    async applyOperations(pageId, label, operations): Promise<readonly SyncDocumentCreated[]> {
-      const page = doc.getPage(pageId);
-      if (page === undefined) return [];
-      const graph = page.sceneGraph;
+    async applyOperations(
+      label,
+      pageOperations,
+      operations,
+    ): Promise<{ readonly nodes: readonly SyncDocumentCreated[]; readonly pages: readonly SyncDocumentCreatedPage[] }> {
       const created: SyncDocumentCreated[] = [];
+      const createdPages: SyncDocumentCreatedPage[] = [];
 
-      // ONE labeled action for the whole frame: the other side made one edit, so
-      // this side grows one undo entry. A loop of actions would land the same
-      // document and still be wrong.
+      // ONE labeled action for the whole frame — pages included. The other side
+      // made one edit, so this side grows one undo entry, and a page created for
+      // content that arrived with it must be undone together with that content
+      // or an undo leaves an empty page behind.
       const result = await runner.run(label, (mutation) => {
-        const intents: EditIntent[] = [];
-        // A `ref` may name a node created earlier in this same batch, which is
-        // how a whole subtree arrives as one action.
+        // Edit intents are planned against ONE page, so they are collected per
+        // page rather than in one list that would then have to be told apart.
+        const intentsByPage = new Map<string, EditIntent[]>();
+        const intentsFor = (pageId: string): EditIntent[] => {
+          const held = intentsByPage.get(pageId);
+          if (held !== undefined) return held;
+          const fresh: EditIntent[] = [];
+          intentsByPage.set(pageId, fresh);
+          return fresh;
+        };
+        // A `ref` may name a node or a page created earlier in this same batch,
+        // which is how a whole subtree — or a whole page of one — arrives as one
+        // action.
         const realOf = new Map<string, string>();
+        const realPageOf = new Map<string, string>();
         const resolve = (key: string | null): string | null => (key === null ? null : (realOf.get(key) ?? key));
+        const resolvePage = (key: string): string => realPageOf.get(key) ?? key;
+
+        /**
+         * Apply page operations, in the phase the caller asked for.
+         *
+         * The three phases are the port's obligation: a page must exist before a
+         * node is created on it, and must not be removed until a node leaving it
+         * has been moved off. `splitPageOperations` is `@repo/canvas-sync`'s so
+         * that no applier writes the ordering rule out a second time.
+         */
+        const applyPages = (phase: readonly SyncDocumentPageOperation[]): void => {
+          for (const operation of phase) {
+            const order = doc.getPages().map((page) => page.id);
+            switch (operation.kind) {
+              case 'create-page': {
+                const id = doc.addPage(operation.name);
+                realPageOf.set(operation.ref, id);
+                createdPages.push({ ref: operation.ref, pageId: id });
+                // `addPage` appends. Putting it where the anchor says needs the
+                // order AFTER the append, which is why it is re-read here.
+                const next = doc.getPages().map((page) => page.id).filter((candidate) => candidate !== id);
+                const at = pageIndexAfter(next, resolvePage(operation.after ?? '') === '' ? null : resolvePage(operation.after!));
+                next.splice(at, 0, id);
+                doc.reorderPages(next);
+                break;
+              }
+              case 'delete-page':
+                // Crystal has no floor of one page, and neither has this: a
+                // deletion the other side already made crosses whole. A page
+                // that has gone between the decision and the write is not an
+                // error — it is what we were asked to do.
+                if (doc.getPage(operation.pageId) !== undefined) doc.removePage(operation.pageId);
+                break;
+              case 'rename-page':
+                if (doc.getPage(operation.pageId) !== undefined) doc.renamePage(operation.pageId, operation.name);
+                break;
+              case 'move-page': {
+                if (doc.getPage(operation.pageId) === undefined) break;
+                const rest = order.filter((candidate) => candidate !== operation.pageId);
+                const anchor = operation.after === null ? null : resolvePage(operation.after);
+                rest.splice(pageIndexAfter(rest, anchor), 0, operation.pageId);
+                doc.reorderPages(rest);
+                break;
+              }
+            }
+          }
+        };
+
+        const phased = splitPageOperations(pageOperations);
+        applyPages(phased.before);
 
         for (const operation of operations) {
           switch (operation.kind) {
             case 'create': {
+              const page = doc.getPage(resolvePage(operation.pageId));
+              // A page that is not there is a page this frame could not make —
+              // the content on it is already cut and named upstream, so there is
+              // nothing here to do and nothing to say twice.
+              if (page === undefined) break;
+              const graph = page.sceneGraph;
               // Born with its geometry rather than nudged into place afterwards.
               // An edit intent is planned against the document as this action
               // FOUND it, so one aimed at a node this same action just created
@@ -1007,61 +1119,120 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
               if (fresh === undefined) throw new Error('canvas sync could not read back the node it created');
               for (const [property, value] of Object.entries(operation.properties)) {
                 if (value !== undefined && !GEOMETRY.has(property)) {
-                  writeProperty(page, fresh, property, value, intents);
+                  writeProperty(page, fresh, property, value, intentsFor(page.id));
                 }
               }
               break;
             }
-            case 'delete':
+            case 'delete': {
+              const located = pageHolding(operation.nodeId);
+              if (located === null) break;
               // NOT `graph.removeNode`. Deleting a component with a plain remove
               // leaves every instance of it pointing at nothing — the exact
               // orphan this has to avoid — so the deletion goes through the
               // operation that detaches dependent instances first. On a node
               // nothing depends on it is the same deletion.
               removeNodesPreservingComponentInstances(doc, mutation, {
-                pageId,
+                pageId: located.id,
                 nodeIds: [operation.nodeId],
               });
               break;
+            }
             case 'place': {
+              const page = doc.getPage(resolvePage(operation.pageId));
+              if (page === undefined) break;
+              const from = pageHolding(operation.nodeId);
+              if (from === null) break;
+              // A move BETWEEN pages cannot reach here: the boundary declares
+              // `relocate` uncarried for every pairing, so the reconciler cuts
+              // such an element and names it rather than emitting a placement.
+              // If it ever does reach here, this is a disagreement between the
+              // boundary and this port, and the port's rule is that such a thing
+              // THROWS — a sync that looked correct while dropping it would hide
+              // the disagreement.
+              if (from.id !== page.id) {
+                throw new Error(
+                  `canvas sync cannot move "${operation.nodeId}" from page "${from.id}" to page "${page.id}": ` +
+                    'Crystal has no cross-page move, and the boundary should have cut this element',
+                );
+              }
               const parent = resolve(operation.parentId);
-              graph.moveNode(operation.nodeId, parent, indexAfter(graph, parent, resolve(operation.after)));
+              page.sceneGraph.moveNode(
+                operation.nodeId,
+                parent,
+                indexAfter(page.sceneGraph, parent, resolve(operation.after)),
+              );
               break;
             }
             case 'update': {
-              const node = graph.getNode(operation.nodeId);
+              const located = pageHolding(operation.nodeId);
               // A node that has gone between the decision and the write is not
               // an error: the deletion is on its way through the same channel.
+              if (located === null) break;
+              const node = located.sceneGraph.getNode(operation.nodeId);
               if (node === undefined) break;
               for (const [property, value] of Object.entries(operation.properties)) {
-                if (value !== undefined) writeProperty(page, node, property, value, intents);
+                if (value !== undefined) writeProperty(located, node, property, value, intentsFor(located.id));
               }
               break;
             }
           }
         }
 
-        if (intents.length > 0) applyEditIntents(doc, mutation, { pageId, intents });
+        // Deletions last, so a node moved OFF a page that is going has already
+        // gone somewhere else.
+        applyPages(phased.after);
+
+        for (const [pageId, forPage] of intentsByPage) {
+          if (forPage.length > 0) applyEditIntents(doc, mutation, { pageId, intents: forPage });
+        }
       });
       if (!result.ok) throw new Error(`canvas sync could not apply a change: ${result.error.message}`);
-      return created;
+      return { nodes: created, pages: createdPages };
     },
 
-    observe(pageId, onChanged): () => void {
-      const page = doc.getPage(pageId);
-      if (page === undefined) return () => undefined;
-      // Every batch, including the ones `applyOperations` above just produced.
-      // The session needs to hear its own writes — they are what moves the
-      // baseline it decides everything else against — and it recognises them by
-      // value rather than by being told who made them.
+    observe(onChanged): () => void {
+      // Every batch on every page, plus the page LIST — including the ones
+      // `applyOperations` above just produced. The session needs to hear its own
+      // writes: they are what moves the baseline it decides everything else
+      // against, and it recognises them by value rather than by being told who
+      // made them.
+      //
+      // Subscriptions are re-established whenever the page list moves, because a
+      // page made after pairing has to be watched too — a port that subscribed
+      // once per page at pairing time would go deaf to every page created
+      // afterwards, which is exactly what this ticket exists to carry.
       //
       // `subscribeAll` fans out INSIDE the observer batch, and a scene mutation
       // from there is refused by design. The session only schedules work here,
       // so the read and the write both land after the batch has closed.
-      return page.sceneGraph.subscribeAll(() => onChanged());
+      let perPage: (() => void)[] = [];
+      const resubscribe = (): void => {
+        for (const stop of perPage) stop();
+        perPage = doc.getPages().map((page) => page.sceneGraph.subscribeAll(() => onChanged()));
+      };
+      resubscribe();
+      const stopPages = doc.subscribePages(() => {
+        resubscribe();
+        onChanged();
+      });
+      return () => {
+        stopPages();
+        for (const stop of perPage) stop();
+        perPage = [];
+      };
     },
   };
+
+  /** The page holding one node, or `null` when no page does. */
+  function pageHolding(nodeId: string): NonNullable<ReturnType<WorkspaceDoc['getPage']>> | null {
+    for (const page of doc.getPages()) {
+      if (page.sceneGraph.getNode(nodeId) !== undefined) return page;
+    }
+    return null;
+  }
 }
+
 
 /**
  * Neutral values back in the document's own shapes.
