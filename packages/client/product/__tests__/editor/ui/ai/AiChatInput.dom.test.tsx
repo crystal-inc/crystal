@@ -4,7 +4,13 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AiChatInput } from '@/features/editor/ui/ai';
 
-function Harness({ onSubmit }: { onSubmit: (value: string) => void }) {
+function Harness({
+  onSubmit,
+  disabled = false,
+}: {
+  onSubmit: (value: string) => void;
+  disabled?: boolean;
+}) {
   const [value, setValue] = useState('');
 
   return (
@@ -16,6 +22,7 @@ function Harness({ onSubmit }: { onSubmit: (value: string) => void }) {
         onSubmit(content);
         setValue('');
       }}
+      disabled={disabled}
       autoFocus
     />
   );
@@ -106,6 +113,26 @@ describe('AiChatInput', () => {
     render(<Harness onSubmit={onSubmit} />);
 
     await user.keyboard('   {Enter}');
+
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('disables both accessible submission controls and refuses programmatic submission', () => {
+    const onSubmit = vi.fn();
+    render(<Harness onSubmit={onSubmit} disabled />);
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+    const send = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Send',
+    });
+
+    expect(input.disabled).toBe(true);
+    expect(send.disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: 'Another draft' } });
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+    fireEvent.click(send);
 
     expect(onSubmit).not.toHaveBeenCalled();
   });

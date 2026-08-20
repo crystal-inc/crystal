@@ -19,7 +19,12 @@ export {
   type DraftTransportV1,
   type DraftViewEventV1,
 } from './contract';
-export { type DraftProjectionV1 } from './draftProjection';
+export {
+  type DraftCommitTargetV1,
+  type DraftProjectionLeaseV1,
+  type DraftProjectionResultV1,
+  type DraftProjectionV1,
+} from './draftProjection';
 export {
   createLocalSceneDraftProjection,
   type LocalSceneDraftProjectionDependenciesV1,

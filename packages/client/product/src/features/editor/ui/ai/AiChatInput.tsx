@@ -8,6 +8,7 @@ export interface AiChatInputProps {
   onValueChange(value: string): void;
   onSubmit?(value: string): void;
   autoFocus?: boolean;
+  disabled?: boolean;
 }
 
 /** Multiline AI prompt surface shown above the toolbar while AI mode is on. */
@@ -17,8 +18,10 @@ export function AiChatInput({
   onValueChange,
   onSubmit,
   autoFocus = false,
+  disabled = false,
 }: AiChatInputProps) {
   const submit = () => {
+    if (disabled) return;
     const content = value.trim();
     if (content) onSubmit?.(content);
   };
@@ -33,6 +36,7 @@ export function AiChatInput({
     >
       <textarea
         autoFocus={autoFocus}
+        disabled={disabled}
         aria-label='Ask AI'
         placeholder='What would you like to create?'
         value={value}
@@ -47,15 +51,16 @@ export function AiChatInput({
           event.preventDefault();
           submit();
         }}
-        className='h-full w-full resize-none bg-transparent pb-10 pr-10 text-title text-foreground outline-none placeholder:text-foreground/40'
+        className='h-full w-full resize-none bg-transparent pb-10 pr-10 text-title text-foreground outline-none placeholder:text-foreground/40 disabled:cursor-not-allowed disabled:opacity-60'
       />
       <div className='absolute bottom-1 right-1 flex h-10 w-10 items-center justify-center'>
         <button
           type='button'
           aria-label='Send'
           title='Send'
+          disabled={disabled}
           onClick={submit}
-          className='flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[10px] bg-[#1A1C1F] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1A1C1F]'
+          className='flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[10px] bg-[#1A1C1F] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1A1C1F] disabled:cursor-not-allowed disabled:opacity-50'
         >
           <ArrowRight aria-hidden='true' size={16} strokeWidth={1.7} />
         </button>

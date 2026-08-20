@@ -12,6 +12,7 @@ import type {
 import {
   applyCandidateOperations,
   createWorkspaceFromNativeSnapshot,
+  type WorkspaceDoc,
   type WorkspacePage,
 } from '@repo/workspace';
 import {
@@ -19,7 +20,10 @@ import {
   type DraftFontSourceV1,
 } from './applyDraftCandidate';
 import type { CandidateRevisionV1 } from './contract';
-import type { DraftProjectionV1 } from './draftProjection';
+import type {
+  DraftProjectionLeaseV1,
+  DraftProjectionV1,
+} from './draftProjection';
 import type { DraftSlotPlacementV1 } from './draftSlots';
 
 interface ProjectedGhost {
@@ -36,10 +40,54 @@ interface MaterializedRevision {
 
 export interface LocalSceneDraftProjectionDependenciesV1 {
   readonly getTarget: () => Readonly<{
+    doc: WorkspaceDoc;
     localScene: LocalSceneView;
-    sourcePage: Pick<WorkspacePage, 'sceneGraph'>;
+    sourcePage: WorkspacePage;
   }> | null;
+  readonly subscribeTarget: (listener: () => void) => () => void;
   readonly fonts: DraftFontSourceV1;
+}
+
+interface LeaseController {
+  readonly lease: DraftProjectionLeaseV1;
+  retire(notify: boolean): void;
+}
+
+interface InstalledProjection {
+  readonly capability: OwnedLocalScene;
+  readonly scene: LocalSceneView;
+  readonly doc: WorkspaceDoc;
+  readonly page: WorkspacePage;
+  readonly projectedIds: readonly string[];
+  readonly lease: LeaseController;
+  unsubscribeScene: () => void;
+  unsubscribeTarget: () => void;
+}
+
+function createLease(): LeaseController {
+  let valid = true;
+  const listeners = new Set<() => void>();
+  return {
+    lease: Object.freeze({
+      isValid: () => valid,
+      subscribeInvalidated: (listener: () => void) => {
+        if (!valid) {
+          listener();
+          return () => {};
+        }
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    }),
+    retire: (notify) => {
+      if (!valid) return;
+      valid = false;
+      if (notify) {
+        for (const listener of [...listeners]) listener();
+      }
+      listeners.clear();
+    },
+  };
 }
 
 function copyProjection(
@@ -141,9 +189,34 @@ export function createLocalSceneDraftProjection(
 ): DraftProjectionV1 {
   const owner: OverlayOwner = Symbol('frontier-draft-revision');
   let request = 0;
-  let owned: OwnedLocalScene | null = null;
-  let ownedScene: LocalSceneView | null = null;
-  let projectedIds: readonly string[] = [];
+  let installed: InstalledProjection | null = null;
+
+  const matchesCurrentTarget = (candidate: InstalledProjection): boolean => {
+    const current = dependencies.getTarget();
+    return (
+      current !== null &&
+      current.doc === candidate.doc &&
+      current.localScene === candidate.scene &&
+      current.sourcePage === candidate.page &&
+      current.sourcePage.sceneGraph === candidate.page.sceneGraph
+    );
+  };
+
+  const retire = (
+    candidate: InstalledProjection,
+    options: Readonly<{ notify: boolean; clear: boolean }>,
+  ): void => {
+    if (installed === candidate) installed = null;
+    candidate.unsubscribeScene();
+    candidate.unsubscribeTarget();
+    if (options.clear) candidate.capability.clear();
+    candidate.lease.retire(options.notify);
+  };
+
+  const invalidateIfTargetChanged = (candidate: InstalledProjection): void => {
+    if (installed !== candidate || matchesCurrentTarget(candidate)) return;
+    retire(candidate, { notify: true, clear: true });
+  };
 
   return {
     show: async ({ revision, placement }) => {
@@ -152,7 +225,7 @@ export function createLocalSceneDraftProjection(
       if (target === null) {
         throw new Error('The draft projection target is not available');
       }
-      const { localScene: scene, sourcePage } = target;
+      const { doc, localScene: scene, sourcePage } = target;
       let sceneRebound = false;
       const unsubscribe = scene.subscribe((change) => {
         if (change.kind === 'rebind') sceneRebound = true;
@@ -174,36 +247,67 @@ export function createLocalSceneDraftProjection(
       const currentTarget = dependencies.getTarget();
       if (
         sceneRebound ||
+        currentTarget?.doc !== doc ||
         currentTarget?.localScene !== scene ||
+        currentTarget.sourcePage !== sourcePage ||
         currentTarget.sourcePage.sceneGraph !== sourcePage.sceneGraph
       ) {
         throw new Error('The draft projection target changed');
       }
 
       const capability = scene.forOwner(owner);
-      const stale = ownedScene === scene ? projectedIds : [];
+      const previous = installed;
+      const stale = previous?.scene === scene ? previous.projectedIds : [];
       capability.batch(() => {
         for (const id of stale) capability.remove(id);
         for (const ghost of materialized.ghosts) {
           capability.addGhost(ghost.node, ghost.parentId, ghost.index);
         }
       });
-      if (ownedScene !== null && ownedScene !== scene) owned?.clear();
-      owned = capability;
-      ownedScene = scene;
-      projectedIds = materialized.ghosts.map(({ node }) => node.id);
+      if (previous !== null) {
+        retire(previous, {
+          notify: false,
+          clear: previous.scene !== scene,
+        });
+      }
+
+      const lease = createLease();
+      const next: InstalledProjection = {
+        capability,
+        scene,
+        doc,
+        page: sourcePage,
+        projectedIds: materialized.ghosts.map(({ node }) => node.id),
+        lease,
+        unsubscribeScene: () => {},
+        unsubscribeTarget: () => {},
+      };
+      installed = next;
+      next.unsubscribeScene = scene.subscribe((change) => {
+        if (change.kind !== 'rebind' || installed !== next) return;
+        retire(next, { notify: true, clear: true });
+      });
+      next.unsubscribeTarget = dependencies.subscribeTarget(() =>
+        invalidateIfTargetChanged(next),
+      );
+
+      if (!matchesCurrentTarget(next)) {
+        retire(next, { notify: true, clear: true });
+        throw new Error('The draft projection target changed');
+      }
 
       return Object.freeze({
         bounds: materialized.bounds,
         rootIds: materialized.rootIds,
+        target: Object.freeze({ doc, page: sourcePage }),
+        lease: lease.lease,
       });
     },
     clear: () => {
       request += 1;
-      owned?.clear();
-      owned = null;
-      ownedScene = null;
-      projectedIds = [];
+      if (installed !== null) {
+        retire(installed, { notify: false, clear: true });
+      }
     },
   };
 }

@@ -69,7 +69,7 @@ afterEach(cleanup);
 describe('AiChatSpace', () => {
   it('records the prompt and starts exactly one Frontier draft', async () => {
     const user = userEvent.setup();
-    const start = vi.fn();
+    const start = vi.fn(() => true);
     const onRecordPrompt = vi.fn();
     render(
       <AiChatSpace
@@ -96,6 +96,46 @@ describe('AiChatSpace', () => {
     expect(start).toHaveBeenCalledWith('A pricing page');
   });
 
+  it('does not record, clear, scroll, or start a second gateway run when start refuses an active run', async () => {
+    const user = userEvent.setup();
+    const gatewayRun = vi.fn((_prompt: string) => undefined);
+    gatewayRun('already running');
+    const start = vi.fn((_prompt: string) => false);
+    const onRecordPrompt = vi.fn();
+    const requestFrame = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation(() => 1);
+    render(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        onRecordPrompt={onRecordPrompt}
+        draft={{
+          // The run is authoritative even if React has not painted its latest state yet.
+          state: { kind: 'idle' },
+          start: (prompt) => {
+            const accepted = start(prompt);
+            if (accepted) gatewayRun(prompt);
+            return accepted;
+          },
+          finish: () => undefined,
+          cancel: () => undefined,
+        }}
+      />,
+    );
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+
+    await user.type(input, 'A second request');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(start).toHaveBeenCalledOnce();
+    expect(gatewayRun).toHaveBeenCalledOnce();
+    expect(onRecordPrompt).not.toHaveBeenCalled();
+    expect(input.value).toBe('A second request');
+    expect(requestFrame).not.toHaveBeenCalled();
+  });
+
   it('reports the planned sections and lets a running draft be cancelled', async () => {
     const user = userEvent.setup();
     const cancel = vi.fn();
@@ -110,7 +150,7 @@ describe('AiChatSpace', () => {
       <Harness
         draft={{
           state: drafting,
-          start: vi.fn(),
+          start: vi.fn(() => false),
           finish: vi.fn(),
           cancel,
         }}
@@ -120,6 +160,13 @@ describe('AiChatSpace', () => {
     const sections = screen.getByRole('list', { name: 'Planned sections' });
     expect(within(sections).getByText('Hero')).toBeTruthy();
     expect(within(sections).getByText('Pricing table')).toBeTruthy();
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+        .disabled,
+    ).toBe(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Cancel draft' }));
     expect(cancel).toHaveBeenCalledTimes(1);
@@ -148,10 +195,19 @@ describe('AiChatSpace', () => {
 
     render(
       <Harness
-        draft={{ state: ready, start: vi.fn(), finish, cancel: vi.fn() }}
+        draft={{
+          state: ready,
+          start: vi.fn(() => false),
+          finish,
+          cancel: vi.fn(),
+        }}
       />,
     );
 
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+        .disabled,
+    ).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Keep draft' }));
     expect(finish).toHaveBeenCalledOnce();
   });
@@ -161,6 +217,31 @@ describe('AiChatSpace', () => {
 
     expect(screen.queryByRole('region', { name: 'Draft progress' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+  });
+
+  it.each([
+    { kind: 'idle' } as const,
+    { kind: 'failed' } as const,
+    { kind: 'kept', rootIds: ['root-1'] } as const,
+  ])('keeps submission enabled in $kind state', (state) => {
+    render(
+      <Harness
+        draft={{
+          state,
+          start: () => true,
+          finish: vi.fn(),
+          cancel: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+        .disabled,
+    ).toBe(false);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(false);
   });
 
   it('presents the transcript without repeating titlebar task controls', () => {

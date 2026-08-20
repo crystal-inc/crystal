@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import { createNativeSceneResourceBundle } from '@repo/engine/serialization';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   createLocalSceneDraftProjection,
@@ -32,6 +33,8 @@ const fonts: DraftFontSourceV1 = {
   ensureResident: async () => {},
   findAll: () => [],
 };
+
+const subscribeTarget = (_listener: () => void) => () => {};
 
 const REAL_FONT_BYTES = new Uint8Array([0x00, 0x01, 0x00, 0x00, 0x11]);
 
@@ -126,7 +129,8 @@ describe('LocalScene draft projection', () => {
       const graph = page.sceneGraph;
       const localScene = new LocalScene(graph);
       const projection = createLocalSceneDraftProjection({
-        getTarget: () => ({ localScene, sourcePage: page }),
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget,
         fonts,
       });
       const versionBefore = graph.getVersion();
@@ -143,10 +147,12 @@ describe('LocalScene draft projection', () => {
         placement,
       });
 
-      expect(first).toEqual({
-        bounds: { x: 700, y: 20, width: 240, height: 160 },
-        rootIds: ['draft:root'],
-      });
+      expect(first).toEqual(
+        expect.objectContaining({
+          bounds: { x: 700, y: 20, width: 240, height: 160 },
+          rootIds: ['draft:root'],
+        }),
+      );
       expect(localScene.size().ghosts).toBeGreaterThan(0);
       expect([...localScene.ghostIds()]).toEqual(
         expect.arrayContaining(['draft:root', 'draft:removed']),
@@ -189,7 +195,8 @@ describe('LocalScene draft projection', () => {
       const page = doc.getPages()[0]!;
       const localScene = new LocalScene(page.sceneGraph);
       const projection = createLocalSceneDraftProjection({
-        getTarget: () => ({ localScene, sourcePage: page }),
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget,
         fonts,
       });
       const firstRevision = revision(1, [
@@ -226,7 +233,8 @@ describe('LocalScene draft projection', () => {
       const page = doc.getPages()[0]!;
       const localScene = new LocalScene(page.sceneGraph);
       const projection = createLocalSceneDraftProjection({
-        getTarget: () => ({ localScene, sourcePage: page }),
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget,
         fonts,
       });
       const imageId = 'a'.repeat(40);
@@ -288,9 +296,11 @@ describe('LocalScene draft projection', () => {
       const blocked = deferredFontSource();
       const projection = createLocalSceneDraftProjection({
         getTarget: () => ({
+          doc: currentPage === firstPage ? firstDoc : secondDoc,
           localScene: currentScene,
           sourcePage: currentPage,
         }),
+        subscribeTarget,
         fonts: blocked.source,
       });
       const pending = projection.show({
@@ -329,7 +339,8 @@ describe('LocalScene draft projection', () => {
       const localScene = new LocalScene(firstPage.sceneGraph);
       const blocked = deferredFontSource();
       const projection = createLocalSceneDraftProjection({
-        getTarget: () => ({ localScene, sourcePage: firstPage }),
+        getTarget: () => ({ doc: firstDoc, localScene, sourcePage: firstPage }),
+        subscribeTarget,
         fonts: blocked.source,
       });
       const pending = projection.show({
@@ -362,7 +373,8 @@ describe('LocalScene draft projection', () => {
       const localScene = new LocalScene(page.sceneGraph);
       const blocked = deferredFontSource();
       const projection = createLocalSceneDraftProjection({
-        getTarget: () => ({ localScene, sourcePage: page }),
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget,
         fonts: blocked.source,
       });
       const first = projection.show({
@@ -406,7 +418,8 @@ describe('LocalScene draft projection', () => {
       const localScene = new LocalScene(page.sceneGraph);
       const blocked = deferredFontSource();
       const projection = createLocalSceneDraftProjection({
-        getTarget: () => ({ localScene, sourcePage: page }),
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget,
         fonts: blocked.source,
       });
       const pending = projection.show({
@@ -425,6 +438,158 @@ describe('LocalScene draft projection', () => {
       expect(page.sceneGraph.getAllNodes().size).toBe(0);
     } finally {
       await doc.destroy();
+    }
+  });
+
+  it('keeps the installed revision lease bound to the exact LocalScene generation', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `draft-projection-${crypto.randomUUID()}`,
+    });
+    try {
+      const firstPage = doc.getPages()[0]!;
+      const secondPageId = doc.addPage('Second');
+      const secondPage = doc.getPage(secondPageId)!;
+      const localScene = new LocalScene(firstPage.sceneGraph);
+      const targetListeners = new Set<() => void>();
+      let currentPage = firstPage;
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({
+          doc,
+          localScene,
+          sourcePage: currentPage,
+        }),
+        subscribeTarget: (listener) => {
+          targetListeners.add(listener);
+          return () => targetListeners.delete(listener);
+        },
+        fonts,
+      });
+
+      const shown = await projection.show({
+        revision: revision(1, [insertNode('draft:root', null, 10)]),
+        placement,
+      });
+      const invalidated = vi.fn();
+      shown.lease.subscribeInvalidated(invalidated);
+
+      expect(shown.lease.isValid()).toBe(true);
+      expect(shown.target).toEqual({ doc, page: firstPage });
+      expect(localScene.size().ghosts).toBe(1);
+      expect(targetListeners.size).toBe(1);
+
+      currentPage = secondPage;
+      localScene.rebind(secondPage.sceneGraph);
+
+      expect(shown.lease.isValid()).toBe(false);
+      expect(invalidated).toHaveBeenCalledOnce();
+      expect(localScene.size().ghosts).toBe(0);
+      expect(targetListeners.size).toBe(0);
+      expect(firstPage.sceneGraph.getAllNodes().size).toBe(0);
+      expect(secondPage.sceneGraph.getAllNodes().size).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('retires replacement and cleared leases without spurious invalidation', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `draft-projection-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const localScene = new LocalScene(page.sceneGraph);
+      const targetListeners = new Set<() => void>();
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget: (listener) => {
+          targetListeners.add(listener);
+          return () => targetListeners.delete(listener);
+        },
+        fonts,
+      });
+
+      const first = await projection.show({
+        revision: revision(1, [insertNode('draft:root', null, 10)]),
+        placement,
+      });
+      const firstInvalidated = vi.fn();
+      first.lease.subscribeInvalidated(firstInvalidated);
+
+      const second = await projection.show({
+        revision: revision(2, [insertNode('draft:root', null, 20)]),
+        placement,
+      });
+      const secondInvalidated = vi.fn();
+      second.lease.subscribeInvalidated(secondInvalidated);
+
+      expect(first.lease.isValid()).toBe(false);
+      expect(firstInvalidated).not.toHaveBeenCalled();
+      expect(second.lease.isValid()).toBe(true);
+      expect(targetListeners.size).toBe(1);
+
+      projection.clear();
+
+      expect(second.lease.isValid()).toBe(false);
+      expect(secondInvalidated).not.toHaveBeenCalled();
+      expect(targetListeners.size).toBe(0);
+      expect(localScene.size().ghosts).toBe(0);
+
+      localScene.rebind(createStandaloneSceneGraph());
+      expect(firstInvalidated).not.toHaveBeenCalled();
+      expect(secondInvalidated).not.toHaveBeenCalled();
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('invalidates an installed lease when the current document and overlay are replaced', async () => {
+    const firstDoc = await WorkspaceTesting.open({
+      workspaceId: `draft-projection-a-${crypto.randomUUID()}`,
+    });
+    const secondDoc = await WorkspaceTesting.open({
+      workspaceId: `draft-projection-b-${crypto.randomUUID()}`,
+    });
+    try {
+      const firstPage = firstDoc.getPages()[0]!;
+      const secondPage = secondDoc.getPages()[0]!;
+      const firstScene = new LocalScene(firstPage.sceneGraph);
+      const secondScene = new LocalScene(secondPage.sceneGraph);
+      const targetListeners = new Set<() => void>();
+      let current = {
+        doc: firstDoc,
+        localScene: firstScene,
+        sourcePage: firstPage,
+      };
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => current,
+        subscribeTarget: (listener) => {
+          targetListeners.add(listener);
+          return () => targetListeners.delete(listener);
+        },
+        fonts,
+      });
+      const shown = await projection.show({
+        revision: revision(1, [insertNode('draft:root', null, 10)]),
+        placement,
+      });
+      const invalidated = vi.fn();
+      shown.lease.subscribeInvalidated(invalidated);
+
+      current = {
+        doc: secondDoc,
+        localScene: secondScene,
+        sourcePage: secondPage,
+      };
+      for (const listener of [...targetListeners]) listener();
+
+      expect(shown.lease.isValid()).toBe(false);
+      expect(invalidated).toHaveBeenCalledOnce();
+      expect(firstScene.size().ghosts).toBe(0);
+      expect(secondScene.size().ghosts).toBe(0);
+      expect(targetListeners.size).toBe(0);
+    } finally {
+      await firstDoc.destroy();
+      await secondDoc.destroy();
     }
   });
 });

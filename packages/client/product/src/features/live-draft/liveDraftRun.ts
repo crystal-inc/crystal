@@ -5,13 +5,17 @@ import type {
   OverlayOwner,
   OwnedLocalScene,
 } from '@repo/engine/scene';
-import type { WorkspaceDoc } from '@repo/workspace';
+import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import type {
   CandidateRevisionV1,
   DraftGatewayV1,
   DraftViewEventV1,
 } from './contract';
-import type { DraftProjectionV1 } from './draftProjection';
+import type {
+  DraftCommitTargetV1,
+  DraftProjectionLeaseV1,
+  DraftProjectionV1,
+} from './draftProjection';
 import {
   buildSlotNodes,
   type DraftSlotPlacementV1,
@@ -77,7 +81,7 @@ export interface LiveDraftDependenciesV1 {
    * accessor at the mount point.
    */
   readonly getLocalScene: () => LocalSceneView | null;
-  readonly getDoc: () => WorkspaceDoc | null;
+  readonly getCommitTarget: () => DraftCommitTargetV1 | null;
   /**
    * Where the slot column goes. Read exactly ONCE per run and frozen on the session, because the
    * same value has to reach both the projection and the committed candidate — computed twice, the
@@ -87,6 +91,7 @@ export interface LiveDraftDependenciesV1 {
   readonly getSlotPlacement: () => DraftSlotPlacementV1;
   readonly applyCandidate: (input: {
     readonly doc: WorkspaceDoc;
+    readonly page: WorkspacePage;
     readonly candidate: CandidateRevisionV1;
     readonly placement: DraftSlotPlacementV1;
   }) => Promise<readonly string[]>;
@@ -103,7 +108,7 @@ export interface LiveDraftDependenciesV1 {
 export interface LiveDraftRunV1 {
   getState(): LiveDraftStateV1;
   subscribe(listener: () => void): () => void;
-  start(prompt: string): void;
+  start(prompt: string): boolean;
   finish(): void;
   cancel(): void;
   dispose(): void;
@@ -124,6 +129,9 @@ interface Session {
   candidateId: string | null;
   /** The full payload that most recently installed successfully on the canvas. */
   lastProjectedRevision: CandidateRevisionV1 | null;
+  projectionLease: DraftProjectionLeaseV1 | null;
+  projectionTarget: DraftCommitTargetV1 | null;
+  unsubscribeProjectionInvalidation: (() => void) | null;
   /** Completion evidence only; its authoring payload is never passed to the applier. */
   terminalCandidate: LiveDraftCandidateV1 | null;
   /**
@@ -197,13 +205,39 @@ export function createLiveDraftRun(
       resources: revision.resources,
     });
 
+  const currentTargetMatches = (target: DraftCommitTargetV1): boolean => {
+    try {
+      const current = dependencies.getCommitTarget();
+      return (
+        current !== null &&
+        current.doc === target.doc &&
+        current.page === target.page &&
+        current.page.sceneGraph === target.page.sceneGraph
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const hasProjectionAuthority = (session: Session): boolean => {
+    const lease = session.projectionLease;
+    const target = session.projectionTarget;
+    return (
+      lease !== null &&
+      target !== null &&
+      lease.isValid() &&
+      currentTargetMatches(target)
+    );
+  };
+
   const publishReady = (session: Session): void => {
     const terminal = session.terminalCandidate;
     const revision = session.lastProjectedRevision;
     if (
       terminal === null ||
       revision === null ||
-      terminal.candidateId !== revision.candidateId
+      terminal.candidateId !== revision.candidateId ||
+      !hasProjectionAuthority(session)
     ) {
       return;
     }
@@ -224,7 +258,16 @@ export function createLiveDraftRun(
     projectedIds = [];
   };
 
-  const clearProjection = (): void => {
+  const detachProjectionAuthority = (session: Session): void => {
+    session.unsubscribeProjectionInvalidation?.();
+    session.unsubscribeProjectionInvalidation = null;
+    session.projectionLease = null;
+    session.projectionTarget = null;
+  };
+
+  const clearProjection = (session: Session): void => {
+    detachProjectionAuthority(session);
+    session.lastProjectedRevision = null;
     clearSlots();
     dependencies.projection.clear();
   };
@@ -263,30 +306,47 @@ export function createLiveDraftRun(
 
   const fail = (session: Session): void => {
     if (active !== session) return;
-    clearProjection();
+    clearProjection(session);
     active = null;
     setState(FAILED);
+  };
+
+  const invalidateProjectionTarget = (session: Session): void => {
+    if (active !== session) return;
+    session.controller.abort();
+    fail(session);
   };
 
   const keep = async (
     session: Session,
     candidate: CandidateRevisionV1,
   ): Promise<void> => {
-    const doc = dependencies.getDoc();
+    const target = session.projectionTarget;
+    if (
+      target === null ||
+      session.projectionLease === null ||
+      !hasProjectionAuthority(session)
+    ) {
+      invalidateProjectionTarget(session);
+      return;
+    }
+    session.committing = true;
+    publishReady(session);
+    // Re-read both sides at the final synchronous boundary. Nothing may re-resolve a page after
+    // this point: the exact page paired with the installed pixels is passed to the atomic applier.
+    if (active !== session || !hasProjectionAuthority(session)) {
+      invalidateProjectionTarget(session);
+      return;
+    }
     // The projection comes off FIRST. Applying underneath live slots would show the design and its
     // placeholders at the same time, and a clear that ran afterwards would leave the canvas holding
     // both for the length of the write.
-    clearProjection();
-    session.committing = true;
-    publishReady(session);
-    if (doc === null) {
-      fail(session);
-      return;
-    }
+    clearProjection(session);
     let rootIds: readonly string[];
     try {
       rootIds = await dependencies.applyCandidate({
-        doc,
+        doc: target.doc,
+        page: target.page,
         candidate,
         placement: placementFor(session),
       });
@@ -341,6 +401,21 @@ export function createLiveDraftRun(
     const installed = session.lastProjectedRevision;
     if (installed !== null && event.revision <= installed.revision) return;
 
+    if (!projected.lease.isValid() || !currentTargetMatches(projected.target)) {
+      invalidateProjectionTarget(session);
+      return;
+    }
+    detachProjectionAuthority(session);
+    session.projectionLease = projected.lease;
+    session.projectionTarget = projected.target;
+    session.unsubscribeProjectionInvalidation =
+      projected.lease.subscribeInvalidated(() => {
+        if (active === session && session.projectionLease === projected.lease) {
+          invalidateProjectionTarget(session);
+        }
+      });
+    if (active !== session || !hasProjectionAuthority(session)) return;
+
     session.lastProjectedRevision = event;
     // The complete candidate is now the canvas preview. The speculative slot frames have served
     // their purpose and must not remain over the real design.
@@ -392,7 +467,8 @@ export function createLiveDraftRun(
           case 'candidate':
             if (
               session.lastProjectedRevision === null ||
-              event.candidateId !== session.candidateId
+              event.candidateId !== session.candidateId ||
+              !hasProjectionAuthority(session)
             ) {
               fail(session);
               return;
@@ -428,12 +504,15 @@ export function createLiveDraftRun(
     start: (prompt) => {
       // Refused, not queued: a second run would project a second plan over the first, and the user
       // asked for one draft.
-      if (active !== null) return;
+      if (active !== null) return false;
       const session: Session = {
         controller: new AbortController(),
         runId: null,
         candidateId: null,
         lastProjectedRevision: null,
+        projectionLease: null,
+        projectionTarget: null,
+        unsubscribeProjectionInvalidation: null,
         terminalCandidate: null,
         committing: false,
         placement: null,
@@ -441,6 +520,7 @@ export function createLiveDraftRun(
       active = session;
       publishDrafting([]);
       void consume(session, prompt);
+      return true;
     },
     finish: () => {
       const session = active;
@@ -454,6 +534,10 @@ export function createLiveDraftRun(
       ) {
         return;
       }
+      if (!hasProjectionAuthority(session)) {
+        invalidateProjectionTarget(session);
+        return;
+      }
       void keep(session, session.lastProjectedRevision);
     },
     cancel: () => {
@@ -461,7 +545,7 @@ export function createLiveDraftRun(
       if (session === null || session.committing) return;
       session.controller.abort();
       active = null;
-      clearProjection();
+      clearProjection(session);
       setState(IDLE);
     },
     /**
@@ -475,9 +559,14 @@ export function createLiveDraftRun(
      * there is no expensive resource whose rebuild the defer would be avoiding.
      */
     dispose: () => {
-      active?.controller.abort();
+      const session = active;
+      session?.controller.abort();
       active = null;
-      clearProjection();
+      if (session !== null) clearProjection(session);
+      else {
+        clearSlots();
+        dependencies.projection.clear();
+      }
       listeners.clear();
       state = IDLE;
     },
