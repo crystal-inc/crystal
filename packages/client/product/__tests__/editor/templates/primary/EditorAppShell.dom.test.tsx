@@ -228,42 +228,37 @@ describe('primary editor AppShell composition', () => {
     expect(surface?.contains(toolbar)).toBe(true);
     expect(centeringWrapper?.classList.contains('absolute')).toBe(true);
     expect(centeringWrapper?.classList.contains('fixed')).toBe(false);
-    expect(centeringWrapper?.classList.contains('left-0')).toBe(true);
+    // `inset-x-0`, not `left-0` plus a computed right: the rail spans the
+    // whole surface so the toolbar's centre is the canvas's centre and does
+    // not move when a floating panel opens.
+    expect(centeringWrapper?.classList.contains('inset-x-0')).toBe(true);
     expect(centeringWrapper?.classList.contains('justify-center')).toBe(true);
     expect(centeringWrapper?.style.bottom).toBe(
       'calc(12px + var(--safe-bottom))',
     );
   });
 
-  it('stops the bottom chrome where the inspector starts, and gives the width back when it closes', async () => {
+  it('leaves the toolbar where it is when the inspector opens', async () => {
     const user = userEvent.setup();
-    const { container } = render(<PrimaryLayout workspaceId='workspace-1' />);
-    const surface = container.querySelector<HTMLElement>(
-      '[data-work-surface-frame-surface]',
-    );
-    const inspector = screen.getByRole('complementary', { name: 'Inspector' });
+    render(<PrimaryLayout workspaceId='workspace-1' />);
     const rail = screen.getByText('Editor toolbar').parentElement
       ?.parentElement as HTMLElement;
 
-    // The composer and the toolbar ride the same rail, so where it ends is
-    // where BOTH of them end. Both insets are read from the shell's trailing
-    // edge — the surface keeps its own gutter there, the panel its offset — so
-    // this says the rail's edge and the panel's leading edge are one line,
-    // without either side naming the other's number.
-    const px = (value: string) => Number.parseFloat(value);
-    // Named at all: a rail spanning the surface edge to edge says nothing here,
-    // and that is the shape that let the chrome run on under the panel.
-    expect(rail.style.right).toMatch(/^\d+(\.\d+)?px$/);
-    expect(px(surface?.style.right ?? '') + px(rail.style.right)).toBe(
-      px(inspector.style.right) + px(inspector.style.width),
-    );
+    // The rail spans the whole surface, so the toolbar's centre is the canvas's
+    // centre. It used to stop where the inspector starts, which re-centred the
+    // chrome every time that panel opened — a control moving under the reader's
+    // hand because something elsewhere appeared.
+    expect(rail.style.right).toBe('');
+    expect(rail.className).toContain('inset-x-0');
 
     await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
 
-    // Nothing is covering the canvas any more, so the chrome centres in all of
-    // it again — the reservation belongs to the open panel, not to the rail.
-    expect(rail.style.right).toBe('0px');
+    // And unchanged by the panel going away, which is the same statement read
+    // from the other end: nothing about the rail is a function of the panel.
+    expect(rail.style.right).toBe('');
+    expect(rail.className).toContain('inset-x-0');
   });
+
 
   it('keeps prompt entry off the canvas and leaves the toolbar column click-through', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);

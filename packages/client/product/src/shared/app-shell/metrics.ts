@@ -54,26 +54,6 @@ export const RIGHT_TRACK_PANEL_OFFSET = Math.max(
   RIGHT_PANEL_OFFSET - WORK_SURFACE_GUTTER,
 );
 
-/**
- * How far in from the work surface's TRAILING EDGE a right OVERLAY panel of
- * `width` reaches.
- *
- * An overlay panel keeps its own size out of the surface's layout on purpose —
- * the canvas stays whole and the panel floats over it — so the surface's box,
- * and every centre measured from it, runs on underneath the panel. Chrome that
- * lives INSIDE the surface and must stay clear of the panel therefore has to
- * convert between the two boxes, and the conversion is not just the panel's
- * width: the panel is inset from the SHELL's edge while the surface already
- * holds a gutter of its own at the same edge, so the surface has that much of
- * the distance covered before it starts.
- *
- * A `track` panel needs none of this — it takes the width out of the surface,
- * so there is nothing left to keep clear of.
- */
-export function rightOverlayReachIntoWorkSurface(width: number): number {
-  return Math.max(0, width + RIGHT_PANEL_OFFSET - WORK_SURFACE_GUTTER);
-}
-
 export const CONTROL_HEIGHT = 30;
 export const CONTROL_ROW_INSET = (APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2;
 
