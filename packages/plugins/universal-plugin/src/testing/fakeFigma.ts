@@ -28,7 +28,13 @@
 // shared figma vocabulary. Everything else uppercase here is either a mirrored
 // figma type union or a different concept (auto-layout, variable types), which
 // the CRY-168 duplicate guard waives with a reason.
-import { FIGMA_BLEND_MODES, FIGMA_STROKE_ALIGNS } from '../vocabulary/figma';
+import {
+  FIGMA_BLEND_MODES,
+  FIGMA_FLEX_MODES,
+  FIGMA_FLEX_POSITIONING,
+  FIGMA_FLEX_SIZINGS,
+  FIGMA_STROKE_ALIGNS,
+} from '../vocabulary/figma';
 
 /** The mutable node record the fake materializes — figma-shaped, backend-writable. */
 export interface FakeNode {
@@ -266,9 +272,12 @@ export function createFakeFigma(): FakeFigma {
       bottomLeftRadius: 0,
       effects: [],
       isMask: false,
-      layoutSizingHorizontal: 'FIXED',
-      layoutSizingVertical: 'FIXED',
-      layoutPositioning: 'AUTO',
+      // Figma's own defaults, spelled by the shared vocabulary rather than
+      // restated — a fake that restates a spelling teaches the next reader it is
+      // theirs to restate.
+      layoutSizingHorizontal: FIGMA_FLEX_SIZINGS.fixed.figma,
+      layoutSizingVertical: FIGMA_FLEX_SIZINGS.fixed.figma,
+      layoutPositioning: FIGMA_FLEX_POSITIONING.inFlow.figma,
       layoutGrow: 0,
       layoutAlign: 'INHERIT',
       minWidth: null,
@@ -370,13 +379,14 @@ export function createFakeFigma(): FakeFigma {
       },
     };
     if (type === 'FRAME') {
-      let layoutMode: 'NONE' | 'HORIZONTAL' | 'VERTICAL' = 'NONE';
+      let layoutMode: 'NONE' | 'HORIZONTAL' | 'VERTICAL' = FIGMA_FLEX_MODES.none.figma;
       Object.defineProperty(node, 'layoutMode', {
         enumerable: true,
         configurable: true,
         get: () => layoutMode,
         set: (next: 'NONE' | 'HORIZONTAL' | 'VERTICAL') => {
-          const enablesLayout = layoutMode === 'NONE' && next !== 'NONE';
+          const none = FIGMA_FLEX_MODES.none.figma;
+          const enablesLayout = layoutMode === none && next !== none;
           layoutMode = next;
           // Real Figma may reflow descendants as soon as auto layout is enabled.
           // Model one indirect mutation so rollback tests cannot accidentally pass

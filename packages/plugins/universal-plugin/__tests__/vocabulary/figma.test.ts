@@ -18,6 +18,11 @@ import { IMAGE_SCALE_MODES, isImageFit } from '../../src/image';
 import {
   FIGMA_BLEND_MODES,
   FIGMA_CONSTRAINTS,
+  FIGMA_FLEX_CROSS_ALIGNS,
+  FIGMA_FLEX_MODES,
+  FIGMA_FLEX_POSITIONING,
+  FIGMA_FLEX_PRIMARY_ALIGNS,
+  FIGMA_FLEX_SIZINGS,
   FIGMA_IMAGE_SCALE_MODES,
   FIGMA_LAYOUT_GRID_ALIGNMENTS,
   FIGMA_LAYOUT_GRID_PATTERNS,
@@ -44,6 +49,11 @@ const TABLES: ReadonlyArray<readonly [string, Readonly<Record<string, FigmaReadi
   ['paint kind', FIGMA_PAINT_KINDS],
   ['layout grid pattern', FIGMA_LAYOUT_GRID_PATTERNS],
   ['layout grid alignment', FIGMA_LAYOUT_GRID_ALIGNMENTS],
+  ['flex mode', FIGMA_FLEX_MODES],
+  ['flex primary align', FIGMA_FLEX_PRIMARY_ALIGNS],
+  ['flex cross align', FIGMA_FLEX_CROSS_ALIGNS],
+  ['flex sizing', FIGMA_FLEX_SIZINGS],
+  ['flex positioning', FIGMA_FLEX_POSITIONING],
 ];
 
 describe('every table inverts cleanly', () => {
@@ -52,8 +62,10 @@ describe('every table inverts cleanly', () => {
       // `figmaReader` throws on a spelling two rows both claim, so simply building
       // it is the assertion; the count check catches a row that lost its spelling.
       const reader = figmaReader(table);
+      // A row whose `figma` is `null` contributes no spelling — figma has no
+      // word for that canonical value — so it is not counted.
       const declared = Object.values(table).reduce(
-        (total, row) => total + 1 + (row.alsoRead?.length ?? 0),
+        (total, row) => total + (row.figma === null ? 0 : 1) + (row.alsoRead?.length ?? 0),
         0,
       );
       expect(reader.size).toBe(declared);
@@ -62,16 +74,27 @@ describe('every table inverts cleanly', () => {
     it(`${name}: the write spelling of every canonical value reads back as that value`, () => {
       const reader = figmaReader(table);
       for (const [canonical, row] of Object.entries(table)) {
+        if (row.figma === null) continue;
         expect(reader.get(row.figma), `${row.figma} → ${canonical}`).toBe(canonical);
       }
     });
 
     it(`${name}: a spelling only READ never doubles as one we write`, () => {
-      const written = new Set(Object.values(table).map((row) => row.figma));
+      const written = new Set(Object.values(table).flatMap((row) => (row.figma === null ? [] : [row.figma])));
       for (const row of Object.values(table)) {
         for (const spelling of row.alsoRead ?? []) {
           expect(written.has(spelling), `${spelling} is both read-only and written`).toBe(false);
         }
+      }
+    });
+
+    it(`${name}: a value figma has no spelling for explains why`, () => {
+      for (const [canonical, row] of Object.entries(table)) {
+        if (row.figma !== null) continue;
+        // The mirror of the rule below, and the same argument: a canonical value
+        // figma cannot express is a DECLARATION, so it has to say something. A
+        // bare `figma: null` is the silence the table exists to replace.
+        expect(row.note, `${canonical} claims figma has no spelling for it`).toBeTruthy();
       }
     });
 
