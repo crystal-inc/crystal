@@ -1,5 +1,4 @@
 import { Select, type SelectNode } from '@repo/ui-kit/inputs/Select';
-import { ColorsIcon } from '@repo/ui-kit/icons';
 import { useActiveTokenThemes } from '@/features/editor/core/tokens';
 import { useTokenThemeOverrides } from '@/features/tokens/shared/hooks';
 import { Properties } from '../index';
@@ -101,12 +100,7 @@ export function TokenThemeOverrideField({
   return (
     <Properties.Field>
       <Properties.Grid>
-        <div className='col-span-2 flex items-center gap-2'>
-          <ColorsIcon
-            aria-hidden='true'
-            size={12}
-            className='shrink-0 text-foreground-muted'
-          />
+        <div className='col-span-2'>
           <Select
             multiple
             // Nothing to choose from: the summary still reads, but there is no
@@ -123,10 +117,8 @@ export function TokenThemeOverrideField({
             }}
             options={options}
             summary={summary}
-            // The glyph beside it is decorative, so this is the control's only
-            // name.
             aria-label='Theme overrides'
-            className='min-w-0 flex-1'
+            className='w-full min-w-0'
           />
         </div>
       </Properties.Grid>

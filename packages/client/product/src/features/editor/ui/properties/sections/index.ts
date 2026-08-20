@@ -5,7 +5,6 @@ export { ConstraintsSection } from './ConstraintsSection';
 export { LayoutGridSection } from './LayoutGridSection';
 export { FillInputs } from './FillInputs';
 export { StrokeInputs } from './StrokeInputs';
-export { CornerRadiusInputs } from './CornerRadiusInputs';
 export { RadialShapeInputs } from './RadialShapeInputs';
 export { TextInputs } from './TextInputs';
 export { EffectsInputs } from './EffectsInputs';
