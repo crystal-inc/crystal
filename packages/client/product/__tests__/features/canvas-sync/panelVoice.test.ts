@@ -40,6 +40,26 @@ describe("Crystal's Sync panel", () => {
     expect(source).not.toContain("describeWriteRefusal(refusal, 'client')");
   });
 
+  it('takes "nothing can cross" from the session rather than working it out again', () => {
+    // The same instinct as the voice cases above, applied to a FACT instead of
+    // a sentence. This panel used to decide for itself whether a pairing was
+    // waiting to be let back in, by looking for a standing return question —
+    // and that was narrower than the rule `@repo/canvas-sync` enforces: the
+    // question only exists once the client has ASKED, while the carry stops the
+    // moment the socket returns. A client that came back and said nothing was
+    // therefore described as connected while nothing could cross it, and a
+    // person who pressed Resume on one was shown a pause that had ended and no
+    // reason for the silence that followed.
+    //
+    // `awaitingPress` on the pairing is the session's own answer, so the two
+    // cannot drift. The cheap half again: what this fails on is somebody
+    // re-deriving it here.
+    const source = panelSource();
+
+    expect(source).toContain('pairing.awaitingPress');
+    expect(source).not.toMatch(/returnRequests\s*\.\s*some/);
+  });
+
   it('speaks in ONE voice throughout, so no two sentences disagree', () => {
     // Every voiced call on this surface is the same voice. A panel mixing them
     // would describe one pairing from two points of view in adjacent lines,

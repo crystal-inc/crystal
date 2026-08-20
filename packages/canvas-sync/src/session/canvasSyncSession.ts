@@ -383,6 +383,26 @@ export interface CanvasSyncPairingStatus {
   /** Paused pairings read and write nothing until they are resumed. */
   readonly paused: boolean;
   /**
+   * Nothing crosses until somebody here says this client may be back.
+   *
+   * Reported rather than left to be inferred, because it is the one state in
+   * which {@link connected} is true and says nothing useful: a client that
+   * returns on a stored token is reattached by the transport before it has said
+   * a word, so the socket really is open and the carry really is stopped. A
+   * surface reading only `connected` would say "in sync" about a pairing across
+   * which nothing can move, which is the dishonest status this whole feature
+   * refuses.
+   *
+   * It also answers a press. Resuming a paused pairing carries nothing while
+   * this holds, and a person who pressed a button and saw no change is owed the
+   * reason — it is a different question from the pause, and the panel would
+   * otherwise report the pause as resolved and stop there.
+   *
+   * A superset of "a return question is standing": that question only exists
+   * once a client has asked, and this holds from the moment the socket returns.
+   */
+  readonly awaitingPress: boolean;
+  /**
    * Nodes this pairing carries that the destination does not hold yet.
    *
    * Derived from state on every pass, never accumulated. A node counts here
@@ -1772,7 +1792,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     clientState: SyncFileState | null,
     adopt?: PageAdoption,
   ): Promise<{ applied: number; rejected: RejectedNode[] }> => {
-    // Two reasons to do nothing at all, and neither is a filter applied later.
+    // Three reasons to do nothing at all, and none of them is a filter applied
+    // later.
     //
     // PAUSED is a deliberate stop: the point of it is to experiment in one tool
     // without polluting the other, so nothing may be applied here and nothing
@@ -1783,7 +1804,38 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // NO CLIENT STATE is a pairing restored from the document whose client has
     // not come back. Treating that as an empty page would read as "the client
     // deleted everything", and the honest answer is that we have not heard.
-    if (pairing.paused || clientState === null) {
+    //
+    // NOBODY HAS SAID THIS CLIENT MAY BE HERE is the press, and it is asked
+    // HERE — at the funnel every carry comes through — rather than at the
+    // callers, which is the whole of what this early-out is for.
+    //
+    // Asked at the callers it was a rule each of them had to remember, and what
+    // that produced is worth keeping written down. Of the five routes here:
+    // `handleState` asked. `syncSoon` asked on its ordinary route, where
+    // `onDocumentChanged` gates it, and not through the live ticker, which
+    // calls it directly and would go on ticking a gesture out at an unconfirmed
+    // socket. `pairingPass` never asked and was safe by ACCIDENT of ordering —
+    // both routes into it bind before they call, which is true today and is
+    // nobody's stated invariant. And `handleWritten` and `resume` simply
+    // carried: `file.written` is `file.state` wearing a different name and
+    // applied a returning client's whole file, and pressing Resume ran a full
+    // pass on a socket nobody had let back in.
+    //
+    // Asked here, none of that is something a sixth caller has to remember. It
+    // is what carrying means.
+    //
+    // Asked of `pairing.connectionId` because that is the socket the carry
+    // would go to and come from, and it is the socket whose presence a person
+    // has or has not confirmed. A pairing outlives the connection it was made
+    // on, so the thing needing confirmation is the socket that came back.
+    //
+    // The two inbound handlers ask the SAME predicate before they get here, and
+    // that is not this rule said twice. This one stops the CARRY. Theirs stops
+    // an unconfirmed caller's word being recorded as the pairing's memory of
+    // the far side at all — `clientState`, the created-node bindings, the
+    // discharge of outstanding writes — every one of which outlives the refusal
+    // and would still be there after somebody eventually pressed.
+    if (pairing.paused || clientState === null || awaitingPress(pairing, pairing.connectionId)) {
       persist(pairing);
       announcePairings();
       return { applied: 0, rejected: [...pairing.rejected] };
@@ -2306,6 +2358,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         // shows and where a frame goes cannot disagree.
         connected: pairing.connectionId !== null,
         paused: pairing.paused,
+        // The same predicate `syncPairing` turns the carry on, so what a person
+        // is shown and what actually crosses cannot come to disagree. A panel
+        // deriving this for itself from the standing questions would miss the
+        // window before a client has asked — which is the window the whole
+        // guard exists for.
+        awaitingPress: awaitingPress(pairing, pairing.connectionId),
         unsynchronizedNodes: behind.length,
         // Claimed only when there is nothing outstanding. A time attached to a
         // pairing that is still behind would read as "up to date as of then",
@@ -2419,8 +2477,25 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   /**
    * Is this pairing waiting on a press before anything may cross it?
    *
-   * THE gate on the carry, in both directions, asked in one place so that the
-   * inbound and outbound halves cannot come to disagree about who is allowed in.
+   * The condition the press turns on. It is asked in three places and each of
+   * them is a different act, which is worth being exact about — an earlier
+   * version of this docblock claimed the gate was "asked in one place" while
+   * two of the five routes into `syncPairing` reached it without asking at all,
+   * and a claim written beside code the code contradicts is worse than no claim.
+   *
+   * - {@link syncPairing} is THE gate on the carry, in both directions. Every
+   *   route by which content moves — an inbound frame, a change made here, a
+   *   live tick, a press on Resume — ends up in that one function, so the rule
+   *   is inherited rather than remembered. That is the site this predicate
+   *   exists for, and the other two are about something else.
+   * - {@link handleState} and {@link handleWritten} ask it before they record
+   *   anything, and refuse the frame. Not the carry: what they are stopping is
+   *   an unconfirmed caller writing itself into the pairing's memory of the far
+   *   side, which the carry gate downstream cannot undo. Refusing rather than
+   *   dropping is the other half — a client told nothing sits reporting into
+   *   silence believing it is synchronised.
+   * - {@link snapshot} reports it, so the one surface a person reads does not
+   *   say "connected" about a pairing across which nothing can cross.
    *
    * The press guards a DOOR — `session.reconnect` and the resuming half of
    * `file.pair` — and the traffic does not use the door. `open` re-attaches a
@@ -2449,6 +2524,26 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   const awaitingPress = (pairing: Pairing, connectionId: string | null): boolean =>
     awaitingReturn(pairing.pairingId)
     || (connectionId !== null && resumedConnections.has(connectionId));
+
+  /**
+   * The press, said to the client that ran into it.
+   *
+   * Written once and used by both frames that carry a file, because the two
+   * frames run into the SAME wall for the same reason and a person reading the
+   * plugin should get one sentence rather than two that drifted apart. The
+   * sentence has three jobs: it says nothing was applied, it says why, and it
+   * names the route back in — which is what keeps a refusal from reading as a
+   * failure the client should retry its way out of.
+   *
+   * `NotReconnectable` is an existing code whose meaning is exactly this, so no
+   * client frame kind and no error code is added to say it.
+   */
+  const refuseUntilPressed = (correlationId: string): HostMessage[] =>
+    error(
+      correlationId,
+      'NotReconnectable',
+      'Nothing has been applied. Somebody in Crystal is asked before this pairing is rebound — ask to return to it, and nothing crosses in either direction until they have pressed.',
+    );
 
   /**
    * A frame that PAIRS answers any question standing about that pairing.
@@ -3245,21 +3340,15 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // and everything below it applies that file to the open document, so a
     // returning socket that simply starts reporting would write into a document
     // nobody has let it near — the exact traffic the press exists to hold, going
-    // the other way. Refused BEFORE `clientState` is recorded, because recording
-    // it is what lets the outbound half start pushing.
+    // the other way.
     //
-    // Refused rather than dropped: a client told nothing would sit reporting
-    // into silence for the life of the pairing, believing it was synchronised.
-    // `NotReconnectable` is the code whose meaning is exactly this sentence —
-    // Crystal will not act until somebody here has said so — and it names the
-    // route back in.
-    if (awaitingPress(pairing, connectionId)) {
-      return error(
-        message.id,
-        'NotReconnectable',
-        'Nothing has been applied. Somebody in Crystal is asked before this pairing is rebound — ask to return to it, and nothing crosses in either direction until they have pressed.',
-      );
-    }
+    // `syncPairing` would refuse the carry on its own now, and this is still
+    // here because it stops something that gate cannot: `clientState` is
+    // recorded BELOW, and a mirror of the far side written from an unconfirmed
+    // caller's word would still be sitting there when somebody eventually
+    // pressed. The carry gate is about what crosses; this is about what the
+    // pairing comes to believe.
+    if (awaitingPress(pairing, connectionId)) return refuseUntilPressed(message.id);
 
     // Recorded even while paused. A mirror of the far side is STATE, not a
     // queue: keeping it current is what lets resuming reconcile the two files
@@ -3313,6 +3402,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * a correspondence.
    */
   const handleWritten = async (
+    connectionId: string,
     sessionToken: string,
     message: Extract<ClientMessage, { kind: 'file.written' }>,
   ): Promise<HostMessage[]> => {
@@ -3323,6 +3413,25 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     if (pairing.fileKey !== message.body.fileKey) {
       return error(message.id, 'FileMismatch', 'That file is not the one this session paired.');
     }
+    // THE PRESS, on the frame that reads like an acknowledgement and is not one.
+    //
+    // `FileWrittenBody` carries `pages` and `nodes` — the client's whole file,
+    // after applying — so this is `file.state` under another name and reaches
+    // the document by exactly the same route. `writeId` does not make it an
+    // answer to anything: it is optional, and an unknown one discharges nothing
+    // and stops nothing. The only reason the gate below is a separate line from
+    // the one in `handleState` is that this handler needed the connection id
+    // threaded in to be able to ask at all — which is why the gate here was not
+    // merely unchecked but unreachable, and why the ticket that closed the
+    // sibling route left this one open.
+    //
+    // Refused HERE, at the top, and not left to `syncPairing`, because
+    // everything between the two would already have happened on an unconfirmed
+    // caller's word: node and page correspondences bound from the keys it
+    // supplied, outstanding writes discharged, refusals recorded, and the
+    // pairing's mirror of the far side replaced. None of that is the carry, so
+    // the carry gate does not see it, and all of it survives the refusal.
+    if (awaitingPress(pairing, connectionId)) return refuseUntilPressed(message.id);
 
     pairing.pendingClientOperations = [];
     // Bind BEFORE reading the reported file, so the pages and nodes the client
@@ -3591,7 +3700,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
           case 'file.state':
             return handleState(connectionId, sessionToken, message);
           case 'file.written':
-            return handleWritten(sessionToken, message);
+            return handleWritten(connectionId, sessionToken, message);
         }
       });
     },

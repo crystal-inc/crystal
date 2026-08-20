@@ -43,13 +43,27 @@ import { openPairedFile } from './openPairedFile';
 import { useCanvasSync } from './useCanvasSync';
 
 /** What is happening to this pairing right now, in the order it matters. */
-function pairingStatus(pairing: CanvasSyncPairingStatus, awaitingReturn: boolean): string {
+function pairingStatus(pairing: CanvasSyncPairingStatus): string {
   // FIRST, because while it holds nothing else here is the whole truth: the
   // socket may well be open — a client that returns on a stored token is
   // reconnected by the transport before it says a word — and yet nothing is
   // crossing, because nobody has said this file may be back. Reporting
   // "connected" there would contradict the question standing directly above it.
-  if (awaitingReturn) return 'waiting to be let back in — nothing is crossing in either direction';
+  //
+  // Read off the pairing rather than worked out here from the standing
+  // questions, which is what this used to do. That derivation was a second
+  // opinion about a rule `@repo/canvas-sync` already owns, and it was narrower
+  // than the rule: a question only exists once the client has ASKED, while the
+  // carry stops the moment the socket returns. So a client that came back and
+  // said nothing was described as "in sync" while nothing could cross it. The
+  // session answers, and this reports the answer.
+  if (pairing.awaitingPress) return 'waiting to be let back in — nothing is crossing in either direction';
+  // Second, and it stays second: a pairing that is BOTH is stopped by the press
+  // whatever the pause says, so resuming it would change the sentence above to
+  // one that is no longer true. Which is exactly why the press has to be able
+  // to speak here at all — pressing Resume on an unconfirmed socket carries
+  // nothing, and a panel that fell back to "connected" would report a press
+  // that did nothing as a press that worked.
   if (pairing.paused) return 'paused — nothing is crossing in either direction';
   if (!pairing.connected) return 'disconnected — waiting for the other tool';
   if (pairing.unsynchronizedNodes > 0) {
@@ -333,10 +347,7 @@ export function CanvasSyncPanel() {
                         {pairing.fileName} — {pairing.mappedNodes} element
                         {pairing.mappedNodes === 1 ? '' : 's'} across {pairing.mappedPages} page
                         {pairing.mappedPages === 1 ? '' : 's'} in sync,{' '}
-                        {pairingStatus(
-                          pairing,
-                          sync.returnRequests.some((request) => request.pairingId === pairing.pairingId),
-                        )}
+                        {pairingStatus(pairing)}
                       </div>
                       <div className='flex gap-2'>
                         {/*

@@ -883,6 +883,24 @@ describe('the press gates the CARRY, not a question’s lifetime', () => {
     return started;
   };
 
+  /**
+   * A pairing on a connection that redeemed a CODE, carrying normally.
+   *
+   * The other half of the press condition needs this rather than a warm return:
+   * a connection that never dropped is never in `resumedConnections`, so the
+   * only thing that can make it unconfirmed is a return question standing about
+   * its pairing. It also keeps everything a drop would have thrown away —
+   * outstanding writes above all.
+   */
+  const codedPairing = async (): Promise<ReturnType<typeof session>> => {
+    const started = session();
+    await pair(started.sync, { nodes: [observed('n1')] });
+    await started.settle();
+    started.document.commits.length = 0;
+    started.pushed.length = 0;
+    return started;
+  };
+
   /** A client reporting its whole file, which is what applies it to the document. */
   const report = (
     sync: Sync,
@@ -1086,6 +1104,199 @@ describe('the press gates the CARRY, not a question’s lifetime', () => {
     // answers, so declining leaves the pairing exactly as it was.
     expect(reply?.kind).toBe('file.proposed');
     expect(sync.proposals()).toHaveLength(1);
+  });
+
+  /**
+   * A client reporting a write it carried out — which carries its whole file
+   * too, and so reaches the document by exactly the route `file.state` does.
+   *
+   * `writeId` is deliberately absent on most of the cases below. It is optional
+   * on the wire and an unknown one discharges nothing, so naming one would
+   * suggest the frame is an ANSWER to something when the whole point is that it
+   * need not be: a caller can send this cold and have its file applied.
+   */
+  const written = (
+    sync: Sync,
+    nodes: readonly ObservedNode[],
+    options: { connectionId?: string; created?: readonly { ref: string; nodeKey: string }[] } = {},
+  ): Promise<readonly HostMessage[]> =>
+    sync.receive(
+      options.connectionId ?? 'c1',
+      encodeFrame(clientMessage('file.written', 'w', {
+        fileKey: 'client-file',
+        observedAt: 3_000,
+        applied: nodes.length,
+        pages: ONE_PAGE,
+        nodes,
+        created: options.created ?? [],
+        createdPages: [],
+        rejected: [],
+        rejectedPages: [],
+        dropped: [],
+      })),
+    );
+
+  it('applies nothing a resumed client reports through file.written either', async () => {
+    // Route 1. `file.written` is `file.state` wearing a different name: its body
+    // carries `pages` and `nodes` — the client's whole file, after applying —
+    // and the handler used to set `clientState` and reconcile straight off it.
+    // The gate there was not merely unchecked but UNREACHABLE, because the
+    // handler was never handed the connection id it would have had to ask
+    // about; that is why closing the sibling route left this one open.
+    const { sync, document, settle } = await warmReturn();
+
+    const [reply] = await written(sync, [observed('n1'), observed('brought-along')]);
+    await settle();
+
+    // The DOCUMENT first, and by name: what makes this a defect is the client's
+    // element arriving in a document nobody let it near, not a frame having the
+    // wrong kind. A boolean here would have passed on the broken code.
+    expect(document.nodes().map((node) => node.properties.name)).toEqual(['n1']);
+    expect(document.commits).toEqual([]);
+    expect(reply?.kind).toBe('session.error');
+    expect(reply?.body).toMatchObject({ code: 'NotReconnectable' });
+  });
+
+  it('does not let a file.written release a write this document was holding', async () => {
+    // The outbound half of route 1, and the reason refusing the frame at the top
+    // of the handler is not the same rule as refusing the carry. An edit made
+    // while the socket was unconfirmed pushes nothing — that much CRY-188 fixed.
+    // But `handleWritten` recorded `clientState` from the returning client's own
+    // report, and `clientState` being non-null is one of the conditions the
+    // outbound path turns on, so one frame from a caller nobody had let in
+    // released the document's pending write and sent it.
+    const { sync, document, pushed, settle } = await warmReturn();
+
+    const pageId = document.pages()[0]?.id ?? '';
+    document.add({ ...documentNode('secret', { properties: { name: 'SECRET', x: 5, y: 5 } }), pageId });
+    await settle();
+    expect(pushed.filter((frame) => frame.kind === 'file.write')).toEqual([]);
+
+    await written(sync, [observed('n1')]);
+    await settle();
+
+    // Still nothing on the wire. The assertion is the frames rather than a flag,
+    // because what the defect cost was this document's content going out.
+    expect(pushed.filter((frame) => frame.kind === 'file.write')).toEqual([]);
+
+    // And a gate, not a wall: the moment somebody presses, the held edit goes.
+    await ask(sync);
+    await sync.decideReturn(sync.returnRequests()[0]?.requestId ?? '', true);
+    await settle();
+
+    expect(pushed.filter((frame) => frame.kind === 'file.write')).not.toEqual([]);
+  });
+
+  it('carries nothing when a person presses Resume on a socket nobody let back in', async () => {
+    // Route 2, and the only one reachable with an honest client and no crafted
+    // frame at all. `resume` ran a full pass with no gate of its own, so pausing
+    // and resuming was a way to carry across a pairing the person had never
+    // confirmed since the socket returned.
+    //
+    // Resume is a press about the PAUSE. It answers "may this pairing start
+    // moving again", and the press this gate wants answers "is the client on the
+    // other end of this socket the one you paired with". Letting one stand for
+    // the other is how the defect got here.
+    const { sync, document, pushed, settle } = await warmReturn();
+    const pairingId = sync.pairings()[0]?.pairingId ?? '';
+    sync.pause(pairingId);
+
+    const pageId = document.pages()[0]?.id ?? '';
+    document.add({ ...documentNode('secret', { properties: { name: 'SECRET', x: 5, y: 5 } }), pageId });
+    await settle();
+
+    await sync.resume(pairingId);
+    await settle();
+
+    expect(pushed.filter((frame) => frame.kind === 'file.write')).toEqual([]);
+
+    // Once the press that Resume is not has actually been given, the same
+    // element crosses — so what stopped it was the missing confirmation and not
+    // some second thing the pause left behind.
+    await ask(sync);
+    await sync.decideReturn(sync.returnRequests()[0]?.requestId ?? '', true);
+    await settle();
+
+    const carried = pushed
+      .filter((frame) => frame.kind === 'file.write')
+      .flatMap((frame) => (frame.body as { operations?: readonly { kind: string }[] }).operations ?? []);
+    expect(carried.some((operation) => operation.kind === 'create')).toBe(true);
+  });
+
+  it('does not take a file.written from a client whose return is still being decided', async () => {
+    // Why the refusal sits at the TOP of `handleWritten` and not merely at the
+    // funnel. Everything between the two is the pairing learning things from the
+    // frame — the keys the client says it created, the writes it says it
+    // carried out, and its whole file as the new mirror of the far side — and
+    // none of that is the carry, so the carry gate downstream cannot see it and
+    // cannot undo it. It is still there after the question is answered.
+    //
+    // Reached through the OTHER half of the press condition, deliberately. This
+    // connection redeemed a code and is carrying happily; what makes it
+    // unconfirmed is that its client has asked to return and nobody has decided
+    // yet. Nothing dropped, so — unlike a socket that went away — the write
+    // Crystal has outstanding is still outstanding, and a ref the pairing really
+    // did ask for is there to be answered dishonestly.
+    const { sync, document, pushed, settle } = await codedPairing();
+    const pageId = document.pages()[0]?.id ?? '';
+    document.add({ ...documentNode('drawn', { properties: { name: 'DRAWN', x: 5, y: 5 } }), pageId });
+    await settle();
+    const asked = pushed
+      .filter((frame) => frame.kind === 'file.write')
+      .flatMap((frame) => (frame.body as { operations?: readonly { kind: string; ref?: string }[] }).operations ?? [])
+      .find((operation) => operation.kind === 'create');
+    expect(asked?.ref).toBeDefined();
+
+    await ask(sync);
+    expect(sync.returnRequests()).toHaveLength(1);
+
+    // The answer nobody asked this caller for: our ref, bound to a key it chose,
+    // and a file that claims to hold it.
+    await written(sync, [observed('n1'), observed('IMPOSTOR')], {
+      created: [{ ref: asked?.ref ?? '', nodeKey: 'IMPOSTOR' }],
+    });
+    await settle();
+
+    // Declined — which is what makes this about the frame rather than about the
+    // question. The question goes, this connection was never a resumed one, and
+    // the carry runs again immediately. Anything the frame managed to write into
+    // the pairing is now live.
+    await sync.decideReturn(sync.returnRequests()[0]?.requestId ?? '', false);
+    document.edit(document.nodes().find((node) => node.properties.name === 'DRAWN')?.id ?? '', { x: 240 });
+    await settle();
+
+    // The DOCUMENT, by name. Without the refusal the element Crystal drew comes
+    // back renamed to the one the caller invented — its correspondence repointed
+    // at a key of the caller's choosing, and the caller's description of it
+    // adopted as the truth about what the far side holds.
+    expect(document.nodes().map((node) => node.properties.name)).toEqual(['n1', 'DRAWN']);
+    // And the correspondence is still the one this pairing built.
+    expect(sync.pairings()[0]?.mappedNodes).toBe(1);
+  });
+
+  it('says so on the one surface a person reads, rather than reporting a press that did nothing', async () => {
+    // The never-silent half of route 2. A person presses Resume, the pause is
+    // genuinely over, and still nothing crosses — so the panel must not fall
+    // through to "connected". `awaitingPress` is the session's own answer to the
+    // question the carry turns on, reported rather than left to a surface to
+    // re-derive from the standing questions: a client that came back and said
+    // nothing raises no question at all, which is exactly this state.
+    const { sync, settle } = await warmReturn();
+    const pairingId = sync.pairings()[0]?.pairingId ?? '';
+
+    expect(sync.pairings()[0]).toMatchObject({ connected: true, awaitingPress: true });
+
+    sync.pause(pairingId);
+    await sync.resume(pairingId);
+    await settle();
+
+    expect(sync.pairings()[0]).toMatchObject({ paused: false, awaitingPress: true });
+
+    await ask(sync);
+    await sync.decideReturn(sync.returnRequests()[0]?.requestId ?? '', true);
+    await settle();
+
+    expect(sync.pairings()[0]).toMatchObject({ awaitingPress: false });
   });
 });
 
