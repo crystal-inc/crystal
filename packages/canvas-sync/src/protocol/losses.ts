@@ -20,6 +20,7 @@
  * the volume without changing the argument.
  */
 
+import type { AdoptionPlan, SyncAdoption } from '../reconcile/state';
 import type { PageRejectionReason, RejectedNode, RejectedPage, UnreadableValue } from './envelope';
 
 /**
@@ -141,4 +142,105 @@ export function describeCut(cut: RejectedNode): string {
   return cut.kind === PAGE_CUT_KIND
     ? `Page not carried: ${named} — ${cut.detail}`
     : `Not carried: ${named} (${cut.kind}) — ${cut.detail}`;
+}
+
+// ---------------------------------------------------------------------------
+// What a first pairing is about to do — said the same way on both surfaces.
+// ---------------------------------------------------------------------------
+
+/**
+ * Which side of a plan a surface is speaking FOR.
+ *
+ * Every sentence below needs it, because a mode names the AUTHORITATIVE side and
+ * a person needs to hear about their OWN. `client` means the client's file is
+ * authoritative, which from Crystal's panel reads "this document is rebuilt" and
+ * from the plugin's panel reads "Crystal is rebuilt from this file" — one fact,
+ * two sentences, and a surface that guessed would eventually get it backwards on
+ * the one screen where backwards means somebody presses the wrong button.
+ */
+export type AdoptionVoice = 'document' | 'client';
+
+/** How each voice refers to the two files, so no sentence has to spell it twice. */
+const NAMES: Record<AdoptionVoice, { readonly own: string; readonly other: string }> = {
+  document: { own: 'this document', other: 'the paired file' },
+  client: { own: 'this file', other: 'the Crystal document' },
+};
+
+const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * One mode, as the choice it is, from the point of view of one surface.
+ *
+ * Says what happens rather than naming a side, because "client" and "document"
+ * are the pairing's words for its two halves and neither is what a person is
+ * looking at.
+ */
+export function describeAdoptionMode(mode: SyncAdoption, voice: AdoptionVoice): string {
+  const { own, other } = NAMES[voice];
+  if (mode === 'merge') return `Merge — keep both, and delete nothing on either side`;
+  const rebuilt = mode === (voice === 'document' ? 'client' : 'document') ? own : other;
+  const from = rebuilt === own ? other : own;
+  return `Rebuild ${rebuilt} from ${from}`;
+}
+
+/**
+ * What a mode does to ONE side, in the numbers a person needs before deciding.
+ *
+ * Three facts and no adjectives: what is there now, what arrives, what goes. The
+ * removal is stated even when it is nothing, because "nothing is removed" is the
+ * sentence that makes a merge choosable — silence there would read as an
+ * omission rather than as a promise.
+ */
+export function describeAdoptionSide(plan: AdoptionPlan, side: AdoptionVoice, voice: AdoptionVoice): string {
+  const outcome = plan[side];
+  const name = side === voice ? NAMES[voice].own : NAMES[voice].other;
+  const holds = `${name} holds ${count(outcome.holds, 'element')} on ${count(outcome.holdsPages, 'page')}`;
+  const arriving =
+    outcome.arriving === 0 && outcome.arrivingPages === 0
+      ? 'nothing arrives'
+      : `${count(outcome.arriving, 'element')} and ${count(outcome.arrivingPages, 'page')} arrive`;
+  const removed =
+    outcome.removed === 0 && outcome.removedPages === 0
+      ? 'nothing is removed'
+      : `${count(outcome.removed, 'element')} and ${count(outcome.removedPages, 'page')} are REMOVED`;
+  return `${holds}; ${arriving}; ${removed}.`;
+}
+
+/**
+ * Where arriving content lands, when there is anything to say about it.
+ *
+ * `null` when nothing arrives, because a sentence about where nothing landed is
+ * noise on a screen somebody is reading to make a decision.
+ *
+ * A merge normally reports no overlap — arriving content lands on pages created
+ * for it — and that is worth SAYING rather than leaving as an absence, because
+ * "your work will not be buried" is the single thing a person most wants to know
+ * about a mode that keeps both files. The unmeasured count rides along when it is
+ * not zero, so the number is never presented as more certain than it is.
+ */
+export function describeAdoptionOverlap(plan: AdoptionPlan, side: AdoptionVoice, voice: AdoptionVoice): string | null {
+  const outcome = plan[side];
+  if (outcome.arriving === 0) return null;
+  const name = side === voice ? NAMES[voice].own : NAMES[voice].other;
+  const unmeasured =
+    outcome.unmeasured === 0 ? '' : ` ${count(outcome.unmeasured, 'arriving element')} could not be measured.`;
+  if (outcome.overlapping === 0) {
+    return `Nothing arriving in ${name} lands on top of what is already there — it arrives on its own pages, where it was drawn.${unmeasured}`;
+  }
+  return `${count(outcome.overlapping, 'arriving element')} in ${name} land${outcome.overlapping === 1 ? 's' : ''} on top of something already there.${unmeasured}`;
+}
+
+/**
+ * Which pages are arriving, by name, when a name is worth reading.
+ *
+ * `null` when none arrive. Named rather than counted because a page is the
+ * container everything else lands in, and `Page 1` arriving into a file that
+ * already holds a `Page 1` is the confusion a person should meet in a sentence
+ * rather than in their layer list. Nothing is renamed to prevent it: a rename is
+ * an edit, and it would cross the pairing and rename a page in the other file.
+ */
+export function describeArrivingPages(plan: AdoptionPlan, side: AdoptionVoice): string | null {
+  const names = plan[side].arrivingPageNames;
+  if (names.length === 0) return null;
+  return `Pages arriving: ${names.join(', ')}.`;
 }

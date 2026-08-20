@@ -3,6 +3,7 @@ export {
   SYNC_UNDO_LABEL,
   type CanvasSyncHostIdentity,
   type CanvasSyncPairingStatus,
+  type CanvasSyncProposal,
   type CanvasSyncSession,
   type CanvasSyncSessionOptions,
 } from './canvasSyncSession';

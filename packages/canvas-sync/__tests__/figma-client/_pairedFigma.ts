@@ -36,6 +36,7 @@ import { createMemorySyncRecordStore } from '../../src/record';
 import {
   createCanvasSyncSession,
   type CanvasSyncPairingStatus,
+  type CanvasSyncSession,
   type SyncDocumentNode,
 } from '../../src/session';
 import { fakeDocument, type FakeDocument } from '../session/_fakeDocument';
@@ -110,6 +111,14 @@ export interface PairedFigma {
   pump(ms: number): Promise<void>;
   /** How many times the client has committed to figma's undo history. */
   undoCommits(): number;
+  /**
+   * Crystal's own session, so a case about a DECISION taken there can take it.
+   *
+   * Exposed rather than wrapped, because the interesting cases are the ones the
+   * harness deliberately does not perform: a proposal left standing, one
+   * declined, one confirmed as a different mode from the one that was asked for.
+   */
+  readonly session: CanvasSyncSession;
   /** Frames Crystal sent the client, decoded. */
   readonly sent: readonly HostMessage[];
   /** The KINDS the client put on the wire, in order. */
@@ -154,6 +163,21 @@ export interface PairFigmaOptions {
   readonly figmaSeed?: (fake: FakeFigma) => void;
   /** What Crystal's page already holds. */
   readonly documentSeed?: readonly SyncDocumentNode[];
+  /**
+   * What the person in CRYSTAL does when a first pairing has to be confirmed.
+   *
+   * A mode that would remove content from the open Crystal document is not
+   * applied because a client asked for it — Crystal answers `file.proposed` and
+   * waits. So a suite seeding `documentSeed` and adopting `client` now has a
+   * decision in the middle of its setup, and this is where that decision is
+   * made.
+   *
+   * `'requested'` — the default — presses yes, which is what every suite
+   * written before the gate existed meant. `'hold'` leaves the question on
+   * screen, which is what a suite ABOUT the gate wants: the pairing does not
+   * exist yet and `proposals()` says so.
+   */
+  readonly confirm?: PageAdoption | 'requested' | 'decline' | 'hold';
 }
 
 /**
@@ -309,8 +333,19 @@ export async function pairFigma(options: PairFigmaOptions = {}): Promise<PairedF
   await settle();
   fake.ui.send({ type: 'ui.connected', adopt: options.adopt ?? 'client', chose: true });
   await settle();
+  // Crystal held the pairing back, because what was asked for would have taken
+  // content away from its document. Somebody there answers, through the same
+  // call the panel makes — and then everything either side has to say is
+  // carried, exactly as it is after any other frame.
+  const confirm = options.confirm ?? 'requested';
+  const held = session.proposals()[0];
+  if (held !== undefined && confirm !== 'hold') {
+    await session.decideAdoption(held.proposalId, confirm === 'decline' ? null : confirm === 'requested' ? held.requested : confirm);
+    await settle();
+  }
 
   return {
+    session,
     figma: fake,
     document,
     nodes: () => fake.page.children,

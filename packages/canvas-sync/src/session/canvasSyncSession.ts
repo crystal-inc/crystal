@@ -100,9 +100,14 @@ import {
   type UnreadableValue,
 } from '../protocol';
 import {
+  ADOPTION_ORDER,
   EMPTY_BASELINE,
+  planEveryAdoption,
+  planFor,
   reconcile,
+  removesFromDocument,
   SYNC_PAGE_KIND,
+  type AdoptionPlan,
   type SyncBaseline,
   type SyncFileState,
   type SyncNodeState,
@@ -196,6 +201,59 @@ export interface CanvasSyncSessionOptions {
    * look. Everything that can move a pairing's status calls this.
    */
   readonly onPairingsChanged?: (pairings: readonly CanvasSyncPairingStatus[]) => void;
+  /**
+   * A first pairing is waiting on a person HERE, because what it asked for would
+   * take content away from this document.
+   *
+   * A push for the same reason the one above is, and more so: nothing on this
+   * machine prompts the person to look. The whole defect this answers is that
+   * the direction of a first pairing was chosen entirely in the other tool while
+   * Crystal's panel said nothing and asked nothing — so an answer that had to be
+   * polled for would be the same silence with a different shape.
+   */
+  readonly onAdoptionProposed?: (proposals: readonly CanvasSyncProposal[]) => void;
+}
+
+/**
+ * A first pairing that will not proceed until somebody in Crystal says so.
+ *
+ * Raised when, and only when, the mode the client asked for would REMOVE content
+ * from the open document. That is a question about the consequence rather than
+ * about the mode, and the difference matters: "rebuild this document from the
+ * other file" removes everything when the document holds a design and removes
+ * nothing when it is empty — which is the ordinary case, and one nobody should
+ * have to confirm. See `removesFromDocument`.
+ *
+ * Nothing has been written when this exists. No pairing has been created, no
+ * record has been stored, and the client has been told it is waiting rather than
+ * that it is paired.
+ */
+export interface CanvasSyncProposal {
+  /** The handle the product decides by. */
+  readonly proposalId: string;
+  /** The destination this would carry to — the client's host profile. */
+  readonly target: string;
+  readonly fileKey: string;
+  readonly fileName: string;
+  readonly documentId: string;
+  readonly documentName: string;
+  /** What the client asked for. */
+  readonly requested: PageAdoption;
+  /**
+   * What every mode would do to both sides, in {@link ADOPTION_ORDER}.
+   *
+   * Every mode rather than the one requested, because the surface showing this
+   * is offering a person a different answer — and "rebuilding this document
+   * removes 214 elements; merging removes none" is a sentence that needs both
+   * numbers. Computing the alternative when the button is pressed would compute
+   * it against a document that has moved in the meantime.
+   *
+   * A SNAPSHOT, taken when the client's frame arrived. Whichever mode is finally
+   * confirmed is applied against the document as it is THEN, by the ordinary
+   * reconcile path — so a document edited while the question was on screen
+   * behaves correctly and only the numbers a person read were a moment old.
+   */
+  readonly plans: readonly AdoptionPlan[];
 }
 
 /** One paired client FILE, as the product surfaces it. */
@@ -299,6 +357,22 @@ export interface CanvasSyncSession {
   receive(connectionId: string, frame: unknown): Promise<readonly HostMessage[]>;
   close(connectionId: string): void;
   pairings(): readonly CanvasSyncPairingStatus[];
+  /** First pairings waiting on a person here. Empty is the resting state. */
+  proposals(): readonly CanvasSyncProposal[];
+  /**
+   * Answer one of them: pair in this mode, or `null` to refuse and pair at all.
+   *
+   * This is the confirmation the whole gate exists for, so it is the ONLY way a
+   * pairing that removes content from this document comes into existence. A mode
+   * given here is applied against the document as it is NOW — the plans the
+   * person read were a snapshot, and the work is done by the same reconcile pass
+   * an unproposed pairing takes.
+   *
+   * Answering an id nobody proposed does nothing at all, rather than throwing: a
+   * surface can be a frame behind a connection that dropped, and a stale press
+   * is not an error a person should see.
+   */
+  decideAdoption(proposalId: string, mode: PageAdoption | null): Promise<void>;
   /**
    * Stop carrying anything, in either direction, until `resume`.
    *
@@ -542,6 +616,36 @@ interface Pairing {
 }
 
 /**
+ * A first pairing held back, with everything needed to finish it later.
+ *
+ * The client's whole file is kept because it is what the pairing will be built
+ * from and the client will not send it again — it believes it has asked. The
+ * MAPPING is kept with it because the two are one thing: the sync keys in
+ * `clientState` were minted into that mapping, and a fresh one would name the
+ * same nodes differently.
+ */
+interface PendingProposal {
+  readonly proposalId: string;
+  readonly pairingId: string;
+  readonly target: string;
+  readonly fileKey: string;
+  readonly fileName: string;
+  readonly fileUrl: string | null;
+  readonly documentId: string;
+  readonly documentName: string;
+  readonly requested: PageAdoption;
+  readonly plans: readonly AdoptionPlan[];
+  readonly mapping: Mapping;
+  readonly boundary: SyncCapabilityBoundary;
+  readonly clientState: SyncFileState;
+  readonly dropped: readonly DroppedElement[];
+  readonly unreadable: readonly UnreadableValue[];
+  /** Where to answer, and under which correlation id, when this is decided. */
+  readonly sessionToken: string;
+  readonly correlationId: string;
+}
+
+/**
  * Crystal's document in sync-key space: what it could describe, and what it
  * could not.
  *
@@ -591,6 +695,16 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * back, and it is still a pairing the designer can see, pause and unpair.
    */
   const pairings = new Map<string, Pairing>();
+  /**
+   * First pairings held back until somebody here answers, by their own id.
+   *
+   * Held rather than half-made. Nothing about a proposal exists in the pairing
+   * map, in the record store or on the document — which is what makes declining
+   * one a no-op instead of a cleanup, and what makes "nothing is written until a
+   * person confirms" a structural fact rather than a sequence of undos.
+   */
+  const proposals = new Map<string, PendingProposal>();
+  let proposalCounter = 0;
   const connections = new Map<string, string>();
   /** The host profile each session's client declared in `session.hello`. */
   const clientCapabilityHost = new Map<string, string>();
@@ -798,14 +912,14 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * named to the reconciler at all, and a node this side cannot describe still
    * has a counterpart over there that must not be deleted for it.
    */
-  const documentStateFor = (pairing: Pairing): DocumentRead => {
+  const documentStateFor = (mapping: Mapping): DocumentRead => {
     const read = options.document.read();
-    for (const page of read.pages) bindDocumentPage(pairing.mapping, page.id);
-    for (const node of read.nodes) bindDocument(pairing.mapping, node.id);
-    for (const drop of read.dropped) bindDocument(pairing.mapping, drop.nodeId);
+    for (const page of read.pages) bindDocumentPage(mapping, page.id);
+    for (const node of read.nodes) bindDocument(mapping, node.id);
+    for (const drop of read.dropped) bindDocument(mapping, drop.nodeId);
     return {
       pages: read.pages.map((page) => ({
-        pageKey: pairing.mapping.syncOfDocumentPage.get(page.id)!,
+        pageKey: mapping.syncOfDocumentPage.get(page.id)!,
         name: page.name,
         index: page.index,
       })),
@@ -818,27 +932,27 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         // handed a node fewer. If a port ever DOES produce this, it is a port
         // that broke `SyncDocumentRead`'s own contract and the honest place to
         // notice is that port's own suite.
-        const pageKey = pairing.mapping.syncOfDocumentPage.get(node.pageId);
+        const pageKey = mapping.syncOfDocumentPage.get(node.pageId);
         if (pageKey === undefined) return [];
         return [
           {
-            nodeKey: pairing.mapping.syncOfDocument.get(node.id)!,
+            nodeKey: mapping.syncOfDocument.get(node.id)!,
             pageKey,
             kind: node.kind,
-            parentKey: node.parentId === null ? null : (pairing.mapping.syncOfDocument.get(node.parentId) ?? null),
+            parentKey: node.parentId === null ? null : (mapping.syncOfDocument.get(node.parentId) ?? null),
             index: node.index,
             properties: node.properties,
             ...(node.componentId === undefined
               ? {}
               : {
                   componentKey:
-                    node.componentId === null ? null : (pairing.mapping.syncOfDocument.get(node.componentId) ?? null),
+                    node.componentId === null ? null : (mapping.syncOfDocument.get(node.componentId) ?? null),
                 }),
           },
         ];
       }),
       unreadable: read.dropped.map((drop) => ({
-        nodeKey: pairing.mapping.syncOfDocument.get(drop.nodeId)!,
+        nodeKey: mapping.syncOfDocument.get(drop.nodeId)!,
         name: drop.name,
         kind: drop.kind,
         reason: drop.reason,
@@ -849,7 +963,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // "these did not cross" and "these crossed without that" — apart.
       unreadableValues: read.nodes.flatMap((node) =>
         (node.unreadable ?? []).map((entry) => ({
-          nodeKey: pairing.mapping.syncOfDocument.get(node.id)!,
+          nodeKey: mapping.syncOfDocument.get(node.id)!,
           kind: node.kind,
           name: typeof node.properties.name === 'string' ? node.properties.name : '',
           property: entry.property,
@@ -887,7 +1001,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
    * — nothing is deleted on the strength of a record, and nothing is dropped.
    */
   const resumeBaseline = (pairing: Pairing, client: SyncFileState): SyncBaseline => {
-    const document = documentStateFor(pairing);
+    const document = documentStateFor(pairing.mapping);
     const clientByKey = new Map(client.nodes.map((node) => [node.nodeKey, node]));
     const nodes: SyncNodeState[] = [];
     for (const node of document.nodes) {
@@ -1361,7 +1475,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // could carry, and what it could not. The second goes to the reconciler as a
     // cut rather than being left out, so an angular gradient here loses one node
     // by name instead of stopping the pairing or deleting its counterpart.
-    const document = documentStateFor(pairing);
+    const document = documentStateFor(pairing.mapping);
     const { nodes: documentNodes, unreadable, unreadableValues } = document;
     // Replaced on every pass, never accumulated: a value stops being refused
     // because it changed, not because time passed. The client's half is fed the
@@ -1776,6 +1890,32 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
   /** Tell whoever is showing the pairings that they have moved. */
   const announcePairings = (): void => options.onPairingsChanged?.(snapshot());
 
+  /** Every first pairing waiting on a person here, as the product surfaces it. */
+  const proposalSnapshot = (): readonly CanvasSyncProposal[] =>
+    [...proposals.values()].map((proposal) => ({
+      proposalId: proposal.proposalId,
+      target: proposal.target,
+      fileKey: proposal.fileKey,
+      fileName: proposal.fileName,
+      documentId: proposal.documentId,
+      documentName: proposal.documentName,
+      requested: proposal.requested,
+      plans: proposal.plans,
+    }));
+
+  const announceProposals = (): void => options.onAdoptionProposed?.(proposalSnapshot());
+
+  /** Drop every question asked on behalf of a connection that has gone. */
+  const forgetProposalsOf = (sessionToken: string): void => {
+    let dropped = false;
+    for (const [proposalId, proposal] of proposals) {
+      if (proposal.sessionToken !== sessionToken) continue;
+      proposals.delete(proposalId);
+      dropped = true;
+    }
+    if (dropped) announceProposals();
+  };
+
   /**
    * What this pairing cannot carry AT ALL, stated once rather than per node.
    *
@@ -1896,6 +2036,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         mappedPages: carriedPageCount(pairing.mapping),
         rejected: resumed.rejected,
         cutProperties: pairing.cutProperties,
+        // A resume adopts nothing, rebuilds nothing and merges nothing, so there
+        // is no plan to report. Reporting one would describe a decision nobody
+        // made — and the numbers would be a first pairing's, taken now, about
+        // two files that met months ago.
+        plan: null,
       }),
       ...resumed.afterwards,
     ];
@@ -1936,21 +2081,153 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       return resumePairing(existing, sessionToken, file, message.id, message.body);
     }
 
-    // A DIFFERENT client file wants this Crystal document and this destination.
-    // The old binding is replaced rather than kept beside it — a document is
-    // paired with one file — and its record goes with it, so nothing outlives
-    // the pairing it described.
-    if (existing !== undefined) {
-      existing.unobserve();
-      options.records.forget(existing.pairingId);
-    }
-
     const boundary = createCapabilityBoundary({
       registry: options.registry,
       hosts: [options.capabilityHost, capabilityHost],
     });
     const mapping = emptyMapping();
     const clientState = clientStateFor(mapping, message.body.pages, message.body.nodes, now());
+
+    // WHAT WOULD THIS DO? Asked before anything is written, and asked of the
+    // reconciler itself rather than of a second reading of its rules, so the
+    // answer cannot describe something other than what will happen.
+    //
+    // Every mode, not only the one requested, because the panel that may refuse
+    // this is offering the person an alternative and the sentence it needs — "a
+    // rebuild removes 214 elements, a merge removes none" — has two numbers in
+    // it. Three reconcile passes, once, at pairing time.
+    const documentRead = documentStateFor(mapping);
+    const plans = planEveryAdoption({
+      baseline: EMPTY_BASELINE,
+      client: clientState,
+      document: {
+        observedAt: now(),
+        pages: documentRead.pages,
+        nodes: documentRead.nodes,
+      },
+      boundary,
+      unreadable: documentRead.unreadable,
+    });
+    const requestedPlan = planFor(plans, message.body.adopt);
+    if (requestedPlan === undefined) {
+      return error(message.id, 'MalformedFrame', 'file.pair asked for an adoption mode this session does not know.');
+    }
+
+    // THE GATE. A mode that would take content away from the open document does
+    // not happen because a client asked for it — it happens because somebody
+    // HERE said yes, having been shown what it costs.
+    //
+    // The condition is the CONSEQUENCE rather than the mode, and that is what
+    // makes it bearable: "rebuild this document from the other file" removes
+    // everything when this document holds a design, and removes nothing when it
+    // is empty. The empty case is the common one and the one the feature was
+    // built for; nobody should have to confirm it, and under this rule nobody
+    // does. A merge removes nothing by construction and therefore never asks.
+    //
+    // Nothing is created here. No pairing, no record, no write — so declining is
+    // a deletion from a Map rather than an undo of something half-made.
+    if (removesFromDocument(requestedPlan)) {
+      const proposalId = `proposal-${++proposalCounter}`;
+      proposals.set(proposalId, {
+        proposalId,
+        pairingId,
+        target: capabilityHost,
+        fileKey: message.body.fileKey,
+        fileName: message.body.fileName,
+        fileUrl: parseFileLink(capabilityHost, message.body.fileUrl)?.webUrl ?? null,
+        documentId: file.id,
+        documentName: file.name,
+        requested: message.body.adopt,
+        plans,
+        mapping,
+        boundary,
+        clientState,
+        dropped: message.body.dropped,
+        unreadable: message.body.unreadable ?? [],
+        sessionToken,
+        correlationId: message.id,
+      });
+      announceProposals();
+      return [
+        hostMessage('file.proposed', message.id, {
+          fileKey: message.body.fileKey,
+          document: { id: file.id, name: file.name },
+          requested: message.body.adopt,
+          plans,
+        }),
+      ];
+    }
+
+    return makePairing({
+      pairingId,
+      capabilityHost,
+      file,
+      sessionToken,
+      correlationId: message.id,
+      fileKey: message.body.fileKey,
+      fileName: message.body.fileName,
+      fileUrl: parseFileLink(capabilityHost, message.body.fileUrl)?.webUrl ?? null,
+      mapping,
+      boundary,
+      clientState,
+      dropped: message.body.dropped,
+      unreadable: message.body.unreadable ?? [],
+      adopt: message.body.adopt,
+      plan: requestedPlan,
+    });
+  };
+
+  /** Everything building a pairing needs, from either of the two routes to it. */
+  interface PairingBirth {
+    readonly pairingId: string;
+    readonly capabilityHost: string;
+    readonly file: SyncDocumentFile;
+    readonly sessionToken: string;
+    readonly correlationId: string;
+    readonly fileKey: string;
+    readonly fileName: string;
+    readonly fileUrl: string | null;
+    readonly mapping: Mapping;
+    readonly boundary: SyncCapabilityBoundary;
+    readonly clientState: SyncFileState;
+    readonly dropped: readonly DroppedElement[];
+    readonly unreadable: readonly UnreadableValue[];
+    readonly adopt: PageAdoption;
+    /**
+     * What this mode was measured to do, for the reply.
+     *
+     * The plan the DECISION was made against, carried through rather than
+     * recomputed here, so what the person was shown and what the client is told
+     * are the same numbers. A recomputation would be taken after the pass has
+     * run, when both sides already agree and every count would read zero.
+     */
+    readonly plan: AdoptionPlan;
+  }
+
+  /**
+   * Bring a first pairing into existence and run its first pass.
+   *
+   * Its own function because there are now two routes to it — a client's
+   * `file.pair` that needed nobody's permission, and a person here answering
+   * `decideAdoption` — and the two differ only in how they EARNED their way
+   * here. Two copies of this would be two places for a field to be added to one
+   * and missed by the other, which is the argument `resumePairing` beside it
+   * already makes for the resume half.
+   */
+  const makePairing = async (birth: PairingBirth): Promise<HostMessage[]> => {
+    const { pairingId, capabilityHost, file, boundary, mapping, clientState } = birth;
+    // A DIFFERENT client file wants this Crystal document and this destination.
+    // The old binding is replaced rather than kept beside it — a document is
+    // paired with one file — and its record goes with it, so nothing outlives
+    // the pairing it described.
+    //
+    // Done HERE rather than when the frame arrived, so a proposal that is
+    // declined leaves the pairing it would have replaced exactly as it was.
+    const existing = pairings.get(pairingId);
+    if (existing !== undefined) {
+      existing.unobserve();
+      options.records.forget(existing.pairingId);
+    }
     const pairing: Pairing = {
       pairingId,
       target: capabilityHost,
@@ -1959,10 +2236,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       sessionToken: null,
       connectionId: null,
       paused: false,
-      fileKey: message.body.fileKey,
-      fileName: message.body.fileName,
+      fileKey: birth.fileKey,
+      fileName: birth.fileName,
       // Rebuilt from the parts this side recognises, never taken as sent.
-      fileUrl: parseFileLink(capabilityHost, message.body.fileUrl)?.webUrl ?? null,
+      fileUrl: birth.fileUrl,
       documentId: file.id,
       mapping,
       boundary,
@@ -1987,8 +2264,8 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       liveTicker: liveTickerFor(pairingId),
       pendingClientOperations: [],
       rejected: [],
-      droppedByClient: message.body.dropped,
-      unreadableByClient: message.body.unreadable ?? [],
+      droppedByClient: birth.dropped,
+      unreadableByClient: birth.unreadable,
       unreadableByDocument: [],
       cutProperties: cutPropertiesFor(boundary),
       refusedByClient: new Set(),
@@ -1999,20 +2276,26 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       unobserve: () => undefined,
     };
     pairings.set(pairingId, pairing);
-    bindToken(pairing, sessionToken);
+    bindToken(pairing, birth.sessionToken);
     pairing.unobserve = options.document.observe((phase) => onDocumentChanged(pairingId, phase));
 
-    const paired = await pairingPass(pairing, clientState, message.body.adopt);
+    const paired = await pairingPass(pairing, clientState, birth.adopt);
 
     cutListIsNews(pairing);
     return [
-      hostMessage('file.paired', message.id, {
+      hostMessage('file.paired', birth.correlationId, {
         fileKey: pairing.fileKey,
         document: { id: file.id, name: file.name },
         mapped: carriedCount(pairing.mapping),
         mappedPages: carriedPageCount(pairing.mapping),
         rejected: paired.rejected,
         cutProperties: pairing.cutProperties,
+        // What this pairing DID, in the same numbers Crystal's own panel shows,
+        // because they are the same plan. A person who chose "merge" is entitled
+        // to be told that four pages and 214 elements arrived here from the
+        // other file — a pairing that reported only "paired" would leave the one
+        // event that can move a whole file's worth of content unremarked.
+        plan: birth.plan,
       }),
       ...paired.afterwards,
     ];
@@ -2480,10 +2763,98 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         // no undo entry and nothing on its way to supersede it.
         abandonGesture(pairing);
       }
+      // A proposal is a question asked of a person about a client that is on the
+      // other end of THIS connection. Once the connection is gone there is
+      // nobody to pair with and nobody to answer, and the client's state — which
+      // is what the pairing would have been built from — is a snapshot of a file
+      // that is no longer being watched. So the question goes with the
+      // connection rather than lingering as a button that would pair a document
+      // with a file nobody is holding open.
+      if (sessionToken !== undefined) forgetProposalsOf(sessionToken);
       announcePairings();
     },
 
     pairings: snapshot,
+
+    proposals: proposalSnapshot,
+
+    async decideAdoption(proposalId, mode) {
+      const proposal = proposals.get(proposalId);
+      // A stale press. A surface can be a frame behind a connection that
+      // dropped, and answering a question that is no longer being asked is not
+      // an error a person should be shown.
+      if (proposal === undefined) return;
+      proposals.delete(proposalId);
+      announceProposals();
+
+      const connectionId = connectionFor(proposal.sessionToken);
+      if (mode === null) {
+        // Refused. NOTHING was created when the proposal was made, so there is
+        // nothing to undo — the two files are exactly as they were, unpaired.
+        // The client is told in its own frame's reply so its panel can offer a
+        // different mode rather than sitting on "connecting".
+        if (connectionId !== null) {
+          options.send(
+            connectionId,
+            hostMessage('session.error', proposal.correlationId, {
+              code: 'AdoptionDeclined',
+              message:
+                'Somebody in Crystal declined this pairing, because it would have removed content from the open document. Nothing was changed in either file. Choose how the two should meet and connect again.',
+            }),
+          );
+        }
+        return;
+      }
+
+      // The connection died while the question was on screen. The client is not
+      // listening, its file has not been watched since, and the state this would
+      // pair from is a snapshot of a moment that has passed — so this pairs
+      // nothing rather than binding a document to a file nobody is holding open.
+      if (connectionId === null) return;
+
+      // A confirmed mode is applied against the document as it is NOW. The plans
+      // were a snapshot for a person to read; the work is the ordinary reconcile
+      // pass, so a document edited while the question was on screen behaves
+      // correctly rather than against a stale reading of itself.
+      const file = options.document.file();
+      if (file === null) {
+        options.send(
+          connectionId,
+          hostMessage('session.error', proposal.correlationId, {
+            code: 'NoDocument',
+            message: 'Crystal no longer has a document open to pair with.',
+          }),
+        );
+        return;
+      }
+
+      const plan = planFor(proposal.plans, mode);
+      if (plan === undefined) return;
+      const replies = await serialize(proposal.sessionToken, () =>
+        makePairing({
+          pairingId: proposal.pairingId,
+          capabilityHost: proposal.target,
+          file,
+          sessionToken: proposal.sessionToken,
+          correlationId: proposal.correlationId,
+          fileKey: proposal.fileKey,
+          fileName: proposal.fileName,
+          fileUrl: proposal.fileUrl,
+          mapping: proposal.mapping,
+          boundary: proposal.boundary,
+          clientState: proposal.clientState,
+          dropped: proposal.dropped,
+          unreadable: proposal.unreadable,
+          adopt: mode,
+          plan,
+        }),
+      );
+      // Pushed rather than returned: the frame this answers was replied to long
+      // ago with `file.proposed`, and the client has been waiting on a person
+      // since. It is sent under the ORIGINAL correlation id, so a client that
+      // matches replies to requests still finds this one.
+      for (const reply of replies) options.send(connectionId, reply);
+    },
 
     pause(pairingId) {
       const pairing = pairings.get(pairingId);
@@ -2532,6 +2903,14 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       for (const pairing of pairings.values()) {
         abandonGesture(pairing);
         pairing.unobserve();
+      }
+      // A question nobody is listening for. The bridge is going, so the client
+      // that asked is unreachable and the person who would answer has left the
+      // editor; a proposal that survived would be a button that pairs a document
+      // with a file whose state was read before any of that happened.
+      if (proposals.size > 0) {
+        proposals.clear();
+        announceProposals();
       }
     },
   };

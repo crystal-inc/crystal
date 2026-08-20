@@ -67,6 +67,33 @@ function refuse(code: LocalApiErrorCode, detail: string, id: string | null = nul
   return { ok: false, code, detail, id };
 }
 
+/**
+ * Is this string one of a closed vocabulary's OWN members?
+ *
+ * Every one of this file's closed sets — message kinds, operation kinds,
+ * rejection reasons, write phases, adoption modes — used to be checked with
+ * `in`, which walks the prototype chain: `'constructor'`, `'toString'`,
+ * `'valueOf'` and `'__proto__'` all answer `true` for any object literal. On a
+ * loopback socket anything on the machine can answer, that is a value from a
+ * hostile page passing a vocabulary check.
+ *
+ * The consequences differ per site and none of them is comfortable. A frame kind
+ * of `constructor` reaches a `switch` that matches no case; an adoption mode of
+ * `toString` reaches the reconciler, which decides whether a document's content
+ * is DELETED. This is the third appearance of the same defect in this package —
+ * `parseFileLink`'s table and the capability boundary's host row were the first
+ * two — so it is answered once, here, rather than a fourth time later.
+ *
+ * `Object.hasOwn` is the whole fix, and the type predicate is what makes the
+ * call sites stop asserting.
+ */
+function memberOf<TTable extends Record<string, true>>(
+  value: unknown,
+  table: TTable,
+): value is Extract<keyof TTable, string> {
+  return typeof value === 'string' && Object.hasOwn(table, value);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -226,7 +253,7 @@ function parseRejectedNode(value: unknown): RejectedNode | null {
   const name = label(value.name);
   const kind = label(value.kind);
   const detail = label(value.detail);
-  const reason = typeof value.reason === 'string' && value.reason in REJECTION_REASONS ? value.reason : null;
+  const reason = memberOf(value.reason, REJECTION_REASONS) ? value.reason : null;
   if (nodeKey === null || name === null || kind === null || reason === null || detail === null) return null;
   return { nodeKey, name, kind, reason: reason as RejectedNode['reason'], detail };
 }
@@ -277,7 +304,7 @@ function parseRejectedPages(value: unknown): readonly RejectedPage[] | null {
     const name = label(entry.name);
     const detail = label(entry.detail);
     const reason =
-      typeof entry.reason === 'string' && entry.reason in PAGE_REJECTION_REASONS ? entry.reason : null;
+      memberOf(entry.reason, PAGE_REJECTION_REASONS) ? entry.reason : null;
     if (pageKey === null || name === null || detail === null || reason === null) return null;
     rejected.push({ pageKey, name, detail, reason: reason as RejectedPage['reason'] });
   }
@@ -310,7 +337,7 @@ function parseDroppedElements(value: unknown): readonly DroppedElement[] | null 
   for (const entry of value) {
     const element = parseLostElement(entry);
     const reason =
-      isRecord(entry) && typeof entry.reason === 'string' && entry.reason in REJECTION_REASONS ? entry.reason : null;
+      isRecord(entry) && memberOf(entry.reason, REJECTION_REASONS) ? entry.reason : null;
     if (element === null || reason === null) return null;
     dropped.push({ ...element, reason: reason as DroppedElement['reason'] });
   }
@@ -383,7 +410,7 @@ function parseFileUrl(value: unknown): { readonly fileUrl?: string } | null {
  */
 function parseWritePhase(value: unknown): SyncWritePhase | null {
   if (value === undefined) return DEFAULT_WRITE_PHASE;
-  return typeof value === 'string' && value in SYNC_WRITE_PHASES ? (value as SyncWritePhase) : null;
+  return memberOf(value, SYNC_WRITE_PHASES) ? value : null;
 }
 
 /** The part `file.state` and `file.written` share: which file, when, and what is in it. */
@@ -401,7 +428,7 @@ function parseObservedFile(body: Record<string, unknown>): Omit<FileStateBody, '
 
 function parsePageOperation(value: unknown): PageOperation | null {
   if (!isRecord(value)) return null;
-  if (typeof value.kind !== 'string' || !(value.kind in PAGE_OPERATION_KINDS)) return null;
+  if (!memberOf(value.kind, PAGE_OPERATION_KINDS)) return null;
 
   switch (value.kind as PageOperation['kind']) {
     case 'create': {
@@ -448,7 +475,7 @@ function parsePageOperation(value: unknown): PageOperation | null {
 
 function parseFilePageOperation(value: unknown): FilePageOperation | null {
   if (!isRecord(value)) return null;
-  if (typeof value.kind !== 'string' || !(value.kind in FILE_PAGE_OPERATION_KINDS)) return null;
+  if (!memberOf(value.kind, FILE_PAGE_OPERATION_KINDS)) return null;
 
   switch (value.kind as FilePageOperation['kind']) {
     case 'create-page': {
@@ -600,7 +627,7 @@ export function parseClientFrame(raw: unknown): ParsedClientFrame {
       const fileKey = text(body.fileKey);
       const fileName = label(body.fileName);
       const fileUrl = parseFileUrl(body.fileUrl);
-      const adopt = typeof body.adopt === 'string' && body.adopt in PAGE_ADOPTIONS ? (body.adopt as PageAdoption) : null;
+      const adopt: PageAdoption | null = memberOf(body.adopt, PAGE_ADOPTIONS) ? body.adopt : null;
       const pages = parseObservedPages(body.pages);
       const nodes = parseObservedNodes(body.nodes);
       const dropped = parseDroppedElements(body.dropped);
@@ -682,7 +709,7 @@ export function parseHostFrame(raw: unknown): HostMessage | null {
   if (decoded.protocolVersion !== LOCAL_API_PROTOCOL_VERSION) return null;
   const id = text(decoded.id);
   if (id === null) return null;
-  if (typeof decoded.kind !== 'string' || !(decoded.kind in HOST_MESSAGE_KINDS)) return null;
+  if (!memberOf(decoded.kind, HOST_MESSAGE_KINDS)) return null;
   const body = decoded.body;
   if (!isRecord(body)) return null;
 

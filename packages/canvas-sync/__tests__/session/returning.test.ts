@@ -20,6 +20,7 @@ import {
 } from '../../src/protocol';
 import { createMemorySyncRecordStore, type SyncRecordStore } from '../../src/record';
 import { createCanvasSyncSession, type CanvasSyncPairingStatus } from '../../src/session/canvasSyncSession';
+import { confirmPending } from './_confirmAdoption';
 import { documentNode, fakeDocument, type FakeDocument } from './_fakeDocument';
 
 const HOST = { name: 'Crystal', version: '0.0.0' } as const;
@@ -51,6 +52,11 @@ function hero(): FakeDocument {
 
 function session(document = hero(), records: SyncRecordStore = createMemorySyncRecordStore()) {
   const announced: (readonly CanvasSyncPairingStatus[])[] = [];
+  /**
+   * Frames Crystal pushed — which now includes the whole answer to a first
+   * pairing somebody here had to confirm.
+   */
+  const pushed: HostMessage[] = [];
   const sync = createCanvasSyncSession({
     document: document.port,
     host: HOST,
@@ -58,19 +64,25 @@ function session(document = hero(), records: SyncRecordStore = createMemorySyncR
     capabilityHost: 'glaze',
     records,
     now: () => 100,
-    send: () => undefined,
+    send: (_connectionId, message) => {
+      pushed.push(message);
+    },
     onPairingsChanged: (pairings) => {
       announced.push(pairings);
     },
   });
+  pushedBySession.set(sync, pushed);
   sync.open('c1', 'token-1');
   const settle = async (): Promise<void> => {
     for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
   };
-  return { sync, document, records, announced, settle };
+  return { sync, document, records, announced, pushed, settle };
 }
 
 type Sync = ReturnType<typeof session>['sync'];
+
+/** Each session's pushed frames, so `pair` can read what a confirmation produced. */
+const pushedBySession = new WeakMap<Sync, HostMessage[]>();
 
 const hello = (sync: Sync, connectionId = 'c1', capabilityHost = 'figma'): Promise<readonly HostMessage[]> =>
   sync.receive(
@@ -95,7 +107,7 @@ const pair = async (
   // A link by default, because a pairing without one cannot be returned to and
   // almost every case below is about the return.
   const fileUrl = 'fileUrl' in options ? options.fileUrl : FIGMA_URL;
-  return sync.receive(
+  const replies = await sync.receive(
     connectionId,
     encodeFrame(clientMessage('file.pair', 'p', {
       fileKey: options.fileKey ?? 'client-file',
@@ -108,6 +120,11 @@ const pair = async (
       unreadable: [],
     })),
   );
+  // The default `adopt: 'client'` rebuilds a document that holds an element, so
+  // it is now a question. Every case in this file is about RETURNING to a
+  // pairing that exists, which means the pairing has to exist — so the question
+  // is answered here, through the real `decideAdoption`.
+  return confirmPending(sync, replies, pushedBySession.get(sync) ?? []);
 };
 
 const askStatus = (

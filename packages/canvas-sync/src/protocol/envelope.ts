@@ -20,6 +20,7 @@
  */
 
 import type { SyncPropertyBag } from '../properties';
+import { DEFAULT_SYNC_ADOPTION, type AdoptionPlan, type SyncAdoption } from '../reconcile/state';
 
 /**
  * Bumped when the envelope or the vocabulary changes incompatibly.
@@ -449,25 +450,56 @@ export interface SessionReconnectBody {
 }
 
 /**
- * Which side's content stands when the two FILES first meet.
+ * How the two FILES meet when they first meet.
  *
- * There is no third option and no default. The first pairing is the one moment
- * with no shared history, and every automatic way of guessing a correspondence —
- * matching names, positions, tree paths — mis-pairs on a real document. So the
- * person chooses, once, and the correspondence is CREATED rather than inferred.
+ * Three modes, and `merge` — which deletes nothing on either side — is what the
+ * plugin offers first and what a person gets unless they choose otherwise. The
+ * two rebuilds remain available; they stopped being what happens by default.
+ *
+ * The first pairing is the one moment with no shared history, and every automatic
+ * way of guessing a correspondence — matching names, positions, tree paths —
+ * mis-pairs on a real document. So the person chooses, once, and every
+ * correspondence is CREATED rather than inferred, in all three modes.
  *
  * It settles PAGE identity as well as node identity, and that is the harder half:
  * `Page 1` exists in every file, so a first pairing that matched pages by name
- * would move a whole page's work into the wrong place. Under adoption the losing
+ * would move a whole page's work into the wrong place. Under a REBUILD the losing
  * side's pages are removed and the winning side's are rebuilt, so every page key
- * is one this pairing minted while it built the page.
+ * is one this pairing minted while it built the page. Under a MERGE nothing is
+ * removed at all: each side's pages are CREATED on the other, and each page's key
+ * is minted as that page is built. Either way, nothing was matched.
+ *
+ * The full argument, including why a merge cannot be a semantic merge and what it
+ * does instead, is on `SyncAdoption` in `@repo/canvas-sync/reconcile`.
  */
-export type PageAdoption = 'client' | 'document';
+export type PageAdoption = SyncAdoption;
 
+/**
+ * The same closed set as data.
+ *
+ * Restated here rather than re-exported from the reconciler because this is what
+ * a PARSER checks an untrusted frame against, and the two answering the same
+ * question from one definition is exactly what a test should pin rather than what
+ * an import should assume. `parse.ts` reads it with {@link Object.hasOwn} — `in`
+ * would admit `constructor`, `toString` and every other name on the prototype
+ * chain as a valid adoption mode.
+ */
 export const PAGE_ADOPTIONS = {
   client: true,
   document: true,
+  merge: true,
 } as const satisfies Record<PageAdoption, true>;
+
+/**
+ * What a client asks for when it says nothing about how the two files should
+ * meet.
+ *
+ * Not used by the parser — a `file.pair` naming no mode is refused rather than
+ * given one, because a pairing is a decision and inventing it is the opposite of
+ * asking. It is here so that the plugin's own default and Crystal's idea of the
+ * safe answer come from one constant.
+ */
+export const DEFAULT_PAGE_ADOPTION: PageAdoption = DEFAULT_SYNC_ADOPTION;
 
 /**
  * One element the CLIENT itself could not read into the neutral model.
@@ -535,7 +567,19 @@ export interface FilePairBody {
    * `@repo/canvas-sync/record`. A URL this side did not build is not opened.
    */
   readonly fileUrl?: string;
-  /** Which side's content survives the first pass. */
+  /**
+   * How the two files should meet — merged, or one rebuilt from the other.
+   *
+   * Required, and refused when absent, because a pairing is a decision. A frame
+   * that named no mode could be given {@link DEFAULT_PAGE_ADOPTION} instead, and
+   * that would be the one kind of default this feature must not have: a client
+   * with a typo would silently get a different answer from the one its person
+   * chose. Asking is the whole mechanism.
+   *
+   * Asking for a rebuild is not the same as getting one. Crystal answers a mode
+   * that would take content away from the OPEN DOCUMENT with `file.proposed`
+   * rather than `file.paired`, and writes nothing until somebody there confirms.
+   */
   readonly adopt: PageAdoption;
   /** Every page of that file, in order — the pairing's page baseline. */
   readonly pages: readonly ObservedPage[];
@@ -699,6 +743,56 @@ export interface FilePairedBody {
    * be noise. Each entry is a sentence a designer reads.
    */
   readonly cutProperties: readonly CutProperty[];
+  /**
+   * What the first pass actually DID to each side, or `null` on a resume.
+   *
+   * The other half of never-silent, applied to the one event that can destroy
+   * work. A designer who chose "merge" is entitled to be told that 214 elements
+   * and four pages arrived here from the other file, and a designer whose file
+   * was rebuilt is entitled to be told what was removed to do it — in the same
+   * numbers Crystal's own panel shows, because they come from the same plan.
+   *
+   * `null` for a RESUME, and honestly so: a resume adopts nothing, rebuilds
+   * nothing and merges nothing. Reporting a plan there would describe a decision
+   * nobody made.
+   */
+  readonly plan: AdoptionPlan | null;
+}
+
+/**
+ * Crystal has this file's whole state and will not write anything until a person
+ * THERE has confirmed what was asked for.
+ *
+ * The answer to a `file.pair` whose mode would take content away from the open
+ * Crystal document. It is a refusal to act rather than an error — the pairing is
+ * not made, nothing is written on either side, and the exchange is waiting on a
+ * human rather than on a message.
+ *
+ * ## Its own frame, not `file.paired` with a flag
+ *
+ * The same reason `session.reconnect` is its own frame. A flag can be missed by
+ * a path nobody reviewed, and the path that misses it here is the one that says
+ * "paired" to a person whose file has not been touched. A separate kind cannot
+ * be mistaken for a pairing by a client that does not know about it: an unknown
+ * host frame is ignored, which leaves the plugin saying "connecting" — true —
+ * instead of "paired", which would be false.
+ *
+ * ## Why the whole plan travels
+ *
+ * The client is being told that somebody else is now deciding, and the honest
+ * version of that includes what the alternatives cost. A plugin that showed only
+ * "waiting" would leave its person unable to answer the obvious question — what
+ * am I waiting for, and what will it do — which is exactly the silence on the
+ * Crystal side that this ticket exists to fix, moved to the other tool.
+ */
+export interface FileProposedBody {
+  readonly fileKey: string;
+  /** The Crystal document that is being asked to accept this. */
+  readonly document: { readonly id: string; readonly name: string };
+  /** The mode the client asked for. */
+  readonly requested: PageAdoption;
+  /** What each mode would do to each side — every mode, so the offer is complete. */
+  readonly plans: readonly AdoptionPlan[];
 }
 
 /** One property this pairing cannot carry, and the registry's reason. */
@@ -913,7 +1007,18 @@ export type LocalApiErrorCode =
    * way in. One sentence for both would send a returning client to the wrong
    * screen.
    */
-  | 'NotReconnectable';
+  | 'NotReconnectable'
+  /**
+   * A first pairing that would have taken content away from the Crystal document
+   * was put to a person there, and they said no.
+   *
+   * Its own code rather than a bare refusal, because the client does something
+   * specific with it: the two files are NOT paired, nothing was written on either
+   * side, and the way forward is to ask for a different mode — not to retry the
+   * same one, and not to forget the stored token, which is what `NotPaired`
+   * means.
+   */
+  | 'AdoptionDeclined';
 
 export interface SessionErrorBody {
   readonly code: LocalApiErrorCode;
@@ -924,6 +1029,7 @@ export type HostMessage =
   | LocalApiEnvelope<'session.welcome', SessionWelcomeBody>
   | LocalApiEnvelope<'session.active', SessionActiveBody>
   | LocalApiEnvelope<'file.paired', FilePairedBody>
+  | LocalApiEnvelope<'file.proposed', FileProposedBody>
   | LocalApiEnvelope<'file.applied', FileAppliedBody>
   | LocalApiEnvelope<'file.write', FileWriteBody>
   | LocalApiEnvelope<'session.error', SessionErrorBody>;
@@ -935,6 +1041,7 @@ export const HOST_MESSAGE_KINDS = {
   'session.welcome': true,
   'session.active': true,
   'file.paired': true,
+  'file.proposed': true,
   'file.applied': true,
   'file.write': true,
   'session.error': true,

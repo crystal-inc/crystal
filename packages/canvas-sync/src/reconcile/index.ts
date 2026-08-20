@@ -1,11 +1,26 @@
 export { reconcile, type ReconcileInput, type ReconcileResult } from './reconcile';
 export {
+  ADOPTION_ORDER,
+  planAdoption,
+  planEveryAdoption,
+  planFor,
+  removesFromClient,
+  removesFromDocument,
+  type AdoptionPlanInput,
+} from './adoptionPlan';
+export {
+  ADOPTION_AUTHORITY,
+  DEFAULT_SYNC_ADOPTION,
   EMPTY_BASELINE,
+  SYNC_ADOPTIONS,
   SYNC_OPERATION_KINDS,
   SYNC_PAGE_KIND,
   SYNC_PAGE_OPERATION_KINDS,
+  authoritativeSide,
   pageSeatAfter,
   splitPageOperations,
+  type AdoptionPlan,
+  type AdoptionSideOutcome,
   type SyncAdoption,
   type SyncBaseline,
   type SyncFileState,

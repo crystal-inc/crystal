@@ -1,5 +1,6 @@
 export {
   CLIENT_MESSAGE_KINDS,
+  DEFAULT_PAGE_ADOPTION,
   DEFAULT_WRITE_PHASE,
   FILE_PAGE_OPERATION_KINDS,
   HOST_MESSAGE_KINDS,
@@ -30,6 +31,7 @@ export {
   type FilePageOperationKind,
   type FilePairBody,
   type FilePairedBody,
+  type FileProposedBody,
   type FileStateBody,
   type FileWriteBody,
   type FileWrittenBody,
@@ -56,12 +58,17 @@ export {
   type UnreadableValue,
 } from './envelope';
 export {
+  describeAdoptionMode,
+  describeAdoptionOverlap,
+  describeAdoptionSide,
+  describeArrivingPages,
   describeCut,
   describePageRejection,
   describeUnreadableGroup,
   describeWriteRefusal,
   groupUnreadableValues,
   UNREADABLE_NAMES_SHOWN,
+  type AdoptionVoice,
   type UnreadableGroup,
 } from './losses';
 export { clientMessage, encodeFrame, hostMessage } from './encode';
