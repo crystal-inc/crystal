@@ -10,6 +10,7 @@ export type {
   SyncDocumentCreated,
   SyncDocumentDrop,
   SyncDocumentDropReason,
+  SyncDocumentUnreadableValue,
   SyncDocumentNode,
   SyncDocumentOperation,
   SyncDocumentPage,
