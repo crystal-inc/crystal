@@ -86,10 +86,21 @@ export function canvasSyncFigmaOptions(
     // that file may return to its pairing without a pairing code. Without it
     // both answers are no, which is correct but is also the whole feature.
     //
-    // Development only. Figma grants these APIs to plugins running in
-    // development and to plugins private to an organization; a public Community
-    // artifact that asked would be refused, so it does not ask, and on that
-    // build the two answers stay no.
+    // Development only — and the reason is narrower than this used to claim.
+    //
+    // What Figma DOCUMENTS is the grant: these APIs are available to a plugin
+    // running in development and to one private to an organization. What no
+    // Figma documentation says anywhere is what happens when a public Community
+    // submission asks for them. This comment used to state a rejection there as
+    // though it were a rule; the only sources for it are community forum posts.
+    // It is a belief, and it is written down here as one.
+    //
+    // Nothing depends on which way that turns out, which is the point of saying
+    // so plainly. Community is the distribution this ships as, so the build has
+    // to be correct when the answer is no — and it is: both answers being no is
+    // a supported state, not a broken one. Given that, asking for an API we
+    // have no documented claim to would put a reviewer's discretion in the path
+    // of a capability the release build does not use.
     enablePrivatePluginApi: distribution === 'development',
     networkReasoning:
       'Canvas sync talks to the Crystal desktop application over a loopback WebSocket on this machine. '

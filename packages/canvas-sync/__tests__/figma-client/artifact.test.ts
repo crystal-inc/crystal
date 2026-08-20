@@ -70,9 +70,11 @@ describe('canvas-sync Figma artifact', () => {
     // `figma.fileKey` is the one thing that tells two of a plugin's files apart,
     // and it decides two answers at once: whether Crystal can offer to reopen
     // the paired file, and whether that file may return to its pairing without a
-    // code. Figma grants it to a development plugin and refuses a public
-    // Community artifact that asks — so the release build does not ask, and on
-    // that build both answers stay no.
+    // code. Figma documents the grant — development plugins and plugins private
+    // to an organization — and documents nothing about a public Community
+    // submission that asks. What this pins is our own decision not to ask there,
+    // which is right either way: both answers staying no is a supported state,
+    // and the release build is the one that has to be correct in it.
     const development = projectHostManifest('figma', canvasSyncManifest, {
       description: CANVAS_SYNC_DESCRIPTION,
       figma: canvasSyncFigmaOptions('development'),
@@ -84,6 +86,33 @@ describe('canvas-sync Figma artifact', () => {
 
     expect(development.ok && development.manifest.enablePrivatePluginApi).toBe(true);
     expect(release.ok && release.manifest).not.toHaveProperty('enablePrivatePluginApi');
+  });
+
+  it('claims only what Figma documents about the private plugin API', () => {
+    // The omission is right; the REASON given for it was not. Both this file and
+    // the package README asserted that a public Community artifact asking for
+    // `enablePrivatePluginApi` "would be refused" — a rule Figma's documentation
+    // does not contain anywhere. The only sources are community forum posts.
+    //
+    // Pinned the same way `ui.html`'s "Crystal refused the connection" is: a
+    // sentence that was confidently wrong is asserted GONE, not merely
+    // unreachable, because the way it comes back is somebody restating it from
+    // memory while writing about something else.
+    //
+    // BOTH files, because both said it and the README is the one a reader
+    // reaches for when they want the reasoning rather than the value.
+    for (const [where, path] of [
+      ['the artifact declaration', '../../figma-client/artifact.ts'],
+      ['the package README', '../../README.md'],
+    ] as const) {
+      const text = readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+
+      expect(text, where).not.toMatch(/would be refused/);
+      expect(text, where).not.toMatch(/Community artifact cannot/);
+      // And it says where the belief comes from, so the next reader can weigh
+      // it instead of inheriting it as a contract.
+      expect(text, where).toContain('community forum posts');
+    }
   });
 
   it('keeps the release artifact identical in what it may reach', () => {

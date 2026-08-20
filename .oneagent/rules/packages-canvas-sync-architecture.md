@@ -342,8 +342,9 @@ file key, the link, the destination — came from the caller.
 
 **It works on every distribution, which the old rule did not.** Proving which
 file a Figma plugin is in needs `figma.fileKey`, and Figma grants that only under
-`enablePrivatePluginApi`, which a public Community artifact cannot ask for. The
-target distribution is the Community one, so the shortcut was unconditionally off
+`enablePrivatePluginApi`, which the Community artifact deliberately does not ask
+for (the reasoning is under *The way back to the other side's file*). The target
+distribution is the Community one, so the shortcut was unconditionally off
 everywhere it would actually be installed.
 
 ### What Crystal is still willing to ASK about
@@ -486,11 +487,27 @@ the community has asked for it for years — so the link opens the FILE and the
 person presses Run, which is one step fewer rather than none.
 
 Figma hands a plugin `figma.fileKey` only under `enablePrivatePluginApi`, which
-the development artifact asks for and a public Community artifact cannot. So on
-the build this will ship as, a pairing has no link — and the absence is SPOKEN
-rather than shown as a missing button: `describeMissingFileLink` is the sentence,
-worded here because the reason is a fact about the destination, and a designer
-who is not told cannot tell "this build cannot say" from "Crystal lost it".
+the development artifact asks for and the Community artifact deliberately does
+not. So on the build this will ship as, a pairing has no link — and the absence
+is SPOKEN rather than shown as a missing button: `describeMissingFileLink` is the
+sentence, worded here because the reason is a fact about the destination, and a
+designer who is not told cannot tell "this build cannot say" from "Crystal lost
+it".
+
+**Why the Community artifact does not ask, said as precisely as it can be.**
+Figma DOCUMENTS the grant: these APIs are available to a plugin running in
+development and to one private to an organization. Figma documents NOTHING about
+what happens when a public Community submission asks for them. This package used
+to state a rejection there as though it were a rule; the only sources for that
+are community forum posts. It is a belief, and it is recorded as one rather than
+as a contract.
+
+Nothing rests on which way it turns out, which is why saying so costs nothing.
+Community is the distribution this ships as, so the build has to be correct when
+the answer is no — and it is: both answers being no is a supported state rather
+than a broken one, and coming back to a pairing stopped depending on the key.
+Given that, asking for an API with no documented claim to it would put a
+reviewer's discretion in the path of a capability the release build never uses.
 
 Coming BACK does not depend on it. That used to be the same question — the return
 gate turned on this address, which made the whole feature off on the only
@@ -747,8 +764,12 @@ about whether two readings are the same reading, which the tolerance table owns.
 ## Where the rest of it lives
 
 - **The socket and the gate** — `apps/native/src-tauri/plugins/tauri-plugin-glaze-local-bridge`.
-  It binds `127.0.0.1`, refuses any connection without a live pairing code or
-  session token, and then relays frames without reading them.
+  It binds BOTH loopback addresses — `127.0.0.1` and `::1` — on one port, refuses
+  any connection without a live pairing code or session token, and then relays
+  frames without reading them. Both, and not either: a client is granted the
+  bridge by NAME, and `localhost` resolves to `::1` before `127.0.0.1` on macOS,
+  so a bridge on one family alone would be reachable or not by luck. A failed
+  IPv6 bind therefore fails the whole start rather than leaving half a bridge.
 - **The shell capability** — `localBridge` on `ClientHost` (`@repo/product/platform`),
   present only where the shell can bind a socket and keep it. The browser build
   omits it by construction and the native build omits it on iOS, where the OS
@@ -771,10 +792,19 @@ Load `generated/development/figma/manifest.json` from Figma Desktop. The plugin
 id is a placeholder until Figma assigns one — the projection reports the artifact
 as `unverified` rather than pretending otherwise.
 
-The artifact grants `ws://127.0.0.1:<port>` through **Figma's** `allowedDomains`,
+The artifact grants `ws://localhost:48151` through **Figma's** `allowedDomains`,
 never through `manifest.network.allowedOrigins`. Two gates, two runtimes:
 widening the second to satisfy the first would loosen Crystal's own plugin
 sandbox for every plugin it runs.
+
+The NAME rather than `127.0.0.1`, and that is not a style choice: Figma refuses
+an IP literal in `allowedDomains` — an artifact granting `ws://127.0.0.1:48151`
+fails to import with *"Invalid value for allowedDomains … must be a valid URL"*,
+observed against Figma Desktop. A client may only connect to what the manifest
+granted, so the name is what the client dials too, and it is why the bridge has
+to answer on both loopback addresses. The port is fixed rather than advertised,
+because the only thing a person carries between the two applications is the
+pairing code. `src/protocol/transport.ts` is where both facts are recorded.
 
 ## Testing
 
