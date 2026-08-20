@@ -212,7 +212,20 @@ describe('an edit made in Crystal reaches figma', () => {
         expect(surface, where).not.toMatch(/unavailable on host/);
         expect(surface, where).not.toMatch(/\bnode\.[a-zA-Z]/);
       }
-      expect(refusals[0]?.detail).toBe('this file would not accept the change');
+      expect(refusals[0]?.detail).toBe('the change was not accepted');
+      // And it names no file, because both panels render it and only one of
+      // their readers is looking at the file it would be naming.
+      expect(refusals[0]?.detail).not.toMatch(/\bfile\b/);
+
+      // WHERE, in the voice of the surface reading it. This is the assertion
+      // that pins the CALL SITE rather than the wording function: a voice is an
+      // argument, so passing the wrong one compiles, ships, and is silent — the
+      // plugin would calmly report its own refusals as having happened
+      // somewhere else. `losses.test.ts` pins the two sentences; this pins
+      // which of them each surface actually asks for.
+      expect(panel).toContain('Could not be applied in this file: Sunset');
+      expect(panel).not.toContain('paired file');
+
 
       // Dropped nowhere: the host's own words are in the developer channel,
       // where somebody debugging this plugin is already looking.

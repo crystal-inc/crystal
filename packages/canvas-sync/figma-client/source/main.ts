@@ -137,8 +137,15 @@ const reportToDeveloper = (context: string, cause: unknown): void => {
  * not distinguishable at that point, and a sentence choosing between them would
  * simply be wrong some of the time. WHICH element it was is the part a designer
  * can act on, and that is named beside this by whoever renders it.
+ *
+ * It names no FILE, and that is the second rule about it. A detail travels on the
+ * wire and is rendered on both panels, so a file word here is read by one person
+ * who is looking at that file and one who is not — this used to open "this file",
+ * which on Crystal's pairing list points at the wrong document. Where the refusal
+ * happened is now said once, by `describeWriteRefusal`, in the voice of whichever
+ * surface is reading; repeating it here could only disagree with that.
  */
-const WRITE_REFUSED_DETAIL = 'this file would not accept the change';
+const WRITE_REFUSED_DETAIL = 'the change was not accepted';
 
 /**
  * What a designer is told when this file would not make a page.
@@ -1902,7 +1909,7 @@ export async function run(universal: Universal): Promise<void> {
         })(),
         writeRefusals.length === 0
           ? ''
-          : writeRefusals.map((entry) => `• ${describeWriteRefusal(entry)}`).join('\n'),
+          : writeRefusals.map((entry) => `• ${describeWriteRefusal(entry, 'client')}`).join('\n'),
         // Said HERE as well as in Crystal, and from this side's own memory
         // rather than from a reply, because this side is the one that refused.
         // An element carried without one of its values is not in `rejected` —
