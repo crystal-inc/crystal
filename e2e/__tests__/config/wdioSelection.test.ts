@@ -19,7 +19,7 @@ test("explicit WDIO spec selection accepts one exact two-token value without mut
     "wdio",
     "--spec",
     "specs/editor/creation/create-frame.e2e.ts",
-    "--glaze-profile-scope",
+    "--crystal-profile-scope",
     "owned",
   ];
 
@@ -32,7 +32,7 @@ test("explicit WDIO spec selection accepts one exact two-token value without mut
     "wdio",
     "--spec",
     "specs/editor/creation/create-frame.e2e.ts",
-    "--glaze-profile-scope",
+    "--crystal-profile-scope",
     "owned",
   ]);
 });

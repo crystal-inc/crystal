@@ -31,8 +31,8 @@ const remote = resolveRemoteSession();
 export const execution = configureExecution(
   createExecutionContext(
     createTargetExecutionProfile(target, automationProfile, {
-      deviceName: process.env.GLAZE_WEB_DEVICE ?? 'Chromium',
-      osVersion: process.env.GLAZE_WEB_VERSION ?? 'managed',
+      deviceName: process.env.CRYSTAL_WEB_DEVICE ?? 'Chromium',
+      osVersion: process.env.CRYSTAL_WEB_VERSION ?? 'managed',
       execution: remote === null ? 'local' : 'remote',
     }),
   ),
@@ -72,7 +72,7 @@ const capabilities = {
     // (92,133,255) and was read back as (101,132,247).
     //
     // It also settles a disagreement between our two profiles: `macos-embedded`
-    // samples the renderer's own buffer through `glazeSampleRendererPixel`, so
+    // samples the renderer's own buffer through `crystalSampleRendererPixel`, so
     // it never had this transform. Without the flag the two targets read the
     // same paint as different colours, and a spec asserting one constant on
     // both could only ever be right on one of them.

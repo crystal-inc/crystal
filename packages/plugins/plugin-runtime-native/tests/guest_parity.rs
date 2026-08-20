@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use glaze_plugin_runtime_native::{
+use crystal_plugin_runtime_native::{
     ENGINE_VERSION, ExecutionLimits, GuestError, GuestErrorKind, GuestProgram, GuestSession,
     GuestSessionRequest, GuestSessionState, WireExecutionLimits, execute_session_wire,
 };
@@ -62,7 +62,7 @@ fn resolves_only_installed_modules_and_the_virtual_capability_module() {
         modules: BTreeMap::from([
             (
                 "src/main.js".into(),
-                "import { value } from './value.js'; import { rpc } from '@glaze/plugin'; rpc('document.read', { id: 'n1' }); export default value;".into(),
+                "import { value } from './value.js'; import { rpc } from '@crystal/plugin'; rpc('document.read', { id: 'n1' }); export default value;".into(),
             ),
             ("src/value.js".into(), "export const value = 42;".into()),
         ]),
@@ -116,7 +116,7 @@ fn rejects_non_json_results_and_keeps_rpc_framing_deterministic() {
     assert_eq!(cyclic.kind(), GuestErrorKind::ResultNotSerializable);
 
     let (_, rpc_calls) = execute_guest(&program(
-        "import { rpc } from '@glaze/plugin'; rpc('a', { n: 1 }); rpc('b', [2]); export default null;",
+        "import { rpc } from '@crystal/plugin'; rpc('a', { n: 1 }); rpc('b', [2]); export default null;",
     ))
     .unwrap();
     assert_eq!(
@@ -132,7 +132,7 @@ fn rejects_non_json_results_and_keeps_rpc_framing_deterministic() {
 fn long_lived_guest_resumes_top_level_await_after_a_host_response() {
     let mut session = GuestSession::start(
         &program(
-            "import { rpc } from '@glaze/plugin'; const value = await rpc('document.read', { id: 'n1' }); export default { value };",
+            "import { rpc } from '@crystal/plugin'; const value = await rpc('document.read', { id: 'n1' }); export default { value };",
         ),
         ExecutionLimits::default(),
         Default::default(),
@@ -166,7 +166,7 @@ fn long_lived_guest_resumes_top_level_await_after_a_host_response() {
 fn session_wire_preserves_the_guest_between_messages() {
     let start = serde_json::to_vec(&GuestSessionRequest::Start {
         program: program(
-            "import { rpc } from '@glaze/plugin'; export default await rpc('storage.get', { key: 'x' });",
+            "import { rpc } from '@crystal/plugin'; export default await rpc('storage.get', { key: 'x' });",
         ),
         limits: WireExecutionLimits::from(&ExecutionLimits::default()),
     })

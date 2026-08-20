@@ -1,13 +1,13 @@
 # Uncomment the next line to define a global platform for your project
 
-target 'glaze-native_iOS' do
+target 'crystal-native_iOS' do
 platform :ios, '14.0'
-  # Pods for glaze-native_iOS
+  # Pods for crystal-native_iOS
 end
 
-target 'glaze-native_macOS' do
+target 'crystal-native_macOS' do
 platform :osx, '11.0'
-  # Pods for glaze-native_macOS
+  # Pods for crystal-native_macOS
 end
 
 # Delete the deployment target for iOS and macOS, causing it to be inherited from the Podfile

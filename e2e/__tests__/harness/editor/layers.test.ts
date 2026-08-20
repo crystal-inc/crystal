@@ -371,7 +371,7 @@ test('Mac2 renames the selected layer through the visible Inspector UI', async (
           return editing ? [nodeName] : [];
         return [];
       },
-      async glazeReadAccessibleControlValue(name: string) {
+      async crystalReadAccessibleControlValue(name: string) {
         assert.equal(name, 'Node name');
         return {
           status: 'success',

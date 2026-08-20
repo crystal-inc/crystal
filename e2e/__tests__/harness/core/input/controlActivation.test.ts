@@ -43,7 +43,7 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
         rectCalls.push(elementId);
         return layoutRect;
       },
-      async glazePerformNativePointer(
+      async crystalPerformNativePointer(
         request: NativePointerProgramRequest,
       ): Promise<NativePerformSuccess> {
         nativeRequests.push(request);

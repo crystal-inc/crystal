@@ -4,15 +4,15 @@ import { Unimplemented, Unavailable } from '../src/errors';
 import { cap } from '../src/capabilities';
 
 describe('host + capabilities + errors', () => {
-  it('lists hosts alphabetically: figma, glaze, penpot', () => {
-    expect(HOST_IDS).toEqual(['figma', 'glaze', 'penpot']);
+  it('lists hosts alphabetically: figma, crystal, penpot', () => {
+    expect(HOST_IDS).toEqual(['figma', 'crystal', 'penpot']);
   });
 
   it('Unimplemented carries capability + host', () => {
-    const e = new Unimplemented(cap('booleanOps'), 'glaze');
+    const e = new Unimplemented(cap('booleanOps'), 'crystal');
     expect(e).toBeInstanceOf(Error);
     expect(e.capability).toBe('booleanOps');
-    expect(e.host).toBe('glaze');
+    expect(e.host).toBe('crystal');
     expect(e.name).toBe('Unimplemented');
   });
 

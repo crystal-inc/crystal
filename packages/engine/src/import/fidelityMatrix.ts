@@ -194,7 +194,7 @@ export const ROUND_TRIP_FIDELITY_MATRIX: RoundTripFidelityMatrix = Object.freeze
   'node-slice': {
     'svg-import': unsupported(
       'SVG has no slice/export-region concept — nothing imports to a slice node',
-      'TODO(deferred): slice is a glaze-only export-region marker with no SVG equivalent',
+      'TODO(deferred): slice is a crystal-only export-region marker with no SVG equivalent',
     ),
     'svg-export': unsupported(
       'a slice marker emits no geometry and is silently absent from the SVG',

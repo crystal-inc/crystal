@@ -69,7 +69,7 @@ function installRenderer(
       async execute() {
         return 2;
       },
-      async glazeSampleRendererPixel(x: number, y: number) {
+      async crystalSampleRendererPixel(x: number, y: number) {
         samples.push([x, y]);
         const frame = frames[Math.min(read, frames.length - 1)];
         read += 1;

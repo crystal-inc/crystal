@@ -1,6 +1,6 @@
 export type ProfileScope = "owned" | "eligible";
 
-const PROFILE_SCOPE_FLAG = "--glaze-profile-scope";
+const PROFILE_SCOPE_FLAG = "--crystal-profile-scope";
 
 export function parseProfileScope(argv: readonly string[]): ProfileScope {
   const flagIndexes: number[] = [];

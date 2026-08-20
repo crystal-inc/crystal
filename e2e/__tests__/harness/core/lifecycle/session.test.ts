@@ -95,7 +95,7 @@ function installSessionBrowser(): { readonly log: string[] } {
       async reloadSession() {
         log.push('reloadSession');
       },
-      async glazeGetNativeRuntimeIdentity() {
+      async crystalGetNativeRuntimeIdentity() {
         log.push('runtimeIdentity');
         return {
           status: 'success',
@@ -104,7 +104,7 @@ function installSessionBrowser(): { readonly log: string[] } {
           bootId: 'boot-1',
         };
       },
-      async glazeReloadMainWebview() {
+      async crystalReloadMainWebview() {
         log.push('reloadMainWebview');
         return {
           status: 'success',

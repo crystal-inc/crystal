@@ -230,8 +230,8 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
     },
     async launch() {},
     async reloadCurrentSession() {
-      requireNativeRuntimeCommand(browser, 'glazeReloadMainWebview');
-      await browser.glazeReloadMainWebview();
+      requireNativeRuntimeCommand(browser, 'crystalReloadMainWebview');
+      await browser.crystalReloadMainWebview();
     },
     async close() {
       await browser.deleteSession();
@@ -253,8 +253,8 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
       await browser.reloadSession();
     },
     async reloadCurrentSession() {
-      requireNativeRuntimeCommand(browser, 'glazeReloadMainWebview');
-      await browser.glazeReloadMainWebview();
+      requireNativeRuntimeCommand(browser, 'crystalReloadMainWebview');
+      await browser.crystalReloadMainWebview();
     },
     async close() {
       await browser.deleteSession();
@@ -333,8 +333,8 @@ function automationSessionId(): string {
 }
 
 async function nativeBootId(): Promise<string> {
-  requireNativeRuntimeCommand(browser, 'glazeGetNativeRuntimeIdentity');
-  return (await browser.glazeGetNativeRuntimeIdentity()).bootId;
+  requireNativeRuntimeCommand(browser, 'crystalGetNativeRuntimeIdentity');
+  return (await browser.crystalGetNativeRuntimeIdentity()).bootId;
 }
 
 export async function prepareWorkspacePicker(

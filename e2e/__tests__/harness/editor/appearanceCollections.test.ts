@@ -316,7 +316,7 @@ test('Mac2 uses the same indexed names through native title selectors', async ()
           },
         ];
       },
-      async glazeReadAccessibleControlValue() {
+      async crystalReadAccessibleControlValue() {
         return {
           status: 'success',
           protocolVersion: 1,

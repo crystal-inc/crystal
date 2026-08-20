@@ -1,4 +1,4 @@
-import type { PermissionName, PluginManifest } from '@glaze/plugin-runtime';
+import type { PermissionName, PluginManifest } from '@crystal/plugin-runtime';
 
 export type BuildHost = 'figma' | 'penpot';
 
@@ -136,7 +136,7 @@ function penpotProjection(
         losses: [{
           kind: 'ExactNetworkPolicyUnavailable',
           field: 'network.allowedOrigins',
-          detail: 'Penpot manifest v2 cannot enforce Glaze exact-origin grants.',
+          detail: 'Penpot manifest v2 cannot enforce Crystal exact-origin grants.',
         }],
       },
     };

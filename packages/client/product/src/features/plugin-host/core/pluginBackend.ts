@@ -35,17 +35,17 @@ import {
   type NodeId,
   type NodeSnapshot,
   type Operation,
-} from '@glaze/universal-plugin';
+} from '@crystal/universal-plugin';
 import {
-  createGlazeBackend,
-  type GlazeSurface,
-  type GlazeRichNode,
-  type GlazeCornerRadius,
-  type GlazeFill,
-  type GlazePaint,
-  type GlazeStroke,
-  glazeRichNodeToNeutral,
-} from '@glaze/universal-plugin/glaze';
+  createCrystalBackend,
+  type CrystalSurface,
+  type CrystalRichNode,
+  type CrystalCornerRadius,
+  type CrystalFill,
+  type CrystalPaint,
+  type CrystalStroke,
+  crystalRichNodeToNeutral,
+} from '@crystal/universal-plugin/crystal';
 import {
   unimplementedRuntimePorts,
   createNotify,
@@ -55,7 +55,7 @@ import {
   createFonts,
   createExport,
   type SessionBackend,
-} from '@glaze/universal-plugin/session';
+} from '@crystal/universal-plugin/session';
 import { getPluginBridge } from './bridge';
 import { createUiHost } from './uiHost';
 import { createNotifyPort } from './ports/notifyPort';
@@ -68,28 +68,28 @@ import { createExportPort } from './ports/exportPort';
 /**
  * The product host binding for the plugin runtime: a `SessionBackend` built
  * from a `WorkspaceSurface`. This is the ONE place `@repo/workspace` types
- * legitimately meet the neutral `@glaze/universal-plugin` — every other layer stays neutral.
+ * legitimately meet the neutral `@crystal/universal-plugin` — every other layer stays neutral.
  *
- * The op-flush is NOT hand-written: the SDK's glaze adapter already interprets the
+ * The op-flush is NOT hand-written: the SDK's crystal adapter already interprets the
  * neutral operation stream into the workspace's canonical node, hierarchy,
  * component, collection, and text commands.
- * We reuse it by building a structural `GlazeSurface` whose WRITE methods route to
+ * We reuse it by building a structural `CrystalSurface` whose WRITE methods route to
  * the `WorkspaceActions` handed in by `surface.transact(label, …)` — so one
  * `commit(label, ops)` becomes exactly one labeled undo entry. Reads come off
  * `surface.reads`; events off `surface.events`; the R5 ports are never-silent
  * `Unimplemented` stubs until R4 (ui) and R5 (the rest) wire real adapters.
  */
 
-// ── BaseNode → GlazeRichNode (the R1 read direction, at the host boundary) ──
+// ── BaseNode → CrystalRichNode (the R1 read direction, at the host boundary) ──
 
-type GlazeScalar =
-  ReturnType<NonNullable<GlazeSurface['getNodeSnapshot']>> extends infer T
+type CrystalScalar =
+  ReturnType<NonNullable<CrystalSurface['getNodeSnapshot']>> extends infer T
     ? T extends null
       ? never
       : NonNullable<T>
     : never;
 
-function baseNodeToScalar(node: BaseNode): NonNullable<GlazeScalar> {
+function baseNodeToScalar(node: BaseNode): NonNullable<CrystalScalar> {
   const t = node.components.transform;
   const a = node.components.appearance;
   return {
@@ -106,14 +106,14 @@ function baseNodeToScalar(node: BaseNode): NonNullable<GlazeScalar> {
   };
 }
 
-function toGlazeCorner(node: BaseNode): GlazeCornerRadius | undefined {
+function toCrystalCorner(node: BaseNode): CrystalCornerRadius | undefined {
   if (!hasComponent(node, 'cornerRadius')) return undefined;
   const c = node.components.cornerRadius.cornerRadius;
   if (isUniformValue(c)) return { radius: c.value };
   return { ...c.values };
 }
 
-function toGlazePaint(paint: Paint): GlazePaint {
+function toCrystalPaint(paint: Paint): CrystalPaint {
   if (paint.type === 'solid')
     return { type: 'solid', color: { ...paint.color } };
   if (paint.type === 'image') {
@@ -165,7 +165,7 @@ function toGlazePaint(paint: Paint): GlazePaint {
   }
 }
 
-function fromGlazePaint(paint: GlazePaint): Paint {
+function fromCrystalPaint(paint: CrystalPaint): Paint {
   if (paint.type === 'solid')
     return { type: 'solid', color: { ...paint.color } };
   if (paint.type === 'image') {
@@ -219,74 +219,74 @@ function fromGlazePaint(paint: GlazePaint): Paint {
   }
 }
 
-function toGlazeFill(fill: Fill): GlazeFill {
-  return { ...fill, paint: toGlazePaint(fill.paint) };
+function toCrystalFill(fill: Fill): CrystalFill {
+  return { ...fill, paint: toCrystalPaint(fill.paint) };
 }
 
-function toGlazeStroke(stroke: Stroke): GlazeStroke {
-  // GlazeStroke carries a scalar `width` (the plugin SDK is uniform-only); a
+function toCrystalStroke(stroke: Stroke): CrystalStroke {
+  // CrystalStroke carries a scalar `width` (the plugin SDK is uniform-only); a
   // per-side weight reduces to its effective scalar (max side).
   const { weight, ...rest } = stroke;
   return {
     ...rest,
-    paint: toGlazePaint(stroke.paint),
+    paint: toCrystalPaint(stroke.paint),
     width: strokeScalarWidth(weight),
   };
 }
 
-function fromGlazeFill(fill: GlazeFill): Fill {
-  return { ...fill, paint: fromGlazePaint(fill.paint) };
+function fromCrystalFill(fill: CrystalFill): Fill {
+  return { ...fill, paint: fromCrystalPaint(fill.paint) };
 }
 
-function fromGlazeStroke(stroke: GlazeStroke): Stroke {
+function fromCrystalStroke(stroke: CrystalStroke): Stroke {
   const { width, ...rest } = stroke;
   return {
     ...rest,
-    paint: fromGlazePaint(stroke.paint),
+    paint: fromCrystalPaint(stroke.paint),
     weight: uniformValue(width),
   };
 }
 
-function fromGlazeCorner(cornerRadius: GlazeCornerRadius): CornerRadius {
+function fromCrystalCorner(cornerRadius: CrystalCornerRadius): CornerRadius {
   if ('radius' in cornerRadius) return uniformValue(cornerRadius.radius);
   return perCornerValue({ ...cornerRadius });
 }
 
-function fromGlazeNodeComponents(
+function fromCrystalNodeComponents(
   components: Record<string, unknown> | undefined,
 ): Partial<NodeComponents> | undefined {
   if (!components) return undefined;
   const result = { ...components } as Record<string, unknown>;
   if (Array.isArray(result.fills)) {
-    result.fills = { fills: (result.fills as GlazeFill[]).map(fromGlazeFill) };
+    result.fills = { fills: (result.fills as CrystalFill[]).map(fromCrystalFill) };
   }
   if (Array.isArray(result.strokes)) {
     result.strokes = {
-      strokes: (result.strokes as GlazeStroke[]).map(fromGlazeStroke),
+      strokes: (result.strokes as CrystalStroke[]).map(fromCrystalStroke),
     };
   }
   if (Array.isArray(result.effects))
     result.effects = { effects: result.effects };
   if (result.cornerRadius) {
     result.cornerRadius = {
-      cornerRadius: fromGlazeCorner(result.cornerRadius as GlazeCornerRadius),
+      cornerRadius: fromCrystalCorner(result.cornerRadius as CrystalCornerRadius),
     };
   }
   return result as Partial<NodeComponents>;
 }
 
-type NormalizeGlazeInsertNodeResult =
+type NormalizeCrystalInsertNodeResult =
   | { ok: true; value: InsertNodeInput }
   | { ok: false; error: InvalidNodeGeometryError };
 
-export function normalizeGlazeInsertNode(
-  input: Parameters<GlazeSurface['insertNode']>[0],
-): NormalizeGlazeInsertNodeResult {
+export function normalizeCrystalInsertNode(
+  input: Parameters<CrystalSurface['insertNode']>[0],
+): NormalizeCrystalInsertNodeResult {
   const geometry = parseNodeTransformGeometry(input, 'complete');
   if (!geometry.ok) return { ok: false, error: geometry.error };
   const node = geometry.value.node;
   const componentOverrides =
-    fromGlazeNodeComponents(geometry.value.componentOverrides) ?? {};
+    fromCrystalNodeComponents(geometry.value.componentOverrides) ?? {};
   return {
     ok: true,
     value: {
@@ -304,22 +304,22 @@ export function normalizeGlazeInsertNode(
   };
 }
 
-function baseNodeToGlazeRich(
+function baseNodeToCrystalRich(
   node: BaseNode,
   childrenIds: readonly string[],
-): GlazeRichNode {
+): CrystalRichNode {
   const scalar = baseNodeToScalar(node);
   return {
     id: node.id,
     ...scalar,
     // Internal interaction identities never cross the plugin contract.
     fills: hasComponent(node, 'fills')
-      ? node.components.fills.fills.map(toGlazeFill)
+      ? node.components.fills.fills.map(toCrystalFill)
       : [],
     strokes: hasComponent(node, 'strokes')
-      ? node.components.strokes.strokes.map(toGlazeStroke)
+      ? node.components.strokes.strokes.map(toCrystalStroke)
       : [],
-    cornerRadius: toGlazeCorner(node),
+    cornerRadius: toCrystalCorner(node),
     effects: hasComponent(node, 'effects')
       ? node.components.effects.effects
       : [],
@@ -330,27 +330,27 @@ function baseNodeToGlazeRich(
 }
 
 /**
- * Build the structural `GlazeSurface` over the workspace surface. Writes route to
+ * Build the structural `CrystalSurface` over the workspace surface. Writes route to
  * the CURRENT transact's `WorkspaceActions` (set by `commit`); async rich reads
  * come off `surface.reads` (and populate a scalar cache the sync `getNodeSnapshot`
  * — used only by the commit's external-ref pre-hydration — serves).
  */
-function createGlazeSurface(
+function createCrystalSurface(
   surface: WorkspaceSurface,
   getActions: () => WorkspaceActions,
   pluginId?: string,
   doc?: WorkspaceDoc,
 ): {
-  glazeSurface: GlazeSurface;
+  crystalSurface: CrystalSurface;
   readActionSnapshot: NonNullable<SessionBackend['readActionSnapshot']>;
 } {
-  const snapCache = new Map<string, NonNullable<GlazeScalar>>();
+  const snapCache = new Map<string, NonNullable<CrystalScalar>>();
   let lastSelection: string[] = [];
 
   /** Materialize one workspace snapshot and replace (not merge) the scalar cache. */
   function treeFromSnapshot(
     snap: Awaited<ReturnType<typeof surface.reads.snapshot>>,
-  ): Map<string, GlazeRichNode> {
+  ): Map<string, CrystalRichNode> {
     snapCache.clear();
     const childrenOf = new Map<string, string[]>();
     for (const [id, node] of snap.nodes) {
@@ -360,25 +360,25 @@ function createGlazeSurface(
       if (!arr) childrenOf.set(parent, (arr = []));
       arr.push(String(id));
     }
-    const out = new Map<string, GlazeRichNode>();
+    const out = new Map<string, CrystalRichNode>();
     for (const [id, node] of snap.nodes) {
       out.set(
         String(id),
-        baseNodeToGlazeRich(node, childrenOf.get(String(id)) ?? []),
+        baseNodeToCrystalRich(node, childrenOf.get(String(id)) ?? []),
       );
       snapCache.set(String(id), baseNodeToScalar(node));
     }
     return out;
   }
 
-  /** One snapshot read → the whole page as GlazeRichNodes. */
-  async function loadTree(): Promise<Map<string, GlazeRichNode>> {
+  /** One snapshot read → the whole page as CrystalRichNodes. */
+  async function loadTree(): Promise<Map<string, CrystalRichNode>> {
     return treeFromSnapshot(await surface.reads.snapshot());
   }
 
-  const glazeSurface: GlazeSurface = {
+  const crystalSurface: CrystalSurface = {
     ...(pluginId ? { pluginId } : {}),
-    // WRITES → the current transact's WorkspaceActions (OperationResult ⊇ GlazeOpResult).
+    // WRITES → the current transact's WorkspaceActions (OperationResult ⊇ CrystalOpResult).
     setPrivatePluginData: async ({ targetId, key, value }) => {
       if (!doc || !pluginId) {
         return {
@@ -459,7 +459,7 @@ function createGlazeSurface(
         : { ok: false, error: result.error };
     },
     insertNode: (input) => {
-      const normalized = normalizeGlazeInsertNode(input);
+      const normalized = normalizeCrystalInsertNode(input);
       if (!normalized.ok) return Promise.resolve(normalized);
       return getActions().insertNode(normalized.value);
     },
@@ -469,7 +469,7 @@ function createGlazeSurface(
           ? ({
               ...input,
               patch: {
-                cornerRadius: fromGlazeCorner(input.patch as GlazeCornerRadius),
+                cornerRadius: fromCrystalCorner(input.patch as CrystalCornerRadius),
               },
             } as UpdateComponentInput)
           : (input as UpdateComponentInput),
@@ -514,13 +514,13 @@ function createGlazeSurface(
       if (input.collection === 'fills') {
         return getActions().replaceCollectionItems({
           ...input,
-          items: input.items.map(fromGlazeFill),
+          items: input.items.map(fromCrystalFill),
         });
       }
       if (input.collection === 'strokes') {
         return getActions().replaceCollectionItems({
           ...input,
-          items: input.items.map(fromGlazeStroke),
+          items: input.items.map(fromCrystalStroke),
         });
       }
       return getActions().replaceCollectionItems(input);
@@ -532,7 +532,7 @@ function createGlazeSurface(
         defId: input.defId,
         value: input.value,
       } as SetInstancePropertyInput),
-    // The GlazeSurface removeNode input `{ nodeIds: readonly string[] }` is
+    // The CrystalSurface removeNode input `{ nodeIds: readonly string[] }` is
     // structurally identical to `RemoveNodeInput` (engine `NodeId` = string) — no cast.
     removeNode: (input) => getActions().removeNode(input),
 
@@ -552,7 +552,7 @@ function createGlazeSurface(
         tree.has(id) ? [tree.get(id)!] : [],
       );
     },
-    // glaze pages have MANY root nodes, not one root node — there is no single
+    // crystal pages have MANY root nodes, not one root node — there is no single
     // page-root shape to return (figma's page isn't a scene node either).
     getPageRoot: async () => null,
   };
@@ -565,7 +565,7 @@ function createGlazeSurface(
       surface.reads.getSelection(),
     ]);
     const tree = treeFromSnapshot(snapshot);
-    const all = [...tree.values()].map(glazeRichNodeToNeutral);
+    const all = [...tree.values()].map(crystalRichNodeToNeutral);
     const byId = new Map(all.map((node) => [String(node.id), node]));
     const selectionIds = selected.map((id) => nodeId(String(id)));
     const selection = selectionIds.flatMap((id) => {
@@ -575,7 +575,7 @@ function createGlazeSurface(
     return { selectionIds, all, selection, root: null };
   };
 
-  return { glazeSurface, readActionSnapshot };
+  return { crystalSurface, readActionSnapshot };
 }
 
 /** Host inputs the R5 side-channel ports need beyond the read/write surface. */
@@ -620,14 +620,14 @@ export function createPluginBackend(
     return currentActions;
   };
 
-  const { glazeSurface, readActionSnapshot } = createGlazeSurface(
+  const { crystalSurface, readActionSnapshot } = createCrystalSurface(
     surface,
     requireActions,
     pluginId,
     doc,
   );
-  const glazeBackend = createGlazeBackend(glazeSurface);
-  const stubs = unimplementedRuntimePorts('glaze');
+  const crystalBackend = createCrystalBackend(crystalSurface);
+  const stubs = unimplementedRuntimePorts('crystal');
 
   const commit = async (
     label: string,
@@ -639,12 +639,12 @@ export function createPluginBackend(
     try {
       await surface.transact(label, async (actions) => {
         // These checks deliberately live INSIDE the atomic callback. If the signal
-        // aborts while glaze's async flush is in flight, the final check throws
+        // aborts while crystal's async flush is in flight, the final check throws
         // before the callback returns and WorkspaceDoc rolls the mutation back.
         actionSignal?.throwIfAborted();
         currentActions = actions;
         try {
-          warnings = await glazeBackend.commit(label, ops);
+          warnings = await crystalBackend.commit(label, ops);
           actionSignal?.throwIfAborted();
         } finally {
           currentActions = null;
@@ -666,8 +666,8 @@ export function createPluginBackend(
   };
 
   return {
-    // Reads: rich reads come off the glaze backend (which reads glazeSurface →
-    // surface.reads); selection + hydrate read surface.reads DIRECTLY (glaze's
+    // Reads: rich reads come off the crystal backend (which reads crystalSurface →
+    // surface.reads); selection + hydrate read surface.reads DIRECTLY (crystal's
     // getSelection / getNodeSnapshot are SYNC, but WorkspaceReads is async).
     selection: async () =>
       (await surface.reads.getSelection()).map((id) => nodeId(String(id))),
@@ -679,7 +679,7 @@ export function createPluginBackend(
         const node = await surface.reads.getNode(id);
         if (!node) continue;
         const s = baseNodeToScalar(node);
-        // The neutral NodeSnapshot uses `kind`; the glaze scalar uses `type`.
+        // The neutral NodeSnapshot uses `kind`; the crystal scalar uses `type`.
         out.set(id, {
           id,
           kind: node.type,
@@ -696,15 +696,15 @@ export function createPluginBackend(
       }
       return out;
     },
-    getNodeRich: glazeBackend.getNodeRich!,
-    findAll: glazeBackend.findAll!,
-    getSelectionRich: glazeBackend.getSelectionRich!,
-    getPageRoot: glazeBackend.getPageRoot!,
+    getNodeRich: crystalBackend.getNodeRich!,
+    findAll: crystalBackend.findAll!,
+    getSelectionRich: crystalBackend.getSelectionRich!,
+    getPageRoot: crystalBackend.getPageRoot!,
     readActionSnapshot,
-    newId: () => glazeBackend.newId(),
+    newId: () => crystalBackend.newId(),
 
-    // Commit: reuse the glaze adapter's op-flush, wrapped in ONE labeled transact.
-    // Forwards the glaze commit's degrade warnings so they reach the session's
+    // Commit: reuse the crystal adapter's op-flush, wrapped in ONE labeled transact.
+    // Forwards the crystal commit's degrade warnings so they reach the session's
     // `onDegrade` sink (never-silent lossy-but-continue conversions).
     commit: (label, ops) => commit(label, ops),
     commitAction: (label, ops, actionSignal) =>

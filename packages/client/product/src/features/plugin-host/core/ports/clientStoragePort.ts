@@ -3,8 +3,8 @@ import {
   type PluginStorageBackend,
   type PluginStorageMutation,
   type PluginStorageSession,
-} from '@glaze/plugin-runtime';
-import type { KVPort } from '@glaze/universal-plugin/session';
+} from '@crystal/plugin-runtime';
+import type { KVPort } from '@crystal/universal-plugin/session';
 
 /**
  * The product client-storage port: a per-plugin IndexedDB key/value

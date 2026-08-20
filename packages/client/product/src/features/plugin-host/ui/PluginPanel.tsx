@@ -126,7 +126,7 @@ function PluginPanelRoot() {
           ref={fileInputRef}
           type="file"
           disabled={state.pendingInstall !== null}
-          accept=".glaze-plugin,.zip,application/zip"
+          accept=".crystal-plugin,.zip,application/zip"
           className="hidden"
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];

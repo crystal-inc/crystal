@@ -15,7 +15,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { env } from '@/env';
 import { subscribePreviewActive } from '@/features/editor/core/preview/previewActiveChannel';
 
-export const DEV_AI_BUNDLE_SENTINEL = 'GLAZE_DEV_AI_EXPERIMENTS';
+export const DEV_AI_BUNDLE_SENTINEL = 'CRYSTAL_DEV_AI_EXPERIMENTS';
 
 /** The AI dev panel + autocomplete harness are opt-in: they overlay the editor,
  *  so they stay off in a plain dev build until `VITE_AI_DEV_PANEL=true`. */

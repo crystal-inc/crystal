@@ -61,7 +61,7 @@ test('plugin UI is opaque and every ambient browser egress channel stays blocked
             const channel = new MessageChannel();
             const timeout = window.setTimeout(() => reject(new Error('plugin UI security probe timed out')), 5_000);
             channel.port1.onmessage = (event) => {
-              if (event.data?.kind === 'glaze-plugin-ui-ready') {
+              if (event.data?.kind === 'crystal-plugin-ui-ready') {
                 channel.port1.postMessage({ kind: 'start-security-probe' });
                 return;
               }
@@ -72,7 +72,7 @@ test('plugin UI is opaque and every ambient browser egress channel stays blocked
             };
             channel.port1.start();
             frame.contentWindow!.postMessage(
-              { kind: 'glaze-plugin-ui-handshake', nonce: 'browser-security-probe' },
+              { kind: 'crystal-plugin-ui-handshake', nonce: 'browser-security-probe' },
               '*',
               [channel.port2],
             );

@@ -18,7 +18,7 @@ import {
   createExecutionContext,
   createTargetExecutionProfile,
 } from "../executionProfile.ts";
-import { GlazeNativeRuntimeService } from "../../services/nativeRuntime/GlazeNativeRuntimeService.ts";
+import { CrystalNativeRuntimeService } from "../../services/nativeRuntime/CrystalNativeRuntimeService.ts";
 import { parseProfileScope } from "../profileScope.ts";
 
 interface TauriEmbeddedCapabilities extends WebdriverIO.Capabilities {
@@ -36,8 +36,8 @@ const automationProfile = configureAutomationProfile(
 export const execution = configureExecution(
   createExecutionContext(
     createTargetExecutionProfile(target, automationProfile, {
-      deviceName: process.env.GLAZE_MACOS_DEVICE ?? "Local Mac",
-      osVersion: process.env.GLAZE_MACOS_VERSION ?? "managed",
+      deviceName: process.env.CRYSTAL_MACOS_DEVICE ?? "Local Mac",
+      osVersion: process.env.CRYSTAL_MACOS_VERSION ?? "managed",
       execution: "local",
     }),
   ),
@@ -74,7 +74,7 @@ export const config: WebdriverIO.Config = {
         driverProvider: "embedded",
       },
     ],
-    [GlazeNativeRuntimeService, { applicationPath: applicationBundle }],
+    [CrystalNativeRuntimeService, { applicationPath: applicationBundle }],
   ],
   capabilities: [capabilities],
   onPrepare(): void {

@@ -344,11 +344,11 @@ describe('Project page', () => {
     await user.click(screen.getByRole('button', { name: 'Import from web' }));
     await user.type(
       screen.getByRole('textbox', { name: 'Website URL' }),
-      'glaze.dev',
+      'crystal.dev',
     );
     await user.click(screen.getByRole('button', { name: 'Import' }));
     await waitFor(() =>
-      expect(mocks.importWebPage).toHaveBeenCalledWith('glaze.dev', {
+      expect(mocks.importWebPage).toHaveBeenCalledWith('crystal.dev', {
         catalog: fake.catalog,
         location: projectLocation,
       }),
@@ -381,7 +381,7 @@ describe('Project page', () => {
     );
     await user.type(
       screen.getByRole('textbox', { name: 'Website URL' }),
-      'glaze.dev',
+      'crystal.dev',
     );
     await user.click(screen.getByRole('button', { name: 'Import' }));
     await waitFor(() => expect(mocks.importWebPage).toHaveBeenCalledOnce());

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ "${GLAZE_PNPM_INSTALL_REENTRY:-0}" = "1" ]; then
+if [ "${CRYSTAL_PNPM_INSTALL_REENTRY:-0}" = "1" ]; then
   exit 0
 fi
 
@@ -45,7 +45,7 @@ pnpm setup:submodules || setup_status=$?
 if [ "$setup_status" -ne 0 ]; then
   # Distinguish "a private submodule is out of reach" (expected for anyone
   # without access — the install must still finish) from any other setup failure
-  # (a real bug, must surface). Previously this test named glaze-ai specifically,
+  # (a real bug, must surface). Previously this test named crystal-ai specifically,
   # so a developer WITH server access but WITHOUT AI access got exit 0 even when
   # the SERVER init had also failed: an incomplete install, reported green.
   #
@@ -113,5 +113,5 @@ if [ "${#LINKS[@]}" -gt 0 ]; then
 fi
 
 if [ "$needs_reinstall" = "1" ]; then
-  GLAZE_PNPM_INSTALL_REENTRY=1 pnpm install --frozen-lockfile
+  CRYSTAL_PNPM_INSTALL_REENTRY=1 pnpm install --frozen-lockfile
 fi

@@ -326,7 +326,7 @@ describe("scenario reset lifecycle", () => {
           }
           return [];
         },
-        async glazeActivateAccessibleControl(request: unknown) {
+        async crystalActivateAccessibleControl(request: unknown) {
           activations.push(request);
           generation = 2;
           return {

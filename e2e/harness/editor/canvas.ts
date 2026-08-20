@@ -97,8 +97,8 @@ async function sampleNativeRendererPixel(
   const y = Math.round(
     (sampleBounds.y - rootBounds.y + sampleBounds.height * point.y) * dpr,
   );
-  requireNativeRuntimeCommand(browser, 'glazeSampleRendererPixel');
-  return await browser.glazeSampleRendererPixel(x, y);
+  requireNativeRuntimeCommand(browser, 'crystalSampleRendererPixel');
+  return await browser.crystalSampleRendererPixel(x, y);
 }
 
 /**

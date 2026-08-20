@@ -6,7 +6,7 @@ import {
 } from '../src/flexLayout';
 
 describe('neutral flex-layout values', () => {
-  it('builds the canonical Glaze-compatible container default', () => {
+  it('builds the canonical Crystal-compatible container default', () => {
     expect(flexLayout()).toEqual({
       mode: 'vertical',
       primaryAxisAlign: 'min',

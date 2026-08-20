@@ -58,7 +58,7 @@ describe('plugin UI MessagePort bridge', () => {
   function connect(bridge: PluginBridge = current.bridge): FakePort {
     bridge.registerIframe(current.frame, 'nonce_1');
     const port = current.ports.at(-1)!;
-    port.emit({ kind: 'glaze-plugin-ui-ready', nonce: 'nonce_1' });
+    port.emit({ kind: 'crystal-plugin-ui-ready', nonce: 'nonce_1' });
     return port;
   }
 
@@ -67,7 +67,7 @@ describe('plugin UI MessagePort bridge', () => {
 
     expect(port.started).toBe(true);
     expect(current.handshakes).toEqual([{
-      message: { kind: 'glaze-plugin-ui-handshake', nonce: 'nonce_1' },
+      message: { kind: 'crystal-plugin-ui-handshake', nonce: 'nonce_1' },
       origin: '*',
       transfer: [current.transferred],
     }]);
@@ -79,7 +79,7 @@ describe('plugin UI MessagePort bridge', () => {
     const callback = vi.fn();
     current.bridge.onMessage(callback);
 
-    port.emit({ kind: 'glaze-plugin-ui-ready', nonce: 'forged' });
+    port.emit({ kind: 'crystal-plugin-ui-ready', nonce: 'forged' });
     port.emit({ fromPlugin: true });
 
     expect(callback).not.toHaveBeenCalled();
