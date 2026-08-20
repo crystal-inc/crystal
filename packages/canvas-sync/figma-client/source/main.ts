@@ -35,12 +35,18 @@
 
 import {
   clientMessage,
+  DEFAULT_PAGE_ADOPTION,
+  describeAdoptionMode,
+  describeAdoptionOverlap,
+  describeAdoptionSide,
+  describeArrivingPages,
   describePageRejection,
   describeUnreadableGroup,
   describeWriteRefusal,
   encodeFrame,
   groupUnreadableValues,
   isHostMessage,
+  PAGE_ADOPTIONS,
   parseHostFrame,
   type CreatedNode,
   type CreatedPage,
@@ -244,7 +250,10 @@ export async function run(universal: Universal): Promise<void> {
   let connected = false;
   let paired = false;
   let reading = false;
-  let adopt: PageAdoption = 'client';
+  // Merge, because it is the one mode that cannot destroy anything and a
+  // default that can is not a default. The panel offers it first and checked;
+  // this is what a frame carries if the panel never says otherwise.
+  let adopt: PageAdoption = DEFAULT_PAGE_ADOPTION;
   /** Was the adoption question on screen when Connect was pressed? */
   let chose = false;
   /** The file as we last knew it. The echo filter's whole memory. */
@@ -1582,6 +1591,22 @@ export async function run(universal: Universal): Promise<void> {
   let cutByCrystal: readonly RejectedNode[] = [];
   let pausedInCrystal = false;
   /**
+   * What the first pass DID, once it has run — this side and Crystal's.
+   *
+   * Kept rather than printed once, because the status line is rebuilt from
+   * scratch on every change and a sentence that was not held would vanish the
+   * moment anything else happened.
+   */
+  let adoptionLines: readonly string[] = [];
+  /**
+   * What is being waited for, while a person in Crystal decides — or `null`.
+   *
+   * Its own field beside {@link headline} rather than written into it, because
+   * the two are different states and only one of them is a pairing. Cleared by
+   * whichever answer arrives.
+   */
+  let proposed: readonly string[] | null = null;
+  /**
    * Elements the LAST write could not land here, with this host's own reason.
    *
    * Kept beside the two above rather than folded into them because it is a
@@ -1616,9 +1641,17 @@ export async function run(universal: Universal): Promise<void> {
     toUi({
       type: 'main.status',
       text: [
+        // FIRST, because while it holds nothing else on this panel is true yet:
+        // there is no pairing, nothing has been carried, and nothing has been
+        // cut. Everything below is the last pairing's, or empty.
+        ...(proposed ?? []),
         pausedInCrystal
           ? 'Sync is paused in Crystal. Edits on either side are kept, and neither is being carried until it resumes.'
           : headline,
+        // What this pairing did when the two files met. Below the headline,
+        // because the headline says whether it worked and this says what it
+        // cost.
+        ...adoptionLines,
         cut === 0
           ? ''
           : `${cut} element${cut === 1 ? '' : 's'} not carried:\n` +
@@ -1712,7 +1745,7 @@ export async function run(universal: Universal): Promise<void> {
         return;
       }
       // Crystal says this is not a return, and the panel had stopped asking
-      // which side wins because it expected one. `adopt` is therefore a default
+      // how the two files meet because it expected an answer. `adopt` is therefore a default
       // nobody was shown, and `file.pair` acts on it — so the question goes back
       // up and NOTHING is sent until it has been answered. One extra press
       // against a file rebuilt from the wrong side is not a trade.
@@ -1720,7 +1753,7 @@ export async function run(universal: Universal): Promise<void> {
         toUi({ type: 'main.choose' });
         toUi({
           type: 'main.status',
-          text: 'This file is not in a pairing Crystal can return to. Choose which side wins and connect again.',
+          text: 'This file is not in a pairing Crystal can return to. Choose how the two should meet and connect again.',
         });
         return;
       }
@@ -1729,10 +1762,26 @@ export async function run(universal: Universal): Promise<void> {
     }
     if (isHostMessage(message, 'file.paired')) {
       paired = true;
-      const { mapped, mappedPages } = message.body;
+      proposed = null;
+      const { mapped, mappedPages, plan } = message.body;
       headline =
         `Paired with ${message.body.document.name} — ${mapped} element${mapped === 1 ? '' : 's'} ` +
         `across ${mappedPages} page${mappedPages === 1 ? '' : 's'} in sync.`;
+      // What the first pass actually DID, on THIS side and on Crystal's. A
+      // pairing that said only "paired" left the one event that can move a whole
+      // file's worth of content unremarked — which is the never-silent rule
+      // failing at the loudest moment it has. Null on a return, where nothing
+      // was adopted, rebuilt or merged.
+      adoptionLines =
+        plan === null
+          ? []
+          : [
+              describeAdoptionMode(plan.mode, 'client'),
+              describeAdoptionSide(plan, 'client', 'client'),
+              describeAdoptionSide(plan, 'document', 'client'),
+              describeArrivingPages(plan, 'client'),
+              describeAdoptionOverlap(plan, 'client', 'client'),
+            ].filter((line): line is string => line !== null);
       cutProperties = message.body.cutProperties.map((entry) => entry.property).join(', ');
       cutByCrystal = message.body.rejected;
       pausedInCrystal = false;
@@ -1741,6 +1790,32 @@ export async function run(universal: Universal): Promise<void> {
       // staleness the three lines above already avoid by being reassigned.
       writeRefusals = [];
       pageRefusals = [];
+      sayStatus();
+      return;
+    }
+    if (isHostMessage(message, 'file.proposed')) {
+      // Crystal has this file's whole state and will write NOTHING until a
+      // person there answers. Deliberately not treated as a pairing: nothing is
+      // bound on either side, so the panel says what is being waited for rather
+      // than reporting a success that has not happened.
+      //
+      // What is shown is the whole offer, not only "waiting", because the
+      // obvious question — what am I waiting for, and what will it do — is
+      // exactly the silence this feature exists to end, and leaving it here
+      // would only have moved that silence into the other tool.
+      const { plans, requested } = message.body;
+      const asked = plans.find((plan) => plan.mode === requested);
+      proposed = [
+        `Waiting for somebody in ${message.body.document.name} to confirm this, because it would remove content there.`,
+        ...(asked === undefined
+          ? []
+          : [
+              describeAdoptionMode(asked.mode, 'client'),
+              describeAdoptionSide(asked, 'document', 'client'),
+              describeAdoptionSide(asked, 'client', 'client'),
+            ]),
+        'Nothing has been changed in either file.',
+      ];
       sayStatus();
       return;
     }
@@ -1782,11 +1857,23 @@ export async function run(universal: Universal): Promise<void> {
       // carries an adoption, the panel had stopped asking for one because a
       // return does not need it, and pairing on a stale default is how a
       // designer loses a file to a race. So the question comes back instead.
+      if (message.body.code === 'AdoptionDeclined') {
+        // A person in Crystal said no. The two files are NOT paired and nothing
+        // was changed on either side, so the way forward is a different mode —
+        // which means putting the question back rather than retrying the one
+        // that was refused. The stored token is untouched: it is still a good
+        // credential, and it was not the problem.
+        paired = false;
+        proposed = null;
+        toUi({ type: 'main.choose' });
+        toUi({ type: 'main.status', text: message.body.message });
+        return;
+      }
       if (message.body.code === 'NotReconnectable') {
         toUi({ type: 'main.choose' });
         toUi({
           type: 'main.status',
-          text: 'Crystal no longer has a single pairing to return to. Choose which side wins and connect again.',
+          text: 'Crystal no longer has a single pairing to return to. Choose how the two should meet and connect again.',
         });
         return;
       }
@@ -1809,7 +1896,15 @@ export async function run(universal: Universal): Promise<void> {
         // The person chose which page survives the first pass. There is no
         // default here on purpose: the two pages have no shared history yet, and
         // every automatic way of matching them up mis-pairs on a real page.
-        adopt = message.adopt === 'document' ? 'document' : 'client';
+        // Read against the closed set with an OWN-property check, so a value
+        // this thread did not put on screen cannot become an adoption mode —
+        // and so adding a fourth mode is one row in `PAGE_ADOPTIONS` rather
+        // than another literal here. Anything unrecognised falls back to the
+        // mode that deletes nothing.
+        adopt =
+          typeof message.adopt === 'string' && Object.hasOwn(PAGE_ADOPTIONS, message.adopt)
+            ? (message.adopt as PageAdoption)
+            : DEFAULT_PAGE_ADOPTION;
         chose = message.chose === true;
         toUi({
           type: 'main.frame',

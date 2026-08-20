@@ -77,7 +77,7 @@ function bareApiSourceName(identifier: Identifier, checker: TypeChecker): string
  * effect kind from another, without evaluating runtime values.
  */
 function methodsForConfigField(field: string): readonly string[] {
-  const explicit = CONFIG_SYNTAX_TO_METHODS[field] ?? [];
+  const explicit = Object.hasOwn(CONFIG_SYNTAX_TO_METHODS, field) ? (CONFIG_SYNTAX_TO_METHODS[field] ?? []) : [];
   const routed = CAPABILITIES.flatMap((descriptor) => {
     if (descriptor.route !== 'operation') return [];
     if (descriptor.configField === field || descriptor.configFieldAliases?.includes(field)) return [descriptor.method];
@@ -148,13 +148,26 @@ export function analyzeSource(code: string): { methods: Set<string>; unknown: Se
     for (const method of candidates ?? []) methods.add(method);
   };
 
+  /**
+   * The methods a syntax name maps to, or nothing.
+   *
+   * By OWN property, because the name comes from the analyzed source: a plugin
+   * writing `Object.hasOwn(...)`, `value.toString()` or `thing.constructor`
+   * would otherwise pull a member off `Object.prototype` and hand `addMethods`
+   * a function to iterate, which crashes the analyzer — and therefore the whole
+   * build — on source that is perfectly ordinary. Found by a plugin in this
+   * repository doing exactly that.
+   */
+  const mapped = (table: Record<string, readonly string[]>, name: string): readonly string[] | undefined =>
+    Object.hasOwn(table, name) ? table[name] : undefined;
+
   // Property writes are capability writes. Same-named reads are not silently
   // promoted to writes; explicit read syntax is handled separately below.
   for (const binary of sf.getDescendantsOfKind(SyntaxKind.BinaryExpression)) {
     if (!ASSIGNMENT_TOKENS.has(binary.getOperatorToken().getKind())) continue;
     const left = binary.getLeft();
     if (!Node.isPropertyAccessExpression(left)) continue;
-    addMethods(WRITE_SYNTAX_TO_METHODS[left.getName()]);
+    addMethods(mapped(WRITE_SYNTAX_TO_METHODS, left.getName()));
   }
 
   // Explicit read properties only: selection, characters, hierarchy, bounds, …
@@ -162,13 +175,13 @@ export function analyzeSource(code: string): { methods: Set<string>; unknown: Se
     const parent = pa.getParent();
     if (Node.isCallExpression(parent) && parent.getExpression() === pa) continue;
     if (Node.isBinaryExpression(parent) && parent.getLeft() === pa && ASSIGNMENT_TOKENS.has(parent.getOperatorToken().getKind())) continue;
-    addMethods(READ_SYNTAX_TO_METHODS[pa.getName()]);
+    addMethods(mapped(READ_SYNTAX_TO_METHODS, pa.getName()));
   }
 
   for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
     const expr = call.getExpression();
     if (Node.isPropertyAccessExpression(expr)) {
-      addMethods(QUALIFIED_CALL_SYNTAX_TO_METHODS[expr.getText()]);
+      addMethods(mapped(QUALIFIED_CALL_SYNTAX_TO_METHODS, expr.getText()));
     }
     const name = Node.isPropertyAccessExpression(expr)
       ? expr.getName()
@@ -177,7 +190,7 @@ export function analyzeSource(code: string): { methods: Set<string>; unknown: Se
         : undefined;
     if (!name) continue;
 
-    addMethods(CALL_SYNTAX_TO_METHODS[name]);
+    addMethods(mapped(CALL_SYNTAX_TO_METHODS, name));
     addMethods(methodsForSelectedCall(name, call));
 
     // Receiver and destructured bare calls share the same diagnostics contract.

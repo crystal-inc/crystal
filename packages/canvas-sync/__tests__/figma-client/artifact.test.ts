@@ -154,7 +154,11 @@ describe('canvas-sync Figma artifact', () => {
     // pressed. Opening the plugin sends nothing.
     expect(main.match(/clientMessage\('session\.hello'/g)).toHaveLength(1);
     const connected = main.slice(main.indexOf("case 'ui.connected'"));
-    expect(connected.slice(0, 700)).toContain("clientMessage('session.hello'");
+    // A window rather than the whole file, so "somewhere later in the module"
+    // cannot pass. Wide enough to hold the comments that live between the case
+    // and the send — this is a claim about ORDER, and shrinking it to fit the
+    // prose of the day would make it a claim about prose.
+    expect(connected.slice(0, 1_200)).toContain("clientMessage('session.hello'");
   });
 
   it('does not let a stored token skip the asking', () => {
