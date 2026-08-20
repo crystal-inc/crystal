@@ -603,6 +603,30 @@ interface Pairing {
    */
   readonly askedPageRefs: Set<string>;
   /**
+   * Node `ref`s this pairing has ASKED the client to create and not yet heard
+   * about — the node half of {@link askedPageRefs}, and for a sharper reason.
+   *
+   * The baseline cannot advance while a write is outstanding, which is right:
+   * banking an agreement the far side has not heard of is how a client's next
+   * report reads as a move BACK and wins. But it means every pass until the
+   * answer arrives DERIVES THE SAME CREATIONS AGAIN — and a pass runs whenever
+   * this document changes.
+   *
+   * That was invisible while a first pairing could only write in ONE direction:
+   * rebuilding the client changes nothing here, so nothing triggers a second
+   * pass. A MERGE writes both ways in the same pass, so applying the client's
+   * content into this document is itself a document change, the observer
+   * answers it, and the whole outbound half is sent a second time before the
+   * client has answered the first. Measured against the real figma client: a
+   * merge of one page each built THREE pages on the far side.
+   *
+   * So a creation in flight is not asked for twice. Nothing is lost by waiting:
+   * the operation stays pending, and the client's report — which is what clears
+   * this — is a whole file, so anything that genuinely did not land is derived
+   * again from it.
+   */
+  readonly inFlightCreates: Set<string>;
+  /**
    * The cut list as this client was last TOLD it, so news can be told apart
    * from a repetition.
    *
@@ -1282,6 +1306,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     for (const operation of pages) {
       if (operation.kind === 'create-page') pairing.askedPageRefs.add(operation.ref);
     }
+    // The same for nodes, so a pass triggered by our own write does not ask for
+    // them again before the client has had a chance to answer.
+    for (const operation of nodes) {
+      if (operation.kind === 'create') pairing.inFlightCreates.add(operation.ref);
+    }
     const message = hostMessage('file.write', nextHostFrameId(), {
       fileKey: pairing.fileKey,
       phase,
@@ -1567,8 +1596,20 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // A node the client already refused is not asked again until something new
     // happens. It stays pending, so the product can say the two pages are not
     // equal rather than showing a silence that looks like agreement.
-    const askable = result.client.filter((operation) => !pairing.refusedByClient.has(operation.nodeKey));
-    sendWrite(pairing, askable, result.clientPages, phase);
+    // Two suppressions, and they answer different questions. A node the client
+    // REFUSED is not asked for again until something new happens, or the pairing
+    // never goes quiet. A node already IN FLIGHT is not asked for twice, because
+    // a pass runs on every document change and the baseline cannot advance until
+    // the client answers — see `inFlightCreates`.
+    const askable = result.client.filter(
+      (operation) =>
+        !pairing.refusedByClient.has(operation.nodeKey) &&
+        !(operation.kind === 'create' && pairing.inFlightCreates.has(operation.nodeKey)),
+    );
+    const askablePages = result.clientPages.filter(
+      (operation) => !(operation.kind === 'create-page' && pairing.askedPageRefs.has(operation.pageKey)),
+    );
+    sendWrite(pairing, askable, askablePages, phase);
     if (result.client.length === 0 && result.clientPages.length === 0 && pairing.clientPhase !== 'live') {
       pairing.baseline = result.baseline;
     }
@@ -1632,6 +1673,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // pairing has already decided to retry. A designer who deletes a page to
     // make room gets that room on the next pass.
     pairing.pageRefusals = [];
+    // And nothing is still in flight, whatever we thought. A client that has
+    // just presented its whole file has answered every question we had, and a
+    // ref left standing here would suppress a creation for ever.
+    pairing.inFlightCreates.clear();
+    pairing.askedPageRefs.clear();
   };
 
   /**
@@ -2285,6 +2331,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       writeRefusals: [],
       pageRefusals: [],
       askedPageRefs: new Set(),
+      inFlightCreates: new Set(),
       lastToldRejected: null,
       // The plan the DECISION was taken against, held rather than recomputed.
       // A plan taken after the pass has run would be measured against two files
@@ -2552,6 +2599,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     }
 
     pairing.pendingClientOperations = [];
+    // Everything asked for has now been answered — this frame IS the answer, and
+    // it carries the client's whole file. Anything that did not land is derived
+    // again from that state on the pass below, so clearing here cannot lose an
+    // operation and holding anything back would make a lost frame permanent.
+    pairing.inFlightCreates.clear();
     // Bind BEFORE reading the reported file, so the pages and nodes the client
     // just built arrive under the keys we asked for rather than under fresh
     // ones. Pages first, because a node names the page it is on.
@@ -2715,6 +2767,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       writeRefusals: [],
       pageRefusals: [],
       askedPageRefs: new Set(),
+      inFlightCreates: new Set(),
       lastToldRejected: null,
       connectionId: null,
       unobserve: () => undefined,
