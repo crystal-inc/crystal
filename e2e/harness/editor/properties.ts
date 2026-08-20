@@ -169,6 +169,54 @@ async function findPropertyControls(
 }
 
 /**
+ * Choose an option on a NATIVE `<select>`, and make sure it took.
+ *
+ * WDIO's `selectByAttribute` clicks the `<option>` element. Chrome honours
+ * that; the packaged macOS app's WebView does not — a native select opens an
+ * OS-level popup that no DOM click reaches, so the call succeeds and the value
+ * never moves. Measured: four authoring cases wrote every field but their enum
+ * and saved a Token still holding the default (`textCase` "none" for "upper",
+ * `stroke.style` "solid" for "dashed", and a typography composite with no
+ * `textCase` part at all).
+ *
+ * So the result is READ BACK, and only when the click left the value alone does
+ * this assign it and announce the change the way the platform would. That is
+ * not a lesser gesture than `selectByAttribute` — that command is itself a
+ * DOM-level affordance for a control no automation can drive natively; this is
+ * the same affordance, expressed in a way this driver honours. The native value
+ * setter is used because React installs its own on the prototype, and an
+ * assignment that skips it leaves React's copy of the value behind.
+ */
+export async function selectOptionByValue(
+  control: WebdriverIO.Element,
+  value: string,
+): Promise<void> {
+  await control.selectByAttribute('value', value).catch(() => undefined);
+  if ((await control.getValue()) === value) return;
+  await browser.execute(
+    (node: unknown, next: string) => {
+      const select = node as HTMLSelectElement;
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLSelectElement.prototype,
+        'value',
+      )?.set;
+      if (setter) setter.call(select, next);
+      else select.value = next;
+      select.dispatchEvent(new Event('input', { bubbles: true }));
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+    control as unknown as HTMLSelectElement,
+    value,
+  );
+  const settled = await control.getValue();
+  if (settled !== value) {
+    throw new Error(
+      `Select did not take the value ${JSON.stringify(value)}; it is showing ${JSON.stringify(settled)}`,
+    );
+  }
+}
+
+/**
  * Say WHICH controls answered to one name.
  *
  * A bare count is the least useful thing this failure can report: "found 2"

@@ -18,6 +18,7 @@ import {
   dismissOpenOverlays,
   type DialogHarness,
 } from '../../../harness/editor/dialog.ts';
+import { selectOptionByValue } from '../../../harness/editor/properties.ts';
 import type { LayerPath } from '../../../harness/editor/layers.ts';
 import type { CanvasPixel } from '../../../harness/editor/visual/canvasPixels.ts';
 import { createHarness, type Harness } from '../../../harness/index.ts';
@@ -1397,7 +1398,7 @@ async function setModalField(
 ): Promise<void> {
   const control = await namedFormControl(harness, name);
   if ((await control.getTagName()).toLowerCase() === 'select') {
-    await control.selectByAttribute('value', value);
+    await selectOptionByValue(control, value);
     return;
   }
   await (await harness.editor.property(name)).setValue(value);
