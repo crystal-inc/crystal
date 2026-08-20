@@ -347,6 +347,17 @@ export interface CanvasSyncPairingStatus {
    * reported because the change landed, not because time passed.
    */
   readonly writeRefusals: readonly RejectedNode[];
+  /**
+   * What the FIRST pass did to each side when the two files met, or `null`.
+   *
+   * Kept for as long as the pairing lives, because the question it answers —
+   * "where did all this content come from" — is asked minutes after the moment
+   * it happened, by which time a notification would be gone. `null` on a pairing
+   * restored from the document: the record deliberately holds correspondence
+   * rather than history, and a plan read back after a restart would be a report
+   * about a decision taken on a state nobody can see any more.
+   */
+  readonly adoption: AdoptionPlan | null;
 }
 
 export interface CanvasSyncSession {
@@ -609,6 +620,8 @@ interface Pairing {
    * client answers a `file.applied` with nothing at all.
    */
   lastToldRejected: string | null;
+  /** What the first pass did to each side, or `null` after a restart. */
+  readonly adoption: AdoptionPlan | null;
   /** The connection this pairing is reachable on, or `null` while it is away. */
   connectionId: string | null;
   unobserve: () => void;
@@ -1883,6 +1896,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
         unreadableValues: [...pairing.unreadableByClient, ...pairing.unreadableByDocument],
         pendingClientOperations: pairing.pendingClientOperations,
         writeRefusals: pairing.writeRefusals,
+        adoption: pairing.adoption,
       };
     });
 
@@ -2272,6 +2286,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       pageRefusals: [],
       askedPageRefs: new Set(),
       lastToldRejected: null,
+      // The plan the DECISION was taken against, held rather than recomputed.
+      // A plan taken after the pass has run would be measured against two files
+      // that already agree, and every count in it would read zero.
+      adoption: birth.plan,
       unobserve: () => undefined,
     };
     pairings.set(pairingId, pairing);
@@ -2667,6 +2685,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       documentId: stored.documentId,
       mapping,
       boundary,
+      // Not stored, and deliberately: the record holds the CORRESPONDENCE two
+      // files built, not the history of how they came to have one. A plan read
+      // back after a restart would report counts measured against a state
+      // nobody can see any more, on a decision taken who knows when.
+      adoption: null,
       baseline: EMPTY_BASELINE,
       clientState: null,
       nodeSync: new Map(Object.entries(stored.nodes)),
