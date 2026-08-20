@@ -24,9 +24,13 @@ import {
   describeWriteRefusal,
   groupUnreadableValues,
 } from '@repo/canvas-sync/protocol';
-import { describeTarget } from '@repo/canvas-sync/record';
+import { describeMissingFileLink, describeTarget } from '@repo/canvas-sync/record';
 import { needsClientConsent, type AdoptionPlan } from '@repo/canvas-sync/reconcile';
-import type { CanvasSyncPairingStatus, CanvasSyncProposal } from '@repo/canvas-sync/session';
+import type {
+  CanvasSyncPairingStatus,
+  CanvasSyncProposal,
+  CanvasSyncReturnRequest,
+} from '@repo/canvas-sync/session';
 import { devTrace } from '@repo/shared';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { openPairedFile } from './openPairedFile';
@@ -144,6 +148,51 @@ function AdoptionProposal({
   );
 }
 
+/**
+ * A file asking to come back to a pairing it has been in before.
+ *
+ * The press this whole exchange turns on. It replaced an automatic bind that
+ * could only be trusted where the client could PROVE which file it was — which
+ * needs a Figma capability the public Community build cannot have, so the
+ * shortcut was off everywhere it would actually ship. A person answering is not
+ * a fact a caller supplies, so it is both a tightening and something that works
+ * on every build.
+ *
+ * It names the file and the document, because a yes/no about an unnamed thing is
+ * not a decision anybody can take.
+ */
+function ReturnRequest({
+  request,
+  decide,
+}: {
+  request: CanvasSyncReturnRequest;
+  decide: (requestId: string, allow: boolean) => void;
+}) {
+  return (
+    <li>
+      <p>
+        <strong>{request.fileName}</strong> in {describeTarget(request.target)} has been paired with{' '}
+        {request.documentName} before and wants to reconnect. Nothing is being carried until you
+        allow it, and nothing will be rebuilt on either side.
+      </p>
+      {/*
+        Why the last press did nothing. It stays beside the question rather than
+        replacing it, exactly as an adoption refusal does — nothing was bound, so
+        the other answer still means what it did.
+      */}
+      {request.refusal !== null && <p role='alert'>{request.refusal}</p>}
+      <div className='flex gap-2'>
+        <Button onClick={() => decide(request.requestId, true)}>Let {request.fileName} back in</Button>
+        {/*
+          Its own answer rather than the absence of one. Closing the panel would
+          leave the other tool waiting on somebody who has gone.
+        */}
+        <Button onClick={() => decide(request.requestId, false)}>Not now</Button>
+      </div>
+    </li>
+  );
+}
+
 export function CanvasSyncPanel() {
   const sync = useCanvasSync();
 
@@ -202,6 +251,30 @@ export function CanvasSyncPanel() {
               </ul>
             </section>
           )}
+          {/*
+            Beside the adoption questions and below them, because the two are
+            not equally urgent: one decides whether a document is rebuilt, and
+            this decides whether a file that was already paired gets back in.
+            Both are questions rather than statuses, which is why they sit above
+            the pairing list.
+          */}
+          {sync.returnRequests.length > 0 && (
+            <section aria-label='File waiting to reconnect'>
+              <ul>
+                {sync.returnRequests.map((request) => (
+                  <ReturnRequest
+                    key={request.requestId}
+                    request={request}
+                    decide={(requestId, allow) => {
+                      void sync.decideReturn(requestId, allow).catch((cause: unknown) => {
+                        devTrace('canvas-sync.return-failed', () => ({ requestId, cause: String(cause) }));
+                      });
+                    }}
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
           <div>
             <Button onClick={sync.refresh}>Refresh status</Button>
             {sync.pairings.length === 0 ? (
@@ -232,6 +305,17 @@ export function CanvasSyncPanel() {
                           it — because a button that opens nothing is worse than
                           no button, and worse than a slower one.
 
+                          But an ABSENCE has to be spoken, which is what the
+                          branch below is for. This used to be a bare
+                          `link !== null &&`, so on the build this plugin will
+                          actually ship as — the public Figma Community one,
+                          which Figma will not tell which file it is in — the
+                          control was simply not there, and a designer had no way
+                          to tell that from Crystal having lost the address. The
+                          sentence is `@repo/canvas-sync`'s, because the reason
+                          is a fact about the destination rather than about this
+                          panel.
+
                           The desktop application is tried first and the browser
                           is the fallback rather than the consolation; the order
                           and both URLs come from `@repo/canvas-sync`, which is
@@ -260,6 +344,9 @@ export function CanvasSyncPanel() {
                             */}
                             Open {pairing.fileName} in {describeTarget(pairing.target)}
                           </Button>
+                        )}
+                        {link === null && (
+                          <p className='opacity-60'>{describeMissingFileLink(pairing.target)}</p>
                         )}
                         {/*
                           Pausing is how a designer experiments in one tool without
