@@ -2,13 +2,22 @@
  * The boundary — what canvas sync can carry — DERIVED from the capability
  * registry at runtime.
  *
- * The rule this module exists to enforce: **there is no hand-maintained list of
- * exceptions.** A second list drifts from the first and the drift is invisible,
- * so the only thing kept here is a TRANSLATION — which registry capability a
- * node kind or a carried property needs — and the registry alone decides whether
- * that capability exists and is available on both sides. A kind or property
- * whose capability the registry does not carry is cut, automatically, with no
- * edit here.
+ * The rule this module exists to enforce: **nothing here decides what MAY
+ * cross.** A second list of what is supported drifts from the registry and the
+ * drift is invisible, so the registry alone answers that question, and a kind or
+ * property whose capability it does not carry is cut automatically, with no edit
+ * here.
+ *
+ * What IS written down here are answers the registry cannot give, because they
+ * are facts about this code rather than about a host: which registry capability
+ * a kind or a property rides on ({@link SYNC_KIND_CAPABILITY},
+ * {@link SYNC_PROPERTY_CAPABILITY}), which kinds either end can actually BUILD
+ * ({@link SYNC_BUILDABLE_KINDS}), which capabilities exist only to be refused
+ * ({@link SYNC_DECLARED_REFUSALS}), and which properties take their whole node
+ * with them ({@link SYNC_CONSTITUTIVE_PROPERTIES}). Each is a claim a test can
+ * check against the registry, which is what keeps it from becoming the
+ * exception list this rule forbids — and `__tests__/capability/totality.test.ts`
+ * fails on a registry row none of them accounts for.
  *
  * The corollary is the other half of the ticket: **no new design capability is
  * introduced by syncing.** If the registry says a host cannot do it, sync cannot
@@ -113,11 +122,17 @@ export type SyncNodeKind = keyof typeof SYNC_KIND_CAPABILITY;
  * exists to close, so a kind nothing can build is CUT here, at pairing time,
  * with a reason.
  *
- * The set is what both ports implement today: the SDK's five createable
- * primitives (`NodeKind`) plus its three component kinds. It is checkable — the
- * figma client's `CREATORS` and the workspace port's `bornAs` are the two
- * builders, and a kind in one and not the other would be a refusal at write
- * time rather than a cut.
+ * The set is the INTERSECTION of what the two ports implement today: the SDK's
+ * five createable primitives (`NodeKind`) plus its three component kinds. The
+ * figma client's `CREATORS` is the narrower of the two — Crystal's `bornAs`
+ * builds a superset, `group` among it — and a kind in one builder and not the
+ * other would be a refusal at write time, which is why the intersection is what
+ * this says.
+ *
+ * A test checks every kind here against the REGISTRY. Nothing checks it against
+ * the two builders, because both live outside this package's `src`, so the set
+ * can still drift — in the safe direction, since a new builder leaves its kind
+ * cut here until somebody says so.
  */
 export const SYNC_BUILDABLE_KINDS: ReadonlySet<SyncNodeKind> = new Set<SyncNodeKind>([
   'rect',
@@ -189,23 +204,37 @@ export const SYNC_PROPERTY_CAPABILITY = {
 export const SYNC_CONSTITUTIVE_PROPERTIES: ReadonlySet<SyncProperty> = new Set<SyncProperty>(['isMask']);
 
 /**
- * Properties that exist so the pairing can SAY they do not cross — reported by
- * no side and written by no side.
+ * Capabilities this package NAMES in order to refuse them, and carries under no
+ * circumstances.
  *
- * Each has a registry row declaring it `unavailable`, and each is here because
- * the two facts are independent: the registry says nothing about whether a PORT
- * implements a property, so a cell flipped to `map` would make the boundary
- * report it carried while nothing on either side had ever read or written it.
- * That is the same third state this whole ticket is about, arriving from the
- * other direction — and the totality guard uses this set to refuse it.
+ * Every one has a registry row declaring it `unavailable` today, and every one
+ * is here because the two facts are independent: the registry says what a HOST
+ * can do and says nothing about whether either PORT implements it. A cell
+ * flipped to `map` would make the boundary report the capability carried while
+ * nothing had ever written one — the same third state this whole ticket is
+ * about, arriving from the other direction. The totality guard reads this set
+ * to refuse that, and a test asserts each row is still `unavailable`, so the
+ * two halves cannot come to disagree in silence.
  *
- * A property leaves this set by being implemented, not by being flipped.
+ * `node.isMask` is the one worth reading twice, and the one a re-review caught
+ * missing. The figma client DOES report a mask — precisely so it can be cut, as
+ * a constitutive property — and Crystal's port reports nothing at all. So it is
+ * as uncarriable as the rest, and making it available would not merely fail to
+ * carry a mask: it would empty `constitutiveRefusals`, and every masked node
+ * would quietly stop being cut and named.
+ *
+ * Keyed by METHOD rather than by property so a structural refusal
+ * (`node.instanceSwap`) sits with the rest instead of needing a second set.
+ *
+ * A capability leaves this set by being implemented, not by being flipped.
  */
-export const SYNC_DECLARED_ONLY_PROPERTIES: ReadonlySet<SyncProperty> = new Set<SyncProperty>([
-  'instanceOverrides',
-  'componentPropertyDefs',
-  'paintVisibility',
-  'styleBinding',
+export const SYNC_DECLARED_REFUSALS: ReadonlySet<string> = new Set<string>([
+  'node.isMask',
+  'node.instanceOverrides',
+  'node.componentPropertyDefs',
+  'node.paintVisible',
+  'node.styleBinding',
+  'node.instanceSwap',
 ]);
 
 /*
@@ -322,12 +351,11 @@ export const SYNC_CAPABILITY_RIDES_ON: Readonly<Record<string, { readonly carrie
  * ticket exists to close.
  */
 export const SYNC_CUT_CAPABILITIES: Readonly<Record<string, string>> = {
-  // TODO: Carry groups once both sides can BUILD one. The wire's deferred
-  // assembly is not the blocker — `create-component-set` already does exactly
-  // that — so the work is a `node.create.group` registry row plus a builder in
-  // each port, and this entry goes away.
+  // TODO: Carry the group OPERATION once a group KIND crosses — a
+  // `node.create.group` registry row, and a creator in the figma client, which
+  // is the one port that has none (Crystal's `bornAs` already makes one).
   'node.group':
-    "no port can build one. `node.group` makes a group FROM nodes that already exist, and neither the figma client's creators nor the workspace port's `bornAs` has a case for it — so `SYNC_BUILDABLE_KINDS` withholds the kind and a group is cut and NAMED at pairing time. Nothing crosses looking like a group and behaving like a frame, and its children cross under their own container",
+    "sync never asks a host to group existing nodes, because there would be nothing to group INTO: a group's identity is a KIND, and `node.create.group` has no registry row, so every group is already cut and named at the kind level. What sync carries instead is each node's parent and its rank among its siblings, so a group's children cross under whichever container does. This entry is about the OPERATION; the kind is the registry's own answer",
   'node.ungroup': 'sync carries a node\'s parent and its rank, so ungrouping arrives as reparenting. There is no separate ungroup to carry, and one would be a second way to say the same thing',
   'node.renderedBounds': 'a measured page-space rectangle is DERIVED from placement and never authored. Sync carries x/y/width/height/rotation, which is what a person set; carrying the derived box beside them would give two sources for one fact',
   'selection.read': 'what a person has selected is not document content, and a pairing that moved selections would move the other designer\'s cursor',

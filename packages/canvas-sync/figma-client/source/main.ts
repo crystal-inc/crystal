@@ -854,7 +854,10 @@ export async function run(universal: Universal): Promise<void> {
           if (parent !== null && !refs.has(parent)) hydrateFor.push(nodeId(parent));
         }
         // A flex-child write is stated against the node's PARENT, so the parent
-        // has to be in this edit even though nothing is written to it.
+        // has to be in this edit even though nothing is written to it — and it
+        // is the parent the node ends up in, which a `place` in this same frame
+        // may be about to change. (That parent is already hydrated by the place
+        // branch above; this covers the node that is NOT being moved.)
         if (operation.kind === 'update' && operation.properties.flexChild !== undefined) {
           const parent = resolve(heldBy.get(operation.nodeKey)?.parentKey ?? null);
           if (parent !== null && !refs.has(parent)) hydrateFor.push(nodeId(parent));
@@ -886,15 +889,32 @@ export async function run(universal: Universal): Promise<void> {
              * belongs.
              *
              * Drained at the END of the batch rather than after each node's own
-             * placement, because a node can be created here AND moved by a
-             * `place` later in the same frame — and a flex-child config written
-             * against the parent it was leaving would describe the wrong axes.
-             * One drain, after the tree has settled, is right for both.
+             * create, because the frame can move a node too: a `place` for a
+             * node an earlier operation updated arrives later in the same list,
+             * and a flex-child config is stated against a PARENT.
              */
             const afterPlacement: (() => void)[] = [];
             const defer = (write: () => void): void => {
               afterPlacement.push(write);
             };
+
+            /**
+             * Where each node ENDS UP in this frame, which is not where the
+             * mirror says it is.
+             *
+             * Deferring a write does not change which parent it NAMES, and that
+             * distinction cost a whole frame: an update that moved a node and
+             * changed its flex-child config in one action named the parent the
+             * node was LEAVING, so the write refused on parentage after the move
+             * had happened — permanently, because the frame-splitting retry
+             * re-ran the same order. The reconciler emits updates before
+             * placements, so the frame's own `place` operations are what say
+             * where the node will be by the time this drains.
+             */
+            const parentAfter = new Map<string, string | null>();
+            for (const operation of batch) {
+              if (operation.kind === 'place') parentAfter.set(operation.nodeKey, operation.parentKey);
+            }
 
             for (const operation of batch) {
               switch (operation.kind) {
@@ -938,17 +958,21 @@ export async function run(universal: Universal): Promise<void> {
                   tx.placeNode(handleOf(operation.nodeKey) as never, parentOf(operation.parentKey) as never, indexes.get(operation.nodeKey) ?? 0);
                   break;
                 case 'update': {
-                  // The node's parent as this page holds it, resolved only when
-                  // a flex-child write asks for it — every other property is
-                  // about the node alone, and hydrating a parent that nothing
-                  // needs would widen every ordinary frame.
-                  const held = heldBy.get(operation.nodeKey)?.parentKey ?? null;
+                  // The node's parent AFTER this frame — the one this same batch
+                  // is moving it to when it moves it, and the one the mirror
+                  // holds otherwise. Resolved lazily, because only a flex-child
+                  // write asks for it and hydrating a parent nothing needs would
+                  // widen every ordinary frame.
+                  const key = operation.nodeKey;
+                  const parentKey = parentAfter.has(key)
+                    ? parentAfter.get(key)!
+                    : (heldBy.get(key)?.parentKey ?? null);
                   applyProperties(
                     tx,
-                    handleOf(operation.nodeKey),
+                    handleOf(key),
                     operation.properties,
-                    componentPropertyKeys.get(operation.nodeKey) ?? new Map(),
-                    () => (held === null ? null : handleOf(held)),
+                    componentPropertyKeys.get(key) ?? new Map(),
+                    () => (parentKey === null ? null : handleOf(parentKey)),
                     defer,
                   );
                   break;
