@@ -64,6 +64,20 @@ interface TokenRowProps {
    * without opening anything. The list computes it once for every chip.
    */
   applied?: boolean;
+  /**
+   * Whether a layer may TAKE this Token. `false` renders it inert: readable,
+   * hoverable for its value, reachable by keyboard — and with NO click handler
+   * and no apply menu, so there is no path from a press to a write.
+   *
+   * The absence is the point. `aria-disabled` is advisory and the browser still
+   * fires `click` on such a button, so a guard inside the handler would be a
+   * write path that merely declines today. Not wiring the handler is the same
+   * promise made structurally.
+   *
+   * Default `true` — a Token in an enabled Set is applicable, which is nearly
+   * every Token on nearly every surface.
+   */
+  applicable?: boolean;
 }
 
 /**
@@ -175,6 +189,7 @@ export function TokenRow({
   moveToSet,
   paddingLeft,
   applied = false,
+  applicable = true,
 }: TokenRowProps) {
   const leafName = getLeafName(path);
   // `null` for every type but colour, which is what keeps the swatch below out
@@ -229,17 +244,31 @@ export function TokenRow({
     [token.type, applyTargets],
   );
 
+  // Inert: no handler rather than a declining one, and `aria-disabled` rather
+  // than `disabled` — the row stays in the tab order and is announced as
+  // unavailable, which is the promise being made ("read these, don't apply
+  // them"). `disabled` would take it out of the tab order and out of a screen
+  // reader's element navigation, which promises something else: that there is
+  // nothing here to read.
+  const press = applicable ? handleClick : undefined;
+  const inertProps = applicable ? {} : { 'aria-disabled': true as const };
+
   const button = (() => {
     if (variant === 'row') {
       return (
         <button
           type='button'
           title={tooltip}
+          {...inertProps}
           style={paddingLeft !== undefined ? { paddingLeft } : undefined}
-          className={`flex items-center justify-between w-full px-3 py-1.5 text-left hover:bg-[var(--surface-hover)] transition-colors ${
-            unresolved ? 'border-l-2 border-red-400/60' : ''
-          }`}
-          onClick={handleClick}
+          className={cn(
+            'flex items-center justify-between w-full px-3 py-1.5 text-left transition-colors',
+            applicable
+              ? 'hover:bg-[var(--surface-hover)]'
+              : 'cursor-default opacity-60',
+            unresolved && 'border-l-2 border-red-400/60',
+          )}
+          onClick={press}
         >
           <span className='flex items-center gap-1.5 text-label text-[var(--foreground)] truncate mr-2'>
             {icon}
@@ -274,19 +303,29 @@ export function TokenRow({
         // Not a toggle: pressed says "this Token is on the selection", which is
         // exactly what `aria-pressed` means for an apply control.
         aria-pressed={applied}
+        {...inertProps}
         className={cn(
           'relative flex max-w-[180px] items-center gap-1.5 rounded-md px-2.5 py-1 text-label font-medium',
+          'transition-[color,background-color,transform]',
           // Nothing on hover. A chip is one of dozens in a wrapped run, and a
           // surface that lights under the pointer turns scanning the list into
           // a flicker. What it owes the user is the PRESS — the same give the
           // canvas controls have, so a click reads as landing somewhere.
-          'transition-[color,background-color,transform] active:scale-95 motion-reduce:active:scale-100',
+          //
+          // An inert chip owes the opposite: the give is the whole signal that
+          // a press lands, so a chip that cannot be applied must not have it.
+          // It recedes instead — the same reduced presence a Set row takes when
+          // it is not participating, so "this is here but not in play" reads
+          // the same wherever the surface says it.
+          applicable
+            ? 'active:scale-95 motion-reduce:active:scale-100'
+            : 'cursor-default opacity-60',
           applied
             ? 'bg-app-inverted text-app-inverted-foreground'
             : 'bg-[var(--panel-input-bg)] text-[var(--foreground)]',
           unresolved && 'border-l-2 border-red-400/60 pl-2',
         )}
-        onClick={handleClick}
+        onClick={press}
       >
         {swatchColor?.kind === 'color' ? (
           <span
@@ -311,7 +350,9 @@ export function TokenRow({
     <ContextMenu>
       <ContextMenu.Trigger>{button}</ContextMenu.Trigger>
       <ContextMenu.Content>
-        {applyMenu.length > 0 && (
+        {/* The other way in. Leaving it open would make `applicable` a claim
+         *  about the left button rather than about the Token. */}
+        {applicable && applyMenu.length > 0 && (
           <>
             {applyMenu.map((n) =>
               renderMenuNode(

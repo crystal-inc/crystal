@@ -13,12 +13,15 @@
  * user drives it, asserting what the next surface shows rather than a spy.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { createNode } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { TokensView } from '@/features/tokens/panel';
 import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { renderWithDoc } from '../../_test-utils';
 import { addTestSet, setTestToken } from '../../_tokenTestUtils';
 
@@ -149,20 +152,19 @@ describe('Token Sets beside the canvas', () => {
 });
 
 /**
- * A Set that does not participate has nothing a layer can take, and this
- * surface may only offer what a layer can take — so choosing one leaves the
- * card with no Tokens in it. That is a state a designer reaches deliberately
- * (`Primitives` marked `Reference` is the ordinary way to keep a scale out of
- * the picker), so the card has to SAY which state it is in. A blank card is
- * indistinguishable from a broken one.
+ * Two Sets that do not participate, and they are NOT the same case.
  *
- * The Tokens panel makes the opposite choice for the same Set, and the two do
- * not disagree: the panel answers "what is IN this Set", which is where you go
- * to edit a Reference Set's Tokens, and this module answers "what can I apply
- * right now". Different questions, so different answers — the failure would be
- * answering the second one silently.
+ * A Reference Set is what the enabled Sets are built out of, so a designer
+ * opens it to look a value up. Its Tokens are therefore listed and readable —
+ * and inert, because a layer may not take them. A disabled Set is ignored
+ * completely, so there is nothing to read there either and the card says only
+ * that.
+ *
+ * Both are states a designer reaches deliberately, so neither may leave a blank
+ * card: a blank card is indistinguishable from a broken one, and so is a chip
+ * that accepts a click and silently does nothing.
  */
-describe('Token Sets beside the canvas — a Set with nothing to offer', () => {
+describe('Token Sets beside the canvas — a Set that cannot be applied', () => {
   afterEach(() => {
     cleanup();
     useActiveTokenSetStore.setState({ pickedSetId: null });
@@ -182,10 +184,19 @@ describe('Token Sets beside the canvas — a Set with nothing to offer', () => {
       type: 'color',
       value: { type: 'color', source: '#ff0000ff' },
     });
+    // A pair of sizing Tokens, one per Set, so the applicable one and the
+    // Reference one land on the SAME property of the same rect. Anything that
+    // separated them — different types, different targets — would let "nothing
+    // happened" be true for a reason other than the one under test.
+    setTestToken(doc.tokenStore, 'core', 'size.card', {
+      name: 'size.card',
+      type: 'sizing',
+      value: { type: 'sizing', source: '120' },
+    });
     setTestToken(doc.tokenStore, 'primitives', 'scale.base', {
       name: 'scale.base',
-      type: 'number',
-      value: { type: 'number', source: '4' },
+      type: 'sizing',
+      value: { type: 'sizing', source: '200' },
     });
     setTestToken(doc.tokenStore, 'legacy', 'gap.old', {
       name: 'gap.old',
@@ -197,47 +208,113 @@ describe('Token Sets beside the canvas — a Set with nothing to offer', () => {
     doc.tokenStore.setTokenSetStatus('legacy', 'disabled');
   }
 
-  // One contract, two ways in: name the Set and name the reason. Reported
-  // against `reference-only`; `disabled` is the same silence from the same
-  // cause and would regress together.
-  const cases = [
-    {
-      label: 'reference-only',
-      setName: 'Primitives',
-      tokenName: /^base/,
-      says: /“Primitives” is Reference only/,
-    },
-    {
-      label: 'disabled',
-      setName: 'Legacy',
-      tokenName: /^old/,
-      says: /“Legacy” is disabled/,
-    },
-  ] as const;
-
-  for (const { label, setName, tokenName, says } of cases) {
-    it(`says why a ${label} Set is offering nothing`, async () => {
-      const { user } = await renderWithDoc(
-        <CanvasTokensModule
-          maxHeight={280}
-          minHeight={160}
-          onDismiss={() => {}}
-        />,
-        { setup: seedNonParticipating },
-      );
-
-      await user.click(
-        screen.getByRole('button', { name: 'Themes and Token Sets' }),
-      );
-      await screen.findByRole('button', { name: 'Token sets' });
-      await user.click(screen.getByRole('button', { name: setName }));
-
-      // Named, and reasoned — not a blank card.
-      expect(await screen.findByText(says)).toBeTruthy();
-      // Still apply-only: its own Tokens are not smuggled in by choosing it,
-      // and the previously-active Set's are no longer on offer either.
-      expect(screen.queryByRole('button', { name: tokenName })).toBeNull();
-      expect(screen.queryByRole('button', { name: /^primary/ })).toBeNull();
-    });
+  function renderNonParticipating() {
+    return renderWithDoc(
+      <CanvasTokensModule
+        maxHeight={280}
+        minHeight={160}
+        onDismiss={() => {}}
+      />,
+      { setup: seedNonParticipating },
+    );
   }
+
+  async function chooseSet(
+    user: Awaited<ReturnType<typeof renderNonParticipating>>['user'],
+    setName: string,
+  ) {
+    await user.click(
+      screen.getByRole('button', { name: 'Themes and Token Sets' }),
+    );
+    await screen.findByRole('button', { name: 'Token sets' });
+    await user.click(screen.getByRole('button', { name: setName }));
+    // The card closes with a click anywhere else, leaving the module's own
+    // list — which is what the assertions below are about.
+    await user.keyboard('{Escape}');
+  }
+
+  it('lists a Reference Set’s Tokens, readable and inert', async () => {
+    const { user } = await renderNonParticipating();
+    await chooseSet(user, 'Primitives');
+
+    // Readable: the Token is there to look up, which is the whole point of
+    // opening a Reference Set.
+    const chip = await screen.findByRole('button', { name: /^base/ });
+    // Inert, and said in the markup rather than only in the pixels. NOT the
+    // `disabled` attribute — the reader may still reach and read it.
+    expect(chip.getAttribute('aria-disabled')).toBe('true');
+    expect(chip.hasAttribute('disabled')).toBe(false);
+
+    // And the card says WHY, beside the Tokens rather than instead of them.
+    expect(screen.getByText(/“Primitives” is Reference only/)).toBeTruthy();
+  });
+
+  /**
+   * The end-to-end contract, and it holds for TWO independent reasons — worth
+   * knowing, because this case does not on its own prove the first:
+   *
+   *   1. the chip carries no click handler (this change), and
+   *   2. `preparePropertySource` rejects any source whose dependency belongs to
+   *      a reference-only Set, so the write is refused at the domain boundary
+   *      even when something does ask for it.
+   *
+   * Verified: wiring the handler back leaves this case passing and fails the
+   * inert case above, which is the one that pins the surface. Both are wanted.
+   * The domain refusal is the deeper guarantee, and the missing handler is what
+   * keeps the surface from offering a press that quietly goes nowhere.
+   */
+  it('writes nothing when a Reference Token is clicked', async () => {
+    const { user, doc } = await renderNonParticipating();
+
+    // A layer that WOULD take either Token: both are sizing Tokens and this
+    // rect has a width for one to land on.
+    const page = doc.getPages()[0]!;
+    attachSceneGraph(page.sceneGraph);
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    page.sceneGraph.addNode(rect);
+    act(() => {
+      useSelectionStore.getState().select({ kind: 'node', nodeId: rect.id });
+    });
+
+    // POSITIVE CONTROL, first and on the same rect: the applicable Token from
+    // the enabled Set does land. Without it, "nothing happened" would be just
+    // as true of a click that could never have worked, and the case would pass
+    // while proving nothing.
+    await user.click(await screen.findByRole('button', { name: /^card/ }));
+    await waitFor(() =>
+      expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(
+        120,
+      ),
+    );
+
+    await chooseSet(user, 'Primitives');
+    await user.click(await screen.findByRole('button', { name: /^base/ }));
+
+    // A BARRIER rather than a bare assertion. Applying is asynchronous, so
+    // reading the document straight after the click would report "unchanged"
+    // for a write that simply had not landed yet. Top-level workspace actions
+    // serialize per document, so awaiting one that completes proves any action
+    // the click started has already run — and there is nothing to see.
+    await doc.atomic('test barrier', () => {});
+
+    const after = page.sceneGraph.getNode(rect.id);
+    expect(after?.components.transform.width).toBe(120);
+    expect(JSON.stringify(after?.components.valueSources ?? {})).not.toContain(
+      'scale.base',
+    );
+  });
+
+  it('says why a disabled Set is offering nothing, and offers nothing', async () => {
+    const { user } = await renderNonParticipating();
+    await chooseSet(user, 'Legacy');
+
+    // Named and reasoned — not a blank card.
+    expect(await screen.findByText(/“Legacy” is disabled/)).toBeTruthy();
+    // Ignored completely means there is nothing to read either, and the
+    // previously-active Set's Tokens are no longer on offer.
+    expect(screen.queryByRole('button', { name: /^old/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^primary/ })).toBeNull();
+  });
 });
