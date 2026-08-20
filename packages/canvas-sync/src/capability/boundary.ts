@@ -219,7 +219,8 @@ export const SYNC_CAPABILITY_RIDES_ON: Readonly<Record<string, { readonly carrie
   },
   'node.imageFill': {
     carrier: 'node.solidFill',
-    reason: 'an image paint is a member of the neutral Paint union, and `fills` carries the whole paint set',
+    reason:
+      'an image paint is a member of the neutral Paint union, and `fills` carries the whole paint set. What it carries is the paint, INCLUDING its `imageHash` — and a hash is meaningful only inside the host that minted it, so the image itself arrives unresolved on the far side until `runtime.image` is carried too. That is the cut entry beside this one, and this ride is about the paint and not about the picture',
   },
   'node.imageAdjust': {
     carrier: 'node.solidFill',
@@ -276,7 +277,10 @@ export const SYNC_CUT_CAPABILITIES: Readonly<Record<string, string>> = {
   'runtime.ui': 'a runtime port: the plugin\'s own panel, which is not content of the paired page',
   'runtime.notify': 'a runtime port: a toast on one host, not a value the other page holds',
   'runtime.viewport': 'a runtime port: where a person is looking. Moving the other designer\'s viewport is not sync, it is interference',
-  'runtime.image': 'a runtime port for putting BYTES into a host\'s image registry. An image paint\'s hash crosses with `fills`; the bytes behind it are a separate transfer this spec does not build, so an image whose bytes the far side has never seen arrives unresolved',
+  // TODO: Carry image bytes once there is a transfer for them. Until then an
+  // image fill crosses with a hash the far side has never seen.
+  'runtime.image':
+    "a runtime port for putting BYTES into a host's image registry, and the honest half of `node.imageFill` riding on `fills`: a hash means something only inside the host that minted it, so an image PAINT crosses and the picture behind it does not. CRY-157 builds no byte transfer, and inventing one here would be a feature rather than a boundary",
   'runtime.clientStorage': 'a runtime port: per-plugin key/value storage, not document content',
   'runtime.fonts': 'a runtime port: which fonts the host can load, not a value the page holds',
   'node.export.png': 'CRY-157 puts exports out of scope with the other non-canvas document data',
