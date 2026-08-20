@@ -1488,9 +1488,18 @@ export async function run(universal: Universal): Promise<void> {
         // Pages FIRST among the refusals, because a page that did not cross
         // takes everything on it: reading the element list without that line
         // would send a designer hunting for elements one sentence explains.
-        pageRefusals.length === 0
-          ? ''
-          : pageRefusals.map((entry) => `• ${describePageRejection(entry)}`).join('\n'),
+        //
+        // Only the ones Crystal has not already named. Crystal answers a write
+        // report whose cut list MOVED, so a page it decided to cut arrives in
+        // `cutByCrystal` a beat later, with the elements that were on it — and
+        // printing it here as well would say one loss twice. What stays is the
+        // half Crystal never cuts: a page that is still there and could not be
+        // changed, which this side is the only one to hear about.
+        (() => {
+          const named = new Set(cutByCrystal.map((entry) => entry.nodeKey));
+          const unsaid = pageRefusals.filter((entry) => !named.has(entry.pageKey));
+          return unsaid.length === 0 ? '' : unsaid.map((entry) => `• ${describePageRejection(entry)}`).join('\n');
+        })(),
         writeRefusals.length === 0
           ? ''
           : writeRefusals.map((entry) => `• ${describeWriteRefusal(entry)}`).join('\n'),

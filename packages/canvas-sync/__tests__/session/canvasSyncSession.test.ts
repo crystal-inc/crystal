@@ -1748,6 +1748,87 @@ describe('a pairing binds two FILES, and pages carry like anything else', () => 
     expect(cut[1]?.detail).toContain('Explorations');
   });
 
+  it('never lays two files\' identically named pages over each other', async () => {
+    // The criterion that decides whether this ships, asked where the KEYS are
+    // minted rather than where they are already given. `reconcile.test.ts` works
+    // in sync-key space with both sides pre-keyed, which proves the reconciler
+    // does not match on names — but the risk lives HERE, in the session, where a
+    // client page id and a document page id are turned into one key.
+    const document = fakeDocument(
+      [
+        documentNode('doc-token', { pageId: 'doc-1', properties: { name: 'Design system token' } }),
+        documentNode('doc-icon', { pageId: 'doc-2', properties: { name: 'Design system icon' } }),
+      ],
+      { id: 'doc-file', name: 'Crystal document' },
+      [
+        { id: 'doc-1', name: 'Page 1', index: 0 },
+        { id: 'doc-2', name: 'Page 2', index: 1 },
+      ],
+    );
+    const { sync, settle } = session(document);
+
+    await pair(
+      sync,
+      [
+        observed('fig-hero', { pageKey: 'fig-1', properties: { name: 'Marketing hero' } }),
+        observed('fig-cta', { pageKey: 'fig-2', properties: { name: 'Marketing CTA' } }),
+      ],
+      {
+        adopt: 'client',
+        pages: [
+          { pageKey: 'fig-1', name: 'Page 1', index: 0 },
+          { pageKey: 'fig-2', name: 'Page 2', index: 1 },
+        ],
+      },
+    );
+    await settle();
+
+    // Two pages on each side, all four called `Page 1` or `Page 2`. If ANYTHING
+    // matched on the name, the marketing work would be sitting on the page that
+    // held the design system.
+    expect(document.pages()).toHaveLength(2);
+    expect(document.pages().map((page) => page.id)).not.toContain('doc-1');
+    expect(document.pages().map((page) => page.id)).not.toContain('doc-2');
+    expect(document.nodes().map((node) => node.properties.name)).toEqual([
+      'Marketing hero',
+      'Marketing CTA',
+    ]);
+    // And each landed on the page BUILT for it, not on the one sharing its name.
+    const byPage = new Map(document.pages().map((page) => [page.id, page.name]));
+    expect(document.nodes().map((node) => [byPage.get(node.pageId), node.properties.name])).toEqual([
+      ['Page 1', 'Marketing hero'],
+      ['Page 2', 'Marketing CTA'],
+    ]);
+    expect(sync.pairings()[0]?.mappedPages).toBe(2);
+  });
+
+  it('refuses a page correspondence the client was never asked for', async () => {
+    // A `ref` IS a sync key. A client reporting one nobody sent it could point
+    // an existing page's key — and everything on that page — at a different
+    // page. The bridge's security rests on tokens rather than on this, but a
+    // mis-bound page is the asymmetry this whole ticket is about.
+    const { sync } = session(fakeDocument([]));
+    await pair(sync, [observed('n1'), observed('n2', { pageKey: 'client-page-2' })], { pages: TWO_PAGES });
+    expect(sync.pairings()[0]?.mappedPages).toBe(2);
+
+    await sync.receive('c1', encodeFrame(clientMessage('file.written', 'w', {
+      fileKey: 'client-file',
+      pages: TWO_PAGES,
+      observedAt: 3_000,
+      applied: 0,
+      created: [],
+      // A ref this pairing never issued, aimed at a page it already carries.
+      createdPages: [{ ref: 'sk-999', pageKey: CLIENT_PAGE }],
+      rejected: [],
+      rejectedPages: [],
+      nodes: [observed('n1'), observed('n2', { pageKey: 'client-page-2' })],
+      dropped: [],
+    })));
+
+    // Both pages still carry, and neither key moved.
+    expect(sync.pairings()[0]?.mappedPages).toBe(2);
+  });
+
   it('does NOT cut a page the client still holds and merely could not CHANGE', async () => {
     // A refused DELETE, RENAME or MOVE is nothing like a refused CREATE: the
     // page is right there on both sides and one change to it did not land.

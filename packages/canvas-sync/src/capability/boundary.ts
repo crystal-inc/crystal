@@ -278,36 +278,6 @@ export const SYNC_STRUCTURE_CAPABILITY = {
 export type SyncStructuralChange = keyof typeof SYNC_STRUCTURE_CAPABILITY;
 
 /**
- * Changes to a file's PAGES, and the hosts whose canvas-sync port can make them.
- *
- * ## Why this is not a registry row, and why that is not a hole
- *
- * Everything else in this module is a TRANSLATION into a registry method, because
- * the registry is what says whether a host can express a value. It has no word
- * for a page. Its unit is a node operation on the neutral op stream, or a host
- * runtime port; `PageSnapshot` carries a `pageId` and a `name` and there is no
- * page in the `Operation` union at all. So there is no cell to read here, and
- * inventing four — with the route, the analyzer syntax and the per-host facade
- * probe the registry's own honesty guardian requires of every advertised cell —
- * would mean teaching the neutral SDK a surface neither host's plugin authors
- * asked for, to hold an answer canvas sync already knows. CRY-157's rule is that
- * sync must not widen what a designer can make; widening the SDK to record a
- * fact about sync's own two ports is the same instinct one layer down.
- *
- * What this is instead is the SAME kind of statement as {@link SYNC_BUILDABLE_KINDS}:
- * a fact about THIS code — which of canvas sync's ports can create, delete,
- * rename and reorder a page — written down so that "pages do not cross" is a
- * sentence somebody wrote rather than a silence nobody noticed. A pairing with a
- * host outside this set carries page structure not at all, says so once at
- * pairing time beside the cut properties, and cuts the content of any page that
- * would have had to be created. Nothing is attempted and half-applied.
- *
- * Today both ends implement all four: Crystal through `WorkspaceDoc`'s own page
- * CRUD, and the figma client through `figma.createPage()` and `figma.root`.
- * Penpot has no canvas-sync client at all, which is the same reason it is absent
- * from every other port-level claim in this package.
- */
-/**
  * The hosts whose canvas-sync PORT can carry page structure.
  *
  * Both ends of a pairing have to be in it, for the same reason a capability has
@@ -316,7 +286,17 @@ export type SyncStructuralChange = keyof typeof SYNC_STRUCTURE_CAPABILITY;
  * half-loss the fidelity rule refuses.
  *
  * Crystal is here through `WorkspaceDoc`'s own page CRUD, and the figma client
- * through `figma.createPage()` and `figma.root`.
+ * through `figma.createPage()` and `figma.root`. Penpot has no canvas-sync
+ * client at all, which is the same reason it is absent from every other
+ * port-level claim in this package.
+ *
+ * Nothing checks this against the two ports, for the same reason nothing checks
+ * {@link SYNC_BUILDABLE_KINDS} against the two builders: both live outside this
+ * package's `src`. So it can drift — and only in the UNSAFE direction here,
+ * unlike that set: a port that lost its page CRUD would keep being advertised as
+ * carrying pages, and the writes would refuse at the far side instead of being
+ * cut at pairing time. What stands against that today is that each port's own
+ * suite exercises all four operations end to end.
  */
 export const SYNC_PAGE_HOSTS: ReadonlySet<string> = new Set<string>(['glaze', 'figma']);
 
@@ -337,6 +317,35 @@ export const SYNC_PAGE_HOSTS: ReadonlySet<string> = new Set<string>(['glaze', 'f
  */
 export const SYNC_PAGE_RELOCATE_HOSTS: ReadonlySet<string> = new Set<string>(['figma']);
 
+/**
+ * Changes to a file's PAGES, each with the sentence a designer reads and the
+ * hosts whose canvas-sync port can make it.
+ *
+ * ## Why this is not a registry row, and why that is not a hole
+ *
+ * Everything else in this module is a TRANSLATION into a registry method, because
+ * the registry is what says whether a host can express a value. It has no word
+ * for a page. Its unit is a node operation on the neutral op stream, or a host
+ * runtime port; `PageSnapshot` carries a `pageId` and a `name` and there is no
+ * page in the `Operation` union at all. So there is no cell to read here, and
+ * inventing five — with the route, the analyzer syntax and the per-host facade
+ * probe the registry's own honesty guardian requires of every advertised cell —
+ * would mean teaching the neutral SDK a surface neither host's plugin authors
+ * asked for, to hold an answer canvas sync already knows. CRY-157's rule is that
+ * sync must not widen what a designer can make; widening the SDK to record a
+ * fact about sync's own two ports is the same instinct one layer down.
+ *
+ * What this is instead is the SAME kind of statement as {@link SYNC_BUILDABLE_KINDS}:
+ * a fact about THIS code, written down so that "pages do not cross" is a
+ * sentence somebody wrote rather than a silence nobody noticed. A pairing with a
+ * host outside a row's set carries that change not at all, says so once at
+ * pairing time beside the cut properties, and cuts the content of any page that
+ * would have had to be created. Nothing is attempted and half-applied.
+ *
+ * The `label` is the ONE spelling of each change: the pairing's cut list reads
+ * it and `describeVerdict` renders it into the detail beside it, so the two
+ * cannot come to describe one loss in two vocabularies.
+ */
 export const SYNC_PAGE_STRUCTURE = {
   /** Making a page the other side has and this one does not. */
   create: { label: 'create a page', hosts: SYNC_PAGE_HOSTS },

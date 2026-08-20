@@ -194,7 +194,6 @@ export function fakeDocument(
     },
     port: {
       file: () => openFile,
-      pages: () => pageList.map((page) => ({ ...page })),
       read: () => ({
         pages: pageList.map((page) => ({ ...page })),
         nodes: [...byId.values()].filter((node) => !unreadable.has(node.id)),

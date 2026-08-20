@@ -294,12 +294,17 @@ export function pageSeatAfter(
 /**
  * Why a node was cut.
  *
- * Four of the five are derived, never listed: the registry refusing the node's
- * kind, the registry refusing a property the node cannot be itself without,
- * either refusal reaching the node's children — which cannot exist on a side
- * where their container does not — and an instance whose component did not
- * cross. The fifth, `UnreadableProperty`, comes from a side's own read saying it
- * could not carry the node; the reconciler is told, it does not decide.
+ * Most are DERIVED, never listed: the registry refusing the node's kind, the
+ * registry refusing a property the node cannot be itself without, either refusal
+ * reaching the node's children — which cannot exist on a side where their
+ * container does not — an instance whose component did not cross, and the two
+ * disagreements nothing else explains (a node held as two kinds, an element held
+ * on two pages).
+ *
+ * Two are TOLD to the reconciler rather than decided by it, and each arrives
+ * through its own door: `UnreadableProperty` from a side's own read
+ * ({@link ReconcileInput.unreadable}) and `UnavailablePage` from a side having
+ * tried and failed ({@link ReconcileInput.unavailablePages}).
  */
 export type SyncRejectionReason =
   /** The capability registry has no available way to create this kind. */

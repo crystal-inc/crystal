@@ -15,12 +15,15 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  describeCut,
   describePageRejection,
   describeUnreadableGroup,
   groupUnreadableValues,
   UNREADABLE_NAMES_SHOWN,
+  type RejectedNode,
   type UnreadableValue,
 } from '../../src/protocol';
+import { SYNC_PAGE_KIND } from '../../src/reconcile';
 
 const refusal = (nodeKey: string, name: string, over: Partial<UnreadableValue> = {}): UnreadableValue => ({
   nodeKey,
@@ -85,6 +88,37 @@ describe('describeUnreadableGroup', () => {
 
     expect(describeUnreadableGroup(group!)).toContain('Frame 1, Frame 2 —');
     expect(describeUnreadableGroup(group!)).not.toContain('more');
+  });
+});
+
+describe('one cut, one rendering, whether it is a page or an element', () => {
+  const cut = (over: Partial<RejectedNode> = {}): RejectedNode => ({
+    nodeKey: 'sk-1',
+    name: 'Hero',
+    kind: 'rect',
+    reason: 'UnsupportedNodeKind',
+    detail: 'node.create.polygon is not a capability this build carries',
+    ...over,
+  });
+
+  it('names an element by its kind, and a page by nothing but its name', () => {
+    expect(describeCut(cut())).toBe(
+      'Not carried: Hero (rect) — node.create.polygon is not a capability this build carries',
+    );
+    expect(
+      describeCut(cut({ kind: SYNC_PAGE_KIND, name: 'Explorations', detail: 'no room' })),
+    ).toBe('Page not carried: Explorations — no room');
+  });
+
+  it('falls back to the key when the thing has no name to show', () => {
+    expect(describeCut(cut({ name: '' }))).toContain('sk-1');
+  });
+
+  it('spells the page kind the way the reconciler does', () => {
+    // `losses.ts` restates the word rather than importing the reconciler, so
+    // this is what stops one moving without the other — the whole cut list is
+    // rendered by kind, and a mismatch would print every page cut as an element.
+    expect(describeCut(cut({ kind: SYNC_PAGE_KIND, name: 'X', detail: 'y' }))).toContain('Page not carried');
   });
 });
 

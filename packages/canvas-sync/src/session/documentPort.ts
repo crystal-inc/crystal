@@ -212,10 +212,16 @@ export interface SyncDocumentRead {
 }
 
 export interface SyncDocumentPort {
-  /** The document a pairing binds to, or `null` when none is open. */
+  /**
+   * The document a pairing binds to, or `null` when none is open.
+   *
+   * Crystal's own port never answers `null` — the sync entry point only exists
+   * inside an editor that already holds a `WorkspaceDoc` — but the contract
+   * keeps it, because "there is nothing to pair with" is a state a second local
+   * client could genuinely be in, and the session's answer to it (`NoDocument`)
+   * is a sentence rather than a crash.
+   */
   file(): SyncDocumentFile | null;
-  /** Every page of that document, in order. */
-  pages(): readonly SyncDocumentPage[];
   /**
    * The whole document's tree right now, parents before children within each
    * page — together with everything this port could not read.

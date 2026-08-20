@@ -22,7 +22,6 @@ import { useMountEffect } from '@repo/shared/react';
 import type { CanvasSyncPairingStatus } from '@repo/canvas-sync/session';
 import { getClientHost } from '@/platform';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { canvasSyncRecordsFor } from '@repo/workspace';
 import { createCanvasSyncBridge, type CanvasSyncBridge } from './canvasSyncBridge';
 import { createWorkspaceDocumentPort } from './workspaceDocumentPort';
@@ -91,34 +90,27 @@ export function useCanvasSync(): CanvasSyncState {
   const [error, setError] = useState<string | null>(null);
   const localBridge = getClientHost().localBridge;
 
-  useMountEffect(() => {
-    /**
-     * A pairing can take the page the designer is LOOKING AT.
-     *
-     * Adopting the other side rebuilds this document's pages from it, and a
-     * page's correspondence exists only because the pairing created it — there
-     * is no rule that keeps the page somebody happened to have open, because any
-     * such rule would be a positional guess, and a mis-paired page moves
-     * everything on it. So the page can go, and the editor would be left
-     * pointing at one the document no longer has.
-     *
-     * The same fallback `usePageActions.removePage` uses, applied to the pages
-     * sync removes. It is here rather than in the port because which page a
-     * person is viewing is client-local state the port deliberately knows
-     * nothing about.
-     */
-    const stopWatchingPages = doc.subscribePages(() => {
-      const { activePageId, setActivePageId } = useActivePageStore.getState();
-      if (activePageId === null || doc.getPage(activePageId) !== undefined) return;
-      setActivePageId(doc.getPages()[0]?.id ?? null);
-    });
+  /*
+   * A pairing can take the page the designer is LOOKING AT, and nothing here
+   * has to defend against it.
+   *
+   * Adopting the other side rebuilds this document's pages from it, and a page's
+   * correspondence exists only because the pairing created it — there is no rule
+   * that keeps the page somebody happened to have open, because any such rule
+   * would be a positional guess, and a mis-paired page moves everything on it.
+   * So the page can go.
+   *
+   * `attachActivePageGuard` in `useBootstrapWorkspace` already answers that, on
+   * `doc.subscribePages`, for every page removal whoever made it — its own
+   * comment says it is centralized there so that consumers "can read the store
+   * directly without each one having to defend against staleness". A pairing
+   * removing a page is one of those removals and needs no second guard.
+   */
 
-    // Leaving the editor must not leave a socket listening.
-    return () => {
-      stopWatchingPages();
-      void bridgeRef.current?.stop();
-      bridgeRef.current = null;
-    };
+  // Leaving the editor must not leave a socket listening.
+  useMountEffect(() => () => {
+    void bridgeRef.current?.stop();
+    bridgeRef.current = null;
   });
 
   const refresh = useCallback(() => {
