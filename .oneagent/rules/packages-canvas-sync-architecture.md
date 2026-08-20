@@ -469,6 +469,15 @@ The socket is symmetric, so a client validates too. `parseHostFrame` checks shap
 and kind for everything and the whole body of `page.write` — the one host frame a
 client acts on by writing into the user's document.
 
+A write report says which write it answers (`FileWrittenBody.writeId`), because
+the host suppresses a creation it has already asked for and the fact that
+discharges the wait is the answer to the frame that asked. The envelope's own
+`id` could not carry it: a client mints that itself and the host echoes it back
+on `file.applied`. The field is OPTIONAL, so a client built before it parses
+cleanly — its silence is read as the oldest outstanding write, which is what one
+ordered socket gives you, and the reading is stated at the function that makes it
+rather than assumed at the call sites.
+
 ## A gesture is carried while it happens, not once it is over
 
 A drag lasts a second or more. A channel that only spoke when the pointer came
@@ -603,6 +612,69 @@ with typing speed.
 Storing a marker on the node was considered and rejected: plugin data writes
 raise change events of their own, so the guard would feed the loop it exists to
 stop.
+
+### A creation already asked for belongs to the FRAME that asked
+
+The two filters above are about a VALUE coming back. There is a third loop they
+cannot see, and it is about a value that has not come back yet.
+
+The baseline moves only when there is nothing left to tell the client, which is
+right — so every pass until the answer arrives derives the same creations again.
+A pass runs whenever the Crystal document changes, and applying the client's own
+content to this document is itself a change. Nothing in the baseline can tell an
+unacknowledged creation from an unsent one, so without a separate record the
+second pass asks for it a second time and the far side builds two.
+
+`src/session/outstandingWrites.ts` is that record, and its unit is the **frame**.
+A `file.write` carries the refs it asked to be created; the `file.written` that
+NAMES that frame discharges them. Two facts follow from the unit being a frame
+rather than a pairing, and each closes a defect that shipped:
+
+- **A document change does not touch it.** "What the client refused" and "what
+  the client has not yet answered" are different facts: the first goes quiet when
+  a fresh hand gives a fresh reason to try, the second when the answer arrives.
+  They used to be forgotten together, by a function the document observer calls
+  on every scene change — so the suppression held only by the accident that a
+  merge's own write is scheduled after the set is populated, and one concurrent
+  edit during a first pairing sent the whole outbound half again.
+- **An answer discharges its own frame and every frame sent before it.** The
+  socket is ordered and the client answers each write with one report, so a frame
+  still outstanding when a later one is answered was declined or never arrived —
+  the client reports nothing at all for a frame naming a file it is not paired
+  with. Without this rule a page create lost in transit stayed suppressed for the
+  life of the pairing, which is exactly how the page half failed while the node
+  half was failing in the opposite direction.
+
+**An operation whose NEIGHBOUR is a create still in flight waits for it too.** An
+anchor that does not resolve means "first" — right when the neighbour was cut,
+because there is genuinely nothing on that side to sit after, and wrong when it
+is merely unanswered: the element lands at the front and stays there, with each
+side recording its own order as agreed. That was previously invisible because the
+same pass re-derived the neighbour's create into the same frame, where its ref
+resolved. The order was not being kept; it was being bought with a duplicate.
+
+### Two bounds, because a guard that fails by exhausting memory says nothing
+
+`MAX_OUTSTANDING_WRITES` bounds the memory and the wait: a client that has not
+answered that many consecutive writes is gone rather than busy, and the oldest
+frame is presumed lost — the same reaping a later answer would have done, taken
+early. The consequence is a retry, so it is not reported as a refusal.
+
+`MAX_CREATE_ATTEMPTS` bounds the RUNAWAY, and this one is loud. Suppressing a
+create in flight does nothing about a create that is answered and still does not
+appear: the next pass derives it again, and the one after that. Measured, that
+loop does not produce a duplicate node and a red test — it produces
+`JavaScript heap out of memory`, and on a real file it is a page filling with
+copies of one element. So attempts are counted, consecutively, reset the moment
+the far side reports having made the element; reaching the bound is a **cut**,
+named on both surfaces with the reason `CreateAbandoned`, and a PAGE that reaches
+it goes to the reconciler's `unavailablePages` door so everything on it is named
+too rather than being dropped for want of a page key that is never coming.
+
+The number answers an OPERATIONAL question — has this loop run more times than
+any correct settlement could need? — and is deliberately not a second opinion
+about whether the element could cross, which the capability registry owns, nor
+about whether two readings are the same reading, which the tolerance table owns.
 
 ## Where the rest of it lives
 
