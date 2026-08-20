@@ -366,18 +366,29 @@ export interface WorkspaceDocumentPortOptions {
 }
 
 /**
- * What this workspace is CALLED, read the way the rest of the product reads it.
+ * What this workspace IS and what it is called, read the way the rest of the
+ * product reads it.
  *
- * `WorkspaceDoc` exposes an id and no name, and the meta map is where the name
- * lives — `features/workspace-surface/reads/workspace.ts` already reads it from
- * exactly here. Reaching for the same key rather than adding an accessor to
- * `@repo/workspace` keeps this ticket inside its own package, and a second
- * reading of one fact is what a shared key avoids.
+ * `features/workspace-surface/reads/workspace.ts` already reads both from the
+ * `meta` map, so this reaches for the same keys rather than adding an accessor
+ * to `@repo/workspace` — one shared key is what stops two readings of one fact.
+ *
+ * The IDENTITY matters more here than anywhere else, and `doc.id` is not it:
+ * that is whatever the caller passed when it OPENED the document, while `meta`
+ * holds what the document was CREATED as and travels with its updates. A pairing
+ * is filed under this id, so a document reopened under a different handle would
+ * otherwise find no pairing and adopt one side again — rebuilding every page
+ * that did not need rebuilding. `doc.id` remains the fallback for a document
+ * whose meta predates the key.
  */
-const workspaceName = (doc: WorkspaceDoc): string => {
+const workspaceIdentity = (doc: WorkspaceDoc): SyncDocumentFile => {
   const meta = doc.ydoc.getMap<unknown>('meta');
+  const id = meta.get('workspaceId');
   const name = meta.get('workspaceName');
-  return typeof name === 'string' ? name : 'Untitled';
+  return {
+    id: typeof id === 'string' && id !== '' ? id : doc.id,
+    name: typeof name === 'string' ? name : 'Untitled',
+  };
 };
 
 /**
@@ -900,7 +911,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
 
   return {
     file(): SyncDocumentFile | null {
-      return { id: doc.id, name: workspaceName(doc) };
+      return workspaceIdentity(doc);
     },
 
     pages(): readonly SyncDocumentPage[] {

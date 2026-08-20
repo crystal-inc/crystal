@@ -32,7 +32,7 @@ let port: ReturnType<typeof createWorkspaceDocumentPort>;
 beforeEach(async () => {
   doc = await WorkspaceTesting.open({ workspaceId: `port-${Math.random().toString(36).slice(2)}` });
   pageId = doc.getPages()[0]!.id;
-  port = createWorkspaceDocumentPort({ doc, currentPageId: () => pageId });
+  port = createWorkspaceDocumentPort({ doc });
 });
 
 afterEach(async () => {
@@ -61,10 +61,31 @@ const rectangle = (name: string): BaseNode => {
   return node;
 };
 
-const read = (id: string) => port.readPage(pageId).nodes.find((node) => node.id === id);
+const read = (id: string) => port.read().nodes.find((node) => node.id === id);
 
+/** One frame of node operations, as one labeled action. Pages get their own helper. */
 const apply = (operations: Parameters<typeof port.applyOperations>[2]) =>
-  port.applyOperations(pageId, 'Sync', operations);
+  port.applyOperations('Sync', [], operations);
+
+const applyPages = (pageOperations: Parameters<typeof port.applyOperations>[1]) =>
+  port.applyOperations('Sync', pageOperations, []);
+
+/** A person adding a page in Crystal, with no pairing involved. */
+const addPage = async (name: string): Promise<string> => {
+  let id = '';
+  await doc.atomic('Add page', () => {
+    id = doc.addPage(name);
+  });
+  return id;
+};
+
+/** Put a node on a NAMED page, the way a person drawing on it would. */
+const drawOn = async (onPageId: string, node: BaseNode, parentId: string | null = null): Promise<BaseNode> => {
+  await doc.atomic('Draw', () => {
+    doc.getPage(onPageId)!.sceneGraph.addNode(node, parentId);
+  });
+  return node;
+};
 
 const FLEX = {
   mode: 'horizontal',
@@ -315,11 +336,12 @@ describe('writing them back', () => {
   });
 
   it('carries them on a CREATE too, not only on an update', async () => {
-    const [created] = await apply([
+    const { nodes: created } = await apply([
       {
         kind: 'create',
         ref: 'ref-1',
         nodeKind: 'frame',
+        pageId,
         parentId: null,
         after: null,
         componentId: null,
@@ -337,7 +359,7 @@ describe('writing them back', () => {
       },
     ]);
 
-    const born = read(created!.nodeId)!.properties;
+    const born = read(created[0]!.nodeId)!.properties;
     expect(born.clipContent).toBe(true);
     expect(born.constraints).toEqual({ horizontal: 'center', vertical: 'center' });
     expect(born.layoutGrids).toEqual([GRID]);
@@ -373,7 +395,7 @@ describe('a value this side cannot express costs the value, not the element', ()
       graph().updateComponent(row.id, 'children', { layout: { ...FLEX, wrap: true } });
     });
 
-    const page = port.readPage(pageId);
+    const page = port.read();
     const read_ = page.nodes.find((node) => node.id === row.id);
 
     // The node crossed, and so did its child. That is the whole distinction:
@@ -443,7 +465,7 @@ describe('a value this side cannot express costs the value, not the element', ()
       ]);
     });
 
-    const page = port.readPage(pageId);
+    const page = port.read();
     const read_ = page.nodes.find((node) => node.id === card.id);
 
     expect(page.dropped).toEqual([]);
@@ -470,7 +492,7 @@ describe('a value this side cannot express costs the value, not the element', ()
       });
     });
 
-    const page = port.readPage(pageId);
+    const page = port.read();
 
     expect(page.nodes.map((node) => node.id)).not.toContain(card.id);
     expect(page.dropped.map((drop) => [drop.nodeId, drop.reason])).toEqual([[card.id, 'UnreadableProperty']]);
@@ -516,5 +538,149 @@ describe('a malformed value from the wire', () => {
         },
       ]),
     ).rejects.toThrow();
+  });
+});
+
+describe('the port answers about the whole DOCUMENT, pages and all', () => {
+  it('reads every page and says which page each element is on', async () => {
+    const second = await addPage('Settings');
+    await draw(rectangle('Hero'));
+    await drawOn(second, rectangle('Toggle'));
+
+    const read = port.read();
+
+    expect(read.pages.map((page) => [page.name, page.index])).toEqual([
+      ['Page 1', 0],
+      ['Settings', 1],
+    ]);
+    const byPage = new Map(read.pages.map((page) => [page.id, page.name]));
+    expect(read.nodes.map((node) => [byPage.get(node.pageId), node.properties.name])).toEqual([
+      ['Page 1', 'Hero'],
+      ['Settings', 'Toggle'],
+    ]);
+  });
+
+  it('identifies the document by what it was CREATED as, not by how it was opened', async () => {
+    // A pairing is filed under this id. `doc.id` is whatever the caller passed
+    // when it opened the document; the meta key is what the document IS, and it
+    // travels with the document's own updates — so reopening under a different
+    // handle still finds the pairing rather than adopting one side again.
+    const meta = doc.ydoc.getMap<unknown>('meta');
+    expect(port.file()).toEqual({ id: meta.get('workspaceId'), name: meta.get('workspaceName') });
+  });
+
+  it('makes, renames, reorders and removes a page', async () => {
+    const depth = doc.undo.undoStackLength;
+    const { pages: created } = await applyPages([
+      { kind: 'create-page', ref: 'ref-page', name: 'Drafts', after: doc.getPages()[0]!.id },
+    ]);
+
+    expect(created.map((entry) => entry.ref)).toEqual(['ref-page']);
+    const made = created[0]!.pageId;
+    expect(doc.getPages().map((page) => page.name)).toEqual(['Page 1', 'Drafts']);
+
+    await applyPages([{ kind: 'rename-page', pageId: made, name: 'Explorations' }]);
+    expect(doc.getPages().map((page) => page.name)).toEqual(['Page 1', 'Explorations']);
+
+    await applyPages([{ kind: 'move-page', pageId: made, after: null }]);
+    expect(doc.getPages().map((page) => page.name)).toEqual(['Explorations', 'Page 1']);
+
+    await applyPages([{ kind: 'delete-page', pageId: made }]);
+    expect(doc.getPages().map((page) => page.name)).toEqual(['Page 1']);
+
+    // And NOT four undo entries — none at all. Crystal's page REGISTRY is
+    // outside the UndoManager scope (`WorkspaceDoc` scopes each page's node map
+    // and not `yPages`), so no page operation anywhere in the product is
+    // undoable, sync's included. Stated here as the fact it is rather than left
+    // to be discovered: an incoming frame that makes a page and draws on it
+    // spends one undo entry for the content and none for the page, so undoing
+    // it leaves an empty page behind.
+    expect(doc.undo.undoStackLength).toBe(depth);
+  });
+
+  it('creates a page and the content on it inside ONE undo entry', async () => {
+    // The reason pages share the frame's action rather than getting one of
+    // their own: an undo that took the content back and left the page behind
+    // would leave a page nobody made.
+    const depth = doc.undo.undoStackLength;
+    const { pages, nodes } = await port.applyOperations(
+      'Sync',
+      [{ kind: 'create-page', ref: 'ref-page', name: 'Drafts', after: null }],
+      [
+        {
+          kind: 'create',
+          ref: 'ref-node',
+          nodeKind: 'rect',
+          pageId: 'ref-page',
+          parentId: null,
+          after: null,
+          componentId: null,
+          properties: { name: 'Sketch', x: 1, y: 2, width: 10, height: 10 },
+        },
+      ],
+    );
+
+    expect(doc.undo.undoStackLength).toBe(depth + 1);
+    // The node landed on the page this same action built, named by the `ref`
+    // the frame gave it — nothing was matched up afterwards.
+    const page = doc.getPage(pages[0]!.pageId)!;
+    expect(page.sceneGraph.getNode(nodes[0]!.nodeId)?.name).toBe('Sketch');
+  });
+
+  it('takes a page away with everything on it', async () => {
+    const second = await addPage('Settings');
+    await drawOn(second, rectangle('Toggle'));
+    expect(port.read().nodes).toHaveLength(1);
+
+    await applyPages([{ kind: 'delete-page', pageId: second }]);
+
+    expect(doc.getPages().map((page) => page.name)).toEqual(['Page 1']);
+    expect(port.read().nodes).toEqual([]);
+  });
+
+  it('hears a change on a page made AFTER the observer was attached', async () => {
+    // The case a per-page subscription taken at pairing time cannot answer, and
+    // the one this ticket exists to carry.
+    let announced = 0;
+    const stop = port.observe(() => {
+      announced += 1;
+    });
+    const second = await addPage('Settings');
+    const beforeDrawing = announced;
+
+    await drawOn(second, rectangle('Toggle'));
+
+    expect(announced).toBeGreaterThan(beforeDrawing);
+    stop();
+  });
+
+  it('stops listening to every page when it is disposed', async () => {
+    let announced = 0;
+    const stop = port.observe(() => {
+      announced += 1;
+    });
+    const second = await addPage('Settings');
+    stop();
+    const settled = announced;
+
+    await drawOn(second, rectangle('Toggle'));
+    await draw(rectangle('Hero'));
+
+    expect(announced).toBe(settled);
+  });
+
+  it('REFUSES to move an element between pages rather than approximating one', async () => {
+    // Crystal's scene graphs are per page and `@repo/workspace` has no
+    // cross-page move, so the boundary declares `relocate` uncarried and the
+    // reconciler cuts such an element by name. Reaching here at all is a
+    // disagreement between the boundary and this port, and the port's rule is
+    // that such a thing THROWS — a sync that looked correct while dropping it
+    // would hide the disagreement.
+    const second = await addPage('Settings');
+    const hero = await draw(rectangle('Hero'));
+
+    await expect(
+      apply([{ kind: 'place', nodeId: hero.id, pageId: second, parentId: null, after: null }]),
+    ).rejects.toThrow(/cross-page move/);
   });
 });
