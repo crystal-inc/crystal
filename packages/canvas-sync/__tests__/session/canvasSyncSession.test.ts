@@ -18,7 +18,7 @@ import {
   SYNC_UNDO_LABEL,
   type CanvasSyncPairingStatus,
 } from '../../src/session/canvasSyncSession';
-import { documentNode, DOC_PAGE, fakeDocument, type FakeDocument } from './_fakeDocument';
+import { documentNode, fakeDocument, type FakeDocument } from './_fakeDocument';
 
 const HOST = { name: 'Crystal', version: '0.0.0' } as const;
 
