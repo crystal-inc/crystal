@@ -262,7 +262,7 @@ const isContainerType = (node: BaseNode): boolean => node.type === 'frame';
  * reports is not carried — and a designer pinning an element in figma would
  * watch it never cross.
  */
-const constraintsOf = (node: BaseNode): Constraints => ({ ...getNodeConstraints(node) });
+const constraintsOf = (node: BaseNode): Constraints => getNodeConstraints(node);
 
 /**
  * Crystal's own layout config, in the neutral one.
@@ -801,9 +801,14 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         // the write mean what the value says. Both land in the one action this
         // frame already runs inside, so it is still one undo entry.
         //
-        // It is also what lets an `alignSelf` be repaired: that field has no
-        // neutral counterpart, so a node carrying one reports `flexChild` as
-        // unreadable, and a merge would have left it there permanently.
+        // It also means an `alignSelf` CAN be cleared by an incoming config,
+        // where a merge would have kept it for ever. That does not happen
+        // through a live pairing today, and the reason is worth stating rather
+        // than being mistaken for a promise: a node carrying an `alignSelf`
+        // reports `flexChild` as unreadable, the reconciler leaves a property
+        // only one side reports alone, and an unreadable value is REPORTED
+        // rather than used to force a write. So the loss is named and stays
+        // named until a person changes it in Crystal.
         graph.removeComponent(node.id, 'layoutChild');
         graph.updateComponent(node.id, 'layoutChild', value as unknown as LayoutChildConfig);
         return;

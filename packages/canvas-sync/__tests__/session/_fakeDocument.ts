@@ -21,6 +21,8 @@ export interface FakeDocument {
   add(node: SyncDocumentNode): void;
   /** A person deleting something in Crystal, with no client involved. */
   remove(id: string): void;
+  /** A person dragging something into a different container in Crystal. */
+  move(id: string, parentId: string | null): void;
   /**
    * This node is still on the page, but the reader can no longer describe it —
    * an angular gradient painted onto it, say. Pass `null` to make it readable
@@ -92,6 +94,13 @@ export function fakeDocument(
     },
     remove(id) {
       for (const going of descendants(id)) byId.delete(going);
+      renumber();
+      announce();
+    },
+    move(id, parentId) {
+      const node = byId.get(id);
+      // Last among its new siblings, which is where a drag drops something.
+      if (node) byId.set(id, { ...node, parentId, index: Number.MAX_SAFE_INTEGER });
       renumber();
       announce();
     },

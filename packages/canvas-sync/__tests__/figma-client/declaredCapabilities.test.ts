@@ -320,6 +320,45 @@ describe('a node CREATED inside an auto-layout frame', () => {
   });
 });
 
+describe('a node MOVED and re-sized in one action', () => {
+  it("states its sizing against the parent it is moving TO, not the one it is leaving", async () => {
+    // Deferring a write until after placement does not change which parent it
+    // NAMES, and that distinction cost a whole frame: the write named the parent
+    // the node was LEAVING, so it refused on parentage after the move had
+    // happened — permanently, because the frame-splitting retry re-ran the same
+    // order. Worse than the defect it was fixing, which at least landed the move.
+    paired = await pairFigma({
+      figmaSeed: (fake) => {
+        for (const name of ['Row', 'Other']) {
+          const frame = fake.makeNode('FRAME');
+          frame.name = name;
+          frame.layoutMode = 'HORIZONTAL';
+          fake.page.appendChild(frame);
+        }
+        const slot = fake.makeNode('RECTANGLE');
+        slot.name = 'Slot';
+        fake.page.children.find((node) => node.name === 'Row')!.appendChild!(slot);
+      },
+    });
+
+    // One Crystal action: the node changes parent AND its sizing in the row.
+    paired.document.move(crystalNode('Slot').id, crystalNode('Other').id);
+    paired.document.edit(crystalNode('Slot').id, {
+      flexChild: {
+        sizingAlongPrimary: 'fixed',
+        sizingAlongCross: 'fixed',
+        isAbsolute: false,
+        minWidth: 40,
+      } as unknown as SyncPropertyValue,
+    });
+    await paired.settle();
+
+    expect(paired.pairing()?.writeRefusals).toEqual([]);
+    expect(paired.named('Slot')?.parent?.name).toBe('Other');
+    expect(paired.named('Slot')?.minWidth).toBe(40);
+  });
+});
+
 describe('a change figma announces about one of them is read rather than ignored', () => {
   it("re-reads the node when figma says its clip toggle moved", async () => {
     paired = await pairFigma({ figmaSeed: seedFrame('Card') });

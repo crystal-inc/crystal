@@ -39,7 +39,7 @@ import {
 } from '../../src/capability/boundary';
 import {
   SYNC_BUILDABLE_KINDS,
-  SYNC_DECLARED_ONLY_PROPERTIES,
+  SYNC_DECLARED_REFUSALS,
   SYNC_KIND_CAPABILITY,
   SYNC_PROPERTY_CAPABILITY,
   SYNC_STRUCTURE_CAPABILITY,
@@ -62,20 +62,23 @@ const PAIR = ['glaze', 'figma'] as const;
  *   has a word for, including eight nothing can BUILD. A registry row for one of
  *   them would make the boundary report it carried while the wire refused every
  *   create.
- * - `SYNC_PROPERTY_CAPABILITY` names a method for four properties that exist so
- *   the pairing can say they do NOT cross. A cell flipped to `map` would make
- *   the boundary report them carried while no port had ever read or written one.
+ * - `SYNC_PROPERTY_CAPABILITY` and `SYNC_STRUCTURE_CAPABILITY` name methods for
+ *   six capabilities that exist so the pairing can say they do NOT cross. A cell
+ *   flipped to `map` would make the boundary report one carried while no port
+ *   had ever written it — and for `node.isMask` it would do worse than that, by
+ *   emptying `constitutiveRefusals` so every masked node quietly stopped being
+ *   cut and named.
  *
  * Both are excluded here, so the guard asks what the ports actually do rather
  * than what the tables happen to mention.
  */
-const CARRIED: ReadonlySet<string> = new Set<string>([
-  ...[...SYNC_BUILDABLE_KINDS].map((kind) => SYNC_KIND_CAPABILITY[kind]),
-  ...Object.entries(SYNC_PROPERTY_CAPABILITY).flatMap(([property, method]) =>
-    SYNC_DECLARED_ONLY_PROPERTIES.has(property as keyof typeof SYNC_PROPERTY_CAPABILITY) ? [] : [method],
-  ),
-  ...Object.values(SYNC_STRUCTURE_CAPABILITY),
-]);
+const CARRIED: ReadonlySet<string> = new Set<string>(
+  [
+    ...[...SYNC_BUILDABLE_KINDS].map((kind) => SYNC_KIND_CAPABILITY[kind]),
+    ...Object.values(SYNC_PROPERTY_CAPABILITY),
+    ...Object.values(SYNC_STRUCTURE_CAPABILITY),
+  ].filter((method) => !SYNC_DECLARED_REFUSALS.has(method)),
+);
 
 /**
  * Available means "not `unavailable` on either end".
@@ -152,15 +155,17 @@ describe('no capability the registry reports available is silently uncarried', (
     expect(unaccountedIn(grown)).toEqual([SYNC_KIND_CAPABILITY.polygon]);
   });
 
-  it('fails when a declared-only property\'s cell is flipped to available', () => {
-    // The same bypass from the other direction. `node.paintVisible` exists so a
-    // pairing can SAY a hidden fill does not cross; no port reads or writes one.
-    // Making it available must not quietly turn it into a carried property.
+  it.each([...SYNC_DECLARED_REFUSALS])('fails when %s is flipped to available', (method) => {
+    // The same bypass from the other direction, on every capability that exists
+    // in order to be refused. `node.isMask` is the one a re-review caught the
+    // first version missing, and the costliest: making it available would not
+    // only fail to carry a mask, it would empty `constitutiveRefusals` and every
+    // masked node would quietly stop being cut and named.
     const flipped: readonly CapabilityRow[] = REGISTRY.map((row) =>
-      row.method === 'node.paintVisible' ? { ...row, hosts: { ...row.hosts, figma: 'map', glaze: 'map' } } : row,
+      row.method === method ? { ...row, hosts: { ...row.hosts, figma: 'map', glaze: 'map' } } : row,
     );
 
-    expect(unaccountedIn(flipped)).toEqual(['node.paintVisible']);
+    expect(unaccountedIn(flipped)).toEqual([method]);
   });
 
   it('names the five this ticket found, and finds each of them carried now', () => {
@@ -196,12 +201,12 @@ describe('the two declaration tables say something checkable', () => {
     }
   });
 
-  it('every declared-only property is one the registry declares unavailable', () => {
-    // The two halves have to agree. A property this package says nobody carries
-    // while the registry says both hosts can is a contradiction, not a cut — and
-    // the guard above would then be hiding it rather than reporting it.
-    for (const property of SYNC_DECLARED_ONLY_PROPERTIES) {
-      const method = SYNC_PROPERTY_CAPABILITY[property];
+  it('every declared refusal is one the registry still declares unavailable', () => {
+    // The two halves have to agree. A capability this package says nobody
+    // carries while the registry says both hosts can is a contradiction, not a
+    // cut — and the guard above would then be hiding it rather than reporting
+    // it. This is the test that turns that into a failure somebody sees.
+    for (const method of SYNC_DECLARED_REFUSALS) {
       const row = REGISTRY.find((entry) => entry.method === method);
       expect(row, method).toBeDefined();
       expect(PAIR.some((host) => (row?.hosts[host] ?? 'unavailable') === 'unavailable'), method).toBe(true);
