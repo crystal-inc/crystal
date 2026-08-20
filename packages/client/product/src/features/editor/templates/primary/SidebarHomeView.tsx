@@ -69,20 +69,52 @@ import {
  * Painting past the region is exactly why a drag needs a bound, and the bound
  * is the one place in this column where a module is stated in terms of the
  * others. That is not a retreat from the rule above — it is the other regime.
- * The modules still never MEASURE each other; a drag is held to the DECLARED
- * floor of everything under it:
+ * The modules still never MEASURE each other; a drag is held to what everything
+ * under it DECLARES it claims:
  *
  *     max = the column's own bottom          (`COLUMN_BOTTOM_INSET`, not the
  *                                             window's — the column stops short
  *                                             to clear the toolbar)
  *         − the dragged module's top edge     the one measurement
- *         − Σ (floor + gap) below it          declared constants, `reservedBelow`
+ *         − Σ (claim + gap) below it          declared numbers, `reservedBelow`
  *         − the rule's own thickness          so all of it stays grabbable
  *
  * Bounding a drag by what the panes below DECLARE they need is the settled
  * answer to this problem — VS Code's split view, Swing's `JSplitPane`, Qt's
  * `QSplitter` and GTK's `GtkPaned` all state it that way, and all of them run
  * an automatic regime alongside it exactly as this column does.
+ *
+ * And that is the WHOLE bound — there is no ceiling of taste over it. A ceiling
+ * says how much of a module anyone would want to SEE; a reader dragging a rule
+ * is saying otherwise, in the one gesture the column offers for saying it, and
+ * a control that stops short of the space beside it cannot explain why. The
+ * ceilings that used to sit here stopped a Tasks drag dead at 480 on a 1400px
+ * window with 668px of column left visibly empty under it. `TASKS_MAX_HEIGHT`
+ * and `TOKENS_MAX_HEIGHT` are still ceilings, and still taste — they govern the
+ * height nobody chose, which is the only height taste is entitled to.
+ *
+ * ## What a module CLAIMS, which is not always its floor
+ *
+ * A module's claim is its floor — until the reader pins it SHORTER than that,
+ * and then it is what they pinned it to. The floor is this column's opinion
+ * about how small a card may usefully be; a reader who has dragged it below
+ * that has already overruled the opinion, and going on booking the floor for it
+ * reserves room nobody is using and stops the rule above at a line that
+ * corresponds to nothing on screen. Measured: a Tokens card pinned to 68 held
+ * 160 in the reserve, so the Layers rule stopped with 92px of the column
+ * provably empty beneath the card.
+ *
+ * Pinning a module TALLER leaves the claim at the floor, which is not a
+ * symmetry failure but the same sentence: a claim is what the column must find
+ * for a module, and the extra height of a pinned bottom module is PAINTED past
+ * the column rather than found (see `pinnedClaim`). Hence the lesser of the two.
+ *
+ * It stays a DECLARATION. The claim is the floor and the pinned height, both of
+ * which the column already holds; no module measures another, and nothing is
+ * learned from the layout. Nor could measuring add anything: a module sizing
+ * itself carries its own floor as a `min-height`, so its box is never shorter
+ * than the floor already booked for it — the one case where a module claims
+ * less than its floor is the one case the column is told about.
  *
  * The bound is computed ONCE, at pointerdown, and frozen for the gesture — see
  * `useSidebarModuleHeight`. A bound re-derived per pointer move is measured
@@ -111,26 +143,50 @@ import {
 const TASKS_MAX_HEIGHT = 160;
 
 /**
- * Tokens: twice that, because it is not the same kind of thing.
+ * Tokens: three GROUPS, because it is not the same kind of thing.
  *
  * Tasks is a list of titles; Tokens is the palette a designer applies FROM, and
- * it is grouped — a type header, then a group header, then the swatches. Four
- * rows spends three of them on headers and shows a single group's first few
- * swatches, which is a card too short to pick from and tall enough to look like
- * it should be. Two groups is the smallest size at which the list reads as a
- * palette rather than as a cropped one.
+ * it is grouped — a type header, then a group header, then the swatches, which
+ * wrap. So the unit here is a group rather than a row, and a group is its
+ * header plus TWO rows of swatches: one row is a wrapped line, and two is the
+ * least that reads as a set to pick from.
  *
- * It stays CEILINGED rather than filling whatever the column has left: the ask
- * was for a bit more room, and a card stretched to the bottom of the viewport
- * over three swatches would be a worse answer than the one it replaced.
+ * Measured the way `MODULE_MIN_HEIGHT` is, from the parts the card draws:
+ *
+ *     16   the card's own padding (`py-2`)
+ *     24   the heading and the foot it keeps (a section label at 1.3, `pb-2`)
+ *      8   the list's own foot (`pb-2` inside the scroll)
+ *     28   the type header standing over the first group (`h-7`)
+ *   3 × 85 a group: its header (`h-7`, 28) and two rows of swatches (a chip is
+ *          24.5 in a band that pads it by 2 either side, so 28.5 a row — 57)
+ *
+ * One group by those parts is 161, i.e. `TOKENS_MIN_HEIGHT` to the pixel, which
+ * is what makes that floor "the least Tokens can be and still be pickable
+ * from": exactly one group. This is three of them.
+ *
+ * The number it replaces was 320 — `TASKS_MAX_HEIGHT` doubled, with a comment
+ * claiming two groups. Two groups is 246, so 320 was two groups plus a third
+ * one's header and most of one row of its swatches: the cropped card that
+ * comment said it was avoiding. Three shown whole is 331.
+ *
+ * It stays CEILINGED rather than filling whatever the column has left: a card
+ * stretched to the bottom of the viewport over three swatches would be a worse
+ * answer than the one it replaced. What the reader may do about that is drag
+ * the rule, which no ceiling here bounds.
  */
-const TOKENS_MAX_HEIGHT = 320;
+const TOKENS_MAX_HEIGHT = 331;
 
 /**
  * And the floor it yields to before Layers gives up anything — the same height
  * Tasks tops out at, because it is the same claim read from the other end: four
  * rows is all Tasks ever needs, and it is the least Tokens can be and still be
  * pickable from.
+ *
+ * Read in the ceiling's own units, those four rows are exactly ONE group — the
+ * type header, the group's header, and two rows of swatches, over the same card
+ * chrome (161 to the pixel; see `TOKENS_MAX_HEIGHT`). The two constants meeting
+ * at the same number from opposite directions is why this one is not simply a
+ * third of that one.
  *
  * It is a floor on SHRINKING, not on size. A module holding two swatches draws
  * a two-swatch card, not a card two thirds empty — see the split in
@@ -156,30 +212,25 @@ const TOKENS_MIN_HEIGHT = 160;
 const MODULE_MIN_HEIGHT = 68;
 
 /**
- * How far each module may be dragged.
+ * How far each module may be dragged is NOT a constant, and there is
+ * deliberately none here to find.
  *
- * These are a matter of TASTE, and they are no longer what keeps a rule
- * reachable — a constant cannot be, since a module's top edge can sit anywhere
- * in the column and the window it has to stay inside is any height at all. The
- * reachable height is measured at the moment of the drag instead, in
- * `useSidebarModuleHeight`, and applied under whichever of these is smaller. So
- * a ceiling here says how much of a module anyone would want, not how much the
- * window can hold.
+ * There were three, one per module, described as "a matter of TASTE" applied
+ * under the reachable height — and taste is the one thing a drag must not be
+ * held to, because dragging the rule IS the reader saying their taste differs.
+ * Measured on a 1400px window, the Tasks ceiling of 480 stopped that rule with
+ * 668px of column empty below it. The card would not move, the space was right
+ * there, and nothing on screen could say which of the two was wrong.
  *
- * Three times the Tasks ceiling is about sixteen rows, and twice the Tokens
- * ceiling is four groups where the automatic one shows two. That is as much of
- * either as anyone reads beside a canvas.
+ * Layers' was already an admission of the same thing: 2400, a number chosen to
+ * sit past any window precisely so it would never bind, i.e. a ceiling written
+ * to have no effect. What actually bounds every module is the room measured at
+ * the moment of the drag — `useSidebarModuleHeight`'s `dragRange` — and that is
+ * now the only bound there is.
  *
- * Layers gets one past any window because it is the module that FILLS the
- * column: its automatic height on a tall display is already several hundred
- * pixels, and a ceiling under that would jump the card the moment it was
- * grabbed. It is also the module that still gives way when the column runs out,
- * pinned or not, so a height past the window is never reached rather than
- * spilling off the bottom.
+ * Taste keeps the height nobody chose: `TASKS_MAX_HEIGHT` and
+ * `TOKENS_MAX_HEIGHT` above.
  */
-const TASKS_PINNED_MAX_HEIGHT = TASKS_MAX_HEIGHT * 3;
-const TOKENS_PINNED_MAX_HEIGHT = TOKENS_MAX_HEIGHT * 2;
-const LAYERS_PINNED_MAX_HEIGHT = 2400;
 
 /**
  * Where the column itself stops, measured up from the bottom of the window.
@@ -239,6 +290,11 @@ export function SidebarHomeView() {
   // whether it is a palette or a sentence. One hook, one answer, read twice.
   const canvasTokens = useActiveSetApplicableTokens();
   const canvasTokensHaveContent = canvasTokens.tokens.length > 0;
+  // An empty Tokens card holds only a sentence, so it stands on the floor every
+  // module does rather than the palette's.
+  const tokensFloor = canvasTokensHaveContent
+    ? TOKENS_MIN_HEIGHT
+    : MODULE_MIN_HEIGHT;
 
   /**
    * The column as it actually stands, top to bottom.
@@ -274,9 +330,7 @@ export function SidebarHomeView() {
       ? [
           {
             module: 'tokens' as const,
-            floor: canvasTokensHaveContent
-              ? TOKENS_MIN_HEIGHT
-              : MODULE_MIN_HEIGHT,
+            floor: tokensFloor,
             resizable: canvasTokensHaveContent,
           },
         ]
@@ -284,8 +338,34 @@ export function SidebarHomeView() {
   ];
 
   /**
+   * What a module CLAIMS of the column: its floor, or the height the reader
+   * pinned it to when that is SMALLER.
+   *
+   * Both halves are declarations the column already holds — the floor above,
+   * and the pinned height, which is this column's own state. Nothing is
+   * measured, so the rule that no module reads a sibling stands untouched.
+   *
+   * `Math.min` rather than the pinned height alone: a module pinned TALLER than
+   * its floor paints the excess past the column rather than claiming it (see
+   * `pinnedClaim` on the region), so the column must still find only the floor.
+   */
+  const claimOf = (floor: number, pinnedHeight: number | null): number =>
+    pinnedHeight === null ? floor : Math.min(floor, pinnedHeight);
+
+  /**
+   * What each module below has been found to claim, filled in as the modules
+   * are resolved.
+   *
+   * A plain local, rebuilt every render — it holds no state of its own, it
+   * carries an answer from one hook call to the next few lines. A module whose
+   * claim has not been resolved yet falls back to its floor, which is the
+   * conservative reading and the one every module had before it was pinned.
+   */
+  const claims = new Map<SidebarModule, number>();
+
+  /**
    * How much of the window under a module's top edge is already spoken for: the
-   * clearance the column keeps at its own bottom, plus the floor and the gap of
+   * clearance the column keeps at its own bottom, plus the claim and the gap of
    * every module below it.
    *
    * A module that is not on screen reads as if it sat at the very top, which
@@ -296,7 +376,8 @@ export function SidebarHomeView() {
     const index = column.findIndex((entry) => entry.module === module);
     const below = index < 0 ? column : column.slice(index + 1);
     return below.reduce(
-      (total, entry) => total + entry.floor + CONTROL_ROW_INSET,
+      (total, entry) =>
+        total + (claims.get(entry.module) ?? entry.floor) + CONTROL_ROW_INSET,
       COLUMN_BOTTOM_INSET,
     );
   };
@@ -339,27 +420,36 @@ export function SidebarHomeView() {
   // Every module's height, whether or not the module is on screen: a hook
   // cannot be called conditionally, and a height the reader pinned has to
   // survive the module going away and coming back.
-  const tasksHeight = useSidebarModuleHeight({
-    module: 'tasks',
-    seedHeight: TASKS_MAX_HEIGHT,
-    minHeight: MODULE_MIN_HEIGHT,
-    maxHeight: TASKS_PINNED_MAX_HEIGHT,
-    reservedBelow: reservedBelow('tasks'),
-  });
-  const layersHeight = useSidebarModuleHeight({
-    module: 'layers',
-    seedHeight: LAYERS_SEED_HEIGHT,
-    minHeight: MODULE_MIN_HEIGHT,
-    maxHeight: LAYERS_PINNED_MAX_HEIGHT,
-    reservedBelow: reservedBelow('layers'),
-  });
+  //
+  // Resolved BOTTOM-UP, which is the order the bound is stated in: a module's
+  // drag is bounded by what the modules below it claim, and the bottom-most has
+  // nothing below it to wait for. Each answer is recorded before the module
+  // above it asks, so `reservedBelow` reads settled claims rather than assuming
+  // floors. (Hook ORDER is fixed across renders either way, which is all React
+  // asks of it.)
   const tokensHeight = useSidebarModuleHeight({
     module: 'tokens',
     seedHeight: TOKENS_MAX_HEIGHT,
     minHeight: MODULE_MIN_HEIGHT,
-    maxHeight: TOKENS_PINNED_MAX_HEIGHT,
     reservedBelow: reservedBelow('tokens'),
     resizable: canvasTokensHaveContent,
+  });
+  const tokensClaim = claimOf(tokensFloor, tokensHeight.height);
+  claims.set('tokens', tokensClaim);
+
+  const layersHeight = useSidebarModuleHeight({
+    module: 'layers',
+    seedHeight: LAYERS_SEED_HEIGHT,
+    minHeight: MODULE_MIN_HEIGHT,
+    reservedBelow: reservedBelow('layers'),
+  });
+  claims.set('layers', claimOf(MODULE_MIN_HEIGHT, layersHeight.height));
+
+  const tasksHeight = useSidebarModuleHeight({
+    module: 'tasks',
+    seedHeight: TASKS_MAX_HEIGHT,
+    minHeight: MODULE_MIN_HEIGHT,
+    reservedBelow: reservedBelow('tasks'),
   });
 
   return (
@@ -563,7 +653,13 @@ export function SidebarHomeView() {
             module={tokensHeight}
             handle={ruleFor('tokens', 'Resize Tokens')}
             shrink={100}
-            pinnedClaim={TOKENS_MIN_HEIGHT}
+            // The same number the rule above was bounded by, not a second
+            // statement of it: what this module ASKS the column for and what
+            // the rule above it must LEAVE are one fact, and two spellings of
+            // it would agree until one of them was edited. Pinned shorter than
+            // the floor, both fall to the pinned height — the column stops
+            // holding room the reader has said they do not want.
+            pinnedClaim={tokensClaim}
           >
             {/* The module owns its own box, so its height is set through the
              *  bounds it already takes: a pinned height is both, which is the
