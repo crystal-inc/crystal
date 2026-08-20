@@ -181,15 +181,28 @@ const reportToDeveloper = (context: string, cause: unknown): void => {
 const WRITE_REFUSED_DETAIL = 'the change was not accepted';
 
 /**
- * What a designer is told when this file would not make a page.
+ * What a designer is told when a change to this file's PAGES could not be made.
  *
  * The reason a designer acts on is the closed `PageRejectionReason` beside it —
  * a page limit is answered by a plan or by one fewer page, a refusal by looking
  * at what the other document did — and that reason is classified from the
  * host's own words before they are set aside, so nothing about the decision
  * changes.
+ *
+ * It names no FILE, which is the same rule `WRITE_REFUSED_DETAIL` above states
+ * and for the same reason: a detail travels on the wire and is rendered on both
+ * panels, so a file word here is read by one person looking at that file and one
+ * who is not. This used to open "this file" while `describePageRejection` said
+ * "the paired file" in the same breath, so the one sentence a designer got named
+ * two different files, and the first of them was the wrong one for the only
+ * surface that renders it. Where the refusal happened is said once now, by
+ * `describePageRejection`, in the voice of whichever surface is reading.
+ *
+ * It also does not say "make", because the catch it describes covers every page
+ * operation — a create, a rename, a reorder and a removal — and a page being
+ * renamed was never going to be made.
  */
-const PAGE_REFUSED_DETAIL = 'this file would not make the page';
+const PAGE_REFUSED_DETAIL = 'the change to the page list was not accepted';
 
 /**
  * What a designer is told about a value that had no neutral reading.
@@ -779,7 +792,16 @@ export async function run(universal: Universal): Promise<void> {
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
     report: (phase) => {
-      void reportIfChanged(phase);
+      // Reached from a TIMER, so there is no caller to reject to and nothing
+      // above it would ever hear. A bare `void` here made this the one path
+      // whose failure was a silence: the batch is dropped, the mirror is not
+      // advanced, and the two files quietly stop agreeing until something else
+      // happens to move. It is not retried, for the reason this whole channel
+      // is state-based rather than a queue — the next announcement derives the
+      // same work from the same state — but it is SAID.
+      void reportIfChanged(phase).catch((cause: unknown) => {
+        reportToDeveloper(`a "${phase}" report could not be made`, cause);
+      });
     },
   });
 
@@ -1960,7 +1982,9 @@ export async function run(universal: Universal): Promise<void> {
         (() => {
           const named = new Set(cutByCrystal.map((entry) => entry.nodeKey));
           const unsaid = pageRefusals.filter((entry) => !named.has(entry.pageKey));
-          return unsaid.length === 0 ? '' : unsaid.map((entry) => `• ${describePageRejection(entry)}`).join('\n');
+          return unsaid.length === 0
+            ? ''
+            : unsaid.map((entry) => `• ${describePageRejection(entry, 'client')}`).join('\n');
         })(),
         writeRefusals.length === 0
           ? ''

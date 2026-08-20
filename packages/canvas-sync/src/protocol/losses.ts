@@ -169,31 +169,42 @@ const CLIENT_FILE: Record<AdoptionVoice, string> = {
 };
 
 /**
- * Why a page could not be made, in words rather than in a code.
+ * Why a page could not be made, in words rather than in a code, and in the
+ * words of whichever surface is reading.
  *
  * Its own sentence per reason, because the two are acted on completely
  * differently and a shared phrasing would blur them: a page limit is answered by
  * a plan or by one fewer page, and a refusal is answered by looking at what the
  * other document did. Neither is answered by waiting.
+ *
+ * The FILE is a parameter for the same reason it is one on
+ * {@link describeWriteRefusal}, and this table used to name it outright as "the
+ * paired file". A page rejection is always the CLIENT's — Crystal asks for a
+ * page and the client either makes it or cannot — so the only person who ever
+ * read this sentence was looking at the very file it called somebody else's.
  */
-const PAGE_REJECTION_SENTENCE: Record<PageRejectionReason, string> = {
-  PageLimitReached: 'the paired file cannot hold another page',
-  WriteRefused: 'the paired file refused to make it',
+const PAGE_REJECTION_SENTENCE: Record<PageRejectionReason, (file: string) => string> = {
+  PageLimitReached: (file) => `${file} cannot hold another page`,
+  WriteRefused: (file) => `${file} refused to make it`,
 };
 
 /**
  * One page that did not cross, as a sentence.
  *
- * Said on BOTH surfaces, like every other loss, and for the same reason: two
- * renderings of one refusal drift into two accounts of what a pairing lost.
+ * Worded here rather than at whichever surface renders it, like every other loss
+ * in this file and for the same reason: two renderings of one refusal drift into
+ * two accounts of what a pairing lost. Today the plugin's own status line is the
+ * one surface that says it — Crystal's panel reaches a cut page through
+ * {@link describeCut} instead — and the `voice` is what lets a second surface
+ * pick it up without restating the sentence in its own words.
  *
  * A page is the largest thing this feature can drop — everything on it goes
  * with it — so the sentence says so plainly rather than leaving a designer to
  * infer it from a page missing on one side.
  */
-export function describePageRejection(refusal: RejectedPage): string {
+export function describePageRejection(refusal: RejectedPage, voice: AdoptionVoice): string {
   const page = refusal.name === '' ? refusal.pageKey : refusal.name;
-  return `Page not carried: ${page} — ${PAGE_REJECTION_SENTENCE[refusal.reason]}. ${refusal.detail}`;
+  return `Page not carried: ${page} — ${PAGE_REJECTION_SENTENCE[refusal.reason](CLIENT_FILE[voice])}. ${refusal.detail}`;
 }
 
 /**

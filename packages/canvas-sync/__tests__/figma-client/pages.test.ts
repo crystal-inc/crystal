@@ -206,7 +206,26 @@ describe('a pairing binds the FILE, so every page carries', () => {
     // only in Crystal is a loss the designer in figma never hears about.
     const status = paired.statuses().join('\n');
     expect(status).toContain('Page not carried: Explorations');
-    expect(status).toContain('cannot hold another page');
+    // WHERE, in the voice of the surface reading it, and the whole sentence
+    // rather than a fragment of it. This pins the CALL SITE rather than the
+    // wording function — a voice is an argument, so passing the wrong one
+    // compiles, ships, and is silent. It used to be no argument at all, and this
+    // panel read "the paired file cannot hold another page. this file would not
+    // make the page": two clauses naming two different files, the first of them
+    // wrong for the only reader who ever sees it.
+    expect(status).toContain(
+      'Page not carried: Explorations — this file cannot hold another page. ' +
+        'the change to the page list was not accepted',
+    );
+    expect(status).not.toContain('paired file');
+    // And the whole line names a file exactly ONCE, which is the half that pins
+    // the DETAIL rather than the voice. A detail travels on the wire and is
+    // rendered on both panels, so it may name no file at all — the rule its
+    // neighbour `WRITE_REFUSED_DETAIL` already follows and is already pinned on.
+    // A second file word appearing here is that rule being broken again, whether
+    // or not it happens to agree with the first.
+    const line = status.split('\n').find((entry) => entry.includes('Page not carried: Explorations')) ?? '';
+    expect(line.split('file').length - 1).toBe(1);
     // Including the ELEMENT that was on it, which the client cannot work out
     // for itself: cutting a page's content is Crystal's derivation, and a write
     // report gets no reply unless the cut list actually moved. Without that
