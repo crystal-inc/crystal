@@ -81,6 +81,18 @@ interface FileAddressing {
   readonly scheme: string;
   /** The canonical web host links are rebuilt onto. */
   readonly canonicalHost: string;
+  /**
+   * Why a pairing with this destination might hold no address at all, in one
+   * sentence a designer reads.
+   *
+   * A row here rather than a branch at the surface, for the same reason the rest
+   * of this table is: the absence is a fact about the TOOL, and a second design
+   * tool should be a row rather than an edit somewhere else. The surface needs
+   * it because a missing button with no explanation is the never-silent rule
+   * failing — a designer cannot tell "this build cannot say" from "Crystal
+   * forgot".
+   */
+  readonly whyUnaddressed: string;
 }
 
 /**
@@ -106,6 +118,10 @@ const FILE_ADDRESSING: ReadonlyMap<string, FileAddressing> = new Map(Object.entr
     roots: ['file', 'design'],
     scheme: 'figma:',
     canonicalHost: 'www.figma.com',
+    whyUnaddressed:
+      'Figma tells a plugin which file it is in only when the plugin is a development build or private to an '
+      + 'organization, so the version published to the Figma Community cannot say. Syncing is unaffected — this '
+      + 'only means Crystal has no address to open.',
   },
 }));
 
@@ -202,6 +218,27 @@ export function parseFileLink(target: string, value: unknown): FileLink | null {
  */
 export function describeTarget(target: string): string {
   return addressingFor(target)?.label ?? target;
+}
+
+/**
+ * Why this pairing offers no way back to its file — said, rather than shown as
+ * a button that is not there.
+ *
+ * A pairing with no link is the ORDINARY case, not an error, and that is exactly
+ * why it has to be spoken: a surface that simply omitted the control would leave
+ * a designer unable to tell a build that cannot say where its file lives from a
+ * Crystal that lost the address. Never-silent applies to an absence as much as
+ * to a cut.
+ *
+ * Worded here rather than at the surface because the reason is a fact about the
+ * destination, and this file is where destinations are described. A second
+ * design tool brings its own sentence in its own row.
+ */
+export function describeMissingFileLink(target: string): string {
+  const addressing = addressingFor(target);
+  return addressing === null
+    ? `Crystal has no way to open a file in ${target}: it does not know how that tool addresses its files.`
+    : `No way back to this file: the plugin never told Crystal where it lives. ${addressing.whyUnaddressed}`;
 }
 
 /**
