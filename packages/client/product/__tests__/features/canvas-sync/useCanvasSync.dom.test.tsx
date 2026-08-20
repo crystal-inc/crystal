@@ -77,16 +77,46 @@ describe('canvas sync on a shell that can listen', () => {
     useActivePageStore.setState({ activePageId: doc.getPages()[0]!.id });
   };
 
-  const client = (nodes: Parameters<typeof fakeCanvasClient>[0]['nodes']): FakeCanvasClient =>
+  const client = (
+    nodes: Parameters<typeof fakeCanvasClient>[0]['nodes'],
+    fileUrl?: string,
+  ): FakeCanvasClient =>
     fakeCanvasClient({
       bridge,
       connectionId: 'c1',
       fileKey: 'client-file',
       fileName: 'Cover',
+      ...(fileUrl === undefined ? {} : { fileUrl }),
       pageKey: 'client-page',
       pageName: 'Cover',
       nodes,
     });
+
+  it('offers a way back to the paired file, and only when it knows one', async () => {
+    // Coming back to a pairing should be a press. The button is offered only
+    // when the pairing actually knows where that file is — a client says so only
+    // when its host will tell it — because a button that opens nothing is worse
+    // than none.
+    shell.localBridge = bridge.host;
+    const { user } = await renderWithDoc(<CanvasSyncPanel />, { setup: bindActivePage });
+    await user.click(screen.getByRole('button', { name: 'Start canvas sync' }));
+
+    const silent = client({ 'fig-1': { kind: 'rect', index: 0, properties: { name: 'Hero' } } });
+    await silent.pair();
+    await bridge.settle();
+    await screen.findByRole('button', { name: 'Unpair' });
+    expect(screen.queryByRole('button', { name: /^Open/ })).toBeNull();
+
+    // The same client, now able to say where its file lives.
+    const located = client(
+      { 'fig-1': { kind: 'rect', index: 0, properties: { name: 'Hero' } } },
+      'https://www.figma.com/design/aBcD1234efGH/Cover',
+    );
+    await located.pair();
+    await bridge.settle();
+
+    expect(await screen.findByRole('button', { name: 'Open Cover in figma' })).toBeTruthy();
+  });
 
   it('lets a designer pair, see status, pause, resume and unpair', async () => {
     shell.localBridge = bridge.host;
