@@ -19,6 +19,8 @@ import {
   FIGMA_BLEND_MODES,
   FIGMA_CONSTRAINTS,
   FIGMA_IMAGE_SCALE_MODES,
+  FIGMA_LAYOUT_GRID_ALIGNMENTS,
+  FIGMA_LAYOUT_GRID_PATTERNS,
   FIGMA_PAINT_KINDS,
   FIGMA_STROKE_ALIGNS,
   FIGMA_STROKE_CAPS,
@@ -39,6 +41,8 @@ const TABLES: ReadonlyArray<readonly [string, Readonly<Record<string, FigmaReadi
   ['stroke cap', FIGMA_STROKE_CAPS],
   ['image scale mode', FIGMA_IMAGE_SCALE_MODES],
   ['paint kind', FIGMA_PAINT_KINDS],
+  ['layout grid pattern', FIGMA_LAYOUT_GRID_PATTERNS],
+  ['layout grid alignment', FIGMA_LAYOUT_GRID_ALIGNMENTS],
 ];
 
 describe('every table inverts cleanly', () => {

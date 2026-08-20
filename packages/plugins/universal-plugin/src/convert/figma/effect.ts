@@ -2,14 +2,19 @@
 import type { Effect as NeutralEffect } from '../../ir/read';
 import type { Hex } from '../../paint';
 import { Unavailable } from '../../errors';
+import { FIGMA_BLEND_MODES } from '../../vocabulary/figma';
 import { hexToFigmaRGB, figmaRGBToHex } from './color';
 
 /**
  * figma requires `blendMode` on every shadow effect; the neutral {@link NeutralEffect}
  * has no blend vocabulary, so an emitted shadow always uses figma's `NORMAL` default
  * (and the READ path rejects any OTHER blend — see {@link convertEffectToNeutral}).
+ *
+ * The spelling comes from the shared figma vocabulary, not from a literal here: an
+ * effect's blend mode is the SAME vocabulary a node's blend mode uses, so writing
+ * it out again would be the second copy this repository just finished removing.
  */
-const NORMAL_BLEND: BlendMode = 'NORMAL';
+const NORMAL_BLEND: BlendMode = FIGMA_BLEND_MODES.normal.figma;
 
 /** neutral shadow hex → figma `RGBA` (r/g/b/a all 0..1) — the shadow color incl. its alpha. */
 function hexToFigmaRGBA(hex: Hex): RGBA {
@@ -71,7 +76,7 @@ export function convertEffectToNeutral(e: Effect): NeutralEffect {
   switch (e.type) {
     case 'DROP_SHADOW':
     case 'INNER_SHADOW': {
-      if (e.blendMode !== 'NORMAL') {
+      if (e.blendMode !== NORMAL_BLEND) {
         throw new Unavailable(
           'effect',
           'figma',
