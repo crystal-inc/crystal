@@ -728,6 +728,29 @@ describe('useLiveDraft run', () => {
     expect(harness.pageB.sceneGraph.getAllNodes().size).toBe(0);
   });
 
+  it('removes ready and Keep authority when the overlay generation is globally reset', async () => {
+    const harness = await createTargetLifecycleHarness();
+
+    harness.run.start('a pricing page');
+    harness.channel.push(projectableRevision());
+    await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
+    harness.channel.push(CANDIDATE);
+    await vi.waitFor(() => expect(harness.run.getState().kind).toBe('ready'));
+
+    harness.localScene.clearAll();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(harness.localScene.size().ghosts).toBe(0);
+    expect(harness.targetSubscriptionCount()).toBe(0);
+    harness.run.finish();
+    harness.localScene.clearAll();
+    await settle();
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(harness.applyCandidate).not.toHaveBeenCalled();
+    expect(harness.pageA.sceneGraph.getAllNodes().size).toBe(0);
+    expect(harness.pageB.sceneGraph.getAllNodes().size).toBe(0);
+  });
+
   it('passes frozen page A through the finish boundary when the canvas switches at apply entry', async () => {
     const harness = await createTargetLifecycleHarness({
       onApply: (_input, switchToPageB) => switchToPageB(),
