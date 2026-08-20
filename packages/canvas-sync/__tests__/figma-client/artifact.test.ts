@@ -239,4 +239,43 @@ describe('canvas-sync Figma artifact', () => {
     expect(main).toContain("toUi({ type: 'main.unpaired' })");
     expect(uiSource()).toContain("message.type === 'main.unpaired'");
   });
+
+  it('says what Crystal IS before it asks anybody to go and find it', () => {
+    // Everything else on this panel assumes the reader knows what Crystal is.
+    // Anyone installing from a public listing does not, and without this the
+    // first thing they learn about the dependency is a connection that fails.
+    const ui = uiSource();
+
+    expect(ui).toContain('separate design application that runs on this computer');
+    // And that it is a thing that has to BE there, which is the fact that makes
+    // the failure explicable rather than mysterious.
+    expect(ui).toContain('there is nothing for this to connect to');
+  });
+
+  it('describes what it does — a FILE pairing, and the application it needs', () => {
+    // A pairing binds whole files; pages are carried content like anything else.
+    // The old wording described a feature that has not existed since pages
+    // started crossing, and this text is the seed of the listing, where an
+    // accurate description is a stated review criterion.
+    expect(CANVAS_SYNC_DESCRIPTION).toContain('Figma file');
+    expect(CANVAS_SYNC_DESCRIPTION).not.toMatch(/\bpage\b/i);
+    // The separate-application dependency is disclosed before anybody installs,
+    // rather than discovered afterwards.
+    expect(CANVAS_SYNC_DESCRIPTION).toContain('Crystal desktop application');
+  });
+
+  it('keeps the panel and the main thread agreeing on the word for a dead handshake', () => {
+    // The hazard is that this string is MATCHED rather than called. `ui.html` is
+    // plain JavaScript, so nothing checks its literal; the main thread compares
+    // against a union, so the compiler checks that side. If the two ever drifted
+    // apart, nothing would raise anything — the token would simply never be
+    // dropped, and a plugin would go on re-dialling a pairing that cannot come
+    // back. The panel's own suite pins what it emits; this pins the other half.
+    expect(uiSource()).toContain("reason: 'never-opened'");
+    expect(mainSource()).toContain("message.reason === 'never-opened'");
+
+    // And the sentence that was false is gone from the shipped file entirely,
+    // not merely unreachable.
+    expect(uiSource()).not.toContain('Crystal refused the connection');
+  });
 });
