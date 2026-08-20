@@ -652,3 +652,124 @@ describe('preparePropertySource', () => {
     });
   });
 });
+
+/**
+ * A Property's unit and percentage rules are about the VALUE, so writing the
+ * same value a longer way cannot change them.
+ *
+ * Every expression used to resolve to a unitless number, whatever went into
+ * it, so appending `* 1` walked a source straight past both checks: Rotation
+ * refused `1rem` and accepted `1rem * 1` as 16, and a Width that refused `50%`
+ * for having no basis accepted `50% * 1` as 0.5 PIXELS. A rule with a two-
+ * character bypass is not a rule, which is why these cases assert that the
+ * long spelling and the short one reach the same verdict rather than merely
+ * that the long one is refused.
+ */
+describe('a no-op arithmetic term cannot step around a Property policy', () => {
+  const prepare = (bindingTarget: BindingTarget, authoredSource: string) =>
+    preparePropertySource({
+      ...WIDTH_INPUT,
+      bindingTarget,
+      authoredSource,
+      tokenSnapshot: { values: new Map(), enabledPaths: new Set() },
+    });
+
+  const ROTATION = { kind: 'transform', field: 'rotation' } as const;
+  const WIDTH = { kind: 'transform', field: 'width' } as const;
+  const LINE_HEIGHT = { kind: 'text', field: 'lineHeight' } as const;
+
+  it.each(['1rem', '16px', '50%'])(
+    'refuses %s for Rotation however many no-ops are appended',
+    (source) => {
+      const bare = prepare(ROTATION, source);
+      expect(bare).toMatchObject({
+        ok: false,
+        error: { code: 'unsupported-unit', propertyTarget: 'geometry.rotation' },
+      });
+      for (const spelling of [
+        `${source} * 1`,
+        `${source} + 0`,
+        `${source} - 0`,
+        `${source} * 1 * 1`,
+      ]) {
+        expect(prepare(ROTATION, spelling), spelling).toMatchObject({
+          ok: false,
+          error: { code: 'unsupported-unit' },
+        });
+      }
+    },
+  );
+
+  it.each(['50% * 1', '50% + 0', '50% / 1', '50% * 1 + 0'])(
+    'refuses %s for Width, exactly as it refuses a bare 50%',
+    (authoredSource) => {
+      expect(prepare(WIDTH, authoredSource)).toMatchObject({
+        ok: false,
+        error: { code: 'missing-basis', propertyTarget: 'geometry.width' },
+      });
+    },
+  );
+
+  it('reaches one line-height value for one authored intent', () => {
+    // `1.2px` is not `120%`: one is a hair over a pixel, the other is a ratio
+    // the renderer multiplies by the font size. The two spellings have to
+    // arrive as the same tagged value, not merely both succeed.
+    const bare = prepare(LINE_HEIGHT, '120%');
+    const withNoOp = prepare(LINE_HEIGHT, '120% * 1');
+
+    expect(bare).toMatchObject({
+      ok: true,
+      value: { resolvedValue: { unit: 'percent', value: 120 } },
+    });
+    expect(withNoOp).toMatchObject({
+      ok: true,
+      value: { resolvedValue: { unit: 'percent', value: 120 } },
+    });
+  });
+
+  it('still lets a percentage compose with a length, and a length with a length', () => {
+    // The rule is about the DIMENSION of the terms, not about refusing
+    // arithmetic. A percent multiplied by a length is a length — that is the
+    // whole reason a percent resolves as a ratio — and two lengths added are
+    // still a length.
+    expect(prepare(WIDTH, '50% * 20px')).toMatchObject({
+      ok: true,
+      value: { resolvedValue: 10 },
+    });
+    expect(prepare(WIDTH, '1rem + 8px')).toMatchObject({
+      ok: true,
+      value: { resolvedValue: 24 },
+    });
+    expect(prepare(ROTATION, '2 * 8')).toMatchObject({
+      ok: true,
+      value: { resolvedValue: 16 },
+    });
+  });
+
+  it('reads a referenced Token as a term, not as a bare number', () => {
+    // A reference is a term like any other: `{card.percent}` puts a percentage
+    // into the expression whether or not the user typed a `%` themselves.
+    const withPercentToken = (authoredSource: string) =>
+      preparePropertySource({
+        ...WIDTH_INPUT,
+        authoredSource,
+        tokenSnapshot: {
+          values: new Map([['card.percent', { type: 'sizing', source: '50%' }]]),
+          enabledPaths: new Set(['card.percent']),
+        },
+      });
+
+    expect(withPercentToken('{card.percent}')).toMatchObject({
+      ok: false,
+      error: { code: 'missing-basis' },
+    });
+    expect(withPercentToken('{card.percent} * 1')).toMatchObject({
+      ok: false,
+      error: { code: 'missing-basis' },
+    });
+    expect(withPercentToken('{card.percent} * 20px')).toMatchObject({
+      ok: true,
+      value: { resolvedValue: 10 },
+    });
+  });
+});

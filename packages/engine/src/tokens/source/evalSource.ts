@@ -2,7 +2,11 @@ import type { ParsedLiteral } from './literalParsers';
 import type { ParsedSource } from './parseSource';
 import { parseSource } from './parseSource';
 import { substituteReferences } from './references';
-import { normalizeExpressionUnits } from './expressionUnits';
+import {
+  derivedExpressionUnit,
+  normalizeExpressionUnits,
+  type DimensionUnit,
+} from './expressionUnits';
 import { hardenedParser, EXPRESSION_WHITELIST } from './hardenedParser';
 import { narrowDimension } from '../narrowing';
 import type { TokenType } from '../types';
@@ -32,8 +36,14 @@ export type EvalContext = {
    * unchanged once `evalSource` returns. Must not be frozen.
    */
   visited: Set<string>;
-  /** Document base font size used when expressions substitute rem/em refs. */
-  baseFontSize?: number;
+  /**
+   * The document's base font size — what a `rem` is worth here.
+   *
+   * REQUIRED. `makeEvalContext` is the only builder and always resolves one
+   * (explicit override → the resolution context's own → `DEFAULT_BASE_FONT_SIZE`),
+   * so an eval context never has to guess and no reader has to write `?? 16`.
+   */
+  baseFontSize: number;
   /**
    * Optional per-pass cache lookup. Returns the literal a reference hop to
    * `path` (requested at `type`) would have produced, or `undefined` to fall
@@ -111,6 +121,11 @@ function evalSourceInner(
         const expr = current.expr;
         try {
           const substitutions = new Map<string, string>();
+          // What the terms carried, for `derivedExpressionUnit` below. A
+          // reference contributes its resolved literal's unit; a unit typed
+          // straight into the expression is contributed by
+          // `normalizeExpressionUnits`, which is the only thing that sees one.
+          const termUnits: DimensionUnit[] = [];
           for (const path of findReferences(expr)) {
             if (substitutions.has(path)) continue;
             if (ctx.visited.has(path)) {
@@ -140,21 +155,28 @@ function evalSourceInner(
             if (sub.kind !== 'Resolved') return sub;
             if (sub.value.type !== 'dimension')
               throw new Error(`expected number, got ${sub.value.type}`);
+            if (sub.value.unit !== null && !termUnits.includes(sub.value.unit)) {
+              termUnits.push(sub.value.unit);
+            }
             // Apply unit (rem/em → ×base, % → ÷100) before substituting into
             // the expression so arithmetic works in px space.
             substitutions.set(
               path,
-              String(narrowDimension(sub.value, ctx.baseFontSize ?? 16)),
+              String(narrowDimension(sub.value, ctx.baseFontSize)),
             );
           }
           // Units AFTER references, never before: a path may legitimately end
           // in something the unit pattern matches (`{spacing.4px}`), and
           // rewriting it while it is still a reference would corrupt the
           // lookup. Once substitution has run there are no paths left to hit.
-          const substituted = normalizeExpressionUnits(
+          const normalized = normalizeExpressionUnits(
             substituteReferences(expr, (path) => substitutions.get(path)!),
-            ctx.baseFontSize ?? 16,
+            ctx.baseFontSize,
           );
+          for (const unit of normalized.units) {
+            if (!termUnits.includes(unit)) termUnits.push(unit);
+          }
+          const substituted = normalized.expression;
           // Hardened parser rejects non-whitelisted built-ins (`sqrt`, `random`,
           // trig, etc.) at parse time. Belt-and-braces: walk the AST after
           // parse and reject any identifier outside the whitelist that isn't
@@ -176,9 +198,35 @@ function evalSourceInner(
               reason: 'Expression did not evaluate to a finite number',
             };
           }
+          // THE RULE: an expression's result carries the DIMENSION of its
+          // terms, not their spelling. A length anywhere makes the result a
+          // px length (lengths were normalized to px before evaluation, so
+          // `result` already IS that px count). Percentages alone leave it a
+          // bare percentage. Nothing at all leaves it a plain number. See
+          // `derivedExpressionUnit` for why each of the three, and for what
+          // went wrong while every expression came back unitless.
+          //
+          // `%` is the one case that has to be re-expressed: the evaluator
+          // worked in RATIO space, because that is what lets `50% * 20px` be
+          // ten, while a `%` literal's `value` is the percentage itself (`50%`
+          // is `{ value: 50 }`). Multiplying back by a hundred is what makes
+          // `120% * 1` the same literal as `120%` — same unit, same number,
+          // same verdict from any Property policy that reads it.
+          //
+          // The trip out and back is a divide and a multiply in binary
+          // floating point, so it is exact for the round percentages a
+          // designer types and can land an ulp off for others (`7%` becomes
+          // `0.07`, which is not 7/100). That is the arithmetic the user asked
+          // for rather than a lost unit: the VERDICT is identical either way,
+          // and the number differs by less than a display digit.
+          const unit = derivedExpressionUnit(termUnits);
           return {
             kind: 'Resolved',
-            value: { type: 'dimension', value: result, unit: null },
+            value: {
+              type: 'dimension',
+              value: unit === '%' ? result * 100 : result,
+              unit,
+            },
           };
         } catch (e) {
           return {

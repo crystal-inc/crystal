@@ -146,7 +146,7 @@ function resolvePartAsNumber(
   if (result.kind !== 'Resolved') return result;
   const lit = result.value;
   if (lit.type !== 'dimension') return { kind: 'Invalid', reason: `Expected ${type} number` };
-  return { kind: 'Resolved', value: narrowDimension(lit) };
+  return { kind: 'Resolved', value: narrowDimension(lit, ctx.baseFontSize) };
 }
 
 function resolvePartAsString(
@@ -157,7 +157,7 @@ function resolvePartAsString(
   if (src === undefined) return { kind: 'Invalid', reason: `Missing ${type} part` };
   const result = resolveTokenSource(src, type, ctx);
   if (result.kind !== 'Resolved') return result;
-  const resolved = literalToResolvedValue(result.value);
+  const resolved = literalToResolvedValue(result.value, ctx.baseFontSize);
   return { kind: 'Resolved', value: typeof resolved === 'string' ? resolved : String(resolved) };
 }
 
@@ -178,7 +178,8 @@ function resolvePartAsNumberOrString(
   const result = resolveTokenSource(src, type, ctx);
   if (result.kind !== 'Resolved') return result;
   const lit = result.value;
-  if (lit.type === 'dimension') return { kind: 'Resolved', value: narrowDimension(lit) };
+  if (lit.type === 'dimension')
+    return { kind: 'Resolved', value: narrowDimension(lit, ctx.baseFontSize) };
   if (lit.type === 'fontWeight') return { kind: 'Resolved', value: lit.value };
   if (lit.type === 'string') return { kind: 'Resolved', value: lit.value };
   return { kind: 'Invalid', reason: `Expected ${type} number or string` };

@@ -59,6 +59,7 @@ import type {
   TokenResolutionContext,
 } from './resolution';
 import { sortedEntriesBySysIndex } from '../crdt/FractionalIndex';
+import { DEFAULT_BASE_FONT_SIZE } from './narrowing';
 import { createTokenId } from './identity';
 import { NameOwnershipIndex } from './NameOwnershipIndex';
 import { emptyPersistentOrderedMap } from '../collections/PersistentOrderedMap';
@@ -176,7 +177,7 @@ export class TokenStore {
 
   private setOrderCache: readonly string[] | null = null;
 
-  private baseFontSize = 16;
+  private baseFontSize = DEFAULT_BASE_FONT_SIZE;
   private versionCounter = 0;
   private storeVersionCounter = 0;
   private notificationBatchDepth = 0;
@@ -217,6 +218,7 @@ export class TokenStore {
     this.resolutionCache = new ResolutionCache(
       {
         getStoreVersion: () => this.storeVersionCounter,
+        getBaseFontSize: () => this.baseFontSize,
         getSetOrder: () => this.getSetOrder(),
         getTokenSetStatus: (setId) => this.getTokenSetStatus(setId),
         getSetState: (setId) => this.setStates.get(setId),
@@ -598,6 +600,15 @@ export class TokenStore {
 
   getResolutionContext(): TokenResolutionContext {
     return this.resolutionCache.getResolutionContext();
+  }
+
+  /**
+   * The cached flat context as a resolution context for this document — the
+   * one to resolve through when displaying a value, since it carries this
+   * document's base font size and `getFlatContext()`'s bare map cannot.
+   */
+  getFlatResolutionContext(): TokenResolutionContext {
+    return this.resolutionCache.getFlatResolutionContext();
   }
 
   getResolutionSnapshot(

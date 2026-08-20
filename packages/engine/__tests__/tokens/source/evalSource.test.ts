@@ -11,6 +11,7 @@ describe('evalSource', () => {
           ? ({ kind: 'Found', source: '4' } as const)
           : ({ kind: 'Missing', path } as const),
     visited: new Set<string>(),
+    baseFontSize: 16,
   };
 
   it('evaluates literal directly', () => {
@@ -48,6 +49,7 @@ describe('evalSource', () => {
             ? ({ kind: 'Found', source: '{x}' } as const)
             : ({ kind: 'Missing', path: p } as const),
       visited: new Set<string>(),
+      baseFontSize: 16,
     };
     const r = evalSource(parseSource('{x}', 'dimension'), 'dimension', cyclicCtx);
     expect(r).toMatchObject({ kind: 'Cycle', path: 'x' });

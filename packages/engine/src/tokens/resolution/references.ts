@@ -14,7 +14,7 @@ import { resolveCompositeTokenValue } from './composite';
 import { applyColorModifier } from './modifier';
 import { makeEvalContext } from './context';
 import { narrowDimension } from '../narrowing';
-import { asTokenResolutionContext } from './context';
+import { asTokenResolutionContext, resolutionBaseFontSize } from './context';
 import { asPureReference } from '../source/references';
 import {
   freezeResolutionResult,
@@ -96,7 +96,7 @@ export function resolvePrimitiveSourceLiteral(
   source: string,
   type: TokenType,
   context: TokenResolutionContextInput,
-  baseFontSize = 16,
+  baseFontSize?: number,
 ): ParsedLiteral | null {
   const result = resolvePrimitiveSourceLiteralResult(
     source,
@@ -111,16 +111,21 @@ export function resolvePrimitiveSourceLiteral(
  * Structured counterpart to `resolvePrimitiveSourceLiteral`. Property
  * bindings use this seam to distinguish a missing Token, a cycle, an invalid
  * expression and a successful resolution without throwing away provenance.
+ *
+ * `baseFontSize` OVERRIDES the context's own; omitted, the context decides.
  */
 export function resolvePrimitiveSourceLiteralResult(
   source: string,
   type: TokenType,
   context: TokenResolutionContextInput,
-  baseFontSize = 16,
+  baseFontSize?: number,
 ): ResolutionResult<ParsedLiteral> {
+  // Bound once so BOTH branches resolve under the same base font size — the
+  // override reaches the Token-walking branch too, not only the source parser.
+  const resolutionContext = asTokenResolutionContext(context, baseFontSize);
   const pureReference = asPureReference(source);
   if (pureReference !== null && isModifierAwareAtomicType(type)) {
-    const resolved = resolveFromContext(pureReference, context);
+    const resolved = resolveFromContext(pureReference, resolutionContext);
     if (resolved.kind !== 'Resolved') return resolved;
     const literal = resolvedValueToParsedLiteral(resolved.value);
     return literal === null
@@ -134,7 +139,7 @@ export function resolvePrimitiveSourceLiteralResult(
   return resolveTokenSource(
     source,
     type,
-    makeEvalContext(context, new Set(), undefined, baseFontSize),
+    makeEvalContext(resolutionContext, new Set()),
   );
 }
 
@@ -258,6 +263,7 @@ function resolveTokenValueInternal(
   memo?: TokenResolutionMemo,
 ): { result: ResolutionResult<ResolvedValue>; literal?: ParsedLiteral } {
   const branch = visited ?? new Set<string>();
+  const baseFontSize = resolutionBaseFontSize(context);
 
   if (isCompositeType(type)) {
     return {
@@ -331,7 +337,7 @@ function resolveTokenValueInternal(
   return {
     result: freezeResolutionResult({
       kind: 'Resolved',
-      value: literalToResolvedValue(literal),
+      value: literalToResolvedValue(literal, baseFontSize),
     }),
     literal,
   };
@@ -339,12 +345,20 @@ function resolveTokenValueInternal(
 
 /**
  * Convert a ParsedLiteral to the canonical resolved value representation.
+ *
+ * `baseFontSize` is required for the same reason it is required on
+ * `narrowDimension`: this is the last step of the READ path, and it is where a
+ * missing base font size used to turn every `1rem` into 16 regardless of what
+ * the document said.
  */
-export function literalToResolvedValue(literal: ParsedLiteral): ResolvedValue {
+export function literalToResolvedValue(
+  literal: ParsedLiteral,
+  baseFontSize: number,
+): ResolvedValue {
   switch (literal.type) {
     case 'dimension':
       // rem/em → multiply by baseFontSize, % → divide by 100, px/null → as-is.
-      return narrowDimension(literal);
+      return narrowDimension(literal, baseFontSize);
     case 'color':
       return literal.rgba;
     case 'boolean':

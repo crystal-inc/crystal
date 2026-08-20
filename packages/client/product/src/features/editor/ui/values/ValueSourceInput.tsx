@@ -135,7 +135,7 @@ export function ValueSourceInput({
 
   // Resolve the current text to show a preview hint
   const resolvedHint = useMemo(() => {
-    const context = doc.tokenStore.getFlatContext();
+    const context = doc.tokenStore.getFlatResolutionContext();
     return resolveRawTextToDisplay(text, tokenType, context);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, tokenType, wsVersion, doc]);

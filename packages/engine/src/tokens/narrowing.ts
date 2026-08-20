@@ -2,6 +2,19 @@ import type { RGBA, Paint } from '@repo/paint';
 import type { ParsedLiteral } from './source/literalParsers';
 
 /**
+ * The base font size to measure a `rem` against when there is NO document to
+ * ask — a bare token map resolved on its own, a codec reading a file that
+ * carries no `metadata.baseFontSize`, an import validator.
+ *
+ * A document does have the setting: it is per-document, authored in
+ * Preferences and read back through `TokenStore.getBaseFontSize()`. So this is
+ * the value used when there is nothing to read it from — never the value used
+ * always. Reaching for it inside a function that was handed a document (or a
+ * resolution context built from one) is the bug it exists to make visible.
+ */
+export const DEFAULT_BASE_FONT_SIZE = 16;
+
+/**
  * Convert a parsed dimension literal to a px number. This is where "a Token
  * always resolves to px" is actually true — every other layer either produces
  * one of these literals or consumes the number this returns.
@@ -15,16 +28,18 @@ import type { ParsedLiteral } from './source/literalParsers';
  * place this model deliberately parts company with both reference tools, which
  * turn `50%` into a bare 50 and silently change what it means.
  *
- * TODO(token-base-font-size): 16 is the hardcoded fallback here and at every
- * other `baseFontSize = 16` in this package. It is meant to become a canvas
- * setting — the properties panel with nothing selected, beside the
- * screen-reader options — at which point the document's value threads through
- * `TokenStore` and these defaults become the value used when there is no
- * document, not the value used always. Worth knowing before implementing it:
- * nobody in the ecosystem has shipped a working configurable base. Penpot has
- * the field and the UI, but its resolver never reads it.
+ * `baseFontSize` is REQUIRED, and that is the point. It used to default to 16,
+ * and the default WAS the defect: the write path threaded the document's
+ * setting while every read-path caller that forgot to silently got 16, so the
+ * Tokens panel showed one number for `1rem` and the canvas got another. A
+ * caller with genuinely no document passes `DEFAULT_BASE_FONT_SIZE` and says so
+ * at the call site.
+ *
+ * (Worth knowing, since it is why this went unnoticed: nobody in the ecosystem
+ * has shipped a working configurable base. Penpot has the field and the UI, and
+ * its resolver never reads it.)
  */
-export function narrowDimension(literal: ParsedLiteral, baseFontSize = 16): number {
+export function narrowDimension(literal: ParsedLiteral, baseFontSize: number): number {
   if (literal.type !== 'dimension') throw new Error(`narrowDimension: got ${literal.type}`);
   if (literal.unit === 'rem' || literal.unit === 'em') return literal.value * baseFontSize;
   if (literal.unit === '%') return literal.value / 100;
@@ -54,10 +69,12 @@ export function narrowString(literal: ParsedLiteral): string {
 }
 
 /**
- * Narrow a parsed literal to a number. Handles dimension (with optional
- * baseFontSize for rem/em) and fontWeight literals.
+ * Narrow a parsed literal to a number. Handles dimension (which needs
+ * `baseFontSize` for rem/em) and fontWeight literals (which never do — the
+ * argument is still required, so one narrowing call reads like the next and a
+ * caller cannot decide per literal whether the document's setting matters).
  */
-export function narrowNumber(literal: ParsedLiteral, baseFontSize = 16): number {
+export function narrowNumber(literal: ParsedLiteral, baseFontSize: number): number {
   if (literal.type === 'dimension') return narrowDimension(literal, baseFontSize);
   if (literal.type === 'fontWeight') return literal.value;
   throw new Error(`narrowNumber: got ${literal.type}`);

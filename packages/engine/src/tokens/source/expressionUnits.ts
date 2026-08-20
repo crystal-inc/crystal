@@ -22,6 +22,21 @@ import type { Unit } from '../resolution/units';
  */
 const GLUED_UNIT_RE = /(?<![\d.])(\d+(?:\.\d+)?|\.\d+)(px|rem|em|%)/g;
 
+/** A unit a dimension literal can actually carry (`null` is "no unit"). */
+export type DimensionUnit = Exclude<Unit, null>;
+
+export interface NormalizedExpression {
+  /** The expression with every KNOWN glued unit rewritten as its plain value. */
+  readonly expression: string;
+  /**
+   * The units that were consumed, in the order first met. The evaluator loses
+   * them — `1rem` and `16` are the same `16` by the time expr-eval sees either
+   * — so they are reported here, and `derivedExpressionUnit` turns them into
+   * the unit the RESULT carries.
+   */
+  readonly units: readonly DimensionUnit[];
+}
+
 /**
  * Rewrite every unit-bearing number in an expression as its plain px value.
  *
@@ -44,16 +59,61 @@ const GLUED_UNIT_RE = /(?<![\d.])(\d+(?:\.\d+)?|\.\d+)(px|rem|em|%)/g;
 export function normalizeExpressionUnits(
   expr: string,
   baseFontSize: number,
-): string {
-  return expr.replace(GLUED_UNIT_RE, (_match, digits: string, unit: string) => {
-    const value = Number.parseFloat(digits);
-    if (!Number.isFinite(value)) return _match;
-    const px = narrowDimension(
-      { type: 'dimension', value, unit: unit as Exclude<Unit, null> },
-      baseFontSize,
-    );
-    // Parenthesised so the substituted value cannot re-associate around a
-    // neighbouring operator: `2^50%` must raise 2 to `0.5`, not to `0` then 5.
-    return `(${px})`;
-  });
+): NormalizedExpression {
+  const units: DimensionUnit[] = [];
+  const expression = expr.replace(
+    GLUED_UNIT_RE,
+    (_match, digits: string, unit: string) => {
+      const value = Number.parseFloat(digits);
+      if (!Number.isFinite(value)) return _match;
+      const dimensionUnit = unit as DimensionUnit;
+      if (!units.includes(dimensionUnit)) units.push(dimensionUnit);
+      const px = narrowDimension(
+        { type: 'dimension', value, unit: dimensionUnit },
+        baseFontSize,
+      );
+      // Parenthesised so the substituted value cannot re-associate around a
+      // neighbouring operator: `2^50%` must raise 2 to `0.5`, not to `0` then 5.
+      return `(${px})`;
+    },
+  );
+  return { expression, units };
+}
+
+/**
+ * The unit an expression's RESULT carries, given the units its terms carried.
+ *
+ * An expression carries the DIMENSION of its terms, not their spelling:
+ *
+ *  - no unit anywhere → `null`. `2 * 8` is a plain number, and a Property that
+ *    only takes plain numbers (rotation) accepts it.
+ *  - any LENGTH (`px`, `rem`, `em`) → `'px'`. Lengths were already normalized
+ *    to px before evaluation, so the result IS a px count and says so. This
+ *    holds when a percentage is mixed in as well: `50% * 20px` is ten pixels,
+ *    which is the whole reason a percent is read as a ratio.
+ *  - only `%` → `'%'`. Nothing gave the ratio a length to be a fraction OF, so
+ *    the result is still a bare percentage and must answer to the same
+ *    percentage rules the literal `50%` answers to.
+ *
+ * That last line is the point of the whole function. Every expression used to
+ * come back `unit: null`, so appending `* 1` to a value made a Property's unit
+ * and percentage policy pass without ever being applied: `50%` was refused for
+ * Width and `50% * 1` quietly became 0.5px. A policy that can be stepped around
+ * by a no-op is not a policy.
+ *
+ * The reading is deliberately by TERM rather than by operator structure — it
+ * asks what went in, not how it was combined. That over-approximates in one
+ * direction only (a length anywhere makes the result a length), which is the
+ * safe direction: it can refuse a percentage-flavoured expression a Property
+ * would have accepted, never accept a length one it would have refused.
+ */
+export function derivedExpressionUnit(
+  units: readonly DimensionUnit[],
+): DimensionUnit | null {
+  let sawPercent = false;
+  for (const unit of units) {
+    if (unit === '%') sawPercent = true;
+    else return 'px';
+  }
+  return sawPercent ? '%' : null;
 }

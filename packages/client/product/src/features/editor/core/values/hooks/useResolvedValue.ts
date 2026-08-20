@@ -17,7 +17,11 @@ export function useResolvedValue(value: TokenValue): ResolveResult | null {
   const doc = useWorkspaceDoc();
   const v = useTokenVersion();
   return useMemo(() => {
-    const context = doc.tokenStore.getFlatContext();
+    // The FLAT RESOLUTION context, not the bare flat map: it carries this
+    // document's base font size, so `1rem` reads here as whatever the canvas
+    // will write. A bare map has no document to ask and silently measured
+    // against 16.
+    const context = doc.tokenStore.getFlatResolutionContext();
     return resolveToDisplay(value, context);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, v, doc]);

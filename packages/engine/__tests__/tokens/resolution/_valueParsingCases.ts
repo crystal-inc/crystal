@@ -18,7 +18,9 @@
  *  - `em` IS `rem`. The model has no cascade to measure `em` against, and
  *    rejecting it would break every import that carries one. Tokens Studio
  *    made the same call.
- *  - THE BASE FONT SIZE IS 16. See TODO(token-base-font-size) below.
+ *  - THE BASE FONT SIZE IS THE DOCUMENT'S. A row states its own with
+ *    `baseFontSize`; a row that does not is resolved with no document at all
+ *    and gets `DEFAULT_BASE_FONT_SIZE`. Group H is where that is pinned.
  *  - A COLOUR HAS NO ALPHA. See TODO(token-color-opacity) below.
  *  - FAILURE IS LOUD. Nothing silently drops a unit, clamps an out-of-range
  *    amount, or substitutes a default. A value either resolves or comes back
@@ -32,10 +34,14 @@ import type {
 } from '../../../src/tokens/types';
 
 /**
- * TODO(token-base-font-size): 16 is hardcoded here and in the resolver. It
- * belongs in canvas settings — the properties panel with nothing selected,
- * beside the screen-reader options — at which point these `rem`/`em` rows
- * become a function of that setting rather than a constant.
+ * What a `rem` is worth in a row that names no document.
+ *
+ * This is `DEFAULT_BASE_FONT_SIZE`, restated so the expected numbers in groups
+ * A–G can be read without leaving the file. It is NOT "the base font size":
+ * that is per-document, authored in Preferences, and a row says so with
+ * `baseFontSize`. Group H exists because every row here once assumed the
+ * constant, so 1153 passing tests never noticed that the read path ignored the
+ * document's setting entirely while the write path honoured it.
  */
 export const BASE_FONT_SIZE = 16;
 
@@ -60,6 +66,12 @@ export interface ValueParsingCase {
   readonly modifier?: ColorModifier;
   /** Composite parts, when the token is authored part-by-part. */
   readonly parts?: Record<string, string>;
+  /**
+   * The base font size of the document this row is authored in. Omitted, the
+   * row is resolved against a bare token map — no document — which is worth
+   * `BASE_FONT_SIZE`.
+   */
+  readonly baseFontSize?: number;
 }
 
 export interface CaseGroup {
@@ -286,6 +298,22 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         type: 'spacing',
         expect: { is: 7 },
         because: 'the unitless side is already px',
+      },
+      {
+        input: '50% * 1',
+        type: 'opacity',
+        expect: { is: 0.5 },
+        because:
+          'the result is re-expressed as the percentage it still is, so the ' +
+          'number that comes back out is the number `50%` gives',
+      },
+      {
+        input: '120% * 1',
+        type: 'dimension',
+        expect: { is: 1.2 },
+        because:
+          'and for a round percentage the trip out to a ratio and back is exact, ' +
+          'so the tagged 120% is 120 rather than 120.00000000000001',
       },
       {
         input: '16pt * 2',
@@ -560,6 +588,92 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         },
         expect: { fails: 'Missing' },
         because: 'a composite is as resolved as its least resolved part',
+      },
+    ],
+  },
+  {
+    // Every row here is the same row as one in group A/B/C/G, authored in a
+    // document whose base font size is 20 rather than in no document at all.
+    // The point is not that 20 is interesting — it is that each of the four
+    // ways a `rem` can reach the resolver (a literal, a reference hop, an
+    // expression term, a composite part) reads the SAME setting. Each of those
+    // four was a separate place the setting was being dropped.
+    group: 'H. the document base font size',
+    cases: [
+      {
+        input: '1rem',
+        type: 'spacing',
+        baseFontSize: 20,
+        expect: { is: 20 },
+        because: 'the document says a rem is 20, so a rem is 20',
+      },
+      { input: '1em', type: 'spacing', baseFontSize: 20, expect: { is: 20 } },
+      { input: '2rem', type: 'spacing', baseFontSize: 20, expect: { is: 40 } },
+      {
+        input: '16px',
+        type: 'spacing',
+        baseFontSize: 20,
+        expect: { is: 16 },
+        because: 'a px is a px — the setting moves rem, not everything',
+      },
+      {
+        input: '50%',
+        type: 'opacity',
+        baseFontSize: 20,
+        expect: { is: 0.5 },
+        because: 'and a ratio is a ratio',
+      },
+      {
+        input: '{dim.rem}',
+        type: 'spacing',
+        baseFontSize: 20,
+        expect: { is: 20 },
+        because: 'the hop resolves the unit, so the hop needs the setting too',
+      },
+      {
+        input: '1rem * 2',
+        type: 'spacing',
+        baseFontSize: 20,
+        expect: { is: 40 },
+        because:
+          'an expression normalizes its units before evaluating, which is one ' +
+          'more place the setting has to arrive',
+      },
+      {
+        input: '{dim.rem} * 2',
+        type: 'spacing',
+        baseFontSize: 20,
+        expect: { is: 40 },
+        because: 'and a substituted reference is normalized on the same pass',
+      },
+      {
+        input: '{dim.rem} + 8px',
+        type: 'spacing',
+        baseFontSize: 20,
+        expect: { is: 28 },
+        because: 'the px term is untouched while the rem term follows the document',
+      },
+      {
+        input: 'typography, a rem part',
+        type: 'typography',
+        baseFontSize: 20,
+        parts: {
+          fontFamily: 'Inter',
+          fontSize: '1rem',
+          fontWeight: '400',
+          lineHeight: '1.5',
+          letterSpacing: '0',
+        },
+        expect: {
+          is: {
+            fontFamily: 'Inter',
+            fontSize: 20,
+            fontWeight: 400,
+            lineHeight: 1.5,
+            letterSpacing: 0,
+          },
+        },
+        because: 'a composite part resolves in the same document as anything else',
       },
     ],
   },

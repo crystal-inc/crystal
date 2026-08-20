@@ -427,5 +427,74 @@ describe('TokenStore', () => {
       store.setBaseFontSize(-5);
       expect(store.getBaseFontSize()).toBe(20);
     });
+
+    /**
+     * The setting is only a setting if reading a value through the store
+     * honours it. It did not: `setBaseFontSize(20)` moved what the canvas
+     * wrote and left `resolve()` measuring every `rem` against 16, so the
+     * Tokens panel and the canvas disagreed about the same Token.
+     */
+    it.each([
+      ['a literal rem', '1rem', 20],
+      ['a rem behind a reference', '{base.rem}', 20],
+      ['a rem inside arithmetic', '1rem * 2', 40],
+      ['a referenced rem inside arithmetic', '{base.rem} * 2', 40],
+      ['a px, which the setting does not move', '16px', 16],
+    ])('resolves %s against the document setting', (_label, source, expected) => {
+      const { store } = freshStore();
+      store.addSet({ id: 's1', name: 'Base', tokens: {} });
+      store.setBaseFontSize(20);
+      putToken(store, 's1', 'tok_rem', 'base.rem', {
+        name: 'rem',
+        type: 'dimension',
+        value: { type: 'dimension', source: '1rem' },
+      });
+      putToken(store, 's1', 'tok_probe', 'probe', {
+        name: 'probe',
+        type: 'dimension',
+        value: { type: 'dimension', source },
+      });
+
+      expect(store.resolve('probe')).toMatchObject({
+        kind: 'Resolved',
+        value: expected,
+      });
+    });
+
+    it('carries the setting into a composite part', () => {
+      const { store } = freshStore();
+      store.addSet({ id: 's1', name: 'Base', tokens: {} });
+      store.setBaseFontSize(20);
+      putToken(store, 's1', 'tok_type', 'heading', {
+        name: 'heading',
+        type: 'typography',
+        value: {
+          type: 'typography',
+          parts: {
+            fontFamily: 'Inter',
+            fontSize: '1rem',
+            fontWeight: '400',
+            lineHeight: '1.5',
+            letterSpacing: '0',
+          },
+        },
+      } as unknown as Token);
+
+      expect(store.resolve('heading')).toMatchObject({
+        kind: 'Resolved',
+        value: { fontSize: 20 },
+      });
+    });
+
+    it('exposes the setting on the resolution contexts it hands out', () => {
+      // The two contexts are the seam the fix hangs off: anything resolving
+      // through one of them gets the document's setting without the caller
+      // having to remember a trailing argument.
+      const { store } = freshStore();
+      store.setBaseFontSize(20);
+
+      expect(store.getResolutionContext().baseFontSize).toBe(20);
+      expect(store.getFlatResolutionContext().baseFontSize).toBe(20);
+    });
   });
 });
