@@ -41,7 +41,6 @@
 import { pickProperties, sameValue, type SyncProperty, type SyncPropertyBag, type SyncToleranceOverrides } from '../properties';
 import { describeVerdict, type CapabilityVerdict, type SyncCapabilityBoundary } from '../capability';
 import {
-  splitPageOperations,
   SYNC_PAGE_KIND,
   type SyncAdoption,
   type SyncBaseline,
@@ -117,8 +116,8 @@ export interface ReconcileResult {
    * Page changes for the Crystal document, in application order.
    *
    * Ordered creates → renames → moves → deletes, and applied in THREE phases
-   * with the node operations in the middle — see {@link splitPageOperations},
-   * which is the one place that rule is written down.
+   * with the node operations in the middle — see `splitPageOperations` in
+   * `./state`, which is the one place that rule is written down.
    */
   readonly documentPages: readonly SyncPageOperation[];
   /** The same, for the client. */
