@@ -53,15 +53,22 @@ function sidesAllEqual(w: { top: number; right: number; bottom: number; left: nu
 }
 
 /**
- * Neutral align → figma `strokeAlign`, and back. Total 1:1 (an uppercasing), and
- * the decision lives in `vocabulary/figma`, shared with Crystal's `.fig` importer.
- * An unrecognised spelling reads as `center`, which is both figma's default and
- * the importer's fallback for the same input.
+ * Neutral align → figma `strokeAlign`. Total 1:1 (an uppercasing), and the
+ * decision lives in `vocabulary/figma`, shared with Crystal's `.fig` importer.
  */
 function neutralAlignToFigma(align: StrokeAlign): FigmaStrokeAlign {
   return FIGMA_STROKE_ALIGNS[align].figma;
 }
 
+/**
+ * Figma `strokeAlign` → neutral align, from the same shared table.
+ *
+ * The `?? 'center'` is unreachable through the declared parameter type — the type
+ * IS the table's three spellings — and is defence against the value figma actually
+ * hands over at runtime, which the SDK does not control. `center` is both figma's
+ * own default and the `.fig` importer's fallback for the same input, so the two
+ * paths agree on the unreachable branch as well as the reachable ones.
+ */
 function figmaAlignToNeutral(align: FigmaStrokeAlign): StrokeAlign {
   return readFigmaStrokeAlign(align) ?? 'center';
 }

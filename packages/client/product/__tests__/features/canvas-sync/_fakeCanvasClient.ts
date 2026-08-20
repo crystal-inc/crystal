@@ -83,8 +83,9 @@ export interface FakeCanvasClient {
   refuseToRead(nodeKey: string, detail: string | null): void;
   /**
    * The node crosses, but ONE of its values has no neutral reading — a frame
-   * whose blend mode is the host's own `PASS_THROUGH`. The property is left out
-   * of what this client reports and named instead. Pass `null` to read it again.
+   * whose one fill is a radial gradient, or whose blend mode is a compositing
+   * mode outside the neutral 16. The property is left out of what this client
+   * reports and named instead. Pass `null` to read it again.
    */
   refuseValue(nodeKey: string, property: string, detail: string | null): void;
   /**

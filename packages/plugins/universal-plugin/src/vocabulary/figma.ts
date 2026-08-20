@@ -127,12 +127,12 @@ export const FIGMA_BLEND_MODES = {
   'linear-dodge': {
     figma: 'LINEAR_DODGE',
     neutral: false,
-    note: 'additive compositing ("Plus lighter"). Outside the neutral 16, so this SDK refuses it; Crystal\'s engine paints it through the native Skia Plus blend and the .fig importer reads it',
+    note: 'additive compositing ("Plus lighter"). Outside the neutral 16 CSS modes, so this SDK refuses it; a reader whose own vocabulary has it — Crystal\'s `.fig` importer does — carries it under this canonical spelling',
   },
   'linear-burn': {
     figma: 'LINEAR_BURN',
     neutral: false,
-    note: 'subtractive compositing, the darkening twin of linear-dodge. Outside the neutral 16, so this SDK refuses it; Crystal\'s engine paints it through a custom SkSL blender and the .fig importer reads it',
+    note: 'subtractive compositing, the darkening twin of linear-dodge. Outside the neutral 16 CSS modes, so this SDK refuses it; a reader whose own vocabulary has it — Crystal\'s `.fig` importer does — carries it under this canonical spelling',
   },
 } as const satisfies FigmaTable<FigmaBlendReading>;
 
@@ -416,6 +416,12 @@ const CONSTRAINT_READER = figmaReader(FIGMA_CONSTRAINTS);
 const STROKE_ALIGN_READER = figmaReader(FIGMA_STROKE_ALIGNS);
 const STROKE_CAP_READER = figmaReader(FIGMA_STROKE_CAPS);
 const SCALE_MODE_READER = figmaReader(FIGMA_IMAGE_SCALE_MODES);
+const FIT_READER: ReadonlyMap<ImageFit, ImageScaleMode> = new Map(
+  (Object.keys(FIGMA_IMAGE_SCALE_MODES) as ImageScaleMode[]).map((mode) => [
+    FIGMA_IMAGE_SCALE_MODES[mode].fit,
+    mode,
+  ]),
+);
 const PAINT_KIND_READER = figmaReader(FIGMA_PAINT_KINDS);
 const GRID_PATTERN_READER = figmaReader(FIGMA_LAYOUT_GRID_PATTERNS);
 const GRID_ALIGNMENT_READER = figmaReader(FIGMA_LAYOUT_GRID_ALIGNMENTS);
@@ -435,6 +441,18 @@ export const readFigmaStrokeAlign = (spelling: string): StrokeAlign | undefined 
 /** Read a Figma `strokeCap` spelling, or `undefined` when no row accounts for it. */
 export const readFigmaStrokeCap = (spelling: string): StrokeCap | undefined =>
   STROKE_CAP_READER.get(spelling);
+
+/**
+ * The CSS `object-fit` direction of the SAME rows, read back.
+ *
+ * `undefined` means figma has no scale mode producing that fit, which is true of
+ * exactly one value: CSS `fill` is a STRETCH, and figma's four modes cannot
+ * express one. A caller refuses on `undefined` rather than guessing — and does
+ * not carry its own `contain → FIT` list to find out, which is what this exists
+ * to prevent.
+ */
+export const figmaScaleModeForFit = (fit: ImageFit): ImageScaleMode | undefined =>
+  FIT_READER.get(fit);
 
 /** Read a Figma `scaleMode` spelling, or `undefined` when no row accounts for it. */
 export const readFigmaScaleMode = (spelling: string): ImageScaleMode | undefined =>

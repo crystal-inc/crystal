@@ -19,6 +19,12 @@
  * grid alignment, and `NONE` for a stroke cap, a node type and an arrowhead —
  * the file says so in {@link WAIVERS}, with a reason. A waiver naming a spelling
  * that no longer occurs fails too, so the list cannot rot into a wishlist.
+ *
+ * This guard covers the `.fig` importer only. Its twin in
+ * `@glaze/universal-plugin` covers that package's figma converter, backend and
+ * façade — including `backends/figma/adapter.ts`, which held a second copy of the
+ * image scale-mode table through this ticket's first pass precisely because the
+ * first version of this guard read `convert/figma` and nothing else.
  */
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -34,11 +40,14 @@ import {
   FIGMA_STROKE_ALIGNS,
   FIGMA_STROKE_CAPS,
   figmaSpellings,
+  type FigmaReading,
 } from '@glaze/universal-plugin/vocabulary/figma';
 
 /** Every Figma spelling the shared tables own, derived — never re-listed. */
-const OWNED: ReadonlySet<string> = new Set(
-  [
+// Annotated, because the tables key on different canonical unions and an
+// unannotated array literal would make TypeScript infer one union across all of
+// them. Only the Figma-side spellings matter here, and every table has those.
+const TABLES: ReadonlyArray<Readonly<Record<string, FigmaReading>>> = [
     FIGMA_BLEND_MODES,
     FIGMA_CONSTRAINTS,
     FIGMA_STROKE_ALIGNS,
@@ -47,26 +56,26 @@ const OWNED: ReadonlySet<string> = new Set(
     FIGMA_PAINT_KINDS,
     FIGMA_LAYOUT_GRID_PATTERNS,
     FIGMA_LAYOUT_GRID_ALIGNMENTS,
-  ].flatMap((table) => figmaSpellings(table)),
-);
-
-/**
- * The two converters under the rule.
- *
- * The vocabulary module itself is not here, and that is the point — it is the one
- * place the spellings belong. Paths are worktree-relative from this file; the
- * suite fails loudly rather than silently scanning nothing if either moves.
- */
-const CONVERTERS: ReadonlyArray<readonly [string, string]> = [
-  ['.fig importer', fileURLToPath(new URL('../../../src/features/figma-import', import.meta.url))],
-  [
-    'universal-plugin figma converter',
-    fileURLToPath(new URL('../../../../../plugins/universal-plugin/src/convert/figma', import.meta.url)),
-  ],
 ];
 
+const OWNED: ReadonlySet<string> = new Set(TABLES.flatMap((table) => figmaSpellings(table)));
+
+/**
+ * The `.fig` importer — this package's reader of the tables, and the only tree
+ * this guard scans.
+ *
+ * Its twin covering the OTHER reader lives in
+ * `packages/plugins/universal-plugin/__tests__/vocabulary/singleSource.test.ts`,
+ * beside the code it polices. Two guards rather than one reaching across, because
+ * a contributor running only the SDK's suite should get the answer for the code
+ * they are editing, and because that package must not depend on Crystal's tests
+ * to be told it grew a duplicate. The duplicated part is the directory walk; the
+ * DECISION — which spellings are owned — comes from the one shared table.
+ */
+const IMPORTER = fileURLToPath(new URL('../../../src/features/figma-import', import.meta.url));
+
 interface Waiver {
-  /** File basename, within one of the converter roots. */
+  /** Path relative to {@link IMPORTER} — not a bare basename, so a future file of the same name inherits nothing. */
   readonly file: string;
   /** The owned spellings this file may carry, and only these. */
   readonly spellings: readonly string[];
@@ -112,12 +121,6 @@ const WAIVERS: readonly Waiver[] = [
     spellings: ['COLOR'],
     reason:
       'the kiwi FILE-FORMAT schema — a component-property TYPE. This module decodes the format and does not map any value to a Crystal meaning, which is the whole reason the mapping lives elsewhere',
-  },
-  {
-    file: 'effect.ts',
-    spellings: ['NORMAL'],
-    reason:
-      "figma's `blurType` enum reuses `NORMAL` for a blur that is not progressive. The effect's own blend mode, which IS the shared vocabulary, reads `FIGMA_BLEND_MODES.normal.figma` in this same file",
   },
 ];
 
@@ -169,15 +172,14 @@ function ownedSpellingsIn(path: string): Set<string> {
   return found;
 }
 
-const waiverFor = (path: string): Waiver | undefined =>
-  WAIVERS.find((waiver) => path.endsWith(`/${waiver.file}`));
+/** Every scanned file, as `[importer-relative path, absolute path]`. */
+const scanned = (): ReadonlyArray<readonly [string, string]> =>
+  sourceFiles(IMPORTER).map((path) => [path.slice(IMPORTER.length + 1), path] as const);
 
 describe('one source of truth for what a Figma value means', () => {
-  it('finds both converters where it expects them', () => {
+  it('finds the importer where it expects it', () => {
     // A guard that scans an empty directory passes for ever and protects nothing.
-    for (const [name, root] of CONVERTERS) {
-      expect(sourceFiles(root).length, `${name} at ${root}`).toBeGreaterThan(5);
-    }
+    expect(sourceFiles(IMPORTER).length, IMPORTER).toBeGreaterThan(5);
   });
 
   it('carries the whole shared vocabulary in its owned set', () => {
@@ -188,36 +190,31 @@ describe('one source of truth for what a Figma value means', () => {
     expect(OWNED.size).toBeGreaterThan(35);
   });
 
-  for (const [name, root] of CONVERTERS) {
-    it(`${name}: no file carries a second copy of a shared mapping`, () => {
-      const offences: string[] = [];
-      for (const path of sourceFiles(root)) {
-        const found = ownedSpellingsIn(path);
-        if (found.size === 0) continue;
-        const allowed = new Set(waiverFor(path)?.spellings ?? []);
-        for (const spelling of found) {
-          if (!allowed.has(spelling)) {
-            offences.push(
-              `${path.slice(root.length + 1)} spells "${spelling}", which @glaze/universal-plugin/vocabulary/figma already owns. ` +
-                'Read it from the shared table, or add a waiver saying which DIFFERENT concept this is.',
-            );
-          }
+  it('no file carries a second copy of a shared mapping', () => {
+    const offences: string[] = [];
+    for (const [rel, path] of scanned()) {
+      const allowed = new Set(WAIVERS.find((waiver) => waiver.file === rel)?.spellings ?? []);
+      for (const spelling of ownedSpellingsIn(path)) {
+        if (!allowed.has(spelling)) {
+          offences.push(
+            `${rel} spells "${spelling}", which @glaze/universal-plugin/vocabulary/figma already owns. ` +
+              'Read it from the shared table, or add a waiver saying which DIFFERENT concept this is.',
+          );
         }
       }
-      expect(offences.sort()).toEqual([]);
-    });
-  }
+    }
+    expect(offences.sort()).toEqual([]);
+  });
 
   it('holds no waiver for a spelling that no longer occurs', () => {
     const stale: string[] = [];
-    const everyFile = CONVERTERS.flatMap(([, root]) => sourceFiles(root));
     for (const waiver of WAIVERS) {
-      const paths = everyFile.filter((path) => path.endsWith(`/${waiver.file}`));
-      if (paths.length === 0) {
+      const match = scanned().find(([rel]) => rel === waiver.file);
+      if (match === undefined) {
         stale.push(`${waiver.file}: waived but no such file`);
         continue;
       }
-      const found = new Set(paths.flatMap((path) => [...ownedSpellingsIn(path)]));
+      const found = ownedSpellingsIn(match[1]);
       for (const spelling of waiver.spellings) {
         if (!found.has(spelling)) stale.push(`${waiver.file}: "${spelling}" is waived but never occurs`);
       }
