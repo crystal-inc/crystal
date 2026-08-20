@@ -7,7 +7,9 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { editorPreviewFontSource } from '@/features/workspace-preview/generation/previewFontSource';
 import { applyDraftCandidate } from './applyDraftCandidate';
+import type { DraftProjectionV1 } from './draftProjection';
 import { createDraftGateway } from './draftGateway';
+import { createLocalSceneDraftProjection } from './localSceneDraftProjection';
 import type { LiveDraftDependenciesV1 } from './liveDraftRun';
 import { resolveDraftPage } from './resolveDraftPage';
 import { slotColumnPlacement } from './slotPlacement';
@@ -24,12 +26,23 @@ import { slotColumnPlacement } from './slotPlacement';
  * and `focusBounds` each own their decision and are tested without a renderer; what happens here is
  * that they are handed to each other.
  */
-function buildLiveDraftDependencies(): LiveDraftDependenciesV1 {
+type WiredLiveDraftDependenciesV1 = LiveDraftDependenciesV1 &
+  Readonly<{ projection: DraftProjectionV1 }>;
+
+function buildLiveDraftDependencies(): WiredLiveDraftDependenciesV1 {
   return {
     gateway: createDraftGateway(),
     getLocalScene: getCurrentLocalScene,
     getDoc: getCurrentDoc,
     getSlotPlacement: () => slotColumnPlacement(requireGraph()),
+    projection: createLocalSceneDraftProjection({
+      getLocalScene: getCurrentLocalScene,
+      getSourcePage: () => {
+        const doc = getCurrentDoc();
+        return doc === null ? null : resolveDraftPage(doc);
+      },
+      fonts: editorPreviewFontSource,
+    }),
     applyCandidate: ({ doc, candidate, placement }) =>
       applyDraftCandidate({
         doc,
@@ -50,13 +63,13 @@ function buildLiveDraftDependencies(): LiveDraftDependenciesV1 {
   };
 }
 
-let shared: LiveDraftDependenciesV1 | null = null;
+let shared: WiredLiveDraftDependenciesV1 | null = null;
 
 /**
  * Memoised because `createDraftGateway()` builds an oRPC client and this is called from a render.
  * Everything else in the bag is a stable module reference, so one shared instance is also the
  * honest shape: two callers would be two views of one product wiring.
  */
-export function liveDraftDependencies(): LiveDraftDependenciesV1 {
+export function liveDraftDependencies(): WiredLiveDraftDependenciesV1 {
   return (shared ??= buildLiveDraftDependencies());
 }

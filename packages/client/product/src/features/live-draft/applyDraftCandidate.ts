@@ -162,6 +162,18 @@ export interface DraftFontSourceV1 {
   ): readonly { readonly bytes: Uint8Array }[];
 }
 
+export interface DraftCandidatePayloadV1 {
+  readonly rootIds: readonly string[];
+  readonly operations: unknown;
+  readonly snapshot: unknown;
+  readonly resources: unknown;
+}
+
+export interface PreparedDraftCandidateV1 {
+  readonly operations: readonly CandidateOperation[];
+  readonly resources: CandidateImmutableResourceContext;
+}
+
 /**
  * Give every bundle font real bytes, or refuse the candidate.
  *
@@ -275,6 +287,37 @@ function installBinaryResources(
 }
 
 /**
+ * Validate and place a candidate without writing to the user's document.
+ *
+ * Preview and final acceptance both pass through this boundary. Font authority handles are
+ * replaced here, before either caller owns a workspace to write to, and the returned resource
+ * context is the exact immutable context both executors consume.
+ */
+export async function prepareDraftCandidate(input: {
+  readonly page: Pick<WorkspacePage, 'sceneGraph'>;
+  readonly candidate: DraftCandidatePayloadV1;
+  readonly placement: DraftSlotPlacementV1;
+  readonly fonts: DraftFontSourceV1;
+}): Promise<PreparedDraftCandidateV1> {
+  const operations = parseCandidateOperations(input.candidate.operations);
+  const bundle = await resolveBundleFonts(
+    decodeNativeSceneResourceBundle(input.candidate.resources),
+    input.page,
+    input.fonts,
+  );
+  const resources = createCandidateImmutableResourceContext({
+    snapshot: input.candidate.snapshot,
+    resources: bundle,
+  });
+  const placed = shiftRootsTo(
+    operations,
+    input.candidate.rootIds,
+    input.placement.x,
+  );
+  return Object.freeze({ operations: placed, resources });
+}
+
+/**
  * Commit a finished draft candidate to the document.
  *
  * The page is a PARAMETER rather than something resolved from the active-page store, so this is
@@ -299,33 +342,19 @@ export async function applyDraftCandidate(input: {
   readonly placement: DraftSlotPlacementV1;
   readonly fonts: DraftFontSourceV1;
 }): Promise<readonly string[]> {
-  const operations = parseCandidateOperations(input.candidate.operations);
   // EVERY refusal happens before the first write, and the substitution with them. The registries
   // are content-addressed and outside undo scope, so a resource registered ahead of a throw is one
   // the user can neither see nor take back.
-  const bundle = await resolveBundleFonts(
-    decodeNativeSceneResourceBundle(input.candidate.resources),
-    input.page,
-    input.fonts,
-  );
-  const resources = createCandidateImmutableResourceContext({
-    snapshot: input.candidate.snapshot,
-    resources: bundle,
-  });
-  const placed = shiftRootsTo(
-    operations,
-    input.candidate.rootIds,
-    input.placement.x,
-  );
-  installBinaryResources(input.doc, resources);
+  const prepared = await prepareDraftCandidate(input);
+  installBinaryResources(input.doc, prepared.resources);
   // ONE call, so the whole batch lands inside the executor's single labeled action and the user
   // takes the draft back with one Cmd+Z. Splitting it would give them a design that comes back in
   // pieces.
   const applied = await applyCandidateOperations({
     workspace: input.doc,
     page: input.page,
-    operations: placed,
-    resources,
+    operations: prepared.operations,
+    resources: prepared.resources,
   });
   if (!applied.ok) {
     throw new Error(
