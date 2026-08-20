@@ -32,6 +32,14 @@ export interface CanvasSyncBridgeOptions {
    */
   readonly records: SyncRecordStore;
   readonly host: CanvasSyncHostIdentity;
+  /**
+   * How often a gesture in THIS document is carried to the client, in ms.
+   *
+   * Handed through for tests alone. A soak that drove hundreds of pointer moves
+   * at the shipped interval would be a test that waits minutes; there is no
+   * product reason to change it.
+   */
+  readonly liveTickMs?: number;
   /** Defaults to the port the protocol publishes to every client. */
   readonly port?: number;
   /**
@@ -76,6 +84,7 @@ export function createCanvasSyncBridge(options: CanvasSyncBridgeOptions): Canvas
     registry: CAPABILITIES,
     capabilityHost: CRYSTAL_CAPABILITY_HOST,
     records: options.records,
+    ...(options.liveTickMs === undefined ? {} : { liveTickMs: options.liveTickMs }),
     ...(options.onPairingsChanged === undefined ? {} : { onPairingsChanged: options.onPairingsChanged }),
     // The reverse direction: a change a person makes in Crystal has no inbound
     // frame to answer, so the session pushes. Fire and forget, like the relay

@@ -13,6 +13,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FakeFigma } from '@glaze/universal-plugin/testing/figma';
 import { pairFigma, propertyChange, type PairedFigma } from './_pairedFigma';
 import { documentNode } from '../session/_fakeDocument';
 
@@ -29,7 +30,7 @@ describe('a gesture in figma, carried into Crystal while the pointer is down', (
     vi.useRealTimers();
   });
 
-  const seedOne = (fake: Parameters<NonNullable<Parameters<typeof pairFigma>[0]['figmaSeed']>>[0]): void => {
+  const seedOne = (fake: FakeFigma): void => {
     const rectangle = fake.makeNode('RECTANGLE');
     rectangle.name = 'Hero';
     rectangle.x = 0;

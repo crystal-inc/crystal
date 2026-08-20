@@ -79,7 +79,7 @@ import {
   fromGlazePaint,
   fromGlazeStroke,
 } from '@/features/plugin-host/core/glazeNodeBridge';
-import type { SyncPropertyBag, SyncPropertyValue } from '@repo/canvas-sync/properties';
+import { sameValue, type SyncProperty, type SyncPropertyBag, type SyncPropertyValue } from '@repo/canvas-sync/properties';
 import { pageSeatAfter, splitPageOperations } from '@repo/canvas-sync/reconcile';
 import type {
   SyncDocumentCreated,
@@ -639,15 +639,29 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
     doc.ephemeralLive(() => {
       for (const operation of operations) {
         if (operation.kind !== 'update') continue;
-        const patch: Record<string, number> = {};
-        for (const [property, value] of Object.entries(operation.properties)) {
-          if (LIVE_PROPERTIES.has(property) && typeof value === 'number') patch[property] = value;
-        }
-        if (Object.keys(patch).length === 0) continue;
         const page = pageHolding(operation.nodeId);
         if (page === null) continue;
         const node = page.sceneGraph.getNode(operation.nodeId);
         if (node === undefined) continue;
+        const transform = node.components.transform as unknown as Record<string, number>;
+        const patch: Record<string, number> = {};
+        for (const [property, value] of Object.entries(operation.properties)) {
+          if (!LIVE_PROPERTIES.has(property) || typeof value !== 'number') continue;
+          // Only what actually DIFFERS, and TOLERANTLY — this is a termination
+          // condition rather than a saving, and the tolerance is the whole of
+          // why it works.
+          //
+          // A preview is hidden from `read()`, so the reconciler derives the
+          // same operation on every pass for as long as the gesture lasts.
+          // Writing it again would move the document again, which the session
+          // hears, which starts another pass — for ever. And exact comparison
+          // does not stop it: this document normalizes geometry, so a written
+          // `29.9999979` reads back as `30` and no value ever equals itself.
+          // That is the same fact the echo filter exists for, so it is answered
+          // by the same table rather than by a second opinion about it.
+          if (!sameValue(property as SyncProperty, transform[property] ?? null, value)) patch[property] = value;
+        }
+        if (Object.keys(patch).length === 0) continue;
         // Captured on the FIRST touch and never again: what has to be put back
         // is where the element was when the gesture started, not where the
         // previous tick left it.
@@ -1133,13 +1147,32 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         const walk = (parentId: string | null): void => {
           const parent = parentId === null ? null : (graph.getNode(parentId) ?? null);
           graph.getChildIds(parentId).forEach((id, index) => {
-            const committed = graph.getNode(id);
-            if (committed === undefined) return;
+            const held = graph.getNode(id);
+            if (held === undefined) return;
+            // A node this port is PREVIEWING on the far side's behalf is
+            // reported as it was before the preview, and that is the rule the
+            // whole two-phase design rests on: a preview is a picture of the
+            // CLIENT's state, drawn here so a person can see it, and reporting
+            // it back as this document's own would tell the reconciler that
+            // Crystal had made the very change it is being shown. It would then
+            // find the two sides in agreement, have nothing to apply, and leave
+            // the settle with nothing to write — so putting the preview back
+            // would put the element back where the gesture started.
+            const previewOf = previewed.get(id);
+            const committed =
+              previewOf === undefined
+                ? held
+                : { ...held, components: { ...held.components, transform: previewOf.transform } };
             // Where this element is BEING DRAWN, which during a gesture is not
             // where the document holds it: a drag in Crystal previews outside
             // the document entirely and writes once on release. Identical to
             // the committed node whenever no gesture is in flight, and the same
             // object, so nothing downstream pays for the projection.
+            //
+            // Applied AFTER the rollback above, and the order matters in the one
+            // case where both apply: this user has grabbed an element the far
+            // side is also dragging. The hand on THIS machine is the one whose
+            // owner is looking at the screen.
             const node = project === null ? committed : project(graph, committed);
             const set = componentSetOf(graph, node);
             const instance = node.components.instance;
