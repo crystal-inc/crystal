@@ -17,9 +17,11 @@ import {
  * per path — so a path defined in two Sets appears once, as the Set order says
  * it resolves.
  *
- * Deliberately unordered by Set: a surface that shows the effective vocabulary
- * has no Set to name, and grouping by one would suggest a choice that is not on
- * offer.
+ * Deliberately unordered by Set: this is the whole effective vocabulary, which
+ * has no one Set to name. A surface that HAS chosen a Set narrows this rather
+ * than asking a different question — see `useActiveSetApplicableTokens`, which
+ * filters on each Token's own `setId` so applicability is decided here and only
+ * here.
  */
 export function useEnabledTokens(): readonly MaterializedToken[] {
   const sets = useParticipatingTokenSets();

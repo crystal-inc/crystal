@@ -20,6 +20,15 @@ import { useAppliedTokenPaths } from '../../shared/hooks';
 
 interface CanvasTokenListProps {
   tokens: readonly MaterializedToken[];
+  /**
+   * What to say when `tokens` is empty. The surface's to write, because only it
+   * knows WHY it handed over nothing, and one sentence covering every reason is
+   * the sentence that misleads on most of them.
+   *
+   * `null` says the caller knows there is something to show — the list then has
+   * nothing to explain and says nothing.
+   */
+  emptyLine: string | null;
 }
 
 /**
@@ -36,7 +45,7 @@ interface CanvasTokenListProps {
  * — it is where a designer discovers what can be made — but nothing can be made
  * here, so a type with no Tokens is a row that answers nothing.
  */
-export function CanvasTokenList({ tokens }: CanvasTokenListProps) {
+export function CanvasTokenList({ tokens, emptyLine }: CanvasTokenListProps) {
   const appliedPaths = useAppliedTokenPaths();
   const [collapsedTypes, setCollapsedTypes] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -65,9 +74,10 @@ export function CanvasTokenList({ tokens }: CanvasTokenListProps) {
   };
 
   if (groups.length === 0) {
+    if (emptyLine === null) return null;
     return (
       <p className='px-2 py-1 text-caption text-[var(--foreground-muted)]'>
-        No Tokens in the enabled Sets
+        {emptyLine}
       </p>
     );
   }

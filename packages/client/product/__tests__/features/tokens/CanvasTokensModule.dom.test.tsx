@@ -3,14 +3,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
+import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
 import { renderWithDoc } from '../../_test-utils';
 import { addTestSet, setTestToken } from '../../_tokenTestUtils';
 
 /**
- * Three Sets, one per status. The module exists to APPLY, so what it may show
- * is what a property picker may take — which is the enabled Sets alone. A
- * `reference-only` Set lends its Tokens to other Tokens' references and to
- * nothing else, and a disabled one lends them to nothing at all.
+ * Three Sets, one per status, with `On` first in cascade order — so the active
+ * Set nobody has chosen is `On`, and these cases read the module in its
+ * arrived-on state.
+ *
+ * The module exists to APPLY, so what it may show is what a property picker may
+ * take. A `reference-only` Set lends its Tokens to other Tokens' references and
+ * to nothing else, and a disabled one lends them to nothing at all.
  */
 function seedThreeStatuses(doc: WorkspaceDoc): void {
   addTestSet(doc.tokenStore, { id: 'on', name: 'On', tokens: {} });
@@ -39,7 +43,12 @@ function seedThreeStatuses(doc: WorkspaceDoc): void {
 }
 
 describe('Canvas Tokens module', () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    // The chosen Set is the editor's, not a component's, so it outlives a
+    // render. Each case here means to start on the arrived-on Set.
+    useActiveTokenSetStore.setState({ pickedSetId: null });
+  });
 
   it('shows what can be applied, and only that', async () => {
     await renderWithDoc(<CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />, {
@@ -71,10 +80,12 @@ describe('Canvas Tokens module', () => {
     expect(screen.queryByRole('button', { name: /^Add / })).toBeNull();
   });
 
-  it('says so plainly when the enabled Sets hold nothing', async () => {
+  it('says so plainly when the document has no Token Sets at all', async () => {
     await renderWithDoc(<CanvasTokensModule maxHeight={280} minHeight={160} onDismiss={() => {}} />);
 
-    expect(screen.getByText('No Tokens in the enabled Sets')).toBeTruthy();
+    // The Tokens panel's own words for this state — one document must not be
+    // described two ways by two surfaces.
+    expect(screen.getByText('No Token Sets yet')).toBeTruthy();
   });
 
   it('offers its own way out, since nothing else here closes it', async () => {
