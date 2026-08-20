@@ -152,7 +152,7 @@ describe('penpotConverter per-side stroke width — never-silent degrade (penpot
   it('a per-side stroke collapses to a uniform max width AND reports a perSideStrokeWidth degrade', () => {
     const s = stroke({ color: '#000000', width: 8, perSideWidth: { top: 2, right: 4, bottom: 6, left: 8 } });
     const out = convertStrokeToPenpot(s);
-    // Uniform-max reduction (matches glaze's strokeScalarWidth: the max side).
+    // Uniform-max reduction (matches crystal's strokeScalarWidth: the max side).
     expect(out.value.strokeWidth).toBe(8);
     // ...and the loss is REPORTED, never a silent collapse.
     expect(out.degrades).toHaveLength(1);

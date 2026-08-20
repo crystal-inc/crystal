@@ -6,7 +6,7 @@ import {
 import {
   loadRenderCore,
   type RenderCoreCallbacks,
-} from '@/features/editor/core/engine/renderCore/loadRenderCore';
+} from '@/features/editor/core/render-core/loadRenderCore';
 
 let cleanup: (() => void) | undefined;
 

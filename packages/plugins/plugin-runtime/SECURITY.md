@@ -1,6 +1,6 @@
 # Plugin runtime security model
 
-This document is the security contract for executing third-party Glaze plugins.
+This document is the security contract for executing third-party Crystal plugins.
 The plugin package, its JavaScript, UI, messages, and network responses are all
 untrusted. A validated package is well-formed, not trusted.
 
@@ -35,7 +35,7 @@ The runtime asserts the engine version in native and web conformance tests.
 
 QuickJS bytecode is never accepted from a plugin. The engine's own security
 policy states that its bytecode format is not safe for adversarial input;
-Glaze compiles validated UTF-8 source inside the isolated guest instead.
+Crystal compiles validated UTF-8 source inside the isolated guest instead.
 
 The web build uses the same Rust crate and locked WASI SDK input as native. A
 second QuickJS distribution (including `quickjs-emscripten`) is forbidden because

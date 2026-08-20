@@ -25,6 +25,7 @@ import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
 import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
 import {
   resolveNodeSelectionAffordances,
+  selectionOutlineVisible,
   selectionVisibilityFromCapabilities,
   type SelectionVisibility,
 } from '../../selection/selectionAffordances';
@@ -157,10 +158,28 @@ export function collectSelectionChrome(
     }
   }
 
+  // Whether the selection is outlined at all belongs to the gesture. It is read
+  // here rather than off a scope's affordances because the light outlines below
+  // never resolve one — they are per selected id, not per scope.
+  //
+  // That leaves two readings of one rule, and they cannot disagree WHERE BOTH
+  // RUN: the per-scope reading below merges `capabilityVisibility` on top, but
+  // that is only ever non-undefined for a SOLE selected node, and the light
+  // outlines only run from two selected nodes upward. In the branch where both
+  // exist the inputs are the same object, so the definition being shared
+  // (`selectionOutlineVisible`, which `resolveSelectionAffordances` also answers
+  // from) is enough for the answers to be shared too. A selection cannot come
+  // out half drawn.
+  //
+  // The drop-target highlight above deliberately sits OUTSIDE the rule: that box
+  // is not the selection, it is the destination, and a gesture that stops
+  // describing what it carries still has to say where it is putting it.
+  const drawsOutlines = selectionOutlineVisible(gestureVisibility);
+
   // -- per-node light outlines (multi-selection only) ------------------------
   // A single selected node IS its scope's box, so outlining it a second time
   // would just double-stroke one rectangle.
-  if (selectedIds.size > 1) {
+  if (drawsOutlines && selectedIds.size > 1) {
     for (const id of selectedIds) {
       const node = graph.getNode(id);
       if (!node) continue;
@@ -217,22 +236,24 @@ export function collectSelectionChrome(
       { ...capabilityVisibility, ...gestureVisibility },
       targetContexts,
     );
-    selection.push({
-      bbox: {
-        x: box.x,
-        y: box.y,
-        w: box.width,
-        h: box.height,
-        rotation: degToRad(box.rotation),
-        skew: degToRad(box.skew),
-      },
-      usesComponentAccent:
-        componentAccentByMember.get(scope.members[0]!.id) ?? false,
-      isPrimary: true,
-      showHandles: affordances.resize.visible,
-      isDropTarget: false,
-      handleMask: affordances.resize.handleMask,
-    });
+    if (affordances.outline.visible) {
+      selection.push({
+        bbox: {
+          x: box.x,
+          y: box.y,
+          w: box.width,
+          h: box.height,
+          rotation: degToRad(box.rotation),
+          skew: degToRad(box.skew),
+        },
+        usesComponentAccent:
+          componentAccentByMember.get(scope.members[0]!.id) ?? false,
+        isPrimary: true,
+        showHandles: affordances.resize.visible,
+        isDropTarget: false,
+        handleMask: affordances.resize.handleMask,
+      });
+    }
     if (affordances.sizeBadge.visible) {
       sizeBadges.push(sizeBadge(box, selectionColor));
     }

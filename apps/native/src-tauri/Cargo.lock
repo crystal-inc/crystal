@@ -618,6 +618,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "crystal-native"
+version = "0.1.0"
+dependencies = [
+ "atomic-write-file",
+ "crystal-plugin-runtime-native",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-foundation",
+ "objc2-metal",
+ "objc2-quartz-core",
+ "objc2-ui-kit",
+ "raw-window-handle",
+ "render-core",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-crystal-e2e-runtime",
+ "tauri-plugin-dialog",
+ "tauri-plugin-fs",
+ "tauri-plugin-wdio",
+ "tauri-plugin-wdio-webdriver",
+ "url",
+ "zip",
+]
+
+[[package]]
+name = "crystal-plugin-runtime-native"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "futures-util",
+ "getrandom 0.3.4",
+ "ipnet",
+ "reqwest 0.12.28",
+ "rquickjs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "url",
+]
+
+[[package]]
 name = "cssparser"
 version = "0.36.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1326,51 +1371,6 @@ dependencies = [
  "libc",
  "system-deps 7.0.8",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "glaze-native"
-version = "0.1.0"
-dependencies = [
- "atomic-write-file",
- "glaze-plugin-runtime-native",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-foundation",
- "objc2-metal",
- "objc2-quartz-core",
- "objc2-ui-kit",
- "raw-window-handle",
- "render-core",
- "serde",
- "serde_json",
- "sha2",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-fs",
- "tauri-plugin-glaze-e2e-runtime",
- "tauri-plugin-wdio",
- "tauri-plugin-wdio-webdriver",
- "url",
- "zip",
-]
-
-[[package]]
-name = "glaze-plugin-runtime-native"
-version = "0.1.0"
-dependencies = [
- "block2",
- "futures-util",
- "getrandom 0.3.4",
- "ipnet",
- "reqwest 0.12.28",
- "rquickjs",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "url",
 ]
 
 [[package]]
@@ -4169,6 +4169,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-crystal-e2e-runtime"
+version = "0.1.0"
+dependencies = [
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "tokio",
+]
+
+[[package]]
 name = "tauri-plugin-dialog"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4208,21 +4223,6 @@ dependencies = [
  "thiserror 2.0.18",
  "toml 1.1.2+spec-1.1.0",
  "url",
-]
-
-[[package]]
-name = "tauri-plugin-glaze-e2e-runtime"
-version = "0.1.0"
-dependencies = [
- "objc2",
- "objc2-app-kit",
- "objc2-core-graphics",
- "objc2-foundation",
- "serde",
- "serde_json",
- "tauri",
- "tauri-plugin",
- "tokio",
 ]
 
 [[package]]

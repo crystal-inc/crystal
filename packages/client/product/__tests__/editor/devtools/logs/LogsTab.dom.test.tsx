@@ -310,7 +310,7 @@ describe("LogsTab", () => {
       kind: string;
       entries: Array<{ channel: string }>;
     };
-    expect(copied.kind).toBe("glaze-dev-trace-history");
+    expect(copied.kind).toBe("crystal-dev-trace-history");
     expect(copied.entries.map((entry) => entry.channel)).toEqual(["creation"]);
   });
 
@@ -335,7 +335,7 @@ describe("LogsTab", () => {
     };
     expect(copied).toMatchObject({
       version: 1,
-      kind: "glaze-dev-trace-recording",
+      kind: "crystal-dev-trace-recording",
       entryCount: 1,
       channels: DEV_TRACE_CHANNELS,
     });

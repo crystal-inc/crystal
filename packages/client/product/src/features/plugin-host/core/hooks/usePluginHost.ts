@@ -4,7 +4,7 @@ import {
   type PluginHostUi,
   type PluginRuntimeView,
 } from '../pluginHostStore';
-import type { PluginInstallConfirmation } from '@glaze/plugin-runtime';
+import type { PluginInstallConfirmation } from '@crystal/plugin-runtime';
 import type { InstalledPluginEntry } from '../../plugins/registry';
 
 export interface UsePluginHost {

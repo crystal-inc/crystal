@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { buildReports, formatReports, isBlockedEverywhere } from '../../src/cli/report';
 
 describe('buildReports', () => {
-  it('produces one report per host in figma, glaze, penpot order', () => {
+  it('produces one report per host in figma, crystal, penpot order', () => {
     const reports = buildReports(new Set(['node.create']));
-    expect(reports.map((r) => r.host)).toEqual(['figma', 'glaze', 'penpot']);
+    expect(reports.map((r) => r.host)).toEqual(['figma', 'crystal', 'penpot']);
   });
 
   it('resolves routed variable support from the registry', () => {
@@ -20,14 +20,14 @@ describe('buildReports', () => {
   });
 
   it('isBlockedEverywhere lists methods unavailable on every host', () => {
-    // node.autoLayoutGrid: figma map, glaze unavailable, penpot map → NOT blocked everywhere
+    // node.autoLayoutGrid: figma map, crystal unavailable, penpot map → NOT blocked everywhere
     expect(isBlockedEverywhere(buildReports(new Set(['node.autoLayoutGrid'])))).toEqual([]);
   });
 
   it('isBlockedEverywhere returns a method unavailable on every host', () => {
     // No registry method is unavailable on all three hosts, so hand-craft the reports.
     const entry = { method: 'x.blocked', support: 'unavailable' as const };
-    const reports = (['figma', 'glaze', 'penpot'] as const).map((host) => ({
+    const reports = (['figma', 'crystal', 'penpot'] as const).map((host) => ({
       host,
       entries: [entry],
       unavailable: ['x.blocked'],

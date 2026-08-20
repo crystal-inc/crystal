@@ -84,7 +84,7 @@ export function convertStrokeToPenpot(s: Stroke): ConversionResult<PenpotHostStr
   const { fillColor, fillOpacity } = neutralHexToPenpot(s.color);
   const dash = neutralDashToPenpotStyle(s.dashPattern, s.width);
   // Penpot has ONE `strokeWidth` — a genuinely per-side stroke collapses to the max
-  // side (matching glaze's `strokeScalarWidth` reduction), reported as a loud degrade.
+  // side (matching crystal's `strokeScalarWidth` reduction), reported as a loud degrade.
   const perSide = s.perSideWidth;
   const perSideLoss = perSide !== undefined && !sidesAllEqual(perSide);
   const strokeWidth = perSide !== undefined ? maxSide(perSide) : s.width;
@@ -125,7 +125,7 @@ export function convertStrokeToPenpot(s: Stroke): ConversionResult<PenpotHostStr
   return { value: out, degrades };
 }
 
-/** The widest painted side — the uniform scalar a per-side stroke collapses to (glaze's `strokeScalarWidth`). */
+/** The widest painted side — the uniform scalar a per-side stroke collapses to (crystal's `strokeScalarWidth`). */
 function maxSide(w: { top: number; right: number; bottom: number; left: number }): number {
   return Math.max(w.top, w.right, w.bottom, w.left);
 }

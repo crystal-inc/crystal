@@ -4,15 +4,20 @@
 //! contour from scene-owned radial parameters and a signed effective box, then
 //! routes the resulting `PathData` through the existing Bezier tessellator and
 //! path-area LOD weights. No radial-specific simplifier or path protocol exists.
+//!
+//! The CORNERS on that contour are not this module's: they come from
+//! [`super::corner_kernel`], the one construction a rectangle's corners come
+//! from too.
 
 use std::f64::consts::PI;
 
 use skia_safe::Path;
 
-use crate::scene::paint_data::{FillRule, PathData, PathVertex, SubPath, VertexType};
+use crate::scene::paint_data::{FillRule, PathData, SubPath};
 use crate::scene::path_simplify::{compute_effective_areas, SIMPLIFY_MIN_VERTICES};
 use crate::scene::shape::RadialShapeData;
 
+use super::corner_kernel::{round_contour_corners, straight_vertex};
 use super::paths::bezier_path;
 
 const MIN_POINT_COUNT: u16 = 3;
@@ -73,7 +78,10 @@ pub fn radial_path(
             .map(|(x, y)| straight_vertex(x, y))
             .collect()
     } else {
-        rounded_vertices(&points, radius, smoothing)
+        // Every corner asks for the same radius; the kernel decides what each
+        // one can actually have from its share of its two adjacent edges.
+        let radii = vec![radius; points.len()];
+        round_contour_corners(&points, &radii, smoothing)
     };
 
     let mut sub_path = SubPath::new(true, vertices);
@@ -127,103 +135,4 @@ fn normalized_points(radial: &RadialShapeData) -> Vec<(f64, f64)> {
     raw.into_iter()
         .map(|(x, y)| ((x - min_x) / dx, (y - min_y) / dy))
         .collect()
-}
-
-fn rounded_vertices(points: &[(f64, f64)], radius: f64, smoothing: f64) -> Vec<PathVertex> {
-    let mut vertices = Vec::with_capacity(points.len() * 2);
-    for index in 0..points.len() {
-        let previous = points[(index + points.len() - 1) % points.len()];
-        let current = points[index];
-        let next = points[(index + 1) % points.len()];
-        match rounded_corner(previous, current, next, radius, smoothing) {
-            Some((first, second)) => {
-                vertices.push(first);
-                vertices.push(second);
-            }
-            None => vertices.push(straight_vertex(current.0, current.1)),
-        }
-    }
-    vertices
-}
-
-fn rounded_corner(
-    previous: (f64, f64),
-    current: (f64, f64),
-    next: (f64, f64),
-    radius: f64,
-    smoothing: f64,
-) -> Option<(PathVertex, PathVertex)> {
-    let incoming = (previous.0 - current.0, previous.1 - current.1);
-    let outgoing = (next.0 - current.0, next.1 - current.1);
-    let incoming_length = incoming.0.hypot(incoming.1);
-    let outgoing_length = outgoing.0.hypot(outgoing.1);
-    if incoming_length < EPSILON || outgoing_length < EPSILON {
-        return None;
-    }
-
-    let incoming_unit = (incoming.0 / incoming_length, incoming.1 / incoming_length);
-    let outgoing_unit = (outgoing.0 / outgoing_length, outgoing.1 / outgoing_length);
-    let cosine =
-        (incoming_unit.0 * outgoing_unit.0 + incoming_unit.1 * outgoing_unit.1).clamp(-1.0, 1.0);
-    let alpha = cosine.acos();
-    if alpha < EPSILON || PI - alpha < EPSILON {
-        return None;
-    }
-
-    let tan_half = (alpha / 2.0).tan();
-    let max_setback = incoming_length.min(outgoing_length) / 2.0;
-    let requested_setback = if tan_half > EPSILON {
-        radius / tan_half
-    } else {
-        max_setback
-    };
-    let setback = requested_setback.min(max_setback);
-    if setback < EPSILON {
-        return None;
-    }
-
-    let first_anchor = (
-        current.0 + incoming_unit.0 * setback,
-        current.1 + incoming_unit.1 * setback,
-    );
-    let second_anchor = (
-        current.0 + outgoing_unit.0 * setback,
-        current.1 + outgoing_unit.1 * setback,
-    );
-    let effective_radius = setback * tan_half;
-    let sweep = PI - alpha;
-    let handle_length = effective_radius * (4.0 / 3.0) * (sweep / 4.0).tan() * (1.0 + smoothing);
-
-    Some((
-        PathVertex {
-            x: first_anchor.0 as f32,
-            y: first_anchor.1 as f32,
-            handle_in: None,
-            handle_out: Some((
-                (-incoming_unit.0 * handle_length) as f32,
-                (-incoming_unit.1 * handle_length) as f32,
-            )),
-            vertex_type: VertexType::Asymmetric,
-        },
-        PathVertex {
-            x: second_anchor.0 as f32,
-            y: second_anchor.1 as f32,
-            handle_in: Some((
-                (-outgoing_unit.0 * handle_length) as f32,
-                (-outgoing_unit.1 * handle_length) as f32,
-            )),
-            handle_out: None,
-            vertex_type: VertexType::Asymmetric,
-        },
-    ))
-}
-
-fn straight_vertex(x: f64, y: f64) -> PathVertex {
-    PathVertex {
-        x: x as f32,
-        y: y as f32,
-        handle_in: None,
-        handle_out: None,
-        vertex_type: VertexType::Straight,
-    }
 }

@@ -1,9 +1,9 @@
 /**
  * Component-property import (CP-F, Layer C).
  *
- * Maps Figma's `.fig` component-property model into glaze's engine carriers:
+ * Maps Figma's `.fig` component-property model into crystal's engine carriers:
  *
- *  | Figma (`.fig` kiwi)                         | glaze carrier                         |
+ *  | Figma (`.fig` kiwi)                         | crystal carrier                         |
  *  |---------------------------------------------|---------------------------------------|
  *  | `componentPropDefs` (on set/component)      | set `componentPropertyDefs`           |
  *  | `componentPropRefs` (on a child)            | child `componentPropertyRefs`         |
@@ -18,7 +18,7 @@
  * OVERRIDDEN_SYMBOL_ID | INHERIT_FILL_STYLE_ID`.
  *
  * **Def identity.** Figma keys typed properties by a def GUID and disambiguates
- * UI-identical display names with a `#X:Y` name suffix. glaze keys defs by a
+ * UI-identical display names with a `#X:Y` name suffix. crystal keys defs by a
  * STABLE generated id derived from that GUID (`cpd:<sessionID>:<localID>`), so a
  * rename never re-keys refs and the `#X:Y` suffix is stripped for display
  * Because the id is derived, `componentPropRefs` and
@@ -54,7 +54,7 @@ type SwapResolver = (guid: FigmaGUID | undefined) => string | null;
 type PreferredSwapResolver = (externalId: string) => string | null;
 
 /**
- * Stable glaze def id from a Figma component-property def GUID.
+ * Stable crystal def id from a Figma component-property def GUID.
  *
  * Derived from the GUID (not a name suffix) so refs + assignments resolve to the
  * same id independently, with no shared map or ordering dependency.
@@ -66,7 +66,7 @@ export function componentPropDefId(guid: FigmaGUID | undefined): string | null {
 }
 
 /** Figma disambiguates UI-identical property names with a trailing `#X:Y`
- *  suffix. glaze keys by a stable id, so the suffix is stripped for display. */
+ *  suffix. crystal keys by a stable id, so the suffix is stripped for display. */
 function stripNameSuffix(name: string | undefined): string | undefined {
   return name?.replace(/#\d+:\d+$/, '');
 }
@@ -75,18 +75,18 @@ const TYPE_MAP: Record<string, 'boolean' | 'text' | 'instanceSwap'> = {
   BOOL: 'boolean',
   TEXT: 'text',
   INSTANCE_SWAP: 'instanceSwap',
-  // COLOR has no glaze component-property equivalent → warned + dropped.
+  // COLOR has no crystal component-property equivalent → warned + dropped.
 };
 
 const FIELD_MAP: Record<string, 'visible' | 'characters' | 'mainComponent'> = {
   VISIBLE: 'visible',
   TEXT_DATA: 'characters',
   OVERRIDDEN_SYMBOL_ID: 'mainComponent',
-  // INHERIT_FILL_STYLE_ID (bind a fill style to a property) has no glaze
+  // INHERIT_FILL_STYLE_ID (bind a fill style to a property) has no crystal
   // equivalent → warned + dropped.
 };
 
-/** Extract a glaze scalar from a `ComponentPropValue`, inferred from the value's
+/** Extract a crystal scalar from a `ComponentPropValue`, inferred from the value's
  *  populated field (the three are mutually exclusive in the kiwi union). Swap
  *  guids resolve to a componentSet id; an unresolved swap returns `null`. */
 function extractPropValue(
@@ -101,7 +101,7 @@ function extractPropValue(
 }
 
 /**
- * Map Figma's typed `componentPropDefs` (BOOL / TEXT / INSTANCE_SWAP) onto glaze
+ * Map Figma's typed `componentPropDefs` (BOOL / TEXT / INSTANCE_SWAP) onto crystal
  * `ComponentPropertyDef[]`. Variant axes are a separate domain model and are
  * never represented as typed component-property definitions.
  * `COLOR` defs and defs with an unresolvable GUID warn + drop.
@@ -119,8 +119,8 @@ export function convertComponentPropDefs(
     if (def.isDeleted) continue;
     const id = componentPropDefId(def.id);
     if (!id) continue;
-    const glazeType = TYPE_MAP[def.type ?? ''];
-    if (!glazeType) {
+    const crystalType = TYPE_MAP[def.type ?? ''];
+    if (!crystalType) {
       push(
         'Component property',
         `property "${stripNameSuffix(def.name) ?? id}" has an unsupported type (${def.type ?? 'unknown'}) and was dropped`,
@@ -131,25 +131,25 @@ export function convertComponentPropDefs(
 
     const name = stripNameSuffix(def.name) ?? id;
     let defaultValue: string | boolean;
-    if (glazeType === 'boolean') {
+    if (crystalType === 'boolean') {
       defaultValue =
         typeof def.initialValue?.boolValue === 'boolean'
           ? def.initialValue.boolValue
           : false;
-    } else if (glazeType === 'text') {
+    } else if (crystalType === 'text') {
       defaultValue = def.initialValue?.textValue?.characters ?? '';
     } else {
       defaultValue = resolveSwap(def.initialValue?.guidValue) ?? '';
     }
 
-    const glazeDef: ComponentPropertyDef = {
+    const crystalDef: ComponentPropertyDef = {
       id,
       name,
-      type: glazeType,
+      type: crystalType,
       defaultValue,
     };
     if (
-      glazeType === 'instanceSwap' &&
+      crystalType === 'instanceSwap' &&
       def.preferredValues?.stringValues?.length
     ) {
       const resolved: string[] = [];
@@ -165,16 +165,16 @@ export function convertComponentPropDefs(
         }
         if (!resolved.includes(setId)) resolved.push(setId);
       }
-      if (resolved.length > 0) glazeDef.preferredValues = resolved;
+      if (resolved.length > 0) crystalDef.preferredValues = resolved;
     }
-    out.push(glazeDef);
+    out.push(crystalDef);
   }
   return out;
 }
 
 /**
  * Map a child's `componentPropRefs` (each `{ defID, componentPropNodeField }`)
- * onto glaze `componentPropertyRefs` (`visible` / `characters` / `mainComponent`
+ * onto crystal `componentPropertyRefs` (`visible` / `characters` / `mainComponent`
  * each a def id). Returns `null` when nothing maps. `INHERIT_FILL_STYLE_ID` and
  * unknown fields warn + drop.
  */

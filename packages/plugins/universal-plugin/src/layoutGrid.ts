@@ -10,7 +10,7 @@ import type { Hex } from './paint';
  *   square cell grid (uses only `size`; ignores count/gutter/margin/alignment).
  * - `alignment` places fixed-size bands (`stretch` distributes `count` bands).
  * - `color` is the shared neutral {@link Hex} (converted per host: figma RGBA,
- *   penpot `{ color, opacity }`, glaze `RGBA`).
+ *   penpot `{ color, opacity }`, crystal `RGBA`).
  */
 export type LayoutGridPattern = 'columns' | 'rows' | 'grid';
 export type LayoutGridAlignment = 'min' | 'max' | 'center' | 'stretch';

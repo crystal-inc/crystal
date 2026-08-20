@@ -1,5 +1,4 @@
 import {
-  getNodeVisualBounds,
   screenDistanceToWorld,
   screenToWorld,
   type Point,
@@ -44,17 +43,22 @@ import {
 } from '../../rendering/helpers/selectionScopeBoxes';
 import {
   DOUBLE_CLICK_THRESHOLD,
+  GRAB_HIT_PADDING,
   MIN_DRAG_THRESHOLD,
   SLICE_OUTLINE_HIT_PX,
 } from '../../config';
 import { SelectionRotationSession } from '../SelectionRotationSession';
 import {
-  instanceAwareNodeBounds,
+  instanceEffectiveHitBox,
   resolvedInstanceRootTargets,
   resolveSelectedTargets,
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
-import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import {
+  drawnScene,
+  type DrawnScene,
+} from '../../rendering/helpers/presenceSceneGraph';
+import { drawnSceneRead } from '../helpers/drawnSceneRead';
 
 /**
  * What a press inside the selection box owes its release.
@@ -174,22 +178,26 @@ export class SelectionHandler extends BaseInputHandler {
    */
   private pendingGuardedEntry: SceneTarget | null = null;
 
-  private resolvedSceneRead() {
-    return {
-      pageId: this.context.state.getActivePageId(),
-      graph: effectiveSceneGraph(
-        this.context.state.getGraph(),
-        this.context.localScene,
-      ),
-      components: this.context.state.getComponentIndex(),
-    };
+  /**
+   * The scene as it is currently DRAWN, and the search for what a gesture has
+   * carried away from where the spatial index files it — see `drawnScene`.
+   *
+   * Every pointing question this handler asks goes through here, so what the
+   * pointer is over and what the canvas outlines are one picture rather than
+   * two. Without the merge the hit test answers about where a dragged element
+   * WAS, while the outline is drawn where it IS, and the two agree only until
+   * the pointer leaves the element's pre-gesture footprint.
+   */
+  private pointingScene(): DrawnScene {
+    return drawnScene(
+      this.context.state.getGraph(),
+      this.context.worldTransformCache,
+      this.context.presence.getLocalPresence(),
+    );
   }
 
-  private instanceNodeBounds() {
-    const read = this.resolvedSceneRead();
-    return instanceAwareNodeBounds(read, (id) =>
-      getNodeVisualBounds(read.graph, id),
-    );
+  private instanceEffectiveBox() {
+    return instanceEffectiveHitBox(drawnSceneRead(this.context));
   }
 
   isActiveInMode(mode: InteractionMode): boolean {
@@ -246,10 +254,16 @@ export class SelectionHandler extends BaseInputHandler {
       instanceId: root.id,
     });
     if (!tree) return null;
+    // The layers inside an instance get the SAME allowance as anything else on
+    // the canvas — `hitTestGrab` has already forgiven that much reaching the
+    // instance itself, and a user cannot see the boundary that would explain
+    // why the hairline inside one is harder to point at than the hairline
+    // beside it.
     const raw = hitTestInstanceTree(
       tree,
       worldPoint,
       screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, state.getViewport()),
+      screenDistanceToWorld(GRAB_HIT_PADDING, state.getViewport()),
     );
     if (!raw) return null;
     return {
@@ -286,11 +300,13 @@ export class SelectionHandler extends BaseInputHandler {
     }>('containerLabels');
     const labelHitId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
 
-    // 2. Body grab resolver (world-space, deepest visible). Every element's hit
-    //    region is widened by GRAB_HIT_PADDING so anything is easy to grab; the
+    // 2. Body grab resolver (world-space, deepest visible). Every element is
+    //    grabbable from within GRAB_HIT_PADDING of the shape it draws; the
     //    current selection is passed so an already-selected slice is grabbable
     //    from its interior instead of falling through to the node underneath.
-    const graph = this.context.state.getGraph();
+    //    Asked of the scene as DRAWN, so a press lands on what the user can see
+    //    even while a gesture holds an element away from its committed place.
+    const { graph, unindexed } = this.pointingScene();
     const selectedIds = selectedNodeIds(this.context.state.getSelection());
     const rawHitId = hitTestGrab(
       graph,
@@ -298,7 +314,8 @@ export class SelectionHandler extends BaseInputHandler {
       viewport,
       this.context.spatialIndex,
       selectedIds,
-      this.instanceNodeBounds(),
+      this.instanceEffectiveBox(),
+      unindexed,
     );
 
     // 3. Label hit short-circuits drill: clicking a container's name label
@@ -364,7 +381,7 @@ export class SelectionHandler extends BaseInputHandler {
     const guarded =
       drilledTarget === null
         ? null
-        : resolveGuardedBodyTarget(drilledTarget, this.resolvedSceneRead());
+        : resolveGuardedBodyTarget(drilledTarget, drawnSceneRead(this.context));
     const hitTarget = guarded?.target ?? null;
     const hitNodeId = hitTarget?.kind === 'node' ? hitTarget.nodeId : null;
     const hitKey = hitTarget === null ? null : sceneTargetKey(hitTarget);
@@ -565,7 +582,7 @@ export class SelectionHandler extends BaseInputHandler {
     const selection = this.context.state.getSelection();
     const resolvedTargets = resolveSelectedTargets(
       selection,
-      this.resolvedSceneRead(),
+      drawnSceneRead(this.context),
     );
     const scopes = selectionScopeBoxes({
       selectedIds,
@@ -663,7 +680,10 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
-    const graph = state.getGraph();
+    // The scene as DRAWN — see `pointingScene`. Hover is the reason it exists:
+    // the outline is built from the live gesture, so the question of what is
+    // under the pointer has to be asked of the same picture.
+    const { graph, unindexed } = this.pointingScene();
 
     // 1. Label hit (screen-space) — priority over body hit. Lets the user grab
     //    a parent frame / section by its name even when hovering over a child.
@@ -694,7 +714,8 @@ export class SelectionHandler extends BaseInputHandler {
       state.getViewport(),
       this.context.spatialIndex,
       selectedIds,
-      this.instanceNodeBounds(),
+      this.instanceEffectiveBox(),
+      unindexed,
     );
     const ordinaryId = rawId
       ? findClickTarget(graph, rawId, selectedIds)
@@ -709,13 +730,14 @@ export class SelectionHandler extends BaseInputHandler {
     // Hover promises what a click delivers, so it goes through the SAME guard
     // the press does. For a coinciding pair the outline lands on the identical
     // box either way — but the node behind it decides the component accent the
-    // outline is drawn in, whether the container's name lights up, and whether
-    // the outline is suppressed as already-selected. Naming the child there
-    // would advertise all three for an element the click is not going to take.
+    // outline is drawn in, and whether the container's name lights up. Naming
+    // the child there would advertise both for an element the click is not
+    // going to take.
     const next =
       drilled === null
         ? null
-        : resolveGuardedBodyTarget(drilled, this.resolvedSceneRead()).target;
+        : resolveGuardedBodyTarget(drilled, drawnSceneRead(this.context))
+            .target;
     const current = state.getSelection().hoveredTarget;
     const unchanged =
       (current === null && next === null) ||

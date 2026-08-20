@@ -574,7 +574,7 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
 
     expect(serialized.sets['set1']).toBeDefined();
     expect(serialized.sets['set1']?.name).toBe('global');
-    expect(serialized.kind).toBe('glaze-variable-store');
+    expect(serialized.kind).toBe('crystal-variable-store');
     expect(serialized.schemaVersion).toBe(1);
     expect(serialized.sets['set1']?.variables['var-blue']?.type).toBe('color');
     expect(serialized.modes['t1']?.name).toBe('Light');
@@ -636,7 +636,7 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
     expect(resolved).toEqual({ kind: 'Resolved', value: 8 });
   });
 
-  it('preserves stable variable identities in the canonical Glaze round-trip', () => {
+  it('preserves stable variable identities in the canonical Crystal round-trip', () => {
     const source = createPopulatedStore();
     const restored = createStandaloneVariableStore();
     deserializeIntoVariableStore(restored, serializeVariableStore(source));
@@ -647,7 +647,7 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
     expect(new Set(restoredIds)).toEqual(sourceIds);
   });
 
-  it('rejects a canonical Glaze payload missing an explicit set status', () => {
+  it('rejects a canonical Crystal payload missing an explicit set status', () => {
     const source = createPopulatedStore();
     const canonical = serializeVariableStore(source);
     const serialized = {

@@ -180,7 +180,7 @@ test("discoverSpecs does not hide a missing supplied root", () => {
 
 test("discoverSpecs does not follow directory or file symlinks outside E2E_SPECS_DIR", () => {
   const externalRoot = mkdtempSync(
-    join(tmpdir(), "glaze-spec-catalog-outside-"),
+    join(tmpdir(), "crystal-spec-catalog-outside-"),
   );
   let fixtureRoot: string | undefined;
 

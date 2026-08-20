@@ -11,6 +11,7 @@
  */
 import { vi } from 'vitest';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import type { GesturePresence } from '../../src/core/PresenceProvider';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
@@ -32,6 +33,7 @@ export interface TestHarness {
   selection: SelectionState;
   setActiveTool: (tool: string) => void;
   setLabelHit: (id: string | null) => void;
+  setPresence: (presence: GesturePresence | null) => void;
 }
 
 export function makeHarness(
@@ -44,6 +46,7 @@ export function makeHarness(
   };
   let activeTool = 'move';
   let labelHit: string | null = null;
+  let localPresence: GesturePresence | null = null;
 
   const containerLabelsPlugin = {
     hitTestLabel(_x: number, _y: number): string | null {
@@ -121,8 +124,12 @@ export function makeHarness(
       subscribe: () => () => {},
     },
     presence: {
-      getLocalPresence: () => null,
-      setLocalPresence: () => {},
+      getLocalPresence: () => localPresence,
+      setLocalPresence: (next: GesturePresence | null) => {
+        localPresence = next;
+      },
+      getRemotePresences: () => new Map(),
+      subscribe: () => () => {},
     },
     keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
     worldTransformCache: new WorldTransformCache(),
@@ -143,6 +150,9 @@ export function makeHarness(
     },
     setLabelHit: (id: string | null) => {
       labelHit = id;
+    },
+    setPresence: (presence: GesturePresence | null) => {
+      localPresence = presence;
     },
   };
 }
@@ -169,6 +179,15 @@ export function move(x: number, y: number): PointerEvent {
 
 export function down(x: number, y: number): PointerEvent {
   return new PointerEvent('pointerdown', { clientX: x, clientY: y, button: 0 });
+}
+
+export function altDown(x: number, y: number): PointerEvent {
+  return new PointerEvent('pointerdown', {
+    clientX: x,
+    clientY: y,
+    button: 0,
+    altKey: true,
+  });
 }
 
 export function up(x: number, y: number): PointerEvent {

@@ -19,7 +19,8 @@ import { canonicalTransformGuard } from '@repo/eslint-config/transform-guard';
  *
  *   - `geometry/affine.ts` IS the converter;
  *   - `radialShape.ts`, `linearSegment.ts` and `pathEditGeometry.ts` place
- *     points on a circle or an arc;
+ *     points on a circle or an arc, and `cornerKernel.ts` lays an ARC into the
+ *     angle two edges meet at — none of them builds a node's basis;
  *   - `svg-export/emitPaint.ts` reconstructs a GRADIENT axis from a paint's
  *     stored angle, which is why this list names the two export files rather
  *     than globbing the folder.

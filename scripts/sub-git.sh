@@ -6,7 +6,7 @@
 # into `git submodule foreach`-style contexts. Those variables pin the
 # repository regardless of the working directory, so a plain
 #
-#   git -C .private/glaze-server log      # or: (cd .private/glaze-server && git log)
+#   git -C .private/crystal-server log      # or: (cd .private/crystal-server && git log)
 #
 # still reads the SUPERPROJECT's object store and index — the submodule's own
 # commits simply don't resolve, and the answers silently describe the wrong

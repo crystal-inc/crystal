@@ -72,7 +72,7 @@ afterEach(() => {
 });
 
 describe('WorkspaceSidebar', () => {
-  it('renders the personal and Team navigation in product order', async () => {
+  it('renders one flat navigation in product order', async () => {
     const user = userEvent.setup();
     renderSidebar({ screen: 'agent' });
 
@@ -87,21 +87,25 @@ describe('WorkspaceSidebar', () => {
       screen.getByRole('link', { name: 'Drafts' }).getAttribute('href'),
     ).toBe('/drafts');
     expect(
-      screen.getByRole('link', { name: 'Projects' }).getAttribute('href'),
+      screen.getByRole('link', { name: 'All projects' }).getAttribute('href'),
     ).toBe('/projects');
     const plugins = screen.getByRole('button', { name: 'Plugins' });
-    const sources = screen.getByRole('button', { name: 'Sources' });
 
     expect(screen.getByText('Plugins').closest('a')).toBeNull();
-    expect(screen.getByText('Sources').closest('a')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sources' })).toBeNull();
+    expect(screen.queryByText('Sources')).toBeNull();
 
     const navigationLabels = screen
       .getAllByRole('link')
       .map((link) => link.textContent);
-    expect(navigationLabels).toEqual(['Recent', 'Agent', 'Drafts', 'Projects']);
+    expect(navigationLabels).toEqual([
+      'Recent',
+      'Agent',
+      'Drafts',
+      'All projects',
+    ]);
 
     await user.click(plugins);
-    await user.click(sources);
 
     expect(navigation.navigate).not.toHaveBeenCalled();
 
@@ -109,7 +113,7 @@ describe('WorkspaceSidebar', () => {
     expect(navigation.navigate).toHaveBeenCalledWith({ screen: 'recent' });
   });
 
-  it('renders the shared AI history in workspace navigation', () => {
+  it('renders the shared AI history without chats outside a project', () => {
     renderSidebar({ screen: 'agent' });
 
     const history = screen.getByRole('navigation', {
@@ -119,9 +123,10 @@ describe('WorkspaceSidebar', () => {
     expect(
       within(history).getByRole('heading', { name: 'Projects' }),
     ).toBeTruthy();
-    expect(within(history).getByRole('heading', { name: 'Chats' })).toBeTruthy();
     expect(within(history).getByText('Refactor button tokens')).toBeTruthy();
-    expect(within(history).getByText('Continue canvas testing')).toBeTruthy();
+    expect(within(history).queryByRole('heading', { name: 'Chats' })).toBeNull();
+    expect(within(history).queryByText('Continue canvas testing')).toBeNull();
+    expect(within(history).queryByText('Landing page exploration')).toBeNull();
   });
 
   it('leaves modified link clicks to the host navigation', () => {
@@ -151,48 +156,45 @@ describe('WorkspaceSidebar', () => {
     ).toBeNull();
   });
 
-  it('maps project detail routes to Projects navigation', () => {
+  it('maps project detail routes to All projects navigation', () => {
     renderSidebar({ screen: 'project', projectId: 'project-1' as ProjectId });
 
     expect(
       screen
-        .getByRole('link', { name: 'Projects' })
+        .getByRole('link', { name: 'All projects' })
         .getAttribute('aria-current'),
     ).toBe('page');
   });
 
-  it('presents the stored team name with the Team suffix', () => {
+  // The team still gates which links exist, so the query stays. What must not
+  // survive is any trace of it on screen — the sidebar names workspaces, never
+  // the team that scopes them.
+  it('never names the team, however the query resolves', () => {
     renderSidebar({ screen: 'agent' });
+    expect(screen.queryByText(/team/i)).toBeNull();
 
-    expect(screen.getByText("Default's Team")).toBeTruthy();
-    expect(screen.queryByText("Default's Team's Team")).toBeNull();
+    cleanup();
+    currentTeam.result = {
+      data: undefined,
+      isPending: true,
+      isError: false,
+      refetch: vi.fn(),
+    };
+    renderSidebar({ screen: 'agent' });
+    expect(screen.queryByText(/team/i)).toBeNull();
+
+    cleanup();
+    currentTeam.result = {
+      data: undefined,
+      isPending: false,
+      isError: true,
+      refetch: vi.fn(),
+    };
+    renderSidebar({ screen: 'agent' });
+    expect(screen.queryByText(/team/i)).toBeNull();
   });
 
-  it('collapses and restores the team navigation from the team heading', async () => {
-    const user = userEvent.setup();
-    renderSidebar({ screen: 'agent' });
-
-    const teamToggle = screen.getByRole('button', {
-      name: "Default's Team",
-    });
-
-    expect(teamToggle.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('link', { name: 'Drafts' })).toBeTruthy();
-
-    await user.click(teamToggle);
-
-    expect(teamToggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('link', { name: 'Drafts' })).toBeNull();
-    expect(
-      screen.getByRole('navigation', { name: 'AI history navigation' }),
-    ).toBeTruthy();
-
-    await user.click(teamToggle);
-
-    expect(screen.getByRole('link', { name: 'Drafts' })).toBeTruthy();
-  });
-
-  it('announces the pending team state', () => {
+  it('announces the pending navigation state', () => {
     currentTeam.result = {
       data: undefined,
       isPending: true,
@@ -202,31 +204,33 @@ describe('WorkspaceSidebar', () => {
 
     renderSidebar({ screen: 'agent' });
 
-    expect(screen.getByRole('status').textContent).toBe('Loading team…');
-    expect(screen.queryByText('Team')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Loading…');
   });
 
   it.each([
     ['failed query', true],
     ['missing team', false],
-  ])('offers a retry when the team is unavailable: %s', async (_, isError) => {
-    const user = userEvent.setup();
-    const refetch = vi.fn();
-    currentTeam.result = {
-      data: undefined,
-      isPending: false,
-      isError,
-      refetch,
-    };
+  ])(
+    'offers a retry when the navigation is unavailable: %s',
+    async (_, isError) => {
+      const user = userEvent.setup();
+      const refetch = vi.fn();
+      currentTeam.result = {
+        data: undefined,
+        isPending: false,
+        isError,
+        refetch,
+      };
 
-    renderSidebar({ screen: 'agent' });
+      renderSidebar({ screen: 'agent' });
 
-    expect(screen.getByRole('alert').textContent).toContain(
-      'Couldn’t load team.',
-    );
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(refetch).toHaveBeenCalledOnce();
-  });
+      expect(screen.getByRole('alert').textContent).toContain(
+        'Couldn’t load navigation.',
+      );
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(refetch).toHaveBeenCalledOnce();
+    },
+  );
 
   it('exposes the shared left-panel collapse control', async () => {
     const user = userEvent.setup();

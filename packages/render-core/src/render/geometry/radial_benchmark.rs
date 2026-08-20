@@ -81,9 +81,9 @@ pub(super) fn committed_cutover_references() -> Vec<CommittedRadialReference> {
         "star-count-6-ratio-0.382",
         "manual-rounded-square-radius10-smoothing1",
         "box-non-square",
-        "lod-rounded-49-points-98-anchors",
-        "lod-rounded-50-points-100-anchors",
-        "lod-rounded-51-points-102-anchors",
+        "lod-rounded-24-points-96-anchors",
+        "lod-rounded-25-points-100-anchors",
+        "lod-rounded-26-points-104-anchors",
         "star-count-60-ratio-0.382",
     ]
     .into_iter()

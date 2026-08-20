@@ -2,6 +2,6 @@
 # will have compiled files and executables
 /target/
 # Build output of the packaged macOS XPC host (plugin-runtime-native's
-# build-macos-host.sh writes GlazePluginHost.xpc + its lock here).
+# build-macos-host.sh writes CrystalPluginHost.xpc + its lock here).
 /macos/plugin-host-build/
 /gen/schemas

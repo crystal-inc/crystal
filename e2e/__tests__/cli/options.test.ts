@@ -148,8 +148,8 @@ test("maps macOS profile names to canonical automation profile IDs", async () =>
 test("publishes the exact target-specific command shapes", () => {
   assert.equal(e2eCliUsage("web"), WEB_USAGE);
   assert.equal(e2eCliUsage("macos"), MACOS_USAGE);
-  assert.doesNotMatch(WEB_USAGE, /glaze-profile-scope/);
-  assert.doesNotMatch(MACOS_USAGE, /glaze-profile-scope/);
+  assert.doesNotMatch(WEB_USAGE, /crystal-profile-scope/);
+  assert.doesNotMatch(MACOS_USAGE, /crystal-profile-scope/);
 });
 
 async function assertCliError(
@@ -276,7 +276,7 @@ test("rejects unknown flags, joined forms, and internal flags", async () => {
     "--grep=keyboard",
     "--profile=mac2",
     "--no-build=false",
-    "--glaze-profile-scope",
+    "--crystal-profile-scope",
   ]) {
     await assertCliError("web", [flag], /unknown option/i);
   }

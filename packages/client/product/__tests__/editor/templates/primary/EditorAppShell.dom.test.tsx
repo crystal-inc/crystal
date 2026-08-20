@@ -124,6 +124,7 @@ vi.mock(
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
   useViewportStore.getState().resetViewport();
   inspectorVisibility.current = true;
@@ -158,7 +159,15 @@ describe('primary editor AppShell composition', () => {
       name: 'Workspace actions',
     });
 
-    expect(pagesTitlebar.style.backgroundColor).toBe('var(--app-surface-bg)');
+    // The bar no longer paints itself: `TitlebarSurface` does, because it is
+    // the only thing that knows where to stop for the active tab.
+    expect(pagesTitlebar.style.backgroundColor).toBe('transparent');
+    const titlebarSurface = pagesTitlebar.querySelector<HTMLElement>(
+      '[data-editor-titlebar-surface]',
+    );
+    expect(titlebarSurface?.style.backgroundImage).toContain(
+      'var(--app-surface-bg)',
+    );
     expect(canvasSurface?.contains(workspaceActions)).toBe(true);
   });
 
@@ -222,7 +231,24 @@ describe('primary editor AppShell composition', () => {
     );
   });
 
-  it('left-aligns the pages after the workspace and uses the 12px trailing-edge rhythm', () => {
+  it('keeps prompt entry off the canvas and leaves the toolbar column click-through', () => {
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+    const toolbar = screen.getByText('Editor toolbar');
+    const column = toolbar.parentElement;
+
+    // The editor has exactly two prompt surfaces — the toolbar's AI input and the
+    // left panel's AI space. A third floating composer over the canvas duplicated
+    // both and was removed; this pins that decision.
+    expect(screen.queryByRole('form', { name: 'Draft a design' })).toBeNull();
+
+    // The column sizes to its widest child, so as one interactive box it would swallow canvas
+    // clicks either side of the narrower toolbar. Each child claims its own.
+    expect(column?.classList.contains('pointer-events-none')).toBe(true);
+    expect(column?.classList.contains('pointer-events-auto')).toBe(false);
+    expect(column?.classList.contains('[&>*]:pointer-events-auto')).toBe(true);
+  });
+
+  it('left-aligns the pages clear of the workspace and uses the 12px trailing-edge rhythm', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const play = screen.getByRole('button', { name: 'Play preview' });
@@ -231,7 +257,7 @@ describe('primary editor AppShell composition', () => {
     const pagesViewport = pagesRail?.firstElementChild;
 
     expect(pagesRail?.classList.contains('absolute')).toBe(false);
-    expect(pagesRail?.classList.contains('ml-3')).toBe(true);
+    expect(pagesRail?.classList.contains('ml-6')).toBe(true);
     expect(pagesRail?.classList.contains('min-w-0')).toBe(true);
     expect(pagesViewport?.classList.contains('max-w-[50vw]')).toBe(true);
     expect(trailing?.classList.contains('gap-1.5')).toBe(true);

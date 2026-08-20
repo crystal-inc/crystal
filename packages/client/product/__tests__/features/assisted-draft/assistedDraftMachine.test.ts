@@ -15,7 +15,7 @@ const CANDIDATE: AssistedDraftCandidateV1 = Object.freeze({
   canonicalRenderHash: `sha256:${'1'.repeat(64)}`,
   render: { kind: 'image', dataUrl: 'data:image/png;base64,AA==' },
   checks: { structure: 'passed', conventions: 'passed', reuse: 'not-applicable' },
-});
+} as const);
 
 function run(actions: readonly AssistedDraftActionV1[]): AssistedDraftStateV1 {
   return actions.reduce(assistedDraftReducer, INITIAL_ASSISTED_DRAFT_STATE);

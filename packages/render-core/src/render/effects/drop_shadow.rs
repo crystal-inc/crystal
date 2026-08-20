@@ -8,7 +8,7 @@ use skia_safe::{
     RRect, Rect,
 };
 
-use crate::render::geometry::{clamp_radii, ellipse_path, rounded_rect_path, silhouette};
+use crate::render::geometry::{budgeted_corner_radii, ellipse_path, rounded_rect_path, silhouette};
 use crate::render::paints::{apply_user_blend, unpack_color4f};
 use crate::render::strokes::silhouette_is_closed;
 use crate::scene::modifiers::EffectiveLocal;
@@ -70,21 +70,21 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
                 }
                 // CSS box-shadow corner rule: rounded
                 // corners grow by the spread, sharp corners stay sharp. The
-                // grown radii go through the normal per-edge clamp
+                // grown radii go through the normal corner budget
                 // inside `rounded_rect_path`, against the OUTSET box.
                 let radii = eff
                     .corner_radius
                     .map(|r| if r > 0.0 { (r + spread).max(0.0) } else { 0.0 });
                 if shape.corner_smoothing <= 0.0 {
-                    // Mask-filter fast path (see the variant doc). Same clamp
-                    // rounded_rect_path applies, same outset box.
-                    let clamped = clamp_radii(w, h, radii);
+                    // Mask-filter fast path (see the variant doc). Same corner
+                    // budget rounded_rect_path applies, same outset box.
+                    let budgeted = budgeted_corner_radii(w, h, radii);
                     let rect = Rect::new(-spread, -spread, w - spread, h - spread);
                     let pts: [skia_safe::Point; 4] = [
-                        (clamped[0], clamped[0]).into(),
-                        (clamped[1], clamped[1]).into(),
-                        (clamped[2], clamped[2]).into(),
-                        (clamped[3], clamped[3]).into(),
+                        (budgeted[0], budgeted[0]).into(),
+                        (budgeted[1], budgeted[1]).into(),
+                        (budgeted[2], budgeted[2]).into(),
+                        (budgeted[3], budgeted[3]).into(),
                     ];
                     return Some(ShadowGeometry::MaskRRect(RRect::new_rect_radii(rect, &pts)));
                 }

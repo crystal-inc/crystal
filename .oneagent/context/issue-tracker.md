@@ -1,7 +1,7 @@
 # Issue Tracker
 
-Crystal uses Linear and GitHub Issues together. The GitHub repository still
-uses its historical technical name, `glaze-design/glaze`.
+Crystal uses Linear and GitHub Issues together. The GitHub repository is
+`crystal-inc/crystal`.
 
 ## Linear
 
@@ -37,7 +37,7 @@ label and project on every new issue.
 
 ## GitHub Issues
 
-GitHub Issues in `glaze-design/glaze` are the repository-facing intake for bug
+GitHub Issues in `crystal-inc/crystal` are the repository-facing intake for bug
 reports, feature requests, and work that should remain visible beside the code.
 Use the connected GitHub integration or `gh`.
 

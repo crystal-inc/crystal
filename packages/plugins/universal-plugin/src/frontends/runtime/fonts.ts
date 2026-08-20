@@ -2,7 +2,7 @@ import type { PluginFontName, PluginFonts } from '../session/types';
 
 /**
  * The R5 FONTS capability (layer D, neutral). Wraps a host-injected {@link FontPort}
- * (R5b implements it over glaze's font loader — `loadGoogleFont` + `FONT_LIST` +
+ * (R5b implements it over crystal's font loader — `loadGoogleFont` + `FONT_LIST` +
  * `awaitFontsReady`) into the plugin-facing {@link PluginFonts} the FIGMA session
  * façade reads off `runtime.fonts` (`figma.loadFontAsync` / `listAvailableFontsAsync`).
  *

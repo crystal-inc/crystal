@@ -1,5 +1,6 @@
 import type { Point } from './types';
 import type { PathVertex, SubPath } from '../nodes/types';
+import { roundContourCorners } from './cornerKernel';
 
 /**
  * Radial-shape geometry — the ONE pure kernel behind polygon and star nodes.
@@ -148,88 +149,11 @@ export function buildRadialContour(spec: RadialContourSpec): SubPath | null {
     return { vertices: points.map((p) => straightVertex(p.x, p.y)), closed: true };
   }
 
-  const vertices: PathVertex[] = [];
-  const n = points.length;
-  for (let i = 0; i < n; i++) {
-    const prev = points[(i - 1 + n) % n]!;
-    const curr = points[i]!;
-    const next = points[(i + 1) % n]!;
-    const rounded = roundCorner(prev, curr, next, radius, smoothing);
-    if (rounded === null) {
-      vertices.push(straightVertex(curr.x, curr.y));
-    } else {
-      vertices.push(rounded.a, rounded.b);
-    }
-  }
-  return { vertices, closed: true };
+  // Every corner asks for the same radius; the kernel decides what each one can
+  // actually have from its share of the two edges it sits between.
+  return {
+    vertices: roundContourCorners(points, points.map(() => radius), smoothing),
+    closed: true,
+  };
 }
 
-/**
- * Round the corner at `curr` (between edges from `prev` and to `next`) with a
- * circular arc tangent to both edges. The tangent setback is clamped to half the
- * shorter adjacent edge so neighbouring corners never overlap. Returns the two
- * tangent anchors (`a` toward `prev`, `b` toward `next`) carrying the arc's
- * bezier handles, or `null` when the corner is degenerate (zero-length edge,
- * collinear, or a collapsed spike) and should stay a sharp vertex.
- */
-function roundCorner(
-  prev: Point,
-  curr: Point,
-  next: Point,
-  radius: number,
-  smoothing: number,
-): { a: PathVertex; b: PathVertex } | null {
-  const inX = prev.x - curr.x;
-  const inY = prev.y - curr.y;
-  const outX = next.x - curr.x;
-  const outY = next.y - curr.y;
-  const lenIn = Math.hypot(inX, inY);
-  const lenOut = Math.hypot(outX, outY);
-  if (lenIn < EPSILON || lenOut < EPSILON) return null;
-
-  // Unit edge directions emanating from the corner vertex.
-  const ux = inX / lenIn;
-  const uy = inY / lenIn;
-  const vx = outX / lenOut;
-  const vy = outY / lenOut;
-
-  const cosA = Math.max(-1, Math.min(1, ux * vx + uy * vy));
-  const alpha = Math.acos(cosA); // interior angle at the corner
-  // Collinear (straight-through) or collapsed spike ⇒ nothing to round.
-  if (alpha < EPSILON || Math.PI - alpha < EPSILON) return null;
-
-  const tanHalf = Math.tan(alpha / 2);
-  const maxSetback = Math.min(lenIn, lenOut) / 2;
-  let setback = tanHalf > EPSILON ? radius / tanHalf : maxSetback;
-  setback = Math.min(setback, maxSetback);
-  if (setback < EPSILON) return null;
-
-  const ax = curr.x + ux * setback;
-  const ay = curr.y + uy * setback;
-  const bx = curr.x + vx * setback;
-  const by = curr.y + vy * setback;
-
-  // Cubic approximation of the tangent arc: handle length along each tangent is
-  // r·(4/3)·tan(sweep/4) with sweep = π − α; smoothing extends it toward a
-  // flatter, squircle-like corner. Handles point from each anchor toward the
-  // (shared) corner apex, which is the arc's tangent direction there.
-  const effRadius = setback * tanHalf;
-  const sweep = Math.PI - alpha;
-  const handleLen = effRadius * (4 / 3) * Math.tan(sweep / 4) * (1 + smoothing);
-
-  const a: PathVertex = {
-    x: ax,
-    y: ay,
-    handleIn: null,
-    handleOut: { x: -ux * handleLen, y: -uy * handleLen },
-    vertexType: 'asymmetric',
-  };
-  const b: PathVertex = {
-    x: bx,
-    y: by,
-    handleIn: { x: -vx * handleLen, y: -vy * handleLen },
-    handleOut: null,
-    vertexType: 'asymmetric',
-  };
-  return { a, b };
-}

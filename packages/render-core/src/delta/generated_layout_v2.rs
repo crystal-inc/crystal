@@ -240,19 +240,19 @@ pub const SNAP_AXIS_Y: u8 = 1;
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
-// optional marquee rect (flags.hasMarquee), an optional hover rect
-// (flags.hasHover), labelCount label records, cursorCount cursor records,
+// optional marquee rect (flags.hasMarquee), hoverVertexCount hover-CONTOUR
+// vertex records (flags.hasHover), labelCount label records, cursorCount cursor records,
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
 // records, penGuideCount pen-guide records, layoutGridCount layout-grid records,
 // componentSetOutlineCount Component Set outline records, then ONE trailing
 // UTF-8 blob the label/cursor records index into by *ByteLen. Every record group
 // after the cursors carries no blob content and sits before that trailing blob.
-pub const CHROME_HEADER_SIZE: usize = 34;
+pub const CHROME_HEADER_SIZE: usize = 36;
 pub const CHROME_SELECTION_RECORD_SIZE: usize = 28;
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = 8;
 pub const CHROME_MARQUEE_RECT_SIZE: usize = 16;
-pub const CHROME_HOVER_RECT_SIZE: usize = 24;
+pub const CHROME_HOVER_VERTEX_RECORD_SIZE: usize = 28;
 pub const CHROME_LABEL_RECORD_SIZE: usize = 32;
 pub const CHROME_CURSOR_RECORD_SIZE: usize = 16;
 pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = 40;
@@ -279,6 +279,7 @@ pub const CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT: usize = 26;
 pub const CHROME_HEADER_OFFSET_PENGUIDECOUNT: usize = 28;
 pub const CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT: usize = 30;
 pub const CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT: usize = 32;
+pub const CHROME_HEADER_OFFSET_HOVERVERTEXCOUNT: usize = 34;
 
 pub const CHROME_SELECTION_OFFSET_X: usize = 0;
 pub const CHROME_SELECTION_OFFSET_Y: usize = 4;
@@ -299,12 +300,14 @@ pub const CHROME_MARQUEE_OFFSET_Y: usize = 4;
 pub const CHROME_MARQUEE_OFFSET_W: usize = 8;
 pub const CHROME_MARQUEE_OFFSET_H: usize = 12;
 
-pub const CHROME_HOVER_OFFSET_X: usize = 0;
-pub const CHROME_HOVER_OFFSET_Y: usize = 4;
-pub const CHROME_HOVER_OFFSET_W: usize = 8;
-pub const CHROME_HOVER_OFFSET_H: usize = 12;
-pub const CHROME_HOVER_OFFSET_ROTATION: usize = 16;
-pub const CHROME_HOVER_OFFSET_SKEW: usize = 20;
+pub const CHROME_HOVER_VERTEX_OFFSET_AX: usize = 0;
+pub const CHROME_HOVER_VERTEX_OFFSET_AY: usize = 4;
+pub const CHROME_HOVER_VERTEX_OFFSET_INX: usize = 8;
+pub const CHROME_HOVER_VERTEX_OFFSET_INY: usize = 12;
+pub const CHROME_HOVER_VERTEX_OFFSET_OUTX: usize = 16;
+pub const CHROME_HOVER_VERTEX_OFFSET_OUTY: usize = 20;
+pub const CHROME_HOVER_VERTEX_OFFSET_FLAGS: usize = 24;
+pub const CHROME_HOVER_VERTEX_OFFSET__PAD: usize = 25;
 
 pub const CHROME_LABEL_OFFSET_X: usize = 0;
 pub const CHROME_LABEL_OFFSET_Y: usize = 4;
@@ -386,6 +389,9 @@ pub const CHROME_SELECTION_FLAG_IS_DROP_TARGET: u8 = 0x08;
 pub const CHROME_LABEL_FLAG_SELECTED: u8 = 0x01;
 pub const CHROME_LABEL_FLAG_HOVERED: u8 = 0x02;
 pub const CHROME_LABEL_FLAG_SIZE_BADGE: u8 = 0x04;
+pub const CHROME_HOVER_VERTEX_FLAG_HAS_IN: u8 = 0x01;
+pub const CHROME_HOVER_VERTEX_FLAG_HAS_OUT: u8 = 0x02;
+pub const CHROME_HOVER_VERTEX_FLAG_STARTS_SUB_PATH: u8 = 0x04;
 pub const CHROME_PATH_VERTEX_FLAG_HAS_IN: u8 = 0x01;
 pub const CHROME_PATH_VERTEX_FLAG_HAS_OUT: u8 = 0x02;
 pub const CHROME_MEASURE_LINE_FLAG_START_TICK: u8 = 0x01;
@@ -499,11 +505,11 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 34);
+        assert_eq!(CHROME_HEADER_SIZE, 36);
         assert_eq!(CHROME_SELECTION_RECORD_SIZE, 28);
         assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
-        assert_eq!(CHROME_HOVER_RECT_SIZE, 24);
+        assert_eq!(CHROME_HOVER_VERTEX_RECORD_SIZE, 28);
         assert_eq!(CHROME_LABEL_RECORD_SIZE, 32);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
         assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 40);
@@ -548,7 +554,15 @@ mod tests {
         assert_eq!(CHROME_SELECTION_OFFSET_SKEW, 20);
         assert_eq!(CHROME_SELECTION_OFFSET_FLAGS, 24);
         assert_eq!(CHROME_SELECTION_OFFSET_HANDLEMASK, 25);
-        assert_eq!(CHROME_HOVER_OFFSET_SKEW, 20);
+        // The hover outline is a variable-length CONTOUR: one vertex record
+        // per anchor, its count appended to the header at offset 34.
+        assert_eq!(CHROME_HEADER_OFFSET_HOVERVERTEXCOUNT, 34);
+        assert_eq!(CHROME_HOVER_VERTEX_OFFSET_AX, 0);
+        assert_eq!(CHROME_HOVER_VERTEX_OFFSET_OUTY, 20);
+        assert_eq!(CHROME_HOVER_VERTEX_OFFSET_FLAGS, 24);
+        assert_eq!(CHROME_HOVER_VERTEX_FLAG_HAS_IN, 0x01);
+        assert_eq!(CHROME_HOVER_VERTEX_FLAG_HAS_OUT, 0x02);
+        assert_eq!(CHROME_HOVER_VERTEX_FLAG_STARTS_SUB_PATH, 0x04);
         assert_eq!(CHROME_SNAP_LINE_OFFSET_VALUE, 4);
         assert_eq!(CHROME_LABEL_OFFSET_COLOR, 24);
         assert_eq!(CHROME_LABEL_OFFSET_TEXTBYTELEN, 30);
