@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use glaze_plugin_runtime_native::{
+use crystal_plugin_runtime_native::{
     CancellationToken, ExecutionLimits, GuestError, GuestErrorKind, GuestProgram, GuestSession,
 };
 
@@ -68,7 +68,7 @@ fn rejects_source_result_and_rpc_frames_over_the_policy() {
     policy.rpc_frame_bytes = 24;
     assert_eq!(
         execute_guest_with_limits(
-            &program("import { rpc } from '@glaze/plugin'; rpc('write', { value: 'a'.repeat(100) }); export default null;"),
+            &program("import { rpc } from '@crystal/plugin'; rpc('write', { value: 'a'.repeat(100) }); export default null;"),
             &policy,
             CancellationToken::new(),
         ).unwrap_err().kind(),
@@ -156,7 +156,7 @@ fn bounds_heap_stack_and_rpc_floods() {
     assert_eq!(stack.kind(), GuestErrorKind::StackLimitExceeded, "{stack}");
 
     let flood = execute_guest_with_limits(
-        &program("import { rpc } from '@glaze/plugin'; for (let i = 0; i < 100; i++) rpc('event', i); export default null;"),
+        &program("import { rpc } from '@crystal/plugin'; for (let i = 0; i < 100; i++) rpc('event', i); export default null;"),
         &limits(),
         CancellationToken::new(),
     ).unwrap_err();

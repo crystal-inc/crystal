@@ -258,7 +258,7 @@ export function useLogsTab(isVisible: () => boolean): LogsTabState {
     if (!filteredBackgroundSnapshot) return;
     copyJson({
       version: 1,
-      kind: "glaze-dev-trace-history",
+      kind: "crystal-dev-trace-history",
       capturedAt: filteredBackgroundSnapshot.capturedAt,
       channels: selectedChannels,
       sourceDroppedEntries: filteredBackgroundSnapshot.sourceDroppedEntries,
@@ -273,7 +273,7 @@ export function useLogsTab(isVisible: () => boolean): LogsTabState {
     (recording: TraceRecording) => {
       copyJson({
         version: 1,
-        kind: "glaze-dev-trace-recording",
+        kind: "crystal-dev-trace-recording",
         id: recording.id,
         startedAt: recording.startedAt,
         endedAt: recording.endedAt,

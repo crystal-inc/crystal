@@ -47,7 +47,7 @@ describe('EditorDevtools', () => {
     openDevtools();
 
     const dialog = screen.getByRole('dialog', { name: 'Editor devtools' });
-    expect(dialog.dataset.editorDevtoolsMarker).toBe('GLAZE_EDITOR_DEVTOOLS');
+    expect(dialog.dataset.editorDevtoolsMarker).toBe('CRYSTAL_EDITOR_DEVTOOLS');
     expect(screen.getByText('Editor devtools')).toBeTruthy();
     expect(screen.getByLabelText('Editor devtools drag handle')).toBeTruthy();
 

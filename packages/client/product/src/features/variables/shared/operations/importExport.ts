@@ -1,7 +1,7 @@
 /**
  * Import/export variable files.
  *
- * Export serializes the active doc's complete VariableStore to Glaze's
+ * Export serializes the active doc's complete VariableStore to Crystal's
  * canonical multi-set interchange shape. Import accepts that current native
  * shape or a standard nested DTCG token tree.
  *
@@ -78,7 +78,7 @@ export async function importVariables(doc: WorkspaceDoc, file: File): Promise<Im
 
   const obj = json as Record<string, unknown>;
 
-  if (obj.kind === 'glaze-variable-store') {
+  if (obj.kind === 'crystal-variable-store') {
     try {
       const report = await replaceAll(doc, obj as unknown as SerializedVariableStore);
       return { ok: true, report };

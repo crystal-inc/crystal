@@ -161,7 +161,7 @@ test("macOS node pixels read the native renderer beneath the transparent WebView
       async execute() {
         return 2;
       },
-      async glazeSampleRendererPixel(x: number, y: number) {
+      async crystalSampleRendererPixel(x: number, y: number) {
         samples.push([x, y]);
         return { r: 12, g: 34, b: 56, a: 255 };
       },
@@ -222,7 +222,7 @@ test("macOS held creation pixels use the live drag bounds while the authored mir
       async execute() {
         return 2;
       },
-      async glazeBeginNativePointer() {
+      async crystalBeginNativePointer() {
         return {
           status: "success",
           protocolVersion: 1,
@@ -238,7 +238,7 @@ test("macOS held creation pixels use the live drag bounds while the authored mir
           nativeDispatchLog: [],
         };
       },
-      async glazeReleaseNativePointer() {
+      async crystalReleaseNativePointer() {
         return {
           status: "success",
           protocolVersion: 1,
@@ -252,7 +252,7 @@ test("macOS held creation pixels use the live drag bounds while the authored mir
           },
         };
       },
-      async glazeSampleRendererPixel(x: number, y: number) {
+      async crystalSampleRendererPixel(x: number, y: number) {
         samples.push([x, y]);
         return { r: 217, g: 217, b: 217, a: 255 };
       },

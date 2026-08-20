@@ -24,6 +24,6 @@ describe('landed neutral operation surface', () => {
 
     expect(VALIDATED_OPERATION_KINDS[descriptor.op], `${method}: structural validator`).toBe(true);
     expect(OPERATION_ROUTE_KINDS[descriptor.op], `${method}: operation routing`).not.toBe('internal');
-    expect(Object.keys(descriptor.hosts).sort()).toEqual(['figma', 'glaze', 'penpot']);
+    expect(Object.keys(descriptor.hosts).sort()).toEqual(['crystal', 'figma', 'penpot']);
   });
 });

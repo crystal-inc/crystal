@@ -10,12 +10,12 @@ import {
 function artifact(): InstalledPluginArtifact {
   return {
     catalogVersion: 1,
-    pluginId: 'dev.glaze.worker-test',
+    pluginId: 'dev.crystal.worker-test',
     version: '1.0.0',
     digest: 'a'.repeat(64),
     manifest: {
       manifestVersion: 1,
-      id: 'dev.glaze.worker-test',
+      id: 'dev.crystal.worker-test',
       name: 'Worker test',
       version: '1.0.0',
       dialect: 'universal',
@@ -23,7 +23,7 @@ function artifact(): InstalledPluginArtifact {
       permissions: [],
     },
     packageBytes: new Uint8Array([1, 2, 3]),
-    provenance: { kind: 'local-file', fileName: 'worker.glaze-plugin' },
+    provenance: { kind: 'local-file', fileName: 'worker.crystal-plugin' },
     trust: { status: 'Unverified' },
   };
 }

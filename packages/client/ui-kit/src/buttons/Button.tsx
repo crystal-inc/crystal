@@ -13,7 +13,10 @@ interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'chi
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'bg-primary text-primary-foreground hover:bg-primary-hover',
+  // Black, not brand blue: the filled call to action reads as the same near-black
+  // the canvas uses for its own foreground. `--primary` stays blue, so the
+  // selected-tool pill, ColorSwatch, focus rings and selection are untouched.
+  primary: 'bg-foreground text-primary-foreground hover:bg-foreground/90',
   ghost: 'text-foreground-muted hover:bg-surface-hover hover:text-foreground',
   menuGhost:
     'text-app-menu hover:bg-surface-hover hover:text-foreground',
@@ -40,7 +43,10 @@ export function Button({
     <button
       type={type}
       className={cn(
-        'inline-flex h-7 items-center justify-center gap-1 rounded-md px-2 text-label font-medium transition-colors cursor-pointer',
+        // 30px is the shell's control height. Centred in a 42px bar row it
+        // leaves 6px above and below, which is the inset every other control in
+        // that row already sits on; at 28 the same row left 7.
+        'inline-flex h-[30px] items-center justify-center gap-1 rounded-md px-2 text-label font-medium transition-colors cursor-pointer',
         'disabled:cursor-not-allowed disabled:opacity-40',
         VARIANT_CLASSES[variant],
         className,

@@ -197,8 +197,8 @@ async function releaseW3cInputActions(
 async function releaseNativePointer(
   driver: WebdriverIO.Browser,
 ): Promise<void> {
-  requireNativePointerCommand(driver, "glazeReleaseNativePointer");
-  await driver.glazeReleaseNativePointer();
+  requireNativePointerCommand(driver, "crystalReleaseNativePointer");
+  await driver.crystalReleaseNativePointer();
 }
 
 async function releaseMac2InputActions(

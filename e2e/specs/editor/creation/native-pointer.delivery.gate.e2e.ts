@@ -18,8 +18,8 @@ interface ObservedPointerEvent {
 }
 
 type NativePointerObservationWindow = Window & {
-  __glazeNativeDeliveryEvents?: ObservedPointerEvent[];
-  __glazeNativeDeliveryProbeInstalled?: boolean;
+  __crystalNativeDeliveryEvents?: ObservedPointerEvent[];
+  __crystalNativeDeliveryProbeInstalled?: boolean;
 };
 
 async function prepareScenarioAndInstallProbe(): Promise<Rect> {
@@ -84,12 +84,12 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
         if (canvas === undefined) return null;
         const rect = canvas.getBoundingClientRect();
         const observationWindow = window as NativePointerObservationWindow;
-        observationWindow.__glazeNativeDeliveryEvents = [];
-        if (observationWindow.__glazeNativeDeliveryProbeInstalled !== true) {
+        observationWindow.__crystalNativeDeliveryEvents = [];
+        if (observationWindow.__crystalNativeDeliveryProbeInstalled !== true) {
           const observe = (event: MouseEvent): void => {
             const target =
               event.target instanceof Element ? event.target : null;
-            observationWindow.__glazeNativeDeliveryEvents?.push({
+            observationWindow.__crystalNativeDeliveryEvents?.push({
               type: event.type as ObservedPointerEvent["type"],
               isTrusted: event.isTrusted,
               buttons: event.buttons,
@@ -106,7 +106,7 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
           document.addEventListener("pointermove", observe, true);
           document.addEventListener("pointerup", observe, true);
           document.addEventListener("click", observe, true);
-          observationWindow.__glazeNativeDeliveryProbeInstalled = true;
+          observationWindow.__crystalNativeDeliveryProbeInstalled = true;
         }
         return {
           x: rect.x,
@@ -140,7 +140,7 @@ describe("macOS embedded native pointer delivery gate", () => {
     const events = await browser.execute(
       () =>
         (window as NativePointerObservationWindow)
-          .__glazeNativeDeliveryEvents ?? [],
+          .__crystalNativeDeliveryEvents ?? [],
     );
     expect(events.map((event) => event.type)).toEqual([
       "pointermove",
@@ -183,7 +183,7 @@ describe("macOS embedded native pointer delivery gate", () => {
     const result = await browser.execute(() => ({
       events:
         (window as NativePointerObservationWindow)
-          .__glazeNativeDeliveryEvents ?? [],
+          .__crystalNativeDeliveryEvents ?? [],
       popupPresent:
         document.querySelector('[aria-label="Shapes options"]') !== null,
     }));
@@ -225,7 +225,7 @@ describe("macOS embedded native pointer delivery gate", () => {
     const events = await browser.execute(
       () =>
         (window as NativePointerObservationWindow)
-          .__glazeNativeDeliveryEvents ?? [],
+          .__crystalNativeDeliveryEvents ?? [],
     );
     const downIndex = events.findIndex((event) => event.type === "pointerdown");
     const upIndex = events.findIndex((event) => event.type === "pointerup");

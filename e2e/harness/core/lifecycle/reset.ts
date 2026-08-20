@@ -240,9 +240,9 @@ async function applyScenarioRequest(
   if (automationProfile.id === "macos-mac2") {
     requireNativeRuntimeCommand(
       browser,
-      "glazeActivateAccessibleControl",
+      "crystalActivateAccessibleControl",
     );
-    await browser.glazeActivateAccessibleControl({
+    await browser.crystalActivateAccessibleControl({
       controlName,
       textInput: hasViewportOverride
         ? {

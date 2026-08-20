@@ -60,7 +60,7 @@ describe('ProductApp dashboard routing', () => {
     ['/', 'Agent'],
     ['/recent', 'Recent'],
     ['/drafts', 'Drafts'],
-    ['/projects', 'Projects'],
+    ['/projects', 'All projects'],
     ['/projects/project-1', 'Project'],
   ])(
     'renders %s through the workspace dashboard shell',

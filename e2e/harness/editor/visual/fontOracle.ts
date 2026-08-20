@@ -60,7 +60,7 @@ export async function loadFontOracle(): Promise<FontOracle> {
     REPO_ROOT,
     'packages/render-core/target/debug/examples/font_oracle',
   );
-  const directory = await mkdtemp(join(tmpdir(), 'glaze-font-oracle-'));
+  const directory = await mkdtemp(join(tmpdir(), 'crystal-font-oracle-'));
   const targetPath = join(directory, 'target.png');
   const interPath = join(directory, 'inter.png');
   try {

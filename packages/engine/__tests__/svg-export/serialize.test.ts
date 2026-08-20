@@ -2,6 +2,7 @@ import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
+import { contourCornerRadii } from '../../src/geometry/cornerKernel';
 
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
 import type { Fill } from '@repo/paint';
@@ -89,6 +90,37 @@ describe('serializeNodeToSvg — geometry', () => {
     const { svg } = serializeNodeToSvg(graph, rect.id);
     expect(svg).toContain('rx="8"');
     expect(svg).toContain('ry="8"');
+  });
+
+  it('writes the corner the shape is DRAWN with, not one SVG will re-clamp per axis', () => {
+    // CRY-127. `<rect rx ry>` carries SVG's OWN clamp, and it caps rx at half
+    // the width and ry at half the height INDEPENDENTLY. A circular corner that
+    // the short edge cuts would therefore export as an ellipse stretched along
+    // the long one: on 100 × 300 asking 200, a 50 × 150 ellipse where the canvas
+    // draws a circle of 50. So the reduced radius is written out here and SVG's
+    // clamp is left with nothing to do.
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 300, rotation: 0 },
+      fills: { fills: [redFill] },
+      cornerRadius: { cornerRadius: uniformValue(200) },
+    });
+    graph.addNode(rect);
+
+    const [drawn] = contourCornerRadii(
+      [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 300 },
+        { x: 0, y: 300 },
+      ],
+      [200, 200, 200, 200],
+    );
+    expect(drawn).toBe(50);
+
+    const { svg } = serializeNodeToSvg(graph, rect.id);
+    expect(svg).toContain('rx="50" ry="50"');
+    expect(svg).not.toContain('rx="200"');
   });
 });
 

@@ -299,19 +299,19 @@ export const SNAP_AXES = {
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
-// optional marquee rect (flags.hasMarquee), an optional hover rect
-// (flags.hasHover), labelCount label records, cursorCount cursor records,
+// optional marquee rect (flags.hasMarquee), hoverVertexCount hover-CONTOUR
+// vertex records (flags.hasHover), labelCount label records, cursorCount cursor records,
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
 // records, penGuideCount pen-guide records, layoutGridCount layout-grid records,
 // componentSetOutlineCount Component Set outline records, then ONE trailing
 // UTF-8 blob the label/cursor records index into by *ByteLen. Every record group
 // after the cursors carries no blob content and sits before that trailing blob.
-export const CHROME_HEADER_SIZE = 34;
+export const CHROME_HEADER_SIZE = 36;
 export const CHROME_SELECTION_RECORD_SIZE = 28;
 export const CHROME_SNAP_LINE_RECORD_SIZE = 8;
 export const CHROME_MARQUEE_RECT_SIZE = 16;
-export const CHROME_HOVER_RECT_SIZE = 24;
+export const CHROME_HOVER_VERTEX_RECORD_SIZE = 28;
 export const CHROME_LABEL_RECORD_SIZE = 32;
 export const CHROME_CURSOR_RECORD_SIZE = 16;
 export const CHROME_CORNER_HANDLE_RECORD_SIZE = 40;
@@ -339,6 +339,7 @@ export const CHROME_HEADER_OFFSETS = {
   penGuideCount: 28,
   layoutGridCount: 30,
   componentSetOutlineCount: 32,
+  hoverVertexCount: 34,
 } as const;
 
 export const CHROME_SELECTION_OFFSETS = {
@@ -366,13 +367,15 @@ export const CHROME_MARQUEE_OFFSETS = {
   h: 12,
 } as const;
 
-export const CHROME_HOVER_OFFSETS = {
-  x: 0,
-  y: 4,
-  w: 8,
-  h: 12,
-  rotation: 16,
-  skew: 20,
+export const CHROME_HOVER_VERTEX_OFFSETS = {
+  ax: 0,
+  ay: 4,
+  inX: 8,
+  inY: 12,
+  outX: 16,
+  outY: 20,
+  flags: 24,
+  _pad: 25,
 } as const;
 
 export const CHROME_LABEL_OFFSETS = {
@@ -478,6 +481,11 @@ export const CHROME_LABEL_FLAGS = {
   SELECTED: 0x01,
   HOVERED: 0x02,
   SIZE_BADGE: 0x04,
+} as const;
+export const CHROME_HOVER_VERTEX_FLAGS = {
+  HAS_IN: 0x01,
+  HAS_OUT: 0x02,
+  STARTS_SUB_PATH: 0x04,
 } as const;
 export const CHROME_PATH_VERTEX_FLAGS = {
   HAS_IN: 0x01,

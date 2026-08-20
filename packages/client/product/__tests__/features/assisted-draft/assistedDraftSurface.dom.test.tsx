@@ -17,7 +17,7 @@ const CANDIDATE: AssistedDraftCandidateV1 = Object.freeze({
   canonicalRenderHash: `sha256:${'1'.repeat(64)}`,
   render: { kind: 'unavailable' },
   checks: { structure: 'passed', conventions: 'passed', reuse: 'cleared' },
-});
+} as const);
 
 interface FakeGateway extends AssistedDraftGatewayV1 {
   readonly produced: string[];

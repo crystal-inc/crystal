@@ -1,14 +1,14 @@
 ---
-name: "@glaze/universal-plugin architecture"
-description: "Architecture and API docs for @glaze/universal-plugin"
+name: "@crystal/universal-plugin architecture"
+description: "Architecture and API docs for @crystal/universal-plugin"
 globs: "packages/plugins/universal-plugin/**"
 applyTo: "packages/plugins/universal-plugin/**"
 ---
 
-# @glaze/universal-plugin
+# @crystal/universal-plugin
 
 An open-source (Apache-2.0) SDK for building design-tool plugins that run **from a
-single source** on Figma, glaze and Penpot. Maintained by the glaze team;
+single source** on Figma, Crystal and Penpot. Maintained by the Crystal team;
 contributions welcome. Not affiliated with Figma or Penpot — see `TRADEMARKS.md`.
 
 > **Pre-release** (`0.0.0`, name provisional). Async-first, transactional API; every
@@ -19,7 +19,7 @@ contributions welcome. Not affiliated with Figma or Penpot — see `TRADEMARKS.m
 - **Author once against the neutral `universal.*` API** — write a new plugin against one
   host-agnostic surface; it runs unchanged on all three tools.
 - **Drop-in façades** — run an EXISTING `figma.*` / `penpot.*` plugin on the other hosts
-  with no source change (`@glaze/universal-plugin/facade/figma` · `/facade/penpot`).
+  with no source change (`@crystal/universal-plugin/facade/figma` · `/facade/penpot`).
 
 ## Architecture — a narrow-waist / compiler-IR
 
@@ -30,7 +30,7 @@ adding a capability = one new registry row (mega-generic, registry-driven, never
 
 ```
 authoring (universal.*)  ┐                        ┌  createFigmaBackend
-figma façade             ├──▶  Operation IR  ──▶──┼  createGlazeBackend
+figma façade             ├──▶  Operation IR  ──▶──┼  createCrystalBackend
 penpot façade            ┘    (validate / dump)   └  createPenpotBackend
 ```
 
@@ -57,8 +57,8 @@ penpot façade            ┘    (validate / dump)   └  createPenpotBackend
 
 | Import | What |
 |---|---|
-| `@glaze/universal-plugin` | the neutral `universal.*` core + IR + capabilities |
-| `.../figma` · `.../glaze` · `.../penpot` | the per-host write backends |
+| `@crystal/universal-plugin` | the neutral `universal.*` core + IR + capabilities |
+| `.../figma` · `.../crystal` · `.../penpot` | the per-host write backends |
 | `.../facade/figma` · `.../facade/penpot` | the inbound façades (run a host plugin elsewhere) |
 | `.../session` | the long-lived plugin session (per-action commit) + runtime ports |
 
@@ -69,8 +69,8 @@ maps each call to a registry method, and prints a per-host compat report
 (build / degrade / unavailable) + `compat-report.json`. `--strict` exits non-zero when a
 call is blocked on every host.
 
-`@glaze/universal-plugin/tooling` exposes the single build pipeline used by the golden
-fixture. It bundles one neutral source for Glaze, Figma, and Penpot, projects the canonical
+`@crystal/universal-plugin/tooling` exposes the single build pipeline used by the golden
+fixture. It bundles one neutral source for Crystal, Figma, and Penpot, projects the canonical
 manifest, and writes one structured capability/manifest projection report. Host identity
 or policy that cannot be proven is reported as unverified or unavailable, never promoted
 to a successful compatibility claim.
@@ -84,6 +84,6 @@ total validation, capability metadata, and an explicit adapter outcome. Lossy co
 emit structured `DegradeWarning`s; unsupported host behavior throws a typed `Unavailable`.
 
 This package does not execute untrusted code. Artifact validation, permissions, RPC, and
-the VM port live in `@glaze/plugin-runtime`; concrete sandbox engines remain the sole
+the VM port live in `@crystal/plugin-runtime`; concrete sandbox engines remain the sole
 execution boundary. Deferred capabilities stay explicit in the descriptor rather than
 being approximated by the SDK.

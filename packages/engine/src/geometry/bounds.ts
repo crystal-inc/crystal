@@ -1,4 +1,4 @@
-import type { Bounds } from './types';
+import type { Bounds, Point } from './types';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import type { SideValues } from '@repo/shared';
 import { getWorldTransform } from './worldTransform';
@@ -31,6 +31,23 @@ export function overlapsFrame(
     Math.min(item.y + item.height, frame.y + frame.height) -
     Math.max(item.y, frame.y);
   return overlapX / denomX >= threshold && overlapY / denomY >= threshold;
+}
+
+/**
+ * How far a point is from an axis-aligned box — `0` anywhere inside it, EDGES
+ * INCLUDED. Closed on every side, because a box used as a hit region is
+ * something the user is aiming at: refusing the exact edge would make the last
+ * pixel of a target unreachable.
+ *
+ * It is the STRAIGHT-LINE distance, not the larger of the two axes. A pointer
+ * off a corner is exactly as far away as it looks, so the reach a caller
+ * forgives is one distance everywhere around the box rather than a rectangle
+ * that grants half again as much diagonally.
+ */
+export function distanceToBounds(bounds: Bounds, point: Point): number {
+  const dx = Math.max(bounds.x - point.x, 0, point.x - (bounds.x + bounds.width));
+  const dy = Math.max(bounds.y - point.y, 0, point.y - (bounds.y + bounds.height));
+  return Math.hypot(dx, dy);
 }
 
 export function getIntersectionArea(a: Bounds, b: Bounds): number {
@@ -95,10 +112,13 @@ export function getNodeStrokeOutsetPerSide(node: BaseNode): SideValues<number> {
 /**
  * The maximum number of world-units a node's strokes extend OUTSIDE its
  * transform bounding box — the scalar reduction of {@link getNodeStrokeOutsetPerSide}
- * (the widest side). Consumers that inflate a box uniformly (spatial index,
- * snapping) read this; hit-test / selection bounds read the per-side version so a
- * per-side border isn't over-extended. Returns the max across all visible
- * strokes. 0 if no strokes.
+ * (the widest side). Consumers that widen something UNIFORMLY read this — the
+ * spatial index, snapping, and the stroke `nodeShapeDistance` credits around a
+ * contour (a contour has no named sides, so there is no per-side answer to give
+ * it). Consumers that widen a BOX read the per-side version instead, so a
+ * per-side border isn't over-extended: selection bounds do, and
+ * `nodeShapeDistance` also floors its answer at the per-side box for the same
+ * reason. Returns the max across all visible strokes. 0 if no strokes.
  */
 export function getNodeStrokeOutset(node: BaseNode): number {
   const e = getNodeStrokeOutsetPerSide(node);

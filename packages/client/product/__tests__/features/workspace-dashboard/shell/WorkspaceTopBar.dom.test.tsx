@@ -55,7 +55,7 @@ describe('WorkspaceTopBar', () => {
     [{ screen: 'agent' }, 'Agent'],
     [{ screen: 'recent' }, 'Recent'],
     [{ screen: 'drafts' }, 'Drafts'],
-    [{ screen: 'projects' }, 'Projects'],
+    [{ screen: 'projects' }, 'All projects'],
   ] as const)('owns the %s route title', (route, title) => {
     renderTopBar(route);
 

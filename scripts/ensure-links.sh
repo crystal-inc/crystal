@@ -51,7 +51,7 @@ restore_link() {
 # initialized — still report that loudly (non-zero exit + guidance), but do it
 # PER SUBMODULE and AFTER doing the work we can. With more than one submodule, a
 # single uninitialized one must not block every other package's link: an
-# inaccessible glaze-server would otherwise also cost you packages/ai.
+# inaccessible crystal-server would otherwise also cost you packages/ai.
 # (The `${#…}` count guard avoids `set -u` tripping on an empty array in bash 3.2.)
 uninitialized=()
 if [ "${#SUBMODULES[@]}" -gt 0 ]; then

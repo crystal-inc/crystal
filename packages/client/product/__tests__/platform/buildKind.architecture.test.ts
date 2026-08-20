@@ -74,7 +74,7 @@ describe('product build-kind gates', () => {
     expect(source).toContain('AiDevPanel');
     expect(source).toContain('AutocompleteExperiment');
     expect(source).toContain('startDevAi');
-    expect(source).toContain('GLAZE_DEV_AI_EXPERIMENTS');
+    expect(source).toContain('CRYSTAL_DEV_AI_EXPERIMENTS');
   });
 
   it('loads the optional profiler feed only when the URL requests it', () => {

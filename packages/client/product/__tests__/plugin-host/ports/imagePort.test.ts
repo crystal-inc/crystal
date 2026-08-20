@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { ImageRegistryPort } from '@glaze/universal-plugin/session';
+import type { ImageRegistryPort } from '@crystal/universal-plugin/session';
 import { createImagePort } from '@/features/plugin-host/core/ports/imagePort';
 
 describe('imagePort — over the WorkspaceDoc image registry', () => {

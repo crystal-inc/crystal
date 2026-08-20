@@ -38,7 +38,7 @@ use consts::{
 use handles::{draw_corner_handles, draw_path_edit_vertices, draw_pen_guides};
 use labels::{draw_cursors, draw_labels};
 use overlays::{draw_component_set_outlines, draw_layout_grids, draw_measure_lines};
-use project::{device_corners, stroke_corner_quad, world_to_device};
+use project::{contour_device_path, device_corners, stroke_corner_quad, world_to_device};
 use selection::{draw_handles, draw_remote_selection};
 
 // Re-exported for path stability: consumers reach these at
@@ -137,9 +137,13 @@ pub fn paint_chrome(
         stroke_corner_quad(canvas, &corners, &stroke);
     }
 
-    // ── HOVER (1.5px selection-color outline) ───────────────────────────
-    if let Some(h) = &chrome.hover {
-        let corners = device_corners(h, viewport);
+    // ── HOVER (1.5px selection-color outline, tracing the SHAPE) ────────
+    // The wire carries the hovered element's own contour, so this traces a
+    // star's arms and a rounded rect's corners rather than boxing them. An
+    // element the hit test has no contour for arrives as the four corners of
+    // its box and goes through the very same draw.
+    if !chrome.hover.is_empty() {
+        let path = contour_device_path(&chrome.hover, viewport);
         let mut stroke = Paint::default();
         stroke.set_anti_alias(true);
         stroke.set_style(PaintStyle::Stroke);
@@ -149,7 +153,7 @@ pub fn paint_chrome(
             selection_color
         });
         stroke.set_stroke_width(HOVER_STROKE_PX * dpr);
-        stroke_corner_quad(canvas, &corners, &stroke);
+        canvas.draw_path(&path, &stroke);
     }
 
     // ── SELECTION boxes + handles ───────────────────────────────────────

@@ -3,6 +3,7 @@ import { countedResolveSceneTarget } from '../interactions/helpers/countedResolv
 import type { Bounds } from '@repo/engine/geometry';
 import {
   type ComponentIndexReader,
+  type EffectiveNodeBox,
   type ResolvedSceneTarget,
   type SceneGraphLike,
   type SceneTarget,
@@ -128,6 +129,34 @@ export function instanceAwareNodeBounds(
     return resolved?.rootInstance === undefined
       ? fallback(nodeId)
       : resolvedTargetVisualBounds(resolved);
+  };
+}
+
+/**
+ * The same canonical effective instance geometry as {@link instanceAwareNodeBounds},
+ * for the consumer that measures a PLACED box rather than an axis-aligned one.
+ *
+ * Broad-phase indexing and the marquee want an AABB and read the function above.
+ * The hit test does not: an instance turned 45° is clickable where it is drawn,
+ * and its AABB is a rectangle it shares only the middle of. So this hands over
+ * the two halves of the box itself — the effective root's size and the affine
+ * that places it — which is exactly the pair
+ * `collectResolvedTargetChrome` draws the hover outline from.
+ *
+ * `null` for anything that is not an instance: its own transform is the truth,
+ * and the hit test already knows how to read that.
+ */
+export function instanceEffectiveHitBox(
+  input: RendererSceneRead,
+): (nodeId: string) => EffectiveNodeBox | null {
+  return (nodeId) => {
+    const resolved = countedResolveSceneTarget({
+      ...input,
+      target: { kind: 'node', nodeId },
+    });
+    return resolved === undefined || resolved.rootInstance === undefined
+      ? null
+      : resolved;
   };
 }
 

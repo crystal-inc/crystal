@@ -54,7 +54,11 @@ import {
   effectiveInstanceRootGraph,
   effectiveSceneGraph,
 } from '../../rendering/helpers/effectiveSceneGraph';
-import { CREATION_SELECTION_VISIBILITY } from '../../selection/selectionAffordances';
+import { presenceSceneGraph } from '../../rendering/helpers/presenceSceneGraph';
+import {
+  SELECTION_VISIBILITY_BY_GESTURE,
+  selectionOutlineVisible,
+} from '../../selection/selectionAffordances';
 
 /** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
 interface MarqueeSource {
@@ -268,7 +272,33 @@ export class ChromeProducer {
       (local.kind === 'resize' ||
         local.kind === 'rotate' ||
         local.kind === 'scale');
-    const creationActive = local?.kind === 'creation';
+    /**
+     * A MOVE gets out of its own way: for as long as one runs, the chrome that
+     * describes the element being carried is not drawn — the selection frame,
+     * its handles, the corner knobs, the size badge and the hover outline. All
+     * of it says what is being held, which is under the pointer where the user
+     * can already see it; hiding it leaves the screen to say the thing the user
+     * is actually watching for, which is where the element will land.
+     *
+     * So the destination chrome is untouched by this: the snap guides, the
+     * measurements between elements, and the drop-target highlight (which
+     * `collectSelectionChrome` emits from `dropTargetFrameId`, outside the
+     * visibility profile) all keep drawing exactly as they did.
+     *
+     * A resize, a rotate or a scale is NOT a move and keeps everything, because
+     * each is performed by grabbing one of these very handles.
+     *
+     * It is read from presence every frame rather than latched, so both endings
+     * of a move restore the chrome by the same route: committed or cancelled,
+     * the gesture releases its presence (`NodeLiveEditSession.release`) and the
+     * next frame simply finds nothing in flight.
+     */
+    const moveActive = local?.kind === 'drag';
+    // Which selection controls this gesture shows, from the one exhaustive
+    // gesture → profile statement. `undefined` for the gestures that change
+    // nothing, which is a stated answer there rather than a fall-through here.
+    const selectionVisibility =
+      local === null ? undefined : SELECTION_VISIBILITY_BY_GESTURE[local.kind];
     const sceneRead = {
       pageId: ctx.state.getActivePageId(),
       graph: resolvedGraph,
@@ -294,9 +324,7 @@ export class ChromeProducer {
             hoveredId,
             targetContexts,
             resolvedNodeTargets,
-            visibility: creationActive
-              ? CREATION_SELECTION_VISIBILITY
-              : undefined,
+            visibility: selectionVisibility,
           })
         : null;
     const resolvedSelectionTargets = resolvedTargets.filter(
@@ -306,12 +334,26 @@ export class ChromeProducer {
         readonly target: { readonly kind: 'instance-layer' };
       } => resolved.target.kind === 'instance-layer',
     );
-    const resolvedSelections = resolvedSelectionTargets.map((resolved) =>
-      resolvedTargetSelectionChrome(
-        resolved,
-        sceneSelection.primaryKey === sceneTargetKey(resolved.target),
-      ),
-    );
+    // A layer selected inside an instance reaches the selection frame through a
+    // second collector, and it obeys the same rule: an instance whose frame
+    // stayed put while a plain rectangle's went away would be two products
+    // either side of a boundary the user cannot see.
+    //
+    // The gate reads the same profile FIELD the concrete path reads, rather
+    // than re-deciding from the gesture kind, so the two cannot drift. It reads
+    // only `outline` because that is the only control this record has — an
+    // instance layer's frame is handle-less and badge-less by construction
+    // (`showHandles: false`, `handleMask: 0`), so handing the whole profile to
+    // `resolvedTargetSelectionChrome` would suggest it honours four controls it
+    // does not have.
+    const resolvedSelections = selectionOutlineVisible(selectionVisibility)
+      ? resolvedSelectionTargets.map((resolved) =>
+          resolvedTargetSelectionChrome(
+            resolved,
+            sceneSelection.primaryKey === sceneTargetKey(resolved.target),
+          ),
+        )
+      : [];
     const selection =
       concreteSelection !== null || resolvedSelections.length > 0
         ? {
@@ -324,22 +366,38 @@ export class ChromeProducer {
         : null;
 
     const hoveredTarget = sceneSelection.hoveredTarget;
+    // The hovered target is resolved against the scene as DRAWN, which the
+    // selected ones deliberately are not.
+    //
+    // Hover is the one target the POINTER chose, and the pointer chose it from
+    // the drawn scene; the plain outline path below has always read presence
+    // too. Resolving it here from the committed document would leave an
+    // instance's outline behind at the place it was last committed — exactly
+    // the detachment a rectangle no longer suffers, kept alive for the one kind
+    // of element that reaches the outline through a second collector.
+    //
+    // Selection chrome keeps `sceneRead` because a selection is not chosen by
+    // where the pointer is, and the concrete path already reads presence
+    // through `collectSelectionChrome`. Bringing the resolved-target selection
+    // and corner handles onto the live picture is its own change with its own
+    // measurements, not a side effect of this one.
+    const hoverSceneRead = {
+      ...sceneRead,
+      graph: presenceSceneGraph(resolvedGraph, wtc, local),
+    };
     const resolvedHover = hoveredTarget
-      ? resolveSceneTarget({ ...sceneRead, target: hoveredTarget })
+      ? resolveSceneTarget({ ...hoverSceneRead, target: hoveredTarget })
       : undefined;
-    const resolvedHoverSelected =
-      hoveredTarget !== null &&
-      sceneSelection.targets.has(sceneTargetKey(hoveredTarget));
     const resolvedHoverUsesComponentGeometry =
       resolvedHover !== undefined &&
       (resolvedHover.target.kind === 'instance-layer' ||
         resolvedHover.rootInstance !== undefined);
-    const hover =
-      resolvedHoverUsesComponentGeometry && activeTool === 'move'
-        ? resolvedTargetHoverChrome(resolvedHover, resolvedHoverSelected)
+    const hover = moveActive
+      ? null
+      : resolvedHoverUsesComponentGeometry && activeTool === 'move'
+        ? resolvedTargetHoverChrome(resolvedHover)
         : collectHoverChrome({
             hoveredId,
-            selectedIds,
             tool: activeTool,
             graph,
             presence,
@@ -352,7 +410,19 @@ export class ChromeProducer {
         resolvedTargets[0]!.rootInstance !== undefined)
         ? resolvedTargets[0]!
         : undefined;
-    const cornerHandle = creationActive
+    // The gestures that answer "no corner knobs" before the selection is
+    // consulted at all are exactly the ones whose profile says so, so the answer
+    // is READ from the profile rather than re-derived from the gesture kind
+    // here. That is what keeps `cornerRadius` a load-bearing field rather than a
+    // decorative one, and it is why creation and a move need no mention: both
+    // profiles already declare it.
+    //
+    // This is only the half that short-circuits. A resize / rotate / scale hides
+    // the knobs too, further down the chain through `transformActive`, which the
+    // concrete collector also reads for itself.
+    const cornerHandlesHiddenOutright =
+      selectionVisibility?.cornerRadius === false;
+    const cornerHandle = cornerHandlesHiddenOutright
       ? null
       : !transformActive &&
           sceneSelection.targets.size === 1 &&

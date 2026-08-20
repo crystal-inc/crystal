@@ -60,7 +60,7 @@ interface StackItemEvent {
   stackItem: { meta: Map<unknown, unknown> };
 }
 
-const yUndoBridgeKey = new PluginKey<RelativeSelection | null>('glaze/yUndoBridge');
+const yUndoBridgeKey = new PluginKey<RelativeSelection | null>('crystal/yUndoBridge');
 
 /** Pull the live ySyncPlugin binding for a given PM state. */
 function readBinding(state: EditorState): MinimalBinding | null {

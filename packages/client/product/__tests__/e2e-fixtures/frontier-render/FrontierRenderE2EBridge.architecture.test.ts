@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -23,7 +24,6 @@ describe('frontier render E2E bridge architecture', () => {
   });
 
   it('keeps the marker and bridge import out of every other normal production module', () => {
-    const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
     const matches = execFileSync(
       'rg',
       [

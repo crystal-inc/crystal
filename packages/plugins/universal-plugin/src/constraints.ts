@@ -4,7 +4,7 @@
  * (`left/right/leftright/center/scale`) map to losslessly. Constraints are a
  * child-of-frame property: how a node moves/stretches when its parent resizes.
  *
- * Neutral (glaze) names: `min` (pin start), `max` (pin end), `center`
+ * Neutral (crystal) names: `min` (pin start), `max` (pin end), `center`
  * (offset-from-center fixed), `stretch` (both margins fixed, size grows),
  * `scale` (proportional). Default (absent) = `{ horizontal: 'min', vertical: 'min' }`.
  */

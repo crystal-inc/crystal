@@ -1,6 +1,7 @@
 import {
   expandCornerValue,
   isPerCornerValue,
+  uniformCorners,
   uniformValue,
   uniformValueOrNull,
 } from '@repo/shared';
@@ -8,6 +9,7 @@ import { cropTransformIsIdentity, type BaseNode } from '../nodes/types';
 import { imageAdjustmentsAreNeutral } from '@repo/paint';
 import { hasComponent } from '../nodes/guards';
 import { getGeometryConfig } from '../nodes/typeConfig';
+import { drawnCornerRadii } from '../geometry/borderGeometry';
 import { nodeToSubPaths } from '../paths';
 import { fmt } from './format';
 import { escapeXmlAttr } from './escapeXml';
@@ -143,27 +145,31 @@ function rectGeometry(
   const radius = hasComponent(node, 'cornerRadius')
     ? node.components.cornerRadius.cornerRadius
     : uniformValue(0);
-  if (isPerCornerValue(radius)) {
-    const values = expandCornerValue(radius);
-    if (
-      values.topLeft === values.topRight &&
-      values.topRight === values.bottomRight &&
-      values.bottomRight === values.bottomLeft
-    ) {
-      const rr =
-        values.topLeft > 0
-          ? ` rx="${fmt(values.topLeft, p)}" ry="${fmt(values.topLeft, p)}"`
-          : '';
-      return { tag: 'rect', attrs: `${box}${rr}` };
-    }
-    return {
-      tag: 'path',
-      attrs: `d="${roundedRectPathD(t.width, t.height, values, p)}"`,
-    };
+  const requested = isPerCornerValue(radius)
+    ? expandCornerValue(radius)
+    : uniformCorners(uniformValueOrNull(radius)!);
+
+  // What the shape is actually drawn with, before choosing how to write it.
+  // `<rect rx ry>` carries SVG's OWN clamp — rx to half the width and ry to
+  // half the height, INDEPENDENTLY — which would re-round a circular corner the
+  // short edge cuts into an ellipse stretched along the long one. Writing the
+  // reduced corner leaves that clamp nothing to do, so the export agrees with
+  // the canvas and with the border drawn around it.
+  const drawn = drawnCornerRadii({ width: t.width, height: t.height }, requested);
+  const uniform =
+    drawn.topLeft === drawn.topRight &&
+    drawn.topRight === drawn.bottomRight &&
+    drawn.bottomRight === drawn.bottomLeft;
+
+  if (uniform) {
+    const rr =
+      drawn.topLeft > 0 ? ` rx="${fmt(drawn.topLeft, p)}" ry="${fmt(drawn.topLeft, p)}"` : '';
+    return { tag: 'rect', attrs: `${box}${rr}` };
   }
-  const scalar = uniformValueOrNull(radius)!;
-  const rr = scalar > 0 ? ` rx="${fmt(scalar, p)}" ry="${fmt(scalar, p)}"` : '';
-  return { tag: 'rect', attrs: `${box}${rr}` };
+  return {
+    tag: 'path',
+    attrs: `d="${roundedRectPathD(t.width, t.height, requested, p)}"`,
+  };
 }
 
 /** The node-local silhouette used when a container clips only its descendants.

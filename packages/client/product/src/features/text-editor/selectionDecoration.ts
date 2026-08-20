@@ -37,7 +37,7 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
  * canvas uses (`shapes/text/layout.ts`) makes the overlay pixel-perfect
  * with the painted glyphs by construction.
  *
- * Painting stays on DOM (overlay divs with `.glaze-caret` / `.glaze-text-selection`
+ * Painting stays on DOM (overlay divs with `.crystal-caret` / `.crystal-text-selection`
  * classes); only the geometry source changed.
  *
  * Caret (collapsed selection) — single 1px-wide div positioned via
@@ -46,11 +46,11 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
  * animation at `opacity: 1`, so typing/arrow-nav keeps the caret solid for
  * the first blink cycle.
  *
- * Selection range — one `.glaze-text-selection` div per line touched by the
+ * Selection range — one `.crystal-text-selection` div per line touched by the
  * range, geometry from `buildSelectionRects` against the same engine layout.
  * Non-last lines get flow extension to the container's inline-end so wrapped
  * selections visually flow to the editable edge. Empty paragraphs the range
- * crosses receive a thin marker rect tagged with `data-glaze-empty-marker`.
+ * crosses receive a thin marker rect tagged with `data-crystal-empty-marker`.
  *
  * Reflow optimisation: cache `from/to` from the previous render and
  * short-circuit when unchanged; PM fires `update` on every transaction
@@ -232,7 +232,7 @@ export function resolveTextHitAtScreenPoint(
   };
 }
 
-const key = new PluginKey('glaze-selection-overlay');
+const key = new PluginKey('crystal-selection-overlay');
 
 /**
  * Module-scope handle on the active `SelectionDecorationView` instance so the
@@ -247,7 +247,7 @@ const key = new PluginKey('glaze-selection-overlay');
  */
 const VIEW_INSTANCES = new WeakMap<EditorView, SelectionDecorationView>();
 export const TEXT_POINTER_SELECTION_CAPTURE_META =
-  'glazeTextPointerSelectionCapture';
+  'crystalTextPointerSelectionCapture';
 type TextPointerSelectionCapturePhase = 'transient' | 'final';
 
 export function selectionDecorationPlugin(
@@ -471,7 +471,7 @@ class SelectionDecorationView {
     this.ctx = ctx;
 
     const overlay = document.createElement('div');
-    overlay.className = 'glaze-selection-overlay';
+    overlay.className = 'crystal-selection-overlay';
     // Position behind the editable; absolutely-positioned divs inside this
     // overlay are placed in editable-relative coordinates.
     overlay.style.cssText =
@@ -616,7 +616,7 @@ class SelectionDecorationView {
     });
 
     const div = document.createElement('div');
-    div.className = 'glaze-caret';
+    div.className = 'crystal-caret';
     div.style.cssText =
       `position:absolute;left:${physical.x}px;top:${physical.y}px;` +
       `width:${physical.width}px;height:${physical.height}px;` +
@@ -641,14 +641,14 @@ class SelectionDecorationView {
       containerInlineSize,
     });
     const div = document.createElement('div');
-    div.className = 'glaze-text-selection';
+    div.className = 'crystal-text-selection';
     div.style.position = 'absolute';
     div.style.left = `${physical.x}px`;
     div.style.top = `${physical.y}px`;
     div.style.width = `${physical.width}px`;
     div.style.height = `${physical.height}px`;
     if (rect.isEmptyMarker) {
-      div.dataset.glazeEmptyMarker = 'true';
+      div.dataset.crystalEmptyMarker = 'true';
     }
     return div;
   }

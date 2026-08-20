@@ -304,7 +304,7 @@ fn decodes_full_chrome_buffer() {
             skew: 0.0,
         })
     );
-    assert_eq!(chrome.hover, None);
+    assert!(chrome.hover.is_empty());
 
     // Label text + flags from the blob.
     assert_eq!(chrome.labels.len(), 1);
@@ -442,36 +442,146 @@ fn decodes_full_chrome_buffer() {
     );
 }
 
-#[test]
-fn decodes_component_accent_hover() {
+/// One hover-contour vertex record, laid out at the generated offsets.
+fn hover_vertex_bytes(
+    anchor: (f32, f32),
+    handle_in: Option<(f32, f32)>,
+    handle_out: Option<(f32, f32)>,
+    starts_sub_path: bool,
+) -> Vec<u8> {
+    let mut rec = vec![0u8; CHROME_HOVER_VERTEX_RECORD_SIZE];
+    let mut put = |off: usize, value: f32| rec[off..off + 4].copy_from_slice(&value.to_le_bytes());
+    put(CHROME_HOVER_VERTEX_OFFSET_AX, anchor.0);
+    put(CHROME_HOVER_VERTEX_OFFSET_AY, anchor.1);
+    let mut flags = 0u8;
+    if let Some((x, y)) = handle_in {
+        put(CHROME_HOVER_VERTEX_OFFSET_INX, x);
+        put(CHROME_HOVER_VERTEX_OFFSET_INY, y);
+        flags |= CHROME_HOVER_VERTEX_FLAG_HAS_IN;
+    }
+    if let Some((x, y)) = handle_out {
+        put(CHROME_HOVER_VERTEX_OFFSET_OUTX, x);
+        put(CHROME_HOVER_VERTEX_OFFSET_OUTY, y);
+        flags |= CHROME_HOVER_VERTEX_FLAG_HAS_OUT;
+    }
+    if starts_sub_path {
+        flags |= CHROME_HOVER_VERTEX_FLAG_STARTS_SUB_PATH;
+    }
+    rec[CHROME_HOVER_VERTEX_OFFSET_FLAGS] = flags;
+    rec
+}
+
+/// A header carrying `count` hover vertices, with the flags the caller wants.
+fn hover_header(count: u16, flags: u16) -> Vec<u8> {
     let mut buf = vec![0u8; CHROME_HEADER_SIZE];
-    let flags = CHROME_HEADER_FLAG_HAS_HOVER | CHROME_HEADER_FLAG_HOVER_USES_COMPONENT_ACCENT;
     buf[CHROME_HEADER_OFFSET_FLAGS..CHROME_HEADER_OFFSET_FLAGS + 2]
         .copy_from_slice(&flags.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_HOVERVERTEXCOUNT..CHROME_HEADER_OFFSET_HOVERVERTEXCOUNT + 2]
+        .copy_from_slice(&count.to_le_bytes());
+    buf
+}
 
-    let mut hover = vec![0u8; CHROME_HOVER_RECT_SIZE];
-    hover[CHROME_HOVER_OFFSET_X..CHROME_HOVER_OFFSET_X + 4].copy_from_slice(&10.0f32.to_le_bytes());
-    hover[CHROME_HOVER_OFFSET_Y..CHROME_HOVER_OFFSET_Y + 4].copy_from_slice(&20.0f32.to_le_bytes());
-    hover[CHROME_HOVER_OFFSET_W..CHROME_HOVER_OFFSET_W + 4].copy_from_slice(&80.0f32.to_le_bytes());
-    hover[CHROME_HOVER_OFFSET_H..CHROME_HOVER_OFFSET_H + 4].copy_from_slice(&40.0f32.to_le_bytes());
-    hover[CHROME_HOVER_OFFSET_ROTATION..CHROME_HOVER_OFFSET_ROTATION + 4]
-        .copy_from_slice(&0.5f32.to_le_bytes());
-    buf.extend_from_slice(&hover);
+#[test]
+fn decodes_component_accent_hover_contour() {
+    let mut buf = hover_header(
+        2,
+        CHROME_HEADER_FLAG_HAS_HOVER | CHROME_HEADER_FLAG_HOVER_USES_COMPONENT_ACCENT,
+    );
+    buf.extend_from_slice(&hover_vertex_bytes(
+        (10.0, 20.0),
+        Some((5.0, 18.0)),
+        Some((15.0, 22.0)),
+        true,
+    ));
+    buf.extend_from_slice(&hover_vertex_bytes((90.0, 60.0), None, None, false));
 
     let chrome = decode_chrome(&buf).expect("component hover decodes");
-    let hover = chrome.hover.expect("hover is present");
     assert!(chrome.hover_uses_component_accent);
     assert_eq!(
-        hover,
-        ChromeBox {
-            x: 10.0,
-            y: 20.0,
-            w: 80.0,
-            h: 40.0,
-            rotation: 0.5,
-            skew: 0.0
-        }
+        chrome.hover,
+        vec![
+            ChromeContourVertex {
+                ax: 10.0,
+                ay: 20.0,
+                in_x: 5.0,
+                in_y: 18.0,
+                out_x: 15.0,
+                out_y: 22.0,
+                has_in: true,
+                has_out: true,
+                starts_sub_path: true,
+            },
+            ChromeContourVertex {
+                ax: 90.0,
+                ay: 60.0,
+                in_x: 0.0,
+                in_y: 0.0,
+                out_x: 0.0,
+                out_y: 0.0,
+                has_in: false,
+                has_out: false,
+                starts_sub_path: false,
+            },
+        ]
     );
+}
+
+/// The vertex group is sized by the header count, not by the flag, so a buffer
+/// whose hover is switched off still leaves the reader at the right offset for
+/// whatever follows. Here the flag is clear and a label follows the vertices:
+/// the outline is dropped and the label is still read.
+#[test]
+fn hover_vertices_are_walked_even_when_the_flag_is_clear() {
+    let mut buf = hover_header(1, 0);
+    buf[CHROME_HEADER_OFFSET_LABELCOUNT..CHROME_HEADER_OFFSET_LABELCOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
+    buf.extend_from_slice(&hover_vertex_bytes((1.0, 2.0), None, None, true));
+    let mut label = vec![0u8; CHROME_LABEL_RECORD_SIZE];
+    label[CHROME_LABEL_OFFSET_X..CHROME_LABEL_OFFSET_X + 4]
+        .copy_from_slice(&7.0f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_TEXTBYTELEN..CHROME_LABEL_OFFSET_TEXTBYTELEN + 2]
+        .copy_from_slice(&2u16.to_le_bytes());
+    buf.extend_from_slice(&label);
+    buf.extend_from_slice(b"Hi");
+
+    let chrome = decode_chrome(&buf).expect("buffer decodes");
+    assert!(chrome.hover.is_empty(), "the flag gates the outline");
+    assert_eq!(chrome.labels.len(), 1);
+    assert_eq!(chrome.labels[0].text, "Hi");
+    assert_eq!(chrome.labels[0].bbox.x, 7.0);
+}
+
+/// The wire-boundary guard: one non-finite coordinate discards the whole
+/// outline rather than letting a corrupted or fuzzed value into the path
+/// builder. The handle endpoints are checked even where their flag is clear —
+/// a cleared flag is not a promise about the bytes beside it.
+#[test]
+fn a_non_finite_hover_vertex_drops_the_whole_outline() {
+    for bad in [(f32::NAN, 0.0), (0.0, f32::INFINITY)] {
+        let mut buf = hover_header(2, CHROME_HEADER_FLAG_HAS_HOVER);
+        buf.extend_from_slice(&hover_vertex_bytes((0.0, 0.0), None, None, true));
+        buf.extend_from_slice(&hover_vertex_bytes(bad, None, None, false));
+        let chrome = decode_chrome(&buf).expect("buffer decodes");
+        assert!(chrome.hover.is_empty(), "{bad:?} must not reach the draw");
+    }
+
+    let mut buf = hover_header(1, CHROME_HEADER_FLAG_HAS_HOVER);
+    buf.extend_from_slice(&hover_vertex_bytes(
+        (0.0, 0.0),
+        Some((f32::NAN, 0.0)),
+        None,
+        true,
+    ));
+    assert!(decode_chrome(&buf).expect("decodes").hover.is_empty());
+}
+
+/// A hover count the buffer cannot cover is a truncated buffer, not a partial
+/// outline.
+#[test]
+fn a_truncated_hover_contour_is_rejected() {
+    let mut buf = hover_header(2, CHROME_HEADER_FLAG_HAS_HOVER);
+    buf.extend_from_slice(&hover_vertex_bytes((0.0, 0.0), None, None, true));
+    assert_eq!(decode_chrome(&buf), Err(DeltaError::Truncated));
 }
 
 #[test]
@@ -502,7 +612,7 @@ fn header_only_buffer_decodes_to_empty_chrome() {
     assert!(chrome.layout_grids.is_empty());
     assert!(chrome.component_set_outlines.is_empty());
     assert_eq!(chrome.marquee, None);
-    assert_eq!(chrome.hover, None);
+    assert!(chrome.hover.is_empty());
 }
 
 #[test]

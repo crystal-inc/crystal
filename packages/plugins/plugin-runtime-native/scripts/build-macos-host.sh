@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build + assemble the macOS XPC plugin host (`GlazePluginHost.xpc`).
+# Build + assemble the macOS XPC plugin host (`CrystalPluginHost.xpc`).
 #
 # The reusable half of the host lives in this crate; the ONE app-specific value is
 # the bundle id. A consuming app calls:
@@ -9,7 +9,7 @@
 #
 # It compiles the pure-Rust service bin, renders Info.plist from the template with
 # the given bundle id, assembles + ad-hoc-signs the .xpc, and writes it to
-# <out-dir>/GlazePluginHost.xpc. The app's bundler re-signs it with the app identity.
+# <out-dir>/CrystalPluginHost.xpc. The app's bundler re-signs it with the app identity.
 set -eu
 
 BUNDLE_ID=""
@@ -32,36 +32,62 @@ OUT_DIR=$(CDPATH= cd -- "$OUT_DIR" && pwd)
 # Serialize concurrent builds writing the SAME destination (cargo has its own lock
 # for the compile; this guards the staging → destination copy).
 LOCK="$OUT_DIR/.build-lock"
+
+# `mkdir` is the atomic primitive; the pid beside it is what makes the lock
+# RECOVERABLE. A build killed with SIGKILL — or one whose parent died first —
+# never reaches the trap below, and the bare spin then waited forever on an owner
+# that no longer existed. That wedged EVERY later build, with no child process, no
+# CPU and no output: the only symptom was `cargo` sitting on `crystal-native(build)`.
+lock_owner_alive() {
+  [ -r "$LOCK/pid" ] || return 1
+  read -r owner <"$LOCK/pid" 2>/dev/null || return 1
+  [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null
+}
+
+waited=0
 until mkdir "$LOCK" 2>/dev/null; do
+  if ! lock_owner_alive; then
+    rm -rf "$LOCK"
+    continue
+  fi
   sleep 0.1
+  waited=$((waited + 1))
+  # A real concurrent build finishes in minutes. Past that, say so and fail rather
+  # than hang — an unexplained wait is the failure mode this whole block exists to
+  # remove.
+  if [ "$waited" -ge 6000 ]; then
+    echo "build-macos-host: gave up after 10 min waiting for $LOCK" >&2
+    exit 1
+  fi
 done
-STAGING=$(mktemp -d "${TMPDIR:-/tmp}/glaze-plugin-host.XXXXXX")
-CONTENTS="$STAGING/GlazePluginHost.xpc/Contents"
-DESTINATION="$OUT_DIR/GlazePluginHost.xpc"
-trap 'rm -rf "$STAGING"; rmdir "$LOCK"' EXIT HUP INT TERM
+printf '%s\n' "$$" >"$LOCK/pid"
+STAGING=$(mktemp -d "${TMPDIR:-/tmp}/crystal-plugin-host.XXXXXX")
+CONTENTS="$STAGING/CrystalPluginHost.xpc/Contents"
+DESTINATION="$OUT_DIR/CrystalPluginHost.xpc"
+trap 'rm -rf "$STAGING"; rm -rf "$LOCK"' EXIT HUP INT TERM
 
 # 1. Compile the service bin (links libxpc via libSystem).
 MACOSX_DEPLOYMENT_TARGET=13.0 cargo build \
   --manifest-path "$CRATE_DIR/Cargo.toml" \
   --release --features macos-host \
-  --bin glaze-plugin-host-macos
+  --bin crystal-plugin-host-macos
 
 # 2. Assemble the .xpc bundle.
 mkdir -p "$CONTENTS/MacOS"
 sed "s|\${BUNDLE_ID}|$BUNDLE_ID|g" "$CRATE_DIR/macos/Info.plist.tmpl" >"$CONTENTS/Info.plist"
-cp "$CRATE_DIR/target/release/glaze-plugin-host-macos" "$CONTENTS/MacOS/GlazePluginHost"
+cp "$CRATE_DIR/target/release/crystal-plugin-host-macos" "$CONTENTS/MacOS/CrystalPluginHost"
 
 # 3. Ad-hoc sign with the App Sandbox entitlements.
-xattr -cr "$STAGING/GlazePluginHost.xpc"
+xattr -cr "$STAGING/CrystalPluginHost.xpc"
 codesign --force --sign - \
   --entitlements "$CRATE_DIR/macos/plugin-host.entitlements" \
-  "$STAGING/GlazePluginHost.xpc"
-xattr -cr "$STAGING/GlazePluginHost.xpc"
-codesign --verify --strict "$STAGING/GlazePluginHost.xpc"
+  "$STAGING/CrystalPluginHost.xpc"
+xattr -cr "$STAGING/CrystalPluginHost.xpc"
+codesign --verify --strict "$STAGING/CrystalPluginHost.xpc"
 
 # 4. Publish to the destination.
 rm -rf "$DESTINATION"
-COPYFILE_DISABLE=1 cp -R "$STAGING/GlazePluginHost.xpc" "$DESTINATION"
+COPYFILE_DISABLE=1 cp -R "$STAGING/CrystalPluginHost.xpc" "$DESTINATION"
 xattr -cr "$DESTINATION"
 # A File Provider volume may attach an empty FinderInfo xattr to a fresh bundle —
 # metadata, not an input; drop it so the signature verifies.

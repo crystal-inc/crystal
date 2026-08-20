@@ -1,6 +1,6 @@
 name: tauri-hybrid-spike
 options:
-  bundleIdPrefix: com.glaze.tauri-hybrid-spike
+  bundleIdPrefix: com.crystal.tauri-hybrid-spike
   deploymentTarget:
     iOS: 14.0
 fileGroups: [../../src]
@@ -11,7 +11,7 @@ settingGroups:
   app:
     base:
       PRODUCT_NAME: tauri-hybrid-spike
-      PRODUCT_BUNDLE_IDENTIFIER: com.glaze.tauri-hybrid-spike
+      PRODUCT_BUNDLE_IDENTIFIER: com.crystal.tauri-hybrid-spike
 targetTemplates:
   app:
     type: application

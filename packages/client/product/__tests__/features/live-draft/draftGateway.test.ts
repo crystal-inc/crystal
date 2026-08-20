@@ -1,0 +1,405 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ZodError } from 'zod';
+import {
+  createDraftGateway,
+  type DraftTransportV1,
+  type DraftViewEventV1,
+} from '@/features/live-draft';
+// Not from the barrel: the schema is internal to the feature, and this file is the one caller with a
+// reason to see it — the strip it performs is a layer the gateway's own tests cannot isolate.
+import { DraftViewEventSchema } from '@/features/live-draft/contract';
+
+/**
+ * The events below are written as the SERVER sends them — `screenName` on `planned`, `ordinal` on
+ * `section-complete`, `stage` on `failed`. That is the point of these tests: the client's view is a
+ * subset, and the only way to show a field is dropped is to put it on the wire first.
+ */
+const PLANNED_ON_THE_WIRE = {
+  kind: 'planned',
+  screenName: 'Pricing',
+  sections: [
+    { id: 's1', intent: 'Hero with the headline offer' },
+    { id: 's2', intent: 'Three plan cards' },
+  ],
+} as const;
+
+const SECTION_COMPLETE_ON_THE_WIRE = {
+  kind: 'section-complete',
+  sectionId: 's1',
+  ordinal: 0,
+} as const;
+
+const CANDIDATE_ON_THE_WIRE = {
+  kind: 'candidate',
+  candidateId: 'candidate-1',
+  rootIds: ['root-1'],
+  operations: [{ kind: 'insertNode' }],
+  snapshot: { schemaVersion: 1 },
+  resources: { fonts: [] },
+} as const;
+
+interface TransportRecord {
+  signal: AbortSignal | null;
+  prompt: string | null;
+  closed: boolean;
+}
+
+function stubTransport(script: () => AsyncGenerator<unknown>): {
+  transport: DraftTransportV1;
+  record: TransportRecord;
+} {
+  const record: TransportRecord = { signal: null, prompt: null, closed: false };
+  const transport: DraftTransportV1 = {
+    generate: async (prompt, signal) => {
+      record.prompt = prompt;
+      record.signal = signal;
+      return (async function* () {
+        try {
+          yield* script();
+        } finally {
+          record.closed = true;
+        }
+      })();
+    },
+  };
+  return { transport, record };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+async function collect(
+  events: AsyncIterable<DraftViewEventV1>,
+): Promise<DraftViewEventV1[]> {
+  const received: DraftViewEventV1[] = [];
+  for await (const event of events) received.push(event);
+  return received;
+}
+
+describe('draft gateway', () => {
+  it('maps server events to the narrower client view', async () => {
+    const { transport, record } = stubTransport(async function* () {
+      yield PLANNED_ON_THE_WIRE;
+      yield SECTION_COMPLETE_ON_THE_WIRE;
+      yield CANDIDATE_ON_THE_WIRE;
+    });
+    const gateway = createDraftGateway(transport);
+
+    const received = await collect(
+      gateway.generate('a pricing page', new AbortController().signal),
+    );
+
+    expect(received).toEqual([
+      {
+        kind: 'planned',
+        sections: [
+          { id: 's1', intent: 'Hero with the headline offer' },
+          { id: 's2', intent: 'Three plan cards' },
+        ],
+      },
+      { kind: 'section-complete', sectionId: 's1' },
+      {
+        kind: 'candidate',
+        candidateId: 'candidate-1',
+        rootIds: ['root-1'],
+        operations: [{ kind: 'insertNode' }],
+        snapshot: { schemaVersion: 1 },
+        resources: { fonts: [] },
+      },
+    ]);
+    expect(record.prompt).toBe('a pricing page');
+  });
+
+  it('collapses every failure stage to one failed event', async () => {
+    const stages = ['planning', 'realization', 'layout', 'response'] as const;
+
+    for (const stage of stages) {
+      const { transport } = stubTransport(async function* () {
+        yield { kind: 'failed', stage };
+      });
+
+      const received = await collect(
+        createDraftGateway(transport).generate(
+          'a pricing page',
+          new AbortController().signal,
+        ),
+      );
+
+      expect(received).toEqual([{ kind: 'failed' }]);
+      expect(Object.keys(received[0] ?? {})).toEqual(['kind']);
+    }
+  });
+
+  it('drops a server field the client view does not carry', async () => {
+    const { transport } = stubTransport(async function* () {
+      yield PLANNED_ON_THE_WIRE;
+      yield SECTION_COMPLETE_ON_THE_WIRE;
+    });
+
+    const received = await collect(
+      createDraftGateway(transport).generate(
+        'a pricing page',
+        new AbortController().signal,
+      ),
+    );
+
+    expect(Object.keys(received[0] ?? {}).sort()).toEqual(['kind', 'sections']);
+    expect('screenName' in (received[0] ?? {})).toBe(false);
+    expect(Object.keys(received[1] ?? {}).sort()).toEqual([
+      'kind',
+      'sectionId',
+    ]);
+    expect('ordinal' in (received[1] ?? {})).toBe(false);
+  });
+
+  it('stops iterating when the signal aborts', async () => {
+    const controller = new AbortController();
+    const { transport, record } = stubTransport(async function* () {
+      yield PLANNED_ON_THE_WIRE;
+      yield SECTION_COMPLETE_ON_THE_WIRE;
+      yield CANDIDATE_ON_THE_WIRE;
+    });
+
+    const received: DraftViewEventV1[] = [];
+    for await (const event of createDraftGateway(transport).generate(
+      'a pricing page',
+      controller.signal,
+    )) {
+      received.push(event);
+      controller.abort();
+    }
+
+    expect(received).toHaveLength(1);
+    expect(received[0]?.kind).toBe('planned');
+    // The transport was TOLD, twice over: it holds the same signal the caller aborted, and its
+    // stream was closed rather than left open behind an abandoned consumer.
+    expect(record.signal).toBe(controller.signal);
+    expect(record.signal?.aborted).toBe(true);
+    expect(record.closed).toBe(true);
+  });
+
+  it('does not report a failure when the aborted transport throws', async () => {
+    const controller = new AbortController();
+    const { transport } = stubTransport(async function* () {
+      yield PLANNED_ON_THE_WIRE;
+      controller.abort();
+      throw new Error('The operation was aborted');
+    });
+
+    const received = await collect(
+      createDraftGateway(transport).generate(
+        'a pricing page',
+        controller.signal,
+      ),
+    );
+
+    expect(received.map((event) => event.kind)).toEqual(['planned']);
+  });
+
+  it('ends with failed when the transport throws mid-stream', async () => {
+    const { transport } = stubTransport(async function* () {
+      yield PLANNED_ON_THE_WIRE;
+      throw new Error('the stream died');
+    });
+
+    const received = await collect(
+      createDraftGateway(transport).generate(
+        'a pricing page',
+        new AbortController().signal,
+      ),
+    );
+
+    expect(received.map((event) => event.kind)).toEqual(['planned', 'failed']);
+  });
+
+  it('ends with failed when the transport cannot be opened', async () => {
+    const transport: DraftTransportV1 = {
+      generate: () => Promise.reject(new Error('403')),
+    };
+
+    const received = await collect(
+      createDraftGateway(transport).generate(
+        'a pricing page',
+        new AbortController().signal,
+      ),
+    );
+
+    expect(received).toEqual([{ kind: 'failed' }]);
+  });
+
+  it('reports nothing when the request is aborted before it opens', async () => {
+    // oRPC awaits the fetch before it hands back an iterator, so a cancel in the window between
+    // pressing generate and the first event rejects here rather than interrupting the loop. An
+    // already-aborted signal — the StrictMode remount — takes the same path.
+    const controller = new AbortController();
+    controller.abort();
+    const transport: DraftTransportV1 = {
+      generate: () => Promise.reject(new Error('The operation was aborted')),
+    };
+
+    const received = await collect(
+      createDraftGateway(transport).generate(
+        'a pricing page',
+        controller.signal,
+      ),
+    );
+
+    expect(received).toEqual([]);
+  });
+
+  it('ends with failed when a known event kind arrives misshapen', async () => {
+    const { transport } = stubTransport(async function* () {
+      yield PLANNED_ON_THE_WIRE;
+      yield { kind: 'section-complete' };
+      yield CANDIDATE_ON_THE_WIRE;
+    });
+
+    const received = await collect(
+      createDraftGateway(transport).generate(
+        'a pricing page',
+        new AbortController().signal,
+      ),
+    );
+
+    expect(received.map((event) => event.kind)).toEqual(['planned', 'failed']);
+  });
+
+  it('ends with failed when a candidate arrives without a payload', async () => {
+    const { snapshot: _dropped, ...withoutSnapshot } = CANDIDATE_ON_THE_WIRE;
+    const { transport } = stubTransport(async function* () {
+      yield PLANNED_ON_THE_WIRE;
+      yield withoutSnapshot;
+    });
+
+    const received = await collect(
+      createDraftGateway(transport).generate(
+        'a pricing page',
+        new AbortController().signal,
+      ),
+    );
+
+    expect(received.map((event) => event.kind)).toEqual(['planned', 'failed']);
+  });
+
+  it('keeps its outcome when closing the stream throws', async () => {
+    // A transport whose close path fails must not replace the outcome this gateway already reached
+    // — the throw would otherwise surface at the consumer's loop instead of the planned event.
+    const transport: DraftTransportV1 = {
+      generate: async () => ({
+        [Symbol.asyncIterator]: () => {
+          let sent = false;
+          return {
+            next: async () => {
+              if (sent) return { value: undefined, done: true as const };
+              sent = true;
+              return { value: PLANNED_ON_THE_WIRE, done: false as const };
+            },
+            return: async () => {
+              throw new Error('the stream refused to close');
+            },
+          };
+        },
+      }),
+    };
+
+    const controller = new AbortController();
+    const received: DraftViewEventV1[] = [];
+    for await (const event of createDraftGateway(transport).generate(
+      'a pricing page',
+      controller.signal,
+    )) {
+      received.push(event);
+      controller.abort();
+    }
+
+    expect(received.map((event) => event.kind)).toEqual(['planned']);
+  });
+
+  it('warns with the parse error when a known event kind arrives misshapen', async () => {
+    // `contract.ts` is a hand-maintained second opinion about the server's wire format, and this
+    // branch is the only place a drift between them shows up. The `ZodError` is the whole
+    // description of what moved; without it the duplication breaks silently rather than merely at
+    // runtime.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { transport } = stubTransport(async function* () {
+      yield { kind: 'section-complete' };
+    });
+
+    await collect(
+      createDraftGateway(transport).generate(
+        'a pricing page',
+        new AbortController().signal,
+      ),
+    );
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[1]).toBeInstanceOf(ZodError);
+  });
+
+  it('stays silent on every path a cancel takes', async () => {
+    // A cancelled run is not a failure, so none of the three abort paths — a rejected open, a
+    // mid-stream throw, a close that fails on the way out — may log one.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const aborted = new AbortController();
+    aborted.abort();
+    await collect(
+      createDraftGateway({
+        generate: () => Promise.reject(new Error('The operation was aborted')),
+      }).generate('a pricing page', aborted.signal),
+    );
+
+    const midStream = new AbortController();
+    const { transport } = stubTransport(async function* () {
+      yield PLANNED_ON_THE_WIRE;
+      midStream.abort();
+      throw new Error('The operation was aborted');
+    });
+    await collect(
+      createDraftGateway(transport).generate('a pricing page', midStream.signal),
+    );
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('skips an event kind it has never heard of', async () => {
+    // Client and server ship independently, so an additive server change must not regress a client
+    // that is already loaded: the unknown event is passed over and the run reaches its candidate.
+    const { transport } = stubTransport(async function* () {
+      yield PLANNED_ON_THE_WIRE;
+      yield { kind: 'section-started', sectionId: 's1', ordinal: 0 };
+      yield CANDIDATE_ON_THE_WIRE;
+    });
+
+    const received = await collect(
+      createDraftGateway(transport).generate(
+        'a pricing page',
+        new AbortController().signal,
+      ),
+    );
+
+    expect(received.map((event) => event.kind)).toEqual([
+      'planned',
+      'candidate',
+    ]);
+  });
+});
+
+describe('draft view event schema', () => {
+  it('strips a server field the client view does not carry', () => {
+    // The gateway rebuilds each event member by member, which would drop `screenName` even if the
+    // schema kept it — so the strip needs a test of its own or it is only ever tested by proxy.
+    const parsed = DraftViewEventSchema.parse(PLANNED_ON_THE_WIRE);
+
+    expect(Object.keys(parsed).sort()).toEqual(['kind', 'sections']);
+    expect('screenName' in parsed).toBe(false);
+  });
+
+  it('accepts a candidate payload that is null but not one that is absent', () => {
+    const withNullSnapshot = { ...CANDIDATE_ON_THE_WIRE, snapshot: null };
+    const { snapshot: _dropped, ...withoutSnapshot } = CANDIDATE_ON_THE_WIRE;
+
+    expect(DraftViewEventSchema.safeParse(withNullSnapshot).success).toBe(true);
+    expect(DraftViewEventSchema.safeParse(withoutSnapshot).success).toBe(false);
+  });
+});

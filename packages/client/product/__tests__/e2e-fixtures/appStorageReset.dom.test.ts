@@ -31,7 +31,7 @@ describe('clearE2EApplicationStorage', () => {
     localStorage.setItem('persisted-setting', 'value');
     sessionStorage.setItem('editing-memory', 'value');
     await openDatabase('designer-workspace-catalog-v1');
-    await openDatabase('glaze-fonts');
+    await openDatabase('crystal-fonts');
     await openDatabase('future-app-cache');
 
     const deletedCaches: string[] = [];
