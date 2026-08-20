@@ -371,6 +371,10 @@ export function useTokenDraft(
   }, [
     canSave,
     name,
+    // Derived from `name`, so it never goes stale — but it is what the body
+    // actually reads, and listing only its source leaves the compiler unable
+    // to prove that and unwilling to keep the memo at all.
+    path,
     type,
     value,
     description,
