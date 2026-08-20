@@ -27,6 +27,13 @@
  * is slow to focus gets a browser tab it did not need; a machine WITHOUT it gets
  * the browser, which is the only thing that was ever going to work. A link that
  * opens nothing is worse than a slower one.
+ *
+ * The OTHER direction is real and is not defended against: a notification, an
+ * alt-tab or a Spotlight invocation inside the window looks exactly like the
+ * hand-off succeeding, and the browser fallback is then skipped. There is no
+ * better signal available to a page — nothing reports whether the operating
+ * system opened an application — so the choice is between this and never
+ * falling back at all. Pressing the button again works.
  */
 
 import type { FileLink } from '@repo/canvas-sync/record';
