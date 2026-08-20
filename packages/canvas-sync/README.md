@@ -20,7 +20,7 @@ which is what makes every decision in canvas sync a table test.
 | `src/protocol/`   | The wire contract: versioned envelope, closed vocabulary, and the bounded parser inbound frames come through. |
 | `src/observe/`    | The client half of echo suppression: a mirror of the file, patched from change events, compared per property type. |
 | `src/reconcile/`  | The pure reconciler — three states in, operations for each side plus a new baseline out.       |
-| `src/record/`     | What a pairing REMEMBERS: the durable record kept in the Crystal document, and the bounded parser it is read back through. |
+| `src/record/`     | What a pairing REMEMBERS: the durable record kept in the Crystal document, the bounded parser it is read back through, and the way back to the other side's file. |
 | `src/session/`    | Pairings, the identity mapping, and the walk from a validated frame to one labeled document action. |
 | `figma-client/`   | One client of the API: a Figma plugin built through `@glaze/universal-plugin`'s build tooling. |
 
@@ -187,6 +187,71 @@ revert somebody's work about half the time. The record answers per node instead:
 one recorded as agreed still holds the agreed value, so any difference is the
 client's; one recorded as behind holds a change the destination never took, so
 what this document holds stands.
+
+## Coming back is a press, and the code is what makes a NEW pair
+
+The pairing code is the **only** gate on the bridge. A WebSocket is not subject
+to same-origin policy, so any page the user visits can knock on the port, and a
+local process that squats it first can impersonate Crystal. So a rule that skips
+the code has to mean something a machine can check — not "the first caller that
+asks".
+
+Two conditions, both checked in `canReconnect`, and a refusal is the default:
+
+1. **A stored record of a previous, human-approved pairing names this exact
+   file.** Every pairing the session holds got there one of two ways: a person
+   answered the adoption question in `file.pair`, or that answer was read back
+   out of the document. There is no third way to make one, so matching a caller
+   against a pairing is matching it against a human decision. A first-time pair
+   has no such record and uses the code.
+2. **Exactly one pairing is active.** With two, "which one did you mean" would be
+   answered by a file key the caller supplied.
+
+`session.reconnect` is its own frame rather than a flag, and two properties come
+from that structurally rather than from a check: it has **no `adopt` field**, so
+no reconnect can rebuild one side's file from the other; and the host answers it
+only by rebinding a pairing that already exists, so it can never create one.
+
+`session.status` is the one frame an UNPAIRED caller may send, and its answer is
+one boolean about the file it named. Not the document's name, not the file's
+name, not how many pairings exist — every one of those is a fact a hostile local
+page would also learn, and none is needed to decide whether to show a code field.
+
+**Where this stops, and why it stops there.** The gate above is the PROTOCOL's.
+The bridge's own gate — a live pairing code or a session token on the handshake
+— is unchanged, and the shell forgets every token when it stops listening. So a
+client whose token is still good returns with one press; a client whose token
+died with the listener presents a code again, and then returns to its pairing
+without adopting anything. Weakening the transport gate to close that gap is the
+one change this feature must not make.
+
+## The way back to the other side's file
+
+Neither half of a pairing's memory of the client is an address: `fileKey` is
+whatever the client calls its file internally — `figma.root.id`, which is `0:0`
+in every Figma file ever made — and a name is not a location. So a client that
+CAN say where its file lives sends a link on `file.pair`, and the record keeps it
+beside the pairing. Unpairing therefore takes it, which is the point of storing
+it there.
+
+Nothing navigates to a URL a client sent. It arrives on a loopback socket
+anything on this machine can answer, and it is then written into a
+**collaborative** document — so `parseFileLink` recognises the parts (a known
+host matched exactly, a known path root, a key of the right shape) and rebuilds
+both URLs itself, dropping the query and the fragment. `storedFileLink` checks it
+again on the way out, because "we wrote it" and "we read it" are different claims
+about a document that synchronizes to everyone who can open it.
+
+Both URLs, because the pair of them is the answer: the desktop application is
+the better experience and the only one that can load a development build, and
+the browser is what works on a machine with no Figma installed. Opening a
+specific plugin, with parameters, from a URL is not something Figma documents and
+the community has asked for it for years — so the link opens the FILE and the
+person presses Run, which is one step fewer rather than none.
+
+Most builds send no link at all: Figma hands a plugin `figma.fileKey` only under
+`enablePrivatePluginApi`. That is why the absence is a first-class case
+everywhere — a pairing with no link offers no button.
 
 ## Pausing stops; resuming reconciles
 
